@@ -32,17 +32,17 @@ beforeEach(() => {
       calibration_session_id: "cs-1",
       objective: "Bring up qubits 0 and 1",
       status: "open",
-      pipeline_runs: [{ run_id: "cpr-1" }, { run_id: "cpr-2" }],
-      pipeline_run_total: 2,
+      runs: [{ run_id: "cpr-1" }, { run_id: "cpr-2" }],
+      run_total: 2,
       agent_sessions: [{ session_id: "as-1" }],
       agent_session_total: 1,
-      close_blockers: ["pipeline run cpr-2 is running"],
+      close_blockers: ["run cpr-2 is running"],
     },
     "cs-2": {
       calibration_session_id: "cs-2",
       objective: "Two-qubit gates on 0-1",
       status: "closed",
-      pipeline_runs: [],
+      runs: [],
       agent_sessions: [],
       close_blockers: [],
     },
@@ -70,8 +70,8 @@ describe("the calibration sessions shown in a chat", () => {
       calibration_session_id: "cs-new",
       objective: "Recalibrate qubit 3",
       status: "open",
-      pipeline_runs: [],
-      pipeline_run_total: 0,
+      runs: [],
+      run_total: 0,
       agent_sessions: [],
       agent_session_total: 0,
       close_blockers: [],
@@ -111,7 +111,7 @@ describe("the calibration sessions shown in a chat", () => {
   it("counts every child from the totals, beyond the listed page", () => {
     state.sessions["cs-1"] = {
       ...state.sessions["cs-1"],
-      pipeline_run_total: 140,
+      run_total: 140,
     };
     renderWithRouter(<ChatCalibrationSessions calibrationSessionIds={["cs-1"]} />);
     expect(screen.getByTestId("chat-calibration-session").textContent).toContain("140 runs");

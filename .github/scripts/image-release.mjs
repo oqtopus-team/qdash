@@ -36,6 +36,9 @@ export function imageTags(channel, version, shortSha) {
  *   deploy/compose.yaml installation pins), `vX.Y.Z`, `latest`, and `sha-<short>`;
  * - anything else only builds: pull requests and manual runs on any ref, an older or
  *   non-stable tag included, never fail on the release-tag checks.
+ * `python_version` spells the same version by PEP 440 (`X.Y.Z` or `X.Y.ZbN`), as the PyPI
+ * packages do: the root Dockerfile builds the qdash, qdash-sdk, and qdash-plugin-sdk wheels of
+ * the images with it (QDASH_VERSION).
  *
  * A tag is trusted only as publish-qdash-client.yml trusts it: the remote tag resolves to
  * the pushed commit, the commit is on main, and no branch shadows the tag. `git` answers
@@ -52,12 +55,15 @@ export function imageRelease({ tags, ref, event, build, sha, owner, git }) {
     // Only a push publishes. A manual run or a pull request validates the build on any ref,
     // an older or non-stable tag included, so it never checks the ref as a release tag: an
     // empty ref names no tag, which gives the next QDash beta as the version label.
-    const { version } = qdashRelease({ tags, ref: "", event, build });
-    return { should_push: false, channel: "check", version, tags: [], short_sha: shortSha, owner: registryOwner };
+    const { version, python } = qdashRelease({ tags, ref: "", event, build });
+    return {
+      should_push: false, channel: "check", version, python_version: python, tags: [], short_sha: shortSha,
+      owner: registryOwner,
+    };
   }
   // On a QDash tag this throws unless the tag is stable and no later release supersedes it.
   const release = qdashRelease({ tags, ref, event, build });
-  const { version } = release;
+  const { version, python } = release;
 
   let channel = "check";
   if (release.channel === "latest") {
@@ -75,6 +81,7 @@ export function imageRelease({ tags, ref, event, build, sha, owner, git }) {
     should_push: channel !== "check",
     channel,
     version,
+    python_version: python,
     tags: imageTags(channel, version, shortSha),
     short_sha: shortSha,
     owner: registryOwner,
@@ -157,6 +164,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       `should_push=${result.should_push}`,
       `channel=${result.channel}`,
       `version=${result.version}`,
+      `python_version=${result.python_version}`,
       `short_sha=${result.short_sha}`,
       `owner=${result.owner}`,
     ];

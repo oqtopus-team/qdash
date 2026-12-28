@@ -24,7 +24,7 @@ CHAIN = (CheckResonatorSpectroscopy, CheckQubitSpectroscopy, CheckRabi, CheckT1)
 
 
 def execute(task_class, backend, store, qid=QID, params=None):
-    """Run one task the way TaskExecutor does and publish its outputs to the store."""
+    """Run one task the way TaskRunner does and publish its outputs to the store."""
     task = task_class(params)
     task.resolve_inputs(backend, qid)
     task.prepare_run(backend, qid)

@@ -41,7 +41,7 @@ from qdash.dbmodel.run import LEGACY_SESSION_KEY_INDEX, RunDocument
 # Prefect flow names of the system deployments, and the kind of run each launches. Any other
 # flow is a saved workflow.
 SYSTEM_FLOW_KINDS = {
-    "calibration-pipeline": RunKind.PIPELINE,
+    "calibration-run": RunKind.SPEC,
     "single-task-executor": RunKind.TASK,
 }
 # Execution note keys the worker stamps on every step execution of a run.
@@ -312,7 +312,7 @@ def record_worker_run(
         status=RunDispatchStatus.DISPATCHED,
         dispatch_token=f"worker:{flow_run_id}",
         admission=RunAdmission.ADMITTED,
-        pipeline_name=run_name if kind == RunKind.PIPELINE else "",
+        pipeline_name=run_name if kind == RunKind.SPEC else "",
         flow_run_id=flow_run_id,
         requested_at=timestamp,
         updated_at=timestamp,

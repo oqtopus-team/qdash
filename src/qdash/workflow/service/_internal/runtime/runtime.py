@@ -1,41 +1,43 @@
-"""Internal execution runtime: one Execution's lifecycle, hardware and task execution.
+"""Internal calibration runtime: the Executions, hardware and tasks of one run.
 
-``ExecutionRuntime`` is what steps, strategies and workers operate on. It is not a
+``CalibrationRuntime`` is what steps, strategies and workers operate on. It is not a
 calibration session: a persistent ``CalibrationSession`` groups runs and holds no
 hardware, while a runtime exists for one run, owns its Executions, reservation and
 backend connection, and is gone when the run ends. Workflows do not create it:
-``CalibrationSession.run`` (and the legacy ``CalibService.run``) and the system flows
-build it from typed
+``CalibrationSession.run`` and the system flows build it from typed
 :class:`~qdash.workflow.service._internal.settings.RuntimeSettings`, and an
 isolated worker builds it from the :class:`WorkerSpec` its owner hands over.
 
 A runtime has one of two roles:
 
 - ``RuntimeRole.OWNER`` creates, starts and closes its Execution and holds the
-  hardware reservation (for a pipeline, across all of its steps).
+  hardware reservation (for a run, across all of its steps).
 - ``RuntimeRole.WORKER`` borrows its owner's Execution and reservation. It never
   claims an API-scheduled execution, takes or releases the lock, records a
   terminal status, updates chip history or talks to GitHub.
 
-Every owned Execution is opened and closed by :meth:`ExecutionRuntime.owned_execution`
+Every owned Execution is opened and closed by :meth:`CalibrationRuntime.owned_execution`
 (a calibration step: backend, tasks, calibration publication) or
-:meth:`ExecutionRuntime.transform_execution` (a transform step: history only, no
+:meth:`CalibrationRuntime.transform_execution` (a transform step: history only, no
 backend, no tasks, nothing published). Both record success, failure or
 cancellation, or leave the Execution open for the Prefect terminal hooks after an
-external termination signal (see :mod:`.execution_lifecycle`). Pipelines are driven
-by :mod:`qdash.workflow.service._internal.pipeline_runner`; configuration, calib data, reservation, topology, task
+external termination signal (see :mod:`.execution_lifecycle`). A run's steps are driven
+by :mod:`qdash.workflow.service._internal.execution.steps_runner`; configuration, calib data, reservation, topology, task
 finalization and publication live in the sibling modules of this package.
 """
 
 from __future__ import annotations
 
+import contextlib
 import enum
+import gc
 import logging
+import os
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Generator, Mapping, Sequence
     from contextlib import AbstractContextManager
 
     from qdash.common.execution_resources import ExecutionResourceScope
@@ -55,7 +57,7 @@ if TYPE_CHECKING:
         DistributedRun,
         TaskRunResult,
     )
-    from qdash.workflow.engine.task.context import TaskContext
+    from qdash.workflow.engine.task.context import TaskRunContext
     from qdash.workflow.service._internal.types import GitHubPushResultsDict
     from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
 
@@ -70,9 +72,12 @@ from qdash.workflow.engine.task_parameters import (
     normalize_task_settings,
     validate_task_names,
 )
-from qdash.workflow.service._internal import prefect_context
+from qdash.workflow.service._internal import run_identity
+from qdash.workflow.service._internal.memory_logging import (
+    log_memory_usage,
+    optional_run_logger,
+)
 from qdash.workflow.service._internal.runtime.execution_data import ExecutionDataAccess
-from qdash.workflow.service._internal.runtime.headless import disable_interactive_plotly
 from qdash.workflow.service._internal.runtime.reservation import RuntimeReservation
 from qdash.workflow.service._internal.runtime.topology import RuntimeTopology
 from qdash.workflow.service._internal.settings import (
@@ -83,6 +88,32 @@ from qdash.workflow.service._internal.settings import (
 )
 
 logger = logging.getLogger(__name__)
+
+PLOTLY_RENDERER_ENV = "PLOTLY_RENDERER"
+
+
+def disable_interactive_plotly() -> None:
+    """Make ``fig.show()`` a no-op unless ``PLOTLY_RENDERER`` names a renderer explicitly.
+
+    Backend fitting helpers and tasks call ``fig.show()``. On a host with a discoverable
+    browser (macOS, desktop Linux) Plotly then defaults to its ``"browser"`` renderer, which
+    starts a local HTTP server per figure; with many MUXes running in parallel that exhausts
+    socket buffers (``OSError: [Errno 55] No buffer space available``) and stalls the run.
+    Workflow execution never has a viewer, so the renderer is disabled unless the operator
+    chooses one.
+    """
+    if os.environ.get(PLOTLY_RENDERER_ENV, "").strip():
+        return
+    # Plotly reads this variable on first import and rejects a blank value, so a blank
+    # setting is treated as unset rather than passed through.
+    os.environ.pop(PLOTLY_RENDERER_ENV, None)
+    try:
+        import plotly.io as pio
+    except ImportError:
+        return
+    if pio.renderers.default:
+        logger.debug("Disabling Plotly renderer %r for headless execution", pio.renderers.default)
+    pio.renderers.default = ""
 
 
 def _with_settings(
@@ -110,7 +141,7 @@ class RuntimeRepositories:
     execution_repo: MongoExecutionRepository | None = None
 
 
-class ExecutionRuntime(ExecutionDataAccess):
+class CalibrationRuntime(ExecutionDataAccess):
     """The worker-side runtime of one run: its Executions, reservation and task execution."""
 
     def __init__(
@@ -156,7 +187,7 @@ class ExecutionRuntime(ExecutionDataAccess):
 
         self.qids: list[str] | None = None
         self.execution_id: str | None = lease.execution_id if lease is not None else None
-        # The persisted run and session of the last pipeline (note keys), and the step
+        # The persisted run and session of the last run (note keys), and the step
         # Executions it opened, oldest first; read by CalibrationSession.run's result.
         self.run_identity: dict[str, str] = {}
         self.run_execution_ids: list[str] = []
@@ -209,7 +240,7 @@ class ExecutionRuntime(ExecutionDataAccess):
 
     @property
     def task_parameters(self) -> dict[str, dict[str, Any]]:
-        """Per-task defaults resolved by QDash (pipeline specs and single-task runs)."""
+        """Per-task defaults resolved by QDash (calibration specs and single-task runs)."""
         return self.settings.task_defaults
 
     @property
@@ -284,19 +315,19 @@ class ExecutionRuntime(ExecutionDataAccess):
         return self._reservation.reserved_scope
 
     @property
-    def pipeline_active(self) -> bool:
-        """Whether a pipeline keeps the reservation held between its steps."""
-        return self._reservation.pipeline_active
+    def run_active(self) -> bool:
+        """Whether a run keeps the reservation held between its steps."""
+        return self._reservation.run_active
 
-    @pipeline_active.setter
-    def pipeline_active(self, active: bool) -> None:
-        self._reservation.pipeline_active = active
+    @run_active.setter
+    def run_active(self, active: bool) -> None:
+        self._reservation.run_active = active
 
     def ensure_execution_id(self) -> str:
         """Adopt the API reservation or mint a history ID, retaining the lock owner."""
         self.execution_id = self._reservation.ensure_execution_id(
             self.execution_id,
-            flow_run_id=prefect_context.read_flow_run_id_from_context(),
+            flow_run_id=run_identity.read_flow_run_id_from_context(),
             may_claim=not self.is_worker,
             project_id=self.project_id,
             chip_id=self.chip_id,
@@ -370,8 +401,8 @@ class ExecutionRuntime(ExecutionDataAccess):
         return self.execution_record
 
     @property
-    def task_context(self) -> TaskContext | None:
-        """Get the TaskContext from ExecutionRunner."""
+    def task_context(self) -> TaskRunContext | None:
+        """Get the TaskRunContext from ExecutionRunner."""
         if self._runner is None:
             return None
         return self._runner.current_task_context
@@ -588,13 +619,13 @@ class ExecutionRuntime(ExecutionDataAccess):
 
     def owned_execution(
         self, qids: list[str], *, connect_backend: bool = True
-    ) -> AbstractContextManager[ExecutionRuntime]:
+    ) -> AbstractContextManager[CalibrationRuntime]:
         """Open this owner's Execution for ``qids`` and close it however the block ends.
 
         Success completes the Execution (chip history, GitHub push). An exception
         fails it, a cancellation cancels it, and an external termination signal
         only releases resources so the Prefect terminal hooks record the outcome.
-        Outside a pipeline the reservation is released as well.
+        Outside a run the reservation is released as well.
         """
         return execution_lifecycle.owned_execution(self, qids, connect_backend=connect_backend)
 
@@ -602,12 +633,12 @@ class ExecutionRuntime(ExecutionDataAccess):
         """Record a transform step in its own Execution, without hardware.
 
         Opens the step's Execution under the next execution ID (the reserved one
-        for a pipeline's first step) with the same note as a calibration step,
+        for a run's first step) with the same note as a calibration step,
         but connects no backend, pulls no configuration, creates no task or
         data directories and publishes nothing: success only completes the
         Execution, with no chip history update or GitHub push. An exception
         fails it, a cancellation cancels it, and an external termination signal
-        leaves it open for the Prefect terminal hooks. The pipeline reservation
+        leaves it open for the Prefect terminal hooks. The run reservation
         is never released here.
         """
         return execution_lifecycle.transform_execution(self)
@@ -619,9 +650,7 @@ class ExecutionRuntime(ExecutionDataAccess):
 
     def calibration_note(self, run_name: str | None) -> dict[str, str]:
         """The calibration session and run of this flow run, resolved once per flow run."""
-        from qdash.workflow.service._internal.run_identity import calibration_note
-
-        return calibration_note(
+        return run_identity.calibration_note(
             project_id=self.project_id,
             chip_id=self.chip_id,
             username=self.username,
@@ -629,9 +658,43 @@ class ExecutionRuntime(ExecutionDataAccess):
         )
 
     def start_next_step(self, settings: RuntimeSettings) -> None:
-        """Forget the previous step's Execution while keeping the pipeline reservation."""
+        """Forget the previous step's Execution while keeping the run reservation."""
         self._initialized = False
         self._runner = None
         self._transform_record = None
         self.execution_id = None
         self.settings = settings
+
+
+@contextlib.contextmanager
+def borrowed_session(
+    spec: WorkerSpec, qids: list[str]
+) -> Generator[CalibrationRuntime, None, None]:
+    """Run as an isolated worker of ``spec``'s owner for ``qids``.
+
+    The worker inherits every measurement setting and the MUX mapping of its
+    owner and borrows the owner's Execution and reservation. Leaving the block only releases the
+    worker's backend: the owner records the terminal status, updates chip
+    history, pushes to GitHub and releases the reservation.
+
+    Memory usage is logged (best effort) after the session initializes, before
+    it releases its backend, and after garbage collection, so worker RSS growth
+    across rounds is visible in the run logs.
+    """
+    session = CalibrationRuntime(
+        spec.settings,
+        lease=spec.lease,
+        mux_mapping=spec.mux_mapping.to_mapping(),
+    )
+    session.initialize(qids)
+    run_logger = optional_run_logger()
+    log_memory_usage(run_logger, "worker_session_initialized", qids=len(qids))
+    try:
+        yield session
+    finally:
+        log_memory_usage(run_logger, "worker_session_before_release", qids=len(qids))
+        session.release_borrowed()
+        # A worker process serves many MUX rounds; collect the round's cyclic
+        # garbage (figures, sweep arrays) so its RSS does not drift upward.
+        gc.collect()
+        log_memory_usage(run_logger, "worker_session_after_gc", qids=len(qids))

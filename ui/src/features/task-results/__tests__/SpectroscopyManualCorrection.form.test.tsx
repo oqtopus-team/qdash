@@ -2,6 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { SpectroscopyManualCorrection } from "@/features/task-results/SpectroscopyManualCorrection";
+import { setActiveProjectId } from "@/lib/auth/session";
+import { fakeMutate } from "@/test/mutation";
 
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -15,16 +17,15 @@ vi.mock("@tanstack/react-query", () => ({
 }));
 
 vi.mock("@/client/calibration/calibration", () => ({
-  useUpdateCalibrationParameters: () => ({ mutate: mocks.mutate, ...mocks.state }),
+  useUpdateCalibrationParameters: (options?: object) => ({
+    mutate: fakeMutate(mocks.mutate, options),
+    ...mocks.state,
+  }),
 }));
 
 vi.mock("@/client/chip/chip", () => ({
   getGetChipQubitQueryKey: (chipId: string, qid: string) => ["qubit", chipId, qid],
   useGetChipQubit: () => ({ data: { data: { data: mocks.qubitData } } }),
-}));
-
-vi.mock("@/client/task/task", () => ({
-  getGetTaskResultQueryKey: (taskId: string) => ["task-result", taskId],
 }));
 
 vi.mock("@/components/charts/PlotlyRenderer", () => ({
@@ -72,6 +73,7 @@ function reviewButton() {
 afterEach(() => {
   cleanup();
   mocks.mutate.mockReset();
+  setActiveProjectId(null);
   mocks.invalidateQueries.mockReset();
   mocks.qubitData = {};
   mocks.state.isError = false;
@@ -151,9 +153,12 @@ describe("SpectroscopyManualCorrection form", () => {
   });
 
   it("saves only the changed values after confirmation", async () => {
-    mocks.mutate.mockImplementation((_variables, options) =>
-      options.onSuccess({ data: { task_id: "task-2" } }),
-    );
+    setActiveProjectId("project-1");
+    mocks.mutate.mockImplementation((_variables, options) => {
+      // The user opens another project before the answer arrives.
+      setActiveProjectId("project-2");
+      options.onSuccess({ data: { task_id: "task-2" } });
+    });
     openForm();
     fireEvent.change(field("readout_frequency"), { target: { value: " 10.3 " } });
     await waitFor(() => expect(reviewButton()).toBeEnabled());
@@ -182,7 +187,15 @@ describe("SpectroscopyManualCorrection form", () => {
     );
     expect(screen.getByTestId("github-result")).toHaveTextContent("task-2");
     expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["qubit", "chip-1", "Q00"] });
-    expect(mocks.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["task-result", "task-1"] });
+    const predicate = mocks.invalidateQueries.mock.calls
+      .map(([filters]) => filters.predicate)
+      .find((candidate) => candidate !== undefined);
+    const invalidates = (...queryKey: string[]) => predicate({ queryKey });
+    for (const path of ["/task-results", "/tasks/task-1/result"]) {
+      expect(invalidates(path)).toBe(true);
+      expect(invalidates("browse", "project-1", path)).toBe(true);
+      expect(invalidates("browse", "project-2", path)).toBe(false);
+    }
   });
 
   it("shows a server error separately from field errors", async () => {

@@ -10,11 +10,11 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from qdash.api.routers import calibration_pipeline
+from qdash.api.routers import calibration_run
 from qdash.api.routers.task_result import re_execute_task_result
-from qdash.api.schemas.calibration_pipeline import (
-    ExecutePipelineRequest,
-    ValidatePipelineResponse,
+from qdash.api.schemas.calibration_run import (
+    ExecuteCalibrationSpecRequest,
+    ValidateCalibrationSpecResponse,
 )
 from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.services.task_result_service import TaskResultService
@@ -64,7 +64,7 @@ class _Ledger:
 
 
 @pytest.mark.asyncio
-async def test_execute_pipeline_records_the_launch_in_a_worker_thread(
+async def test_execute_spec_records_the_launch_in_a_worker_thread(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     calls: list[tuple[bool, dict[str, Any]]] = []
@@ -72,20 +72,20 @@ async def test_execute_pipeline_records_the_launch_in_a_worker_thread(
     def record(**kwargs: Any) -> None:
         calls.append((_on_event_loop_thread(), kwargs))
 
-    monkeypatch.setattr(calibration_pipeline, "RunLedger", _Ledger)
-    monkeypatch.setattr(calibration_pipeline, "record_pipeline_launch", record)
-    origin = ReportedLaunchOrigin(source=LaunchSource.AGENT_TOOL, tool="qdash_run_pipeline")
-    validated = ValidatePipelineResponse(
+    monkeypatch.setattr(calibration_run, "RunLedger", _Ledger)
+    monkeypatch.setattr(calibration_run, "record_run_launch", record)
+    origin = ReportedLaunchOrigin(source=LaunchSource.AGENT_TOOL, tool="qdash_run_calibration")
+    validated = ValidateCalibrationSpecResponse(
         valid=True, backend_name="qubex_emulator", spec={"name": "p"}
     )
 
-    response = await calibration_pipeline.execute_pipeline(
-        request=ExecutePipelineRequest(
+    response = await calibration_run.execute_calibration_spec(
+        request=ExecuteCalibrationSpecRequest(
             chip_id="chip-1", spec={"name": "p"}, reported_origin=origin
         ),
         ctx=_stub(project_id="project-1", user=_stub(username="alice")),
         service=_stub(validate=lambda **_: validated),
-        flows=_stub(execute_calibration_pipeline=AsyncMock(return_value=DISPATCHED)),
+        flows=_stub(execute_calibration_spec=AsyncMock(return_value=DISPATCHED)),
         sessions=_stub(),
     )
 

@@ -7,7 +7,7 @@ license = "Apache-2.0"
 classifiers = ["Development Status :: 3 - Alpha"]
 # The base package (spec, adapter, session coordination, tasks, fits) runs wherever QDash runs,
 # so the API can discover the backend and list its tasks. Running a task on a cluster needs the
-# `backend` extra.
+# `worker` extra.
 requires-python = ">=3.11,<3.14"
 # The plugin imports only qdash.plugin_sdk from QDash. The QDash worker that loads it ships the
 # same package, so the plugin's tasks register with the worker's task registry.
@@ -24,13 +24,17 @@ dependencies = [
 # frame_rotation_2pi); their sequences follow experiments run with qm-qua 1.6 and QuAM 0.6.
 # States built with quam-builder (FixedFrequencyQuam, FluxTunableQuam) also need quam-builder in
 # the worker; see the README.
-backend = [
+worker = [
     "qm-qua>=1.2.0,<2",
     "quam>=0.4.0,<1",
 ]
 
 [project.entry-points."qdash.plugins"]
 qm = "qdash_qm.plugin:PLUGIN"
+
+[tool.qdash.registry]
+worker-python = "3.12"
+experimental = true
 
 [build-system]
 requires = ["hatchling"]
@@ -47,13 +51,13 @@ src = ["src", "../../sdks/plugin-python/src", "../../src"]
 [tool.ruff.lint.extend-per-file-ignores]
 "tests/**" = ["ANN", "S101", "S603", "T201", "RUF002"]
 
-# Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden (nix develop).
+# Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden.
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]
 addopts = "--tb=short"
 markers = [
-    "real_backend: runs on the real backend library from the plugin's backend extra; skipped without it",
+    "real_backend: runs on the real backend library from the plugin's worker extra; skipped without it",
 ]
 
 # `uv run --project ../.. ty check` from this directory type checks the plugin against the

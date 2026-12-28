@@ -8,6 +8,6 @@
 import type { ReportedLaunchOrigin } from './reportedLaunchOrigin';
 
 /**
- * How the caller that launched this execution's pipeline said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it
+ * How the caller that launched this execution's run said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it
  */
 export type ExecutionResponseDetailReportedOrigin = ReportedLaunchOrigin | null;

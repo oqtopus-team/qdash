@@ -30,9 +30,9 @@ from qdash.plugin_sdk.parameters import (
     _is_bool_like,
     compatible_value_type,
 )
+from qdash.plugin_sdk.progress import ProgressPlan
 from qdash.plugin_sdk.qubit import resolve_qid
 from qdash.plugin_sdk.results import PostProcessResult, RunResult, _is_finite_real
-from qdash.plugin_sdk.run_params import RunParam
 from qdash.plugin_sdk.units import Unit
 
 __all__ = ["BaseTask", "TaskInputs"]
@@ -104,7 +104,6 @@ class BaseTask(ABC):
         if error is not None:
             raise error
         cls.__qdash_definition_order__ = next(_DEFINITION_ORDER)
-        _merge_run_params(cls)
         task_name = cls.name
         # Intermediate base classes (empty name) are neither validated nor registered.
         if not task_name:
@@ -137,12 +136,12 @@ class BaseTask(ABC):
             name: declaration.create_model()
             for name, declaration in self.__class__.run_spec.items()
         }
-        # Set by TaskExecutor after a complete re-execution snapshot is applied.
+        # Set by TaskRunner after a complete re-execution snapshot is applied.
         self.input_parameters_from_snapshot = False
-        # Explicit calibration input overrides; TaskExecutor applies them after
+        # Explicit calibration input overrides; TaskRunner applies them after
         # resolve_inputs so they replace the database or snapshot baseline.
         self.input_overrides: dict[str, Any] = {}
-        # Explicit run parameter values; TaskExecutor applies them on top of a
+        # Explicit run parameter values; TaskRunner applies them on top of a
         # re-execution snapshot, which otherwise replaces every run parameter.
         self.run_overrides: dict[str, Any] = {}
 
@@ -175,13 +174,13 @@ class BaseTask(ABC):
     def extract_raw_data(self, backend: BaseBackend, qid: str, run_result: RunResult) -> list[Any]:
         """Return ``qid``'s raw artifacts to persist before postprocessing.
 
-        The executor calls this right after ``run()`` and saves each item as one NetCDF
+        The task runner calls this right after ``run()`` and saves each item as one NetCDF
         file before ``postprocess()`` runs, so the data is kept even when the fit fails or
         ``postprocess()`` raises. Return :class:`~qdash.plugin_sdk.NetCDFArtifact` objects,
         such as :class:`~qdash.plugin_sdk.PreFitRawData`, or plain numeric arrays, which
         QDash wraps in :class:`~qdash.plugin_sdk.ArrayRawData`. In a batch whose
         :attr:`batch_runner` extracts nothing (its ``extract_raw_data`` returns ``None``),
-        the executor calls this once per qid with the batch ``run_result``.
+        the task runner calls this once per qid with the batch ``run_result``.
         """
         return []
 
@@ -196,9 +195,9 @@ class BaseTask(ABC):
     ) -> dict[str, InputParameterModel]:
         """Return one MUX member's own stored calibration inputs for its result record.
 
-        A MUX-level task runs once for the representative qubit, and the executor
+        A MUX-level task runs once for the representative qubit, and the task runner
         records each other member's result without running :meth:`resolve_inputs` for it.
-        The executor calls this for each such member so its record and provenance
+        The task runner calls this for each such member so its record and provenance
         name the calibration values stored for that member. It must not change
         the task's own ``input_parameters``, which belong to the representative.
         Inputs that are not stored are left out. The default returns no inputs.
@@ -208,13 +207,23 @@ class BaseTask(ABC):
     def resolve_run_parameters(self, backend: BaseBackend, qid: str) -> None:
         """Resolve backend- or input-dependent run parameters before they are recorded.
 
-        In ``TaskExecutor.execute()`` this runs after :meth:`resolve_inputs`, explicit
+        In ``TaskRunner.execute()`` this runs after :meth:`resolve_inputs`, explicit
         input overrides, and effective-input validation, so ``input_parameters`` hold
         their final values; it runs before ``prepare_run()`` and ``run()``.
         Batch execution calls the :attr:`batch_runner`'s ``resolve_inputs`` instead,
         so inputs there come from the runner, a snapshot, or the task defaults. Keep
         explicit and snapshot run parameter values.
         """
+
+    def get_progress_plan(self) -> ProgressPlan | None:
+        """Return the bounds on the backend progress phases this task emits, or ``None``.
+
+        A task whose backend reports several sequential measurement phases overrides
+        this to declare their minimum and maximum count. The task runner calls it after
+        inputs, overrides, and run parameters are resolved, so the plan may depend on
+        them. The default declares no plan.
+        """
+        return None
 
     def _convert_value_to_type(self, value: Any, value_type: str) -> Any:
         """Convert value to the specified type.
@@ -272,7 +281,7 @@ class BaseTask(ABC):
             self._set_run_parameters(params["input_parameters"])
         # Explicit run parameter values set for this task
         if "run" in params:
-            self._set_run_overrides(params["run"])
+            self.set_run_overrides(params["run"])
 
         # Calibration input overrides. ``calibration_inputs`` is the legacy key.
         if "calibration_inputs" in params:
@@ -308,15 +317,23 @@ class BaseTask(ABC):
                 self.run_parameters[name].value = converted_value
                 self.run_parameters[name].value_type = value_type
 
-    def _set_run_overrides(self, overrides: Mapping[str, Any]) -> None:
+    def set_run_overrides(self, overrides: Mapping[str, Any]) -> None:
         """Set and record explicit run parameter values.
 
+        Each value is converted to the parameter's type, stored on ``run_parameters``,
+        and recorded in ``run_overrides`` so it survives a re-execution snapshot.
         Unlike ``_set_run_parameters``, an undeclared name fails because the value
         was set for this task specifically.
 
         Args:
         ----
             overrides: Run parameter names mapped to a value or ``{"value": ...}``
+
+        Raises:
+        ------
+            ValueError: A name is not declared in ``run_spec``, a value is missing, or a
+                value cannot be converted to the parameter's type.
+            TypeError: An ``int`` or ``float`` value is neither a number nor a string.
 
         """
         for name, data in overrides.items():
@@ -331,6 +348,10 @@ class BaseTask(ABC):
             self.run_parameters[name].value = converted_value
             self.run_parameters[name].value_type = value_type
             self.run_overrides[name] = converted_value
+
+    def _set_run_overrides(self, overrides: Mapping[str, Any]) -> None:
+        """Backward-compatible alias of :meth:`set_run_overrides`."""
+        self.set_run_overrides(overrides)
 
     def _resolve_run_value_type(self, name: str, requested: Any) -> str:
         """Return the ``value_type`` a run value sets on the parameter ``name``.
@@ -354,7 +375,7 @@ class BaseTask(ABC):
 
         Values are validated against ``input_spec`` here, so an undeclared name or a
         forbidden override fails when the task is created rather than being dropped.
-        TaskExecutor applies the recorded values after :meth:`resolve_inputs`.
+        TaskRunner applies the recorded values after :meth:`resolve_inputs`.
 
         Args:
         ----
@@ -829,6 +850,10 @@ class TaskInputs:
                 not finite, or (for an ``"int"`` input) not integral.
             TypeError: ``key`` is not a definition, or the value is not a number.
         """
+        return self._read_required(key)
+
+    def _read_required(self, key: ParameterDef[_V] | ParameterRef[_V]) -> _V:
+        """Return the input ``key`` names, or raise ``ValueError`` when it is missing."""
         name = self._resolve(key)
         model = self._task.input_parameters.get(name)
         description = self._task._describe("input", name)
@@ -919,81 +944,6 @@ def _output_values(
             raise ValueError(f"Output {name!r} is given more than once")
         given[name] = item
     return given
-
-
-def _merge_run_params(cls: type[BaseTask]) -> None:
-    """Merge the ``RunParam`` attributes of ``cls`` and its bases into ``cls.run_spec``.
-
-    A class without any ``RunParam`` keeps its ``run_spec`` untouched. Otherwise
-    ``cls.run_spec`` becomes a new dict and no base class's dict is changed. When the class
-    declares ``run_spec`` itself, the dict holds the inherited ``RunParam`` specs, then the
-    class's ``RunParam`` specs and ``run_spec`` entries in the order the class body writes
-    them. Otherwise it holds the inherited ``run_spec`` without the entries an inherited
-    ``RunParam`` contributed, followed by the spec of every ``RunParam`` in effect, base
-    classes first. A subclass replaces an inherited ``RunParam`` by assigning another to the
-    same attribute.
-
-    Raises:
-        TypeError: A ``RunParam`` replaces another kind of attribute of a base class, or
-            another kind of attribute replaces an inherited ``RunParam``, or two run
-            parameters (two ``RunParam`` attributes, or a ``RunParam`` and an entry of the
-            ``run_spec`` the class itself declares) use the same name.
-    """
-    effective: dict[str, RunParam[Any]] = {}
-    contributed: set[str] = set()
-    plain: set[str] = set()
-    for klass in reversed(cls.__mro__):
-        for attribute, value in vars(klass).items():
-            if isinstance(value, RunParam):
-                if attribute in plain:
-                    raise TypeError(
-                        f"{cls.__name__}.{attribute}: run parameter {value.key!r} replaces an "
-                        "attribute of a base class; rename the attribute and pass name= to "
-                        "keep the run parameter name"
-                    )
-                effective[attribute] = value
-                contributed.add(value.key)
-            elif attribute in effective:
-                raise TypeError(
-                    f"{klass.__name__}.{attribute} replaces run parameter "
-                    f"{effective[attribute].key!r} inherited as a RunParam"
-                )
-            else:
-                plain.add(attribute)
-    if not effective:
-        return
-    descriptor_specs: dict[str, RunParameterSpec] = {}
-    for attribute, descriptor in effective.items():
-        if descriptor.key in descriptor_specs:
-            raise TypeError(
-                f"{cls.__name__}.{attribute} declares run parameter {descriptor.key!r}, "
-                "which another RunParam attribute already declares"
-            )
-        descriptor_specs[descriptor.key] = descriptor.spec
-    own = vars(cls)
-    declared = own.get("run_spec")
-    if declared is None:
-        base = {key: spec for key, spec in cls.run_spec.items() if key not in contributed}
-        cls.run_spec = {**base, **descriptor_specs}
-        return
-    duplicated = sorted(set(declared) & set(descriptor_specs))
-    if duplicated:
-        raise TypeError(
-            f"{cls.__name__} declares run parameter "
-            f"{', '.join(repr(key) for key in duplicated)} in both run_spec and a RunParam"
-        )
-    # Inherited RunParams first, then the class's own declarations in the order written.
-    merged = {
-        descriptor.key: descriptor.spec
-        for attribute, descriptor in effective.items()
-        if own.get(attribute) is not descriptor
-    }
-    for attribute, value in own.items():
-        if attribute == "run_spec":
-            merged.update(declared)
-        elif isinstance(value, RunParam):
-            merged[value.key] = value.spec
-    cls.run_spec = merged
 
 
 def _expand_sweep(value_type: str, bounds: tuple[Any, ...], description: str) -> list[int | float]:

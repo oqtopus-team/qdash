@@ -22,6 +22,7 @@ from qdash.datamodel.project_import import (
 if TYPE_CHECKING:
     from qdash.api.schemas.project_import import ProjectImportRequest
     from qdash.api.services.project_import.plan import ImportPlan, PlannedItem
+    from qdash.api.services.project_import.source import ImportSource
     from qdash.datamodel.project_import import ImportStatus
 
 
@@ -87,6 +88,7 @@ def build_record(
     import_id: str,
     destination_project_id: str,
     request: ProjectImportRequest,
+    source: ImportSource,
     plan: ImportPlan,
     progress: ApplyProgress,
     actor: str,
@@ -128,8 +130,8 @@ def build_record(
     return ProjectImportRecordModel(
         import_id=import_id,
         project_id=destination_project_id,
-        source_project_id=request.source_project_id,
-        source_chip_id=request.source_chip_id,
+        source_project_id=source.source_project_id,
+        source_chip_id=source.source_chip_id,
         target_chip_id=request.resolved_target_chip_id,
         actor=actor,
         actor_user_id=actor_user_id,
@@ -148,6 +150,10 @@ def build_record(
             progress.activity.activity_id if progress.activity is not None else ""
         ),
         status=status,
+        source_kind=source.source_kind,
+        source_namespace=source.source_namespace,
+        archive_digest=source.archive_digest,
+        exported_at=source.exported_at,
     )
 
 
@@ -167,6 +173,10 @@ def to_summary(record: ProjectImportRecordModel) -> ProjectImportSummary:
         chip_created=record.chip_created,
         provenance_activity_id=record.provenance_activity_id,
         status=record.status,
+        source_kind=record.source_kind,
+        source_namespace=record.source_namespace,
+        archive_digest=record.archive_digest,
+        exported_at=record.exported_at,
     )
 
 

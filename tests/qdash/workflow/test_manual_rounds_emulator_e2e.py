@@ -3,7 +3,7 @@
 The flow is saved through the API, previewed through ``GET /flows/{name}/execution-plan``
 and executed through ``POST /flows/{name}/execute`` exactly as the workflow editor does.
 The dispatched entrypoint then runs in-process with the recorded parameters and run
-context: CalibService, the pipeline preflight, the hardware reservation, the manual
+context: CalibrationSession, the pipeline preflight, the hardware reservation, the manual
 round checks against the emulator chip's wiring and coupling documents, and the steps run
 for real on the in-memory MongoDB of ``tests/conftest.py``.
 
@@ -45,17 +45,16 @@ FLOW_NAME = "manual_rounds"
 SOURCE = """
 from prefect import flow
 
-from qdash.workflow import TaskCall
-from qdash.workflow.service import CalibService
-from qdash.workflow.service.steps import OneQubit, TwoQubit
-from qdash.workflow.service.targets import QubitTargets
+from qdash.calibration import OneQubit, QubitTargets, TaskCall, TwoQubit
+from qdash.workflow import CalibrationSession, resolve_calib_context
 
 ONE_QUBIT_ROUNDS = QUBITS
 
 
 @flow
 def manual_rounds(username, chip_id, project_id=None, flow_name=None):
-    cal = CalibService(username, chip_id, project_id=project_id, flow_name=flow_name)
+    context = resolve_calib_context(username, chip_id, project_id=project_id)
+    session = CalibrationSession.from_context(context)
     steps = [
         OneQubit(
             step_id="rabi_rounds",
@@ -70,7 +69,7 @@ def manual_rounds(username, chip_id, project_id=None, flow_name=None):
             tasks=[TaskCall(name="CheckCrossResonance")],
         ),
     ]
-    return cal.run(QubitTargets(["0", "8", "1", "9", "4", "5"]), steps=steps)
+    return session.run(QubitTargets(["0", "8", "1", "9", "4", "5"]), steps=steps)
 """
 PAIRS = '[[("0", "1"), ("4", "5")], [("8", "9")]]'
 QUBITS = '[["0", "8"], ["1", "9"]]'
@@ -92,18 +91,19 @@ class _Workers:
 
 @pytest.fixture
 def workers(monkeypatch: pytest.MonkeyPatch) -> _Workers:
-    from qdash.workflow.service._internal import scheduling_tasks
+    from qdash.workflow.service._internal.execution import parallel_tasks
 
     record = _Workers()
-    monkeypatch.setattr(scheduling_tasks, "run_qubit_calibrations_parallel", record.qubits)
-    monkeypatch.setattr(scheduling_tasks, "run_coupling_calibrations_parallel", record.pairs)
+    monkeypatch.setattr(parallel_tasks, "run_qubit_calibrations_parallel", record.qubits)
+    monkeypatch.setattr(parallel_tasks, "run_coupling_calibrations_parallel", record.pairs)
 
     def forbidden(*_: Any, **__: Any) -> Any:
         raise AssertionError("manual rounds must not be scheduled automatically")
 
     monkeypatch.setattr("qdash.workflow.engine.CRScheduler", forbidden)
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.strategy.get_one_qubit_strategy", forbidden
+        "qdash.workflow.service._internal.execution.one_qubit_strategy.get_one_qubit_strategy",
+        forbidden,
     )
     return record
 
@@ -239,7 +239,8 @@ def test_invalid_pairs_are_reported_by_the_preview_and_stop_the_run(
     messages = [i["message"] for s in plan["runs"][0]["steps"] for i in s["issues"]]
     assert any("share qubit 1" in message for message in messages)
 
-    with pytest.raises(ManualRoundsError, match="share qubit 1"):
+    # The step definition itself is invalid, so the run stops before the pipeline preflight.
+    with pytest.raises(ValueError, match=r"steps\[1\].*(?s:.)*share qubit 1"):
         _execute(test_client, coordinator, monkeypatch)
     assert workers.calls == []
 

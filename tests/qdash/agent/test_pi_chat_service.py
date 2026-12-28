@@ -505,6 +505,21 @@ def test_runtime_headers_explicit_token_takes_precedence(monkeypatch):
     assert runtime_headers() == {"Authorization": "Bearer explicit-secret"}
 
 
+@pytest.mark.parametrize("blank", ["", "  ", "\t\n"])
+def test_runtime_headers_treat_a_blank_token_as_unset(monkeypatch, tmp_path, blank):
+    from qdash.api.services.agent.pi_chat import runtime_headers
+
+    monkeypatch.setenv("AGENT_RUNTIME_TOKEN", blank)
+    monkeypatch.delenv("AGENT_RUNTIME_TOKEN_FILE", raising=False)
+    with pytest.raises(RuntimeError, match="credential is unavailable"):
+        runtime_headers()
+
+    token_file = tmp_path / "token"
+    token_file.write_text("runtime-secret\n")
+    monkeypatch.setenv("AGENT_RUNTIME_TOKEN_FILE", str(token_file))
+    assert runtime_headers() == {"Authorization": "Bearer runtime-secret"}
+
+
 def test_runtime_headers_missing_credentials_fail_closed(monkeypatch, tmp_path):
     from qdash.api.services.agent.pi_chat import runtime_headers
 

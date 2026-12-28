@@ -1,9 +1,9 @@
 ---
-title: "Calibration Pipeline Spec"
-description: "The version 3 pipeline spec format for selecting targets and ordered task calls."
+title: "Calibration Spec"
+description: "The version 3 calibration spec format for selecting targets and ordered task calls."
 ---
 
-A version 3 pipeline spec selects targets and ordered task calls without Python source.
+A version 3 calibration spec selects targets and ordered task calls without Python source.
 
 ```json
 {
@@ -30,12 +30,12 @@ Tags combine the spec's tags and the execute request's tags; `pipeline` is not a
 
 | Endpoint | Access | Purpose |
 | --- | --- | --- |
-| `GET /calibration-pipelines/catalog` | Read | Supported steps, tasks, modes, and spec schema |
-| `POST /calibration-pipelines/validate` | Read | Problems, warnings, and resolved plan |
-| `POST /calibration-pipelines/execute` | Edit | Validate and dispatch to the system worker |
-| `POST /calibration-pipelines/plans` | Edit | Validate and save an immutable proposal |
-| `GET /calibration-pipelines/plans/{plan_id}` | Edit, creator | Read the stored preview, including its expiry status |
-| `POST /calibration-pipelines/plans/{plan_id}/execute` | Edit, creator | Recheck and dispatch the approved proposal |
+| `GET /calibration-runs/catalog` | Read | Supported steps, tasks, modes, and spec schema |
+| `POST /calibration-runs/validate` | Read | Problems, warnings, and resolved plan |
+| `POST /calibration-runs/execute` | Edit | Validate and dispatch to the system worker |
+| `POST /calibration-runs/plans` | Edit | Validate and save an immutable proposal |
+| `GET /calibration-runs/plans/{plan_id}` | Edit, creator | Read the stored preview, including its expiry status |
+| `POST /calibration-runs/plans/{plan_id}/execute` | Edit, creator | Recheck and dispatch the approved proposal |
 
 Validation returns `valid: false` with paths into the spec. Execute rejects invalid specs with
 422 and missing worker registration with 503. Validation's `plan_digest` identifies the spec;
@@ -88,7 +88,7 @@ QDash reads only `spec_version: 3` and converts nothing. A missing `spec_version
 version 2, or a removed step type fails validation with one problem per offending path, such as
 `spec_version` or `steps[0]`, plus a final `spec_version` problem describing every version 3
 change. The worker rejects a queued older spec with the same message
-(`UnsupportedPipelineSpecError`). Rewrite the spec as described in
+(`UnsupportedCalibrationSpecError`). Rewrite the spec as described in
 [Migrating from version 2](#migrating-from-version-2) and resubmit it.
 
 ### Preflight checks
@@ -112,30 +112,24 @@ Unavailable task catalogs or unsupported Qubex topology fail validation rather t
 `OneQubit` and `TwoQubit` run exactly the task calls listed in their required `tasks`, in order,
 on every target. Only `BringUp` has a default task list (`BRINGUP_TASKS`). Calibration steps
 need unique `step_id` values matching `^[a-z][a-z0-9_]{0,63}$`; an omitted ID defaults to
-`one_qubit`, `two_qubit`, or `bringup`, so set it when a pipeline runs the same type twice.
+`one_qubit`, `two_qubit`, or `bringup`, so set it when a spec runs the same type twice.
 To configure each qubit before its tasks, put a `{"name": "Configure"}` call first in `tasks`.
 `BringUp`, `OneQubit`, and `TwoQubit` accept `continue_on_failure`, which keeps a target's later
 calls running after one fails; it defaults to `False`. See the [failure policy](/developer-guide/workflow/task-calls/#failure-policy).
 
-The first `OneQubit` step runs on the pipeline targets. After a filter or an earlier `OneQubit`
+The first `OneQubit` step runs on the spec targets. After a filter or an earlier `OneQubit`
 or `BringUp` step, it runs on the current candidate qubits. `TwoQubit` runs on the candidate
 couplings. `ConfigureAll` uses step-level `mux_ids` when set, otherwise target-derived MUX IDs;
 either overrides `call.run.mux_ids`. Define per-task settings on each `TaskCall`; see
 [Task Calls](/developer-guide/workflow/task-calls/).
 
-### Standard task lists
+### Default task lists
 
-`qdash.datamodel.calibration_pipeline` defines the standard call sequences, and
-`qdash.workflow.service.tasks` re-exports them. Pass one as a step's `tasks`, or copy its calls
-into a JSON spec; the catalog lists the tasks a chip supports.
-
-| List | Calls |
-| --- | --- |
-| `BRINGUP_TASKS` | Resonator and qubit spectroscopy, control amplitude, adaptive chevron |
-| `CHECK_1Q_TASKS` | `CheckRabi`, `CreateHPIPulse`, `CreatePIPulse` |
-| `FULL_1Q_TASKS_AFTER_CHECK` | Rabi, HPI/PI and DRAG pulses, readout classification, T1, T2 echo, coherence limit, RB, X90 interleaved RB |
-| `FULL_1Q_TASKS` | `CHECK_1Q_TASKS` then `FULL_1Q_TASKS_AFTER_CHECK`, with call IDs for the repeated tasks |
-| `FULL_2Q_TASKS` | Cross resonance, ZX90, Bell state and tomography, 2Q coherence limit, ZX90 interleaved RB |
+Only `BringUp` has a default task list: `BRINGUP_TASKS`, defined in
+`qdash.datamodel.calibration_spec` and re-exported by `qdash.workflow.service.tasks`. It runs
+resonator and qubit spectroscopy, control amplitude, and adaptive chevron. `OneQubit` and
+`TwoQubit` have no default; list the calls each one runs in its `tasks`. The catalog lists the
+tasks a chip supports.
 
 ### Execution Modes
 
@@ -182,10 +176,10 @@ Set `spec_version` to 3 and apply these replacements; validation names each one 
 
 | Version 2 | Version 3 |
 | --- | --- |
-| `OneQubitCheck` | `OneQubit` with `step_id: "one_qubit_check"` and `CHECK_1Q_TASKS` |
-| `OneQubitFineTune` | `OneQubit` with `step_id: "one_qubit_fine_tune"` and `FULL_1Q_TASKS_AFTER_CHECK` |
+| `OneQubitCheck` | `OneQubit` with `step_id: "one_qubit_check"` and explicit `tasks` |
+| `OneQubitFineTune` | `OneQubit` with `step_id: "one_qubit_fine_tune"` and explicit `tasks` |
 | `CustomOneQubit` | `OneQubit` with the same `tasks` |
-| `TwoQubitCalibration` | `TwoQubit` with `step_id: "two_qubit_calibration"` and `FULL_2Q_TASKS` |
+| `TwoQubitCalibration` | `TwoQubit` with `step_id: "two_qubit_calibration"` and explicit `tasks` |
 | `CustomTwoQubit` | `TwoQubit` with the same `tasks` |
 | `step_name` | `step_id` |
 | `configure: true` | A `{"name": "Configure"}` call first in `tasks` |
@@ -219,13 +213,13 @@ The `call_id` defaults to the task name; use the call's own `call_id` when the s
 task more than once.
 
 A filter without `step` now also reads a `BringUp` step and no longer skips `OneQubit` steps
-that replaced custom steps. A former `OneQubitCheck` always ran on the pipeline targets; a
+that replaced custom steps. A former `OneQubitCheck` always ran on the spec targets; a
 `OneQubit` after a filter or another one-qubit step runs on the candidates.
 
 ## Following a run
 
 Every reached step creates an execution, including filters and schedule generation. Execution
-details expose the whole `pipeline`, with `key` identifying each step occurrence and `transform`
+details expose the whole `run_progress`, with `key` identifying each step occurrence and `transform`
 carrying a transform's recorded outcome. Measurements retain task counts and figures. Use the
 aggregate rather than treating completion of the first step as completion of the run.
 
@@ -236,7 +230,7 @@ task list. Existing history is not backfilled.
 
 ## Where the pieces live
 
-Spec models, catalog, and validation live under `src/qdash/datamodel/calibration_pipeline/` (with
+Spec models, catalog, and validation live under `src/qdash/datamodel/calibration_spec/` (with
 shared calls in `src/qdash/datamodel/task_call.py`); worker execution and steps live in
-`src/qdash/workflow/service/_internal/flows/pipeline_flow.py` and `src/qdash/workflow/service/steps/`. Run
+`src/qdash/workflow/service/_internal/flows/calibration_run_flow.py` and `src/qdash/workflow/service/steps/`. Run
 `task test-api` and `task test-workflow` after changes.

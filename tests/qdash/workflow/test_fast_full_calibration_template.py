@@ -5,6 +5,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from qdash.calibration import sweep
 from qdash.workflow.service.steps import (
     ConfigureAll,
     FilterByMetric,
@@ -25,11 +26,11 @@ from tests.qdash.workflow.task_call_helpers import names, settings
 fast_full_module = importlib.import_module("qdash_qubex.templates.fast_full_calibration")
 
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> None:
-    install_fake_session(monkeypatch, fast_full_module, FakeCalibService)
+    install_fake_session(monkeypatch, fast_full_module, FakeSession)
 
     result = fast_full_module.fast_full_calibration(
         username="alice",
@@ -67,7 +68,7 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
         "CheckRabi",
         "CreateHPIPulse",
         "CheckHPIPulse",
-        "CheckRamsey",
+        "CheckAdaptiveRamsey",
     ]
     assert "CheckT1" not in names(one_qubit_check.tasks)
     assert "CheckT2Echo" not in names(one_qubit_check.tasks)
@@ -84,7 +85,7 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
 
 
 def test_fast_full_calibration_reconfigures_before_fine_tune(monkeypatch) -> None:
-    install_fake_session(monkeypatch, fast_full_module, FakeCalibService)
+    install_fake_session(monkeypatch, fast_full_module, FakeSession)
 
     steps = fast_full_module.fast_full_calibration(username="alice", chip_id="64Q", mux_ids=[0, 1])[
         "steps"
@@ -103,7 +104,7 @@ def test_fast_full_calibration_reconfigures_before_fine_tune(monkeypatch) -> Non
 
 
 def test_fast_full_calibration_second_configure_keeps_filtered_candidates(monkeypatch) -> None:
-    install_fake_session(monkeypatch, fast_full_module, FakeCalibService)
+    install_fake_session(monkeypatch, fast_full_module, FakeSession)
     monkeypatch.setattr("qdash.workflow.service.steps.box_setup.get_run_logger", MagicMock)
 
     result = fast_full_module.fast_full_calibration(username="alice", chip_id="64Q", mux_ids=[0, 1])
@@ -122,7 +123,7 @@ def test_fast_full_calibration_second_configure_keeps_filtered_candidates(monkey
 
 
 def test_fast_full_calibration_requires_explicit_mux_ids(monkeypatch) -> None:
-    install_fake_session(monkeypatch, fast_full_module, FakeCalibService)
+    install_fake_session(monkeypatch, fast_full_module, FakeSession)
 
     with pytest.raises(ValueError, match="mux_ids is required"):
         fast_full_module.fast_full_calibration(username="alice", chip_id="64Q")
@@ -151,13 +152,12 @@ MEASUREMENT_INTERVALS = {
     "CheckHPIPulse": 384 * 1024,
     "CheckPIPulse": 384 * 1024,
     "CheckRabi": 256 * 1024,
-    "CheckRamsey": 384 * 1024,
     "CheckZX90": 384 * 1024,
 }
 
 
 def test_fast_full_calibration_sets_durations_on_every_pulse_call(monkeypatch) -> None:
-    install_fake_session(monkeypatch, fast_full_module, FakeCalibService)
+    install_fake_session(monkeypatch, fast_full_module, FakeSession)
 
     result = fast_full_module.fast_full_calibration(username="alice", chip_id="64Q", mux_ids=[0])
 
@@ -173,6 +173,15 @@ def test_fast_full_calibration_sets_durations_on_every_pulse_call(monkeypatch) -
     )
     expected_runs["ReadoutClassification"] = {"shots": 16384, "interval": 512 * 1024}
     expected_settings = {name: settings(run=run) for name, run in expected_runs.items()}
+    expected_settings["CheckAdaptiveRamsey"] = settings(
+        run={
+            "coarse_time_range": sweep.arange(0, 10_001, 100),
+            "coarse_detuning": 0.001,
+            "fine_time_range": sweep.arange(0, 50_001, 500),
+            "fine_detuning": 0.0002,
+            "interval": 384 * 1024,
+        }
+    )
     expected_settings["CheckCrossResonance"] = settings(
         run={
             "adiabatic_safe_factor": 0.80,

@@ -11,10 +11,10 @@ the scheduler packs box-atomic MUX chunks into at most ``max_parallel_workers``
 worker processes, and each process runs every call once over the active qubits
 of its chunk: it measures one local slot of every MUX at a time, so no two qubits
 of one MUX are measured together, and splits a large group into several Qubex
-calls to bound the waveforms it holds in memory. Pulse creation, CheckT2Echo and
-the readout optimizations run the qubits of a group one after another inside the
-process. ``max_parallel_workers`` trades speed for memory: fewer workers hold
-fewer Qubex sessions at once.
+calls to bound the waveforms it holds in memory. Pulse creation, CheckT2Echo,
+CheckAdaptiveRamsey, and readout optimizations run the qubits of a group one
+after another inside the process. Fewer ``max_parallel_workers`` hold fewer
+Qubex sessions in memory at once.
 
 A qubit that fails a task skips the later tasks; a qubit Qubex leaves out of a
 multi-target result fails alone. A chunk whose task raises an ordinary error
@@ -164,7 +164,16 @@ def one_qubit_batch(
                         "time_range": sweep.logspace(math.log10(100), math.log10(1_000_000), 41),
                     },
                 ),
-                TaskCall(name="CheckRamsey", run={"interval": STANDARD_INTERVAL}),
+                TaskCall(
+                    name="CheckAdaptiveRamsey",
+                    run={
+                        "coarse_time_range": sweep.arange(0, 10_001, 100),
+                        "coarse_detuning": 0.001,
+                        "fine_time_range": sweep.arange(0, 50_001, 500),
+                        "fine_detuning": 0.0002,
+                        "interval": STANDARD_INTERVAL,
+                    },
+                ),
             ],
         ),
     ]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, ClassVar
 
+import numpy as np
 from qubex.contrib.experiment import estimate_ef_frequency_from_chevron_adaptive
 from qubex.measurement.measurement_defaults import DEFAULT_INTERVAL, DEFAULT_SHOTS
 from typing_extensions import override
@@ -177,10 +178,10 @@ class CheckAdaptiveEFChevron(QubexTask):
                 targets=[label],
                 frequencies={label: ef_frequency},
                 amplitudes={label: control_amplitude / math.sqrt(2)},
-                final_detuning_range=self.run_parameters["detuning_range"].get_value(),
-                final_time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                final_detuning_range=np.asarray(self.run_sweep("detuning_range")),
+                final_time_range=np.asarray(self.run_int_sweep("time_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 plot=False,
                 save_image=False,
             )

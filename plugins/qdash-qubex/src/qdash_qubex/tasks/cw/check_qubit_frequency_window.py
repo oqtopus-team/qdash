@@ -18,14 +18,10 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
-    bool_param,
-    float_param,
     inputs,
-    int_param,
     outputs,
     run_logger,
     set_figure_role,
-    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.analysis.spectroscopy import (
@@ -89,48 +85,53 @@ class CheckQubitFrequencyWindow(QubexTask):
                 "the connected control box's qubex default band with frequency_step."
             ),
         ),
+        "frequency_step": RunParameterSpec(
+            unit=Unit.GHz,
+            value_type="float",
+            default=DEFAULT_WINDOW_FREQUENCY_STEP,
+            description="Coarse drive frequency step in GHz used when frequency_range is blank.",
+        ),
+        "power_range": RunParameterSpec(
+            unit=Unit.dB,
+            value_type="np.arange",
+            default=DEFAULT_WINDOW_POWER_RANGE,
+            description=(
+                "Few-power sweep as [start, stop, step] in dB (stop is exclusive). "
+                "Default [-25, 0, 10] measures -25, -15, and -5 dB."
+            ),
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=DEFAULT_WINDOW_SHOTS,
+            description="Number of shots per drive frequency and power point",
+        ),
+        "interval": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="float",
+            default=DEFAULT_WINDOW_INTERVAL,
+            description="Time interval between shots",
+        ),
+        "simultaneous_drive": RunParameterSpec(
+            unit=Unit.au,
+            value_type="bool",
+            default=True,
+            description=(
+                "Whether control and readout pulses start together. "
+                "False starts readout after the control pulse ends."
+            ),
+        ),
+        "window_width": RunParameterSpec(
+            unit=Unit.GHz,
+            value_type="float",
+            default=DEFAULT_MIN_WINDOW_GHZ,
+            description=(
+                "Width of the narrowed frequency window in GHz centered on the detected "
+                "qubit response (default 1.2 GHz, covering f01 and f02/2 with enough "
+                "off-resonant background for robust peak detection)."
+            ),
+        ),
     }
-    frequency_step = float_param(
-        default=DEFAULT_WINDOW_FREQUENCY_STEP,
-        unit=Unit.GHz,
-        description=("Coarse drive frequency step in GHz used when frequency_range is blank."),
-    )
-    power_range = sweep_param(
-        value_type="np.arange",
-        default=DEFAULT_WINDOW_POWER_RANGE,
-        unit=Unit.dB,
-        description=(
-            "Few-power sweep as [start, stop, step] in dB (stop is exclusive). "
-            "Default [-25, 0, 10] measures -25, -15, and -5 dB."
-        ),
-    )
-    shots = int_param(
-        default=DEFAULT_WINDOW_SHOTS,
-        unit=Unit.au,
-        description="Number of shots per drive frequency and power point",
-    )
-    interval = float_param(
-        default=DEFAULT_WINDOW_INTERVAL,
-        unit=Unit.ns,
-        description="Time interval between shots",
-    )
-    simultaneous_drive = bool_param(
-        default=True,
-        unit=Unit.au,
-        description=(
-            "Whether control and readout pulses start together. "
-            "False starts readout after the control pulse ends."
-        ),
-    )
-    window_width = float_param(
-        default=DEFAULT_MIN_WINDOW_GHZ,
-        unit=Unit.GHz,
-        description=(
-            "Width of the narrowed frequency window in GHz centered on the detected "
-            "qubit response (default 1.2 GHz, covering f01 and f02/2 with enough "
-            "off-resonant background for robust peak detection)."
-        ),
-    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.qubit_frequency_window_min,
         params.qubit_frequency_window_max,
@@ -148,7 +149,7 @@ class CheckQubitFrequencyWindow(QubexTask):
         parameter = self.run_parameters["frequency_range"]
         if parameter.value is not None:
             return
-        step = self.frequency_step
+        step = self.run_float("frequency_step")
         if not math.isfinite(step) or step <= 0.0:
             raise ValueError(f"frequency_step must be finite and positive, got {step}")
 
@@ -210,7 +211,7 @@ class CheckQubitFrequencyWindow(QubexTask):
 
         readout_frequency = self.inputs[params.readout_frequency]
 
-        power_range = np.asarray(self.power_range, dtype=float).ravel()
+        power_range = np.asarray(self.run_sweep("power_range"), dtype=float).ravel()
         if power_range.size == 0 or not np.all(np.isfinite(power_range)):
             raise ValueError("power_range must contain at least one finite power value")
 
@@ -223,13 +224,13 @@ class CheckQubitFrequencyWindow(QubexTask):
         ):
             raw = exp.qubit_spectroscopy(
                 label,
-                simultaneous_drive=self.simultaneous_drive,
+                simultaneous_drive=self.run_bool("simultaneous_drive"),
                 frequency_range=self._frequency_range(),
                 power_range=power_range,
                 readout_amplitude=self.inputs[params.readout_amplitude],
                 readout_frequency=readout_frequency,
-                n_shots=self.shots,
-                shot_interval=self.interval,
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 plot=False,
                 save_image=False,
             )
@@ -263,7 +264,7 @@ class CheckQubitFrequencyWindow(QubexTask):
             powers,
             phase_rows,
             margin_ghz=_INTERNAL_EDGE_MARGIN_GHZ,
-            min_window_ghz=self.window_width,
+            min_window_ghz=self.run_float("window_width"),
         )
         figure = create_qubit_frequency_window_figure(
             frequencies, powers, phase_rows, window, label

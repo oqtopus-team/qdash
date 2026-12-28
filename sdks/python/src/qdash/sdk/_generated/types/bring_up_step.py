@@ -15,7 +15,7 @@ class BringUpStep(UniversalBaseModel):
 
     step_id: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the spec; filters reference it. Defaults to the step's name. Set it when a spec runs the same step type twice.
     """
 
     tasks: typing.Optional[typing.List[TaskCall]] = pydantic.Field(default=None)

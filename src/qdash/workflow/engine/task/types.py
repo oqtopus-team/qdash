@@ -1,8 +1,7 @@
 """Type definitions for the task execution layer.
 
 This module defines the protocols, models, and exceptions used across
-the task execution components (executor, result_saver, mux_distributor,
-result_pipeline).
+the task execution components (the runner, ``inputs``, ``results``, and ``state``).
 
 Centralising these definitions avoids circular imports between modules
 that need to reference TaskProtocol or TaskExecutionResult.
@@ -92,7 +91,7 @@ class TaskProtocol(Protocol):
     def resolve_run_parameters(self, backend: Any, qid: str) -> None:
         """Resolve backend- or input-dependent run parameters before they are recorded.
 
-        In single-qid ``TaskExecutor.execute()`` this runs after ``resolve_inputs()``,
+        In single-qid ``TaskRunner.execute()`` this runs after ``resolve_inputs()``,
         explicit input overrides, and effective-input validation, and before
         ``prepare_run()`` and ``run()``. ``execute_batch()`` calls the batch runner's
         ``resolve_inputs`` instead, so inputs there come from the runner, a snapshot,
@@ -144,7 +143,7 @@ class PostprocessValidationError(ValueError):
     """A task's postprocess rejected the result for one qid (``validation_error``).
 
     It is a ``ValueError`` so existing handlers treat it as a validation failure;
-    the executor distinguishes it to still fan out a MUX-level result.
+    the task runner distinguishes it to still fan out a MUX-level result.
     """
 
 

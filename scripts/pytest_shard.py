@@ -42,10 +42,13 @@ def discover(roots: list[Path], base: Path) -> list[str]:
     """Test files under ``roots`` as sorted POSIX paths relative to ``base``."""
     found = set()
     for root in roots:
-        if not root.is_dir():
-            raise ShardError(f"not a directory: {root}")
         if not root.resolve().is_relative_to(base.resolve()):
             raise ShardError(f"not inside {base}: {root}")
+        if root.is_file() and root.match("test_*.py"):
+            found.add(root.resolve().relative_to(base.resolve()).as_posix())
+            continue
+        if not root.is_dir():
+            raise ShardError(f"not a directory: {root}")
         for path in root.rglob("*.py"):
             if SKIPPED_DIRS.intersection(path.relative_to(root).parts[:-1]):
                 continue
@@ -82,9 +85,12 @@ def shards(files: list[str], total: int, base: Path) -> list[list[str]]:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--api-changes", default="", help="space-separated API changes for Tach")
     parser.add_argument("--shard", type=int, required=True, help="1-based shard to print")
     parser.add_argument("--total", type=int, required=True, help="number of shards")
-    parser.add_argument("roots", nargs="+", type=Path, help="directories holding the tests")
+    parser.add_argument(
+        "roots", nargs="+", type=Path, help="test directories or explicit test modules"
+    )
     args = parser.parse_args(argv)
 
     base = Path.cwd()
@@ -100,6 +106,16 @@ def main(argv: list[str] | None = None) -> int:
     except ShardError as exc:
         print(f"pytest_shard: {exc}", file=sys.stderr)
         return 2
+    if args.api_changes:
+        from check_fast import API_TESTS, related_api_tests
+
+        # Filter after assignment. If Tach fails on one runner, that shard only expands
+        # its own scope and never moves tests to the other shard.
+        related = related_api_tests(args.api_changes.split())
+        if related is not None:
+            selected = [
+                path for path in selected if not path.startswith(API_TESTS + "/") or path in related
+            ] or selected
     print("\n".join(selected))
     return 0
 

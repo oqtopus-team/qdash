@@ -11,13 +11,12 @@ from qdash.api.services.run_ledger.dispatch_state import (
     dispatch_status,
 )
 from qdash.api.services.run_ledger.hashing import (
-    pipeline_request_hash,
     plan_request_hash,
     run_request_hash,
     scoped_request_hash,
+    spec_request_hash,
 )
 from qdash.api.services.run_ledger.types import (
-    PipelineDispatch,
     RecordedPlan,
     RunDispatch,
     RunProvenance,
@@ -26,13 +25,12 @@ from qdash.api.services.run_ledger.types import (
 __all__ = [
     "DEFINITE_REFUSALS",
     "DISPATCH_STALE_AFTER",
-    "PipelineDispatch",
     "RecordedPlan",
     "RunDispatch",
     "RunProvenance",
     "dispatch_status",
-    "pipeline_request_hash",
     "plan_request_hash",
     "run_request_hash",
     "scoped_request_hash",
+    "spec_request_hash",
 ]

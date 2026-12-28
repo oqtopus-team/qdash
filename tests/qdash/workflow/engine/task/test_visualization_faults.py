@@ -1,6 +1,6 @@
 """Figure-saving failures degrade to warnings and never bypass validation or persistence.
 
-These tests run the real ``TaskExecutor`` with a real ``TaskStateManager``,
+These tests run the real ``TaskRunner`` with a real ``TaskState``,
 ``ExecutionRecord``, ``FilesystemCalibDataSaver`` and ``TaskHistoryRecorder``; only the
 Mongo-backed calibration writes and history repositories are recorded in memory.
 """
@@ -27,11 +27,11 @@ from qdash.plugin_sdk import (
 )
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED, FilesystemCalibDataSaver
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.task.executor import TaskExecutor
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.runner import TaskRunner
+from qdash.workflow.engine.task.state import TaskState
 from tests.qdash.workflow.engine.execution.test_record import MockExecutionRepository
-from tests.qdash.workflow.engine.task.test_executor import MockSession, MockTask
+from tests.qdash.workflow.engine.task.test_task_runner import MockSession, MockTask
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -86,8 +86,8 @@ class _ProvenanceRecorder:
 class _ResultSaver:
     """Record what reaches the result saver: saved (``True``) or only noted as rejected."""
 
-    def __init__(self, state_manager: TaskStateManager) -> None:
-        self._state_manager = state_manager
+    def __init__(self, state: TaskState) -> None:
+        self._state = state
         self.saves: dict[str, tuple[bool, set[str]]] = {}
 
     def save(self, task: Any, _record: ExecutionRecord, qid: str, _backend: Any) -> None:
@@ -99,7 +99,7 @@ class _ResultSaver:
         self._record(task, qid, saved=False)
 
     def _record(self, task: Any, qid: str, *, saved: bool) -> None:
-        model = self._state_manager.get_task(task.get_name(), task.get_task_type(), qid)
+        model = self._state.get_task(task.get_name(), task.get_task_type(), qid)
         self.saves[qid] = (saved, set(model.output_parameters))
 
 
@@ -142,12 +142,12 @@ class _FigureTask(MockTask):
 
 class _Harness:
     def __init__(self, tmp_path: Path, qids: list[str], mux_mapping: MuxMapping | None) -> None:
-        self.state = TaskStateManager(qids=qids)
+        self.state = TaskState(qids=qids)
         self.calib_dir = tmp_path / "calib"
         self.history = _HistoryRepository()
         self.provenance = _ProvenanceRecorder()
-        self.executor = TaskExecutor(
-            state_manager=self.state,
+        self.runner = TaskRunner(
+            state=self.state,
             calib_dir=str(self.calib_dir),
             execution_id="exec-1",
             task_manager_id="tm-1",
@@ -160,7 +160,7 @@ class _Harness:
             mux_mapping=mux_mapping,
         )
         self.result_saver = _ResultSaver(self.state)
-        self.executor._result_saver = cast("Any", self.result_saver)
+        self.runner._result_saver = cast("Any", self.result_saver)
         self.repository = MockExecutionRepository()
         self.record = ExecutionRecord.create(
             username="alice",
@@ -175,11 +175,11 @@ class _Harness:
         session: Any = MockSession()
         if mode == "single":
             try:
-                _, result = self.executor.execute(task, session, qid, self.record)
+                _, result = self.runner.execute(task, session, qid, self.record)
             except ValueError as error:
                 return False, str(error)
             return result.success, result.message
-        _, results = self.executor.execute_batch(task, session, [qid], self.record)
+        _, results = self.runner.execute_batch(task, session, [qid], self.record)
         return results[qid].success, results[qid].message
 
     def task(self, qid: str) -> BaseTaskResultModel:
@@ -258,7 +258,7 @@ def test_figure_saver_crash_does_not_skip_raw_data_or_persistence(
     def crash(*_args: Any, **_kwargs: Any) -> tuple[list[str], list[str]]:
         raise OSError("figure volume is read-only")
 
-    monkeypatch.setattr(harness.executor.data_saver, "save_figures", crash)
+    monkeypatch.setattr(harness.runner.data_saver, "save_figures", crash)
     task = _FigureTask(lambda qid: _result([go.Figure()]), r2={"0": 0.95})
 
     success, _ = harness.run(task, "0", mode)
@@ -302,7 +302,7 @@ def test_low_r2_still_rolls_back_when_figure_saving_crashes(
     harness: _Harness, monkeypatch: pytest.MonkeyPatch, mode: str
 ) -> None:
     monkeypatch.setattr(
-        harness.executor.data_saver,
+        harness.runner.data_saver,
         "save_figures",
         MagicMock(side_effect=RuntimeError("kaleido crashed")),
     )
@@ -364,7 +364,7 @@ def test_mux_distribution_survives_a_figure_saver_crash(
 ) -> None:
     harness = _Harness(tmp_path, ["0", "1"], MuxMapping.from_groups({0: ["0", "1"]}))
     monkeypatch.setattr(
-        harness.executor.data_saver,
+        harness.runner.data_saver,
         "save_figures",
         MagicMock(side_effect=TypeError("Object of type complex is not JSON serializable")),
     )

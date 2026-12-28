@@ -10,8 +10,8 @@ import type { ExecutionResponseDetailCalibrationSession } from './executionRespo
 import type { ExecutionResponseDetailElapsedTime } from './executionResponseDetailElapsedTime';
 import type { ExecutionResponseDetailEndAt } from './executionResponseDetailEndAt';
 import type { ExecutionResponseDetailNote } from './executionResponseDetailNote';
-import type { ExecutionResponseDetailPipeline } from './executionResponseDetailPipeline';
 import type { ExecutionResponseDetailReportedOrigin } from './executionResponseDetailReportedOrigin';
+import type { ExecutionResponseDetailRunProgress } from './executionResponseDetailRunProgress';
 import type { ExecutionResponseDetailStartAt } from './executionResponseDetailStartAt';
 import type { ExecutionResponseDetailUserId } from './executionResponseDetailUserId';
 import type { Task } from './task';
@@ -47,12 +47,12 @@ export interface ExecutionResponseDetail {
   note: ExecutionResponseDetailNote;
   tags?: string[];
   chip_id?: string;
-  /** Set when this execution belongs to a pipeline run; covers every step of it */
-  pipeline?: ExecutionResponseDetailPipeline;
+  /** Set when this execution is a step of a calibration run; covers every step of it */
+  run_progress?: ExecutionResponseDetailRunProgress;
   /** The agent session whose action dispatched this execution, or the session only its tag names (linked false); null for an execution outside agent sessions */
   agent_session?: ExecutionResponseDetailAgentSession;
-  /** The calibration session this execution belongs to, from QDash's own records: a pipeline run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session */
+  /** The calibration session this execution belongs to, from QDash's own records: a run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session */
   calibration_session?: ExecutionResponseDetailCalibrationSession;
-  /** How the caller that launched this execution's pipeline said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it */
+  /** How the caller that launched this execution's run said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it */
   reported_origin?: ExecutionResponseDetailReportedOrigin;
 }

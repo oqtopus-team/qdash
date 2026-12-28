@@ -20,10 +20,6 @@ class RunDispatch:
     calibration_session_id: str | None = None
 
 
-# Earlier name, kept for callers that still use it.
-PipelineDispatch = RunDispatch
-
-
 @dataclass(frozen=True)
 class RecordedPlan:
     """The stored plan a run carries out, recorded on the run for its audit."""

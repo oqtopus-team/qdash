@@ -1,4 +1,4 @@
-"""Manifest of build outputs that the Taskfile's status checks compare against."""
+"""Manifest of build outputs that the build tasks of scripts/ci.sh compare against."""
 
 import importlib.util
 from collections.abc import Callable

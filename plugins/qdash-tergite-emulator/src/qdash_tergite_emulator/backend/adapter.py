@@ -32,8 +32,8 @@ DUMMY_CLUSTER_MODE: Final = "dummy"
 MISSING_TERGITE_MESSAGE: Final = (
     "The tergite_emulator backend needs tergite-tuner>=2026.10,<2027, which requires "
     "Python >=3.13,<3.14. Run the worker on Python 3.13 and install the plugin with its "
-    "backend extra into the QDash worker environment: "
-    "`uv pip install -e 'plugins/qdash-tergite-emulator[backend]'`."
+    "worker extra into the QDash worker environment: "
+    "`uv pip install -e 'plugins/qdash-tergite-emulator[worker]'`."
 )
 
 # Tergite sorts a node's elements by the number after the first character, so a qubit is

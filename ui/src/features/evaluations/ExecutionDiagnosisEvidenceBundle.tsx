@@ -1,5 +1,6 @@
-import { Copy, Download } from "lucide-react";
+import { Download } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
+import { CopyFeedbackIcon } from "@/components/ui/CopyFeedbackIcon";
 import { useState } from "react";
 
 import {
@@ -9,6 +10,7 @@ import {
 } from "@/client/evaluation/evaluation";
 import { formatDiagnosisDuration } from "@/features/execution/executionTriageDisplay";
 import { useToast } from "@/components/ui/Toast";
+import { useCopiedFeedback } from "@/hooks/useCopiedFeedback";
 import type { ExecutionDiagnosisBundleResponse, ExecutionTriageToolStep } from "@/schemas";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { copyText } from "@/lib/utils/clipboard";
@@ -272,6 +274,7 @@ function TriageContext({
   context: ExecutionDiagnosisBundleResponse["triage_context"];
 }) {
   const toast = useToast();
+  const { copied, markCopied, resetCopied } = useCopiedFeedback();
   const summary = summarizeTriageContext(context);
   if (!summary) {
     return (
@@ -284,8 +287,10 @@ function TriageContext({
   const copy = async () => {
     try {
       await copyText(raw);
+      markCopied();
       toast.success("Triage context copied");
     } catch {
+      resetCopied();
       toast.error("Failed to copy the triage context");
     }
   };
@@ -309,7 +314,7 @@ function TriageContext({
         <summary className="cursor-pointer text-base-content/70">Raw triage context</summary>
         <div className="mt-2 space-y-2">
           <button type="button" className="btn btn-ghost btn-xs" onClick={copy}>
-            <Copy data-icon="inline-start" aria-hidden="true" />
+            <CopyFeedbackIcon copied={copied} data-icon="inline-start" />
             Copy JSON
           </button>
           <pre className="max-h-96 overflow-auto rounded bg-base-200 p-2 font-mono text-[11px]">

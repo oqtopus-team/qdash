@@ -1,7 +1,7 @@
 """A Prefect task timeout fails the runs it left running instead of leaving them ``running``.
 
 On ``timeout_seconds`` Prefect cancels the task with a ``BaseException`` that the
-executor does not catch, so the runs stay ``running``, and then raises
+task runner does not catch, so the runs stay ``running``, and then raises
 ``TaskRunTimeoutError`` to ``ExecutionRunner``. These tests stand in for the Prefect
 task runners with one that starts the runs and raises that error.
 """
@@ -17,12 +17,12 @@ import pytest
 from qdash.common.plugins import clear_event_bus, get_event_bus
 from qdash.datamodel.task import CalibDataModel, TaskStatusModel
 from qdash.plugin_sdk import PluginEvent, TaskFailedEvent, TaskTypes
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 from qdash.workflow.engine.runner import ExecutionRunner
-from qdash.workflow.engine.task.executor import TaskExecutor
+from qdash.workflow.engine.task.runner import TaskRunner
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.task.context import TaskContext
+    from qdash.workflow.engine.task.context import TaskRunContext
 
 QIDS = ["0", "1", "2", "3"]
 TASK = "CheckQubitSpectroscopy"
@@ -40,7 +40,7 @@ class TimedOutRun:
         self.runner = runner
         self.outcomes: dict[str, TaskStatusModel] = {}
         self.history = MagicMock()
-        self.context: TaskContext | None = None
+        self.context: TaskRunContext | None = None
         monkeypatch.setattr(
             runner,
             "_plan_task_run",
@@ -49,10 +49,10 @@ class TimedOutRun:
         monkeypatch.setattr(runner, "_run_prefect_task", self._run_single)
         monkeypatch.setattr(runner, "_run_prefect_batch_task", self._run_batch)
 
-    def _run(self, context: "TaskContext", qids: list[str]) -> None:
+    def _run(self, context: "TaskRunContext", qids: list[str]) -> None:
         self.context = context
         # The real recorder writes to MongoDB.
-        context.executor.history_recorder = self.history
+        context.runner.history_recorder = self.history
         for qid in qids:
             context.state.start_task(TASK, TaskTypes.QUBIT, qid)
             outcome = self.outcomes.get(qid)
@@ -62,13 +62,13 @@ class TimedOutRun:
                 context.state.update_task_status_to_failed(TASK, "own error", "qubit", qid)
         raise TaskRunTimeoutError(TIMEOUT_MESSAGE)
 
-    def _run_single(self, _task: Any, context: "TaskContext", qid: str) -> "TaskContext":
+    def _run_single(self, _task: Any, context: "TaskRunContext", qid: str) -> "TaskRunContext":
         self._run(context, [qid])
         raise AssertionError("unreachable")
 
     def _run_batch(
-        self, _task: Any, context: "TaskContext", qids: list[str], *, mux_fanout: Any = None
-    ) -> "TaskContext":
+        self, _task: Any, context: "TaskRunContext", qids: list[str], *, mux_fanout: Any = None
+    ) -> "TaskRunContext":
         self._run(context, qids)
         raise AssertionError("unreachable")
 
@@ -112,14 +112,14 @@ def events() -> Iterator[list[PluginEvent]]:
 @pytest.fixture
 def record() -> MagicMock:
     execution = MagicMock(chip_id="chip-1", project_id="project-1")
-    execution.state_manager.project_id = "project-1"
+    execution.state.project_id = "project-1"
     execution.merge_calib_data.return_value = MagicMock(name="finalized")
     return execution
 
 
 @pytest.fixture
 def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: MagicMock) -> TimedOutRun:
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=QIDS,
@@ -129,7 +129,7 @@ def run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record: MagicMock) -> T
     )
     runner = ExecutionRunner(config)
     runner._task_context = cast(
-        "TaskContext",
+        "TaskRunContext",
         SimpleNamespace(
             calib_dir=str(tmp_path),
             calib_data=CalibDataModel(qubit={q: {} for q in QIDS}, coupling={}),
@@ -168,7 +168,7 @@ def test_batch_timeout_fails_only_the_runs_still_running(
     assert sorted(event.qid for event in _failed(events)) == ["0", "3"]
 
 
-def test_failure_already_recorded_by_the_executor_is_not_recorded_again(
+def test_failure_already_recorded_by_the_task_runner_is_not_recorded_again(
     run: TimedOutRun, record: MagicMock, events: list[PluginEvent]
 ) -> None:
     run.outcomes = dict.fromkeys(QIDS, TaskStatusModel.FAILED)
@@ -223,7 +223,7 @@ def test_error_while_failing_runs_keeps_the_timeout(
     def broken(*_args: Any, **_kwargs: Any) -> None:
         raise RuntimeError("history store unavailable")
 
-    monkeypatch.setattr(TaskExecutor, "fail_running_tasks", broken)
+    monkeypatch.setattr(TaskRunner, "fail_running_tasks", broken)
 
     with pytest.raises(TaskRunTimeoutError, match="Scope timed out") as raised:
         entry(run.runner)
@@ -238,7 +238,7 @@ def test_the_task_timeout_reaches_prefect_as_is(
 ) -> None:
     """``None`` (no limit, as every Qubex task) and a number both reach ``with_options``."""
     runner = ExecutionRunner(
-        CalibConfig(
+        ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=QIDS,

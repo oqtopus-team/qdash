@@ -19,8 +19,8 @@ dependencies = [
 
 [project.optional-dependencies]
 # What backend/runtime.py imports to drive real hardware: add your control software's SDK
-# here. Only a QDash worker that drives a controller installs `qdash-minimal-lab[backend]`.
-backend = []
+# here. Only a QDash worker that drives a controller installs `qdash-minimal-lab[worker]`.
+worker = []
 # netCDF4 lets the conformance kit write the PreFitRawData files as the QDash worker does.
 test = ["netCDF4>=1.7", "pytest>=8"]
 

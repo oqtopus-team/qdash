@@ -17,7 +17,6 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -81,19 +80,20 @@ class CheckThermalExcitation(QubexTask):
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=1024 * DEFAULT_SHOTS,
+            description="Shots per thermal-excitation sequence",
+        ),
     }
-    shots = int_param(
-        default=1024 * DEFAULT_SHOTS,
-        unit=Unit.au,
-        description="Shots per thermal-excitation sequence",
-    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.thermal_excitation_probability,
     )
 
     def _run_kwargs(self) -> dict[str, Any]:
         shots, interval = validate_shots_interval(
-            self.shots, self.run_parameters["interval"].get_value()
+            self.run_int("shots"), self.run_parameters["interval"].get_value()
         )
         return {"n_shots": shots, "shot_interval": interval, "plot": False}
 

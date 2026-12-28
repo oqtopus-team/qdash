@@ -1,4 +1,4 @@
-"""Plugin before-hook checks and task outcome events for TaskExecutor."""
+"""Plugin before-hook checks and task outcome events for TaskRunner."""
 
 from __future__ import annotations
 
@@ -24,7 +24,7 @@ logger = logging.getLogger(__name__)
 class TaskEventEmitter:
     """Describe the run in progress to plugin hooks and emit its task events.
 
-    The executor sets the scope at the start of each run so the before-hook check and
+    The task runner sets the scope at the start of each run so the before-hook check and
     the outcome events name the run's project, chip, and backend. Both are fail-open:
     a run that cannot describe itself logs a warning and the task proceeds unchanged.
     """
@@ -43,7 +43,7 @@ class TaskEventEmitter:
         """Return the project, chip, and backend of the run in progress."""
         record = self._record
         chip_id = record.chip_id if record is not None else None
-        project_id = record.state_manager.project_id if record is not None else None
+        project_id = record.state.project_id if record is not None else None
         backend = self._backend.name if self._backend is not None else ""
         return project_id, chip_id, backend
 

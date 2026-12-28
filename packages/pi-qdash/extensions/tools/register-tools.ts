@@ -27,7 +27,7 @@ import { qdashWebUrl } from "../lib/render/links.js";
 import { registerAgentLoopTools } from "./agent-loop.js";
 import { registerAgentSessionEndTool } from "./agent-session-end.js";
 import { registerAgentCandidateCommitTools, registerAgentSessionTools } from "./agent-sessions.js";
-import { registerCalibrationPipelineTools } from "./calibration-pipeline.js";
+import { registerCalibrationRunTools } from "./calibration-run.js";
 import { registerCalibrationReportTools } from "./calibration-reports.js";
 import { registerCalibrationSessionTools } from "./calibration-session.js";
 import { registerChipAndWiringTools } from "./chips-and-wiring.js";
@@ -104,7 +104,7 @@ export function registerQDashTools(pi: QDashToolRegistrar): void {
   registerAgentLoopTools(pi, { makeClient });
   registerPluginTools(pi, { makeClient });
   registerAgentSessionEndTool(pi, { makeClient });
-  registerCalibrationPipelineTools(pi, {
+  registerCalibrationRunTools(pi, {
     makeClient,
     resolveChipId: (client, chipId) => defaultChipId(client as QDashConnection, chipId),
   });

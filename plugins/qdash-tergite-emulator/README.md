@@ -17,18 +17,36 @@ package as a source the Agent may read, and contributes the Workflow Editor temp
 
 ## Try it with Docker Compose
 
-`deploy/compose.tergite-emulator.yaml` adds this backend to the prebuilt QDash stack as the
-default, with an API image that lists its template (`qdash-tergite-emulator-api`) and a
-`tergite-worker` service on the published `qdash-tergite-emulator-worker` image. It is `linux/amd64` only and runs under emulation on an arm64 host. It is a
-single file that needs no checkout and builds nothing. Download it next to the stack's
-`compose.yaml` and `.env`, prepared as
-[the deploy guide](../../deploy/README.md#try-an-emulator-plugin-backend) describes
-(`QDASH_VERSION=beta`), and start the stack with it:
+[`deploy/compose.yaml`](deploy/compose.yaml) in this directory adds this backend to the prebuilt
+QDash stack as the default, with an API image that lists its template
+(`qdash-tergite-emulator-api`) and a `tergite-worker` service on the published
+`qdash-tergite-emulator-worker` image. It is `linux/amd64` only and runs under emulation on an
+arm64 host. It is a single file that needs no checkout and builds nothing. Download it next to the
+stack's `compose.yaml` and `.env`, prepared as [the deploy
+guide](../../deploy/README.md#try-an-emulator-plugin-backend) describes (`QDASH_VERSION=beta`),
+and start the stack with it:
 
 ```bash
 curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/compose.tergite-emulator.yaml
 docker compose -f compose.yaml -f compose.tergite-emulator.yaml up -d
 ```
+
+The downloaded file is an identical copy of this directory's overlay. In a checkout, run the
+overlay from the repository root instead, over the root `compose.yaml`:
+
+```bash
+docker compose -f compose.yaml -f plugins/qdash-tergite-emulator/deploy/compose.yaml up -d
+```
+
+To run the rest of the stack from source, name `-f deploy/compose.build.yaml` before the overlay
+and add `--build`; `api` and the backend's worker still run the published images. Use one backend
+overlay at a time. The overlay's inline `plugins.yaml` replaces `./config.d` as the configuration
+override directory of `api` and the workers, so no file there takes effect on them while the
+overlay is in use.
+
+`QDASH_VERSION` tags the published images, such as `beta`, `latest`, or `1.13.0`. The wheels
+that `deploy/compose.build.yaml` builds take their optional PEP 440 version, such as
+`1.13.0+local`, from `QDASH_WHEEL_VERSION` instead.
 
 To run local changes to the plugin, build both images under the names the overlay pulls, from
 the repository root, and start the stack again; `docker compose up -d` uses an image that is
@@ -42,7 +60,7 @@ docker build --build-arg QDASH_WORKER_BASE=ghcr.io/oqtopus-team/qdash-worker-bas
   -t ghcr.io/oqtopus-team/qdash-tergite-emulator-worker:beta plugins/qdash-tergite-emulator
 ```
 
-`Dockerfile.api` adds the package without its `backend` extra to `qdash-api` (set
+`Dockerfile.api` adds the package without its `worker` extra to `qdash-api` (set
 `QDASH_API_IMAGE` to build on another API image); [Build the worker image](#build-the-worker-image)
 describes the worker.
 
@@ -50,13 +68,13 @@ describes the worker.
 
 QDash supports Python `>=3.11,<3.14`. The base package requires Python `>=3.11` and does not
 depend on tergite-tuner, so the API can discover the backend and list its tasks on any of them.
-The `backend` extra pins `tergite-tuner>=2026.10.0,<2027`, which requires Python
+The `worker` extra pins `tergite-tuner>=2026.10.0,<2027`, which requires Python
 `>=3.13,<3.14`, so only a Python 3.13 worker runs the tasks.
 
 | Environment | Python | Installs | What works |
 | --- | --- | --- | --- |
 | QDash API, or a worker that does not run these tasks | 3.11 to 3.13 | QDash and `qdash-tergite-emulator` (no extra) | Plugin discovery, the AST task catalog, `plugins.yaml` wiring, and the tests on the in-memory Tergite double |
-| QDash workflow worker | 3.13 | QDash and `qdash-tergite-emulator[backend]` | Everything above, plus the tasks on real tergite-tuner 2026.10 or later in dummy mode |
+| QDash workflow worker | 3.13 | QDash and `qdash-tergite-emulator[worker]` | Everything above, plus the tasks on real tergite-tuner 2026.10 or later in dummy mode |
 
 tergite-tuner 2026.6.0, the last release for Python 3.12, is not supported: it keeps the device
 state in an external Redis server with Lua scripting and has no dummy dataset for the T1 node.
@@ -95,7 +113,7 @@ In a Python 3.13 QDash workflow worker environment:
 
 ```bash
 UV_PROJECT_ENVIRONMENT=.venv-py313 uv sync --locked --python 3.13 --all-groups --all-packages
-uv pip install --python .venv-py313/bin/python -e 'plugins/qdash-tergite-emulator[backend]'
+uv pip install --python .venv-py313/bin/python -e 'plugins/qdash-tergite-emulator[worker]'
 ```
 
 Add `--all-extras` (or `--extra qubex`) to the sync for a worker that also runs the Qubex
@@ -106,7 +124,7 @@ raises an `ImportError` that names the extra.
 
 The `Dockerfile` in this directory builds a Python 3.13 QDash worker for the backend from this
 directory alone. It starts from `ghcr.io/oqtopus-team/qdash-worker-base-py313:latest` (QDash's
-worker base on Python 3.13), installs the package with its `backend` extra into the image's
+worker base on Python 3.13), installs the package with its `worker` extra into the image's
 virtual environment, and sets `QDASH_WORKER_ROLE=backend` and `QDASH_WORK_POOL=tergite-pool`.
 
 The image is `linux/amd64` only, and the `Dockerfile` selects that platform on any host, so it
@@ -116,8 +134,8 @@ program with qblox-instruments' `q1asm_linux`, an x86-64 binary. To build on a l
 QDash checkout, build that base for `linux/amd64` too:
 
 ```bash
-docker build --platform linux/amd64 --target worker-base --build-arg WORKFLOW_UV_EXTRAS="" \
-  --build-arg PYTHON_VERSION=3.13 -f src/qdash/workflow/Dockerfile -t qdash-worker-base:local-py313 .
+docker build --platform linux/amd64 --target worker-base --build-arg PYTHON_VERSION=3.13 \
+  -t qdash-worker-base:local-py313 .
 docker build --build-arg QDASH_WORKER_BASE=qdash-worker-base:local-py313 \
   -t qdash-tergite-emulator:local plugins/qdash-tergite-emulator
 docker run --rm qdash-tergite-emulator:local \
@@ -302,14 +320,14 @@ config that matches its wiring, and is out of scope.
 ## Develop
 
 The tests replace the Tergite session with an in-memory double, so they run in the default
-QDash development environment (Python 3.11 under `nix develop`) without tergite-tuner. From the
+QDash development environment (Python 3.11 from mise) without tergite-tuner. From the
 repository root:
 
 ```bash
-nix develop -c env PYTHONPATH=plugins/qdash-tergite-emulator/src \
+mise exec -- env PYTHONPATH=plugins/qdash-tergite-emulator/src \
   uv run --no-sync pytest plugins/qdash-tergite-emulator/tests -q
-nix develop -c uv run --no-sync ruff check plugins/qdash-tergite-emulator
-nix develop -c sh -c 'cd plugins/qdash-tergite-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
+mise exec -- uv run --no-sync ruff check plugins/qdash-tergite-emulator
+mise exec -- sh -c 'cd plugins/qdash-tergite-emulator && uv run --project ../.. --no-sync ty check --python ../../.venv src tests'
 ```
 
 `tests/test_real_tergite.py` runs the tasks on real tergite-tuner in dummy mode and is skipped
@@ -318,7 +336,7 @@ suite in a Python 3.13 QDash environment with the extra, then remove it:
 
 ```bash
 UV_PROJECT_ENVIRONMENT=.venv-py313 uv sync --locked --python 3.13 --all-groups --all-packages
-uv pip install --python .venv-py313/bin/python -e 'plugins/qdash-tergite-emulator[backend]'
+uv pip install --python .venv-py313/bin/python -e 'plugins/qdash-tergite-emulator[worker]'
 .venv-py313/bin/python -m pytest plugins/qdash-tergite-emulator/tests -q
 rm -rf .venv-py313
 ```
@@ -329,7 +347,7 @@ that need it skip themselves:
 ```bash
 uv run --no-project --python 3.13 --with pytest \
   --with-editable sdks/plugin-python \
-  --with-editable 'plugins/qdash-tergite-emulator[backend]' \
+  --with-editable 'plugins/qdash-tergite-emulator[worker]' \
   pytest plugins/qdash-tergite-emulator/tests/test_real_tergite.py \
     plugins/qdash-tergite-emulator/tests/test_tergite_emulator_conformance.py \
     plugins/qdash-tergite-emulator/tests/test_backend.py \

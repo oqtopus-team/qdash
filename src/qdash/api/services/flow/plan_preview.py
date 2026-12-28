@@ -34,7 +34,7 @@ from qdash.common.manual_rounds import (
     pair_rounds_for_mode,
     qubit_rounds_for_mode,
 )
-from qdash.datamodel.calibration_pipeline import STEP_CATALOG
+from qdash.datamodel.calibration_spec import STEP_CATALOG
 from qdash.datamodel.one_qubit_execution_mode import validate_one_qubit_step_execution_mode
 from qdash.datamodel.two_qubit_execution_mode import (
     DEFAULT_MAX_PARALLEL_OPS,

@@ -13,7 +13,6 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -59,9 +58,19 @@ class ZX90InterleavedRandomizedBenchmarking(InterleavedRBTask):
             default=DEFAULT_INTERVAL,
             description="Time interval",
         ),
+        "n_trials": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=10,
+            description="Number of trials",
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Number of shots",
+        ),
     }
-    n_trials = int_param(default=10, unit=Unit.au, description="Number of trials")
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(

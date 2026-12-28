@@ -142,10 +142,10 @@ def test_sync_backend_params_keeps_touched_files_when_already_updated(monkeypatc
 def test_sync_backend_params_pushes_publish_target_files(monkeypatch):
     """A publish-only YAML file (control_frequency_fh.yaml) stays in the push."""
     from qdash.plugin_sdk import ParameterModel
-    from qdash.workflow.engine.task.state_manager import TaskStateManager
+    from qdash.workflow.engine.task.state import TaskState
 
-    state_manager = TaskStateManager(qids=["0"])
-    state_manager.put_output_parameters(
+    state = TaskState(qids=["0"])
+    state.put_output_parameters(
         "CheckAdaptiveFHChevron",
         {"fh_frequency": ParameterModel(value=4.2, unit="GHz")},
         "qubit",
@@ -162,7 +162,7 @@ def test_sync_backend_params_pushes_publish_target_files(monkeypatch):
             return set()
 
     record = MockExecutionRecord()
-    record.calib_data = state_manager.calib_data
+    record.calib_data = state.calib_data
     context = _context(
         record,
         push_config=GitHubPushConfig(params_file_names=["control_frequency_fh.yaml", "t1.yaml"]),

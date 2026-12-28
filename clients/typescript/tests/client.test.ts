@@ -521,17 +521,17 @@ describe("QDashClient", () => {
     expect([...new Uint8Array(file.data)]).toEqual([...bytes]);
   });
 
-  it("waits for a whole pipeline run, not just the first step's execution", async () => {
-    const detail = (pipelineStatus: string, status = "completed") => ({
-      name: "pipeline-exec-1",
+  it("waits for a whole calibration run, not just the first step's execution", async () => {
+    const detail = (runStatus: string, status = "completed") => ({
+      name: "calibration-exec-1",
       status,
       task: [],
       note: {},
-      pipeline: {
+      run_progress: {
         name: "coarse",
         flow_run_id: "run-1",
         root_execution_id: "exec-1",
-        status: pipelineStatus,
+        status: runStatus,
         steps: [],
       },
     });
@@ -547,7 +547,7 @@ describe("QDashClient", () => {
 
     const result = await client.waitForExecution("exec-1", { pollIntervalSeconds: 0.01 });
 
-    expect(result.pipeline?.status).toBe("completed");
+    expect(result.run_progress?.status).toBe("completed");
     expect(fetch).toHaveBeenCalledTimes(2);
 
     // Opting out returns as soon as the step itself is done.
@@ -556,9 +556,9 @@ describe("QDashClient", () => {
       new QDashConfig({ baseUrl: "https://qdash.example/api", apiToken: "token" }),
       { fetch: single, sleep: wait },
     );
-    await expect(
-      stepClient.waitForExecution("exec-1", { wholePipeline: false }),
-    ).resolves.toMatchObject({ status: "completed" });
+    await expect(stepClient.waitForExecution("exec-1", { wholeRun: false })).resolves.toMatchObject(
+      { status: "completed" },
+    );
     expect(single).toHaveBeenCalledTimes(1);
   });
 

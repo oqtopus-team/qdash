@@ -1,16 +1,39 @@
 """Versioned migrations that rename tasks and collections in stored history."""
 
+from datetime import UTC, datetime
 from typing import Any
 
+from pymongo.collection import Collection
 from pymongo.database import Database
+from pymongo.errors import OperationFailure
+
+from qdash.dbmodel.migration.common import MigrationError
 
 RENAME_CHECK_CHEVRON_MIGRATION_ID = "rename-check-chevron-to-adaptive-v1"
 RENAME_CHECK_EF_CHEVRON_MIGRATION_ID = "rename-check-ef-chevron-to-adaptive-v1"
 RENAME_AGENT_CANDIDATE_SET_COMMITS_MIGRATION_ID = (
     "rename-agent-campaign-commits-to-candidate-set-v1"
 )
+RENAME_CALIBRATION_RUN_COLLECTIONS_MIGRATION_ID = "rename-calibration-run-collections-v1"
 AGENT_CAMPAIGN_COMMITS_COLLECTION = "agent_campaign_commits"
 AGENT_CANDIDATE_SET_COMMITS_COLLECTION = "agent_candidate_set_commits"
+
+# Old name, new name, and the fields each unique index of the collection covers.
+_CALIBRATION_RUN_COLLECTIONS: tuple[tuple[str, str, tuple[tuple[str, ...], ...]], ...] = (
+    (
+        "calibration_pipeline_runs",
+        "calibration_runs",
+        (("run_id",), ("project_id", "idempotency_scope")),
+    ),
+    (
+        "calibration_pipeline_plans",
+        "calibration_plans",
+        (("plan_id",), ("project_id", "creation_scope")),
+    ),
+    ("pipeline_launches", "run_launches", (("project_id", "flow_run_id"),)),
+)
+# Conflicting records an error names; the count is always complete.
+_CONFLICT_SAMPLE_LIMIT = 5
 
 _TASK_NAME_HISTORY_FIELDS: tuple[tuple[str, str], ...] = (
     ("task_result_history", "name"),
@@ -75,6 +98,139 @@ def migrate_rename_agent_candidate_set_commits(
             stats["moved"] += 1
     old.drop()
     return stats
+
+
+def migrate_rename_calibration_run_collections(
+    database: Database[Any], dry_run: bool = True
+) -> dict[str, Any]:
+    """Move runs, stored plans, and launch origins out of their pipeline-named collections.
+
+    A collection is renamed in one step, with its records and indexes. When the new collection
+    already holds records, the old ones it lacks are added, and the old collection is dropped
+    once every record of it is found in the new one. A record that differs from the one the new
+    collection holds under the same unique key is a conflict: a run is the authority for
+    retrying its launch, so neither copy is chosen.
+
+    Raises:
+        MigrationError: A conflict exists, or another process wrote to a new collection while
+            the migration ran. The old collection it concerns is kept. A conflict that exists
+            from the start is found before anything changes.
+    """
+    stats: dict[str, Any] = {"collections": {}, "matched": 0, "moved": 0}
+    renames: set[str] = set()
+    conflicts: list[str] = []
+    for old_name, new_name, unique_keys in _CALIBRATION_RUN_COLLECTIONS:
+        old, new = database[old_name], database[new_name]
+        conflicting: list[Any] = []
+        if _is_empty(new):
+            renames.add(old_name)
+        else:
+            _, conflicting = _compare_records(old, new, unique_keys)
+        conflicts += [f"{old_name}/{record_id}" for record_id in conflicting]
+        matched = old.count_documents({})
+        stats["collections"][old_name] = {
+            "renamed_to": new_name,
+            "matched": matched,
+            "moved": 0,
+            "renamed": False,
+            "conflicts": len(conflicting),
+        }
+        stats["matched"] += matched
+    if dry_run:
+        return stats
+    if conflicts:
+        sample = ", ".join(conflicts[:_CONFLICT_SAMPLE_LIMIT])
+        raise MigrationError(
+            f"{len(conflicts)} record(s) differ between an old collection and its renamed one: "
+            f"{sample}. Nothing was changed; keep one copy of each record and start QDash again."
+        )
+    for old_name, new_name, unique_keys in _CALIBRATION_RUN_COLLECTIONS:
+        if old_name not in database.list_collection_names():
+            continue
+        entry = stats["collections"][old_name]
+        if old_name in renames:
+            _rename_to_empty(database, old_name, new_name)
+            entry["renamed"] = True
+            entry["moved"] = entry["matched"]
+        else:
+            entry["moved"] = _merge_and_drop(database[old_name], database[new_name], unique_keys)
+        stats["moved"] += entry["moved"]
+    return stats
+
+
+def _is_empty(collection: Collection[Any]) -> bool:
+    return collection.find_one({}, {"_id": 1}) is None
+
+
+def _rename_to_empty(database: Database[Any], old_name: str, new_name: str) -> None:
+    """Rename a collection to a name that is free, or taken by a collection without records.
+
+    An API or worker may have created the new collection, empty but for its indexes. The rename
+    itself never replaces a collection, so one created meanwhile fails it.
+    """
+    changed = (
+        f"Another process wrote to {new_name} while {old_name} was being renamed to it. "
+        f"{old_name} was kept; stop every other QDash process and start QDash again."
+    )
+    if new_name in database.list_collection_names():
+        if not _is_empty(database[new_name]):
+            raise MigrationError(changed)
+        database[new_name].drop()
+    try:
+        database[old_name].rename(new_name)
+    except OperationFailure as exc:
+        if new_name in database.list_collection_names():
+            raise MigrationError(changed) from exc
+        raise
+
+
+def _merge_and_drop(
+    old: Collection[Any], new: Collection[Any], unique_keys: tuple[tuple[str, ...], ...]
+) -> int:
+    """Add the old records ``new`` lacks, then drop ``old`` once ``new`` holds all of them."""
+    moved = 0
+    missing, _ = _compare_records(old, new, unique_keys)
+    for record_id in missing:
+        record = old.find_one({"_id": record_id})
+        if record is None:
+            # A stored plan's TTL index deleted it since it was listed.
+            continue
+        new.insert_one(record)
+        moved += 1
+    missing, conflicting = _compare_records(old, new, unique_keys)
+    if missing or conflicting:
+        raise MigrationError(
+            f"{len(missing)} record(s) of {old.name} are not in {new.name} and "
+            f"{len(conflicting)} differ from it after the copy. {old.name} was kept; stop every "
+            "other QDash process and start QDash again."
+        )
+    old.drop()
+    return moved
+
+
+def _compare_records(
+    old: Collection[Any], new: Collection[Any], unique_keys: tuple[tuple[str, ...], ...]
+) -> tuple[list[Any], list[Any]]:
+    """The IDs of the old records ``new`` lacks, and of those it holds with other content.
+
+    A record past its ``delete_after`` is left out: the TTL index of either collection may
+    delete it at any time.
+    """
+    missing: list[Any] = []
+    conflicting: list[Any] = []
+    for record in old.find({"delete_after": {"$not": {"$lte": datetime.now(UTC)}}}):
+        same_record = [{"_id": record["_id"]}]
+        same_record += [
+            {field: record[field] for field in fields}
+            for fields in unique_keys
+            if all(record.get(field) is not None for field in fields)
+        ]
+        held = list(new.find({"$or": same_record}))
+        if len(held) == 0:
+            missing.append(record["_id"])
+        elif held != [record]:
+            conflicting.append(record["_id"])
+    return missing, conflicting
 
 
 def _migrate_task_name(

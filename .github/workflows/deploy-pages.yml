@@ -1,4 +1,5 @@
-# Build the Nimbus (Astro) documentation site and deploy it to GitHub Pages.
+# Build the Nimbus (Astro) documentation site and the static demo of the web UI (/qdash/demo/), and
+# deploy both to GitHub Pages.
 name: Deploy docs site to Pages
 
 on:
@@ -8,8 +9,18 @@ on:
     # A release tag adds or updates its frozen docs version, generated from the tags.
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
 
-  # Allows you to run this workflow manually from the Actions tab
+  # Allows you to run this workflow manually from the Actions tab. demo-snapshot-weekly.yml also
+  # dispatches it on develop after recording a snapshot, so Pages serves the new data.
   workflow_dispatch:
+    inputs:
+      refresh_demo_snapshot:
+        description: "Record a fresh demo API snapshot instead of reusing the weekly artifact"
+        type: boolean
+        default: false
+      snapshot_run_id:
+        description: "Run of demo-snapshot-weekly.yml whose snapshot to reuse (set by that workflow)"
+        type: string
+        default: ""
 
 permissions: {}
 
@@ -20,8 +31,179 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The demo answers API requests from a recording of a simulated calibration, so Pages needs no
+  # server. The recording comes from demo-snapshot-weekly.yml; this job records one itself only
+  # when no usable weekly snapshot exists or a manual run asks for a fresh one. A failure here
+  # never blocks the docs: the build job then publishes them without it.
+  demo:
+    name: Static demo
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    continue-on-error: true
+    permissions:
+      contents: read
+      # Lists the weekly snapshot runs and downloads their artifact.
+      actions: read
+    outputs:
+      ready: ${{ steps.ready.outputs.ready }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          ref: ${{ github.ref_type == 'tag' && 'develop' || github.ref }}
+          # The package version comes from the tags; the history tells whether the snapshot
+          # script changed since the weekly snapshot.
+          fetch-depth: 0
+      # Reuses a weekly snapshot that a successful scheduled or manual run on develop recorded with
+      # the snapshot script of this commit: the run a weekly dispatch names, or else the newest
+      # one. Anything else leaves `hit` unset and falls back to recording.
+      - name: Download weekly demo snapshot
+        id: snapshot
+        if: ${{ inputs.refresh_demo_snapshot != true }}
+        timeout-minutes: 10
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ARTIFACT: demo-snapshot
+          SNAPSHOT_WORKFLOW: demo-snapshot-weekly.yml
+          SNAPSHOT_SCRIPT: scripts/generate_demo_snapshot.py
+          SNAPSHOT_RUN_ID: ${{ inputs.snapshot_run_id }}
+          # The naming run finishes its dispatch job within seconds.
+          WAIT_ATTEMPTS: "20"
+          WAIT_SECONDS: "3"
+        run: |
+          set -euo pipefail
+          fallback() {
+            echo "::notice title=Demo snapshot::$1 Recording a fresh snapshot instead."
+            exit 0
+          }
+          # shellcheck disable=SC2016 # $ENV is a jq variable, not a shell expansion.
+          unexpired_artifacts() {
+            gh api "repos/${GH_REPO}/actions/runs/$1/artifacts?name=${ARTIFACT}" \
+              --jq '[.artifacts[] | select(.name == $ENV.ARTIFACT and .expired == false)] | length'
+          }
+          run_id=""
+          head_sha=""
+          if [ -n "$SNAPSHOT_RUN_ID" ]; then
+            [[ "$SNAPSHOT_RUN_ID" =~ ^[0-9]+$ ]] || fallback "snapshot_run_id is not a run ID."
+            run_id="$SNAPSHOT_RUN_ID"
+            # The weekly run dispatches this one before it completes.
+            run=""
+            for _ in $(seq "$WAIT_ATTEMPTS"); do
+              run="$(gh api "repos/${GH_REPO}/actions/runs/${run_id}")" ||
+                fallback "Could not read run ${run_id}."
+              if [ "$(jq -r '.status' <<< "$run")" = completed ]; then
+                break
+              fi
+              sleep "$WAIT_SECONDS"
+            done
+            jq -e --arg repo "$GH_REPO" --arg path ".github/workflows/${SNAPSHOT_WORKFLOW}" '
+              .path == $path
+              and .repository.full_name == $repo and .head_repository.full_name == $repo
+              and .head_branch == "develop"
+              and (.event == "schedule" or .event == "workflow_dispatch")
+              and .status == "completed" and .conclusion == "success"' <<< "$run" > /dev/null ||
+              fallback "Run ${run_id} is no completed, successful scheduled or manual ${SNAPSHOT_WORKFLOW} run on develop."
+            head_sha="$(jq -r '.head_sha' <<< "$run")"
+            [ "$(unexpired_artifacts "$run_id")" -gt 0 ] 2>/dev/null ||
+              fallback "Run ${run_id} has no unexpired ${ARTIFACT} artifact."
+          else
+            # shellcheck disable=SC2016 # $ENV is a jq variable, not a shell expansion.
+            runs="$(
+              gh api --method GET "repos/${GH_REPO}/actions/workflows/${SNAPSHOT_WORKFLOW}/runs" \
+                -f branch=develop -f status=success -f per_page=20 \
+                --jq '.workflow_runs[]
+                  | select(.head_branch == "develop" and .conclusion == "success")
+                  | select(.event == "schedule" or .event == "workflow_dispatch")
+                  | select(.head_repository.full_name == $ENV.GH_REPO)
+                  | "\(.id) \(.head_sha)"'
+            )" || fallback "Could not list the runs of ${SNAPSHOT_WORKFLOW}."
+            while read -r id sha; do
+              [ -n "$id" ] || continue
+              if [ "$(unexpired_artifacts "$id")" -gt 0 ] 2>/dev/null; then
+                run_id="$id"
+                head_sha="$sha"
+                break
+              fi
+            done <<< "$runs"
+            [ -n "$run_id" ] ||
+              fallback "No run of ${SNAPSHOT_WORKFLOW} on develop has an unexpired ${ARTIFACT} artifact."
+          fi
+
+          # A snapshot recorded by another version of the script may lack responses this UI reads.
+          git cat-file -e "${head_sha}^{commit}" 2>/dev/null ||
+            fallback "Commit ${head_sha} of run ${run_id} is not in this history."
+          git diff --quiet "$head_sha" HEAD -- "$SNAPSHOT_SCRIPT" ||
+            fallback "${SNAPSHOT_SCRIPT} changed since run ${run_id} (${head_sha})."
+
+          download="${RUNNER_TEMP}/demo-snapshot"
+          rm -rf "$download"
+          gh run download "$run_id" --repo "$GH_REPO" --name "$ARTIFACT" --dir "$download" ||
+            fallback "Could not download ${ARTIFACT} from run ${run_id}."
+          schema="$(sed -n 's/^MANIFEST_SCHEMA = "\(.*\)"$/\1/p' "$SNAPSHOT_SCRIPT")"
+          manifest="$download/manifest.json"
+          [ -n "$schema" ] && [ -f "$manifest" ] &&
+            [ "$(jq -r '.schema' "$manifest" 2>/dev/null)" = "$schema" ] ||
+            fallback "${ARTIFACT} of run ${run_id} holds no manifest.json of schema ${schema}."
+
+          rm -rf ui/.demo-data
+          mv "$download" ui/.demo-data
+          run_url="${GITHUB_SERVER_URL}/${GH_REPO}/actions/runs/${run_id}"
+          recorded="$(jq -r '.generatedAt' ui/.demo-data/manifest.json)"
+          echo "Reusing ${ARTIFACT} of run ${run_id} (${head_sha}), recorded at ${recorded}."
+          echo "The demo reuses the snapshot of [run ${run_id}](${run_url}), recorded at ${recorded}." >> "$GITHUB_STEP_SUMMARY"
+          echo "hit=true" >> "$GITHUB_OUTPUT"
+      - name: Install uv
+        if: ${{ steps.snapshot.outputs.hit != 'true' }}
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "latest"
+          enable-cache: false
+      - name: Install Python dependencies
+        if: ${{ steps.snapshot.outputs.hit != 'true' }}
+        timeout-minutes: 10
+        run: |
+          uv python install 3.11
+          uv sync --locked --all-packages --all-extras --python 3.11
+      - name: Record the API snapshot
+        if: ${{ steps.snapshot.outputs.hit != 'true' }}
+        timeout-minutes: 15
+        run: uv run --no-sync python scripts/generate_demo_snapshot.py --timeout 600
+      - name: Setup Node.js
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: 26
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.0"
+          # Tag pushes publish this site, so no job restores a cache that could be poisoned.
+          no-cache: true
+      - name: Install UI dependencies
+        timeout-minutes: 10
+        run: bun install --frozen-lockfile
+      - name: Build the static demo
+        timeout-minutes: 5
+        run: bun run build:demo
+        working-directory: ui
+      - name: Upload the static demo
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: static-demo
+          path: ui/dist
+          if-no-files-found: error
+          retention-days: 3
+      - name: Report the demo as ready
+        id: ready
+        run: echo "ready=true" >> "$GITHUB_OUTPUT"
+
   # Build job
   build:
+    needs: demo
+    # Also after a failed demo job.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -44,6 +226,8 @@ jobs:
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
         with:
           bun-version: "1.4.0"
+          # Tag pushes publish this site, so no job restores a cache that could be poisoned.
+          no-cache: true
       - name: Setup Pages
         uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
       - name: Install dependencies
@@ -61,8 +245,30 @@ jobs:
       - name: Check Mermaid diagrams render
         run: bun run docs:check-mermaid
         working-directory: docs
+      # The site is published with or without the demo. An earlier demo does not stay online.
+      - name: Download the static demo
+        id: demo
+        if: needs.demo.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6
+        with:
+          name: static-demo
+          path: ${{ runner.temp }}/static-demo
+      - name: Add the demo to the site
+        env:
+          DOWNLOADED: ${{ steps.demo.outcome }}
+          DEMO: ${{ runner.temp }}/static-demo
+        run: |
+          if [ "$DOWNLOADED" = success ] && [ -f "$DEMO/demo-data/manifest.json" ] &&
+            [ ! -e docs/dist/demo ]; then
+            mv "$DEMO" docs/dist/demo
+            exit 0
+          fi
+          message="The static demo could not be built; the docs are published without /qdash/demo/. See the demo job."
+          echo "::warning title=Static demo missing::$message"
+          echo "> [!WARNING]"$'\n'"> $message" >> "$GITHUB_STEP_SUMMARY"
       - name: Upload artifact
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: docs/dist
           # Agent Skills are published under .well-known/, a hidden folder.
@@ -74,6 +280,8 @@ jobs:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     needs: build
+    # A failed demo job, which build needs, would otherwise skip this job too.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     name: Deploy

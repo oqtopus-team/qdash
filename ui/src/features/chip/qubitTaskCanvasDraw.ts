@@ -6,7 +6,7 @@ import {
   traceRoundedRect,
 } from "@/components/canvas/chipCanvasDraw";
 import type { ChipCanvasLayout } from "@/hooks/useChipCanvasLayout";
-import type { Task } from "@/schemas";
+import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
 
 import {
   drawDownloadSelection,
@@ -22,7 +22,7 @@ import {
 export interface QubitTaskDrawState {
   layout: ChipCanvasLayout;
   /** Task of the qubit in a cell, by the cell's qid. */
-  taskOf: (qid: string) => Task | null;
+  taskOf: (qid: string) => ChipTaskRow | null;
   isDownloadMode: boolean;
   isSelectedForDownload: (qid: string) => boolean;
   canBeDownloaded: (qid: string) => boolean;
@@ -38,10 +38,15 @@ export interface QubitTaskDrawState {
  * qubits without artifacts are dimmed and selected ones carry a primary ring and check mark.
  */
 export function drawQubitTaskFrame(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
+  state.figures?.beginFrame();
+  drawQubits(frame, state);
+  state.figures?.endFrame();
+}
+
+function drawQubits(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
   const { ctx, visible, lod, cellPx, colors, cellOrigin } = frame;
   const { layout } = state;
   if (!visible) return;
-  state.figures?.beginFrame();
   const radius = cellPx * 0.14;
 
   for (let row = visible.rowStart; row <= visible.rowEnd; row++) {
@@ -70,12 +75,13 @@ export function drawQubitTaskFrame(frame: ChipCanvasFrame, state: QubitTaskDrawS
       const unavailable = qid !== undefined && state.isDownloadMode && !state.canBeDownloaded(qid);
       const status = taskStatusColors(task.status, colors);
       ctx.globalAlpha = unavailable ? 0.35 : 1;
-      const figure = loadedTaskFigure(task, cellPx, state.figures);
+      const figure = loadedTaskFigure(ctx, task, cellPx, cellPx, state.figures);
 
       if (figure && qid !== undefined) {
         // Overlays stop growing past readable sizes so a zoomed-in figure stays unobstructed.
         const inset = Math.min(cellPx * 0.04, 4);
-        drawFigureCard(ctx, figure, { x, y, width: cellPx, height: cellPx, radius }, colors);
+        const card = { x, y, width: cellPx, height: cellPx, radius };
+        drawFigureCard(ctx, figure, card, colors, state.figures);
         if (lod !== "overview") {
           drawFigureLabel(ctx, qid, x + inset, y + inset, Math.min(cellPx * 0.15, 12), colors);
         }

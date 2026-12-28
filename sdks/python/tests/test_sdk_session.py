@@ -15,13 +15,13 @@ from qdash.sdk import (
     QDashConfigError,
     QDashValidationError,
 )
-from qdash.sdk.pipeline import OneQubit, Pipeline, Qubits, TaskCall
+from qdash.sdk.calibration_spec import CalibrationSpec, OneQubit, Qubits, TaskCall
 
 CHIP = "64Qv3"
 
 
-def pipeline() -> Pipeline:
-    return Pipeline(
+def example_spec() -> CalibrationSpec:
+    return CalibrationSpec(
         name="coherence",
         targets=Qubits(["0", "1"]),
         steps=[OneQubit(step_id="coherence", tasks=[TaskCall(name="CheckT1")])],
@@ -47,7 +47,7 @@ def execute_body() -> dict[str, Any]:
 def detail(status: str, pipeline_status: str | None) -> dict[str, Any]:
     payload: dict[str, Any] = {"name": "coherence", "status": status, "task": [], "note": {}}
     if pipeline_status is not None:
-        payload["pipeline"] = {
+        payload["run_progress"] = {
             "name": "coherence",
             "flow_run_id": "run-1",
             "root_execution_id": "exec-1",
@@ -95,7 +95,7 @@ class Server:
 def test_defining_a_pipeline_and_opening_a_session_send_nothing() -> None:
     server = Server()
     with server.session():
-        pipeline()
+        example_spec()
 
     assert server.requests == []
 
@@ -103,22 +103,22 @@ def test_defining_a_pipeline_and_opening_a_session_send_nothing() -> None:
 def test_validate_posts_the_spec_and_returns_problems_as_data() -> None:
     server = Server(
         {
-            ("POST", "/calibration-pipelines/validate"): [
+            ("POST", "/calibration-runs/validate"): [
                 httpx.Response(200, json=validate_body(valid=False))
             ]
         }
     )
     with server.session() as qdash:
-        result = qdash.pipelines.validate(pipeline(), chip_id=CHIP, backend_name="qubex")
+        result = qdash.calibration_runs.validate(example_spec(), chip_id=CHIP, backend_name="qubex")
 
     assert result.valid is False
     assert result.problems is not None
     assert result.problems[0].path == "targets.qids[0]"
-    assert server.paths() == [("POST", "/calibration-pipelines/validate")]
+    assert server.paths() == [("POST", "/calibration-runs/validate")]
     request = server.requests[0]
     assert json.loads(request.content) == {
         "chip_id": CHIP,
-        "spec": pipeline().to_spec(),
+        "spec": example_spec().to_spec(),
         "backend_name": "qubex",
     }
     assert request.headers["Authorization"] == "Bearer api-token"
@@ -138,7 +138,7 @@ def test_validate_returns_the_servers_rejection_of_an_older_spec_version() -> No
     ]
     server = Server(
         {
-            ("POST", "/calibration-pipelines/validate"): [
+            ("POST", "/calibration-runs/validate"): [
                 httpx.Response(
                     200,
                     json={"valid": False, "problems": problems, "backend_name": "qubex"},
@@ -147,7 +147,7 @@ def test_validate_returns_the_servers_rejection_of_an_older_spec_version() -> No
         }
     )
     with server.session() as qdash:
-        result = qdash.pipelines.validate(legacy, chip_id=CHIP, backend_name="qubex")
+        result = qdash.calibration_runs.validate(legacy, chip_id=CHIP, backend_name="qubex")
 
     assert result.valid is False
     assert [(p.path, p.message) for p in result.problems or []] == [
@@ -168,11 +168,9 @@ def test_catalog_passes_the_backend() -> None:
         "spec_version": 3,
         "spec_schema": {},
     }
-    server = Server(
-        {("GET", "/calibration-pipelines/catalog"): [httpx.Response(200, json=catalog)]}
-    )
+    server = Server({("GET", "/calibration-runs/catalog"): [httpx.Response(200, json=catalog)]})
     with server.session() as qdash:
-        result = qdash.pipelines.catalog(backend_name="qubex_emulator")
+        result = qdash.calibration_runs.catalog(backend_name="qubex_emulator")
 
     assert result.tasks == {"qubit": ["CheckT1"]}
     assert server.requests[0].url.params["backend_name"] == "qubex_emulator"
@@ -181,7 +179,7 @@ def test_catalog_passes_the_backend() -> None:
 def test_execute_then_wait_follows_the_whole_pipeline() -> None:
     server = Server(
         {
-            ("POST", "/calibration-pipelines/execute"): [httpx.Response(202, json=execute_body())],
+            ("POST", "/calibration-runs/execute"): [httpx.Response(202, json=execute_body())],
             ("GET", "/executions/exec-1"): [
                 # Not listed yet, then step 1 done while the run continues, then the run ends.
                 httpx.Response(404, json={"detail": "not found"}),
@@ -192,17 +190,17 @@ def test_execute_then_wait_follows_the_whole_pipeline() -> None:
         }
     )
     with server.session() as qdash:
-        run = qdash.pipelines.execute(pipeline(), chip_id=CHIP)
-        assert server.paths() == [("POST", "/calibration-pipelines/execute")]
+        run = qdash.calibration_runs.execute(example_spec(), chip_id=CHIP)
+        assert server.paths() == [("POST", "/calibration-runs/execute")]
 
         finished = run.wait(timeout_seconds=60, poll_interval_seconds=2)
 
     assert run.execution_id == "exec-1"
-    assert finished.pipeline is not None
-    assert finished.pipeline.status == "completed"
+    assert finished.run_progress is not None
+    assert finished.run_progress.status == "completed"
     assert server.paths().count(("GET", "/executions/exec-1")) == 4
     assert server.sleeps == [2, 2, 2]
-    assert ("POST", "/calibration-pipelines/validate") not in server.paths()
+    assert ("POST", "/calibration-runs/validate") not in server.paths()
 
 
 def calibration_session_body(session_id: str = "cs-1", chip_id: str = CHIP) -> dict[str, Any]:
@@ -224,7 +222,7 @@ def _recorded_server(execute: dict[str, Any]) -> Server:
             ("GET", "/calibration-sessions/cs-1"): [
                 httpx.Response(200, json=calibration_session_body())
             ],
-            ("POST", "/calibration-pipelines/execute"): [httpx.Response(202, json=execute)],
+            ("POST", "/calibration-runs/execute"): [httpx.Response(202, json=execute)],
         }
     )
 
@@ -233,13 +231,13 @@ def test_execute_forwards_the_decision_a_recorded_run_carries_out() -> None:
     linked = {
         **execute_body(),
         "calibration_session_id": "cs-1",
-        "pipeline_run_id": "cpr-1",
+        "calibration_run_id": "cpr-1",
         "decision_id": "cd-1",
     }
     server = _recorded_server(linked)
     with server.session() as qdash:
-        run = qdash.pipelines.execute(
-            pipeline(),
+        run = qdash.calibration_runs.execute(
+            example_spec(),
             chip_id=CHIP,
             calibration_session_id="cs-1",
             idempotency_key="key-1",
@@ -254,11 +252,11 @@ def test_execute_forwards_the_decision_a_recorded_run_carries_out() -> None:
 
 def test_execute_without_a_decision_sends_none() -> None:
     server = _recorded_server(
-        {**execute_body(), "calibration_session_id": "cs-1", "pipeline_run_id": "cpr-1"}
+        {**execute_body(), "calibration_session_id": "cs-1", "calibration_run_id": "cpr-1"}
     )
     with server.session() as qdash:
-        qdash.pipelines.execute(
-            pipeline(), chip_id=CHIP, calibration_session_id="cs-1", idempotency_key="key-1"
+        qdash.calibration_runs.execute(
+            example_spec(), chip_id=CHIP, calibration_session_id="cs-1", idempotency_key="key-1"
         )
     assert "decision_id" not in json.loads(server.requests[-1].content)
 
@@ -266,20 +264,20 @@ def test_execute_without_a_decision_sends_none() -> None:
 def test_a_dropped_decision_link_is_unknown_and_not_retried() -> None:
     # A server that ignores decision_id records the run without its intent.
     server = _recorded_server(
-        {**execute_body(), "calibration_session_id": "cs-1", "pipeline_run_id": "cpr-1"}
+        {**execute_body(), "calibration_session_id": "cs-1", "calibration_run_id": "cpr-1"}
     )
     with (
         server.session() as qdash,
         pytest.raises(RuntimeError, match=r"without its decision 'cd-1'.*Do not retry"),
     ):
-        qdash.pipelines.execute(
-            pipeline(),
+        qdash.calibration_runs.execute(
+            example_spec(),
             chip_id=CHIP,
             calibration_session_id="cs-1",
             idempotency_key="key-1",
             decision_id="cd-1",
         )
-    assert server.paths().count(("POST", "/calibration-pipelines/execute")) == 1
+    assert server.paths().count(("POST", "/calibration-runs/execute")) == 1
 
 
 def test_a_decision_needs_a_calibration_session() -> None:
@@ -288,35 +286,33 @@ def test_a_decision_needs_a_calibration_session() -> None:
         server.session() as qdash,
         pytest.raises(ValueError, match="decision_id needs calibration_session_id"),
     ):
-        qdash.pipelines.execute(pipeline(), chip_id=CHIP, decision_id="cd-1")
+        qdash.calibration_runs.execute(example_spec(), chip_id=CHIP, decision_id="cd-1")
     assert server.requests == []
 
 
 def test_wait_times_out_without_cancelling_the_run() -> None:
     server = Server(
         {
-            ("POST", "/calibration-pipelines/execute"): [httpx.Response(202, json=execute_body())],
+            ("POST", "/calibration-runs/execute"): [httpx.Response(202, json=execute_body())],
             ("GET", "/executions/exec-1"): [httpx.Response(200, json=detail("running", "running"))],
         }
     )
     with server.session() as qdash:
-        run = qdash.pipelines.execute(pipeline(), chip_id=CHIP)
+        run = qdash.calibration_runs.execute(example_spec(), chip_id=CHIP)
         with pytest.raises(TimeoutError):
             run.wait(timeout_seconds=0, poll_interval_seconds=1)
 
     assert {path for _, path in server.paths()} == {
-        "/calibration-pipelines/execute",
+        "/calibration-runs/execute",
         "/executions/exec-1",
     }
 
 
 def test_execute_rejection_raises_with_the_problems() -> None:
-    rejected = {"detail": {"message": "calibration pipeline spec is not valid", "problems": []}}
-    server = Server(
-        {("POST", "/calibration-pipelines/execute"): [httpx.Response(422, json=rejected)]}
-    )
+    rejected = {"detail": {"message": "calibration spec is not valid", "problems": []}}
+    server = Server({("POST", "/calibration-runs/execute"): [httpx.Response(422, json=rejected)]})
     with server.session() as qdash, pytest.raises(QDashValidationError) as raised:
-        qdash.pipelines.execute(pipeline(), chip_id=CHIP)
+        qdash.calibration_runs.execute(example_spec(), chip_id=CHIP)
 
     assert raised.value.payload == rejected
     assert len(server.requests) == 1
@@ -324,11 +320,9 @@ def test_execute_rejection_raises_with_the_problems() -> None:
 
 def test_permission_errors_propagate_without_retry() -> None:
     forbidden = {"detail": "Editor role required"}
-    server = Server(
-        {("POST", "/calibration-pipelines/execute"): [httpx.Response(403, json=forbidden)]}
-    )
+    server = Server({("POST", "/calibration-runs/execute"): [httpx.Response(403, json=forbidden)]})
     with server.session() as qdash, pytest.raises(QDashApiError) as raised:
-        qdash.pipelines.execute(pipeline(), chip_id=CHIP)
+        qdash.calibration_runs.execute(example_spec(), chip_id=CHIP)
 
     assert raised.value.status_code == 403
     assert len(server.requests) == 1
@@ -337,18 +331,18 @@ def test_permission_errors_propagate_without_retry() -> None:
 def test_execute_needs_a_project() -> None:
     server = Server()
     with server.session(project_id=None) as qdash, pytest.raises(QDashConfigError):
-        qdash.pipelines.execute(pipeline(), chip_id=CHIP)
+        qdash.calibration_runs.execute(example_spec(), chip_id=CHIP)
 
     assert server.requests == []
 
 
 def test_a_borrowed_http_client_is_not_closed() -> None:
     server = Server(
-        {("POST", "/calibration-pipelines/validate"): [httpx.Response(200, json=validate_body())]}
+        {("POST", "/calibration-runs/validate"): [httpx.Response(200, json=validate_body())]}
     )
     http_client = server.http_client()
     with QDash(server.config(), http_client=http_client) as qdash:
-        qdash.pipelines.validate(pipeline(), chip_id=CHIP)
+        qdash.calibration_runs.validate(example_spec(), chip_id=CHIP)
 
     assert not http_client.is_closed
     http_client.close()
@@ -356,16 +350,16 @@ def test_a_borrowed_http_client_is_not_closed() -> None:
 
 def test_project_override_leaves_the_config_unchanged() -> None:
     server = Server(
-        {("POST", "/calibration-pipelines/validate"): [httpx.Response(200, json=validate_body())]}
+        {("POST", "/calibration-runs/validate"): [httpx.Response(200, json=validate_body())]}
     )
     config = server.config(project_id="project-a")
     http_client = server.http_client()
 
     with QDash(config, project_id="project-b", http_client=http_client) as qdash:
         assert qdash.project_id == "project-b"
-        qdash.pipelines.validate(pipeline(), chip_id=CHIP)
+        qdash.calibration_runs.validate(example_spec(), chip_id=CHIP)
     with QDash(config, http_client=http_client) as qdash:
-        qdash.pipelines.validate(pipeline(), chip_id=CHIP)
+        qdash.calibration_runs.validate(example_spec(), chip_id=CHIP)
 
     assert config.project_id == "project-a"
     assert [request.headers["X-Project-Id"] for request in server.requests] == [
@@ -378,16 +372,14 @@ def test_with_project_shares_the_connection_and_scopes_every_resource() -> None:
     server = Server(
         {
             ("GET", "/chips"): [httpx.Response(200, json={"chips": [], "total": 0})],
-            ("POST", "/calibration-pipelines/validate"): [
-                httpx.Response(200, json=validate_body())
-            ],
+            ("POST", "/calibration-runs/validate"): [httpx.Response(200, json=validate_body())],
         }
     )
     owner = server.session(project_id="project-a")
     scoped = owner.with_project("project-b")
 
     scoped.api.chip.list_chips()
-    scoped.pipelines.validate(pipeline(), chip_id=CHIP)
+    scoped.calibration_runs.validate(example_spec(), chip_id=CHIP)
     owner.api.chip.list_chips()
     scoped.close()
 

@@ -8,7 +8,7 @@ import {
   traceRoundedRect,
 } from "@/components/canvas/chipCanvasDraw";
 import type { ChipCanvasLayout } from "@/hooks/useChipCanvasLayout";
-import type { Task } from "@/schemas";
+import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
 
 import {
   drawDownloadSelection,
@@ -37,7 +37,7 @@ const FIGURE_LABEL_MIN_PX = 40;
 export interface CouplingTaskDrawState {
   layout: ChipCanvasLayout;
   couplings: readonly CanvasCoupling[];
-  taskOf: (couplingId: string) => Task | null;
+  taskOf: (couplingId: string) => ChipTaskRow | null;
   isDownloadMode: boolean;
   isSelectedForDownload: (couplingId: string) => boolean;
   canBeDownloaded: (couplingId: string) => boolean;
@@ -54,9 +54,14 @@ export interface CouplingTaskDrawState {
  * ring and check mark.
  */
 export function drawCouplingTaskFrame(frame: ChipCanvasFrame, state: CouplingTaskDrawState): void {
+  state.figures?.beginFrame();
+  drawCouplings(frame, state);
+  state.figures?.endFrame();
+}
+
+function drawCouplings(frame: ChipCanvasFrame, state: CouplingTaskDrawState): void {
   const { ctx, lod, cellPx, colors, cellOrigin, viewport } = frame;
   const { layout } = state;
-  state.figures?.beginFrame();
   drawQubitBackdrop(frame, layout.qidAt, layout.cols);
   if (layout.showMux) drawMuxOutlines(frame, layout.muxGroups);
 
@@ -74,11 +79,11 @@ export function drawCouplingTaskFrame(frame: ChipCanvasFrame, state: CouplingTas
     const label = `${coupling.source}→${coupling.target}`;
     ctx.globalAlpha = unavailable ? 0.35 : 1;
 
-    const figure = loadedTaskFigure(task, height, state.figures);
+    const figure = loadedTaskFigure(ctx, task, width, height, state.figures);
     if (figure) {
       // Overlays stop growing past readable sizes so a zoomed-in figure stays unobstructed.
       const inset = Math.min(height * 0.05, 4);
-      drawFigureCard(ctx, figure, { x, y, width, height, radius }, colors);
+      drawFigureCard(ctx, figure, { x, y, width, height, radius }, colors, state.figures);
       if (height >= FIGURE_LABEL_MIN_PX) {
         drawFigureLabel(ctx, label, x + inset, y + inset, Math.min(height * 0.16, 12), colors);
       }

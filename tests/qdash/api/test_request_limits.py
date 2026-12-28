@@ -27,6 +27,7 @@ from qdash.api.lib.sse import ClosingStreamingResponse
 from qdash.api.routers import chip, file, metrics
 from qdash.api.services.forum.media import MAX_IMAGE_SIZE
 from qdash.api.services.knowledge_draft_service import MAX_ZIP_BYTES
+from qdash.api.services.project_import.archive import MAX_ARCHIVE_BYTES
 
 MIB = 1024 * 1024
 
@@ -63,6 +64,10 @@ def test_default_body_limit_refuses_an_oversized_json_body(test_client: TestClie
     [
         ("/forum/upload-image", MAX_IMAGE_SIZE + MULTIPART_OVERHEAD_BYTES),
         ("/evaluations/knowledge-drafts", MAX_ZIP_BYTES + MULTIPART_OVERHEAD_BYTES),
+        (
+            "/projects/dst/imports/archive/preview",
+            MAX_ARCHIVE_BYTES + MULTIPART_OVERHEAD_BYTES,
+        ),
         ("/admin/users/bulk-import", BULK_USER_IMPORT_MAX_BODY_BYTES),
     ],
 )

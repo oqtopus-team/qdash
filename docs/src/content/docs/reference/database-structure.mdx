@@ -13,6 +13,7 @@ For HTTP schemas, use [OpenAPI](/api/).
 
 | Collection | Document | Module |
 | --- | --- | --- |
+| `deployment` | `DeploymentDocument` | `deployment.py` |
 | `user` | `UserDocument` | `user.py` |
 | `user_avatar` | `UserAvatarDocument` | `user_avatar.py` |
 | `project` | `ProjectDocument` | `project.py` |
@@ -21,21 +22,38 @@ For HTTP schemas, use [OpenAPI](/api/).
 | `project_import_lineage` | `ProjectImportLineageDocument` | `project_import.py` |
 | `project_import_lock` | `ProjectImportLockDocument` | `project_import.py` |
 
+The `deployment` collection holds one singleton document (`key: "deployment"`, uniquely indexed
+on `key`) with an opaque random `namespace` and `created_at`. It is created on the first
+[calibration data export](/user-guide/projects-and-data-sharing/#export-calibration-data) so
+every API replica shares the same deployment identifier across restarts and upgrades, allowing
+exported archives to qualify project IDs from different deployments.
+
 A `project_import` document is the audit record of one
-[import from another project](/user-guide/projects-and-data-sharing/#import-from-another-project).
-Its `project_id` is the destination; it records the source project and chip, the actor, the
-selection, counts, and each applied or skipped item. Only an applied item keeps its source value
-and identifiers. The record is stored with `status` `running` before the first write, lists each
-planned write in `pending_writes` before making it, gains each written item as it lands, and ends `completed` or `failed`; a record left `running` belongs to an
-interrupted import. A
-`project_import_lineage` document holds, for each imported destination parameter, its source and
-a hash of the value written. A later import compares that hash with the current destination value
-to tell an untouched imported value, which it updates, from a local edit, which it reports as a
-conflict. A `project_import_lock` document holds a destination chip for one running import; its
-`expires_at` lets another import take over a lock an interrupted import never released. The
-document stays after release, and its `epoch` grows with each acquisition: a lineage records the
-epoch it was written under, so an import whose lock was taken over can never replace the lineage
-of the import that took it.
+[calibration data import](/user-guide/projects-and-data-sharing/#import-calibration-data)
+(indexed uniquely on `import_id` and by `(project_id, imported_at)` descending). Its
+`project_id` is the destination; it records the source project and chip, `source_kind`
+(`project` by default, or `archive`), the actor, the selection, counts, and each applied or
+skipped item. Archive imports also record `source_namespace` (the exporting deployment's
+`namespace`), `archive_digest` (SHA-256 of the uploaded ZIP file), and `exported_at` (from the
+archive manifest). Only an applied item keeps its source value and identifiers. The record is
+stored with `status` `running` before the first write, lists each planned write in
+`pending_writes` before making it, gains each written item as it lands, and ends `completed` or
+`failed`; a record left `running` belongs to an interrupted import.
+
+A `project_import_lineage` document holds, for each imported destination parameter (uniquely
+indexed on `(project_id, chip_id, target_type, qid, parameter_name)`), its source
+(`source_kind`, `source_namespace`, `source_project_id`, and `source_chip_id`) and a hash of
+the value written (`fingerprint`). A later import compares that hash with the current
+destination value to tell an untouched imported value, which it updates, from a local edit,
+which it reports as a conflict. Lineage matches only when `source_kind`, `source_project_id`,
+and `source_chip_id` are identical—and, for `archive` imports, when both carry the same
+non-empty `source_namespace`.
+
+A `project_import_lock` document holds a destination chip (uniquely indexed on
+`(project_id, chip_id)`) for one running import; its `expires_at` lets another import take over
+a lock an interrupted import never released. The document stays after release, and its `epoch`
+grows with each acquisition: a lineage records the epoch it was written under, so an import
+whose lock was taken over can never replace the lineage of the import that took it.
 
 ## Calibration and Hardware
 
@@ -114,7 +132,11 @@ Single-task executions can lack this step metadata. `step_record.py` under
 | `step_type` | Runtime step class name |
 | `step_id` | Calibration step identity used by filter references; absent on transforms |
 | `transform_result` | Copied input/output candidates, filter decisions or generated schedule |
-| `pipeline.records_transform_steps` | System pipeline plan records transforms; absent in old plans |
+| `pipeline.records_transform_steps` | System calibration run plan records transforms; absent in old plans |
+
+`calib_data_path` of `execution_history`, and `figure_path`, `json_figure_path`, and
+`raw_data_path` of `task_result_history`, are POSIX paths relative to `CALIB_DATA_PATH`. Records
+written by QDash 1.11.0 or earlier, and files outside that directory, hold absolute paths.
 
 A transform Execution has no task results or measurement artifacts. Its `calib_data_path` is
 retained for schema compatibility but the directory is not created. Readers must not require
@@ -155,21 +177,24 @@ identify occurrences within a sequence, not globally across the Run.
 | `agent_interventions` | `AgentInterventionDocument` | `agent_session.py` |
 | `agent_decisions` | `AgentDecisionDocument` | `agent_session.py` |
 | `calibration_sessions` | `CalibrationSessionDocument` | `calibration_session.py` |
-| `calibration_pipeline_plans` | `CalibrationPipelinePlanDocument` | `calibration_pipeline_plan.py` |
-| `calibration_pipeline_runs` | `RunDocument` (alias `CalibrationPipelineRunDocument`) | `run.py` |
+| `calibration_plans` | `CalibrationPlanDocument` | `calibration_plan.py` |
+| `calibration_runs` | `RunDocument` | `run.py` |
 | `calibration_decisions` | `CalibrationDecisionDocument` | `calibration_session.py` |
-| `pipeline_launches` | `PipelineLaunchDocument` | `pipeline_launch.py` |
+| `run_launches` | `RunLaunchDocument` | `run_launch.py` |
 | `parameter_versions` | `ParameterVersionDocument` | `provenance.py` |
 | `provenance_relations` | `ProvenanceRelationDocument` | `provenance.py` |
 | `provenance_activities` | `ActivityDocument` | `provenance.py` |
 
 The `copilot_*` names remain for compatibility after the Agent rename. The raw store collections
-are defined in `src/qdash/repository/agent_chat_store.py`.
+are defined in `src/qdash/repository/agent_chat_store.py`. At startup, the
+`rename-calibration-run-collections-v1` migration (`src/qdash/dbmodel/migration/renames.py`)
+automatically renames legacy `calibration_pipeline_runs`, `calibration_pipeline_plans`, and
+`pipeline_launches` collections to `calibration_runs`, `calibration_plans`, and `run_launches`.
 See [calibration data](/developer-guide/workflow/calibration-data-lifecycle/),
 [session records](/developer-guide/agent/calibration-sessions/), and
 [provenance](/developer-guide/architecture/provenance/) for lifecycle rules.
 
-Stored pipeline plans are creator-scoped and immutable. `expires_at` enforces a 24-hour
+Stored calibration plans are creator-scoped and immutable. `expires_at` enforces a 24-hour
 execution window; the TTL index on `delete_after` schedules cleanup seven days later.
 `creation_scope` uniquely identifies the creator's idempotent request within the project.
 Run fields `plan_id`, `review_digest`, and `approved_plan` retain the approved content after
@@ -181,4 +206,4 @@ Automatic session lifecycle fields:
 | --- | --- | --- |
 | `calibration_sessions` | `close_origin`, `closed_by`, `closing_note` | Manual or system closure and its recorded reason |
 | `calibration_sessions` | `lifecycle_checked_at` | Sweep ordering; indexed with status and origin |
-| `calibration_pipeline_runs` | `flow_end_state`, `flow_end_observed_at` | Last terminal-state evidence from lifecycle checks; not live execution status |
+| `calibration_runs` | `flow_end_state`, `flow_end_observed_at` | Last terminal-state evidence from lifecycle checks; not live execution status |

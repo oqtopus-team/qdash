@@ -12,7 +12,7 @@ ExecutionRecord
     - Update task results during execution
     - Persist to MongoDB (ExecutionDocument)
 
-ExecutionStateManager
+ExecutionState
     Low-level state transitions for executions:
     - start() - Mark as RUNNING with timestamp
     - complete() - Mark as COMPLETED
@@ -61,11 +61,11 @@ Executions are persisted to the `executions` collection with:
 
 from qdash.workflow.engine.execution.models import ExecutionNote, StageResult
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.execution.state_manager import ExecutionStateManager
+from qdash.workflow.engine.execution.state import ExecutionState
 
 __all__ = [
     "ExecutionNote",
     "ExecutionRecord",
-    "ExecutionStateManager",
+    "ExecutionState",
     "StageResult",
 ]

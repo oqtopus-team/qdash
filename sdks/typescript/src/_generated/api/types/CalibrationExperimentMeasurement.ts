@@ -14,7 +14,7 @@ import type * as QDashApi from "../index.js";
  */
 export interface CalibrationExperimentMeasurement {
     evidence_status: QDashApi.CalibrationExperimentMeasurementEvidenceStatus;
-    pipeline_dispatch_status?: (QDashApi.CalibrationPipelineRunStatus | null) | undefined;
+    run_dispatch_status?: (QDashApi.CalibrationRunStatus | null) | undefined;
     execution_ids?: string[] | undefined;
     tasks?: QDashApi.CalibrationMeasuredTask[] | undefined;
     /** Numeric output parameters by name, each from the latest completed task on the target that published it. When the session declares tracked parameters, only those, in their declared order, and only the ones measured so far; otherwise every numeric output parameter, sorted by name */

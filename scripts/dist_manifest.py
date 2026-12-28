@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Record and verify every file a build emitted, for Taskfile `status:` checks.
+"""Record and verify every file a build emitted, for the build tasks of scripts/ci.sh.
 
-Task's `method: checksum` hashes `sources:` before a task runs, so listing build outputs there
-makes every successful build look stale once. `write` records the output after the build;
+The fingerprint of a build's sources is taken before it runs, so including the outputs there
+would make every successful build look stale once. `write` records the output after the build;
 `check` exits non-zero when a recorded file is missing or changed, or a new file appeared.
 Stdlib only.
 """

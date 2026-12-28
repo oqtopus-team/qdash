@@ -14,7 +14,7 @@ Workflow services save project flows, register Prefect deployments, and connect 
 | API `PrefectDeploymentClient` | Source inspection and Prefect registration of saved flows |
 | Prefect server and worker | Queuing runs, pulling saved flow source, and running entrypoints |
 | `CalibrationSession` | Checked author context and grouped calibration execution |
-| `ExecutionRuntime` | Runtime lifecycle and reservations |
+| `CalibrationRuntime` | Runtime lifecycle and reservations |
 
 ## Workflow Author Contract
 
@@ -43,10 +43,10 @@ scheduled/direct runs. An explicitly selected session keeps its name.
 
 ### Configuration mode and GitHub policy
 
-A first `ConfigureAll` step can set the layout for the pipeline and its workers. Otherwise initial
+A first `ConfigureAll` step can set the layout for the run and its workers. Otherwise initial
 layout follows runtime settings and the `default_mode` of the backend's `SessionModeCapability`, which reads
 `QUBEX_CONFIGURATION_MODE` on the `qubex` and `qubex_emulator` backends.
-GitHub synchronization follows `config/app/workflow.yaml` and only applies to a backend whose
+GitHub synchronization follows the `github` workflow setting (`config/app/workflow.yaml`, overridden by `plugins.qubex.config`, see `ConfigLoader.load_workflow`) and only applies to a backend whose
 `ConfigSyncCapability` has a synced layout, which is `qubex` alone among the workspace plugin backends. Credentials
 alone do not enable it. Measurement-only calls do not disable step-level pull/push.
 Internal callers needing different policy use checked context and `RuntimeSettings` through
@@ -58,7 +58,7 @@ Each reached step, including filters and schedule generation, gets an Execution 
 run and session. Transform records contain their outcome without tasks or measurement artifacts.
 Execution detail shows **Step outcome** for these records. A saved workflow with several
 `run()` calls lists all executions; aggregate per-step progress is currently available only for
-the system pipeline flow, whose source-independent plan has one step sequence.
+the system calibration run flow, whose source-independent plan has one step sequence.
 
 Runtime custom transforms receive their own history-only Execution. `execution_record`,
 `get_parameter()` and `get_stage_result()` no longer expose the preceding measurement
@@ -105,12 +105,6 @@ and returns the directory, from which Prefect loads the entrypoint. A run theref
 source stored when it starts. A flow without stored source fails in the pull step with a message
 to save it again.
 
-Releases before this one stored sources as `workflow/user_flows/<project>/<name>.py` files on a
-volume shared by the API and the worker. Upgrading needs no file moves. The database migration
-`import-user-flows-to-mongodb-v1` reads each legacy file where it is and stores its text, and
-`relocate_user_flow_deployments.py` runs at worker startup to update each legacy deployment in
-place to the pull step, keeping its ID, schedules, parameters, and run history.
-
 ## Dispatch a Run
 
 The API merges saved and requested parameters, then injects authenticated user, project, and flow
@@ -131,7 +125,7 @@ Preview reads saved source and chip configuration without imports, writes, reser
 hardware access. Bounded static inspection returns no partial plan when source is unresolved.
 Manual rounds expose validation issues; automatic groups form at runtime. Runtime revalidates.
 Each parallel step starts `min(tasks, QDASH_MAX_PARALLEL_WORKERS)` Dask workers (default 16),
-sized in `_internal/dask_runner.py`. The runners in `_internal/scheduling_tasks.py` submit one task
+sized in `_internal/execution/dask_runner.py`. The runners in `_internal/execution/parallel_tasks.py` submit one task
 per MUX group, qubit, or coupling pair; an isolated batch is one task on one worker. External Prefect limits can reduce actual concurrency.
 
 ## Manage Schedules

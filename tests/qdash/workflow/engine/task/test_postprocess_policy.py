@@ -3,8 +3,8 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.plugin_sdk import PostProcessResult
-from qdash.workflow.engine.task.postprocess_policy import R2_PASSED, evaluate_r2
-from qdash.workflow.engine.task.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.results.postprocess_policy import R2_PASSED, evaluate_r2
+from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
 
 
 def _task(threshold: float = 0.7) -> MagicMock:

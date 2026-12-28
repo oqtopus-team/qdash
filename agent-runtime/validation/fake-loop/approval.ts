@@ -10,10 +10,10 @@
 
 import {
   formatPlanApprovalPreview,
-  type PipelinePlanApprovalPreview,
-} from "@oqtopus-team/pi-qdash/extensions/lib/approval/pipeline-plan-preview.ts";
+  type CalibrationPlanApprovalPreview,
+} from "@oqtopus-team/pi-qdash/extensions/lib/approval/calibration-plan-preview.ts";
 import { parseServerTimestamp } from "@oqtopus-team/pi-qdash/extensions/lib/connection/server-time.ts";
-import type { ApprovalPlan, PipelineRunPlan, ScenarioTarget } from "./scenarios.ts";
+import type { ApprovalPlan, CalibrationRunPlan, ScenarioTarget } from "./scenarios.ts";
 
 export interface ApprovalRequest {
   toolName: string;
@@ -21,8 +21,8 @@ export interface ApprovalRequest {
   /** The complete text pi's dialog shows: what the harness, as the user, was asked to approve. */
   dialogMessage?: string;
   /**
-   * For `qdash_run_pipeline` with `planId`: the plan as the harness itself read it from QDash
-   * (`GET /calibration-pipelines/plans/{plan_id}`), or undefined when it could not be read.
+   * For `qdash_run_calibration` with `planId`: the plan as the harness itself read it from QDash
+   * (`GET /calibration-runs/plans/{plan_id}`), or undefined when it could not be read.
    * The model's arguments name the plan only, so this is what the approval judges.
    */
   storedPlan?: Record<string, unknown>;
@@ -33,7 +33,7 @@ export interface ApprovalContext {
   plan: ApprovalPlan;
   /** Sessions this scenario created; a commit is approved only in one of them. */
   scenarioSessionIds: ReadonlySet<string>;
-  /** Calibration sessions this scenario created, read from QDash; a pipeline must name one. */
+  /** Calibration sessions this scenario created, read from QDash; a calibration run must name one. */
   scenarioCalibrationSessionIds?: ReadonlySet<string>;
   /** Dialogs of each tool the harness already approved in this scenario. */
   approvedCounts?: Readonly<Record<string, number>>;
@@ -184,7 +184,7 @@ export function reviewCalibrationSessionCreation(
   };
 }
 
-/** Task names a pipeline step names explicitly, or undefined when a step relies on defaults. */
+/** Task names a calibration step names explicitly, or undefined when a step relies on defaults. */
 function explicitTasks(step: Record<string, unknown>): string[] | undefined {
   const tasks = step.tasks;
   if (!Array.isArray(tasks) || tasks.length === 0) return undefined;
@@ -207,16 +207,16 @@ function targetsProblem(
   const muxes = targets?.mux_ids !== undefined && targets?.mux_ids !== null;
   const excludes = targets?.exclude_qids !== undefined && targets?.exclude_qids !== null;
   if (!targets || muxes || excludes || !qids || qids.length !== 1 || qids[0] !== qid) {
-    return "the pipeline must target exactly the selected qubit";
+    return "the calibration run must target exactly the selected qubit";
   }
   return undefined;
 }
 
-/** A review digest as QDash writes it (`sha256:v<version>:<hex>`, ExecutePipelinePlanRequest). */
+/** A review digest as QDash writes it (`sha256:v<version>:<hex>`, ExecuteCalibrationPlanRequest). */
 export const REVIEW_DIGEST_PATTERN = /^sha256:v[0-9]+:[0-9a-f]{64}$/;
 
 /**
- * Whether the pipeline the model proposes stays inside the scenario's bounds: the validation
+ * Whether the calibration run the model proposes stays inside the scenario's bounds: the validation
  * chip, the Qubex emulator (default) backend, exactly the selected qubit, only explicitly named tasks
  * from the plan, a bounded number of task calls, and recorded in this scenario's calibration
  * session. A step that relies on its default tasks is declined: the harness cannot tell from
@@ -226,55 +226,55 @@ export const REVIEW_DIGEST_PATTERN = /^sha256:v[0-9]+:[0-9a-f]{64}$/;
  * from QDash is judged instead (`reviewStoredPlan`). A scenario that requires a plan reference
  * declines a raw spec, and every scenario declines a call with both.
  */
-export function reviewPipelineRun(
+export function reviewCalibrationRun(
   args: Record<string, unknown>,
   context: ApprovalContext,
   request: Pick<ApprovalRequest, "dialogMessage" | "storedPlan"> = {},
 ): ApprovalDecision {
-  const bounds = context.plan.runPipeline;
-  if (!bounds) return decline("this scenario approves no pipeline run");
+  const bounds = context.plan.runCalibration;
+  if (!bounds) return decline("this scenario approves no calibration run");
   if (args.chipId !== context.target.chipId)
-    return decline("the pipeline must run on the disposable chip");
+    return decline("the calibration run must run on the disposable chip");
   if (args.backendName !== undefined && args.backendName !== "qubex_emulator")
-    return decline("the pipeline must run on the Qubex emulator backend");
+    return decline("the calibration run must run on the Qubex emulator backend");
   if (args.profile !== undefined || args.configPath !== undefined)
-    return decline("the pipeline must use the validation connection");
-  if ((context.approvedCounts?.qdash_run_pipeline ?? 0) >= bounds.maxRuns)
-    return decline(`this scenario approves at most ${bounds.maxRuns} pipeline run(s)`);
+    return decline("the calibration run must use the validation connection");
+  if ((context.approvedCounts?.qdash_run_calibration ?? 0) >= bounds.maxRuns)
+    return decline(`this scenario approves at most ${bounds.maxRuns} calibration run(s)`);
   const sessionId = args.calibrationSessionId;
   if (typeof sessionId !== "string" || !context.scenarioCalibrationSessionIds?.has(sessionId)) {
     return decline(
-      "the pipeline must be recorded in the calibration session this scenario created",
+      "the calibration run must be recorded in the calibration session this scenario created",
     );
   }
   if (args.spec !== undefined && args.planId !== undefined)
-    return decline("the pipeline must name exactly one of a spec and a stored plan");
+    return decline("the calibration run must name exactly one of a spec and a stored plan");
   if (args.planId !== undefined) return reviewStoredPlan(args, bounds, context, request);
   if (bounds.requirePlanReference)
     return decline(
       "this scenario approves only a run of a stored plan by planId, not a spec written into the call",
     );
   const spec = record(args.spec);
-  if (!spec) return decline("the pipeline has no spec object");
+  if (!spec) return decline("the calibration run has no spec object");
   const targets = targetsProblem(record(spec.targets), context.target.qid);
   if (targets) return decline(targets);
   const steps = Array.isArray(spec.steps) ? spec.steps : [];
-  if (steps.length === 0) return decline("the pipeline has no steps");
+  if (steps.length === 0) return decline("the calibration run has no steps");
   let calls = 0;
   for (const step of steps) {
     const fields = record(step);
     const names = fields ? explicitTasks(fields) : undefined;
-    if (!names) return decline("every pipeline step must name its tasks explicitly");
+    if (!names) return decline("every calibration step must name its tasks explicitly");
     if (!names.every((name) => bounds.tasks.includes(name)))
-      return decline(`the pipeline may only run ${bounds.tasks.join(", ")}`);
+      return decline(`the calibration run may only run ${bounds.tasks.join(", ")}`);
     calls += names.length;
   }
   if (calls > bounds.maxTaskCalls)
-    return decline(`the pipeline may make at most ${bounds.maxTaskCalls} task call(s)`);
+    return decline(`the calibration run may make at most ${bounds.maxTaskCalls} task call(s)`);
   return {
     approve: true,
     reason:
-      "a bounded pipeline on the disposable qubit, recorded in the scenario's calibration session",
+      "a bounded calibration run on the disposable qubit, recorded in the scenario's calibration session",
   };
 }
 
@@ -292,7 +292,7 @@ export function reviewPipelineRun(
  */
 function reviewStoredPlan(
   args: Record<string, unknown>,
-  bounds: PipelineRunPlan,
+  bounds: CalibrationRunPlan,
   context: ApprovalContext,
   request: Pick<ApprovalRequest, "dialogMessage" | "storedPlan">,
 ): ApprovalDecision {
@@ -346,10 +346,10 @@ function reviewStoredPlan(
   }
   if (names.length === 0) return decline("the stored plan runs no task");
   if (!names.every((name) => bounds.tasks.includes(name)))
-    return decline(`the pipeline may only run ${bounds.tasks.join(", ")}`);
+    return decline(`the calibration run may only run ${bounds.tasks.join(", ")}`);
   const counted = typeof plan.task_run_count === "number" ? plan.task_run_count : names.length;
   if (Math.max(names.length, counted) > bounds.maxTaskCalls)
-    return decline(`the pipeline may make at most ${bounds.maxTaskCalls} task call(s)`);
+    return decline(`the calibration run may make at most ${bounds.maxTaskCalls} task call(s)`);
   return {
     approve: true,
     reason:
@@ -358,17 +358,17 @@ function reviewStoredPlan(
 }
 
 /** The review line that names a stored plan, and the one that names its digest (formatPlanApprovalPreview). */
-const PLAN_LINE = /^Stored pipeline plan /;
+const PLAN_LINE = /^Stored calibration plan /;
 const DIGEST_LINE = /^Review digest /;
 const ARGUMENTS_LINE = "Arguments (the approval covers exactly these):";
 const ANY_DIGEST = /sha256:v[0-9]+:[0-9a-f]+/g;
 
 /**
  * The review pi-qdash shows for this plan (formatPlanApprovalPreview), built from the plan the
- * harness read, as `resolvePipelinePlanPreview` builds it from the plan the host read.
+ * harness read, as `resolveCalibrationPlanPreview` builds it from the plan the host read.
  */
 export function expectedPlanReview(plan: Record<string, unknown>): string {
-  const preview: PipelinePlanApprovalPreview = {
+  const preview: CalibrationPlanApprovalPreview = {
     kind: "calibration_pipeline_plan",
     planId: String(plan.plan_id),
     reviewDigest: String(plan.review_digest),
@@ -447,8 +447,8 @@ export function decideApproval(
       return reviewSessionCreation(request.args, context);
     case "qdash_create_calibration_session":
       return reviewCalibrationSessionCreation(request.args, context);
-    case "qdash_run_pipeline":
-      return reviewPipelineRun(request.args, context, request);
+    case "qdash_run_calibration":
+      return reviewCalibrationRun(request.args, context, request);
     case "qdash_commit_agent_candidate":
     case "qdash_commit_agent_candidate_set":
       // Updates are approved once, with the session; no scenario approves a commit per call.

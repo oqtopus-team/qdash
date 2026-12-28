@@ -9,21 +9,21 @@ import pytest
 
 from qdash.common.manual_rounds import ManualRoundsError
 from qdash.common.mux_mapping import MuxMapping
-from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
+from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.datamodel.flow_targets import FlowTargetOverride
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal import manual_rounds as manual_module
-from qdash.workflow.service._internal import scheduling_tasks
-from qdash.workflow.service._internal import strategy as strategy_module
-from qdash.workflow.service._internal.flow_targets import override_pipeline
-from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
+from qdash.workflow.service._internal.execution import manual_rounds as manual_module
+from qdash.workflow.service._internal.execution import one_qubit_strategy as strategy_module
+from qdash.workflow.service._internal.execution import parallel_tasks
+from qdash.workflow.service._internal.flow_targets import override_run
+from qdash.workflow.service._internal.run_resources import plan_run_resources
 from qdash.workflow.service._internal.spec_builder import build_steps
 from qdash.workflow.service.steps import FilterByStatus, OneQubit, TwoQubit
-from qdash.workflow.service.steps.pipeline import StepContext
+from qdash.workflow.service.steps.sequence import StepContext
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
 
 RABI = [TaskCall(name="CheckRabi")]
 CR = [TaskCall(name="CheckCrossResonance")]
@@ -59,12 +59,12 @@ def _forbid(*_: Any, **__: Any) -> Any:
 @pytest.fixture
 def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
     record = Recorder()
-    monkeypatch.setattr(scheduling_tasks, "run_qubit_calibrations_parallel", record.qubits)
-    monkeypatch.setattr(scheduling_tasks, "run_coupling_calibrations_parallel", record.pairs)
+    monkeypatch.setattr(parallel_tasks, "run_qubit_calibrations_parallel", record.qubits)
+    monkeypatch.setattr(parallel_tasks, "run_coupling_calibrations_parallel", record.pairs)
     monkeypatch.setattr(manual_module, "chip_wiring", lambda chip_id, mux_mapping=None, **_: WIRING)
     monkeypatch.setattr(manual_module, "chip_coupling_ids", lambda project, chip: COUPLINGS)
     logger = SimpleNamespace(info=lambda *_: None, warning=lambda *_: None)
-    for module in ("_internal.manual_rounds", "steps.one_qubit", "steps.two_qubit"):
+    for module in ("_internal.execution.manual_rounds", "steps.one_qubit", "steps.two_qubit"):
         monkeypatch.setattr(f"qdash.workflow.service.{module}.get_run_logger", lambda: logger)
     # Neither scheduler nor any automatic strategy may touch manual rounds.
     # strategy copies OneQubitScheduler at import, so patch that copy too. Importing
@@ -76,7 +76,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> Recorder:
     return record
 
 
-def _session() -> ExecutionRuntime:
+def _session() -> CalibrationRuntime:
     session = SimpleNamespace(
         chip_id="chip",
         backend_name="qubex",
@@ -88,7 +88,7 @@ def _session() -> ExecutionRuntime:
         mux_mapping=MuxMapping.legacy(),
     )
     session.record_stage_result = lambda name, result: session.stages.append(name)
-    return cast("ExecutionRuntime", session)
+    return cast("CalibrationRuntime", session)
 
 
 # ---------------------------------------------------------------------------
@@ -261,7 +261,7 @@ def test_automatic_steps_keep_the_default_group_cap(monkeypatch: pytest.MonkeyPa
     logger = SimpleNamespace(info=lambda *_: None, warning=lambda *_: None)
     monkeypatch.setattr("qdash.workflow.service.steps.two_qubit.get_run_logger", lambda: logger)
     session = cast(
-        "ExecutionRuntime",
+        "CalibrationRuntime",
         SimpleNamespace(
             chip_id="c",
             backend_name="qubex",
@@ -293,13 +293,13 @@ def test_target_overrides_never_replace_manual_rounds() -> None:
         FlowTargetOverride(coupling_pairs=[["0", "1"]]),
     ):
         with pytest.raises(ValueError, match=r"Target overrides are not accepted.*two_qubit"):
-            override_pipeline(QubitTargets(["0"]), steps, override)
+            override_run(QubitTargets(["0"]), steps, override)
     # Without an override the steps pass through untouched.
-    assert override_pipeline(QubitTargets(["0"]), steps, None)[1] == steps
+    assert override_run(QubitTargets(["0"]), steps, None)[1] == steps
 
 
 def test_pipeline_specs_build_manual_steps() -> None:
-    spec = CalibrationPipelineSpec.model_validate(
+    spec = CalibrationSpec.model_validate(
         {
             "spec_version": 3,
             "targets": {"qids": ["0", "1", "8", "9"]},
@@ -362,7 +362,7 @@ def test_manual_rounds_are_part_of_the_hardware_reservation(
         return ExecutionResourceScope(chip_id, tuple(f"q{q}" for q in parameters["qids"]))
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.pipeline_resources.resolve_execution_resource_scope",
+        "qdash.workflow.service._internal.run_resources.resolve_execution_resource_scope",
         scope,
     )
     steps = [
@@ -370,7 +370,7 @@ def test_manual_rounds_are_part_of_the_hardware_reservation(
         TwoQubit(tasks=CR, execution_mode="manual", rounds=PAIR_ROUNDS),
     ]
     mapping = MuxMapping.legacy()
-    result = plan_pipeline_resources("chip", QubitTargets(["0"]), steps, mux_mapping=mapping)
+    result = plan_run_resources("chip", QubitTargets(["0"]), steps, mux_mapping=mapping)
     assert requested == [["0"], ["0", "1", "4", "5", "8", "9"]]
     # The rounds reserve hardware with the run's pinned MUX mapping, as the targets do.
     assert mappings == [mapping, mapping]

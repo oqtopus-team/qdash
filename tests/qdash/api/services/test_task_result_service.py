@@ -3,7 +3,7 @@ from __future__ import annotations
 import zipfile
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 import pytest
 
@@ -11,6 +11,7 @@ from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.repository.task_result_record import MongoTaskResultRecordRepository
 
 if TYPE_CHECKING:
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
@@ -289,7 +290,7 @@ def test_list_task_results_total_counts_only_the_stored_status_filtered_on(
 
 
 def test_list_task_results_reads_only_the_list_fields(init_db: Any) -> None:
-    """Parameters, notes and figures stay in MongoDB, so a row the full model rejects lists."""
+    """Parameters, notes and raw data stay in MongoDB, so a row the full model rejects lists."""
     from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
     from qdash.repository.task_result_history import TaskResultListRow
 
@@ -308,7 +309,6 @@ def test_list_task_results_reads_only_the_list_fields(init_db: Any) -> None:
         "run_parameters",
         "note",
         "user_note",
-        "figure_path",
         "json_figure_path",
         "raw_data_path",
         "system_info",
@@ -316,6 +316,116 @@ def test_list_task_results_reads_only_the_list_fields(init_db: Any) -> None:
         "quality_metrics",
     }
     assert heavy.isdisjoint(TaskResultListRow.Settings.projection)
+
+
+def test_list_task_results_counts_figures_without_exposing_paths(init_db: Any) -> None:
+    now = datetime(2026, 5, 5, tzinfo=UTC)
+    stored: dict[str, Any] = {
+        "two": ["proj-1/fig/a.png", "proj-1/fig/b.png"],
+        "blank": ["", " ", "proj-1/fig/a.png"],
+        "empty": [],
+        "null": None,
+    }
+    for minutes, (task_id, figure_path) in enumerate(stored.items()):
+        _insert_raw_task_result(
+            task_id=task_id, figure_path=figure_path, start_at=now - timedelta(minutes=minutes)
+        )
+
+    response = _service(_TaskResultRepo([])).list_task_results(project_id="proj-1")
+
+    assert [(item.task_id, item.figure_count) for item in response.items] == [
+        ("two", 2),
+        ("blank", 1),
+        ("empty", 0),
+        ("null", 0),
+    ]
+    assert "fig/" not in response.model_dump_json()
+
+
+def test_list_task_results_without_counts_skips_the_aggregation(
+    init_db: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    for task_id in ("t0", "t1", "t2"):
+        _insert_raw_task_result(task_id=task_id)
+
+    def refuse(self: MongoTaskResultRecordRepository, query: dict[str, Any]) -> None:
+        pytest.fail("count_by_status must not run")
+
+    monkeypatch.setattr(MongoTaskResultRecordRepository, "count_by_status", refuse)
+
+    response = _service(_TaskResultRepo([])).list_task_results(
+        project_id="proj-1", limit=2, include_counts=False
+    )
+
+    assert [item.task_id for item in response.items] == ["t0", "t1"]
+    assert response.total == 2
+    assert response.status_counts == {}
+
+
+@pytest.mark.parametrize(
+    ("sort_order", "pages"),
+    [("desc", [["t2", "t1"], ["t0"]]), ("asc", [["t0", "t1"], ["t2"]])],
+)
+def test_list_task_results_pages_in_the_requested_order(
+    init_db: Any, sort_order: Literal["desc", "asc"], pages: list[list[str]]
+) -> None:
+    start = datetime(2026, 5, 5, tzinfo=UTC)
+    for hours, task_id in enumerate(("t0", "t1", "t2")):
+        _insert_raw_task_result(task_id=task_id, start_at=start + timedelta(hours=hours))
+    service = _service(_TaskResultRepo([]))
+
+    responses = [
+        service.list_task_results(project_id="proj-1", skip=skip, limit=2, sort_order=sort_order)
+        for skip in (0, 2)
+    ]
+
+    assert [[item.task_id for item in response.items] for response in responses] == pages
+    assert [response.total for response in responses] == [3, 3]
+
+
+@pytest.mark.parametrize(
+    ("sort_order", "expected"),
+    [
+        ("desc", ["t-new", "t-a", "t-b", "t-c", "t-old", "t-undated-a", "t-undated-b"]),
+        ("asc", ["t-undated-b", "t-undated-a", "t-old", "t-c", "t-b", "t-a", "t-new"]),
+    ],
+)
+@pytest.mark.parametrize("limit", [1, 2, 3])
+def test_list_task_results_follows_cursors_through_every_result(
+    init_db: Any, sort_order: Literal["desc", "asc"], expected: list[str], limit: int
+) -> None:
+    """A page without a cursor is followed with ``skip``, as the start times may be missing."""
+    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+
+    same = datetime(2026, 5, 5, 9, 0, 0, 123000, tzinfo=UTC)
+    for task_id in ("t-b", "t-a", "t-c", "t-undated-a", "t-undated-b"):
+        _insert_raw_task_result(task_id=task_id, start_at=same)
+    _insert_raw_task_result(task_id="t-new", start_at=same + timedelta(milliseconds=1))
+    _insert_raw_task_result(task_id="t-old", start_at=same - timedelta(milliseconds=1))
+    TaskResultHistoryDocument.get_collection().update_many(
+        {"task_id": {"$in": ["t-undated-a", "t-undated-b"]}}, {"$set": {"start_at": None}}
+    )
+    service = _service(_TaskResultRepo([]))
+
+    listed: list[str] = []
+    cursor: str | None = None
+    while True:
+        response = service.list_task_results(
+            project_id="proj-1",
+            skip=len(listed),
+            limit=limit,
+            sort_order=sort_order,
+            cursor=cursor,
+        )
+        assert response.total == len(expected)
+        assert response.skip == (len(listed) if cursor is None else 0)
+        listed += [item.task_id for item in response.items]
+        cursor = response.next_cursor
+        if len(response.items) < limit:
+            assert cursor is None
+            break
+
+    assert listed == expected
 
 
 def test_list_task_results_selects_one_call_by_its_identity(init_db: Any) -> None:
@@ -341,7 +451,8 @@ def test_list_task_results_selects_one_call_by_its_identity(init_db: Any) -> Non
     assert response.items[0].invocation.call_id == "ramsey_fine"
 
 
-def test_create_figures_zip_maps_container_calib_data_path(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("path", ["/app/calib_data/proj-1/figure.json", "proj-1/figure.json"])
+def test_create_figures_zip_takes_stored_paths(tmp_path, monkeypatch, path) -> None:
     local_base = tmp_path / "calib_data"
     figure = local_base / "proj-1" / "figure.json"
     figure.parent.mkdir(parents=True)
@@ -349,7 +460,7 @@ def test_create_figures_zip_maps_container_calib_data_path(tmp_path, monkeypatch
     monkeypatch.setenv("CALIB_DATA_PATH", str(local_base))
 
     archive_path, filename = TaskResultService.create_figures_zip(
-        ["/app/calib_data/proj-1/figure.json"],
+        [path],
         "artifacts.zip",
     )
 
@@ -538,6 +649,14 @@ def _list_row(doc: Any) -> Any:
     from qdash.repository.task_result_history import TaskResultListRow
 
     return TaskResultListRow.model_validate(doc.to_bson(include_id=False))
+
+
+def test_list_row_of_a_full_document_counts_what_it_holds(init_db: Any) -> None:
+    doc = _stored_task_result(stack_trace="Traceback", figure_path=["a.png", " ", "b.png"])
+
+    item = TaskResultService._row_to_list_item(_list_row(doc))
+
+    assert (item.has_stack_trace, item.figure_count) == (True, 2)
 
 
 def test_task_result_schemas_expose_warnings(init_db: Any) -> None:

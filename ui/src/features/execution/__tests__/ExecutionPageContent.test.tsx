@@ -3,6 +3,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ExecutionPageContent } from "@/features/execution/ExecutionPageContent";
 import { EXECUTION_SEARCH_DEFAULTS, executionSearchSchema } from "@/hooks/url-state";
+import { setActiveProjectId } from "@/lib/auth/session";
+import { fakeMutate } from "@/test/mutation";
 import { type UrlUpdate, renderAtRoute } from "@/test/router";
 
 let loadingNextPage = false;
@@ -88,9 +90,11 @@ const mockListGroups = vi.fn();
 
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({ projectId: currentProjectId }),
+  useProjectOptional: () => ({ browseProjectId: currentProjectId }),
 }));
 
-vi.mock("@/client/execution/execution", () => ({
+vi.mock("@/client/execution/execution", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/client/execution/execution")>()),
   useListExecutions: (args: ListArgs, options: { query: { enabled: boolean } }) => {
     mockListExecutions(args, options);
     return {
@@ -136,16 +140,13 @@ vi.mock("@/client/execution/execution", () => ({
     isLoading: false,
     isError: false,
   }),
-  useCancelExecution: () => ({
-    mutate: mockCancelMutate,
+  useCancelExecution: (options?: object) => ({
+    mutate: fakeMutate(mockCancelMutate, options),
     isPending: false,
     isError: false,
     isSuccess: false,
     error: null,
   }),
-  getListExecutionsQueryKey: () => ["/executions"],
-  getListExecutionGroupsQueryKey: () => ["/executions/groups"],
-  getGetExecutionQueryKey: (executionId: string) => [`/executions/${executionId}`],
 }));
 
 vi.mock("@/contexts/ChatDockContext", () => ({
@@ -304,8 +305,8 @@ describe("ExecutionPageContent cancel confirmation", () => {
         chip_id: "chip-1",
         objective: "Bring up qubits",
         status: "open",
-        via: "pipeline_run",
-        pipeline_run_id: "cpr-1",
+        via: "calibration_run",
+        calibration_run_id: "cpr-1",
       },
     };
     await render(<ExecutionPageContent />);
@@ -475,14 +476,23 @@ describe("ExecutionPageContent cancel confirmation", () => {
   });
 
   it("invalidates the execution list and detail queries after a successful cancellation", async () => {
+    setActiveProjectId("project-1");
     mockCancelMutate.mockImplementation((_vars, { onSuccess }) => onSuccess());
     await render(<ExecutionPageContent />);
 
     openSidebarAndClickCancel();
     fireEvent.click(screen.getByRole("button", { name: "Cancel Execution" }));
 
-    expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["/executions"] });
-    expect(mockInvalidateQueries).toHaveBeenCalledWith({ queryKey: ["/executions/exec-1"] });
+    expect(mockInvalidateQueries).toHaveBeenCalledTimes(1);
+    const [{ predicate }] = mockInvalidateQueries.mock.calls[0];
+    const invalidates = (...queryKey: string[]) => predicate({ queryKey });
+    for (const path of ["/executions", "/executions/groups", "/executions/exec-1"]) {
+      expect(invalidates(path)).toBe(true);
+      expect(invalidates("browse", "project-1", path)).toBe(true);
+      expect(invalidates("browse", "project-2", path)).toBe(false);
+    }
+    expect(invalidates("/executions/exec-2")).toBe(false);
+    setActiveProjectId(null);
   });
 
   it("does not invalidate any query when the cancellation request fails", async () => {
@@ -742,7 +752,7 @@ const CALIBRATION_ROW = {
     closed_at: "2026-06-05T02:00:00Z",
     targets: ["0", "1", "0-1"],
     counts: {
-      pipeline_runs: 2,
+      runs: 2,
       agent_sessions: 1,
       executions: 3,
       executions_in_filter: 3,
@@ -755,10 +765,10 @@ const CALIBRATION_ROW = {
     latest_activity_at: "2026-06-05T00:00:00Z",
     recommendation: null,
   },
-  pipeline_runs: [
+  runs: [
     {
       run_id: "cpr-1",
-      pipeline_name: "zx90_q0_q1_c03",
+      run_name: "zx90_q0_q1_c03",
       dispatch_status: "dispatched",
       requested_by: "alice",
       requested_at: "2026-06-04T01:00:00Z",
@@ -779,7 +789,7 @@ const CALIBRATION_ROW = {
     },
     {
       run_id: "cpr-2",
-      pipeline_name: "zx90_q0_q1_c04",
+      run_name: "zx90_q0_q1_c04",
       dispatch_status: "rejected",
       requested_by: "alice",
       requested_at: "2026-06-04T02:00:00Z",
@@ -790,7 +800,7 @@ const CALIBRATION_ROW = {
       executions_in_filter: 0,
     },
   ],
-  pipeline_runs_omitted: 0,
+  runs_omitted: 0,
   nested_agent_sessions: [
     {
       agent_session: SESSION_ROW.agent_session,
@@ -877,7 +887,7 @@ const AUTOMATIC_ROW = {
     closed_at: null,
     targets: [],
     counts: {
-      pipeline_runs: 1,
+      runs: 1,
       agent_sessions: 0,
       executions: 2,
       executions_in_filter: 2,
@@ -887,13 +897,12 @@ const AUTOMATIC_ROW = {
       decisions: 0,
     },
   },
-  pipeline_runs: [
+  runs: [
     {
       run_id: "cpr-flow-1",
       run_kind: "workflow",
       run_name: "nightly_1q",
       trigger: "schedule",
-      pipeline_name: "",
       dispatch_status: "dispatched",
       requested_by: "alice",
       requested_at: "2026-06-06T00:00:00Z",
@@ -921,7 +930,7 @@ const AUTOMATIC_ROW = {
       executions_in_filter: 2,
     },
   ],
-  pipeline_runs_omitted: 0,
+  runs_omitted: 0,
   nested_agent_sessions: [],
   nested_agent_sessions_omitted: 0,
   children: [],
@@ -1180,9 +1189,12 @@ describe("ExecutionPageContent view kept in the URL", () => {
     const [first] = mockListExecutions.mock.calls[0] as [ListArgs];
     expect(first).toMatchObject({ chip_id: "chip-1", date: BUSY_DAY, skip: 20 });
     expect(latestCall(mockListExecutions)?.[1].query.enabled).toBe(true);
-    // The flat list is pinned to the project it shows, like the grouped one.
-    expect(latestCall(mockListExecutions)?.[1].query.queryKey).toContain("project-1");
-    expect(latestCall(mockListExecutions)?.[1].request?.headers["X-Project-Id"]).toBe("project-1");
+    // The flat list belongs to the project it shows, like the grouped one; the options that build
+    // this key also pin the request (see `browseScope.test.ts`).
+    expect(latestCall(mockListExecutions)?.[1].query.queryKey?.slice(0, 2)).toEqual([
+      "browse",
+      "project-1",
+    ]);
     expect(latestCall(mockListGroups)?.[1].query.enabled).toBe(false);
     expect(screen.getByText("Page 2 of 2")).toBeTruthy();
     expect(screen.getByText(`selected:${BUSY_DAY}`)).toBeTruthy();

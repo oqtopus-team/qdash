@@ -31,6 +31,8 @@ import {
   withoutMobileTabs,
 } from "@/components/layout/navigation";
 import type { NavItem, NavSection } from "@/components/layout/navigation";
+import { IS_DEMO_MODE } from "@/lib/demo/demoMode";
+import { publicAssetUrl } from "@/lib/publicAsset";
 
 /**
  * Controlled open state for one rail tooltip. `open` is already false whenever
@@ -133,7 +135,7 @@ function SidebarLogo({ onClick }: { onClick: () => void }) {
         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-base-content/10 bg-white shadow-xs"
       >
         <img
-          src="/oqtopus_logo.svg"
+          src={publicAssetUrl("oqtopus_logo.svg")}
           alt=""
           width={30}
           height={30}
@@ -535,7 +537,7 @@ export function Sidebar() {
       label: "Prefect",
       title: "Prefect",
       icon: Workflow,
-      visible: canEdit,
+      visible: canEdit && !IS_DEMO_MODE,
     },
   ];
 

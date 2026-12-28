@@ -1016,7 +1016,8 @@ def test_removed_member_loses_default_project(
         url, token = f"/admin/projects/{project_id}/members/plain", "admin-token"
     else:
         url, token = f"/projects/{project_id}/members/plain", "creator-token"
-    assert test_client.delete(url, headers=_headers(token)).status_code in (200, 204)
+    response = test_client.delete(url, headers=_headers(token))
+    assert response.status_code in (200, 204)
 
     me = test_client.get("/auth/me", headers=_headers("plain-token")).json()
     assert me["default_project_id"] is None

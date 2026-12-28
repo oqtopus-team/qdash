@@ -5,6 +5,8 @@ import {
   calibrationSessionHref,
   dispatchStatusStyle,
   linkedCalibrationSessions,
+  runDisplayName,
+  runKindLabel,
 } from "@/lib/agentChat/chatCalibrationSession";
 import type { ChatMessage, TraceStep } from "@/types/agentChat";
 
@@ -33,10 +35,10 @@ describe("the calibration sessions a chat's work belongs to", () => {
       { role: "user", content: "Continue cs-from-text" },
       answer([
         tool("qdash_get_calibration_session", "done", "cs-1"),
-        tool("qdash_run_pipeline", "error", "cs-failed"),
+        tool("qdash_run_calibration", "error", "cs-failed"),
         tool("qdash_list_calibration_sessions", "done", "cs-list"),
         tool("qdash_create_agent_session", "drafting", "cs-draft"),
-        tool("qdash_run_pipeline", "done", undefined),
+        tool("qdash_run_calibration", "done", undefined),
       ]),
       { role: "assistant", content: "Recorded in cs-prose" },
     ];
@@ -47,14 +49,14 @@ describe("the calibration sessions a chat's work belongs to", () => {
     const messages = [
       answer([
         tool("qdash_get_calibration_session", "done", "cs-1"),
-        tool("qdash_run_pipeline", "done", "cs-2"),
+        tool("qdash_run_calibration", "done", "cs-2"),
       ]),
     ];
     expect(
       linkedCalibrationSessions(messages, [tool("qdash_create_agent_session", "running", "cs-1")]),
     ).toEqual(["cs-2", "cs-1"]);
     expect(
-      linkedCalibrationSessions([answer([tool("qdash_run_pipeline", "done", "../x")])]),
+      linkedCalibrationSessions([answer([tool("qdash_run_calibration", "done", "../x")])]),
     ).toEqual([]);
   });
 
@@ -139,5 +141,14 @@ describe("the calibration sessions a chat's work belongs to", () => {
       ]),
     ];
     expect(linkedCalibrationSessions(messages, [])).toEqual(["cs-audit", "cs-read"]);
+  });
+});
+
+describe("run labels", () => {
+  it("names a run of a spec, by kind when it has no name of its own", () => {
+    expect(runKindLabel("spec")).toBe("Calibration spec");
+    expect(runKindLabel("workflow")).toBe("Workflow");
+    expect(runDisplayName({ run_name: "nightly", run_kind: "spec" })).toBe("nightly");
+    expect(runDisplayName({ run_name: "", run_kind: "spec" })).toBe("Calibration spec run");
   });
 });

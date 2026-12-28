@@ -67,7 +67,9 @@ from qdash.api.schemas.flow import (
 )
 from qdash.api.schemas.metrics import (
     ChipMetricsResponse,
+    CompactMetricPoint,
     MetricHistoryItem,
+    MetricSeriesResponse,
     MetricValue,
     QubitMetricHistoryResponse,
 )
@@ -81,10 +83,12 @@ from qdash.api.schemas.task import (
 )
 from qdash.api.schemas.task_result import (
     LatestTaskResultResponse,
+    LatestTaskResultSummaryResponse,
     TaskHistoryResponse,
     TaskResult,
     TaskResultListItem,
     TaskResultListResponse,
+    TaskResultSummary,
     TimeSeriesData,
     TimeSeriesProjection,
 )
@@ -100,6 +104,7 @@ __all__ = [
     "ChipMetricsResponse",
     "ChipResponse",
     # device_topology
+    "CompactMetricPoint",
     "Condition",
     "Coupling",
     "CouplingGateDuration",
@@ -130,6 +135,7 @@ __all__ = [
     "InternalServerError",
     # task_result
     "LatestTaskResultResponse",
+    "LatestTaskResultSummaryResponse",
     "ListFlowSchedulesResponse",
     "ListFlowsResponse",
     "ListMuxResponse",
@@ -138,6 +144,7 @@ __all__ = [
     "ListTaskResponse",
     "MeasError",
     "MetricHistoryItem",
+    "MetricSeriesResponse",
     "MetricValue",
     "MuxDetailResponse",
     "MuxTask",
@@ -161,6 +168,7 @@ __all__ = [
     "TaskResultListItem",
     "TaskResultListResponse",
     "TaskResultResponse",
+    "TaskResultSummary",
     "TimeSeriesData",
     "TimeSeriesProjection",
     "UpdateScheduleRequest",

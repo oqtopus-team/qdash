@@ -3,11 +3,15 @@ import Axios, { AxiosHeaders } from "axios";
 import type { AxiosRequestConfig, AxiosResponse } from "axios";
 
 import { API_BASE_URL } from "@/lib/api/baseUrl";
+import { createDemoAdapter } from "@/lib/demo/demoAdapter";
+import { IS_DEMO_MODE } from "@/lib/demo/demoMode";
 import { getAccessToken, getProjectId } from "@/lib/auth/session";
 
 export const AXIOS_INSTANCE = Axios.create({
   baseURL: API_BASE_URL,
 });
+
+if (IS_DEMO_MODE) AXIOS_INSTANCE.defaults.adapter = createDemoAdapter();
 
 // Add request interceptor
 AXIOS_INSTANCE.interceptors.request.use((config) => {

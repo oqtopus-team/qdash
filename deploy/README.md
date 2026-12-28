@@ -1,43 +1,141 @@
 # Deploy QDash from Prebuilt Images
 
-This directory runs QDash from published container images, without a repository checkout or
-a local build. The repository-root `compose.yaml` remains the development stack.
+The files here run QDash from published container images. The host needs only Docker with Compose
+v2.24.4 or later: no Git checkout, mise, Task, Python, uv, or `qdash` command. Each release after
+v1.12 attaches them to its [GitHub Release](https://github.com/oqtopus-team/qdash/releases) as one
+bundle, `qdash-deploy_X.Y.Z.tar.gz`:
 
-Prebuilt image deployment is a preview in v1.12. Use it to try QDash with the Qubex emulator or
-for staged evaluation. Until it stabilizes, deploy production and laboratory hardware
+| File | Purpose |
+| --- | --- |
+| `compose.yaml` | The QDash services, all from published images |
+| `.env.example` | Settings to copy to `.env`, with `QDASH_VERSION` pinned to the release |
+| `compose.qm.yaml`, `compose.qibocal-emulator.yaml`, `compose.tergite-emulator.yaml` | Optional [emulator](#try-an-emulator-plugin-backend) and [Quantum Machines](#connect-a-quantum-machines-cluster) backends |
+| `README.md` | This guide |
+
+The bundle leaves out the experimental
+[`qdash-laboneq`](https://github.com/oqtopus-team/qdash/blob/develop/plugins/qdash-laboneq/README.md) and
+[`qdash-qblox`](https://github.com/oqtopus-team/qdash/blob/develop/plugins/qdash-qblox/README.md) backends on
+purpose: they have no published images, so they need a repository checkout that builds them.
+
+In the repository, the Compose files in `deploy/` are generated from the root `compose.yaml` and
+`plugins/qdash-<name>/deploy/compose.yaml` with `task generate-deploy-bundle`. They stay
+[downloadable one by one](#download-single-files) for existing installations while the bundle
+replaces them. `deploy/compose.build.yaml`, which builds the images from source, is for checkouts only.
+
+Prebuilt image deployment is a preview in v1.12, for staged evaluation. The standard images omit
+the Qubex emulator, which needs a
+[source build](https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-emulator/). Until it stabilizes, deploy production and laboratory hardware
 installations from a source checkout with `task deploy-local` or `task deploy`, as
 [Setup](https://oqtopus-team.github.io/qdash/user-guide/setup/#run-from-a-source-checkout)
 describes.
 
 ## Start QDash
 
-Download this directory's `compose.yaml` and `.env.example` from the release you deploy (the
-`vX.Y.Z` tag) into a directory on the host, saving `.env.example` as `.env`, and create the data
-directories so Docker does not create them owned by root:
+Download the bundle of the release you deploy, replacing `X.Y.Z`, and verify its checksum:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.yaml
-curl -fsSL -o .env https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/.env.example
-mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config
+release=X.Y.Z
+base="https://github.com/oqtopus-team/qdash/releases/download/v${release}"
+curl -fsSLO "${base}/qdash-deploy_${release}.tar.gz"
+curl -fsSLO "${base}/qdash-deploy_${release}_checksums.txt"
+sha256sum -c "qdash-deploy_${release}_checksums.txt"
 ```
 
-Releases include these files from v1.12.0. For the develop build, download them from `develop`
-instead of `vX.Y.Z` and set `QDASH_VERSION=beta`, the images built from `develop`.
-
-Edit `.env`: set `QDASH_VERSION` to the release, replace every `change-me` value, and set
-`CLIENT_URL` to the address browsers use. The example's `DEFAULT_BACKEND="qubex_emulator"` runs
-without hardware; set `qubex` for real hardware. Then start the stack:
+On a macOS host without `sha256sum`, use `shasum -a 256 -c` instead. Continue only when the check
+prints `OK`. Extract the bundle, which creates `qdash-deploy/`, copy the settings, and create the
+data directories so Docker does not create them owned by root:
 
 ```bash
+tar -xzf "qdash-deploy_${release}.tar.gz"
+cd qdash-deploy
+cp .env.example .env
+mkdir -p data/mongo/db data/postgres data/calib data/plugins/qubex config.d
+```
+
+For the `develop` build, which has no bundle, [download single files](#download-single-files) instead.
+The v1.12 releases have no bundle either, and they use other directories and settings: follow
+[the guide of v1.12.2](https://github.com/oqtopus-team/qdash/blob/v1.12.2/deploy/README.md)
+instead of this one.
+
+Edit `.env`: replace every `change-me` value. The bundle already sets `QDASH_VERSION` to its release.
+`QDASH_PORT` (default `5714`) is the one port browsers open; set `CLIENT_URL` only when they
+reach QDash at another address, such as through a tunnel or a reverse proxy.
+The example selects `qubex` for real hardware. The standard images omit the Qubex emulator.
+If your installation uses `qubex_emulator`, keep that setting and build from a
+[source checkout](https://github.com/oqtopus-team/qdash/blob/develop/README.md#deploy-with-docker-compose) before upgrading.
+
+Pull the images and start the stack after preparing the hardware configuration:
+
+```bash
+docker compose pull
 docker compose up -d
 ```
 
-Open `CLIENT_URL` (by default <http://localhost:5714>) and sign in with
+Open `CLIENT_URL`, or `http://localhost:<QDASH_PORT>` (by default <http://localhost:5714>), and sign in with
 `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`.
 
-Data lives under this directory by default: `mongo_data/`, `postgres_data/`, and
-`calib_data/`. Set `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`, and `CALIB_DATA_PATH` in `.env`
-to keep it elsewhere.
+Data lives under `data/` in this directory by default: `data/mongo/db/`, `data/postgres/`, and
+`data/calib/`. To keep `data/` and `config.d/` together under another directory, set
+`QDASH_HOME` in `.env` to its absolute path, such as `QDASH_HOME=/srv/qdash`, and create the
+directories above there instead. `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`, `CALIB_DATA_PATH`,
+`QUBEX_CONFIG_PATH`, and `QDASH_CONFIG_OVERRIDE_DIR` each win over it for one directory. A
+`QDASH_HOME` exported in the shell counts too and wins over `.env`. Setting it moves no data: stop the
+stack and move the existing directories first. Do not share the home of a `qdash server start`
+instance: native instances manage their own `mongod` (`data/mongo/qdash-mongod.json`), generated
+credentials (`config/mongo-credentials.json`), and SQLite Prefect database there. Paths such as
+`./config.d` and `data/mongo/db` in this guide are under `QDASH_HOME` when it is set.
+
+An installation created before the `data/` layout keeps its data in `mongo_data/data/db/`,
+`postgres_data/`, `calib_data/`, and `qubex-config/`. Unless `.env` sets the variables to those
+directories, Compose now mounts the new, empty ones. Move them with the release's
+`scripts/migrate-layout.sh`, which needs only bash, with the stack stopped. Give `down` the same `-f`
+options you start the stack with:
+
+```bash
+docker compose down
+curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/scripts/migrate-layout.sh
+bash migrate-layout.sh --dry-run
+bash migrate-layout.sh --execute
+```
+
+The script never overwrites a non-empty destination, rewrites the old default paths in `.env`
+after saving it as `.env.bak`, and prints the `sudo mv` commands for a directory it cannot move.
+[System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/#move-data-to-the-data-layout)
+has the details.
+
+Before you start, or when the stack does not start, check the settings with the `qdash` command
+inside the image. The host needs no Python, and `--no-deps` keeps the databases stopped:
+
+```bash
+docker compose config --quiet
+docker compose run --rm --no-deps api qdash server config validate --external --no-ui
+```
+
+[Operations](https://oqtopus-team.github.io/qdash/user-guide/operations/) covers logs, restarts,
+stopping, and how to read the commit of a running image.
+
+### Download Single Files
+
+The bundle's files are also in the repository's `deploy/` directory. To run the `develop` build, or a
+release after v1.12 without its bundle, set `ref` to `develop` or to the release tag `vX.Y.Z`, and run
+in a new directory:
+
+```bash
+ref=develop
+base="https://raw.githubusercontent.com/oqtopus-team/qdash/${ref}/deploy"
+curl -fsSLO "${base}/compose.yaml"
+curl -fsSL -o .env "${base}/.env.example"
+mkdir -p data/mongo/db data/postgres data/calib data/plugins/qubex config.d
+```
+
+These files do not pin a version. Set `QDASH_VERSION` in `.env` to `beta` for the images built from
+`develop`, or to the release without its `v`, `X.Y.Z`.
+
+A v1.12 release does not use the directories above: it reads `mongo_data/`, `postgres_data/`,
+`calib_data/`, `qubex-config/`, and `config/`, and names the Qubex tree in `CONFIG_PATH`. Install it with
+the guide of its own tag, such as [v1.12.2](https://github.com/oqtopus-team/qdash/blob/v1.12.2/deploy/README.md).
+Its `deploy/` directory has `compose.yaml`, `.env.example`, and the emulator overlays from v1.12.0, and
+`compose.qm.yaml` from v1.12.1.
 
 ## Enable Optional Services
 
@@ -72,21 +170,17 @@ Each overlay is a single file that pulls two images published with QDash under t
 Workflow Editor offers the backend's template, and the backend's worker. It needs no repository
 checkout and builds nothing. It makes the backend the default (`DEFAULT_BACKEND`) and carries
 its `app/plugins.yaml` inline (Compose `configs:`), which puts the backend on the worker's own
-Prefect work pool. That file is mounted at `/app/emulator-config` and replaces `./config` as the
+Prefect work pool. That file is mounted at `/app/emulator-config` and replaces `./config.d` as the
 [configuration override](#mount-your-configuration) directory (`QDASH_CONFIG_OVERRIDE_DIR`).
 
-Releases include the overlays from v1.12.0. In the directory with `compose.yaml` and `.env` from
-[Start QDash](#start-qdash), download one overlay from the same ref as those files (`vX.Y.Z`, or
-`develop` for the `beta` images):
+The bundle has both overlays next to `compose.yaml`. If you
+[downloaded single files](#download-single-files), download one overlay from the same `ref` too:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.qibocal-emulator.yaml
-# or
-curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.tergite-emulator.yaml
+curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/${ref}/deploy/compose.qibocal-emulator.yaml"
 ```
 
-Keep the `QDASH_VERSION` you set in `.env`, which tags the overlay's images too. Then start the
-stack with the overlay:
+`QDASH_VERSION` in `.env` tags the overlay's images too. Start the stack with one overlay:
 
 ```bash
 docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
@@ -107,6 +201,26 @@ With `QDASH_VERSION=beta`, pick up newer images with
 `docker compose -f compose.yaml -f compose.<name>-emulator.yaml pull` and then `up -d` with the
 same options.
 
+Use one backend overlay at a time, `compose.qm.yaml` included. Each replaces the `api` image and
+`DEFAULT_BACKEND`, so with two, only the last one's API would run. Docker Compose itself accepts
+the combination; the deploy tasks of a checkout refuse it.
+
+Each file is a generated, identical copy of `plugins/qdash-<name>/deploy/compose.yaml`, which a
+checkout runs from the repository root. To build the rest of the stack from source, put
+`deploy/compose.build.yaml` before the overlay, never after it:
+
+```bash
+docker compose -f compose.yaml -f deploy/compose.build.yaml \
+  -f plugins/qdash-qibocal-emulator/deploy/compose.yaml up -d --build
+```
+
+`api` and the backend's worker still run the published images there. Two variables look alike:
+
+| Variable | Used for | Values |
+| --- | --- | --- |
+| `QDASH_VERSION` | Tag of the published images the overlay pulls | `beta`, `latest` (default), or a release such as `1.13.0` |
+| `QDASH_WHEEL_VERSION` | Optional version of the QDash wheels `deploy/compose.build.yaml` builds | A PEP 440 version such as `1.13.0+local`; unset, the build derives one |
+
 To test changes to a plugin, build its images from a checkout under the names the overlay pulls,
 such as `ghcr.io/oqtopus-team/qdash-qibocal-emulator-worker:beta`, as the plugin's README
 describes (`plugins/qdash-qibocal-emulator/README.md`). `docker compose up -d` runs an image that
@@ -116,11 +230,12 @@ with the published image.
 ## Connect a Quantum Machines Cluster
 
 The `compose.qm.yaml` overlay adds the experimental `qm` backend
-([`plugins/qdash-qm`](../plugins/qdash-qm/README.md)), which runs native QUA programs on a
+([`plugins/qdash-qm`](https://github.com/oqtopus-team/qdash/blob/develop/plugins/qdash-qm/README.md)), which runs native QUA programs on a
 Quantum Machines cluster described by a QuAM state. It follows the emulator overlays: it pulls
 `qdash-qm-api` and `qdash-qm-worker` under the same `QDASH_VERSION` tag, makes `qm` the default
 backend, and carries its `app/plugins.yaml` inline, with the backend on the `qm-pool` work pool
-of the `qm-worker` service (Python 3.12, `linux/amd64` and `linux/arm64`).
+of the `qm-worker` service (Python 3.12, `linux/amd64` and `linux/arm64`). That inline file
+replaces `./config.d` as the configuration override directory here too.
 
 The worker needs three settings, which the overlay refuses to start without. Set them in `.env`
 or the environment:
@@ -131,8 +246,10 @@ or the environment:
 | `QM_CLUSTER_NAME` | Cluster on that QOP server. |
 | `QM_STATE_DIR` | Host directory with the QuAM `state.json` and `wiring.json`, mounted read-only at `/quam_state`. |
 
+The bundle has the overlay. If you [downloaded single files](#download-single-files), download
+`compose.qm.yaml` from the same `ref` first. Then start the stack:
+
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.qm.yaml
 docker compose -f compose.yaml -f compose.qm.yaml up -d
 ```
 
@@ -146,24 +263,33 @@ in the overlay.
 
 The images include the default QDash configuration. Operators supply the rest:
 
-- **qubex configuration.** Place the qubex-config checkout at `./qubex-config`, or set
-  `CONFIG_PATH`. The `api` and `user-flow-worker` services mount it.
+- **qubex configuration.** Place the qubex-config checkout at `./data/plugins/qubex`, or set
+  `QUBEX_CONFIG_PATH` (the legacy `CONFIG_PATH` still works). The `api` and `user-flow-worker`
+  services mount it at `/app/config/qubex-config` and read it only there.
+- **Qubex workflow settings.** Set `seed_import`, `params_updater`, and `github` under `config:`
+  in `./config.d/plugins/qubex.yaml`. A `./config.d/app/workflow.yaml` still works, but
+  `qdash server config validate` reports it as deprecated, and `plugins/qubex.yaml` wins over it.
 - **Custom calibration tasks.** Put the tasks in `./plugins/calibtasks/<backend>/`, such as
   `./plugins/calibtasks/qubex/check_lab_rabi.py`. Uncomment the `./plugins/calibtasks` mount in
   `api` and `user-flow-worker`, and set `CALIB_TASKS_EXTRA_PATHS=/app/plugins/calibtasks` in
   `.env`. Both services add these tasks to the built-in ones; a task with a built-in task's name
-  replaces it. List the task in `config/app/plugins.yaml` to enable it.
-- **Replacing the built-in tasks (legacy).** Uncomment the `./calibtasks` mounts and the
-  `CALIB_TASKS_PATH` setting in `api`. Because this directory replaces the built-in task catalog,
-  populate it with a complete task tree for the deployed release (prefer `CALIB_TASKS_EXTRA_PATHS`
-  above when adding custom tasks).
-- **Configuration overrides.** Put only the files you change under `./config`, at the path
-  they have in the image, such as `./config/app/settings.yaml` or `./config/agent/chat.yaml`.
+  replaces it. List the task in `config.d/app/plugins.yaml` to enable it.
+- **Replacing the built-in tasks (legacy).** Uncomment the `./calibtasks` mount and the
+  `CALIB_TASKS_PATH` setting in `api`. Because this directory replaces the API's built-in task
+  catalog, populate it with a complete task tree for the deployed release. The worker imports its
+  tasks from the packages installed in its image and has no such mount; use
+  `CALIB_TASKS_EXTRA_PATHS` above when the worker must run custom tasks.
+- **Configuration overrides.** Put only the files you change under `./config.d`, at the path
+  they have in the image, such as `./config.d/app/settings.yaml`, `./config.d/agent/chat.yaml`, or
+  `./config.d/plugins/<plugin id>.yaml`.
   `api`, `user-flow-worker`, and `agent-runtime` mount the directory read-only at
   `/app/config.d` and merge each settings file over the image's file: keys you do not set
   keep their defaults, and lists replace the default list. A file under `domain/topologies/` or
-  `app/logging/` replaces the image's file of the same name. Set `QDASH_CONFIG_OVERRIDE_PATH` in `.env`
-  to use another directory, and restart the services after a change.
+  `app/logging/` replaces the image's file of the same name. The image's `domain/` catalogs and
+  logging files are part of the release; override them only when needed. The Caddy files are not
+  overridable here: the UI image copies them into `/etc/caddy/`. Set `QDASH_CONFIG_OVERRIDE_DIR`
+  in `.env` to use another directory (the legacy `QDASH_CONFIG_OVERRIDE_PATH` still works), and restart the
+  services after a change.
 - **QuEL hardware credentials.** Mount the `quelware-client` directory into
   `user-flow-worker` from `compose.override.yaml`, which Docker Compose reads next to
   `compose.yaml` and an upgrade keeps:
@@ -178,23 +304,33 @@ The images include the default QDash configuration. Operators supply the rest:
 ## Switch Between Source and Prebuilt Images in a Checkout
 
 In a repository checkout, the two stacks share `.env` and the host data directories, so you can
-switch between them without moving data. `task deploy-local` builds the images from source and
-mounts it (the repository-root `compose.yaml`); `task deploy-image` runs this `compose.yaml`
-with the repository root as the project directory:
+switch between them without moving data. Switch in a maintenance window, with the running stack
+stopped and backed up, as
+[System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/#switch-between-source-and-published-images)
+describes. Set `QDASH_WHEEL_VERSION` to a PEP 440 version such as `1.13.0+local` to
+override the source wheel version. From the repository root, add
+`-f compose.override.yaml` last when you have that file:
 
 ```bash
-task deploy-image    # prebuilt images, same .env and data
-task deploy-local    # back to the source stack
+# Published images; leave out --profile agent to run without the Agent
+docker compose -f compose.yaml --profile agent pull
+docker compose -f compose.yaml --profile agent up -d
+# Source build
+docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
 
-`task deploy-image` pulls the `latest` images unless `.env` sets `QDASH_VERSION`; set it to the
-release your checkout is on, or to `beta` for a `develop` checkout.
+`task deploy-image` remains for existing setups. It checks the configuration, then runs this
+directory's `compose.yaml` with the repository root as the project directory; `task deploy-local`
+runs the source stack.
 
-Keep `ENV`, `CONFIG_PATH`, and `QDASH_CONFIG_OVERRIDE_PATH` set in `.env`, as the repository's
-`.env.example` does: the two files default the paths differently, and the same `ENV` makes
-each switch replace the other stack's containers instead of starting a second project. The
-source stack runs the Agent without a profile; set `COMPOSE_PROFILES=agent` to keep it with the
-prebuilt images. Switching to a checkout older than the image release can fail when the newer
+The published images are `latest` unless `.env` sets `QDASH_VERSION`; set it to the release your
+checkout is on, or to `beta` for a `develop` checkout.
+
+Keep `ENV` set in `.env`, as the repository's `.env.example` does: the repository-root
+`compose.yaml` and this directory's default to different project names, and the same `ENV` makes each
+switch replace the other stack's containers instead of starting a second project. The source stack
+runs the Agent without a profile; set `COMPOSE_PROFILES=agent` to keep it with the prebuilt images.
+Switching to a checkout older than the image release can fail when the newer
 release has already migrated the database.
 
 Earlier releases kept saved flows as files in the checkout, which only the source stack mounts.
@@ -213,42 +349,122 @@ the same data at once.
 
 ## Upgrade
 
-First stop the stack, back up the database directory, and keep a copy of the current
-`compose.yaml`:
+An upgrade replaces the bundle's files and keeps yours: `.env`, `compose.override.yaml`,
+`config.d/`, and `data/`. Keep `ENV` in `.env` unchanged too: it names the Compose project, so
+another value starts a second project with new, empty volumes for the Agent's state.
+
+Every command must name the Compose files the stack was started with, in the same order. Without the
+overlay, `up -d --remove-orphans` removes the backend's worker, such as `qm-worker`, and runs the
+standard `api` image; without `compose.override.yaml`, it drops your local changes. In the
+installation directory, define `stack` once for the commands below. Without a backend overlay, or with
+every file listed in `COMPOSE_FILE` in `.env`, Compose finds the files itself:
 
 ```bash
-docker compose down
-cp -a mongo_data "mongo_data.backup-$(date +%Y%m%d)"
-cp compose.yaml compose.yaml.previous
+stack() { docker compose "$@"; }
 ```
 
-When `MONGO_DATA_PATH` names another directory, back up that one instead. The database files
-belong to the container's user, so the copy may need `sudo`.
-
-Then replace `compose.yaml` with the one of the new release, keeping local changes in
-`compose.override.yaml`, and check the release's `.env.example` for new settings as the
-[System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/#update-a-prebuilt-installation)
-guide shows, without printing `.env` values. Set `QDASH_VERSION` in `.env` to the new release,
-then pull and restart:
+With an overlay passed as `-f`, name the same files, `compose.override.yaml` last, or leave it out
+when you have none. Compose does not load it by itself once you pass `-f`:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/oqtopus-team/qdash/vX.Y.Z/deploy/compose.yaml
-docker compose pull
-docker compose up -d --remove-orphans
+stack() { docker compose -f compose.yaml -f compose.qm.yaml -f compose.override.yaml "$@"; }
+```
+
+Add the `--profile` options you use, unless `COMPOSE_PROFILES` in `.env` sets them.
+`stack config --services` must list every service you run, the backend's worker included. To need no `-f` at all,
+set `COMPOSE_FILE=compose.yaml:compose.qm.yaml:compose.override.yaml` in `.env` instead.
+
+Stop the stack, back up the database directory, and keep copies of `.env` and the Compose files.
+`mongo_data` is the host directory the stack mounts, wherever `MONGO_DATA_PATH` or `QDASH_HOME`
+places it (`sed` also turns the `$$` that Compose prints for a literal `$` back into `$`). Continue only when `ls` lists its `WiredTiger` file:
+
+```bash
+stack config --services
+mongo_data="$(stack config | grep -B1 'target: /data/db$' | sed -n 's/^ *source: //p' | sed 's:/*$::; s:\$\$:$:g')"
+: "${mongo_data:?Cannot determine MongoDB data directory}"
+echo "$mongo_data"
+ls "$mongo_data/WiredTiger"
+stack down
+cp -a "$mongo_data" "$mongo_data.backup-$(date +%Y%m%d)"
+mkdir -p previous && cp -p .env compose*.yaml previous/
+```
+
+The database files belong to the container's user, so `ls` and the copy may need `sudo`. When
+`QDASH_HOME` is set, `config.d/` and the other data directories are there too, not in this directory.
+
+Then download and verify the new release's bundle and extract it over the installation. The bundle
+replaces `compose.yaml` and every backend overlay, so repeat an edit you made in one, such as
+`compose.qm.yaml`, from its copy in `previous/`. Other local changes belong in `compose.override.yaml`:
+
+```bash
+release=X.Y.Z
+base="https://github.com/oqtopus-team/qdash/releases/download/v${release}"
+curl -fsSLO "${base}/qdash-deploy_${release}.tar.gz"
+curl -fsSLO "${base}/qdash-deploy_${release}_checksums.txt"
+sha256sum -c "qdash-deploy_${release}_checksums.txt" &&
+  tar -xzf "qdash-deploy_${release}.tar.gz" --strip-components=1
+```
+
+This also moves an installation of [single files](#download-single-files) to the bundle.
+
+Set `QDASH_VERSION` in `.env` to the new release: the bundle pins it only in `.env.example`. Check
+`.env.example` for new settings as the
+[System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/#update-a-prebuilt-installation)
+guide shows, without printing `.env` values.
+
+Before you restart, move the data of an installation created before the `data/` layout
+(`mongo_data/`, `postgres_data/`, `calib_data/`, `qubex-config/`) with `migrate-layout.sh` as
+[Start QDash](#start-qdash) describes, and move override files from `./config` to `./config.d`
+as described below. Otherwise Compose mounts new, empty directories, and QDash starts without
+your data or settings.
+
+Then pull and restart:
+
+```bash
+stack pull
+stack up -d --remove-orphans
 ```
 
 The `api` service applies pending database migrations when it starts, before it accepts
 requests, and `user-flow-worker` waits until `api` is healthy. A failed migration stops `api`;
-`docker compose logs api` shows the cause. To go back, restore `compose.yaml.previous`, the
-previous `QDASH_VERSION`, and the database backup.
+`stack logs api` shows the cause.
 
-Saved flows, including their source, are stored in MongoDB, so backing up `mongo_data/` backs
+To go back, restore the previous settings, Compose files, and database backup, and start the same
+files again with `stack`, defined as above. Read `mongo_data` again after restoring the settings, and
+check that its backup is next to it:
+
+```bash
+stack down
+cp -p previous/.env previous/compose*.yaml .
+mongo_data="$(stack config | grep -B1 'target: /data/db$' | sed -n 's/^ *source: //p' | sed 's:/*$::; s:\$\$:$:g')"
+: "${mongo_data:?Cannot determine MongoDB data directory}"
+ls -d "$mongo_data.backup-YYYYMMDD"
+mv "$mongo_data" "$mongo_data.failed"
+cp -a "$mongo_data.backup-YYYYMMDD" "$mongo_data"
+stack pull
+stack up -d --remove-orphans
+```
+
+If you moved the data to the `data/` layout during the upgrade, the previous `compose.yaml` and `.env`
+name the earlier directories: put the database backup, and the other directories you moved, back there
+before `stack up`.
+
+Saved flows, including their source, are stored in MongoDB, so backing up the database directory backs
 them up too. No volume holds flow files; the worker reads each flow's source from MongoDB before
 it runs. Keep `MONGO_VERSION` at the release
 that wrote the data; upgrade MongoDB separately.
 
+A release that names the override directory `./config.d` no longer mounts `./config` by
+default. Move your override files from `./config` to `./config.d`, or keep them in place with
+`QDASH_CONFIG_OVERRIDE_DIR=./config` in `.env`. `UI_PORT` and `QDASH_CONFIG_OVERRIDE_PATH` in an
+existing `.env` keep working; rename them to `QDASH_PORT` and `QDASH_CONFIG_OVERRIDE_DIR`, which
+win when both are set. An older `.env` also sets `CLIENT_URL=http://localhost:${UI_PORT}`: when you
+rename `UI_PORT`, remove that line or point it at `${QDASH_PORT}`; otherwise `CLIENT_URL` loses
+its port once `UI_PORT` is gone. `qdash server config validate` warns about the legacy names.
+
 A release that reads `config/app/plugins.yaml` no longer reads `config/app/backend.yaml`.
-Rename `./config/app/backend.yaml` to `./config/app/plugins.yaml`; the services refuse to start
+Rename `./config.d/app/backend.yaml` (`./config/app/backend.yaml` in an older layout) to
+`./config.d/app/plugins.yaml`; the services refuse to start
 while only the legacy name exists.
 
 A release that names the Agent workspace service `agent-sandbox` replaces `agent-exec` and its

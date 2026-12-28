@@ -1,4 +1,4 @@
-"""Box setup steps for calibration pipelines."""
+"""Box setup steps for calibration runs."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING
 from prefect import get_run_logger
 from typing_extensions import override
 
-from qdash.datamodel.calibration_pipeline import configure_all_call
+from qdash.datamodel.calibration_spec import configure_all_call
 from qdash.datamodel.task_settings import merge_task_parameters, normalize_task_settings
 from qdash.workflow.service.steps.base import CalibrationStep
 from qdash.workflow.service.targets import MuxTargets
@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 
 @dataclass
 class ConfigureAll(CalibrationStep):
-    """Configure all boxes for the selected MUXes once as a pipeline step.
+    """Configure all boxes for the selected MUXes once as a step of a run.
 
     ``call`` sets the ConfigureAll call's own settings, for example
     ``TaskCall(name="ConfigureAll", run={"configuration_mode": "ge-ef-cr"})``.
@@ -62,7 +62,7 @@ class ConfigureAll(CalibrationStep):
         mux_ids = self._resolve_mux_ids(session, targets)
 
         logger.info("[%s] Configuring boxes for %s MUXes", self.name, len(mux_ids))
-        # The pipeline opened this step's Execution and closes it however it ends.
+        # The run opened this step's Execution and closes it however it ends.
         plan = self.step_calls(session)
         call = plan.calls[0]
         parameters = merge_task_parameters(

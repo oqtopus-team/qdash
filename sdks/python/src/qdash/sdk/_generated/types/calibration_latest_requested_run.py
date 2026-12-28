@@ -6,12 +6,12 @@ import typing
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .calibration_latest_requested_run_execution_outcome import CalibrationLatestRequestedRunExecutionOutcome
-from .calibration_pipeline_run_status import CalibrationPipelineRunStatus
+from .calibration_run_status import CalibrationRunStatus
 
 
 class CalibrationLatestRequestedRun(UniversalBaseModel):
     """
-    The session's most recently requested pipeline run and its recorded execution outcome.
+    The session's most recently requested run and its recorded execution outcome.
 
     "Latest" is the order QDash recorded the requests in (``requested_at``), not the order runs
     finished or wrote: a run requested earlier may complete later. QDash keeps no authoritative
@@ -26,9 +26,9 @@ class CalibrationLatestRequestedRun(UniversalBaseModel):
     session are not considered.
     """
 
-    pipeline_run_id: str
+    calibration_run_id: str
     requested_at: dt.datetime
-    dispatch_status: CalibrationPipelineRunStatus
+    dispatch_status: CalibrationRunStatus
     execution_outcome: CalibrationLatestRequestedRunExecutionOutcome
     decision_id: typing.Optional[str] = pydantic.Field(default=None)
     """

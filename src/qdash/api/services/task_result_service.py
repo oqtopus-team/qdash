@@ -12,18 +12,23 @@ import tempfile
 import zipfile
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
+from qdash.api.lib.errors import NotFoundError
 from qdash.api.schemas.task_result import (
     LatestTaskResultResponse,
+    LatestTaskResultSummaryResponse,
     TaskHistoryResponse,
     TaskResult,
     TaskResultListItem,
     TaskResultListResponse,
+    TaskResultSummary,
     TimeSeriesData,
     TimeSeriesProjection,
 )
 from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
+from qdash.api.services.task_result_cursor import decode_cursor, encode_cursor
+from qdash.api.services.task_result_figure_preview import FigureFile, open_figure
 from qdash.common.config.metrics import get_metric_storage_unit
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
@@ -39,13 +44,20 @@ from qdash.common.utils.datetime import (
 )
 from qdash.plugin_sdk import ParameterModel
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
-from qdash.repository.task_result_record import MongoTaskResultRecordRepository
+from qdash.repository.task_result_record import (
+    MongoTaskResultRecordRepository,
+    TaskResultPosition,
+)
 from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import Unit
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
-    from qdash.repository.task_result_history import TaskResultHistoryRecord, TaskResultListRow
+    from qdash.repository.task_result_history import (
+        TaskResultHistoryRecord,
+        TaskResultListRow,
+        TaskResultSummaryRow,
+    )
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +80,28 @@ def _to_metric_unit(param: ParameterModel, target_unit: Unit | None) -> Paramete
             "unit": target_unit.value,
         }
     )
+
+
+def _listed_figures(figure_paths: list[str] | None) -> list[str]:
+    """The figures a result counts and serves by index: its paths that are not blank, in order.
+
+    ``TaskResultListRow`` counts the same ones inside MongoDB.
+    """
+    return [path for path in figure_paths or [] if path and path.strip()]
+
+
+def _next_cursor(
+    rows: list[TaskResultListRow], limit: int, sort_order: Literal["desc", "asc"]
+) -> str | None:
+    """The cursor of the page after ``rows``, or None when they end the list.
+
+    A result without a start time has no position to continue from, so a page that ends with
+    one is followed with ``skip``.
+    """
+    if len(rows) < limit or rows[-1].start_at is None:
+        return None
+    position = TaskResultPosition(start_at=rows[-1].start_at, task_id=rows[-1].task_id)
+    return encode_cursor(position, sort_order=sort_order)
 
 
 def _document_to_task_result(
@@ -95,6 +129,28 @@ def _document_to_task_result(
         invocation=doc.invocation,
         warnings=list(doc.warnings),
         reanalyzable=reanalyzable(doc.name, doc.backend),
+    )
+
+
+def _row_to_summary(row: TaskResultSummaryRow) -> TaskResultSummary:
+    """Convert a projected task result to a summary.
+
+    ``qid`` stays unset, as in ``_document_to_task_result``: the response is keyed by it.
+    """
+    return TaskResultSummary(
+        task_id=row.task_id,
+        execution_id=row.execution_id,
+        name=row.name,
+        status=row.status,
+        message=row.message,
+        output_parameter_names=row.output_parameter_names,
+        figure_count=row.figure_count,
+        start_at=row.start_at,
+        end_at=row.end_at,
+        elapsed_time=parse_elapsed_time(row.elapsed_time),
+        task_type=row.task_type,
+        invocation=row.invocation,
+        warnings=list(row.warnings),
     )
 
 
@@ -130,12 +186,26 @@ class TaskResultService:
         call_id: str | None = None,
         skip: int = 0,
         limit: int = 50,
+        include_counts: bool = True,
+        sort_order: Literal["desc", "asc"] = "desc",
+        cursor: str | None = None,
     ) -> TaskResultListResponse:
         """List task results for cross-task investigation.
 
         ``step_id`` and ``call_id`` select the results of one planned call, for
         example the fine ``CheckRamsey`` of a step that also runs a coarse one.
+
+        Without ``include_counts`` the matches are not counted: ``status_counts`` is empty
+        and ``total`` is the number of returned items. ``sort_order`` orders by start time.
+
+        ``cursor`` is the ``next_cursor`` of the page before and replaces ``skip``. The counts
+        still cover every match. Raises ``ValidationError`` when it is not a valid cursor or
+        comes from a list in the other ``sort_order``.
         """
+        after: TaskResultPosition | None = None
+        if cursor is not None and cursor != "":
+            after = decode_cursor(cursor, expected_sort_order=sort_order)
+            skip = 0
         query: dict[str, Any] = {"project_id": project_id}
         if status is not None and status != "":
             query["status"] = status
@@ -163,7 +233,20 @@ class TaskResultService:
         if message_contains is not None and message_contains != "":
             query["message"] = {"$regex": re.escape(message_contains), "$options": "i"}
 
-        rows = self._task_result_records.list_rows(query, skip=skip, limit=limit)
+        rows = self._task_result_records.list_rows(
+            query, skip=skip, limit=limit, sort_order=sort_order, after=after
+        )
+        items = [self._row_to_list_item(row) for row in rows]
+        next_cursor = _next_cursor(rows, limit, sort_order)
+        if not include_counts:
+            return TaskResultListResponse(
+                items=items,
+                total=len(items),
+                skip=skip,
+                limit=limit,
+                status_counts={},
+                next_cursor=next_cursor,
+            )
 
         count_query = {key: value for key, value in query.items() if key != "status"}
         counts_by_status = self._task_result_records.count_by_status(count_query)
@@ -178,11 +261,12 @@ class TaskResultService:
                 total += count
 
         return TaskResultListResponse(
-            items=[self._row_to_list_item(row) for row in rows],
+            items=items,
             total=total,
             skip=skip,
             limit=limit,
             status_counts=dict(sorted(status_counts.items())),
+            next_cursor=next_cursor,
         )
 
     @staticmethod
@@ -197,7 +281,14 @@ class TaskResultService:
             user_id=row.user_id,
             username=row.username,
             message=row.message or "",
-            has_stack_trace=bool(row.stack_trace),
+            has_stack_trace=(
+                bool(row.stack_trace) if row.has_stack_trace is None else row.has_stack_trace
+            ),
+            figure_count=(
+                len(_listed_figures(row.figure_path))
+                if row.figure_count is None
+                else row.figure_count
+            ),
             source_task_id=row.source_task_id,
             invocation=row.invocation,
             warnings=list(row.warnings or []),
@@ -212,6 +303,22 @@ class TaskResultService:
         return MongoTaskResultHistoryRepository().find_by_task_id(
             project_id=project_id, task_id=task_id
         )
+
+    def get_figure(self, project_id: str, task_id: str, figure_index: int) -> FigureFile:
+        """Locate one figure of a project's task result by its index.
+
+        Raises ``NotFoundError`` when the project has no such task result, the index is out
+        of range, or the file is missing or outside the calibration data tree.
+        """
+        figure_paths = self._task_result_records.get_figure_paths(
+            project_id=project_id, task_id=task_id
+        )
+        if figure_paths is None:
+            raise NotFoundError(f"Task result '{task_id}' not found")
+        figures = _listed_figures(figure_paths)
+        if not 0 <= figure_index < len(figures):
+            raise NotFoundError(f"Task result '{task_id}' has no figure {figure_index}")
+        return open_figure(figures[figure_index])
 
     def set_excluded(
         self,
@@ -291,6 +398,37 @@ class TaskResultService:
                 )
 
         return LatestTaskResultResponse(task_name=task, result=results)
+
+    def get_latest_result_summaries(
+        self,
+        project_id: str,
+        chip_id: str,
+        task: str,
+        entity_type: Literal["qubit", "coupling"],
+    ) -> LatestTaskResultSummaryResponse:
+        """Get the latest result of every entity on a chip, as summaries.
+
+        Selects the same results as ``get_latest_results`` and fills an entity without one
+        with the same placeholder, but never reads parameters, notes, or artifact paths.
+        """
+        qids = self._get_entity_ids(project_id, chip_id, entity_type)
+        rows = self._task_result_repo.find_latest_summary_by_chip_and_qids(
+            project_id=project_id,
+            chip_id=chip_id,
+            qids=qids,
+            task_names=[task],
+        )
+        row_by_qid = {row.qid: row for row in rows}
+
+        result: dict[str, TaskResultSummary] = {}
+        for qid in qids:
+            row = row_by_qid.get(qid)
+            result[qid] = (
+                TaskResultSummary(name=task, default_view=entity_type == "qubit")
+                if row is None
+                else _row_to_summary(row)
+            )
+        return LatestTaskResultSummaryResponse(task_name=task, result=result)
 
     def get_historical_results(
         self,
@@ -536,7 +674,7 @@ class TaskResultService:
         Parameters
         ----------
         paths : list[str]
-            Absolute paths to include in the archive.
+            Paths to include in the archive, as task results list them.
         filename : str
             Desired archive filename (will be sanitised).
 

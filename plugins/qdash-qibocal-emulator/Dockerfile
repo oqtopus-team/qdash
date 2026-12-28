@@ -8,11 +8,11 @@
 ARG QDASH_WORKER_BASE=ghcr.io/oqtopus-team/qdash-worker-base-py312:latest
 FROM ${QDASH_WORKER_BASE}
 
-# The `backend` extra brings qibo, qibolab, and qibocal, which the tasks need to run.
+# The `worker` extra brings qibo, qibolab, and qibocal, which the tasks need to run.
 COPY pyproject.toml README.md /tmp/plugin/
 COPY src /tmp/plugin/src
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv pip install "/tmp/plugin[backend]" \
+    uv pip install "/tmp/plugin[worker]" \
     && rm -rf /tmp/plugin
 
 ENV QDASH_WORKER_ROLE=backend \

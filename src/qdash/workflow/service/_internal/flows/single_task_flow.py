@@ -7,7 +7,7 @@ Unlike user flows, this flow does not require a FlowDocument to exist.
 It is always available as a system deployment.
 
 This top-level flow owns its hardware reservation and its Execution through the
-same session lifecycle as a pipeline step, Configure included: success, failure
+same session lifecycle as a step of a run, Configure included: success, failure
 and cancellation close the Execution and release the reservation in process.
 Its terminal hooks release the reservation when the process is terminated
 before that cleanup runs. The shared finalizer preserves reservations belonging
@@ -197,7 +197,7 @@ def _publication_policy(
 ) -> GitHubPolicy:
     """The deployment's GitHub policy, with push disabled when nothing is written back.
 
-    Write-back controls publication; ``update_params`` never publishes a rejected result.
+    Only write-back controls publication; the legacy ``update_params`` flag has no effect.
     """
     deployment = GitHubPolicy.from_deployment(backend_name or get_default_backend())
     return deployment.model_copy(
@@ -272,8 +272,9 @@ def single_task_executor(
         parameter_overrides: Overrides for the requested task, shaped as
             ``{"input": {...}, "run": {...}}``. They become that task's entry in
             ``task_parameters`` and are applied on top of the source snapshot.
-        update_params: Kept for API compatibility. A result that fails validation or
-            its R² check never updates backend parameters.
+        update_params: Accepted for API and deployment compatibility and ignored. A
+            result that fails validation or its R² check never updates backend
+            parameters; ``update_calibration_parameters`` controls write-back.
         update_calibration_parameters: Whether validated outputs of the requested
             task and the optional Configure call replace the current calibration
             values. Task history, figures and raw data are saved either way.
@@ -333,7 +334,6 @@ def single_task_executor(
         default_run_parameters=default_run_parameters or {},
         task_defaults=task_defaults,
         snapshot=snapshot,
-        force_update_params=update_params,
         github=github,
     )
 

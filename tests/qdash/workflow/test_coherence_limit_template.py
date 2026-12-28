@@ -17,12 +17,12 @@ from tests.qdash.workflow.task_call_helpers import effective_settings, settings
 coherence_limit_module = importlib.import_module("qdash_qubex.templates.coherence_limit")
 
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 @pytest.fixture(autouse=True)
 def fake_calibration_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_fake_session(monkeypatch, coherence_limit_module, FakeCalibService)
+    install_fake_session(monkeypatch, coherence_limit_module, FakeSession)
 
 
 def test_coherence_limit_sets_the_1q_gate_duration_on_its_call() -> None:

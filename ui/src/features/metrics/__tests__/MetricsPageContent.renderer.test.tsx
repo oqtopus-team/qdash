@@ -96,49 +96,47 @@ afterEach(() => {
 });
 
 describe("MetricsPageContent qubit renderer", () => {
-  it("defaults to the grid and switches to the canvas and back", async () => {
+  it("defaults to the canvas and switches to the grid and back", async () => {
     await setup();
-    expect(await screen.findByTestId("qubit-grid")).toHaveTextContent("T1");
-    expect(screen.queryByTestId("qubit-canvas")).toBeNull();
-    expect(rendererTab("Grid")).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByTestId("qubit-canvas")).toHaveTextContent("T1");
+    expect(screen.queryByTestId("qubit-grid")).toBeNull();
+    expect(rendererTab("Canvas")).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tablist", { name: "Qubit chip renderer" })).toBeInTheDocument();
     await expectNoA11yViolations();
 
-    fireEvent.click(rendererTab("Canvas (Beta)"));
-    expect(screen.getByTestId("qubit-canvas")).toHaveTextContent("T1");
-    expect(screen.queryByTestId("qubit-grid")).toBeNull();
-    expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("canvas");
-    await expectNoA11yViolations();
-
     fireEvent.click(rendererTab("Grid"));
-    expect(screen.getByTestId("qubit-grid")).toBeInTheDocument();
+    expect(screen.getByTestId("qubit-grid")).toHaveTextContent("T1");
     expect(screen.queryByTestId("qubit-canvas")).toBeNull();
     expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("grid");
+    await expectNoA11yViolations();
+
+    fireEvent.click(rendererTab("Canvas"));
+    expect(screen.getByTestId("qubit-canvas")).toBeInTheDocument();
+    expect(screen.queryByTestId("qubit-grid")).toBeNull();
+    expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("canvas");
   });
 
-  it("restores the stored canvas choice", async () => {
-    localStorage.setItem(CHIP_GRID_RENDERER_STORAGE_KEY, "canvas");
+  it("restores the stored grid choice", async () => {
+    localStorage.setItem(CHIP_GRID_RENDERER_STORAGE_KEY, "grid");
     await setup();
-    expect(await screen.findByTestId("qubit-canvas")).toBeInTheDocument();
-    expect(rendererTab("Canvas (Beta)")).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByTestId("qubit-grid")).toBeInTheDocument();
+    expect(rendererTab("Grid")).toHaveAttribute("aria-selected", "true");
   });
 
   it("falls back to the legacy qubit renderer key", async () => {
-    localStorage.setItem(LEGACY_QUBIT_RENDERER_STORAGE_KEY, "canvas");
+    localStorage.setItem(LEGACY_QUBIT_RENDERER_STORAGE_KEY, "grid");
     await setup();
-    expect(await screen.findByTestId("qubit-canvas")).toBeInTheDocument();
+    expect(await screen.findByTestId("qubit-grid")).toBeInTheDocument();
 
-    fireEvent.click(rendererTab("Grid"));
-    expect(screen.getByTestId("qubit-grid")).toBeInTheDocument();
-    expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("grid");
+    fireEvent.click(rendererTab("Canvas"));
+    expect(screen.getByTestId("qubit-canvas")).toBeInTheDocument();
+    expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("canvas");
     expect(localStorage.getItem(LEGACY_QUBIT_RENDERER_STORAGE_KEY)).toBeNull();
   });
 
   it("switches the coupling view between grid and canvas with the same choice", async () => {
     await setup();
-    await screen.findByTestId("qubit-grid");
-    fireEvent.click(rendererTab("Canvas (Beta)"));
-    expect(screen.getByTestId("qubit-canvas")).toBeInTheDocument();
+    await screen.findByTestId("qubit-canvas");
 
     fireEvent.click(screen.getByRole("tab", { name: "Coupling" }));
     expect(await screen.findByTestId("coupling-canvas")).toHaveTextContent("ZX90");

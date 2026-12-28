@@ -8,7 +8,7 @@ from unittest.mock import MagicMock
 import pytest
 from typing_extensions import override
 
-from qdash.workflow.service._internal.runtime import ExecutionRuntime
+from qdash.workflow.service._internal.runtime import CalibrationRuntime
 from tests.qdash.workflow.context_helpers import grant_all_contexts
 
 
@@ -24,8 +24,8 @@ class TerminationSignal(ExternalSignal):
     """Stand-in for prefect.exceptions.TerminationSignal."""
 
 
-class RecordingSession(ExecutionRuntime):
-    """A real ExecutionRuntime lifecycle with hardware, database and handlers stubbed."""
+class RecordingSession(CalibrationRuntime):
+    """A real CalibrationRuntime lifecycle with hardware, database and handlers stubbed."""
 
     instances: ClassVar[list[RecordingSession]] = []
     error: BaseException | None = None
@@ -69,7 +69,9 @@ def sessions(monkeypatch: pytest.MonkeyPatch) -> type[RecordingSession]:
     RecordingSession.error = None
     RecordingSession.failing_handler = None
     grant_all_contexts(monkeypatch)
-    monkeypatch.setattr("qdash.workflow.service._internal.runs.ExecutionRuntime", RecordingSession)
+    monkeypatch.setattr(
+        "qdash.workflow.service._internal.runs.CalibrationRuntime", RecordingSession
+    )
     monkeypatch.setattr(
         "qdash.workflow.service._internal.flows.single_task_flow.get_run_logger", MagicMock
     )
@@ -83,12 +85,12 @@ def _session(sessions: type[RecordingSession]) -> RecordingSession:
 
 @pytest.mark.parametrize("persist", [False, True])
 @pytest.mark.parametrize("enabled", [False, True])
-@pytest.mark.parametrize("force", [False, True])
+@pytest.mark.parametrize("legacy_update_params", [False, True])
 @pytest.mark.parametrize("backend", ["qubex", "qubex_emulator"])
 def test_single_task_publication_follows_persistence_and_integration(
-    monkeypatch, sessions, persist, enabled, force, backend
+    monkeypatch, sessions, persist, enabled, legacy_update_params, backend
 ):
-    """Task saves publish without forcing rejected calibration values into YAML."""
+    """Publication follows write-back alone; the legacy ``update_params`` is accepted and ignored."""
     from qdash.workflow.service._internal.flows.single_task_flow import single_task_executor
 
     monkeypatch.setattr(
@@ -103,7 +105,7 @@ def test_single_task_publication_follows_persistence_and_integration(
         task_name="CheckRabi",
         backend_name=backend,
         update_calibration_parameters=persist,
-        update_params=force,
+        update_params=legacy_update_params,
     )
 
     session = _session(sessions)
@@ -112,7 +114,6 @@ def test_single_task_publication_follows_persistence_and_integration(
     if enabled and backend == "qubex":
         assert settings.github.push.branch == "calibration"
     assert settings.task_defaults["CheckRabi"]["update_calibration_parameters"] is persist
-    assert settings.force_update_params is force
     assert settings.github.pull is (enabled and backend == "qubex")
     assert session.calls == [("CheckRabi", "0", None)]
     assert session.finished is True
@@ -139,7 +140,6 @@ def test_single_task_executor_owns_its_execution_and_reservation(monkeypatch, se
     assert session.execution_id is None  # Allocated when the Execution opens.
     assert session.settings.project_id == "project-1"
     assert session.settings.snapshot.execution_id == "exec-001"
-    assert session.settings.force_update_params is True
     assert session.finished is True
 
 
@@ -254,7 +254,7 @@ def test_single_task_executor_rejects_an_unauthorized_context(monkeypatch):
         "qdash.workflow.service.context.MongoProjectAccessDirectory", DenyingDirectory
     )
     opened = MagicMock()
-    monkeypatch.setattr("qdash.workflow.service._internal.runs.ExecutionRuntime", opened)
+    monkeypatch.setattr("qdash.workflow.service._internal.runs.CalibrationRuntime", opened)
 
     with pytest.raises(CalibContextError, match="editor or owner"):
         single_task_executor(username="mallory", chip_id="chip-1", qid="0", task_name="CheckRabi")

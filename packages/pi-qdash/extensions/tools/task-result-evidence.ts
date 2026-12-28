@@ -167,7 +167,7 @@ export function presentEvidence(evidence: TaskResultEvidence, links: Record<stri
           "elapsed_time",
           "message",
           "tags",
-          "pipeline",
+          "run_progress",
           "agent_session",
           "calibration_session",
         ]),

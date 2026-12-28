@@ -12,15 +12,12 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
-    float_param,
     inputs,
-    int_param,
     outputs,
-    str_param,
-    sweep_param,
 )
 from qdash_qm.analysis.fitting import FitError, FitResult, fit_lorentzian, project_iq
 from qdash_qm.analysis.plotting import fit_figure
@@ -159,30 +156,38 @@ class CheckQubitSpectroscopy(QMTask):
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         params.readout_frequency.optional(),
     )
-    detuning_range = sweep_param(
-        value_type="np.arange",
-        default=(-3_000_000, 3_000_000, 120_000),
-        dtype=int,
-        unit=Unit.Hz,
-        description="Offset from the xy channel's configured frequency as [start, stop, step]",
-    )
-    drive_operation = str_param(
-        default="saturation",
-        description="QuAM xy operation played as the spectroscopy drive",
-    )
-    amplitude_scale = float_param(
-        default=0.02,
-        description="QUA amplitude_scale of the drive; keep it weak to avoid power broadening",
-    )
-    n_avg = int_param(
-        default=200,
-        description="Repetitions averaged on the controller per frequency",
-    )
-    relaxation_ns = int_param(
-        default=500_000,
-        unit=Unit.ns,
-        description="Wait after each readout for the qubit to relax",
-    )
+    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
+        "detuning_range": RunParameterSpec(
+            unit=Unit.Hz,
+            value_type="np.arange",
+            default=(-3_000_000, 3_000_000, 120_000),
+            description="Offset from the xy channel's configured frequency as [start, stop, step]",
+        ),
+        "drive_operation": RunParameterSpec(
+            unit=Unit.none,
+            value_type="str",
+            default="saturation",
+            description="QuAM xy operation played as the spectroscopy drive",
+        ),
+        "amplitude_scale": RunParameterSpec(
+            unit=Unit.none,
+            value_type="float",
+            default=0.02,
+            description="QUA amplitude_scale of the drive; keep it weak to avoid power broadening",
+        ),
+        "n_avg": RunParameterSpec(
+            unit=Unit.none,
+            value_type="int",
+            default=200,
+            description="Repetitions averaged on the controller per frequency",
+        ),
+        "relaxation_ns": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="int",
+            default=500_000,
+            description="Wait after each readout for the qubit to relax",
+        ),
+    }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.qubit_frequency.with_description(
             "Qubit resonance fitted with a Lorentzian to the projected IQ signal"
@@ -198,11 +203,13 @@ class CheckQubitSpectroscopy(QMTask):
                 or the amplitude scale is outside the QUA range.
 
         """
-        detunings_hz = check_sweep("detuning_range", self.detuning_range)
-        n_avg = check_count("n_avg", self.n_avg)
-        relaxation_ns = check_wait_ns("relaxation_ns", self.relaxation_ns)
-        drive_operation = check_name("drive_operation", self.drive_operation)
-        (amplitude_scale,) = check_amplitude_scales("amplitude_scale", (self.amplitude_scale,))
+        detunings_hz = check_sweep("detuning_range", self.run_int_sweep("detuning_range"))
+        n_avg = check_count("n_avg", self.run_int("n_avg"))
+        relaxation_ns = check_wait_ns("relaxation_ns", self.run_int("relaxation_ns"))
+        drive_operation = check_name("drive_operation", self.run_str("drive_operation"))
+        (amplitude_scale,) = check_amplitude_scales(
+            "amplitude_scale", (self.run_float("amplitude_scale"),)
+        )
         readout_hz = self.inputs.get(params.readout_frequency, unit=Unit.Hz)
         return QuaProgramRequest(
             name=PROGRAM_NAME,

@@ -175,7 +175,7 @@ def test_log_memory_usage_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_borrowed_session_logs_memory_around_the_round(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service._internal.runtime import worker
+    from qdash.workflow.service._internal.runtime import runtime
 
     events: list[str] = []
 
@@ -192,14 +192,14 @@ def test_borrowed_session_logs_memory_around_the_round(monkeypatch: pytest.Monke
     def fake_log(logger: Any, phase: str, **context: Any) -> None:
         events.append(f"log:{phase}:{context['qids']}")
 
-    monkeypatch.setattr(worker, "ExecutionRuntime", FakeRuntime)
-    monkeypatch.setattr(worker, "log_memory_usage", fake_log)
-    monkeypatch.setattr(worker.gc, "collect", lambda: events.append("gc"))
+    monkeypatch.setattr(runtime, "CalibrationRuntime", FakeRuntime)
+    monkeypatch.setattr(runtime, "log_memory_usage", fake_log)
+    monkeypatch.setattr(runtime.gc, "collect", lambda: events.append("gc"))
     spec = SimpleNamespace(
         settings=None, lease=None, mux_mapping=SimpleNamespace(to_mapping=lambda: None)
     )
 
-    with worker.borrowed_session(cast("Any", spec), ["0", "1"]):
+    with runtime.borrowed_session(cast("Any", spec), ["0", "1"]):
         events.append("body")
 
     assert events == [

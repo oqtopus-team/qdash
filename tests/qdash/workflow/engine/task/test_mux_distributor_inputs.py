@@ -14,14 +14,14 @@ from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.provenance import ProvenanceRelationType
 from qdash.plugin_sdk import InputParameterModel, PostProcessResult, RunResult
-from qdash.workflow.engine.task.artifacts import TaskArtifactSaver
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.mux_distributor import MuxDistributor
-from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
-from qdash.workflow.engine.task.postprocess_policy import PostprocessApplier
-from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
-from qdash.workflow.engine.task.result_processor import TaskResultProcessor
-from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.results.artifacts import TaskArtifactSaver
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.results.mux_distributor import MuxDistributor
+from qdash.workflow.engine.task.results.postprocess_policy import PostprocessApplier
+from qdash.workflow.engine.task.results.provenance_recorder import ProvenanceRecorder
+from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.state import TaskState
 from qdash_qubex.tasks.cw.check_resonator_qubit_mapping import (
     CheckResonatorQubitMapping,
 )
@@ -131,7 +131,7 @@ class _Versions:
 class _Harness:
     def __init__(self, task: _MappingProbe) -> None:
         self.task = task
-        self.state_manager = TaskStateManager(qids=_QIDS)
+        self.state = TaskState(qids=_QIDS)
         self.saved: dict[str, BaseTaskResultModel] = {}
         history_repo = MagicMock()
         history_repo.save.side_effect = lambda model, _execution: self.saved.__setitem__(
@@ -145,7 +145,7 @@ class _Harness:
             activity_repo=MagicMock(),
         )
         self.distributor = MuxDistributor(
-            state_manager=self.state_manager,
+            state=self.state,
             execution_id="exec-1",
             history_recorder=TaskHistoryRecorder(
                 task_result_history_repo=history_repo,
@@ -155,20 +155,20 @@ class _Harness:
             mux_mapping=MuxMapping.from_groups({11: _QIDS}),
         )
         self.applier = PostprocessApplier(
-            state_manager=self.state_manager,
+            state=self.state,
             result_processor=TaskResultProcessor(),
             execution_id="exec-1",
-            artifacts=TaskArtifactSaver(self.state_manager, MagicMock()),
+            artifacts=TaskArtifactSaver(self.state, MagicMock()),
             save_result=MagicMock(),
             record_rejected_note=MagicMock(),
             mux_distributor=self.distributor,
         )
 
     def distribute(self, *, register_stored_versions: bool = True) -> None:
-        # The executor has already run and recorded the representative.
+        # The task runner has already run and recorded the representative.
         name, task_type = self.task.get_name(), self.task.get_task_type()
-        self.state_manager.ensure_task_exists(name, task_type, _REPRESENTATIVE)
-        self.state_manager.put_input_parameters(
+        self.state.ensure_task_exists(name, task_type, _REPRESENTATIVE)
+        self.state.put_input_parameters(
             name, self.task.input_parameters, task_type, _REPRESENTATIVE
         )
         # Each stored value is the current version its producer recorded.
@@ -227,7 +227,7 @@ def test_each_member_records_its_own_stored_inputs() -> None:
     assert harness.saved["45"].input_parameters["readout_frequency"].task_id == "spec-task-45"
     # The representative's own inputs and record are not touched by the fan-out.
     assert harness.task.input_parameters == before
-    representative = harness.state_manager.get_task(
+    representative = harness.state.get_task(
         harness.task.get_name(), harness.task.get_task_type(), _REPRESENTATIVE
     )
     assert representative.input_parameters == before
@@ -319,7 +319,7 @@ def test_reexecution_records_the_member_snapshot_not_current_calibration() -> No
         if qid == "46"
         else None
     )
-    harness.distributor._parameter_resolver = TaskParameterResolver(harness.state_manager, loader)
+    harness.distributor._parameter_resolver = TaskParameterResolver(harness.state, loader)
 
     harness.distribute()
 
@@ -365,7 +365,7 @@ def test_snapshot_input_uses_its_recorded_version_not_a_newer_current_one() -> N
         if qid == "46"
         else None
     )
-    harness.distributor._parameter_resolver = TaskParameterResolver(harness.state_manager, loader)
+    harness.distributor._parameter_resolver = TaskParameterResolver(harness.state, loader)
 
     with patch(f"{__name__}._stored", return_value={}):
         harness.distribute()

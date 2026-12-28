@@ -2,7 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   isUnitCompatible,
-  plotSeries,
+  plotPoints,
   summarizeUnitMismatch,
   toDisplayPoint,
 } from "@/features/analysis/TimeSeriesView/displayPoint";
@@ -98,6 +98,14 @@ describe("toDisplayPoint", () => {
     expect(toDisplayPoint({ value: 2 }, null).unit).toBe("a.u.");
   });
 
+  it("keeps an unlabeled point of a custom unit unlabeled", () => {
+    expect(toDisplayPoint({ value: 8 }, { unit: "MHz/a.u.", scale: 1 })).toMatchObject({
+      value: 8,
+      unit: "",
+      unitMismatch: true,
+    });
+  });
+
   it("reads a non-numeric value as zero", () => {
     expect(toDisplayPoint({ value: "n/a" }, { unit: "μs", scale: 1 }).value).toBe(0);
   });
@@ -123,7 +131,13 @@ describe("isUnitCompatible", () => {
     ["%", FIDELITY, true],
     ["ns", FIDELITY, false],
     ["a.u.", { unit: "a.u.", scale: 1 }, true],
+    ["", { unit: "a.u.", scale: 1 }, true],
     ["MHz/a.u.", { unit: "MHz/a.u.", scale: 1 }, true],
+    [" MHz/a.u. ", { unit: "MHz/a.u.", scale: 1 }, true],
+    ["a.u.", { unit: "MHz/a.u.", scale: 1 }, false],
+    ["", { unit: "MHz/a.u.", scale: 1 }, false],
+    [undefined, { unit: "V", scale: 1 }, false],
+    ["mV", { unit: "V", scale: 1 }, false],
     ["GHz/a.u.", { unit: "MHz/a.u.", scale: 1 }, false],
   ])("%s with %o is %s", (unit, config, expected) => {
     expect(isUnitCompatible(unit, config)).toBe(expected);
@@ -132,11 +146,11 @@ describe("isUnitCompatible", () => {
 
 const AT = "2026-01-01T00:00:00Z";
 
-describe("plotSeries", () => {
+describe("plotPoints", () => {
   it("plots compatible points in the configured unit and drops mismatched ones", () => {
-    const series = plotSeries(
+    const points = plotPoints(
       [
-        { calibrated_at: AT, value: -0.23, unit: "GHz" },
+        { calibrated_at: AT, value: -0.23, error: 0.002, unit: "GHz" },
         { calibrated_at: AT, value: -0.2, unit: "V" },
         { calibrated_at: AT, value: -0.21 },
       ],
@@ -144,12 +158,27 @@ describe("plotSeries", () => {
     );
 
     // The unlabeled point has an unknown scale and is left out like the volt one.
-    expect(series?.x).toHaveLength(1);
-    expect(series?.y[0]).toBeCloseTo(-230);
+    expect(points).toHaveLength(1);
+    expect(points[0].timestampMs).toBe(Date.parse(AT));
+    expect(points[0].value).toBeCloseTo(-230);
+    expect(points[0].error).toBeCloseTo(2);
   });
 
-  it("returns null when every point is in an incompatible unit", () => {
-    expect(plotSeries([{ calibrated_at: AT, value: -0.2, unit: "V" }], ANHARMONICITY)).toBeNull();
+  it("returns no points when every point is in an incompatible unit", () => {
+    expect(plotPoints([{ calibrated_at: AT, value: -0.2, unit: "V" }], ANHARMONICITY)).toEqual([]);
+  });
+
+  it("keeps a measured zero and leaves out a value that is not a number", () => {
+    const points = plotPoints(
+      [
+        { calibrated_at: AT, value: 0, unit: "GHz" },
+        { calibrated_at: AT, value: "n/a", unit: "GHz" },
+        { calibrated_at: AT, value: Number.NaN, unit: "GHz" },
+      ],
+      ANHARMONICITY,
+    );
+
+    expect(points.map(({ value }) => value)).toEqual([0]);
   });
 });
 

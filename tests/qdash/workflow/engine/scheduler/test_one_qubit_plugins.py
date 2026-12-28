@@ -2,7 +2,7 @@
 
 import pytest
 
-from qdash.workflow.engine.scheduler.one_qubit_plugins import (
+from qdash.workflow.engine.scheduler.one_qubit.plugins import (
     CheckerboardOrderingStrategy,
     DefaultOrderingStrategy,
     OrderingContext,

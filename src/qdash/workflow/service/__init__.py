@@ -5,7 +5,6 @@ Main API:
     calibration_flow: Prefect ``@flow`` with QDash's terminal hooks and a session name
     CalibContext: The checked user, chip and project of a run
     resolve_calib_context: Resolve a CalibContext
-    CalibService: Legacy entry point, kept for saved flows
     generate_execution_id: Generate unique execution IDs
 
 Targets and steps:
@@ -14,9 +13,8 @@ Targets and steps:
     they remain for custom steps and saved flows that build them directly.
 
 Example:
-    from qdash.calibration import FilterByMetric, MuxTargets, OneQubit
+    from qdash.calibration import FilterByMetric, MuxTargets, OneQubit, TaskCall
     from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
-    from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_1Q_TASKS_AFTER_CHECK
 
     @calibration_flow(session_name="Full calibration")
     def full_calibration(username, chip_id, flow_name=None, project_id=None):
@@ -24,8 +22,23 @@ Example:
         return CalibrationSession.from_context(context).run(
             targets=MuxTargets([0, 1, 2, 3]),
             steps=[
-                OneQubit(step_id="one_qubit_check", tasks=CHECK_1Q_TASKS),
-                OneQubit(step_id="one_qubit_fine_tune", tasks=FULL_1Q_TASKS_AFTER_CHECK),
+                OneQubit(
+                    step_id="one_qubit_check",
+                    tasks=[
+                        TaskCall(name="CheckRabi"),
+                        TaskCall(name="CreateHPIPulse"),
+                        TaskCall(name="CreatePIPulse"),
+                    ],
+                ),
+                OneQubit(
+                    step_id="one_qubit_fine_tune",
+                    tasks=[
+                        TaskCall(name="CreateDRAGHPIPulse"),
+                        TaskCall(name="CreateDRAGPIPulse"),
+                        TaskCall(name="RandomizedBenchmarking"),
+                        TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+                    ],
+                ),
                 FilterByMetric(
                     call_id="X90InterleavedRandomizedBenchmarking",
                     metric="x90_gate_fidelity",
@@ -37,7 +50,6 @@ Example:
 
 from qdash.datamodel.task_call import TaskCall
 from qdash.repository.execution_id import generate_execution_id
-from qdash.workflow.service.calib_service import CalibService
 from qdash.workflow.service.calibration_flow import calibration_flow
 from qdash.workflow.service.calibration_session import CalibrationSession
 from qdash.workflow.service.context import (
@@ -70,25 +82,13 @@ from qdash.workflow.service.targets import (
     QubitTargets,
     Target,
 )
-from qdash.workflow.service.tasks import (
-    CHECK_1Q_TASKS,
-    FULL_1Q_TASKS,
-    FULL_1Q_TASKS_AFTER_CHECK,
-    FULL_2Q_TASKS,
-)
 
 __all__ = [
-    # === Task Lists ===
-    "CHECK_1Q_TASKS",
-    "FULL_1Q_TASKS",
-    "FULL_1Q_TASKS_AFTER_CHECK",
-    "FULL_2Q_TASKS",
     "AllMuxTargets",
     "AllQubitTargets",
     # === High-level API ===
     "CalibContext",
     "CalibContextError",
-    "CalibService",
     "CalibrationSession",
     "CalibrationStep",
     "ConfigFileType",

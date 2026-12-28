@@ -203,7 +203,7 @@ class QubexBackend(BaseBackend):
         or its ``backend_options`` name a ``classifier_dir``. Core creates only the
         backend-neutral execution directories, so both directories are created here.
         """
-        # QDash's CalibConfig rejects a missing project_id; narrow it for save_note.
+        # QDash's ExecutionConfig rejects a missing project_id; narrow it for save_note.
         if config.project_id is None:
             raise ValueError("project_id is required for calibration paths")
         # Fail on an unsupported MUX layout before touching params files.

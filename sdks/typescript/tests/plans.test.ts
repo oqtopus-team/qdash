@@ -59,18 +59,18 @@ const dispatched = {
   flow_run_url: "",
   qdash_ui_url: "",
   message: "started",
-  pipeline_run_id: "cpr-1",
+  calibration_run_id: "cpr-1",
   calibration_session_id: "cs-auto",
   plan_id: "cpp-1",
   review_digest: DIGEST,
 };
 
-describe("stored pipeline plans", () => {
+describe("stored calibration plans", () => {
   it("creates a plan with its idempotency key, sent once", async () => {
     const { fetch, seen } = server({
-      "POST /calibration-pipelines/plans": [() => json(plan, 201)],
+      "POST /calibration-runs/plans": [() => json(plan, 201)],
     });
-    const created = await session(fetch).pipelines.createPlan(
+    const created = await session(fetch).calibrationRuns.createPlan(
       spec,
       { chipId: "64Qv3" },
       { idempotencyKey: "tool:1" },
@@ -86,10 +86,10 @@ describe("stored pipeline plans", () => {
 
   it("never sends a creation again after a conflict or a failed transport", async () => {
     const conflict = server({
-      "POST /calibration-pipelines/plans": [() => json({ detail: "other request" }, 409)],
+      "POST /calibration-runs/plans": [() => json({ detail: "other request" }, 409)],
     });
     await expect(
-      session(conflict.fetch).pipelines.createPlan(
+      session(conflict.fetch).calibrationRuns.createPlan(
         spec,
         { chipId: "64Qv3" },
         { idempotencyKey: "k" },
@@ -97,14 +97,14 @@ describe("stored pipeline plans", () => {
     ).rejects.toBeInstanceOf(QDashConflictError);
     expect(conflict.seen).toHaveLength(1);
     const broken = server({
-      "POST /calibration-pipelines/plans": [
+      "POST /calibration-runs/plans": [
         () => {
           throw new TypeError("network down");
         },
       ],
     });
     await expect(
-      session(broken.fetch).pipelines.createPlan(
+      session(broken.fetch).calibrationRuns.createPlan(
         spec,
         { chipId: "64Qv3" },
         { idempotencyKey: "k" },
@@ -116,23 +116,23 @@ describe("stored pipeline plans", () => {
   it("refuses a creation without a key", () => {
     const { fetch } = server({});
     expect(() =>
-      session(fetch).pipelines.createPlan(spec, { chipId: "64Qv3" }, { idempotencyKey: " " }),
+      session(fetch).calibrationRuns.createPlan(spec, { chipId: "64Qv3" }, { idempotencyKey: " " }),
     ).toThrow(TypeError);
   });
 
   it("reads a plan by ID", async () => {
     const { fetch, seen } = server({
-      "GET /calibration-pipelines/plans/cpp-1": [() => json(plan)],
+      "GET /calibration-runs/plans/cpp-1": [() => json(plan)],
     });
-    expect((await session(fetch).pipelines.getPlan("cpp-1")).review_digest).toBe(DIGEST);
-    expect(seen[0]!.path).toBe("/calibration-pipelines/plans/cpp-1");
+    expect((await session(fetch).calibrationRuns.getPlan("cpp-1")).review_digest).toBe(DIGEST);
+    expect(seen[0]!.path).toBe("/calibration-runs/plans/cpp-1");
   });
 
   it("executes a plan with the approved digest and checks the echo", async () => {
     const { fetch, seen } = server({
-      "POST /calibration-pipelines/plans/cpp-1/execute": [() => json(dispatched, 202)],
+      "POST /calibration-runs/plans/cpp-1/execute": [() => json(dispatched, 202)],
     });
-    const run = await session(fetch).pipelines.executePlan(
+    const run = await session(fetch).calibrationRuns.executePlan(
       "cpp-1",
       { chipId: "64Qv3", expectedReviewDigest: DIGEST },
       { idempotencyKey: "run:1" },
@@ -155,19 +155,19 @@ describe("stored pipeline plans", () => {
     it(`reports a response with ${name} as result unknown, sent once`, async () => {
       for (const recordIn of [undefined, { idempotencyKey: "run:1" }]) {
         const { fetch, seen } = server({
-          "POST /calibration-pipelines/plans/cpp-1/execute": [
+          "POST /calibration-runs/plans/cpp-1/execute": [
             () => json({ ...dispatched, ...change }, 202),
           ],
         });
         const error = await session(fetch)
-          .pipelines.executePlan(
+          .calibrationRuns.executePlan(
             "cpp-1",
             { chipId: "64Qv3", expectedReviewDigest: DIGEST },
             recordIn,
           )
           .catch((caught: unknown) => caught);
         expect(error).toBeInstanceOf(QDashResultUnknownError);
-        expect((error as Error).message).toMatch(/^Pipeline plan result unknown: .*plan cpp-1/);
+        expect((error as Error).message).toMatch(/^Calibration plan result unknown: .*plan cpp-1/);
         expect((error as QDashResultUnknownError).executionId).toBe("exec-1");
         expect(seen).toHaveLength(1);
       }
@@ -176,12 +176,12 @@ describe("stored pipeline plans", () => {
 
   it("reports a recorded plan run without its run as result unknown", async () => {
     const { fetch } = server({
-      "POST /calibration-pipelines/plans/cpp-1/execute": [
-        () => json({ ...dispatched, pipeline_run_id: null }, 202),
+      "POST /calibration-runs/plans/cpp-1/execute": [
+        () => json({ ...dispatched, calibration_run_id: null }, 202),
       ],
     });
     await expect(
-      session(fetch).pipelines.executePlan(
+      session(fetch).calibrationRuns.executePlan(
         "cpp-1",
         { chipId: "64Qv3", expectedReviewDigest: DIGEST },
         { idempotencyKey: "k" },
@@ -191,10 +191,10 @@ describe("stored pipeline plans", () => {
 
   it("keeps a definite refusal as an error and does not send it again", async () => {
     const { fetch, seen } = server({
-      "POST /calibration-pipelines/plans/cpp-1/execute": [() => json({ detail: "expired" }, 410)],
+      "POST /calibration-runs/plans/cpp-1/execute": [() => json({ detail: "expired" }, 410)],
     });
     const error = await session(fetch)
-      .pipelines.executePlan("cpp-1", { chipId: "64Qv3", expectedReviewDigest: DIGEST })
+      .calibrationRuns.executePlan("cpp-1", { chipId: "64Qv3", expectedReviewDigest: DIGEST })
       .catch((caught: unknown) => caught);
     expect(error).not.toBeInstanceOf(QDashResultUnknownError);
     expect(seen).toHaveLength(1);

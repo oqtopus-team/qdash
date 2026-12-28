@@ -6,7 +6,7 @@
  * tool calls, either a `qdash_create_calibration_session` call that QDash completed (its ID is
  * the typed `calibrationSession` of the step, taken from the tool's result, never from the
  * model's arguments or text), or a call that names one in its `calibrationSessionId` argument
- * (reading it, or starting a pipeline run or an agent session in it). The session and what
+ * (reading it, or starting a calibration run or an agent session in it). The session and what
  * belongs to it are then read from QDash under the project open now, so an ID QDash does not
  * find there shows nothing. What belongs to a session is QDash's explicit record, never this
  * chat's trace.
@@ -24,7 +24,7 @@ const CALIBRATION_SESSION_TOOLS = new Set([
   "qdash_get_calibration_session",
   "qdash_get_calibration_session_audit",
   "qdash_record_calibration_decision",
-  "qdash_run_pipeline",
+  "qdash_run_calibration",
   "qdash_create_agent_session",
 ]);
 
@@ -86,13 +86,13 @@ export function calibrationSessionHref(calibrationSessionId: string, projectId?:
 /** What a run of a calibration session launched, in words. */
 const RUN_KIND: Record<string, string> = {
   workflow: "Workflow",
-  pipeline: "Pipeline",
+  spec: "Calibration spec",
   task: "Task",
   agent_action: "Agent action",
 };
 
 export function runKindLabel(kind: string | undefined): string {
-  return RUN_KIND[kind ?? "pipeline"] ?? kind ?? "Run";
+  return RUN_KIND[kind ?? "spec"] ?? kind ?? "Run";
 }
 
 /**
@@ -106,12 +106,8 @@ export function runTriggerLabel(trigger: string | undefined): string | null {
 }
 
 /** The name a run is shown with: what it launched, or its kind when it names nothing. */
-export function runDisplayName(run: {
-  run_name?: string;
-  pipeline_name?: string;
-  run_kind?: string;
-}): string {
-  return run.run_name || run.pipeline_name || `${runKindLabel(run.run_kind)} run`;
+export function runDisplayName(run: { run_name?: string; run_kind?: string }): string {
+  return run.run_name || `${runKindLabel(run.run_kind)} run`;
 }
 
 /** Launch states of a run, in words, with the badge color each takes. */

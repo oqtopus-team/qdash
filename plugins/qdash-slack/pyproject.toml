@@ -31,7 +31,7 @@ src = ["src", "../../sdks/plugin-python/src"]
 [tool.ruff.lint.extend-per-file-ignores]
 "tests/**" = ["ANN", "S101", "S105", "S106", "S603", "T201"]
 
-# Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden (nix develop).
+# Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden.
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]

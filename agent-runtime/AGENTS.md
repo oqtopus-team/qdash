@@ -19,7 +19,8 @@ repository-root `AGENTS.md` for shared policies, checks, and commits. Read
 ## Layout
 
 - `src/` keeps only the entrypoints: `server.ts` (HTTP service), `runtime.ts` (durable sessions),
-  and `local-cli.ts` (pi CLI with the Agent models). Modules live in subdirectories by concern:
+  `local-cli.ts` (pi CLI with the Agent models), and `binary.ts` with its worker
+  `codemode-worker.ts` (the standalone `qdash-agent-runtime`, below). Modules live in subdirectories by concern:
   `chat/` (turns, steering, branches, budgets, store identity), `tools/` (model-facing tools and
   tool policy, including Code Mode), `durable/` (pi-durable tool runs and waits), `context/`
   (prompt, page, knowledge, figure, and evaluation context), `presentation/` (event and view
@@ -46,6 +47,10 @@ repository-root `AGENTS.md` for shared policies, checks, and commits. Read
   them by package name, never by a relative path outside `agent-runtime/`.
 - Run `task build-client-ts` before running the runtime or its tests directly. Rebuild the
   runtime after changing a pi extension or skill so it bundles the new version.
+- `task build-agent-runtime-binary` compiles `qdash-agent-runtime`, which `qdash server start` runs
+  without Bun or a checkout. What `server.ts` reads from `packages/`, `config/agent/`, or
+  `node_modules` at run time does not exist there: `binary.ts` embeds it through
+  `src/config/runtime-assets.ts`, and `test/binary.test.mjs` compares both servers.
 - Run `task ci-agent-runtime` for tests and typecheck, and `task ci-pi-packages` when a change
   also touches a pi package. Run `task lint-ts` to format and lint the runtime and the pi
   packages with the root `vite.config.ts` settings; `task check` fails on unformatted files.

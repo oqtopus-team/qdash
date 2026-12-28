@@ -13,7 +13,6 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -61,8 +60,13 @@ class CheckBellState(QubexTask):
             default=DEFAULT_INTERVAL,
             description="Time interval",
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Number of shots",
+        ),
     }
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -130,8 +134,8 @@ class CheckBellState(QubexTask):
             control,
             target,
             zx90=zx90,
-            n_shots=self.shots,
-            shot_interval=self.run_parameters["interval"].get_value(),
+            n_shots=self.run_int("shots"),
+            shot_interval=self.run_int("interval"),
         )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

@@ -182,7 +182,8 @@ def check_scopes(root: Path) -> list[tuple[Scope, list[Mismatch]]]:
 
 
 def format_guidance(stale: list[tuple[Scope, list[Mismatch]]], in_devcontainer: bool) -> str:
-    prefix = "" if in_devcontainer else "nix develop -c "
+    prefix = "" if in_devcontainer else "mise exec -- "
+    check = "task check" if in_devcontainer else "mise run check"
     lines = ["Installed Bun dependencies differ from the committed lockfile:"]
     for scope, mismatches in stale:
         lines.append(f"  {scope.label} ({scope.lockfile}):")
@@ -191,9 +192,11 @@ def format_guidance(stale: list[tuple[Scope, list[Mismatch]]], in_devcontainer: 
             lines.append(f"    ... and {len(mismatches) - SAMPLE_LIMIT} more")
     lines.append("Sync them with the lockfile, then rerun the check:")
     lines.extend(f"  {prefix}{scope.sync_args}" for scope, _ in stale)
-    lines.append(f"  {prefix}task check")
+    lines.append(f"  {check}")
     if not in_devcontainer:
-        lines.append("Inside the DevContainer, omit the 'nix develop -c' prefix.")
+        lines.append(
+            "Inside the DevContainer, drop the 'mise exec --' prefix and run 'task check'."
+        )
     return "\n".join(lines)
 
 

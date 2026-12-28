@@ -8,7 +8,7 @@
 import type { CalibrationExperimentMeasurementEvidenceStatus } from './calibrationExperimentMeasurementEvidenceStatus';
 import type { CalibrationExperimentMeasurementExecutionSeconds } from './calibrationExperimentMeasurementExecutionSeconds';
 import type { CalibrationExperimentMeasurementMeasurements } from './calibrationExperimentMeasurementMeasurements';
-import type { CalibrationExperimentMeasurementPipelineDispatchStatus } from './calibrationExperimentMeasurementPipelineDispatchStatus';
+import type { CalibrationExperimentMeasurementRunDispatchStatus } from './calibrationExperimentMeasurementRunDispatchStatus';
 import type { CalibrationExperimentMeasurementTaskSeconds } from './calibrationExperimentMeasurementTaskSeconds';
 import type { CalibrationMeasuredTask } from './calibrationMeasuredTask';
 
@@ -24,7 +24,7 @@ import type { CalibrationMeasuredTask } from './calibrationMeasuredTask';
  */
 export interface CalibrationExperimentMeasurement {
   evidence_status: CalibrationExperimentMeasurementEvidenceStatus;
-  pipeline_dispatch_status?: CalibrationExperimentMeasurementPipelineDispatchStatus;
+  run_dispatch_status?: CalibrationExperimentMeasurementRunDispatchStatus;
   execution_ids?: string[];
   tasks?: CalibrationMeasuredTask[];
   /** Numeric output parameters by name, each from the latest completed task on the target that published it. When the session declares tracked parameters, only those, in their declared order, and only the ones measured so far; otherwise every numeric output parameter, sorted by name */

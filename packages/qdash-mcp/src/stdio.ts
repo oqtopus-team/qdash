@@ -24,17 +24,20 @@ import {
 import { errorText } from "@oqtopus-team/pi-qdash/extensions/lib/connection/errors.ts";
 import { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
 
+import type { ServerAssets } from "./assets.ts";
 import { scrubSecrets } from "./auth.ts";
 import { environmentSecrets, secretTrackingFetch, StdioDiagnostics } from "./diagnostics.ts";
 import { codeModeByEnv, type CodeModeOptions } from "./code-mode.ts";
 import { createQDashMcpServer } from "./mcp-server.ts";
-import { loadSkillResources } from "./resources.ts";
+import { loadSkillResources, type SkillResources } from "./resources.ts";
 import { remoteToolCatalog } from "./tools.ts";
 import { readOnlyByEnv } from "./write-mode.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
 export const STDIO_USAGE = `Usage: qdash-mcp [--profile <name>] [--config <path>] [--use-env] [--read-only] [--no-code-mode]
+       qdash-mcp serve [--host <host>] [--port <port>]
+       qdash-mcp --version
 
 Serve QDash's MCP tools and skills over stdio, connected with your QDash client
 configuration. Each reviewed write runs only after you approve it in your MCP client
@@ -48,6 +51,8 @@ configuration. Each reviewed write runs only after you approve it in your MCP cl
   --no-code-mode    Leave out qdash_search and qdash_execute, which run read-only analysis
                     scripts in a sandbox (also QDASH_MCP_CODE_MODE=0 or false)
   --help            Show this help
+
+qdash-mcp serve runs the Streamable HTTP server instead; see qdash-mcp serve --help.
 
 Without options, QDASH_BASE_URL in the environment selects the environment; otherwise the
 default config file and profile are used.
@@ -179,6 +184,8 @@ export function createQDashStdioServer(
   local: LocalQDash,
   options: {
     skillsDir?: string;
+    /** Skills already indexed; wins over `skillsDir`. */
+    skills?: SkillResources;
     log?: (message: string) => void;
     /** Replaces secrets in responses and logs; defaults to removing `local.secrets`. */
     scrub?: (text: string) => string;
@@ -201,7 +208,7 @@ export function createQDashStdioServer(
     enableCodeMode: options.enableCodeMode !== false,
     ...(options.codeMode ? { codeMode: options.codeMode } : {}),
   });
-  return createQDashMcpServer(catalog, loadSkillResources(options.skillsDir), {
+  return createQDashMcpServer(catalog, options.skills ?? loadSkillResources(options.skillsDir), {
     connect: local.connect,
     scrub,
     ...(local.webUrl ? { webUrl: local.webUrl } : {}),
@@ -223,6 +230,8 @@ export interface StdioIo {
    * is redirected to, so it learns the profile's secrets too; one on `stderr` otherwise.
    */
   diagnostics?: StdioDiagnostics;
+  /** What a compiled binary embeds; read from the installed packages otherwise. */
+  assets?: ServerAssets;
 }
 
 /**
@@ -260,6 +269,7 @@ export async function runStdio(argv: readonly string[], io: StdioIo): Promise<nu
     log: (message) => diagnostics.write(`${message}\n`),
     enableWrites,
     enableCodeMode,
+    ...io.assets,
   });
   const transport = new StdioServerTransport(io.stdin, io.stdout);
   const closed = new Promise<void>((resolve) => {

@@ -10,8 +10,8 @@
  * What a calibration session row holds, counted from its explicit records.
  */
 export interface CalibrationGroupCounts {
-  /** Pipeline runs recorded in the session */
-  pipeline_runs: number;
+  /** Runs recorded in the session */
+  runs: number;
   /** Admitted agent sessions on the chip in the session */
   agent_sessions: number;
   /** Executions of its runs and agent sessions, every day */

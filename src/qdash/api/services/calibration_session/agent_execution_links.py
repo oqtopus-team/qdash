@@ -1,6 +1,6 @@
 """Which real executions an agent session dispatched, from the session's action records.
 
-An agent session never owns an execution the way a pipeline flow run does: each authorized
+An agent session never owns an execution the way a calibration flow run does: each authorized
 ``run_task`` action dispatches one ordinary execution and records its Prefect flow run id
 (``operation_id``) and, once resolved, its QDash ``execution_id``. Those action fields are the
 only authority this module uses. The ``agent-session:<id>`` tag the dispatch adds to an

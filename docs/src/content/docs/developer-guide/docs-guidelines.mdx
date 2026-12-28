@@ -67,7 +67,7 @@ Link to generated APIs or source schemas instead of maintaining a second copy.
 ### Links
 
 Link to another page by its site path without the `/qdash` base and with a trailing slash,
-such as `[Setup](/developer-guide/setup/#run-the-development-stack)`; the build adds the base.
+such as `[Setup](/developer-guide/setup/#run-natively-without-docker)`; the build adds the base.
 Write every page as `.mdx`. MDX reads `<` and `{` in prose as JSX, so put them in code spans
 and write a bare URL as `[http://localhost:5714](http://localhost:5714)`, not `<http://...>`.
 
@@ -131,7 +131,7 @@ MDX, and link checks), `docs:lint` (Nimbus's `Authoring` findings for every `.md
 in the built site.
 
 `task check-docs-mermaid` renders the Mermaid diagrams that remain in older docs versions.
-`task dev-local-setup` installs the link checker.
+The mise toolchain and the DevContainer both include Lychee, the link checker.
 
 ## Sidebar
 

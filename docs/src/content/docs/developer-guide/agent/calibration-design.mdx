@@ -29,7 +29,7 @@ insufficient. Expert guidance provides evidence; it does not enlarge the grant. 
 ## Share experiment definitions across languages
 
 Python and TypeScript describe the same targets, task calls, steps, and sweeps through the
-version 3 [pipeline spec](/developer-guide/workflow/calibration-pipeline/). SDK builders make those
+version 3 [calibration spec](/developer-guide/workflow/calibration-pipeline/). SDK builders make those
 definitions concise to compose; JSON carries their meaning to the server. Constructing a definition
 performs no measurement and grants no authority.
 
@@ -49,7 +49,7 @@ Code Mode is supporting evidence, never an authoritative task result or permissi
 value.
 
 Operational writes—measurements, commits, and long waits—stay on direct, approved tool paths
-outside Code Mode. Proposal persistence (`qdash_create_pipeline_plan`) is the one non-read
+outside Code Mode. Proposal persistence (`qdash_create_calibration_plan`) is the one non-read
 capability allowed in Code Mode: it stores a validated experiment proposal without granting
 execution authority. Adding a builder must never widen execution authority. See
 [extension design](/developer-guide/agent/extensions/#calibration-builders-in-code-mode) for how
@@ -58,23 +58,23 @@ for the preparation-and-approval tool contract.
 
 ## Choose the execution path by its semantics
 
-Use a pipeline for predetermined task ordering, scheduling, and result filters. Use an agent
+Use a calibration spec for predetermined task ordering, scheduling, and result filters. Use an agent
 session when new evidence requires diagnosis and selection of the next measurement. Deterministic
 processing belongs in the execution engine; judgment belongs in the agent loop. A saved Python
 workflow can express custom worker-side logic outside the declarative spec.
 
-<Diagram name="calibration-execution-paths" caption="Ordinary pipelines can write task outputs directly. Agent sessions stage candidates and require a separate accepted, authorized commit." />
+<Diagram name="calibration-execution-paths" caption="Ordinary calibration runs can write task outputs directly. Agent sessions stage candidates and require a separate accepted, authorized commit." />
 
-These paths have different write semantics. Ordinary pipeline calls can update calibration values
-directly under their execution approval. Agent-session measurements stage candidates and use
-separate acceptance and commit checks. Never substitute an ordinary pipeline for session steps
-to bypass those checks. A calibration objective groups runs; it does not authorize them. See
+These paths have different write semantics. Ordinary calibration spec calls can update calibration
+values directly under their execution approval. Agent-session measurements stage candidates and use
+separate acceptance and commit checks. Never substitute an ordinary calibration run for session
+steps to bypass those checks. A calibration objective groups runs; it does not authorize them. See
 [Calibration Sessions](/developer-guide/agent/calibration-sessions/).
 
 ## Preserve the proposal through approval and execution
 
 Because Code Mode can persist a validated plan without running it, the model invokes
-`qdash_run_pipeline` with `planId` instead of transcribing the spec. Hosts bind approval to the
+`qdash_run_calibration` with `planId` instead of transcribing the spec. Hosts bind approval to the
 resolved preview digest, and both the API and worker verify the stored plan before acquiring
 resources or measuring so a mismatch stops the run. Validation neither reserves hardware nor
 authorizes execution.

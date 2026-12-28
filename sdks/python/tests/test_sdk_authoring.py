@@ -12,36 +12,35 @@ from pydantic import BaseModel, RootModel, ValidationError
 from test_sdk_session import CHIP, Server, execute_body
 
 from qdash.sdk._generated import _authoring
-from qdash.sdk.dashboard import Dashboard, Script
-from qdash.sdk.pipeline import (
-    CalibrationPipelineSpec,
+from qdash.sdk.calibration_spec import (
+    CalibrationSpec,
     OneQubit,
     OneQubitStep,
-    Pipeline,
     QubitTargets,
     TaskCall,
 )
+from qdash.sdk.dashboard import Dashboard, Script
 
 
 def test_unknown_fields_are_rejected_at_every_level() -> None:
     with pytest.raises(ValidationError, match="extra"):
         TaskCall(name="CheckT1", updte_calibration_parameters=False)  # ty: ignore[unknown-argument]
     with pytest.raises(ValidationError, match="extra"):
-        Pipeline(targets=QubitTargets(["0"]), steps=[{"type": "OneQubit", "taks": []}])
+        CalibrationSpec(targets=QubitTargets(["0"]), steps=[{"type": "OneQubit", "taks": []}])
     with pytest.raises(ValidationError, match="extra"):
-        Pipeline(targets={"qids": ["0"], "qubits": ["1"]}, steps=[{"type": "BringUp"}])
+        CalibrationSpec(targets={"qids": ["0"], "qubits": ["1"]}, steps=[{"type": "BringUp"}])
     with pytest.raises(ValidationError, match="extra"):
-        CalibrationPipelineSpec.model_validate(
+        CalibrationSpec.model_validate(
             {"spec_version": 3, "targets": {"qids": ["0"]}, "steps": [], "nmae": "x"}
         )
 
 
 def test_patterns_constants_and_defaults_are_kept() -> None:
     with pytest.raises(ValidationError, match="pattern"):
-        Pipeline(name="has space", targets=QubitTargets(["0"]), steps=[{"type": "BringUp"}])
+        CalibrationSpec(name="has space", targets=QubitTargets(["0"]), steps=[{"type": "BringUp"}])
     for version in (1, 2):
         with pytest.raises(ValidationError, match="spec_version"):
-            CalibrationPipelineSpec.model_validate(
+            CalibrationSpec.model_validate(
                 {
                     "spec_version": version,
                     "targets": {"qids": ["0"]},
@@ -49,14 +48,16 @@ def test_patterns_constants_and_defaults_are_kept() -> None:
                 }
             )
     with pytest.raises(ValidationError, match="tasks"):
-        Pipeline(targets=QubitTargets(["0"]), steps=[{"type": "OneQubit"}])
-    pipeline = Pipeline(targets=QubitTargets(["0"]), steps=[{"type": "BringUp"}])
+        CalibrationSpec(targets=QubitTargets(["0"]), steps=[{"type": "OneQubit"}])
+    spec = CalibrationSpec(targets=QubitTargets(["0"]), steps=[{"type": "BringUp"}])
 
-    assert pipeline.spec_version == 3
+    assert spec.spec_version == 3
     # The name is optional: unset it is left out, and a given name is sent as given.
-    assert pipeline.name is None
-    assert "name" not in pipeline.to_spec()
-    named = Pipeline(name="pipeline", targets=QubitTargets(["0"]), steps=[{"type": "BringUp"}])
+    assert spec.name is None
+    assert "name" not in spec.to_spec()
+    named = CalibrationSpec(
+        name="pipeline", targets=QubitTargets(["0"]), steps=[{"type": "BringUp"}]
+    )
     assert named.to_spec()["name"] == "pipeline"
     # An unset step_id is left out; the server defaults it to "one_qubit".
     assert OneQubit(tasks=[TaskCall(name="CheckT1")]).to_spec() == {
@@ -67,7 +68,7 @@ def test_patterns_constants_and_defaults_are_kept() -> None:
 
 def test_explicit_null_is_sent_and_unset_is_omitted() -> None:
     call = TaskCall(name="CheckT1", update_calibration_parameters=None, on_failure="stop")
-    spec = Pipeline(targets=QubitTargets(["0"]), steps=[OneQubit(tasks=[call])]).to_spec()
+    spec = CalibrationSpec(targets=QubitTargets(["0"]), steps=[OneQubit(tasks=[call])]).to_spec()
 
     assert spec["steps"][0]["tasks"] == [
         {"name": "CheckT1", "update_calibration_parameters": None, "on_failure": "stop"}
@@ -75,7 +76,7 @@ def test_explicit_null_is_sent_and_unset_is_omitted() -> None:
 
 
 def test_dict_steps_become_the_discriminated_union() -> None:
-    pipeline = Pipeline(
+    spec = CalibrationSpec(
         targets={"mux_ids": [0]},
         steps=[
             {"type": "BringUp", "execution_mode": "parallel_by_mux"},
@@ -84,13 +85,13 @@ def test_dict_steps_become_the_discriminated_union() -> None:
         ],
     )
 
-    assert [type(step).__name__ for step in pipeline.steps] == [
+    assert [type(step).__name__ for step in spec.steps] == [
         "BringUpStep",
         "OneQubitStep",
         "FilterByStatusStep",
     ]
-    assert isinstance(pipeline.steps[1], OneQubitStep)
-    assert pipeline.to_spec()["steps"] == [
+    assert isinstance(spec.steps[1], OneQubitStep)
+    assert spec.to_spec()["steps"] == [
         {"type": "BringUp", "execution_mode": "parallel_by_mux"},
         {"type": "OneQubit", "tasks": [{"name": "CheckT1"}]},
         {"type": "FilterByStatus"},
@@ -100,15 +101,15 @@ def test_dict_steps_become_the_discriminated_union() -> None:
 def test_authoring_models_are_independent_of_the_generated_responses() -> None:
     from qdash.sdk._generated.core.pydantic_utilities import UniversalBaseModel
 
-    assert not issubclass(_authoring.CalibrationPipelineSpec, UniversalBaseModel)
+    assert not issubclass(_authoring.CalibrationSpec, UniversalBaseModel)
     assert _authoring.TaskCall.model_config.get("extra") == "forbid"
 
 
 def test_execute_sends_the_nested_spec_unchanged() -> None:
     server = Server(
-        {("POST", "/calibration-pipelines/execute"): [httpx.Response(202, json=execute_body())]}
+        {("POST", "/calibration-runs/execute"): [httpx.Response(202, json=execute_body())]}
     )
-    pipeline = Pipeline(
+    spec = CalibrationSpec(
         name="nested",
         targets=QubitTargets(["0", "1"]),
         steps=[
@@ -120,10 +121,10 @@ def test_execute_sends_the_nested_spec_unchanged() -> None:
         ],
         tags=["a"],
     )
-    server.session().pipelines.execute(pipeline, chip_id=CHIP, backend_name=None)
+    server.session().calibration_runs.execute(spec, chip_id=CHIP, backend_name=None)
 
     body = json.loads(server.requests[0].content)
-    assert body == {"chip_id": CHIP, "spec": pipeline.to_spec()}
+    assert body == {"chip_id": CHIP, "spec": spec.to_spec()}
     assert body["spec"]["steps"][0] == {
         "type": "OneQubit",
         "step_id": "t1",
@@ -456,13 +457,13 @@ EVALUATE = {"metric_id": "m", "chip_id": "c"}
 
 # (model, payload) pairs at the edge of a constraint; each must be accepted.
 CONSTRAINT_EDGES_ACCEPTED: list[tuple[str, dict[str, Any]]] = [
-    ("CalibrationPipelineSpec", _spec([_one_qubit(step_id="a" + "_" * 63)])),
-    ("CalibrationPipelineSpec", _spec([_call(call_id="A" + "b.-_" * 15 + "abc")])),
-    ("CalibrationPipelineSpec", _spec([_two_qubit(max_parallel_ops=1)])),
-    ("CalibrationPipelineSpec", _spec([_two_qubit(max_parallel_ops=100)])),
-    ("CalibrationPipelineSpec", _spec([_two_qubit(rounds=[[["0", "1"]]])])),
-    ("CalibrationPipelineSpec", _spec([{"type": "BringUp"}], pairs=[["0", "1"]])),
-    ("CalibrationPipelineSpec", {**_spec([{"type": "BringUp"}]), "name": "N" + "-" * 63}),
+    ("CalibrationSpec", _spec([_one_qubit(step_id="a" + "_" * 63)])),
+    ("CalibrationSpec", _spec([_call(call_id="A" + "b.-_" * 15 + "abc")])),
+    ("CalibrationSpec", _spec([_two_qubit(max_parallel_ops=1)])),
+    ("CalibrationSpec", _spec([_two_qubit(max_parallel_ops=100)])),
+    ("CalibrationSpec", _spec([_two_qubit(rounds=[[["0", "1"]]])])),
+    ("CalibrationSpec", _spec([{"type": "BringUp"}], pairs=[["0", "1"]])),
+    ("CalibrationSpec", {**_spec([{"type": "BringUp"}]), "name": "N" + "-" * 63}),
     ("DashboardUpdateRequest", {"expected_version": 0, "panels": _panels(50)}),
     ("DashboardUpdateRequest", {"name": "x" * 200, "chip_id": "c" * 100, "description": ""}),
     ("DashboardCreateRequest", {"name": "d", "template_id": "t" * 100, "chip_id": "c" * 100}),
@@ -473,17 +474,17 @@ CONSTRAINT_EDGES_ACCEPTED: list[tuple[str, dict[str, Any]]] = [
 ]
 # (model, payload, field) pairs that break one constraint of ``field``.
 CONSTRAINT_VIOLATIONS: list[tuple[str, dict[str, Any], str]] = [
-    ("CalibrationPipelineSpec", _spec([_one_qubit(step_id="Bad")]), "step_id"),
-    ("CalibrationPipelineSpec", _spec([_one_qubit(step_id="a" * 65)]), "step_id"),
-    ("CalibrationPipelineSpec", _spec([{"type": "FilterByStatus", "step": "Bad"}]), "step"),
-    ("CalibrationPipelineSpec", _spec([_call(call_id="bad id")]), "call_id"),
-    ("CalibrationPipelineSpec", _spec([_call(call_id="1abc")]), "call_id"),
-    ("CalibrationPipelineSpec", _spec([_two_qubit(max_parallel_ops=0)]), "max_parallel_ops"),
-    ("CalibrationPipelineSpec", _spec([_two_qubit(max_parallel_ops=101)]), "max_parallel_ops"),
-    ("CalibrationPipelineSpec", _spec([_two_qubit(rounds=[[["0", "1", "2"]]])]), "rounds"),
-    ("CalibrationPipelineSpec", _spec([{"type": "BringUp"}], pairs=[["0"]]), "pairs"),
-    ("CalibrationPipelineSpec", {**_spec([{"type": "BringUp"}]), "name": "has space"}, "name"),
-    ("CalibrationPipelineSpec", {**_spec([{"type": "BringUp"}]), "name": "x" * 65}, "name"),
+    ("CalibrationSpec", _spec([_one_qubit(step_id="Bad")]), "step_id"),
+    ("CalibrationSpec", _spec([_one_qubit(step_id="a" * 65)]), "step_id"),
+    ("CalibrationSpec", _spec([{"type": "FilterByStatus", "step": "Bad"}]), "step"),
+    ("CalibrationSpec", _spec([_call(call_id="bad id")]), "call_id"),
+    ("CalibrationSpec", _spec([_call(call_id="1abc")]), "call_id"),
+    ("CalibrationSpec", _spec([_two_qubit(max_parallel_ops=0)]), "max_parallel_ops"),
+    ("CalibrationSpec", _spec([_two_qubit(max_parallel_ops=101)]), "max_parallel_ops"),
+    ("CalibrationSpec", _spec([_two_qubit(rounds=[[["0", "1", "2"]]])]), "rounds"),
+    ("CalibrationSpec", _spec([{"type": "BringUp"}], pairs=[["0"]]), "pairs"),
+    ("CalibrationSpec", {**_spec([{"type": "BringUp"}]), "name": "has space"}, "name"),
+    ("CalibrationSpec", {**_spec([{"type": "BringUp"}]), "name": "x" * 65}, "name"),
     ("DashboardUpdateRequest", {"expected_version": -1}, "expected_version"),
     ("DashboardUpdateRequest", {"panels": _panels(51)}, "panels"),
     ("DashboardUpdateRequest", {"name": ""}, "name"),
@@ -539,7 +540,7 @@ def test_constrained_values_are_plain_python_values() -> None:
     update_req = _authoring.DashboardUpdateRequest.model_validate(
         {"expected_version": 3, "panels": [PANEL]}
     )
-    spec = _authoring.CalibrationPipelineSpec.model_validate(
+    spec = _authoring.CalibrationSpec.model_validate(
         _spec(
             [_call(call_id="t1_a") | {"step_id": "t1"}, _two_qubit(max_parallel_ops=5)],
             pairs=[["0", "1"]],
@@ -584,7 +585,7 @@ def test_every_constraint_is_validated_locally(
 
 
 def test_pipeline_spec_wire_format_is_unchanged() -> None:
-    spec = _authoring.CalibrationPipelineSpec.model_validate(FULL_SPEC)
+    spec = _authoring.CalibrationSpec.model_validate(FULL_SPEC)
 
     assert spec.model_dump(mode="json", exclude_unset=True) == FULL_SPEC
     assert spec.model_dump(mode="json") == FULL_SPEC_JSON

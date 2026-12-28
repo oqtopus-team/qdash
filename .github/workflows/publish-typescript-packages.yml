@@ -127,7 +127,7 @@ jobs:
         shell: bash
         # This tests a fresh consumer install of the SDK alone, without the client, and
         # typechecks it with Node's resolution.
-        # jactionlint ignore=adhoc-packages
+        # arbitre ignore=adhoc-packages
         run: |
           consumer="$(mktemp -d)"
           npm install --prefix "$consumer" --ignore-scripts --no-audit --no-fund \
@@ -255,7 +255,7 @@ jobs:
         shell: bash
         # This tests a fresh consumer install; the artifact itself was built from bun.lock.
         # pi-qdash installs with the SDK tarball of this run and without the client.
-        # jactionlint ignore=adhoc-packages
+        # arbitre ignore=adhoc-packages
         run: |
           consumer="$(mktemp -d)"
           archive="$(realpath packages/"$PI_PACKAGE"/*.tgz)"

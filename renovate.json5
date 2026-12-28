@@ -7,7 +7,8 @@
     {
       // Only the Prefect server image is tracked in compose.yaml and deploy/compose.yaml. It
       // must move together with the prefect and prefect-client pins
-      // (tests/infra/test_prefect_version_alignment.py).
+      // (tests/infra/test_prefect_version_alignment.py). deploy/compose.yaml is generated from
+      // compose.yaml; the same edit in both keeps `task check-deploy-bundle` passing.
       customType: "regex",
       managerFilePatterns: ["/^(deploy/)?compose\\.yaml$/"],
       matchStrings: [
@@ -19,6 +20,11 @@
       versioningTemplate: "semver",
     },
   ],
+  constraints: {
+    // The gh-actions-lock release that regenerates .github/workflows/actions.lock. Keep it in
+    // step with GH_ACTIONS_LOCK_VERSION in .github/workflows/arbitre.yml, which verifies it.
+    ghActionsLock: "v0.5.1",
+  },
   minimumReleaseAge: "3 days",
   prConcurrentLimit: 5,
   prHourlyLimit: 2,
@@ -52,7 +58,7 @@
     },
     {
       // These standalone plugins sit outside the root uv workspace and commit no uv.lock.
-      // Their optional backend extras pin narrower Python bounds than requires-python, so
+      // Their optional worker extras pin narrower Python bounds than requires-python, so
       // `uv lock --upgrade` fails during lock file maintenance and breaks renovate/artifacts.
       matchManagers: ["pep621"],
       matchFileNames: [

@@ -17,7 +17,7 @@ a guessed image release on an existing data directory.
 
 ## New Installations
 
-The example's `MONGO_VERSION=9.0.8` is for an empty `MONGO_DATA_PATH`. No migration is needed.
+The example's `MONGO_VERSION=9.0.8` is for an empty database directory. No migration is needed.
 Existing data follows the procedure below.
 
 ## Check and Pin the Running Release
@@ -148,7 +148,8 @@ sudo ls "$MONGO_SOURCE"
 sudo du -sh "$MONGO_SOURCE"; df -h "$(dirname "$MONGO_SOURCE")"
 ```
 
-Confirm the source is `MONGO_DATA_PATH` and contains `WiredTiger` and `mongod.lock`. Allow space
+Confirm the source is your database directory (`MONGO_DATA_PATH`, or `data/mongo/db` under
+`QDASH_HOME` or the installation directory) and contains `WiredTiger` and `mongod.lock`. Allow space
 for both a backup and restore-test copy. Keep these variables for later steps.
 
 Save status, counts, and configuration in the protected backup directory:

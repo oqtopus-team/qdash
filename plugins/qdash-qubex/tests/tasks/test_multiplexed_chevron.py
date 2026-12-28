@@ -307,6 +307,32 @@ def test_pair_over_readout_span_falls_back_to_one_qubit_at_a_time(monkeypatch) -
     assert set(result["resonant_frequencies"]) == {"Q00", "Q03"}
 
 
+@pytest.mark.parametrize("mux_units", [None, [["Q00", "Q03"]]], ids=["single", "mux-units"])
+def test_pair_over_the_amplitude_cap_is_measured_one_qubit_at_a_time(
+    monkeypatch, mux_units: list[list[str]] | None
+) -> None:
+    _stub_analysis(monkeypatch, {})
+    exp = _experiment()
+    targets = ["Q00", "Q03"]
+
+    result = multiplexed_adaptive_chevron(
+        exp,
+        targets,
+        frequencies={label: QUBITS[label][0] + 0.03 for label in targets},
+        amplitudes=dict.fromkeys(targets, 0.1),
+        readout_frequencies={label: READOUT[label] for label in targets},
+        readout_amplitudes={"Q00": 1.0, "Q03": 0.316},
+        mux_slots={label: SLOTS[label] for label in targets},
+        mux_units=mux_units,
+    )
+
+    assert result["readout_groups"] == [["Q00"], ["Q03"]]
+    sweeps = exp.measurement_service.sweeps
+    assert [sweep["labels"] for sweep in sweeps] == [["Q00"]] * 82 + [["Q03"]] * 82
+    assert sweeps[0]["readout_amplitudes"] == {"Q00": 1.0}
+    assert sweeps[-1]["readout_amplitudes"] == {"Q03": 0.316}
+
+
 def test_full_mux_uses_diagonal_pairs(monkeypatch) -> None:
     _stub_analysis(monkeypatch, {})
     exp = _experiment()

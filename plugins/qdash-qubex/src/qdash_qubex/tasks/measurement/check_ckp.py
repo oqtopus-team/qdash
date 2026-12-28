@@ -18,7 +18,6 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
     r2_quality_metrics,
 )
@@ -110,8 +109,13 @@ class CheckCKP(QubexTask):
             default=-0.02,
             description="Target minimum Stark-shift detuning during rough search",
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=1024,
+            description="Shots per CKP point",
+        ),
     }
-    shots = int_param(default=1024, unit=Unit.au, description="Shots per CKP point")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.resonator_frequency.with_description(
             "Ground-state readout-resonator frequency (ωr_g)"
@@ -133,13 +137,14 @@ class CheckCKP(QubexTask):
             raise ValueError(f"{name} must contain finite values")
         return values
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range for Qubex's default rough search."""
         return ProgressPlan(5, 18)
 
     def _run_kwargs(self) -> dict[str, Any]:
         n_shots, interval = validate_shots_interval(
-            self.shots, self.run_parameters["interval"].get_value()
+            self.run_int("shots"), self.run_parameters["interval"].get_value()
         )
         target_min_qubit_detuning = float(
             self.run_parameters["target_min_qubit_detuning"].get_value()

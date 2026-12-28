@@ -15,10 +15,10 @@ from qdash.workflow.service._internal.types import (
     FailedCallResultDict,
     GitHubPushResultsDict,
     HardwareReservationNoteDict,
-    PipelineResultsDict,
     PlanContentDict,
     PlannedStepDict,
     SkippedCallResultDict,
+    StepResultsDict,
     SuccessCallResultDict,
     TargetCallSummaryDict,
 )
@@ -37,7 +37,7 @@ from qdash.workflow.service.github import GitHubIntegration
         PlanContentDict,
         CalibrationPlanDict,
         HardwareReservationNoteDict,
-        PipelineResultsDict,
+        StepResultsDict,
         GitHubPushResultsDict,
         ResolvedTaskInstanceParams,
     ],
@@ -96,7 +96,7 @@ def test_push_files_returns_push_results_dict() -> None:
             set(),
         ),
         (
-            PipelineResultsDict,
+            StepResultsDict,
             {"candidate_qids", "candidate_couplings"},
             {
                 "filters",

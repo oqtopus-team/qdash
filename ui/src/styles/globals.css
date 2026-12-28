@@ -407,6 +407,22 @@ a.card:hover {
   }
 }
 
+/* The same crisp press as `.btn`. Pressing the text of a wrapping label presses its control too.
+   The border and shadow entries repeat the form element transitions this shorthand replaces. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.checkbox, .radio, .toggle) {
+    transition:
+      border-color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      box-shadow 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      transform 160ms var(--ease-out-quart);
+  }
+
+  :is(.checkbox, .radio, .toggle):active:not(:disabled) {
+    transform: scale(0.94);
+    transition-duration: 150ms, 150ms, 60ms;
+  }
+}
+
 /* ----------------------------------------
    Badge & Chip Styles - Rich
    ---------------------------------------- */
@@ -1726,15 +1742,15 @@ html[data-theme="dark"],
   border-style: dashed;
 }
 
-/* Pipeline approval preview: steps and their task chips. */
-.chat-pipeline-preview {
+/* Calibration spec approval preview: steps and their task chips. */
+.chat-calibration-spec-preview {
   padding: 0.625rem 0.75rem;
   border-radius: 0.625rem;
   background: color-mix(in oklch, var(--color-base-content) 4%, var(--color-base-100));
   border: 1px solid color-mix(in oklch, var(--color-base-content) 8%, transparent);
 }
 
-.chat-pipeline-task {
+.chat-calibration-spec-task {
   display: inline-block;
   padding: 0.05rem 0.4rem;
   border-radius: 0.3rem;
@@ -1745,7 +1761,7 @@ html[data-theme="dark"],
   background: color-mix(in oklch, var(--color-base-content) 7%, transparent);
 }
 
-.chat-pipeline-task-more {
+.chat-calibration-spec-task-more {
   cursor: pointer;
   color: var(--color-primary);
   background: color-mix(in oklch, var(--color-primary) 8%, transparent);

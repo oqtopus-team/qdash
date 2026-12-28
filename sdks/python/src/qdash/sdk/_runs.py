@@ -1,4 +1,4 @@
-"""Reading and waiting for dispatched runs, shared by calibrations, pipelines and workflows."""
+"""Reading and waiting for dispatched runs, shared by calibrations and workflows."""
 
 from __future__ import annotations
 
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from qdash.sdk._generated.types.execution_response_detail import ExecutionResponseDetail
     from qdash.sdk._results import ExecutionResult, TaskResult
 
-# Execution and pipeline statuses after which nothing more runs.
+# Execution and run statuses after which nothing more runs.
 TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled", "canceled", "crashed"})
 # Whole flow run states (``flow_status``) of a recorded run after which nothing more runs.
 # ``unknown`` and ``unavailable`` say nothing about the flow run, so they are never terminal.
@@ -35,8 +35,8 @@ FLOW_TERMINAL_STATUSES = frozenset({"completed", "failed", "cancelled", "crashed
 
 
 def run_status(detail: ExecutionResponseDetail) -> str:
-    """The whole pipeline run's status, or the execution's own without pipeline progress."""
-    return detail.pipeline.status if detail.pipeline is not None else detail.status
+    """The whole calibration run's status, or the execution's own without run progress."""
+    return detail.run_progress.status if detail.run_progress is not None else detail.status
 
 
 def _file_content(response: httpx.Response) -> bytes:
@@ -214,9 +214,9 @@ class Executions:
 class RunResult:
     """The state of a run when it was read.
 
-    ``status`` is the whole run's: ``detail.pipeline.status``, which stays ``running`` until
+    ``status`` is the whole run's: ``detail.run_progress.status``, which stays ``running`` until
     the last step ends even when the first step's execution has completed. A run without
-    pipeline progress leaves ``detail.status``. ``detail`` is the execution detail as the API
+    run progress leaves ``detail.status``. ``detail`` is the execution detail as the API
     returned it.
     """
 
@@ -265,11 +265,11 @@ class Run:
         return RunResult(self.execution_id, self._executions.get(self.execution_id))
 
     def executions(self) -> list[ExecutionResult]:
-        """Each execution of the run as it is now, in pipeline step order.
+        """Each execution of the run as it is now, in step order.
 
-        Reads the run's first execution, then the execution of every pipeline step that has
+        Reads the run's first execution, then the execution of every calibration step that has
         started; pending steps and transforms are skipped, and an execution shared by steps
-        appears once. A run without pipeline progress returns its one execution. Each result's
+        appears once. A run without run progress returns its one execution. Each result's
         ``status`` is that execution's own; :meth:`get` reports the whole run's. Waits for
         nothing: call :meth:`wait` first to inspect a finished run.
         """

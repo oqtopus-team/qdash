@@ -22,6 +22,9 @@ export function prepareHiDpiCanvas(
   if (canvas.width !== backingWidth) canvas.width = backingWidth;
   if (canvas.height !== backingHeight) canvas.height = backingHeight;
   ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  // Resizing the backing store resets these, so set them for every frame.
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   ctx.clearRect(0, 0, width, height);
   return ctx;
 }

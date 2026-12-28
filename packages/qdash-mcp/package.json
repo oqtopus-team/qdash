@@ -10,6 +10,7 @@
   },
   "exports": {
     ".": "./src/index.ts",
+    "./embedded-skills": "./src/embedded-skills.ts",
     "./stdio": "./src/stdio.ts"
   },
   "engines": {
@@ -24,7 +25,8 @@
     "@earendil-works/pi-schema": "1.11.0",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@oqtopus-team/pi-qdash": "workspace:*",
-    "@oqtopus-team/qdash-sdk": "workspace:*"
+    "@oqtopus-team/qdash-sdk": "workspace:*",
+    "quickjs-wasi": "3.6.2"
   },
   "devDependencies": {
     "@earendil-works/pi-coding-agent": "1.11.0",

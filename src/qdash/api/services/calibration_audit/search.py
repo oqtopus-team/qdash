@@ -34,7 +34,7 @@ from qdash.api.services.calibration_audit.records import (
     run_dispatch_status,
 )
 from qdash.api.services.calibration_session.agent_execution_links import OPEN_EXECUTION_STATUSES
-from qdash.datamodel.calibration_session import CalibrationPipelineRunStatus
+from qdash.datamodel.calibration_session import CalibrationRunStatus
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -147,11 +147,11 @@ def measure(
         last = max(end_times)
         execution_seconds = (last - first).total_seconds()
     evidence: EvidenceStatus = _evidence_status(ordered, executions)
-    if run is not None and run_dispatch_status(run) == CalibrationPipelineRunStatus.REJECTED:
+    if run is not None and run_dispatch_status(run) == CalibrationRunStatus.REJECTED:
         evidence = "not_run"
     return CalibrationExperimentMeasurement(
         evidence_status=evidence,
-        pipeline_dispatch_status=run_dispatch_status(run) if run is not None else None,
+        run_dispatch_status=run_dispatch_status(run) if run is not None else None,
         execution_ids=[str(e["execution_id"]) for e in executions],
         tasks=[
             CalibrationMeasuredTask(
@@ -183,7 +183,7 @@ def _parameter_checks(
         missing: list[str] = []
         in_spec: Any = None
         if run is None:
-            missing.append("pipeline_run")
+            missing.append("calibration_run")
         elif run.spec is None:
             missing.append("requested_spec")
         else:
@@ -247,9 +247,9 @@ def _latest_requested_run(
     executions = records.executions_of(run)
     statuses = [str(e.get("status")) for e in executions]
     outcome: str
-    if dispatch == CalibrationPipelineRunStatus.REJECTED:
+    if dispatch == CalibrationRunStatus.REJECTED:
         outcome = "refused"
-    elif dispatch != CalibrationPipelineRunStatus.DISPATCHED:
+    elif dispatch != CalibrationRunStatus.DISPATCHED:
         outcome = "unknown"
     elif not executions:
         outcome = "no_execution"
@@ -275,7 +275,7 @@ def _latest_requested_run(
         else None
     )
     return CalibrationLatestRequestedRun(
-        pipeline_run_id=run.run_id,
+        calibration_run_id=run.run_id,
         requested_at=cast("datetime", utc(run.requested_at)),
         dispatch_status=dispatch,
         execution_outcome=outcome,
@@ -342,7 +342,7 @@ def search_view(session: CalibrationSessionRecord) -> SearchView:
                     rationale=doc.interpretation,
                     model=doc.model,
                     recorded_at=cast("datetime", utc(doc.recorded_at)),
-                    pipeline_run_id=run.run_id if run is not None else None,
+                    calibration_run_id=run.run_id if run is not None else None,
                     parameter_checks=_parameter_checks(plan, run, tasks),
                     measured=measured,
                 )

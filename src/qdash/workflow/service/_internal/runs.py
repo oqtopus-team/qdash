@@ -1,9 +1,8 @@
 """Entry points that build typed runtime settings and run them.
 
-Every route into a calibration goes through here: ``CalibrationSession.run`` (and
-the legacy ``CalibService.run``), the declarative pipeline flow and the single-task
-executor. Each builds one :class:`RuntimeSettings` and hands it to an
-:class:`ExecutionRuntime` that owns the
+Every route into a calibration goes through here: ``CalibrationSession.run``, the
+calibration run flow and the single-task executor. Each builds one
+:class:`RuntimeSettings` and hands it to a :class:`CalibrationRuntime` that owns the
 whole lifecycle, so no caller finishes, fails or cancels an Execution itself.
 """
 
@@ -19,8 +18,8 @@ from qdash.workflow.engine.task_parameters import (
     UPDATE_CALIBRATION_PARAMETERS,
     normalize_default_run_parameters,
 )
-from qdash.workflow.service._internal.prefect_context import flow_run_context
-from qdash.workflow.service._internal.runtime import ExecutionRuntime, RuntimeRepositories
+from qdash.workflow.service._internal.run_identity import flow_run_context
+from qdash.workflow.service._internal.runtime import CalibrationRuntime, RuntimeRepositories
 from qdash.workflow.service._internal.settings import (
     GitHubPolicy,
     RuntimeSettings,
@@ -32,7 +31,7 @@ if TYPE_CHECKING:
     from types import EllipsisType
 
     from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck
-    from qdash.workflow.service._internal.types import PipelineResultsDict
+    from qdash.workflow.service._internal.types import StepResultsDict
     from qdash.workflow.service.context import CalibContext
     from qdash.workflow.service.steps import Step
     from qdash.workflow.service.targets import Target
@@ -130,7 +129,7 @@ def workflow_settings(
     ``default_run_parameters`` falls back to the saved flow's defaults when
     empty. A flow that declares a ``source_execution_id`` parameter restores
     snapshot parameters from it, in its own sessions and in its workers alike.
-    ``task_defaults`` is only set by the declarative pipeline flow, from its
+    ``task_defaults`` is only set by the calibration run flow, from its
     spec's deprecated ``task_parameters``. GitHub pull and push follow the
     deployment (:meth:`GitHubPolicy.from_deployment`). ``saved_flow_name`` names the saved
     flow whose defaults apply when it differs from the display ``flow_name``
@@ -163,8 +162,8 @@ def run_calibration(
     *,
     repositories: RuntimeRepositories | None = None,
     approved_plan: ApprovedPlanCheck | None = None,
-) -> PipelineResultsDict:
-    """Run a pipeline under one owner session, applying the run's target override.
+) -> StepResultsDict:
+    """Run the steps under one owner session, applying the run's target override.
 
     Selected pairs replace the initial ``CouplingTargets``; the automatic
     two-qubit steps group them with the session's pinned MUX mapping, the one
@@ -190,23 +189,23 @@ def run_calibration_with_runtime(
     *,
     repositories: RuntimeRepositories | None = None,
     approved_plan: ApprovedPlanCheck | None = None,
-) -> tuple[PipelineResultsDict, ExecutionRuntime]:
+) -> tuple[StepResultsDict, CalibrationRuntime]:
     """:func:`run_calibration`, also returning the runtime that ran it.
 
     The runtime's ``run_identity`` and ``run_execution_ids`` name the persisted run and
     the step Executions; ``CalibrationSession.run`` reports them.
     """
+    from qdash.workflow.service._internal.execution.steps_runner import run_steps
     from qdash.workflow.service._internal.flow_targets import (
-        override_pipeline,
+        override_run,
         read_target_override,
     )
-    from qdash.workflow.service._internal.pipeline_runner import run_pipeline
 
-    targets, pipeline_steps = override_pipeline(targets, steps, read_target_override())
-    runtime = ExecutionRuntime(settings, repositories=repositories)
+    targets, planned_steps = override_run(targets, steps, read_target_override())
+    runtime = CalibrationRuntime(settings, repositories=repositories)
     if approved_plan is None:
-        return run_pipeline(runtime, targets, pipeline_steps), runtime
-    return run_pipeline(runtime, targets, pipeline_steps, approved_plan=approved_plan), runtime
+        return run_steps(runtime, targets, planned_steps), runtime
+    return run_steps(runtime, targets, planned_steps, approved_plan=approved_plan), runtime
 
 
 def run_single_task(
@@ -221,7 +220,7 @@ def run_single_task(
     """Run one task (after an optional Configure) in one owned Execution.
 
     The session reserves ``qid``, and on success, failure or cancellation closes
-    the Execution and releases the reservation, exactly as a pipeline step does.
+    the Execution and releases the reservation, exactly as a step of a run does.
     """
     session_mode = resolve_backend_class_capability(
         backend_class(settings.backend_name), SessionModeCapability
@@ -230,7 +229,7 @@ def run_single_task(
     if mode is not None:
         settings = settings.with_configuration_mode(mode)
 
-    session = ExecutionRuntime(settings, repositories=repositories)
+    session = CalibrationRuntime(settings, repositories=repositories)
     with session.owned_execution([qid]):
         if reconfigure:
             # Pass the control on the call so a backend without Configure still

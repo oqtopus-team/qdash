@@ -1,16 +1,20 @@
 import { useEffect } from "react";
-import { Cpu } from "lucide-react";
+import { Cpu, TriangleAlert } from "lucide-react";
 
+import { ProjectExportPanel } from "@/features/project-import/ProjectExportPanel";
 import { ProjectImportPanel } from "@/features/project-import/ProjectImportPanel";
 import { ApiAccessTokenPanel } from "@/features/settings/ApiAccessTokenPanel";
 import { AppearanceSettingsPanel } from "@/features/settings/AppearanceSettingsPanel";
 import { PasswordChangeCard } from "@/features/settings/PasswordChangeCard";
 import { ProfileSettingsPanel } from "@/features/settings/ProfileSettingsPanel";
+import { FeatureUnavailableNotice } from "@/components/ui/FeatureUnavailableNotice";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { Select } from "@/components/ui/Select";
 import { useAuth } from "@/contexts/AuthContext";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { useSettingsUrlState } from "@/hooks/url-state";
+import { IS_DEMO_MODE } from "@/lib/demo/demoMode";
 import { useChatModelSelection } from "@/hooks/useChatModelSelection";
 
 import { AgentInstructionsSettings } from "./AgentInstructionsSettings";
@@ -21,6 +25,7 @@ import { ProjectSettingsPanel } from "./ProjectSettingsPanel";
 /** Agent settings for the chat and evaluation models, custom instructions and system prompt. */
 function AgentSettingsPanel() {
   const { options, selected, select, status, unavailableModel } = useChatModelSelection();
+  const agent = useFeatureAvailability("agent_runtime");
   const effective = selected.resolvedModel;
   const canSwitch = status === "ready" && options.length > 1;
 
@@ -29,6 +34,11 @@ function AgentSettingsPanel() {
       <div className="card-body">
         <h2 className="card-title mb-4">Agent Settings</h2>
         <div className="flex flex-col gap-6">
+          {!agent.available && (
+            <FeatureUnavailableNotice title="Agent is not available" reason={agent.reason}>
+              These settings apply once the server has an Agent Runtime.
+            </FeatureUnavailableNotice>
+          )}
           <div className="flex flex-col gap-3">
             <label className="text-sm font-medium" htmlFor="agent-chat-model">
               Default chat model
@@ -104,7 +114,9 @@ function AgentSettingsPanel() {
 /** Settings page with tabs for appearance, project, Agent, account and API token settings. */
 export function SettingsPageContent() {
   const { user } = useAuth();
-  const { tab: activeTab, setTab: setActiveTab } = useSettingsUrlState();
+  const { tab, setTab: setActiveTab } = useSettingsUrlState();
+  // The demo has no API to call: its panel would send the test request to the host of the page.
+  const activeTab = IS_DEMO_MODE && tab === "api" ? "appearance" : tab;
   const mustChangePassword = user?.must_change_password === true;
 
   // A temporary password sends the user to the Account tab first.
@@ -116,8 +128,25 @@ export function SettingsPageContent() {
     <PageContainer>
       <PageHeader
         title="Settings"
-        description="Appearance, project, Agent, account and API tokens"
+        description={
+          IS_DEMO_MODE
+            ? "Appearance, project, Agent and account"
+            : "Appearance, project, Agent, account and API tokens"
+        }
       />
+      {mustChangePassword && (
+        <div role="alert" className="alert alert-warning sm:alert-horizontal mb-4 sm:mb-6 text-sm">
+          <TriangleAlert className="size-5 shrink-0" aria-hidden="true" />
+          <span>
+            You are signed in with a temporary password. Change it before using other pages.
+          </span>
+          {activeTab !== "account" && (
+            <button type="button" className="btn btn-sm" onClick={() => setActiveTab("account")}>
+              Go to Account
+            </button>
+          )}
+        </div>
+      )}
       <div className="w-full gap-8">
         <div className="tabs tabs-box mb-4 sm:mb-6 w-full sm:w-fit overflow-x-auto flex-nowrap">
           <a
@@ -144,12 +173,14 @@ export function SettingsPageContent() {
           >
             Account
           </a>
-          <a
-            className={`tab ${activeTab === "api" ? "tab-active" : ""}`}
-            onClick={() => setActiveTab("api")}
-          >
-            API Token
-          </a>
+          {!IS_DEMO_MODE && (
+            <a
+              className={`tab ${activeTab === "api" ? "tab-active" : ""}`}
+              onClick={() => setActiveTab("api")}
+            >
+              API Token
+            </a>
+          )}
         </div>
         <div className="w-full h-full space-y-6">
           {activeTab === "appearance" ? (
@@ -157,21 +188,18 @@ export function SettingsPageContent() {
           ) : activeTab === "project" ? (
             <>
               <ProjectSettingsPanel />
+              <ProjectExportPanel />
               <ProjectImportPanel />
             </>
           ) : activeTab === "agent" ? (
             <AgentSettingsPanel />
           ) : activeTab === "account" ? (
             <div className="space-y-4" key="account">
-              {user?.must_change_password && (
-                <div className="alert alert-warning">
-                  <span>
-                    You are using a temporary password. Change it before continuing regular work.
-                  </span>
-                </div>
-              )}
-              <ProfileSettingsPanel />
-              <PasswordChangeCard />
+              {/* Keyed siblings, so the reorder after a password change moves the cards instead
+                  of remounting them and losing unsaved profile edits. */}
+              {mustChangePassword
+                ? [<PasswordChangeCard key="password" />, <ProfileSettingsPanel key="profile" />]
+                : [<ProfileSettingsPanel key="profile" />, <PasswordChangeCard key="password" />]}
             </div>
           ) : (
             <ApiAccessTokenPanel />

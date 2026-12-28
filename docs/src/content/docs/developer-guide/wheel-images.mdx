@@ -1,0 +1,125 @@
+---
+title: "Container Images"
+description: "How the root Dockerfile builds the QDash API and worker images from same-commit wheels, which GHCR images it publishes, and how to check a change to it."
+---
+
+The root `Dockerfile` builds every QDash API and worker image from wheels of the current
+commit. `deploy/compose.build.yaml` builds the source stack's `api` and `user-flow-worker` services from it, and
+`.github/workflows/publish-images.yml` publishes its targets to GHCR under the image names that
+`deploy/compose.yaml` and the plugin Dockerfiles use.
+
+| Target | GHCR image | Contents |
+| --- | --- | --- |
+| `api` | `qdash-api` | `qdash-app` with the `qubex` and `slack` extras, without the `qubex` library |
+| `worker-base` | `qdash-worker-base`, `qdash-worker-base-py312`, `qdash-worker-base-py313` | QDash core and the SDKs without workspace plugins, with `uv` for plugin images |
+| `worker` | `qdash-workflow` | `worker-base` plus Qubex, Slack and the `qubex` library; the default target |
+
+## How the Images Are Built
+
+Every image installs into `/app/.venv`, and Python imports QDash from its `site-packages`. No
+stage sets `PYTHONPATH` or copies `src/qdash` to an import path, and the root `qdash-app` project is
+the only project of the server: no dependency project under `src/qdash` remains.
+
+| Stage | Role |
+| --- | --- |
+| `requirements` | Runs `uv export --locked` once per role: pinned third-party requirements with hashes, and the list of workspace projects the role needs |
+| `core-wheels` | Runs `uv build --wheel` for `qdash-app`, `qdash-sdk`, and `qdash-plugin-sdk`, versioned with `QDASH_VERSION` |
+| `wheels` | Adds the `qdash-qubex`, `qdash-qubex-emulator`, and `qdash-slack` wheels, which carry their own versions |
+| `api`, `worker-base`, `worker` | The images in the table above |
+
+Each role installs its exported requirements and its wheels with `uv pip install --no-deps`, so
+a package outside `uv.lock` or the commit never enters the image. Because `--no-deps` skips the
+requirement checks, each role then runs `uv pip check`, and a dependency mismatch fails the
+build. Only the project files reach the `requirements` stage, so a source change rebuilds the
+wheels without exporting again. `worker-base` installs from `core-wheels` only, so a change to a
+workspace plugin's source rebuilds neither the worker bases nor the emulator images built `FROM`
+them.
+
+The `api` image installs the `qdash-qubex` manifest without its worker dependencies.
+The `worker` image adds `qdash-qubex[worker]`. Source Compose passes `DEFAULT_BACKEND`
+to both builds as `QDASH_DEFAULT_BACKEND`. Setting it to `qubex_emulator` adds
+`qdash-qubex-emulator` to both images and its worker dependencies to the worker.
+Rebuild both images when changing this setting.
+
+`config/` is copied to `/app/config`, and the API also gets a read-only
+copy of `src/qdash` at `/app/source/qdash`, which the Agent searches when it investigates a
+failure. The worker starts with `qdash worker start`.
+
+The API starts with `qdash server start --external --no-ui --server gunicorn`, which every
+Compose stack leaves in place. It applies pending database migrations once, then replaces itself with
+`gunicorn qdash.api.main:app`, which receives the container's stop signal directly. gunicorn runs
+`API_WORKERS` workers, 4 by default, on `API_PORT`, and logs at `API_LOG_LEVEL`. The command is the image's `CMD`, not an
+`ENTRYPOINT`, so a one-off command such as `docker compose run --rm api python` skips the
+migrations.
+
+The `api` image has no `uv`. A plugin's `Dockerfile.api` mounts `uv` from
+`ghcr.io/astral-sh/uv` for its `uv pip install --no-deps` step, and a plugin's worker
+`Dockerfile` uses the `/bin/uv` of `worker-base`.
+
+| Argument | Default | Effect |
+| --- | --- | --- |
+| `PYTHON_VERSION` | `3.11` | Python of every stage; `3.12` and `3.13` also resolve from `uv.lock` |
+| `API_UV_EXTRAS` | `--extra qubex --extra slack` | Extras of `qdash-app` in the API: `qubex` adds `qdash-qubex`, `emulator` adds `qdash-qubex-emulator`; empty serves only database-only custom backends |
+| `WORKFLOW_UV_EXTRAS` | `--extra qubex --extra slack` | Extras in `worker`; `--extra qubex` also installs `qdash-qubex[worker]`, and `--extra emulator` `qdash-qubex-emulator[worker]`. `worker-base` ignores it |
+| `API_EXTRA_PLUGINS`, `WORKFLOW_EXTRA_PLUGINS` | empty | External plugin requirement specs, installed with dependency resolution |
+| `QDASH_VERSION` | empty | PEP 440 version of the `qdash-app`, `qdash-sdk`, and `qdash-plugin-sdk` wheels |
+
+## Versions
+
+The build context carries no Git metadata, so the wheel versions come from `QDASH_VERSION`.
+`publish-images.yml` passes the PEP 440 spelling of the run's QDash version, the one the PyPI
+packages of the same commit get: `1.13.0` for a release and `1.13.1b42` for a beta. The image
+tags keep the npm spelling, such as `1.13.1-beta.42`, which is not a PEP 440 version.
+
+`deploy/compose.build.yaml` fills this build argument from `QDASH_WHEEL_VERSION`, not from the
+`QDASH_VERSION` of `.env`, which is the tag of published images and may be `beta` or `latest`.
+
+Left empty, as in `deploy/compose.build.yaml` without `QDASH_WHEEL_VERSION`, the build reads the
+`qdash-plugin-sdk>=` floor from `qdash-app`'s dependencies in `pyproject.toml` and adds a local
+label, for example `1.12.3b0+local`. The floor is a `b0` pre-release, so every one of these
+versions, betas included, satisfies `qdash-app`'s own requirement, and uv keeps the installed SDK
+for a plugin's unpinned `qdash-plugin-sdk` requirement. A plugin image that starts `FROM` `worker-base` and requires a higher floor makes
+uv replace the installed SDK with a PyPI release, so build a local base with the release
+version:
+
+```bash
+docker build --target worker-base --build-arg QDASH_VERSION=1.12.3 -t qdash-worker-base:local .
+```
+
+The commit is separate from the version: the `org.opencontainers.image.revision` label holds it.
+`publish-images.yml` sets the label on published images, and `deploy/compose.build.yaml` sets it from
+`QDASH_BUILD_REVISION`, which `scripts/source_compose.py` fills with the checked-out commit. A new
+commit therefore gives every image a new ID, and the next `up` recreates its container even when
+the build is cached.
+
+## Development Stack
+
+`compose.yaml` runs the published images, and `deploy/compose.build.yaml` over it builds them from
+the checkout. No importable source is mounted into the `api` and `user-flow-worker` containers, so
+they run the installed wheels, and a source change needs a rebuild: `task deploy-local`, or
+`task restart-api` for the API and the services it depends on. For hot reload,
+[run QDash natively](/developer-guide/setup/#run-natively-without-docker) with `mise run dev`.
+
+The worker imports the built-in calibration tasks from its installed packages. Custom tasks load
+through `CALIB_TASKS_EXTRA_PATHS` and a mount, as `compose.yaml` describes; `CALIB_TASKS_PATH`
+replaces tasks only in the API's catalog.
+
+## Verify a Change
+
+`tests/infra/test_dockerfile.py` checks the stages, the locked exports, the absence of
+`PYTHONPATH`, the plugin-free `worker-base`, and the `deploy/compose.build.yaml` builds.
+`tests/infra/test_publish_images_workflow.py` checks that the image catalog lists every path
+each target copies and that the build passes `QDASH_VERSION`. After changing the `Dockerfile`,
+build each target and check its imports:
+
+```bash
+docker build --target api -t qdash-api:check .
+docker run --rm qdash-api:check python -c "import qdash.api.main, qdash_qubex"
+docker run --rm qdash-api:check python -c "import qubex"  # must fail
+docker build --target worker-base -t qdash-worker-base:check .
+docker build --target worker -t qdash-workflow:check .
+docker run --rm qdash-workflow:check qdash version
+```
+
+Importing `qdash.workflow` connects to MongoDB, so check worker imports beyond `qdash version`
+inside the running stack.

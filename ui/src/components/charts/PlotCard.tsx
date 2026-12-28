@@ -1,8 +1,10 @@
 import { lazyComponent } from "@/lib/lazyComponent";
-import type { CSSProperties, ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useMemo, useState, useEffect } from "react";
 
 import type { PlotData, Layout, Config, Font } from "plotly.js";
+
+import { ChartCard } from "@/components/charts/ChartCard";
 
 const Plot = lazyComponent(
   () => import("@/components/charts/Plot"),
@@ -27,20 +29,20 @@ interface PlotCardProps {
 }
 
 /**
- * Reusable Plotly visualization container with consistent styling and states
+ * Plotly chart in a `ChartCard`
  */
 export function PlotCard({
   title,
   icon,
-  isLoading = false,
-  hasData = true,
-  emptyStateMessage = "No data available",
+  isLoading,
+  hasData,
+  emptyStateMessage,
   plotData,
   layout,
   config,
-  height = "550px",
-  mobileHeight = "400px",
-  className = "",
+  height,
+  mobileHeight,
+  className,
   children,
 }: PlotCardProps) {
   // Track if mobile for layout adjustments
@@ -109,67 +111,27 @@ export function PlotCard({
     [defaultConfig, config],
   );
 
-  // One plot instance; CSS variables carry the per-breakpoint heights so the
-  // container height switches at the same `sm` breakpoint as `isMobile`.
-  const plotAreaStyle = {
-    "--plot-card-height": height,
-    "--plot-card-mobile-height": mobileHeight,
-  } as CSSProperties;
-
   return (
-    <div className={`card bg-base-100 border border-base-300 shadow-sm p-3 sm:p-4 ${className}`}>
-      <div className="flex flex-wrap items-center justify-between gap-2 mb-2">
-        <h2 className="text-sm font-medium flex items-center gap-2 min-w-0">
-          {icon}
-          {title}
-        </h2>
-        {children}
-      </div>
-
-      <div
-        className="relative w-full h-(--plot-card-mobile-height) sm:h-(--plot-card-height)"
-        style={plotAreaStyle}
-        data-testid="plot-card-area"
-      >
-        {isLoading && (
-          <div className="flex items-center justify-center h-full absolute inset-0 z-10">
-            <div className="loading loading-spinner loading-lg text-primary"></div>
-          </div>
-        )}
-
-        {!isLoading && !hasData && (
-          <div className="flex items-center justify-center h-full text-base-content/70">
-            <div className="text-center">
-              <svg
-                xmlns="http://www.w3.org/2000/svg"
-                className="w-8 h-8 mx-auto mb-2 opacity-50"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="1"
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                aria-hidden="true"
-              >
-                <path d="M3 3v18h18"></path>
-                <path d="M3 12h18"></path>
-                <path d="M12 3v18"></path>
-              </svg>
-              <p className="text-sm">{emptyStateMessage}</p>
-            </div>
-          </div>
-        )}
-
-        {!isLoading && hasData && plotData.length > 0 && (
-          <Plot
-            data={plotData}
-            layout={responsiveLayout}
-            config={mergedConfig}
-            style={{ width: "100%", height: "100%" }}
-            useResizeHandler={true}
-          />
-        )}
-      </div>
-    </div>
+    <ChartCard
+      title={title}
+      icon={icon}
+      isLoading={isLoading}
+      hasData={hasData}
+      emptyStateMessage={emptyStateMessage}
+      height={height}
+      mobileHeight={mobileHeight}
+      className={className}
+      controls={children}
+    >
+      {plotData.length > 0 && (
+        <Plot
+          data={plotData}
+          layout={responsiveLayout}
+          config={mergedConfig}
+          style={{ width: "100%", height: "100%" }}
+          useResizeHandler={true}
+        />
+      )}
+    </ChartCard>
   );
 }

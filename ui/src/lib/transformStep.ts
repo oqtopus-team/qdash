@@ -1,7 +1,7 @@
 import type { TransformStepRecord } from "@/schemas";
 
 /**
- * A pipeline step that only selects or plans (a filter or a CR schedule). The worker records it
+ * A step of a run that only selects or plans (a filter or a CR schedule). The worker records it
  * in its own execution, marked `note.step_kind = "transform"`, with no tasks and no hardware;
  * its outcome is `note.transform_result`. Executions recorded before then carry neither.
  */

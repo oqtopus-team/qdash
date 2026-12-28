@@ -451,7 +451,7 @@ class TestAutoRecover:
             requested.append(Refusing())
             return requested[-1]
 
-        monkeypatch.setattr(dependencies, "get_agent_session_service", provider)
+        monkeypatch.setattr(dependencies.agent, "get_agent_session_service", provider)
         _session()
         _run(mode=RunTriageMode.AUTO_RECOVER)
         _execution("cpr-1")

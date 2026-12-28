@@ -1,12 +1,15 @@
+import { readTimeSeriesPoint, type TimeSeriesPoint } from "@/components/charts/timeSeries";
 import type { MetricConfig } from "@/hooks/useMetricsConfig";
-import { formatDateTime } from "@/lib/utils/datetime";
-import { scaledUnit } from "@/lib/utils/units";
+import { convertScaledValue, scaledUnit } from "@/lib/utils/units";
 
 export interface RawTimeSeriesPoint {
-  value: number | string;
-  error?: number;
+  value?: number | string | null;
+  error?: number | null;
   unit?: string;
 }
+
+/** A point as the API returns it, with the time it was measured at. */
+type RawMeasurement = RawTimeSeriesPoint & { calibrated_at?: string };
 
 export interface DisplayTimeSeriesPoint {
   value: number;
@@ -19,6 +22,8 @@ export interface DisplayTimeSeriesPoint {
   unitMismatch: boolean;
 }
 
+const DIMENSIONLESS_UNITS: ReadonlySet<string> = new Set(["", "a.u.", "%"]);
+
 function isClose(a: number, b: number): boolean {
   return Math.abs(a - b) <= 1e-9 * Math.max(Math.abs(a), Math.abs(b));
 }
@@ -27,8 +32,9 @@ function isClose(a: number, b: number): boolean {
  * Whether a value stored in `pointUnit` becomes `config.unit` when multiplied by `config.scale`.
  *
  * A frequency or time metric never accepts a point without a unit: its scale is unknown, and
- * reading a GHz value as MHz would be 1000x off. A dimensionless metric, such as `%` or
- * `a.u.`, accepts an empty unit, `a.u.`, and its own unit, since the API never converts those.
+ * reading a GHz value as MHz would be 1000x off. A dimensionless metric, `%` or `a.u.`, accepts
+ * an empty unit, `a.u.`, and its own unit, since the API never converts those. Any other unit,
+ * such as `MHz/a.u.` or `V`, has no conversion and accepts only its own label.
  */
 export function isUnitCompatible(
   pointUnit: string | undefined,
@@ -37,7 +43,9 @@ export function isUnitCompatible(
   const unit = pointUnit?.trim() ?? "";
   const target = scaledUnit(config.unit);
   if (!target) {
-    return unit === "" || unit === config.unit || unit === "a.u.";
+    const targetUnit = config.unit.trim();
+    if (unit === targetUnit) return true;
+    return DIMENSIONLESS_UNITS.has(targetUnit) && (unit === "" || unit === "a.u.");
   }
   if (unit === "") return false;
   const source = scaledUnit(unit);
@@ -63,9 +71,11 @@ export function toDisplayPoint(
   metricConfig: Pick<MetricConfig, "unit" | "scale"> | null | undefined,
 ): DisplayTimeSeriesPoint {
   const value = numericValue(point.value);
-  // An unlabeled frequency or time keeps an empty unit rather than reading as "a.u.".
-  const fallbackUnit = metricConfig && scaledUnit(metricConfig.unit) ? "" : "a.u.";
-  const stored = { value, error: point.error, unit: point.unit || fallbackUnit };
+  // An unlabeled point of a metric with a physical unit keeps an empty unit, not "a.u.".
+  const fallbackUnit =
+    !metricConfig || DIMENSIONLESS_UNITS.has(metricConfig.unit.trim()) ? "a.u." : "";
+  const error = point.error ?? undefined;
+  const stored = { value, error, unit: point.unit || fallbackUnit };
   if (!metricConfig) {
     return { ...stored, unitMismatch: false };
   }
@@ -77,7 +87,7 @@ export function toDisplayPoint(
   const scale = point.unit?.trim() === unit ? 1 : metricConfig.scale;
   return {
     value: value * scale,
-    error: typeof point.error === "number" ? point.error * scale : point.error,
+    error: error === undefined ? undefined : error * scale,
     unit,
     unitMismatch: false,
   };
@@ -88,26 +98,50 @@ export function tableFields({ value, error, unit }: DisplayTimeSeriesPoint) {
   return { value, error, unit };
 }
 
-type DisplayConfig = Pick<MetricConfig, "unit" | "scale"> | null | undefined;
+export type DisplayConfig = Pick<MetricConfig, "unit" | "scale"> | null | undefined;
 
 /**
- * Builds one QID's chart series in the configured unit. Points whose unit cannot share that
- * axis are left out; they stay in the table and CSV with their stored unit.
+ * One QID's chart points in the configured unit. Points whose unit cannot share that axis are
+ * left out; they stay in the table and CSV with their stored unit. A point without a finite value
+ * is left out too, so the chart never shows a missing value as zero.
  */
-export function plotSeries(
-  points: (RawTimeSeriesPoint & { calibrated_at: string })[],
+export function plotPoints(
+  points: readonly RawMeasurement[],
   config: DisplayConfig,
-): { x: string[]; y: number[]; error: number[] } | null {
-  const plotted = points
-    .map((point) => ({ point, display: toDisplayPoint(point, config) }))
-    .filter(({ display }) => !display.unitMismatch);
-  if (plotted.length === 0) return null;
+): TimeSeriesPoint[] {
+  return points.flatMap((point) => {
+    const measured = readTimeSeriesPoint(point);
+    const { value, error, unitMismatch } = toDisplayPoint(point, config);
+    return measured && !unitMismatch ? [{ timestampMs: measured.timestampMs, value, error }] : [];
+  });
+}
+
+/**
+ * Settles the unit of a parameter that has no metric config, so its points can share one axis: the
+ * unit of the first measured point. Points in another frequency or time unit of the same family
+ * are converted to it; `toDisplayPoint` then flags the rest as mismatched.
+ */
+export function withMeasuredUnit<T extends RawMeasurement>(
+  points: readonly T[],
+): { points: T[]; config: DisplayConfig } {
+  const first = points.find((point) => readTimeSeriesPoint(point) !== null);
+  if (!first) return { points: [...points], config: null };
+  const unit = first.unit?.trim() || "a.u.";
+  // A ratio recorded in "a.u." is a fraction of the one recorded in "%".
+  const config = { unit, scale: unit === "%" ? 100 : 1 };
   return {
-    x: plotted.map(
-      ({ point }) => formatDateTime(point.calibrated_at, "yyyy-MM-dd'T'HH:mm:ss") || "",
-    ),
-    y: plotted.map(({ display }) => display.value),
-    error: plotted.map(({ display }) => display.error || 0),
+    config,
+    points: points.map((point) => {
+      const measured = readTimeSeriesPoint(point);
+      if (!measured || isUnitCompatible(point.unit, config)) return point;
+      const value = convertScaledValue(measured.value, point.unit, config.unit);
+      if (value === null) return point;
+      const error =
+        measured.error == null
+          ? measured.error
+          : convertScaledValue(measured.error, point.unit, config.unit);
+      return { ...point, value, error, unit: config.unit };
+    }),
   };
 }
 

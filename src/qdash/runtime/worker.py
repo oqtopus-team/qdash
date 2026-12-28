@@ -9,7 +9,10 @@ are exported first, as absolute paths, for the setup scripts and the worker to i
 
 from __future__ import annotations
 
+import os
 from dataclasses import dataclass
+
+from qdash.runtime.env_file import normalize_api_port
 
 
 @dataclass(frozen=True)
@@ -35,6 +38,8 @@ def worker_argv(options: WorkerOptions) -> list[str]:
 
 def start_worker(options: WorkerOptions) -> None:
     """Run the worker setup, then become the Prefect worker; returns only on failure."""
+    # The settings of the worker's processes reject the blank API_PORT the API takes as unset.
+    normalize_api_port(os.environ)
     from qdash.workflow.start_worker import main
 
     main(worker_argv(options))

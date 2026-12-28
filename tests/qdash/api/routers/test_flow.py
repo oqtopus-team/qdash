@@ -407,14 +407,12 @@ class TestFlowExecutionRunRecording:
 
     @staticmethod
     def _recorded() -> tuple[int, int]:
-        from qdash.dbmodel.calibration_session import (
-            CalibrationPipelineRunDocument,
-            CalibrationSessionDocument,
-        )
+        from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+        from qdash.dbmodel.run import RunDocument
 
         return (
             CalibrationSessionDocument.find({"project_id": "test_project"}).count(),
-            CalibrationPipelineRunDocument.find({"project_id": "test_project"}).count(),
+            RunDocument.find({"project_id": "test_project"}).count(),
         )
 
     @pytest.mark.parametrize(
@@ -514,13 +512,11 @@ class TestFlowExecutionRunRecording:
         create_flow_run.assert_awaited_once()
 
         from qdash.datamodel.calibration_session import CALIBRATION_RUN_CONTEXT_KEY
-        from qdash.dbmodel.calibration_session import CalibrationPipelineRunDocument
+        from qdash.dbmodel.run import RunDocument
 
         # Only the flow run QDash created receives the launch's dispatch token, and no
         # response carries it.
-        run = CalibrationPipelineRunDocument.find_one(
-            {"run_id": first.json()["calibration_run_id"]}
-        ).run()
+        run = RunDocument.find_one({"run_id": first.json()["calibration_run_id"]}).run()
         assert run is not None
         handed = create_flow_run.call_args.kwargs["context"][CALIBRATION_RUN_CONTEXT_KEY]
         assert handed["run_id"] == run.run_id
@@ -991,15 +987,13 @@ class TestFlowFormat:
 
 
 MANUAL_FLOW = """
-from qdash.workflow import TaskCall
-from qdash.workflow.service import CalibService
-from qdash.workflow.service.steps import OneQubit
-from qdash.workflow.service.targets import QubitTargets
+from qdash.calibration import OneQubit, QubitTargets, TaskCall
+from qdash.workflow import CalibrationSession, resolve_calib_context
 
 
 def run_manual(username, chip_id):
-    cal = CalibService(username, chip_id)
-    return cal.run(
+    session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))
+    return session.run(
         QubitTargets(["0", "8"]),
         steps=[
             OneQubit(

@@ -8,12 +8,12 @@ from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service.steps.one_qubit import OneQubit
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
     from qdash.workflow.service.results import OneQubitResult
 
 
 def test_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
-    from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash.workflow.service.steps.sequence import StepContext
     from qdash.workflow.service.targets import QubitTargets
 
     calls = []
@@ -24,7 +24,7 @@ def test_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
             return {"scheduled": {"1": {"status": "success"}, "4": {"status": "success"}}}
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.strategy.get_one_qubit_strategy",
+        "qdash.workflow.service._internal.execution.one_qubit_strategy.get_one_qubit_strategy",
         lambda mode: FakeStrategy(),
     )
 
@@ -47,7 +47,7 @@ def test_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
         continue_on_failure=True,
     )
 
-    step.execute(cast("ExecutionRuntime", session), QubitTargets(["1", "4"]), StepContext())
+    step.execute(cast("CalibrationRuntime", session), QubitTargets(["1", "4"]), StepContext())
 
     assert len(calls) == 1
     assert calls[0].mux_ids == [0, 1]
@@ -58,7 +58,7 @@ def test_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
 
 
 def test_default_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
-    from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash.workflow.service.steps.sequence import StepContext
     from qdash.workflow.service.targets import QubitTargets
 
     calls = []
@@ -69,7 +69,7 @@ def test_default_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> 
             return {"scheduled": {"2": {"status": "success"}, "5": {"status": "success"}}}
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.strategy.get_one_qubit_strategy",
+        "qdash.workflow.service._internal.execution.one_qubit_strategy.get_one_qubit_strategy",
         lambda mode: FakeStrategy(),
     )
 
@@ -87,7 +87,7 @@ def test_default_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> 
     )
     step = OneQubit(execution_mode="parallel_by_round", tasks=[TaskCall(name="CheckRabi")])
 
-    step.execute(cast("ExecutionRuntime", session), QubitTargets(["2", "5"]), StepContext())
+    step.execute(cast("CalibrationRuntime", session), QubitTargets(["2", "5"]), StepContext())
 
     assert len(calls) == 1
     assert calls[0].mux_ids == [0, 1]
@@ -112,7 +112,7 @@ def test_second_one_qubit_step_runs_on_the_filtered_candidates(
         )
     ctx = StepContext(candidate_qids=["0", "1"])
     ctx.record_step_result("one_qubit_check", coarse_result)
-    session = cast("ExecutionRuntime", SimpleNamespace(chip_id="64Q"))
+    session = cast("CalibrationRuntime", SimpleNamespace(chip_id="64Q"))
     targets = QubitTargets(["0", "1"])
     # Without step, the filter reads the latest one-qubit result.
     ctx = FilterByStatus().execute(session, targets, ctx)
@@ -153,7 +153,7 @@ def test_one_qubit_steps_schedule_explicit_qids_with_their_mode(monkeypatch, ste
         "qdash.workflow.service.steps.one_qubit._execute_scheduled_one_qubit", scheduled
     )
     step = step_factory()
-    session = cast("ExecutionRuntime", SimpleNamespace(chip_id="64Qv3"))
+    session = cast("CalibrationRuntime", SimpleNamespace(chip_id="64Qv3"))
     plan = object()
 
     step._execute_scheduled(session, ["1", "4"], plan)
@@ -207,7 +207,7 @@ def test_filter_without_step_reads_the_latest_one_qubit_or_bringup_result(
     ctx = StepContext(candidate_qids=["0", "1", "2"])
     for step_id in order:
         ctx.record_step_result(step_id, results[step_id])
-    session = cast("ExecutionRuntime", SimpleNamespace(chip_id="64Q"))
+    session = cast("CalibrationRuntime", SimpleNamespace(chip_id="64Q"))
     step: FilterByStatus | FilterByMetric = (
         FilterByStatus()
         if kind == "status"

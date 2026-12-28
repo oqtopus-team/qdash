@@ -96,10 +96,10 @@ function timing(timeoutSeconds: number, pollIntervalSeconds: number): WaitTiming
   return { timeoutSeconds, pollIntervalSeconds };
 }
 
-/** Whether `client.waitForExecution` (whole pipeline, the default) returns this execution. */
+/** Whether `client.waitForExecution` (whole calibration run, the default) returns this execution. */
 export function executionSettled(execution: ExecutionResponseDetail): boolean {
-  // A pipeline step's own execution completes long before the run does.
-  const status = execution.pipeline ? execution.pipeline.status : execution.status;
+  // A step's own execution completes long before the run does.
+  const status = execution.run_progress ? execution.run_progress.status : execution.status;
   return EXECUTION_TERMINAL_STATUSES.has(String(status).toLowerCase());
 }
 
@@ -203,7 +203,7 @@ export const WAIT_AGENT_INTERVENTION: WaitSpec<WaitAgentInterventionParams, Agen
     ),
   timeoutError: (params, { timeoutSeconds }) =>
     new QDashTimeoutError(
-      `No expert answered the intervention of agent session '${params.sessionId}' within ${timeoutSeconds} seconds. The session stays paused: start no measurement, commit, apply, flow, or pipeline for it. Tell the user it is waiting for an expert in QDash; when they say the expert answered, read qdash_get_agent_session_context and continue from there.`,
+      `No expert answered the intervention of agent session '${params.sessionId}' within ${timeoutSeconds} seconds. The session stays paused: start no measurement, commit, apply, flow, or calibration run for it. Tell the user it is waiting for an expert in QDash; when they say the expert answered, read qdash_get_agent_session_context and continue from there.`,
     ),
 };
 

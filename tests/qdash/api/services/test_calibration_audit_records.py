@@ -24,9 +24,9 @@ from qdash.api.services.calibration_audit.records import (
 )
 from qdash.dbmodel.calibration_session import (
     CalibrationDecisionDocument,
-    CalibrationPipelineRunDocument,
     CalibrationSessionDocument,
 )
+from qdash.dbmodel.run import RunDocument
 from qdash.repository import calibration_audit as audit_repository
 
 if TYPE_CHECKING:
@@ -69,9 +69,7 @@ def _session() -> CalibrationSessionDocument:
 
 
 def _run(run_id: str, flow_run_id: str | None = None, **fields: Any) -> Any:
-    return CalibrationPipelineRunDocument.model_construct(
-        run_id=run_id, flow_run_id=flow_run_id, **fields
-    )
+    return RunDocument.model_construct(run_id=run_id, flow_run_id=flow_run_id, **fields)
 
 
 def _decision(*task_ids: str) -> CalibrationDecisionDocument:
@@ -106,7 +104,7 @@ def _install(
 ) -> tuple[_FakeCollection, _FakeCollection]:
     execution_docs = _FakeDocument(raw=executions)
     task_docs = _FakeDocument(raw=tasks)
-    monkeypatch.setattr(audit_repository, "CalibrationPipelineRunDocument", _FakeDocument(runs))
+    monkeypatch.setattr(audit_repository, "RunDocument", _FakeDocument(runs))
     monkeypatch.setattr(audit_repository, "CalibrationDecisionDocument", _FakeDocument(decisions))
     monkeypatch.setattr(audit_repository, "AgentSessionDocument", _FakeDocument())
     monkeypatch.setattr(audit_repository, "ExecutionHistoryDocument", execution_docs)

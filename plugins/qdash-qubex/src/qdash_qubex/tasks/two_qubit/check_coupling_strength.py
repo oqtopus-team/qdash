@@ -17,10 +17,8 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
     resolve_qid,
-    sweep_param,
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
@@ -78,15 +76,19 @@ class CheckCouplingStrength(QubexTask):
             default=DEFAULT_INTERVAL,
             description="Time interval between shots",
         ),
+        "time_range": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="np.arange",
+            default=(0, 20001, 400),
+            description="Wait time in each half of the JAZZ echo sequence",
+        ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Number of shots",
+        ),
     }
-    time_range = sweep_param(
-        value_type="np.arange",
-        default=(0, 20001, 400),
-        dtype=float,
-        unit=Unit.ns,
-        description="Wait time in each half of the JAZZ echo sequence",
-    )
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -161,7 +163,7 @@ class CheckCouplingStrength(QubexTask):
 
     def _run_kwargs(self) -> dict[str, Any]:
         """Return validated options passed to Qubex JAZZ."""
-        time_range = np.asarray(self.time_range, dtype=float)
+        time_range = np.asarray(self.run_sweep("time_range"), dtype=float)
         if time_range.ndim != 1 or time_range.size == 0:
             raise ValueError("time_range must be a non-empty 1D array")
         if not np.isfinite(time_range).all() or np.any(time_range < 0):
@@ -170,7 +172,7 @@ class CheckCouplingStrength(QubexTask):
             raise ValueError("time_range must be strictly increasing")
 
         shots, interval = validate_shots_interval(
-            self.shots, self.run_parameters["interval"].get_value()
+            self.run_int("shots"), self.run_parameters["interval"].get_value()
         )
         return {
             "time_range": time_range,

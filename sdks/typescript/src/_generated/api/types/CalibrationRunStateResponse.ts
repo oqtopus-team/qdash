@@ -12,11 +12,11 @@ export interface CalibrationRunStateResponse {
     run_id: string;
     calibration_session_id: string;
     chip_id: string;
-    /** What the run launched: a pipeline, a saved workflow, a task, or an agent action */
+    /** What the run launched: a calibration spec, a saved workflow, a task, or an agent action */
     run_kind?: QDashApi.CalibrationRunKind | undefined;
     /** api when a signed-in request recorded it before launch; schedule or worker when the worker recorded a flow run QDash had not launched (a schedule) as it started */
     trigger?: QDashApi.CalibrationRunTrigger | undefined;
-    /** The workflow or pipeline name, or the task the run launched */
+    /** The workflow or spec name, or the task the run launched */
     run_name?: string | undefined;
     /** For an agent action's run, the agent session that ran it */
     agent_session_id?: (string | null) | undefined;
@@ -27,9 +27,8 @@ export interface CalibrationRunStateResponse {
     /** How the caller said it started the run (client reported, not verified); null when nothing was reported, as for a run requested directly */
     reported_origin?: (QDashApi.ReportedLaunchOrigin | null) | undefined;
     /** Whether QDash launched the run: dispatching, dispatched, rejected (nothing was started), or unknown (it may have started; check the Execution list) */
-    dispatch_status: QDashApi.CalibrationPipelineRunStatus;
+    dispatch_status: QDashApi.CalibrationRunStatus;
     attempts: number;
-    pipeline_name: string;
     backend_name: string;
     flow_run_id?: (string | null) | undefined;
     /** How the run's whole flow run ended, as Prefect reported it once it was terminal (completed, failed, cancelled, or crashed); null while it may still run or was not observed */
@@ -37,14 +36,14 @@ export interface CalibrationRunStateResponse {
     /** The first step's execution, as returned at dispatch */
     execution_id?: (string | null) | undefined;
     error?: string | undefined;
-    /** For a run of a stored calibration pipeline plan: the plan it carries out; null for a run requested with a spec */
+    /** For a run of a stored calibration plan: the plan it carries out; null for a run requested with a spec */
     plan_id?: (string | null) | undefined;
     /** For a run of a stored plan: the review digest the request approved and the run carries out; null for a run requested with a spec */
     review_digest?: (string | null) | undefined;
     requested_at: string;
     updated_at: string;
     /** The run as a whole, from its step executions; null until its first execution exists */
-    pipeline?: (QDashApi.PipelineProgress | null) | undefined;
+    run_progress?: (QDashApi.RunProgress | null) | undefined;
     /** Every step execution of the run on the chip, oldest first: those the worker stamped with the run, or, for older runs, those of its flow run */
     executions?: QDashApi.ExecutionResponseSummary[] | undefined;
     /** The run's post-run Agent triage with its structured report; null for a run without one */

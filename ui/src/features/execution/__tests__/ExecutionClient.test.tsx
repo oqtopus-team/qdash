@@ -1,4 +1,5 @@
-import { act, cleanup, fireEvent, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
@@ -7,19 +8,27 @@ import {
   EXECUTION_DETAIL_SEARCH_DEFAULTS,
   executionDetailSearchSchema,
 } from "@/hooks/url-state/useExecutionDetailUrlState";
+import { setActiveProjectId } from "@/lib/auth/session";
+import { fakeMutate } from "@/test/mutation";
 import { renderAtRoute } from "@/test/router";
 
 import { ExecutionDetailClient } from "../ExecutionClient";
 
 const investigate = vi.fn();
+const cancel = vi.hoisted(() => vi.fn());
 let execution: Record<string, unknown> = {};
 
-vi.mock("@/client/execution/execution", () => ({
+vi.mock("@/client/execution/execution", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/client/execution/execution")>()),
   useGetExecution: () => ({ data: { data: execution }, isLoading: false, isError: false }),
-  useCancelExecution: () => ({ mutate: vi.fn(), isPending: false }),
+  useCancelExecution: (options?: object) => ({
+    mutate: fakeMutate(cancel, options),
+    isPending: false,
+  }),
 }));
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({ projectId: "lab-a" }),
+  useProjectOptional: () => ({ browseProjectId: "lab-a" }),
 }));
 vi.mock("@/contexts/ChatDockContext", () => ({
   useOptionalChatDock: () => ({ investigate }),
@@ -44,13 +53,14 @@ vi.mock("@/features/execution/ExecutionTopologyView", () => ({
 
 afterEach(() => {
   cleanup();
+  setActiveProjectId(null);
   investigate.mockClear();
   vi.useRealTimers();
 });
 
 /** Renders the page as opened with `searchParams`, the Executions view it links back to. */
-function render(ui: ReactElement, searchParams = "") {
-  return renderAtRoute(ui, {
+function render(ui: ReactElement, searchParams = "", client = new QueryClient()) {
+  return renderAtRoute(<QueryClientProvider client={client}>{ui}</QueryClientProvider>, {
     url: `/execution/64Q/exec-1${searchParams ? `?${searchParams}` : ""}`,
     path: "/execution/$chipId/$executionId",
     validateSearch: executionDetailSearchSchema,
@@ -86,6 +96,42 @@ describe("ExecutionDetailClient failure investigation", () => {
 
     expect(screen.queryByRole("button", { name: "Investigate with AI" })).toBeNull();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
+  });
+});
+
+describe("ExecutionDetailClient cancellation", () => {
+  it("reloads the execution's list and detail once the cancellation is accepted", async () => {
+    setActiveProjectId("lab-a");
+    cancel.mockImplementation((_variables, { onSuccess }) => onSuccess());
+    execution = {
+      name: "Daily run",
+      status: "running",
+      chip_id: "64Q",
+      task: [],
+      note: { flow_run_id: "flow-1" },
+    };
+    const client = new QueryClient();
+    const own = [
+      ["browse", "lab-a", "/executions", { chip_id: "64Q" }],
+      ["browse", "lab-a", "/executions/exec-1"],
+      ["/executions/groups", { chip_id: "64Q" }, "lab-a"],
+      ["/executions/exec-1"],
+    ];
+    const others = [
+      ["browse", "lab-b", "/executions/exec-1"],
+      ["browse", "lab-a", "/executions/exec-2"],
+    ];
+    for (const key of [...own, ...others]) client.setQueryData(key, "cached");
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />, "", client);
+
+    fireEvent.click(screen.getByRole("button", { name: "Cancel Execution" }));
+    fireEvent.click(
+      within(screen.getByRole("dialog")).getByRole("button", { name: /^Cancel Execution|^Yes/ }),
+    );
+
+    expect(cancel).toHaveBeenCalledTimes(1);
+    expect(own.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(Array(4).fill(true));
+    expect(others.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([false, false]);
   });
 });
 
@@ -209,8 +255,8 @@ describe("ExecutionDetailClient calibration session", () => {
     chip_id: "64Q",
     objective: "Bring up qubits",
     status: "closed",
-    via: "pipeline_run",
-    pipeline_run_id: "cpr-1",
+    via: "calibration_run",
+    calibration_run_id: "cpr-1",
   };
 
   const crumbs = () =>
@@ -219,9 +265,9 @@ describe("ExecutionDetailClient calibration session", () => {
       (link) => [link.textContent, link.getAttribute("href")],
     );
 
-  it("places a pipeline step under Execution, its session's objective, and its run", async () => {
+  it("places a calibration step under Execution, its session's objective, and its run", async () => {
     execution = {
-      name: "Pipeline step",
+      name: "Calibration step",
       status: "completed",
       chip_id: "64Q",
       task: [],
@@ -237,7 +283,7 @@ describe("ExecutionDetailClient calibration session", () => {
 
   it("returns to the Executions view it was opened from, through its session too", async () => {
     execution = {
-      name: "Pipeline step",
+      name: "Calibration step",
       status: "completed",
       chip_id: "64Q",
       task: [],
@@ -274,7 +320,7 @@ describe("ExecutionDetailClient calibration session", () => {
       calibration_session: {
         ...member,
         via: "agent_session",
-        pipeline_run_id: undefined,
+        calibration_run_id: undefined,
         agent_session_id: "as-1",
       },
     };
@@ -288,9 +334,9 @@ describe("ExecutionDetailClient calibration session", () => {
     expect(crumbs()).toEqual([["Execution", "/execution?chip=64Q&project=lab-a"]]);
   });
 
-  it("links a manual pipeline step back to its calibration session, without an agent label", async () => {
+  it("links a manual calibration step back to its calibration session, without an agent label", async () => {
     execution = {
-      name: "Pipeline step",
+      name: "Calibration step",
       status: "completed",
       chip_id: "64Q",
       username: "carol",
@@ -309,12 +355,12 @@ describe("ExecutionDetailClient calibration session", () => {
 
   it("keeps the recorded user and marks a reported agent tool origin as reported", async () => {
     execution = {
-      name: "Pipeline step",
+      name: "Calibration step",
       status: "completed",
       chip_id: "64Q",
       username: "carol",
       task: [],
-      reported_origin: { source: "agent_tool", tool: "qdash_run_pipeline", client: "pi-qdash" },
+      reported_origin: { source: "agent_tool", tool: "qdash_run_calibration", client: "pi-qdash" },
     };
     await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
     expect(screen.getByText("@carol")).toBeTruthy();

@@ -19,8 +19,11 @@ import type {
   ActiveTurnReply,
   BranchReply,
 } from "@/contexts/agentChat/types";
+import { IS_DEMO_MODE } from "@/lib/demo/demoMode";
 
 export async function apiListSessions(): Promise<ServerSessionSummary[]> {
+  // The demo has no agent; this is the one chat request that pages make on their own.
+  if (IS_DEMO_MODE) return [];
   const res = await fetch(`${BASE_URL}${SESSIONS_PATH}`, {
     headers: buildHeaders(),
   });

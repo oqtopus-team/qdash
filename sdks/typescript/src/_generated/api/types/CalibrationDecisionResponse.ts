@@ -27,7 +27,7 @@ export interface CalibrationDecisionResponse {
     /** What QDash's records said about the cited evidence when it was recorded */
     evidence_snapshot?: Record<string, unknown> | undefined;
     model?: (QDashApi.AgentModelIdentity | null) | undefined;
-    /** Pipeline runs that named this decision when they were started */
+    /** Runs that named this decision when they were started */
     carried_out_by_run_ids?: string[] | undefined;
     superseded_by_decision_id?: (string | null) | undefined;
 }

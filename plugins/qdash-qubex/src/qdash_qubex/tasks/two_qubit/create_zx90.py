@@ -19,7 +19,6 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -231,8 +230,13 @@ class CreateZX90(QubexTask):
                 "or lengthens it on retry. Unset uses the Qubex default (1.05)."
             ),
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Number of shots",
+        ),
     }
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -297,6 +301,7 @@ class CreateZX90(QubexTask):
         params.cr_ramptime.role("coupling"),
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by Qubex ZX90 calibration."""
         return ProgressPlan(3, 4)
@@ -322,7 +327,7 @@ class CreateZX90(QubexTask):
     ) -> PostProcessResult:
         """Check the stored fit, build the gate, and publish or put the CR entry back.
 
-        These checks run here, after the executor saved the measured scans, so a failed
+        These checks run here, after the task runner saved the measured scans, so a failed
         check fails the task without losing the measurement. Any failure, including one
         raised here, puts the pair's CR note entry back to the one the run started from.
         """
@@ -404,7 +409,7 @@ class CreateZX90(QubexTask):
         if validation_error is None:
             self.save_calibration(backend)
         else:
-            # Keep the rejected fit out of the Qubex note before the executor records it.
+            # Keep the rejected fit out of the Qubex note before the task runner records it.
             put_back_cr_entry(exp.calib_note, result["label"], result["previous_cr_entry"])
         # Collected after the note decision so a missing figure cannot skip it.
         figures, figure_warnings = build_figures(
@@ -538,8 +543,8 @@ class CreateZX90(QubexTask):
         x180 = {control: exp.drag_pi_pulse[control]}
         kwargs.update(
             x180=x180,
-            n_shots=self.shots,
-            shot_interval=self.run_parameters["interval"].get_value(),
+            n_shots=self.run_int("shots"),
+            shot_interval=self.run_int("interval"),
         )
 
         rough_figures: list[Any] = []

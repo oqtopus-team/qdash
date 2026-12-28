@@ -12,7 +12,7 @@ class ExecutionCalibrationSessionLink(UniversalBaseModel):
     """
     The calibration session an execution belongs to, and the server record that says so.
 
-    ``via`` names the record: ``pipeline_run`` when the execution is a step of a pipeline run
+    ``via`` names the record: ``calibration_run`` when the execution is a step of a run
     recorded in the session (matched by project, chip, and flow run), ``agent_session`` when an
     action of an admitted agent session of the session dispatched it. Membership says what the
     work was for; it never says that an agent ran it.
@@ -23,9 +23,9 @@ class ExecutionCalibrationSessionLink(UniversalBaseModel):
     objective: str
     status: CalibrationSessionStatus
     via: ExecutionCalibrationSessionLinkVia
-    pipeline_run_id: typing.Optional[str] = pydantic.Field(default=None)
+    calibration_run_id: typing.Optional[str] = pydantic.Field(default=None)
     """
-    The pipeline run, when via is pipeline_run
+    The run, when via is calibration_run
     """
 
     agent_session_id: typing.Optional[str] = pydantic.Field(default=None)

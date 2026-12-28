@@ -17,20 +17,20 @@ export function sdkOver(client) {
   const routes = [
     [
       "GET",
-      /^\/calibration-pipelines\/catalog$/,
+      /^\/calibration-runs\/catalog$/,
       (_m, url) =>
-        api.getCalibrationPipelineCatalog(
+        api.getCalibrationCatalog(
           url.searchParams.has("backend_name") ? { backend_name: url.searchParams.get("backend_name") } : undefined,
         ),
     ],
-    ["POST", /^\/calibration-pipelines\/validate$/, (_m, _u, body) => api.validateCalibrationPipeline(body)],
-    ["POST", /^\/calibration-pipelines\/execute$/, (_m, _u, body) => api.executeCalibrationPipeline(body)],
-    ["POST", /^\/calibration-pipelines\/plans$/, (_m, _u, body) => api.createCalibrationPipelinePlan(body)],
-    ["GET", /^\/calibration-pipelines\/plans\/([^/]+)$/, ([, id]) => api.getCalibrationPipelinePlan(id)],
+    ["POST", /^\/calibration-runs\/validate$/, (_m, _u, body) => api.validateCalibrationSpec(body)],
+    ["POST", /^\/calibration-runs\/execute$/, (_m, _u, body) => api.executeCalibrationSpec(body)],
+    ["POST", /^\/calibration-runs\/plans$/, (_m, _u, body) => api.createCalibrationPlan(body)],
+    ["GET", /^\/calibration-runs\/plans\/([^/]+)$/, ([, id]) => api.getCalibrationPlan(id)],
     [
       "POST",
-      /^\/calibration-pipelines\/plans\/([^/]+)\/execute$/,
-      ([, id], _u, body) => api.executeCalibrationPipelinePlan(id, body),
+      /^\/calibration-runs\/plans\/([^/]+)\/execute$/,
+      ([, id], _u, body) => api.executeCalibrationPlan(id, body),
     ],
     ["GET", /^\/calibration-sessions$/, (_m, url) => api.listCalibrationSessions(Object.fromEntries(url.searchParams))],
     ["GET", /^\/calibration-sessions\/([^/]+)$/, ([, id]) => api.getCalibrationSession(id)],

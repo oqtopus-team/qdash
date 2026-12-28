@@ -89,6 +89,17 @@ def test_run_passes_calibration_inputs_and_disables_qubex_figure_side_effects(
     assert kwargs["resonator_detuning_range"].tolist() == [-0.1, 0.0, 0.1]
 
 
+@pytest.mark.parametrize("detuning", [0.0, float("nan"), float("inf")])
+def test_run_rejects_invalid_target_min_qubit_detuning(
+    filtered_ckp: SimpleNamespace, detuning: float
+) -> None:
+    filtered_ckp.task.run_parameters["target_min_qubit_detuning"].value = detuning
+
+    with pytest.raises(ValueError, match="target_min_qubit_detuning must be finite and negative"):
+        filtered_ckp.task.run(filtered_ckp.backend, "0")
+    filtered_ckp.characterize.assert_not_called()
+
+
 def test_postprocess_converts_units_and_keeps_all_ckp_figures(
     filtered_ckp: SimpleNamespace,
 ) -> None:

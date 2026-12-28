@@ -8,7 +8,7 @@ holds no hardware; an agent session retains its own policy and each run its own 
 
 ## Runs stand alone; sessions group them
 
-A session holds runs; each run holds its step executions. Launching a workflow, pipeline, or task
+A session holds runs; each run holds its step executions. Launching a workflow, calibration spec, or task
 without an explicit objective creates an automatic session. Older records are not backfilled.
 
 Membership is explicit: a run or agent session names `calibration_session_id`, and step executions
@@ -19,7 +19,7 @@ carry `note.calibration_run_id`. Never infer membership from timestamps, names, 
 SDK callers create or open `qdash.sdk.CalibrationSession`, then pass shared targets and steps
 to `run()` or `submit()`. Workflow code uses `qdash.workflow.CalibrationSession.from_context()`;
 it participates in the enclosing flow run rather than creating a remote launch per call.
-The persisted group, public operation handle, and internal `ExecutionRuntime` have separate
+The persisted group, public operation handle, and internal `CalibrationRuntime` have separate
 responsibilities: only the runtime manages hardware reservations.
 
 Templates declare `@calibration_flow(session_name="Coherence check")`. The API reads this literal
@@ -42,7 +42,7 @@ Every reached step produces an Execution, including filters and schedules. This 
 inside each run without changing its admission, identity, or session membership. Unreached steps
 create no records; historical unrecorded transforms remain unrecorded. No data migration or
 backfill is required.
-[Pipeline progress](/developer-guide/workflow/calibration-pipeline/#following-a-run) distinguishes
+[Run progress](/developer-guide/workflow/calibration-pipeline/#following-a-run) distinguishes
 pending, skipped, and historically unrecorded steps.
 
 ## Agent session admission
@@ -75,10 +75,10 @@ Automatic close inspects all children, independently of display pagination:
   applies, or have been rejected before operating.
 - Pending reservations, unknown dispatches, missing flow records, active retries, and recorded
   rejected non-agent runs (kept open so the same key can retry) prevent automatic close. Stale
-  pipeline-reservation recovery rejects an unlaunched attempt without making the session eligible
+  reservation recovery rejects an unlaunched attempt without making the session eligible
   to close. Automatic close never acknowledges unknown work.
 
-Workflow, pipeline, Workbench, and task-result re-execution launch APIs check existing hardware
+Workflow, calibration spec, Workbench, and task-result re-execution launch APIs check existing hardware
 claims after validation and idempotent replay, returning 409 on conflict without creating a run or
 session. The atomic claim at dispatch still handles races.
 
@@ -97,7 +97,7 @@ Prefect outages or after closure.
 ## Reported launch origin
 
 QDash authenticates the user, not the software using their token. `reported_origin` records a
-client's claim that an agent tool launched a pipeline. Present it as reported, never verified.
+client's claim that an agent tool launched a calibration run. Present it as reported, never verified.
 Belonging to a calibration objective does not itself make a run an agent run.
 
 ## The Execution list links back
@@ -123,7 +123,7 @@ belong to the session; task results may come from another session in the same pr
 and must also match the target when an experiment is specified. Each decision freezes its
 referenced evidence.
 
-A pipeline request links to intent through `decision_id` plus `calibration_session_id`, where the
+A calibration run request links to intent through `decision_id` plus `calibration_session_id`, where the
 decision describes an experiment with matching scope. Dispatch failures and unknown outcomes remain
 part of the history.
 

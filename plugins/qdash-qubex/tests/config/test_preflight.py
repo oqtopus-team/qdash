@@ -7,11 +7,11 @@ from typing import Any
 import pytest
 from qdash_qubex_emulator.manifest import MANIFEST as EMULATOR_MANIFEST
 
-from qdash.api.services.calibration_pipeline_preflight import (
+from qdash.api.services.calibration_run_preflight import (
     build_preflight_context,
     run_parameter_problems,
 )
-from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
+from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.plugin_sdk import PreflightProblem, PreflightTaskInfo
 from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
 from qdash_qubex.config.preflight import (
@@ -54,8 +54,8 @@ TASKS = {
 CALIBRATED = {name: {"value": 1.0, "task_id": "rabi-task"} for name in RABI_INPUTS}
 
 
-def spec(steps: list[dict[str, Any]], **extra: Any) -> CalibrationPipelineSpec:
-    return CalibrationPipelineSpec.model_validate(
+def spec(steps: list[dict[str, Any]], **extra: Any) -> CalibrationSpec:
+    return CalibrationSpec.model_validate(
         {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": steps, **extra}
     )
 
@@ -80,7 +80,7 @@ def sources(**by_task: dict[str, Any] | None) -> Any:
 
 
 def problems(
-    pipeline: CalibrationPipelineSpec,
+    pipeline: CalibrationSpec,
     qubit_data: Any = None,
     source_run_parameters: Any = None,
 ) -> dict[str, str]:
@@ -238,7 +238,7 @@ def test_validator_returns_sdk_problems() -> None:
     ]
 
 
-def all_problems(pipeline: CalibrationPipelineSpec) -> list[tuple[str, str]]:
+def all_problems(pipeline: CalibrationSpec) -> list[tuple[str, str]]:
     """What ``/validate`` reports: QDash's run-value checks, then the Qubex validator."""
     context = build_preflight_context(pipeline, TASKS, ["0", "1"])
     found = [(p.path, p.message) for p in run_parameter_problems(pipeline, TASKS)]

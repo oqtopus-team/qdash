@@ -7,16 +7,16 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.plugin_sdk import OutputParameterModel, OutputParameterSpec, ParameterModel
-from qdash.workflow.engine.task.postprocess_policy import validate_output_parameters
-from qdash.workflow.engine.task.result_processor import (
+from qdash.workflow.engine.task.results.postprocess_policy import validate_output_parameters
+from qdash.workflow.engine.task.results.result_processor import (
     OutputValueValidationError,
     TaskResultProcessor,
     invalid_measured_field,
 )
-from qdash.workflow.engine.task.result_saver import ResultSaver
+from qdash.workflow.engine.task.results.result_saver import ResultSaver
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.task.state_manager import TaskStateManager
+    from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import TaskProtocol
 
 # Strings never survive ParameterModel validation; they reach a later boundary only
@@ -76,10 +76,10 @@ def _spied_processor(
     return processor, values, fidelity
 
 
-def _state_manager() -> MagicMock:
-    state_manager = MagicMock()
-    state_manager.get_task.return_value.task_id = "task-42"
-    return state_manager
+def _state() -> MagicMock:
+    state = MagicMock()
+    state.get_task.return_value.task_id = "task-42"
+    return state
 
 
 def test_postprocess_validates_outputs_exactly_once(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -88,7 +88,7 @@ def test_postprocess_validates_outputs_exactly_once(monkeypatch: pytest.MonkeyPa
     outputs = {"f": OutputParameterModel(value=5.0)}
 
     validated = validate_output_parameters(
-        state_manager=cast("TaskStateManager", _state_manager()),
+        state=cast("TaskState", _state()),
         result_processor=processor,
         execution_id="exec-1",
         task=cast("TaskProtocol", task),
@@ -104,13 +104,13 @@ def test_postprocess_validates_outputs_exactly_once(monkeypatch: pytest.MonkeyPa
 
 def test_postprocess_rejection_touches_no_task_state(monkeypatch: pytest.MonkeyPatch) -> None:
     processor, values, fidelity = _spied_processor(monkeypatch)
-    state_manager = _state_manager()
+    state = _state()
     task = _Task()
     output = OutputParameterModel.model_construct(value=math.nan, error=None)
 
     with pytest.raises(ValueError, match="Output value is not a finite number"):
         validate_output_parameters(
-            state_manager=cast("TaskStateManager", state_manager),
+            state=cast("TaskState", state),
             result_processor=processor,
             execution_id="exec-1",
             task=cast("TaskProtocol", task),
@@ -120,5 +120,5 @@ def test_postprocess_rejection_touches_no_task_state(monkeypatch: pytest.MonkeyP
 
     values.assert_called_once()
     fidelity.assert_not_called()
-    state_manager.get_task.assert_not_called()
+    state.get_task.assert_not_called()
     assert output.task_id == ""

@@ -190,6 +190,12 @@ def register_backend(name: str, target: BackendFactory, *, overwrite: bool = Fal
         _registered[name] = factory
 
 
+def registered_backend_names() -> tuple[str, ...]:
+    """The names :func:`register_backend` registered in this process, sorted."""
+    with _registry_lock:
+        return tuple(sorted(_registered))
+
+
 def _configured_adapters() -> dict[str, str]:
     """Return the ``adapter`` of each ``plugins.yaml`` entry that sets one."""
     return {

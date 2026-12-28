@@ -7,11 +7,14 @@ from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
 from ..types.execute_flow_response import ExecuteFlowResponse
 from ..types.latest_task_result_response import LatestTaskResultResponse
+from ..types.latest_task_result_summary_response import LatestTaskResultSummaryResponse
 from ..types.task_history_response import TaskHistoryResponse
 from ..types.task_result_exclude_response import TaskResultExcludeResponse
 from ..types.task_result_list_response import TaskResultListResponse
 from ..types.time_series_data import TimeSeriesData
 from .raw_client import AsyncRawTaskResultClient, RawTaskResultClient
+from .types.get_task_result_figure_request_variant import GetTaskResultFigureRequestVariant
+from .types.list_task_results_request_sort_order import ListTaskResultsRequestSortOrder
 
 # this is used as the default value for optional parameters
 OMIT = typing.cast(typing.Any, ...)
@@ -48,6 +51,9 @@ class TaskResultClient:
         call_id: typing.Optional[str] = None,
         skip: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
+        include_counts: typing.Optional[bool] = None,
+        sort_order: typing.Optional[ListTaskResultsRequestSortOrder] = None,
+        cursor: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> TaskResultListResponse:
         """
@@ -97,6 +103,15 @@ class TaskResultClient:
         limit : typing.Optional[int]
             Maximum rows to return
 
+        include_counts : typing.Optional[bool]
+            Include status counts and total count. When false, they are not computed: status_counts is empty and total is the number of returned items.
+
+        sort_order : typing.Optional[ListTaskResultsRequestSortOrder]
+            Sort direction by start_at
+
+        cursor : typing.Optional[str]
+            Opaque pagination cursor from a previous response with the same filters and sort_order. The page starts after that response, and skip is ignored.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -130,6 +145,9 @@ class TaskResultClient:
             call_id=call_id,
             skip=skip,
             limit=limit,
+            include_counts=include_counts,
+            sort_order=sort_order,
+            cursor=cursor,
             request_options=request_options,
         )
         return _response.data
@@ -195,6 +213,51 @@ class TaskResultClient:
         )
         """
         _response = self._raw_client.get_latest_qubit_task_results(
+            chip_id=chip_id, task=task, request_options=request_options
+        )
+        return _response.data
+
+    def get_latest_qubit_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> LatestTaskResultSummaryResponse:
+        """
+        Get the latest task result of every qubit on a chip, as summaries.
+
+        Selects the same results as `/task-results/qubits/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by qubit ID; a qubit without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        LatestTaskResultSummaryResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.task_result.get_latest_qubit_task_result_summaries(
+            chip_id="chip_id",
+            task="task",
+        )
+        """
+        _response = self._raw_client.get_latest_qubit_task_result_summaries(
             chip_id=chip_id, task=task, request_options=request_options
         )
         return _response.data
@@ -417,6 +480,51 @@ class TaskResultClient:
         )
         """
         _response = self._raw_client.get_latest_coupling_task_results(
+            chip_id=chip_id, task=task, request_options=request_options
+        )
+        return _response.data
+
+    def get_latest_coupling_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> LatestTaskResultSummaryResponse:
+        """
+        Get the latest task result of every coupling on a chip, as summaries.
+
+        Selects the same results as `/task-results/couplings/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by coupling ID (such as "0-1"); a coupling without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        LatestTaskResultSummaryResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.task_result.get_latest_coupling_task_result_summaries(
+            chip_id="chip_id",
+            task="task",
+        )
+        """
+        _response = self._raw_client.get_latest_coupling_task_result_summaries(
             chip_id=chip_id, task=task, request_options=request_options
         )
         return _response.data
@@ -808,6 +916,58 @@ class TaskResultClient:
         )
         return _response.data
 
+    def get_task_result_figure(
+        self,
+        task_id: str,
+        figure_index: int,
+        *,
+        variant: typing.Optional[GetTaskResultFigureRequestVariant] = None,
+        if_none_match: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> typing.Iterator[bytes]:
+        """
+        Get one figure of a task result in the current project.
+
+        ``figure_index`` counts from 0 up to the ``figure_count`` of the task result list.
+
+        Parameters
+        ----------
+        task_id : str
+
+        figure_index : int
+
+        variant : typing.Optional[GetTaskResultFigureRequestVariant]
+            Size to return: thumbnail fits 192x144 pixels, preview fits 840x630, and full is the stored file. An SVG is always returned as stored.
+
+        if_none_match : typing.Optional[str]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration. You can pass in configuration such as `chunk_size`, and more to customize the request and response.
+
+        Returns
+        -------
+        typing.Iterator[bytes]
+            The figure at the requested size
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.task_result.get_task_result_figure(
+            task_id="task_id",
+            figure_index=1,
+        )
+        """
+        with self._raw_client.get_task_result_figure(
+            task_id, figure_index, variant=variant, if_none_match=if_none_match, request_options=request_options
+        ) as r:
+            yield from r.data
+
     def download_figures_as_zip(
         self,
         *,
@@ -824,7 +984,7 @@ class TaskResultClient:
         Parameters
         ----------
         body.paths : list[str]
-            List of absolute file paths to the calibration figures
+            Paths of the calibration figures as the task results list them
         body.filename : str
             Filename for the ZIP archive (default: "figures.zip")
 
@@ -900,6 +1060,9 @@ class AsyncTaskResultClient:
         call_id: typing.Optional[str] = None,
         skip: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
+        include_counts: typing.Optional[bool] = None,
+        sort_order: typing.Optional[ListTaskResultsRequestSortOrder] = None,
+        cursor: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> TaskResultListResponse:
         """
@@ -949,6 +1112,15 @@ class AsyncTaskResultClient:
         limit : typing.Optional[int]
             Maximum rows to return
 
+        include_counts : typing.Optional[bool]
+            Include status counts and total count. When false, they are not computed: status_counts is empty and total is the number of returned items.
+
+        sort_order : typing.Optional[ListTaskResultsRequestSortOrder]
+            Sort direction by start_at
+
+        cursor : typing.Optional[str]
+            Opaque pagination cursor from a previous response with the same filters and sort_order. The page starts after that response, and skip is ignored.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -990,6 +1162,9 @@ class AsyncTaskResultClient:
             call_id=call_id,
             skip=skip,
             limit=limit,
+            include_counts=include_counts,
+            sort_order=sort_order,
+            cursor=cursor,
             request_options=request_options,
         )
         return _response.data
@@ -1063,6 +1238,59 @@ class AsyncTaskResultClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_latest_qubit_task_results(
+            chip_id=chip_id, task=task, request_options=request_options
+        )
+        return _response.data
+
+    async def get_latest_qubit_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> LatestTaskResultSummaryResponse:
+        """
+        Get the latest task result of every qubit on a chip, as summaries.
+
+        Selects the same results as `/task-results/qubits/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by qubit ID; a qubit without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        LatestTaskResultSummaryResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.task_result.get_latest_qubit_task_result_summaries(
+                chip_id="chip_id",
+                task="task",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_latest_qubit_task_result_summaries(
             chip_id=chip_id, task=task, request_options=request_options
         )
         return _response.data
@@ -1309,6 +1537,59 @@ class AsyncTaskResultClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_latest_coupling_task_results(
+            chip_id=chip_id, task=task, request_options=request_options
+        )
+        return _response.data
+
+    async def get_latest_coupling_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> LatestTaskResultSummaryResponse:
+        """
+        Get the latest task result of every coupling on a chip, as summaries.
+
+        Selects the same results as `/task-results/couplings/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by coupling ID (such as "0-1"); a coupling without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        LatestTaskResultSummaryResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.task_result.get_latest_coupling_task_result_summaries(
+                chip_id="chip_id",
+                task="task",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_latest_coupling_task_result_summaries(
             chip_id=chip_id, task=task, request_options=request_options
         )
         return _response.data
@@ -1740,6 +2021,67 @@ class AsyncTaskResultClient:
         )
         return _response.data
 
+    async def get_task_result_figure(
+        self,
+        task_id: str,
+        figure_index: int,
+        *,
+        variant: typing.Optional[GetTaskResultFigureRequestVariant] = None,
+        if_none_match: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> typing.AsyncIterator[bytes]:
+        """
+        Get one figure of a task result in the current project.
+
+        ``figure_index`` counts from 0 up to the ``figure_count`` of the task result list.
+
+        Parameters
+        ----------
+        task_id : str
+
+        figure_index : int
+
+        variant : typing.Optional[GetTaskResultFigureRequestVariant]
+            Size to return: thumbnail fits 192x144 pixels, preview fits 840x630, and full is the stored file. An SVG is always returned as stored.
+
+        if_none_match : typing.Optional[str]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration. You can pass in configuration such as `chunk_size`, and more to customize the request and response.
+
+        Returns
+        -------
+        typing.AsyncIterator[bytes]
+            The figure at the requested size
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.task_result.get_task_result_figure(
+                task_id="task_id",
+                figure_index=1,
+            )
+
+
+        asyncio.run(main())
+        """
+        async with self._raw_client.get_task_result_figure(
+            task_id, figure_index, variant=variant, if_none_match=if_none_match, request_options=request_options
+        ) as r:
+            async for _chunk in r.data:
+                yield _chunk
+
     async def download_figures_as_zip(
         self,
         *,
@@ -1756,7 +2098,7 @@ class AsyncTaskResultClient:
         Parameters
         ----------
         body.paths : list[str]
-            List of absolute file paths to the calibration figures
+            Paths of the calibration figures as the task results list them
         body.filename : str
             Filename for the ZIP archive (default: "figures.zip")
 

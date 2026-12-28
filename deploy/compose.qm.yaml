@@ -1,6 +1,13 @@
 # Overlay that adds the experimental qm (Quantum Machines) backend to compose.yaml; see README.md.
 #   QM_HOST=qm-server.example QM_CLUSTER_NAME=my_cluster QM_STATE_DIR=./quam_state \
 #     docker compose -f compose.yaml -f compose.qm.yaml up -d
+# In a checkout, run it from the repository root over the root compose.yaml, after
+# deploy/compose.build.yaml when that is used too:
+#   docker compose -f compose.yaml -f plugins/qdash-qm/deploy/compose.yaml up -d
+# plugins/qdash-qm/deploy/compose.yaml is the source of this file, and
+# deploy/compose.qm.yaml is an identical copy: edit the first, then run
+# `task generate-deploy-bundle`. Use one backend overlay at a time; each replaces the api image
+# and DEFAULT_BACKEND.
 # It needs no checkout and builds nothing: it pulls two images published with QDash, under the
 # same QDASH_VERSION tag as the rest of the stack.
 # - api: qdash-api plus the plugin's base package (no qm-qua or QuAM), so the API lists the
@@ -9,12 +16,17 @@
 #   Machines Manager at QM_HOST and reads the QuAM state from QM_STATE_DIR, mounted read-only.
 #   A state built with quam-builder needs a worker image with quam-builder baked in; see
 #   plugins/qdash-qm/README.md.
-# The plugins.yaml below replaces ./config as the configuration override directory. It is not
-# mounted under /app/config.d, the read-only ./config mount, where Docker cannot create it.
+# The plugins.yaml below replaces ./config.d as the configuration override directory, so api
+# and the workers read no file of ./config.d while this overlay is in use. It is not mounted
+# under /app/config.d, the read-only ./config.d mount, where Docker cannot create it.
 
 services:
   api:
     image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-qm-api:${QDASH_VERSION:-latest}
+    # An overlay's image does not undo an earlier file's build: clear what
+    # deploy/compose.build.yaml sets, so the published image runs over the source stack too.
+    build: !reset null
+    pull_policy: !reset null
     environment: &qm-environment
       DEFAULT_BACKEND: qm
       QDASH_CONFIG_OVERRIDE_DIR: /app/qm-config
@@ -33,6 +45,8 @@ services:
       file: compose.yaml
       service: user-flow-worker
     image: ${QDASH_IMAGE_REGISTRY:-ghcr.io/oqtopus-team}/qdash-qm-worker:${QDASH_VERSION:-latest}
+    build: !reset null
+    pull_policy: !reset null
     environment: *qm-environment
     configs: *qm-configs
     volumes:

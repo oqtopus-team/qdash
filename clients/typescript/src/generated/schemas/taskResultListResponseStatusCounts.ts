@@ -6,4 +6,7 @@
  * OpenAPI spec version: 0.0.1
  */
 
+/**
+ * Matching results by status; empty when include_counts is false
+ */
 export type TaskResultListResponseStatusCounts = {[key: string]: number};

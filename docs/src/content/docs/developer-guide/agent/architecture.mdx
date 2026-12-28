@@ -66,7 +66,7 @@ Follow [package setup](/developer-guide/agent/packages/#development) before edit
 Run `task ci-pi-packages` and `task ci-agent-runtime`, then rebuild:
 
 ```bash
-docker compose up -d --build agent-runtime
+docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build agent-runtime
 ```
 
 The runtime loads the bundled extensions with their tool allowlist and approval boundary.

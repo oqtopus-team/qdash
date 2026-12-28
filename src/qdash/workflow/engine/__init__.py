@@ -7,20 +7,20 @@ Architecture Overview
 ---------------------
 The engine is organized into layers:
 
-1. **Execution Runner** (ExecutionRunner, CalibConfig)
-   - Runs the tasks of one Execution: backend connection, TaskContext
+1. **Execution Runner** (ExecutionRunner, ExecutionConfig)
+   - Runs the tasks of one Execution: backend connection, TaskRunContext
      management, Prefect task execution and result merging
 
 2. **Task Execution** (task/)
-   - TaskContext: Execution context and state container
-   - TaskExecutor: Task lifecycle (resolve_inputs → run → postprocess)
-   - TaskStateManager: State transitions and parameter storage
+   - TaskRunContext: The task state and the TaskRunner of a set of targets
+   - TaskRunner: Task lifecycle (resolve_inputs → run → postprocess)
+   - TaskState: State transitions and parameter storage
    - TaskResultProcessor: R² and fidelity validation
    - TaskHistoryRecorder: History recording to MongoDB
 
 3. **Execution Management** (execution/)
    - ExecutionRecord: One Execution's state transitions and MongoDB persistence
-   - ExecutionStateManager: Execution state transitions
+   - ExecutionState: Execution state transitions
 
 4. **Scheduling** (scheduler/)
    - CRScheduler: 2-qubit (Cross-Resonance) scheduling with graph coloring
@@ -44,30 +44,30 @@ Component Relationships
     CalibrationSession (high-level API)
            │
            ▼
-    ExecutionRuntime (service layer)
+    CalibrationRuntime (service layer)
            │
            ▼
     ExecutionRunner
            │
     ┌──────┼──────┐
     ▼      ▼      ▼
-  Task   Exec   Backend
-  Context Record
+TaskRun  Exec   Backend
+Context  Record
            │
            ▼
-    TaskExecutor
+    TaskRunner
            │
     ┌──────┼──────┬──────┐
     ▼      ▼      ▼      ▼
-  State  Result History Data
-  Manager Processor Recorder Saver
+  Task   Result History Data
+  State  Processor Recorder Saver
 
 Usage Example
 -------------
 Most users should use CalibrationSession. Direct engine usage:
 
->>> from qdash.workflow.engine import ExecutionRunner, CalibConfig
->>> config = CalibConfig(
+>>> from qdash.workflow.engine import ExecutionRunner, ExecutionConfig
+>>> config = ExecutionConfig(
 ...     username="alice",
 ...     project_id="proj-1",
 ...     chip_id="64Qv3",
@@ -85,23 +85,23 @@ See Also
 """
 
 # Execution runner components
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 
 # Execution components
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.execution.state_manager import ExecutionStateManager
+from qdash.workflow.engine.execution.state import ExecutionState
 from qdash.workflow.engine.runner import ExecutionRunner
 
 # Scheduler components
-from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler, CRScheduleResult
-from qdash.workflow.engine.scheduler.one_qubit_plugins import (
+from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler, CRScheduleResult
+from qdash.workflow.engine.scheduler.one_qubit.plugins import (
     CheckerboardOrderingStrategy,
     DefaultOrderingStrategy,
     MuxOrderingStrategy,
     OrderingContext,
 )
-from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
-from qdash.workflow.engine.scheduler.one_qubit_types import (
+from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
+from qdash.workflow.engine.scheduler.one_qubit.types import (
     BOX_A,
     BOX_B,
     BOX_MIXED,
@@ -115,15 +115,15 @@ from qdash.workflow.engine.scheduler.one_qubit_types import (
 )
 
 # Task components
-from qdash.workflow.engine.task.context import TaskContext
-from qdash.workflow.engine.task.executor import TaskExecutor
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.result_processor import (
+from qdash.workflow.engine.task.context import TaskRunContext
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.results.result_processor import (
     FidelityValidationError,
     R2ValidationError,
     TaskResultProcessor,
 )
-from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.runner import TaskRunner
+from qdash.workflow.engine.task.state import TaskState
 from qdash.workflow.engine.task.types import TaskExecutionError
 
 __all__ = [
@@ -133,12 +133,12 @@ __all__ = [
     "BOX_STANDALONE",
     "CRScheduleResult",
     "CRScheduler",
-    "CalibConfig",
     "CheckerboardOrderingStrategy",
     "DefaultOrderingStrategy",
+    "ExecutionConfig",
     "ExecutionRecord",
     "ExecutionRunner",
-    "ExecutionStateManager",
+    "ExecutionState",
     "FidelityValidationError",
     "MuxBatchScheduleResult",
     "MuxBatchStepInfo",
@@ -150,10 +150,10 @@ __all__ = [
     "OneQubitStageInfo",
     "OrderingContext",
     "R2ValidationError",
-    "TaskContext",
     "TaskExecutionError",
-    "TaskExecutor",
     "TaskHistoryRecorder",
     "TaskResultProcessor",
-    "TaskStateManager",
+    "TaskRunContext",
+    "TaskRunner",
+    "TaskState",
 ]

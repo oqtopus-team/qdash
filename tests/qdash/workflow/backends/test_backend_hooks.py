@@ -34,13 +34,13 @@ from qdash.workflow.backends.adapters import (
     resolve_backend_class_capability,
 )
 from qdash.workflow.backends.registry import backend_class, register_backend
-from qdash.workflow.service._internal.pipeline_runner import run_pipeline
+from qdash.workflow.service._internal.execution.steps_runner import run_steps
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
 
 LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
-PIPELINE = "qdash.workflow.service._internal.pipeline_runner"
+STEPS_RUNNER = "qdash.workflow.service._internal.execution.steps_runner"
 
 # Qubex drives MUX N as qubits 4N..4N+3; these pairs are fine for the lab backend.
 PAIRED_LAYOUT = {0: [0, 2], 1: [1, 3]}
@@ -196,11 +196,11 @@ def test_backend_class_resolves_classes_factories_and_unknown_names(
     assert backend_class() is PairedLabBackend
 
 
-def test_calib_config_leaves_the_layout_to_the_backend(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.engine.config import CalibConfig
+def test_execution_config_leaves_the_layout_to_the_backend(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qdash.workflow.engine.config import ExecutionConfig
 
     monkeypatch.setenv("QUBEX_CONFIGURATION_MODE", "ge-ef-cr")
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -217,7 +217,7 @@ def _runtime(
     monkeypatch: pytest.MonkeyPatch, backend_name: str, mapping: MuxMapping
 ) -> tuple[Any, MagicMock]:
     """An owner runtime whose chip topology resolves to ``mapping``, and its runner mock."""
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime, RuntimeRepositories
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime, RuntimeRepositories
     from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
     lock_repo = MagicMock()
@@ -226,7 +226,7 @@ def _runtime(
     monkeypatch.setattr(f"{LIFECYCLE}.ExecutionRunner", runner)
     monkeypatch.setattr(f"{LIFECYCLE}.GitHubIntegration", MagicMock())
     monkeypatch.setattr(f"{TOPOLOGY}.resolve_chip_mux_mapping", lambda project_id, chip_id: mapping)
-    runtime = ExecutionRuntime(
+    runtime = CalibrationRuntime(
         RuntimeSettings(
             username="alice",
             chip_id="chip-1",
@@ -275,10 +275,10 @@ def test_pipeline_applies_the_custom_mux_check_before_reserving(
 
     runtime, runner = _runtime(monkeypatch, "paired_lab", MuxMapping.from_groups({0: [0, 1, 2]}))
     monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
-    monkeypatch.setattr(f"{PIPELINE}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{STEPS_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="two qubits per MUX"):
-        run_pipeline(runtime, QubitTargets(["0"]), [])
+        run_steps(runtime, QubitTargets(["0"]), [])
 
     runtime._reservation.lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()
@@ -327,7 +327,7 @@ def test_single_task_layout_comes_from_the_backend(monkeypatch: pytest.MonkeyPat
 
     from qdash.workflow.service._internal.settings import RuntimeSettings
 
-    monkeypatch.setattr(runs, "ExecutionRuntime", Runtime)
+    monkeypatch.setattr(runs, "CalibrationRuntime", Runtime)
     for backend_name in ("lab", "qubex"):
         runs.run_single_task(
             RuntimeSettings(
@@ -363,7 +363,9 @@ class _BatchTask(_StubBatchTask):
 
 
 def test_batch_capability_is_read_from_the_task(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
+    from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
+        batch_capable_tasks,
+    )
 
     monkeypatch.setitem(BaseTask.registry, "lab", {"Single": _StubBatchTask, "Batch": _BatchTask})
 
@@ -392,10 +394,10 @@ def test_pipeline_resolves_targets_through_the_runtime_backend(
 
     runtime, _ = _runtime(monkeypatch, "lab", MuxMapping.from_groups(PAIRED_LAYOUT))
     monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
-    monkeypatch.setattr(f"{PIPELINE}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{STEPS_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(RuntimeError, match="stop after target resolution"):
-        run_pipeline(runtime, RecordingTargets(["0"]), [])
+        run_steps(runtime, RecordingTargets(["0"]), [])
 
     assert seen == ["lab"]
 

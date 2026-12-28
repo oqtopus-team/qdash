@@ -6,7 +6,7 @@ import type * as QDashApi from "../index.js";
  * Initial characterization: resonator and qubit spectroscopy, chevron.
  */
 export interface BringUpStep {
-    /** Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice. */
+    /** Identifier of this step, unique within the spec; filters reference it. Defaults to the step's name. Set it when a spec runs the same step type twice. */
     step_id?: (string | null) | undefined;
     /** Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Defaults to BRINGUP_TASKS. */
     tasks?: (QDashApi.TaskCall[] | null) | undefined;

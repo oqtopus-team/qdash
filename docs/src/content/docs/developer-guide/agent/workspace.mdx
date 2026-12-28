@@ -47,10 +47,32 @@ default socket, `/run/agent-exec/exec.sock`, with the current one and logs a war
 Without a socket the model gets no shell/file tools. Workspace plots reach chat through
 `render_chart`; writing a file does not itself display it.
 
+## Capability reporting
+
+`resolve_runtime_capabilities()` in `src/qdash/common/capabilities.py` derives
+`capabilities.agent_sandbox` from the API environment using the same socket precedence as
+`sandboxConfigFromEnv` (`AGENT_SANDBOX_SOCKET`, falling back to `AGENT_EXEC_SOCKET` only when
+`AGENT_SANDBOX_SOCKET` is unset; an empty `AGENT_SANDBOX_SOCKET` turns the workspace off).
+`agent_sandbox` is available only when `agent_runtime` is also available. The API never mounts or
+probes the socket path; `compose.yaml` passes `AGENT_SANDBOX_SOCKET` to the `api` service solely
+so the reported capability matches `agent-runtime`.
+
+- **`GET /config/all`**: publishes `capabilities.agent_sandbox` with `available` and `reason`.
+- **CLI**: `qdash server config view` includes `capabilities.agent_sandbox` (with `--show-sources`
+  tracking `AGENT_SANDBOX_SOCKET`, `AGENT_EXEC_SOCKET`, and `PI_AGENT_RUNTIME_URL`), and
+  `qdash server start` lists the missing isolated Agent workspace in its services table whenever
+  the Agent Runtime is available without a sandbox socket.
+- **Chat UI**: when `agent_runtime` is available and `agent_sandbox` is not, `ChatThread` keeps
+  chat usable, renders `ChatSandboxNotice` as a single-line expandable disclosure above the
+  composer showing `reason`, and omits workspace-only claims from empty-state text and branch hints
+  (`ChatMessages`).
+
 ## Change and test
 
 Run `task ci-agent-runtime`. The sandbox protocol/server tests exercise real Unix-socket commands,
-file operations, cleanup, and malformed requests. User-isolation tests require root.
+file operations, cleanup, and malformed requests. User-isolation tests require root. Run
+`task test-fast` for capability resolution (`tests/qdash/common/test_capabilities.py`) and
+`task test-ui` for Chat UI capability gating.
 
 Add Python packages to `agent-runtime/sandbox/requirements.txt` and rebuild `agent-sandbox`.
 Keep arbitrary execution out of the runtime and never add QDash credentials to the sandbox image.

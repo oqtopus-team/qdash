@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 
 import { useQuery } from "@tanstack/react-query";
-import { Braces, Copy, PanelLeft, Search, X } from "lucide-react";
+import { Braces, PanelLeft, Search, X } from "lucide-react";
 
 import type {
   ListTaskFileBackendsResponse,
@@ -18,10 +18,12 @@ import {
   listTaskFileBackends,
   listTaskInfo,
 } from "@/client/task-file/task-file";
+import { CopyFeedbackIcon } from "@/components/ui/CopyFeedbackIcon";
 import { SelectedLabel } from "@/components/ui/SelectedLabel";
 import { EditorPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { useToast } from "@/components/ui/Toast";
 import { CLEARED_TASK_RUN, useTasksUrlState } from "@/hooks/url-state/useTasksUrlState";
+import { useCopiedFeedback } from "@/hooks/useCopiedFeedback";
 import { copyText } from "@/lib/utils/clipboard";
 
 import { TaskWorkbench } from "./TaskWorkbench";
@@ -29,7 +31,7 @@ import { useGetTaskResult } from "@/client/task/task";
 
 export function TasksPageContent() {
   const sourceTaskId = useTasksUrlState().search.sourceTaskId ?? null;
-  const { data, isLoading, error } = useGetTaskResult(sourceTaskId ?? "", {
+  const { data, isLoading } = useGetTaskResult(sourceTaskId ?? "", {
     query: { enabled: Boolean(sourceTaskId), staleTime: Infinity },
   });
   if (sourceTaskId && isLoading)
@@ -38,7 +40,8 @@ export function TasksPageContent() {
         Loading source task…
       </div>
     );
-  if (sourceTaskId && (error || !data?.data))
+  // A failed background refresh keeps the loaded source, so a run in progress stays on screen.
+  if (sourceTaskId && !data?.data)
     return <div className="alert alert-error m-4">Unable to load the source task result.</div>;
   return (
     <TasksCatalog
@@ -48,8 +51,35 @@ export function TasksPageContent() {
   );
 }
 
-function TasksCatalog({ sourceTask }: { sourceTask?: TaskResultResponse }) {
+function CopyTaskNameButton({ taskName }: { taskName: string }) {
   const toast = useToast();
+  const { copied, markCopied, resetCopied } = useCopiedFeedback();
+
+  const copyTaskName = async () => {
+    try {
+      await copyText(taskName);
+      markCopied();
+      toast.success(`Copied: ${taskName}`);
+    } catch {
+      resetCopied();
+      toast.error("Failed to copy to clipboard");
+    }
+  };
+
+  return (
+    <button
+      type="button"
+      onClick={copyTaskName}
+      // Stays visible while it confirms the copy, even after the pointer leaves the row.
+      className={`flex items-center rounded p-1 transition-opacity hover:bg-base-300 group-hover/item:opacity-100 group-focus-within/item:opacity-100 ${copied ? "opacity-100" : "opacity-0"}`}
+      aria-label={`Copy ${taskName} task name`}
+    >
+      <CopyFeedbackIcon copied={copied} className="size-3.5 text-base-content/50" />
+    </button>
+  );
+}
+
+function TasksCatalog({ sourceTask }: { sourceTask?: TaskResultResponse }) {
   const {
     search: { backend: selectedBackend, task: selectedTaskName },
     update: updateSearch,
@@ -133,15 +163,6 @@ function TasksCatalog({ sourceTask }: { sourceTask?: TaskResultResponse }) {
       }, {}),
     [filteredTasks],
   );
-
-  const copyTaskName = async (taskName: string) => {
-    try {
-      await copyText(taskName);
-      toast.success(`Copied: ${taskName}`);
-    } catch {
-      toast.error("Failed to copy to clipboard");
-    }
-  };
 
   if (isBackendsLoading) return <EditorPageSkeleton />;
 
@@ -253,14 +274,7 @@ function TasksCatalog({ sourceTask }: { sourceTask?: TaskResultResponse }) {
                                 {task.name}
                               </span>
                             </button>
-                            <button
-                              type="button"
-                              onClick={() => copyTaskName(task.name)}
-                              className="rounded p-1 opacity-0 transition-opacity hover:bg-base-300 group-hover/item:opacity-100 group-focus-within/item:opacity-100"
-                              aria-label={`Copy ${task.name} task name`}
-                            >
-                              <Copy size={14} className="text-base-content/50" />
-                            </button>
+                            <CopyTaskNameButton taskName={task.name} />
                           </div>
                         ))}
                       </div>

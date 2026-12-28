@@ -3,6 +3,7 @@ import math
 from functools import cached_property
 from typing import Any, ClassVar
 
+import numpy as np
 import plotly.graph_objects as go
 from qubex.measurement.measurement_defaults import (
     DEFAULT_INTERVAL,
@@ -133,6 +134,7 @@ class CheckRamsey(QubexTask):
         params.t2_star,
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by the Qubex Ramsey sweeps."""
         return ProgressPlan(2, 2)
@@ -365,19 +367,19 @@ class CheckRamsey(QubexTask):
             frequencies=self._control_frequency_override(backend, qid),
         ):
             result_y = exp.ramsey_experiment(
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                detuning=self.run_parameters["detuning"].get_value(),
+                time_range=np.asarray(self.run_sweep("time_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
+                detuning=self.run_float("detuning"),
                 second_rotation_axis="Y",  # Default axis for Ramsey
                 spectator_state="0",
                 targets=label,
             )
             result_x = exp.ramsey_experiment(
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
-                detuning=self.run_parameters["detuning"].get_value(),
+                time_range=np.asarray(self.run_sweep("time_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
+                detuning=self.run_float("detuning"),
                 second_rotation_axis="X",  # Default axis for Ramsey
                 spectator_state="0",
                 targets=label,
@@ -422,10 +424,10 @@ class CheckRamsey(QubexTask):
         ):
             for axis in ("Y", "X"):
                 results[axis.lower()] = exp.ramsey_experiment(
-                    time_range=self.run_parameters["time_range"].get_value(),
-                    n_shots=self.run_parameters["shots"].get_value(),
-                    shot_interval=self.run_parameters["interval"].get_value(),
-                    detuning=self.run_parameters["detuning"].get_value(),
+                    time_range=np.asarray(self.run_sweep("time_range")),
+                    n_shots=self.run_int("shots"),
+                    shot_interval=self.run_int("interval"),
+                    detuning=self.run_float("detuning"),
                     second_rotation_axis=axis,
                     spectator_state="0",
                     targets=labels,

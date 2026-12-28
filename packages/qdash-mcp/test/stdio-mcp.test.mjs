@@ -316,7 +316,7 @@ test("default config.toml: tools, calls with the profile's bearer and Cloudflare
     for (const name of REMOTE_READ_TOOL_NAMES) {
       assert.equal(byName.get(name)?.annotations.readOnlyHint, true, name);
     }
-    assert.equal(byName.get("qdash_run_pipeline")?.annotations.destructiveHint, true);
+    assert.equal(byName.get("qdash_run_calibration")?.annotations.destructiveHint, true);
     assert.equal(byName.has("qdash_raw_get"), false);
     for (const tool of tools) {
       for (const hidden of CONNECTION_ARGUMENT_NAMES)
@@ -400,7 +400,7 @@ test("writes fail closed, and the token and Cloudflare Access secret are scrubbe
     for (const name of [
       ...REVIEWED_WRITE_TOOL_NAMES,
       ...SESSION_GRANTED_WRITE_TOOL_NAMES,
-      "qdash_create_pipeline_plan",
+      "qdash_create_calibration_plan",
       "qdash_raw_get",
       "qdash_config_info",
       `qdash_raw_get ${STAGING.token}`,
@@ -443,7 +443,7 @@ test("stdout carries only JSON-RPC frames", async () => {
         jsonrpc: "2.0",
         id: 4,
         method: "tools/call",
-        params: { name: "qdash_run_pipeline", arguments: {} },
+        params: { name: "qdash_run_calibration", arguments: {} },
       },
     ],
   );
@@ -651,7 +651,7 @@ test("--read-only and QDASH_MCP_READ_ONLY serve the read-only tools only", async
         new Set([...REMOTE_READ_TOOL_NAMES, ...CODE_MODE_TOOL_NAMES]),
       );
       for (const tool of tools) assert.equal(tool.annotations.readOnlyHint, true, tool.name);
-      const refused = await client.callTool({ name: "qdash_run_pipeline", arguments: {} });
+      const refused = await client.callTool({ name: "qdash_run_calibration", arguments: {} });
       assert.match(textOf(refused), /started read-only/);
       assert.match(stderr.join(""), /serving QDash read-only tools/);
     }

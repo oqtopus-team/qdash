@@ -7,7 +7,7 @@ import {
   QDashResultUnknownError,
   QDashTransportError,
   QDashValidationError,
-  type PipelineRecording,
+  type CalibrationRunRecording,
 } from "../src/index.js";
 
 type Handler = (request: Request) => Response | Promise<Response>;
@@ -91,17 +91,19 @@ describe("an undecodable dispatch acknowledgement is result unknown", () => {
       }
     });
 
-    it(`pipeline execute: ${name}`, async () => {
+    it(`calibration run execute: ${name}`, async () => {
       for (const recordIn of [undefined, { calibrationSessionId: "cs-1", idempotencyKey: "k" }]) {
         const { fetch, seen } = server({
           "GET /calibration-sessions": [sessionList],
-          "POST /calibration-pipelines/execute": [reply],
+          "POST /calibration-runs/execute": [reply],
         });
         const error = await session(fetch)
-          .pipelines.execute(spec, { chipId: "64Qv3" }, recordIn)
+          .calibrationRuns.execute(spec, { chipId: "64Qv3" }, recordIn)
           .catch((caught: unknown) => caught);
         expect(error).toBeInstanceOf(QDashResultUnknownError);
-        expect((error as Error).message).toMatch(/^Pipeline result unknown: .*may have started/);
+        expect((error as Error).message).toMatch(
+          /^Calibration run result unknown: .*may have started/,
+        );
         expect((error as QDashResultUnknownError).body).toEqual(body);
         expect(seen.filter((request) => request.method === "POST")).toHaveLength(1);
       }
@@ -146,20 +148,20 @@ describe("the decision check uses the decision that was sent", () => {
   const answer = (decision?: string) => ({
     ...dispatched,
     calibration_session_id: "cs-1",
-    pipeline_run_id: "cpr-1",
+    calibration_run_id: "cpr-1",
     ...(decision ? { decision_id: decision } : {}),
   });
 
   /** Execute while the caller changes its recording options during the POST. */
   async function mutated(reply: unknown) {
-    const recordIn: PipelineRecording = {
+    const recordIn: CalibrationRunRecording = {
       calibrationSessionId: "cs-1",
       idempotencyKey: "k",
       decisionId: "d-1",
     };
     const { fetch, seen } = server({
       "GET /calibration-sessions": [sessionList],
-      "POST /calibration-pipelines/execute": [
+      "POST /calibration-runs/execute": [
         () => {
           recordIn.decisionId = "d-changed";
           return json(reply);
@@ -167,7 +169,7 @@ describe("the decision check uses the decision that was sent", () => {
       ],
     });
     const outcome = await session(fetch)
-      .pipelines.execute(spec, { chipId: "64Qv3" }, recordIn)
+      .calibrationRuns.execute(spec, { chipId: "64Qv3" }, recordIn)
       .catch((caught: unknown) => caught);
     const posted = seen.filter((request) => request.method === "POST");
     expect(posted).toHaveLength(1);
@@ -241,7 +243,7 @@ describe("the session preflight reads no session detail", () => {
         if (found.origin === "automatic" && found.status === "open") found.status = "closed";
         return json(found);
       }
-      if (request.method === "POST" && path === "/calibration-pipelines/execute") {
+      if (request.method === "POST" && path === "/calibration-runs/execute") {
         const sent = JSON.parse(body) as {
           calibration_session_id: string;
           idempotency_key: string;
@@ -262,7 +264,7 @@ describe("the session preflight reads no session detail", () => {
         const answer = {
           ...dispatched,
           calibration_session_id: target.calibration_session_id,
-          pipeline_run_id: `cpr-${recorded.size + 1}`,
+          calibration_run_id: `cpr-${recorded.size + 1}`,
           replayed: false,
         };
         recorded.set(sent.idempotency_key, answer);
@@ -289,7 +291,7 @@ describe("the session preflight reads no session detail", () => {
   it("launches into an open automatic session whose work ended, without closing it first", async () => {
     const automatic = own("cs-auto", { origin: "automatic" });
     const { fetch, seen } = sessionServer([automatic]);
-    const run = await session(fetch).pipelines.execute(
+    const run = await session(fetch).calibrationRuns.execute(
       spec,
       { chipId: "64Qv3" },
       { calibrationSessionId: "cs-auto", idempotencyKey: "k" },
@@ -315,7 +317,7 @@ describe("the session preflight reads no session detail", () => {
       own("cs-old"),
       own("cs-theirs", { created_by: "bob" }),
     ]);
-    await session(fetch).pipelines.execute(
+    await session(fetch).calibrationRuns.execute(
       spec,
       { chipId: "64Qv3" },
       { calibrationSessionId: "cs-old", idempotencyKey: "k" },
@@ -341,7 +343,7 @@ describe("the session preflight reads no session detail", () => {
     it(`dispatches nothing when the session ${name}`, async () => {
       const { fetch, seen } = sessionServer([...sessions], options);
       const error = await session(fetch)
-        .pipelines.execute(
+        .calibrationRuns.execute(
           spec,
           { chipId: "64Qv3" },
           { calibrationSessionId: "cs-1", idempotencyKey: "k" },
@@ -359,7 +361,7 @@ describe("the session preflight reads no session detail", () => {
   it("dispatches nothing to a server without the session routes", async () => {
     const { fetch, seen } = sessionServer([own("cs-1")], { listStatus: 404 });
     await expect(
-      session(fetch).pipelines.execute(
+      session(fetch).calibrationRuns.execute(
         spec,
         { chipId: "64Qv3" },
         { calibrationSessionId: "cs-1", idempotencyKey: "k" },
@@ -371,7 +373,7 @@ describe("the session preflight reads no session detail", () => {
   it("distinguishes an unavailable preflight from dispatch failure", async () => {
     const { fetch, seen } = sessionServer([own("cs-1")], { listStatus: 503 });
     const error = await session(fetch)
-      .pipelines.execute(
+      .calibrationRuns.execute(
         spec,
         { chipId: "64Qv3" },
         { calibrationSessionId: "cs-1", idempotencyKey: "k" },
@@ -388,7 +390,7 @@ describe("the session preflight reads no session detail", () => {
       listBody: { items: [own("cs-x")], has_more: true },
     });
     const error = await session(fetch)
-      .pipelines.execute(
+      .calibrationRuns.execute(
         spec,
         { chipId: "64Qv3" },
         { calibrationSessionId: "cs-1", idempotencyKey: "k" },
@@ -406,11 +408,11 @@ describe("the session preflight reads no session detail", () => {
     const { fetch, seen } = sessionServer([stored]);
     const qdash = session(fetch);
     const recordIn = { calibrationSessionId: "cs-1", idempotencyKey: "k" };
-    const first = await qdash.pipelines.execute(spec, { chipId: "64Qv3" }, recordIn);
+    const first = await qdash.calibrationRuns.execute(spec, { chipId: "64Qv3" }, recordIn);
     stored.status = "closed";
-    const again = await qdash.pipelines.execute(spec, { chipId: "64Qv3" }, recordIn);
+    const again = await qdash.calibrationRuns.execute(spec, { chipId: "64Qv3" }, recordIn);
     expect(again.response).toMatchObject({
-      pipeline_run_id: first.response.pipeline_run_id,
+      calibration_run_id: first.response.calibration_run_id,
       replayed: true,
     });
     expect(posts(seen).map((request) => request.body)).toEqual([
@@ -419,7 +421,7 @@ describe("the session preflight reads no session detail", () => {
     ]);
     // A new key in the closed session reaches the server, which refuses it.
     await expect(
-      qdash.pipelines.execute(
+      qdash.calibrationRuns.execute(
         spec,
         { chipId: "64Qv3" },
         { calibrationSessionId: "cs-1", idempotencyKey: "k2" },

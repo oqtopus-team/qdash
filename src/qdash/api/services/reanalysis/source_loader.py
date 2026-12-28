@@ -11,7 +11,7 @@ from fastapi import HTTPException
 
 from qdash.api.lib.errors import AppError, OperationFailedError
 from qdash.api.services.reanalysis.inline_figure import MARKED_FIGURE_ROLE, RAW_FIGURE_ROLE
-from qdash.common.config.path_resolver import resolve_calib_data_path
+from qdash.common.config.path_resolver import PathOutsideCalibData, resolve_served_calib_data_path
 from qdash.plugin_sdk.figures import FIGURE_ROLE_META_KEY
 from qdash.repository.task_result_history import (
     MongoTaskResultHistoryRepository,
@@ -166,11 +166,14 @@ def read_figure(doc: TaskResultHistoryRecord, path: str) -> go.Figure:
     """
     import plotly.io as pio
 
-    figure_path = resolve_calib_data_path(path)
-    if not figure_path.exists():
+    try:
+        figure_path = resolve_served_calib_data_path(path)
+    except PathOutsideCalibData:
+        figure_path = None
+    if figure_path is None or not figure_path.exists():
         raise HTTPException(
             status_code=410,
-            detail=f"Figure file {figure_path} for task {doc.task_id!r} is missing on disk.",
+            detail=f"Figure file {path} for task {doc.task_id!r} is missing on disk.",
         )
     try:
         return cast("go.Figure", pio.from_json(figure_path.read_text(encoding="utf-8")))

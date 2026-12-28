@@ -23,7 +23,7 @@ session has no person to close it, so QDash closes it when its work is over, and
   it: a session whose first child is not written yet is never closed.
 
 Each check first applies the recovery every read of a session applies
-(``calibration_session_reservations.recover_stale_pipeline_reservations``): a pipeline-run reservation pending
+(``calibration_session_reservations.recover_stale_run_reservations``): a run reservation pending
 longer than ``RESERVATION_STALE_AFTER`` belongs to a request that stopped before launching, so
 it is removed (the request, if only slow, then refuses to launch) and the run it holds, if
 still ``dispatching``, is recorded ``rejected``. That rejected run then keeps the session open
@@ -82,7 +82,7 @@ from qdash.api.services.calibration_session.agent_gate import (
     load_agent_session,
 )
 from qdash.api.services.calibration_session.reservations import (
-    recover_stale_pipeline_reservations,
+    recover_stale_run_reservations,
 )
 from qdash.api.services.run_ledger.dispatch_state import dispatch_status
 from qdash.common.utils.datetime import now
@@ -368,7 +368,7 @@ class CalibrationSessionLifecycle:
         if doc is None or not _automatic_and_open(doc):
             return LifecycleCheck(calibration_session_id=session_id)
         # The recovery every read of a session applies (see the module docstring).
-        doc = recover_stale_pipeline_reservations(doc)
+        doc = recover_stale_run_reservations(doc)
         waiting, ended, flow_runs = _children(doc)
         if waiting:
             _mark_checked(doc)
@@ -552,7 +552,7 @@ def _children(doc: CalibrationSessionRecord) -> tuple[list[str], _Ended, list[Ru
     ended = _Ended()
     flow_runs: list[RunRecord] = []
     for reservation in doc.pending_children:
-        kind = "run" if reservation.kind == CalibrationChildKind.PIPELINE_RUN else "agent session"
+        kind = "run" if reservation.kind == CalibrationChildKind.RUN else "agent session"
         waiting.append(f"{kind} {reservation.child_id} is being started")
     runs = children.list_session_runs(doc.project_id, doc.calibration_session_id)
     agents = children.list_session_agents(doc.project_id, doc.calibration_session_id)

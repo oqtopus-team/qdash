@@ -10,7 +10,7 @@ from .calibration_child_reservation import CalibrationChildReservation
 from .calibration_decision_response import CalibrationDecisionResponse
 from .calibration_experiment_row import CalibrationExperimentRow
 from .calibration_latest_requested_run import CalibrationLatestRequestedRun
-from .calibration_pipeline_run_response import CalibrationPipelineRunResponse
+from .calibration_run_response import CalibrationRunResponse
 from .calibration_session_close_origin import CalibrationSessionCloseOrigin
 from .calibration_session_origin import CalibrationSessionOrigin
 from .calibration_session_status import CalibrationSessionStatus
@@ -57,7 +57,7 @@ class CalibrationSessionDetailResponse(UniversalBaseModel):
     closing_note: typing.Optional[str] = None
     closed_with_unknown_runs: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
     """
-    Pipeline runs whose dispatch outcome was unknown when it was closed
+    Runs whose dispatch outcome was unknown when it was closed
     """
 
     closed_with_unknown_starts: typing.Optional[typing.List[CalibrationChildReservation]] = pydantic.Field(default=None)
@@ -65,14 +65,14 @@ class CalibrationSessionDetailResponse(UniversalBaseModel):
     Agent session starts reserved long ago and never recorded when it was closed. One recorded later is rejected (calibration_admission: rejected) and never operates.
     """
 
-    pipeline_runs: typing.Optional[typing.List[CalibrationPipelineRunResponse]] = pydantic.Field(default=None)
+    runs: typing.Optional[typing.List[CalibrationRunResponse]] = pydantic.Field(default=None)
     """
-    The most recent pipeline runs (at most 100), oldest first
+    The most recent runs (at most 100), oldest first
     """
 
-    pipeline_run_total: typing.Optional[int] = pydantic.Field(default=None)
+    run_total: typing.Optional[int] = pydantic.Field(default=None)
     """
-    Every pipeline run requested in it; more than listed when the list is cut
+    Every run requested in it; more than listed when the list is cut
     """
 
     agent_sessions: typing.Optional[typing.List[CalibrationAgentSessionChild]] = pydantic.Field(default=None)
@@ -92,7 +92,7 @@ class CalibrationSessionDetailResponse(UniversalBaseModel):
 
     unknown_runs: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
     """
-    Pipeline runs whose dispatch outcome is unknown. Each was admitted, so it may be running or may still start, even after the session is closed
+    Runs whose dispatch outcome is unknown. Each was admitted, so it may be running or may still start, even after the session is closed
     """
 
     unknown_starts: typing.Optional[typing.List[CalibrationChildReservation]] = pydantic.Field(default=None)
@@ -122,7 +122,7 @@ class CalibrationSessionDetailResponse(UniversalBaseModel):
 
     latest_requested_run: typing.Optional[CalibrationLatestRequestedRun] = pydantic.Field(default=None)
     """
-    The most recently requested pipeline run and its recorded execution outcome; null without a run. Not the current or last written hardware state
+    The most recently requested run and its recorded execution outcome; null without a run. Not the current or last written hardware state
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

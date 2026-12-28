@@ -9,6 +9,10 @@ from pymongo import ASCENDING, ReturnDocument
 from pymongo.database import Database
 from pymongo.errors import DuplicateKeyError
 
+from qdash.dbmodel.migration.capture_delay import (
+    RENAME_QUEL3_CAPTURE_DELAY_MIGRATION_ID,
+    migrate_rename_quel3_capture_delay_ns,
+)
 from qdash.dbmodel.migration.common import (
     MIGRATION_LOCK_LEASE,
     DatabaseMigration,
@@ -17,9 +21,11 @@ from qdash.dbmodel.migration.common import (
 )
 from qdash.dbmodel.migration.renames import (
     RENAME_AGENT_CANDIDATE_SET_COMMITS_MIGRATION_ID,
+    RENAME_CALIBRATION_RUN_COLLECTIONS_MIGRATION_ID,
     RENAME_CHECK_CHEVRON_MIGRATION_ID,
     RENAME_CHECK_EF_CHEVRON_MIGRATION_ID,
     migrate_rename_agent_candidate_set_commits,
+    migrate_rename_calibration_run_collections,
     migrate_rename_check_chevron,
     migrate_rename_check_ef_chevron,
 )
@@ -162,6 +168,8 @@ DATABASE_MIGRATIONS: tuple[tuple[str, DatabaseMigration], ...] = (
     (RENAME_CHECK_EF_CHEVRON_MIGRATION_ID, migrate_rename_check_ef_chevron),
     (RENAME_AGENT_CANDIDATE_SET_COMMITS_MIGRATION_ID, migrate_rename_agent_candidate_set_commits),
     (IMPORT_USER_FLOWS_MIGRATION_ID, migrate_import_user_flows),
+    (RENAME_QUEL3_CAPTURE_DELAY_MIGRATION_ID, migrate_rename_quel3_capture_delay_ns),
+    (RENAME_CALIBRATION_RUN_COLLECTIONS_MIGRATION_ID, migrate_rename_calibration_run_collections),
 )
 
 

@@ -19,7 +19,7 @@ from qdash.api.routers import (
     auth,
     backend,
     calibration,
-    calibration_pipeline,
+    calibration_run,
     calibration_session,
     chip,
     config,
@@ -81,7 +81,7 @@ PUBLIC_ROUTERS: tuple[RouterRegistration, ...] = (
 PROTECTED_ROUTERS: tuple[RouterRegistration, ...] = (
     RouterRegistration(agent_session.router, tags=("agent-session",)),
     RouterRegistration(calibration.router, tags=("calibration",)),
-    RouterRegistration(calibration_pipeline.router, tags=("calibration-pipeline",)),
+    RouterRegistration(calibration_run.router, tags=("calibration-run",)),
     RouterRegistration(calibration_session.router, tags=("calibration-session",)),
     RouterRegistration(agent.router, prefix="/agent", tags=("agent",)),
     RouterRegistration(settings.router, tags=("settings",)),

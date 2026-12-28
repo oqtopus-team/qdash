@@ -7,7 +7,9 @@ import type { PageContextProvider } from "@/contexts/ChatDockContext";
 
 import { createFakeEditor, createFakeMonaco, deferred } from "@/lib/__tests__/fakeMonaco";
 import type { FormatSourceResponse } from "@/schemas";
+import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 
 import { MetricScriptEditorPageContent } from "../MetricScriptEditorPageContent";
 import { evaluateResponse, qubitCell } from "./fixtures";
@@ -128,6 +130,11 @@ vi.mock("@/client/metric-script/metric-script", async () => {
   };
 });
 
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
+
 vi.mock("@/client/chip/chip", () => ({
   useListChips: () => ({
     data: { data: { chips: [{ chip_id: "chip-1", installed_at: "2026-06-01T00:00:00Z" }] } },
@@ -187,6 +194,7 @@ describe("MetricScriptEditorPageContent", () => {
 
   afterEach(() => {
     cleanup();
+    resetFeatures();
     vi.clearAllMocks();
     vi.restoreAllMocks();
     window.history.replaceState(null, "", "/");
@@ -281,6 +289,33 @@ describe("MetricScriptEditorPageContent", () => {
     expect(mocks.provider?.current()?.metricScript).toEqual(
       expect.objectContaining({ code: "# proposed\n", dirty: true }),
     );
+  });
+
+  it("keeps only what needs no run on a server without the script runner", async () => {
+    setFeatureUnavailable("metric_script_runner", "Docker Compose only.");
+    mocks.mutateAsync.mockResolvedValue({ data: scriptResponse({ revision: 3 }) });
+    const { container } = renderPage();
+    await waitFor(() => expect(screen.getByLabelText("Code")).toHaveValue(SOURCE));
+
+    expect(screen.getByRole("note")).toHaveTextContent("Docker Compose only.");
+    expect(screen.getByRole("button", { name: "Validate" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Preview" })).toBeDisabled();
+    await expectNoA11yViolations(container);
+
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: `${SOURCE}# more\n` } });
+    const save = screen.getByRole("button", { name: "Save" });
+    expect(save).toBeDisabled();
+    expect(save).toHaveAttribute("title", "Docker Compose only.");
+
+    fireEvent.change(screen.getByLabelText("Code"), { target: { value: SOURCE } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Renamed" } });
+    expect(save).toBeEnabled();
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(mocks.mutateAsync.mock.calls[0][0].data).toMatchObject({ name: "Renamed" });
+    expect(mocks.mutateAsync.mock.calls[0][0].data).not.toHaveProperty("source");
   });
 
   it("saves with Cmd/Ctrl+S", async () => {

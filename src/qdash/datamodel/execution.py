@@ -46,7 +46,7 @@ class ExecutionModel(BaseModel):
     Note
     ----
         Task results are stored in task_result_history collection.
-        Calibration data is managed in-memory by ExecutionStateManager.
+        Calibration data is managed in-memory by ExecutionState.
 
     Attributes
     ----------

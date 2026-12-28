@@ -27,17 +27,17 @@ from qdash.api.middleware.request_id import RequestIdMiddleware
 from qdash.api.middleware.timing import ServerTimingMiddleware
 from qdash.common.plugins import shutdown_event_bus
 from qdash.config import Settings, get_settings, resolve_api_cors_origins
-from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
+from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.datamodel.dashboard import MetricScriptPanelConfig
 from qdash.repository.plugin_services import ensure_server_services
 
 # Models that request bodies carry as plain JSON objects but that clients should still get as
-# typed models. Publishing them as components changes no route: ValidatePipelineRequest.spec
+# typed models. Publishing them as components changes no route: ValidateCalibrationSpecRequest.spec
 # stays dict[str, Any] so the validate route keeps reporting problems instead of answering 422.
 # DashboardPanelModel.config likewise stays an object whose shape depends on the panel type; the
 # service validates it against MetricScriptPanelConfig when a dashboard is saved.
 OPENAPI_COMPONENT_MODELS: tuple[type[BaseModel], ...] = (
-    CalibrationPipelineSpec,
+    CalibrationSpec,
     MetricScriptPanelConfig,
 )
 

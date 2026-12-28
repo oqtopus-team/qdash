@@ -9,16 +9,16 @@ It plugs into QDash through a `qdash.plugins` entry point like any other plugin.
 
 ## Install
 
-The base package holds only what the API imports, and the `backend` extra adds the Qubex library
+The base package holds only what the API imports, and the `worker` extra adds the Qubex library
 that the backend adapter and the tasks drive:
 
 | Install | Adds | Installed by |
 | --- | --- | --- |
-| `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | The `qubex` extra of `qdash-api`, and `qdash-qubex-emulator` |
-| `qdash-qubex[backend]` | The `qubex` library | The `qubex` extra of `qdash-workflow` |
+| `qdash-qubex` | The manifest, the `qubex-config` tree rules, and the unit rules | The `qubex` extra of `qdash-app`, and `qdash-qubex-emulator` |
+| `qdash-qubex[worker]` | The `qubex` library | The `worker` image of the root `Dockerfile`, when its extras include `qubex` |
 
-QDash core does not require the package: the root project, `qdash-api`, and `qdash-workflow` list
-it only in their `qubex` extra. The API and workflow images install that extra unless they are
+QDash core does not require the package: the root `qdash` project lists it only in its `qubex`
+extra. The API and workflow images install that extra unless they are
 built with `--build-arg API_UV_EXTRAS=""` or `--build-arg WORKFLOW_UV_EXTRAS=""`; an image built
 without it has neither plugin and serves only backends that other plugins or
 `config/app/plugins.yaml` provide.
@@ -77,7 +77,7 @@ parsing the sources of `qdash_qubex/tasks/`, and writes the emulator's catalog i
 rename, or change a task, regenerate the catalogs from the repository root:
 
 ```bash
-nix develop -c task generate-task-catalog
+mise exec -- task generate-task-catalog
 ```
 
 To add a task category, create its package under `tasks/` and list its tasks in
@@ -88,9 +88,9 @@ To add a task category, create its package under `tasks/` and list its tasks in
 Run the plugin's checks from the repository root:
 
 ```bash
-nix develop -c uv run --no-sync pytest plugins/qdash-qubex/tests -q -n auto --dist loadgroup
-nix develop -c uv run --no-sync ruff check plugins/qdash-qubex
-nix develop -c sh -c 'cd plugins/qdash-qubex && uv run --project ../.. ty check src tests'
+mise exec -- uv run --no-sync pytest plugins/qdash-qubex/tests -q -n auto --dist loadgroup
+mise exec -- uv run --no-sync ruff check plugins/qdash-qubex
+mise exec -- sh -c 'cd plugins/qdash-qubex && uv run --project ../.. ty check src tests'
 ```
 
 `task test`, `task ci-test`, and `task ci-typecheck` include these tests and the type check.

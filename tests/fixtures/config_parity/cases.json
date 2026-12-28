@@ -1,0 +1,157 @@
+{
+  "_comment": "Shared by tests/infra/test_agent_config_parity.py (ConfigLoader) and agent-runtime/test/config-parity.test.mjs (config-layers.ts, agent-profile.ts, config.ts), so the API and the Pi Agent Runtime layer the configuration override directory (config.d) the same way. `documents`: each runtime loads documents/<name>/base.yaml (missing when absent) with documents/<name>/override.yaml (missing when absent) deep-merged over it, with `env` set; `expected` is the result. `agent`: each runtime uses `base` as the configuration root and `override` (null for none) as the override root, both relative to this directory, with `env` set after `{fixtures}` is replaced by this directory's absolute path; `expected` is config.yaml with the chat and evaluation models merged in, as ConfigLoader.load_agent returns it, and the runtime's response and thinking languages follow from it. `runtime_expected` replaces `expected` for the runtime only where the two intentionally differ; `divergence` says why. Values stay the same under YAML 1.1 and 1.2, because the API reads non-profile files with PyYAML (YAML 1.1) and the runtime with the yaml package (YAML 1.2 core): `yes`, `on`, `010`, or `1_000` would differ.",
+  "documents": [
+    {
+      "name": "nested-mappings",
+      "env": {},
+      "expected": {
+        "ui": {
+          "theme": "light",
+          "table": { "page_size": 100, "dense": false },
+          "timezone": "Asia/Tokyo"
+        },
+        "calibration": { "default_flow": "full" }
+      }
+    },
+    {
+      "name": "lists-and-scalars",
+      "env": {},
+      "expected": { "backends": ["qubex_emulator"], "retries": 5, "mode": "quick" }
+    },
+    {
+      "name": "empty-override",
+      "env": {},
+      "expected": { "retries": 3 }
+    },
+    {
+      "name": "override-only",
+      "env": {},
+      "expected": { "retries": 7 }
+    },
+    {
+      "name": "null-replaces",
+      "env": {},
+      "expected": { "endpoint": null, "nested": { "keep": 1, "drop": null } }
+    },
+    {
+      "name": "non-mapping-base",
+      "env": {},
+      "expected": { "retries": 2 }
+    },
+    {
+      "name": "non-mapping-override",
+      "env": {},
+      "expected": { "retries": 3 },
+      "runtime_expected": ["not", "a mapping"],
+      "divergence": "ConfigLoader reads a document whose root is not a mapping as empty, so the base stays; the runtime's mergeYamlTexts lets such an override replace the document. No shared file accepts a root that is not a mapping, so neither result is usable: keep every override file a mapping."
+    },
+    {
+      "name": "env-references",
+      "env": { "QDASH_PARITY_HOST": "lab.example" },
+      "expected": {
+        "braced": "lab.example/api",
+        "bare": "lab.example",
+        "unset": "${QDASH_PARITY_UNSET}",
+        "with_default": "${QDASH_PARITY_UNSET:-fallback}",
+        "nested": ["lab.example"],
+        "override_braced": "lab.example"
+      },
+      "runtime_expected": {
+        "braced": "${QDASH_PARITY_HOST}/api",
+        "bare": "$QDASH_PARITY_HOST",
+        "unset": "${QDASH_PARITY_UNSET}",
+        "with_default": "${QDASH_PARITY_UNSET:-fallback}",
+        "nested": ["${QDASH_PARITY_HOST}"],
+        "override_braced": "${QDASH_PARITY_HOST}"
+      },
+      "divergence": "ConfigLoader expands $NAME and ${NAME} in every string with os.path.expandvars: an unset name and the ${NAME:-default} form stay as written, unlike --env-file. The runtime reads YAML values literally and takes endpoints and keys from the environment only through base_url: env:NAME and api_key_env. Do not put $ references in agent/ files both read."
+    }
+  ],
+  "agent": [
+    {
+      "name": "default-files-with-override",
+      "base": "agent/base",
+      "override": "agent/override",
+      "env": {},
+      "expected": {
+        "enabled": true,
+        "thinking_language": "en",
+        "response_language": "ja",
+        "task_chat": { "multimodal": true, "max_expected_images": 4 },
+        "tools": ["search"],
+        "chat_models": [{ "provider": "openai", "name": "site-chat" }],
+        "evaluation_models": [{ "provider": "openai", "name": "base-eval" }]
+      }
+    },
+    {
+      "name": "no-override-layer",
+      "base": "agent/base",
+      "override": null,
+      "env": {},
+      "expected": {
+        "enabled": true,
+        "thinking_language": "en",
+        "response_language": "auto",
+        "task_chat": { "multimodal": true, "max_expected_images": 2 },
+        "tools": ["search", "plot"],
+        "chat_models": [{ "provider": "openai", "name": "base-chat" }],
+        "evaluation_models": [{ "provider": "openai", "name": "base-eval" }]
+      }
+    },
+    {
+      "name": "profile-across-layers",
+      "base": "agent/base",
+      "override": "agent/override",
+      "env": { "QDASH_AGENT_PROFILE": "lab" },
+      "expected": {
+        "enabled": true,
+        "thinking_language": "en",
+        "response_language": "ja",
+        "task_chat": { "multimodal": true, "max_expected_images": 4 },
+        "tools": ["search"],
+        "chat_models": [{ "provider": "openai", "name": "site-lab-chat" }],
+        "evaluation_models": [{ "provider": "openai", "name": "lab-eval" }]
+      }
+    },
+    {
+      "name": "profile-only-in-override",
+      "base": "agent/base",
+      "override": "agent/override",
+      "env": { "QDASH_AGENT_PROFILE": "site" },
+      "expected": {
+        "enabled": true,
+        "thinking_language": "en",
+        "response_language": "ja",
+        "task_chat": { "multimodal": true, "max_expected_images": 4 },
+        "tools": ["search"],
+        "chat_models": [{ "provider": "openai", "name": "site-profile-chat" }],
+        "evaluation_models": [{ "provider": "openai", "name": "site-profile-eval" }]
+      }
+    },
+    {
+      "name": "config-only-in-override",
+      "base": "agent/models-only",
+      "override": "agent/override",
+      "env": {},
+      "expected": {
+        "response_language": "ja",
+        "task_chat": { "max_expected_images": 4 },
+        "tools": ["search"],
+        "chat_models": [{ "provider": "openai", "name": "site-chat" }],
+        "evaluation_models": [{ "provider": "openai", "name": "models-only-eval" }]
+      }
+    },
+    {
+      "name": "explicit-config-path-skips-override",
+      "base": "agent/base",
+      "override": "agent/override",
+      "env": { "AGENT_CONFIG_PATH": "{fixtures}/agent/explicit/config.yaml" },
+      "expected": {
+        "enabled": false,
+        "response_language": "fr",
+        "chat_models": [{ "provider": "openai", "name": "explicit-chat" }],
+        "evaluation_models": [{ "provider": "openai", "name": "explicit-eval" }]
+      }
+    }
+  ]
+}

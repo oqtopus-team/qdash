@@ -224,8 +224,8 @@ class TestListHelperFiles:
         for name in (
             "targets.py",
             "_private.py",
-            "strategy.py",
-            "pipeline_flow.py",
+            "one_qubit_strategy.py",
+            "calibration_run_flow.py",
             "single_task_flow.py",
             "agent_candidate_apply_flow.py",
             "brand_new_module.py",
@@ -296,7 +296,9 @@ class TestGetHelperFile:
         assert exc_info.value.status_code == 404
         assert "File not found" in str(exc_info.value.detail)
 
-    @pytest.mark.parametrize("filename", ["strategy.py", "pipeline_flow.py", "util.py"])
+    @pytest.mark.parametrize(
+        "filename", ["one_qubit_strategy.py", "calibration_run_flow.py", "util.py"]
+    )
     def test_non_public_module_raises_404(self, tmp_path: Path, filename: str):
         """A module outside the allowlist is reported missing even when the file exists."""
         catalog, _, helpers_dir = _catalog(tmp_path)

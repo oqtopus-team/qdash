@@ -11,14 +11,14 @@ import logging
 import re
 import uuid
 from contextlib import AbstractContextManager, nullcontext
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import plotly.graph_objects as go
 import plotly.io as pio
 from fastapi import HTTPException
 
 from qdash.api.lib.backend_manifest import chip_params_directory, get_backend_manifest
+from qdash.api.lib.errors import ValidationError
 from qdash.api.schemas.calibration import (
     CalibrationGitHubSync,
     CalibrationParameterDeleteResponse,
@@ -28,7 +28,13 @@ from qdash.api.schemas.calibration import (
     ManualParameterUpdateResponse,
 )
 from qdash.api.services.calibration_github_service import CalibrationGitHubService
-from qdash.common.config.path_resolver import resolve_calib_data_path
+from qdash.common.config.path_resolver import (
+    PathOutsideCalibData,
+    calib_data_roots,
+    resolve_active_calib_data_path,
+    resolve_served_calib_data_path,
+    to_portable_calib_data_paths,
+)
 from qdash.common.config.plugins import get_default_backend
 from qdash.common.errors import AppError
 from qdash.common.plugins import emit_event
@@ -36,9 +42,14 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.plugin_sdk import ParametersUpdatedEvent
 from qdash.plugin_sdk.qubit import qid_to_label
-from qdash.repository.calibration_rollback import update_calib_data_restoring_on_failure
+from qdash.repository.calibration_state import (
+    CalibrationStateStore,
+    CalibrationTarget,
+    CalibrationWriteOptions,
+    MongoCalibrationStateStore,
+    check_parameters,
+)
 from qdash.repository.chip import MongoChipRepository
-from qdash.repository.coupling import MongoCouplingCalibrationRepository
 from qdash.repository.filesystem import FilesystemCalibDataSaver
 from qdash.repository.provenance import (
     MongoActivityRepository,
@@ -46,12 +57,14 @@ from qdash.repository.provenance import (
     MongoProvenanceRelationRepository,
     ProvenanceRelationType,
 )
-from qdash.repository.qubit import MongoQubitCalibrationRepository
 from qdash.repository.task_result_history import (
     MongoTaskResultHistoryRepository,
     TaskResultHistoryRecord,
 )
 from qdash.repository.task_result_record import MongoTaskResultRecordRepository
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 logger = logging.getLogger(__name__)
 
@@ -64,21 +77,29 @@ _MANUALLY_CORRECTABLE_PARAMETERS: dict[str, frozenset[str]] = {
 }
 
 
+def _calibration_target(project_id: str, chip_id: str, qid: str) -> CalibrationTarget:
+    """The qubit, or the coupling when ``qid`` names two qubits, a manual edit writes."""
+    return CalibrationTarget(
+        project_id=project_id,
+        chip_id=chip_id,
+        qid=qid,
+        target_type="coupling" if "-" in qid else "qubit",
+    )
+
+
 class ManualUpdateService:
     """Service for manually updating calibration parameters."""
 
     def __init__(
         self,
-        qubit_repo: MongoQubitCalibrationRepository | None = None,
-        coupling_repo: MongoCouplingCalibrationRepository | None = None,
+        calibration_state: CalibrationStateStore | None = None,
         activity_repo: MongoActivityRepository | None = None,
         param_version_repo: MongoParameterVersionRepository | None = None,
         relation_repo: MongoProvenanceRelationRepository | None = None,
         task_result_repo: MongoTaskResultHistoryRepository | None = None,
         task_result_record_repo: MongoTaskResultRecordRepository | None = None,
     ) -> None:
-        self._qubit_repo = qubit_repo or MongoQubitCalibrationRepository()
-        self._coupling_repo = coupling_repo or MongoCouplingCalibrationRepository()
+        self._calibration_state = calibration_state or MongoCalibrationStateStore()
         self._activity_repo = activity_repo or MongoActivityRepository()
         self._param_version_repo = param_version_repo or MongoParameterVersionRepository()
         self._relation_repo = relation_repo or MongoProvenanceRelationRepository()
@@ -99,6 +120,10 @@ class ManualUpdateService:
         """
         is_coupling = "-" in request.qid
         source_doc = self._validate_source_task(request, project_id)
+        try:
+            check_parameters(request.parameters)
+        except ValueError as exc:
+            raise ValidationError(str(exc)) from exc
         execution_id = f"manual-edit-{uuid.uuid4().hex[:8]}"
         task_id = f"manual-edit-{uuid.uuid4().hex[:8]}"
         start_time = now()
@@ -153,8 +178,8 @@ class ManualUpdateService:
                     if request.correction_point is not None
                     else {}
                 ),
-                figure_path=figure_paths,
-                json_figure_path=json_figure_paths,
+                figure_path=to_portable_calib_data_paths(figure_paths),
+                json_figure_path=to_portable_calib_data_paths(json_figure_paths),
                 raw_data_path=[],
                 start_at=start_time,
                 end_at=start_time,
@@ -324,14 +349,11 @@ class ManualUpdateService:
         username: str,
     ) -> CalibrationParameterDeleteResponse:
         """Delete one current calibration value while retaining historical snapshots."""
-        repository = self._coupling_repo if "-" in qid else self._qubit_repo
         try:
-            repository.delete_calib_parameter(
-                username=username,
-                qid=qid,
-                chip_id=chip_id,
-                parameter_name=parameter_name,
-                project_id=project_id,
+            self._calibration_state.delete_parameter(
+                _calibration_target(project_id, chip_id, qid),
+                parameter_name,
+                CalibrationWriteOptions(username=username, source="manual"),
             )
         except ValueError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
@@ -401,26 +423,11 @@ class ManualUpdateService:
         username: str,
         parameters: dict[str, Any],
     ) -> None:
-        """Restore current values if a repository's subsequent history write fails."""
-        is_coupling = "-" in request.qid
-        repository = self._coupling_repo if is_coupling else self._qubit_repo
-
-        def write() -> None:
-            repository.update_calib_data(
-                username=username,
-                qid=request.qid,
-                chip_id=request.chip_id,
-                output_parameters=parameters,
-                project_id=project_id,
-            )
-
-        update_calib_data_restoring_on_failure(
-            is_coupling=is_coupling,
-            project_id=project_id,
-            chip_id=request.chip_id,
-            qid=request.qid,
-            parameters=parameters,
-            write=write,
+        """Write the edited values; the store reverts them if the history snapshot fails."""
+        self._calibration_state.apply_parameters(
+            _calibration_target(project_id, request.chip_id, request.qid),
+            parameters,
+            CalibrationWriteOptions(username=username, source="manual"),
         )
 
     def _validate_source_task(
@@ -475,7 +482,13 @@ class ManualUpdateService:
                 detail="The source task result has no Plotly figure to annotate",
             )
 
-        source_path = resolve_calib_data_path(source_doc.json_figure_path[0])
+        try:
+            source_path = resolve_served_calib_data_path(source_doc.json_figure_path[0])
+            output_dir = ManualUpdateService._correction_output_dir(source_path)
+        except PathOutsideCalibData:
+            raise HTTPException(
+                status_code=404, detail="The source Plotly figure is missing"
+            ) from None
         if not source_path.exists():
             raise HTTPException(status_code=404, detail="The source Plotly figure is missing")
 
@@ -510,14 +523,25 @@ class ManualUpdateService:
             ay=-35,
         )
 
-        saver = FilesystemCalibDataSaver(str(source_path.parent.parent))
+        saver = FilesystemCalibDataSaver(str(output_dir.parent))
         return saver.save_figures(
             [figure],
             "ManualParameterEdit",
             "qubit",
             request.qid,
-            output_dir=str(source_path.parent),
+            output_dir=str(output_dir),
         )
+
+    @staticmethod
+    def _correction_output_dir(source_path: Path) -> Path:
+        """Return the source figure's directory, under the root this process writes to.
+
+        An older record can name a figure under another calibration data root; its correction is
+        written at the same place under the active one.
+        """
+        directory = source_path.parent
+        root = next(root for root in calib_data_roots() if directory.is_relative_to(root))
+        return resolve_active_calib_data_path(directory.relative_to(root))
 
     @staticmethod
     def _remove_correction_artifacts(figure_paths: list[str], json_figure_paths: list[str]) -> None:
@@ -529,8 +553,8 @@ class ManualUpdateService:
     def _remove_correction_artifact(artifact_path: str) -> None:
         """Remove one generated correction artifact without masking the original failure."""
         try:
-            Path(artifact_path).unlink(missing_ok=True)
-        except OSError:
+            resolve_active_calib_data_path(artifact_path).unlink(missing_ok=True)
+        except (OSError, PathOutsideCalibData):
             logger.exception("Failed to remove correction artifact %s", artifact_path)
 
     def get_manual_edits(

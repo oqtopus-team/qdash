@@ -5,7 +5,15 @@ from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock
 
-from qdash.plugin_sdk import ProgressPlan
+from typing_extensions import override
+
+from qdash.plugin_sdk import (
+    BaseBackend,
+    BaseTask,
+    PostProcessResult,
+    ProgressPlan,
+    RunResult,
+)
 from qdash.workflow.engine.progress import capture_backend_progress, resolve_progress_plan
 
 
@@ -22,6 +30,39 @@ def test_task_supplied_plan_is_used() -> None:
 
 def test_engine_keeps_no_plans_keyed_by_task_name() -> None:
     assert resolve_progress_plan(_task("CheckRamsey")) is None
+
+
+class _BaseTask(BaseTask):
+    task_type = "qubit"
+
+    @override
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        pass
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return RunResult(raw_result={})
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        return PostProcessResult(output_parameters={})
+
+
+def test_base_task_without_a_plan_declares_none() -> None:
+    assert resolve_progress_plan(_BaseTask()) is None
+
+
+def test_base_task_plan_comes_from_its_public_method() -> None:
+    plan = ProgressPlan(3, 7)
+
+    class PlannedTask(_BaseTask):
+        @override
+        def get_progress_plan(self) -> ProgressPlan | None:
+            return plan
+
+    assert resolve_progress_plan(PlannedTask()) is plan
 
 
 def test_unsupported_backend_skips_reporter_and_plan() -> None:
@@ -61,8 +102,8 @@ def test_batch_progress_is_one_write_for_all_qids() -> None:
 
     backend = SimpleNamespace(capture_progress=capture_progress)
     models = {qid: SimpleNamespace(task_id=f"task-{qid}", note={}) for qid in ("0", "1", "2")}
-    state_manager = MagicMock()
-    state_manager.get_task.side_effect = lambda _name, _type, qid: models[qid]
+    state = MagicMock()
+    state.get_task.side_effect = lambda _name, _type, qid: models[qid]
     history_recorder = MagicMock()
     task = _task("CheckRabi", get_task_type=lambda: "qubit")
     progress = TaskProgress(
@@ -78,7 +119,7 @@ def test_batch_progress_is_one_write_for_all_qids() -> None:
         backend=cast("Any", backend),
         task=cast("Any", task),
         qids=["0", "1", "2"],
-        state_manager=state_manager,
+        state=state,
         history_recorder=history_recorder,
         project_id="p1",
     ):

@@ -9,7 +9,7 @@ from .agent_session.client import AgentSessionClient, AsyncAgentSessionClient
 from .auth.client import AsyncAuthClient, AuthClient
 from .backend.client import AsyncBackendClient, BackendClient
 from .calibration.client import AsyncCalibrationClient, CalibrationClient
-from .calibration_pipeline.client import AsyncCalibrationPipelineClient, CalibrationPipelineClient
+from .calibration_run.client import AsyncCalibrationRunClient, CalibrationRunClient
 from .calibration_session.client import AsyncCalibrationSessionClient, CalibrationSessionClient
 from .chip.client import AsyncChipClient, ChipClient
 from .config.client import AsyncConfigClient, ConfigClient
@@ -126,7 +126,7 @@ class QDashApi:
         self.execution = ExecutionClient(client_wrapper=self._client_wrapper)
         self.agent_session = AgentSessionClient(client_wrapper=self._client_wrapper)
         self.calibration = CalibrationClient(client_wrapper=self._client_wrapper)
-        self.calibration_pipeline = CalibrationPipelineClient(client_wrapper=self._client_wrapper)
+        self.calibration_run = CalibrationRunClient(client_wrapper=self._client_wrapper)
         self.calibration_session = CalibrationSessionClient(client_wrapper=self._client_wrapper)
         self.agent = AgentClient(client_wrapper=self._client_wrapper)
         self.settings = SettingsClient(client_wrapper=self._client_wrapper)
@@ -262,7 +262,7 @@ class AsyncQDashApi:
         self.execution = AsyncExecutionClient(client_wrapper=self._client_wrapper)
         self.agent_session = AsyncAgentSessionClient(client_wrapper=self._client_wrapper)
         self.calibration = AsyncCalibrationClient(client_wrapper=self._client_wrapper)
-        self.calibration_pipeline = AsyncCalibrationPipelineClient(client_wrapper=self._client_wrapper)
+        self.calibration_run = AsyncCalibrationRunClient(client_wrapper=self._client_wrapper)
         self.calibration_session = AsyncCalibrationSessionClient(client_wrapper=self._client_wrapper)
         self.agent = AsyncAgentClient(client_wrapper=self._client_wrapper)
         self.settings = AsyncSettingsClient(client_wrapper=self._client_wrapper)

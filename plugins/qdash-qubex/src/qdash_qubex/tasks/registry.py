@@ -54,6 +54,7 @@ from qdash_qubex.tasks.measurement.check_thermal_excitation import CheckThermalE
 from qdash_qubex.tasks.measurement.ef_readout_classification import EFReadoutClassification
 from qdash_qubex.tasks.measurement.readout_classification import ReadoutClassification
 from qdash_qubex.tasks.one_qubit_coarse.check_adaptive_chevron import CheckAdaptiveChevron
+from qdash_qubex.tasks.one_qubit_coarse.check_adaptive_ramsey import CheckAdaptiveRamsey
 from qdash_qubex.tasks.one_qubit_coarse.check_chevron import CheckChevron
 from qdash_qubex.tasks.one_qubit_coarse.check_coarse_readout_params import CheckCoarseReadoutParams
 from qdash_qubex.tasks.one_qubit_coarse.check_hpi_pulse import CheckHPIPulse
@@ -115,6 +116,7 @@ CW_TASKS: Final[tuple[type[QubexTask], ...]] = (
 )
 ONE_QUBIT_COARSE_TASKS: Final[tuple[type[QubexTask], ...]] = (
     CheckAdaptiveChevron,
+    CheckAdaptiveRamsey,
     CheckChevron,
     CheckCoarseReadoutParams,
     CheckHPIPulse,
@@ -199,6 +201,7 @@ __all__ = [
     "CheckAdaptiveChevron",
     "CheckAdaptiveEFChevron",
     "CheckAdaptiveFHChevron",
+    "CheckAdaptiveRamsey",
     "CheckBellState",
     "CheckBellStateTomography",
     "CheckCKP",

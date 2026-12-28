@@ -24,10 +24,10 @@ export interface ExecutionGroupItem {
     children_omitted?: number | undefined;
     /** Set for a calibration session row */
     calibration_session?: (QDashApi.CalibrationSessionGroupSummary | null) | undefined;
-    /** The row's latest pipeline runs (at most 20), oldest first */
-    pipeline_runs?: QDashApi.CalibrationGroupPipelineRun[] | undefined;
+    /** The row's latest runs (at most 20), oldest first */
+    runs?: QDashApi.CalibrationGroupRun[] | undefined;
     /** Earlier runs left out */
-    pipeline_runs_omitted?: number | undefined;
+    runs_omitted?: number | undefined;
     /** The row's latest admitted agent sessions (at most 20), oldest first */
     nested_agent_sessions?: QDashApi.CalibrationGroupAgentSession[] | undefined;
     nested_agent_sessions_omitted?: number | undefined;

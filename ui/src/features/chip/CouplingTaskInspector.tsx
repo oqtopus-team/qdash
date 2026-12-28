@@ -1,11 +1,11 @@
-import type { Task } from "@/schemas";
+import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
 
 import { TaskInspectorPanel } from "./TaskInspectorPanel";
 
 interface CouplingTaskInspectorProps {
   couplingId: string;
   taskName: string;
-  task: Task | null;
+  task: ChipTaskRow | null;
   onOpenHistory: () => void;
   onClose: () => void;
 }

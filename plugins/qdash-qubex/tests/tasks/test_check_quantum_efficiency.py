@@ -181,6 +181,7 @@ def test_run_uses_qubex_default_amplitude_range_when_unset(
         ("shots", 0, "shots must be positive"),
         ("interval", float("nan"), "interval must be finite and positive"),
         ("readout_duration", 0.0, "readout_duration must be finite and positive"),
+        ("readout_duration", float("nan"), "readout_duration must be finite and positive"),
         ("amplitude_range", [0.01], "at least two"),
         ("amplitude_range", [0.02, 0.01], "strictly increasing"),
     ],

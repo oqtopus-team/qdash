@@ -1,22 +1,45 @@
 import type { ReactNode } from "react";
-import { createContext, useCallback, useContext, useState, useEffect, useMemo } from "react";
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useState,
+  useEffect,
+  useMemo,
+  useRef,
+} from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
 
 import type { Query, QueryClient } from "@tanstack/react-query";
-import { useLocation } from "@tanstack/react-router";
+import { useLocation, useRouter } from "@tanstack/react-router";
 
 import { useAuth } from "./AuthContext";
 
 import type { ProjectResponse, ProjectRole } from "@/schemas";
 
 import { useListProjects } from "@/client/projects/projects";
-import { getProjectId, getStoredProjectId, setActiveProjectId } from "@/lib/auth/session";
+import {
+  getAccessToken,
+  getProjectId,
+  getStoredProjectId,
+  setActiveProjectId,
+} from "@/lib/auth/session";
+import { disposeAllBrowseCaches, disposeBrowseProjectsNotIn } from "@/lib/browse/invalidation";
+import { isBrowseScopedQueryKey } from "@/lib/browse/scope";
+import { currentSearch, urlWithSearch } from "@/lib/navigation";
 
 interface ProjectContextType {
   currentProject: ProjectResponse | null;
   projects: ProjectResponse[];
   projectId: string | null;
+  /**
+   * The project views may browse now, or null while that is undecided. Before the provider has
+   * chosen a project it is the saved one, so a page can start on it at once, but never while the
+   * URL names another project, the user is known not to be a member, or the memberships of a new
+   * session are still unknown.
+   */
+  browseProjectId: string | null;
   role: ProjectRole | null;
   isOwner: boolean;
   isEditor: boolean;
@@ -75,20 +98,39 @@ function isProjectIndependentQuery(query: Query): boolean {
  * exist in both). Resetting, unlike invalidating, also clears the data shown while the refetch
  * runs and cancels requests still in flight, so a late answer for the previous project is never
  * written to the cache.
+ *
+ * Browse-scoped queries name their project in both the key and the request, so they are kept and
+ * shown again at once when the user returns to the project.
  */
 function resetProjectScopedQueries(queryClient: QueryClient) {
   void queryClient.resetQueries({
-    predicate: (query) => !isProjectIndependentQuery(query),
+    predicate: (query) =>
+      !isProjectIndependentQuery(query) && !isBrowseScopedQueryKey(query.queryKey),
   });
+}
+
+/** The project a query string names, or null. */
+function projectParam(search: string): string | null {
+  return new URLSearchParams(search).get("project");
 }
 
 export function ProjectProvider({ children }: { children: ReactNode }) {
   const { user, accessToken, loading: authLoading, userLoading } = useAuth();
   const queryClient = useQueryClient();
+  const { history } = useRouter();
   const pathname = useLocation({ select: (location) => location.pathname });
   const searchStr = useLocation({ select: (location) => location.searchStr });
   const [urlProjectId, setUrlProjectId] = useState<string | null>(null);
   const [urlProjectInitialized, setUrlProjectInitialized] = useState(false);
+  // A navigation that names a project counts from this very render, before the page it opens can
+  // ask for anything. Later writes of the provider itself reach the router's location with a
+  // delay, so a location the history has already moved on from is ignored.
+  const [seenSearchStr, setSeenSearchStr] = useState(searchStr);
+  if (searchStr !== seenSearchStr) {
+    setSeenSearchStr(searchStr);
+    const named = projectParam(searchStr);
+    if (named && named === projectParam(history.location.search)) setUrlProjectId(named);
+  }
   const [currentProject, setCurrentProject] = useState<ProjectResponse | null>(null);
   const [projectId, setProjectId] = useState<string | null>(null);
   const [pendingProjectId, setPendingProjectId] = useState<string | null>(null);
@@ -110,6 +152,65 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     [projectsData?.data?.projects],
   );
 
+  // Set from a change of session until its memberships are known. Until then neither the
+  // previous session's list nor the saved project says what may be shown.
+  const [membershipsPending, setMembershipsPending] = useState(false);
+
+  // What was browsed in a project the user cannot open goes as soon as the memberships are known.
+  useEffect(() => {
+    if (!projectsData) return;
+    const memberships = new Set(projects.map((project) => project.project_id));
+    disposeBrowseProjectsNotIn(queryClient, memberships);
+    setMembershipsPending(false);
+  }, [projects, projectsData, queryClient]);
+
+  const username = user?.username;
+  const browsingUser = useRef<string | undefined>(undefined);
+
+  // The token the cached answers were asked with. The cookie is shared by every tab and reports
+  // no change, so another tab may have signed out, or signed someone else in, meanwhile.
+  const sessionToken = useRef<string | null>(null);
+  const followSession = useCallback(() => {
+    const token = getAccessToken();
+    const previous = sessionToken.current;
+    if (token === previous) return;
+    sessionToken.current = token;
+    if (previous === null) return;
+
+    disposeAllBrowseCaches(queryClient);
+    browsingUser.current = undefined;
+    setMembershipsPending(true);
+    setCurrentProject(null);
+    setProjectId(null);
+    if (token) {
+      // Everything else was answered for the previous session too, the user and the project list
+      // first of all; what is on screen is asked for again.
+      void queryClient.resetQueries();
+    } else {
+      // Nothing can be asked for without a session.
+      for (const query of queryClient.getQueryCache().getAll()) query.reset();
+    }
+  }, [queryClient]);
+  useEffect(() => {
+    followSession();
+    window.addEventListener("focus", followSession);
+    document.addEventListener("visibilitychange", followSession);
+    return () => {
+      window.removeEventListener("focus", followSession);
+      document.removeEventListener("visibilitychange", followSession);
+    };
+    // `accessToken` changes when this tab itself signs in or out.
+  }, [accessToken, followSession]);
+
+  // The server may also name another user for the same token.
+  useEffect(() => {
+    if (!username) return;
+    if (browsingUser.current && browsingUser.current !== username) {
+      disposeAllBrowseCaches(queryClient);
+    }
+    browsingUser.current = username;
+  }, [queryClient, username]);
+
   const writeProjectToUrl = useCallback(
     (
       nextProjectId: string,
@@ -117,12 +218,15 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       options: { clearProjectScopedParams?: boolean } = {},
     ) => {
       try {
-        const url = new URL(window.location.href);
-        url.searchParams.set("project", nextProjectId);
+        // The router writes a navigation to the URL a moment later. Without the flush, a page that
+        // has just put its default chip in the URL would lose it to the older URL read here.
+        history.flush();
+        const params = new URLSearchParams(currentSearch());
+        params.set("project", nextProjectId);
         if (options.clearProjectScopedParams) {
-          for (const key of PROJECT_SCOPED_QUERY_PARAMS) url.searchParams.delete(key);
+          for (const key of PROJECT_SCOPED_QUERY_PARAMS) params.delete(key);
         }
-        const nextUrl = `${url.pathname}?${url.searchParams.toString()}${url.hash}`;
+        const nextUrl = urlWithSearch(params);
         if (mode === "push") {
           window.history.pushState(null, "", nextUrl);
         } else {
@@ -133,27 +237,24 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
         console.warn("Failed to update project URL state:", error);
       }
     },
-    [],
+    [history],
   );
 
   const clearProjectFromUrl = useCallback(() => {
     try {
-      const url = new URL(window.location.href);
-      url.searchParams.delete("project");
-      const query = url.searchParams.toString();
-      const nextUrl = `${url.pathname}${query ? `?${query}` : ""}${url.hash}`;
-      window.history.replaceState(null, "", nextUrl);
+      history.flush();
+      const params = new URLSearchParams(currentSearch());
+      params.delete("project");
+      window.history.replaceState(null, "", urlWithSearch(params));
       setUrlProjectId(null);
     } catch (error) {
       console.warn("Failed to clear project URL state:", error);
     }
-  }, []);
+  }, [history]);
 
   const readProjectFromUrl = useCallback(() => {
-    const nextUrlProjectId = new URLSearchParams(window.location.search).get("project");
-    setUrlProjectId(nextUrlProjectId);
+    setUrlProjectId(projectParam(currentSearch()));
     setUrlProjectInitialized(true);
-    return nextUrlProjectId;
   }, []);
 
   useEffect(() => {
@@ -162,26 +263,19 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("popstate", readProjectFromUrl);
   }, [readProjectFromUrl]);
 
-  useEffect(() => {
-    const currentUrlProjectId = readProjectFromUrl();
-    if (!projectId) return;
-    if (currentUrlProjectId !== projectId) {
-      writeProjectToUrl(projectId);
-    }
-  }, [pathname, projectId, readProjectFromUrl, writeProjectToUrl]);
-
-  // A navigation that rewrites the query string on the same page, such as a link to
-  // `/settings?tab=project` from Settings, can drop `project`. Put the tab's project back, so a
-  // reload or a copied link stays in it; a URL naming another project is left to the selection.
+  // A navigation to another page, or one that rewrites the query string such as a link to
+  // `/settings?tab=project`, can drop `project`. Put the tab's project back, so a reload or a
+  // copied link stays in it; a URL naming another project is left to the selection.
   useEffect(() => {
     if (!projectId) return;
-    if (!new URLSearchParams(window.location.search).has("project")) {
-      writeProjectToUrl(projectId);
-    }
-  }, [searchStr, projectId, writeProjectToUrl]);
+    history.flush();
+    const namedProjectId = projectParam(currentSearch());
+    if (namedProjectId) setUrlProjectId(namedProjectId);
+    else writeProjectToUrl(projectId);
+  }, [history, pathname, searchStr, projectId, writeProjectToUrl]);
 
   useEffect(() => {
-    if (!urlProjectInitialized || !projects.length) return;
+    if (!urlProjectInitialized || membershipsPending || !projects.length) return;
 
     const listed = (id: string | null | undefined) =>
       id ? (projects.find((p) => p.project_id === id) ?? null) : null;
@@ -215,6 +309,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   }, [
     projectId,
     authLoading,
+    membershipsPending,
     projects,
     queryClient,
     urlProjectId,
@@ -230,6 +325,8 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     if (authLoading) return;
 
     if (!accessToken) {
+      disposeAllBrowseCaches(queryClient);
+      browsingUser.current = undefined;
       setCurrentProject(null);
       setProjectId(null);
       setActiveProjectId(null);
@@ -248,6 +345,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     clearProjectFromUrl,
     isLoading,
     projects.length,
+    queryClient,
     urlProjectInitialized,
   ]);
 
@@ -319,11 +417,21 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
     projectId === null && projects.length > 0 && (authLoading || userLoading);
   const loading = isLoading || awaitingSelection;
 
+  const linkedProjectId = urlProjectInitialized ? urlProjectId : projectParam(currentSearch());
+  const candidateId = projectId ?? getProjectId();
+  const isKnownNonMember =
+    projectsData !== undefined && !projects.some((p) => p.project_id === candidateId);
+  const browseProjectId =
+    membershipsPending || isKnownNonMember || (linkedProjectId && linkedProjectId !== candidateId)
+      ? null
+      : candidateId;
+
   const value = useMemo<ProjectContextType>(
     () => ({
       currentProject: activeProject,
       projects,
       projectId,
+      browseProjectId,
       role,
       isOwner,
       isEditor,
@@ -338,6 +446,7 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
       activeProject,
       projects,
       projectId,
+      browseProjectId,
       role,
       isOwner,
       isEditor,
@@ -351,6 +460,11 @@ export function ProjectProvider({ children }: { children: ReactNode }) {
   );
 
   return <ProjectContext.Provider value={value}>{children}</ProjectContext.Provider>;
+}
+
+/** The project context, or null outside a `ProjectProvider`. */
+export function useProjectOptional(): ProjectContextType | null {
+  return useContext(ProjectContext) ?? null;
 }
 
 export function useProject() {

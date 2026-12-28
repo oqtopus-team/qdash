@@ -1,8 +1,8 @@
 """The runtime surface calibration steps and their execution helpers use.
 
-Steps receive the run's ``ExecutionRuntime`` as ``session``, but depend only on
+Steps receive the run's ``CalibrationRuntime`` as ``session``, but depend only on
 :class:`StepRuntime`, so neither the steps package nor the helpers it calls import
-the runtime that runs them. ``ExecutionRuntime`` satisfies this protocol structurally.
+the runtime that runs them. ``CalibrationRuntime`` satisfies this protocol structurally.
 
 This module lives directly under ``_internal``, whose ``__init__`` imports nothing, so
 importing it initializes no other package.

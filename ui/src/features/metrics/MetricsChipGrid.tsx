@@ -11,8 +11,8 @@ interface MetricsChipGridProps extends QubitMetricsGridProps {
 }
 
 /**
- * The metric's chip view with the `Grid` / `Canvas (Beta)` switch. The DOM grids stay the
- * default; the choice is shared with the Chip page.
+ * The metric's chip view with the `Canvas` / `Grid` switch. Canvas is the default; the choice
+ * is shared with the Chip page.
  */
 export function MetricsChipGrid({ metricType, ...props }: MetricsChipGridProps) {
   const [renderer, setRenderer] = useChipGridRenderer();

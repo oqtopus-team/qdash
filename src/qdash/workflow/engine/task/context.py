@@ -1,13 +1,4 @@
-"""TaskContext - Lightweight task context without facade bloat.
-
-This module provides the TaskContext class that directly holds TaskStateManager
-and TaskExecutor without the sync overhead of the old TaskManager facade.
-
-The key difference from TaskManager:
-- No bidirectional sync (_sync_to/_sync_from) on every method call
-- Direct property access to state (no copying)
-- Cleaner, more traceable code path
-"""
+"""TaskRunContext: the task state of a set of targets and the task runner that runs on it."""
 
 import json
 import logging
@@ -20,11 +11,11 @@ from qdash.datamodel.task import CalibDataModel, TaskResultModel
 from qdash.plugin_sdk import TaskTypes
 from qdash.repository import FilesystemCalibDataSaver
 from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
-from qdash.workflow.engine.task.executor import TaskExecutor
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.result_processor import TaskResultProcessor
-from qdash.workflow.engine.task.snapshot_loader import SnapshotParameterLoader
-from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.inputs.snapshot_loader import SnapshotParameterLoader
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.runner import TaskRunner
+from qdash.workflow.engine.task.state import TaskState
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -32,11 +23,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-class TaskContext:
-    """Lightweight task context without facade bloat.
+class TaskRunContext:
+    """The task state and task runner for runs on ``qids`` within one Execution.
 
-    This class directly holds TaskStateManager and TaskExecutor,
-    eliminating the sync overhead of the old TaskManager.
+    ExecutionRunner keeps one for the whole Execution and builds a fresh one for each
+    task call (see :func:`~qdash.workflow.engine.task_run_context.build_task_run_context`).
 
     Attributes
     ----------
@@ -48,15 +39,16 @@ class TaskContext:
         Execution identifier
     calib_dir : str
         Calibration data directory
-    state : TaskStateManager
+    state : TaskState
         Direct access to task state (no sync needed)
-    executor : TaskExecutor
-        Task executor for running calibration tasks
+    runner : TaskRunner
+        Runs calibration tasks on ``state``
+
     Example
     -------
     Production usage::
 
-        session = TaskContext(
+        session = TaskRunContext(
             username="alice",
             execution_id="20240101-001",
             qids=["0", "1"],
@@ -68,15 +60,15 @@ class TaskContext:
 
     Testing with dependency injection::
 
-        mock_state = MagicMock(spec=TaskStateManager)
-        mock_executor = MagicMock(spec=TaskExecutor)
-        session = TaskContext(
+        mock_state = MagicMock(spec=TaskState)
+        mock_runner = MagicMock(spec=TaskRunner)
+        session = TaskRunContext(
             username="test",
             execution_id="test-001",
             qids=["0"],
             calib_dir="/tmp/test",
-            state_manager=mock_state,
-            executor=mock_executor,
+            state=mock_state,
+            runner=mock_runner,
         )
     """
 
@@ -87,15 +79,14 @@ class TaskContext:
         qids: list[str],
         calib_dir: str,
         *,
-        state_manager: TaskStateManager | None = None,
+        state: TaskState | None = None,
         data_saver: FilesystemCalibDataSaver | None = None,
-        executor: TaskExecutor | None = None,
+        runner: TaskRunner | None = None,
         result_processor: TaskResultProcessor | None = None,
         history_recorder: TaskHistoryRecorder | None = None,
         context_id: str | None = None,
         snapshot_loader: SnapshotParameterLoader | None = None,
         source_task_id: str | None = None,
-        force_update_params: bool = False,
         update_calibration_parameters: bool = True,
         mux_mapping: "MuxMapping | None" = None,
     ) -> None:
@@ -103,17 +94,17 @@ class TaskContext:
         self.username = username
         self.execution_id = execution_id
         self.calib_dir = calib_dir
-        # Initialize state manager (the source of truth)
+        # Initialize task state (the source of truth)
         # Use injected or create default
-        self.state: TaskStateManager = state_manager or TaskStateManager(qids=qids)
+        self.state: TaskState = state or TaskState(qids=qids)
 
         # Initialize data saver
         self.data_saver = data_saver or FilesystemCalibDataSaver(calib_dir)
 
-        # Initialize executor with state manager
+        # Initialize task runner with task state
         # Use injected or create default
-        self.executor = executor or TaskExecutor(
-            state_manager=self.state,
+        self.runner = runner or TaskRunner(
+            state=self.state,
             calib_dir=calib_dir,
             execution_id=execution_id,
             task_manager_id=self.id,
@@ -123,13 +114,12 @@ class TaskContext:
             data_saver=self.data_saver,
             snapshot_loader=snapshot_loader,
             source_task_id=source_task_id,
-            force_update_params=force_update_params,
             update_calibration_parameters=update_calibration_parameters,
             mux_mapping=mux_mapping,
         )
 
-        # Initialize containers for coupling qids (only if state_manager was not injected)
-        if state_manager is None:
+        # Initialize containers for coupling qids (only if state was not injected)
+        if state is None:
             for qid in qids:
                 if self._is_coupling_format(qid):
                     self.state.calib_data.coupling[qid] = {}
@@ -138,12 +128,12 @@ class TaskContext:
 
     @property
     def task_result(self) -> TaskResultModel:
-        """Get task result directly from state manager."""
+        """Get task result directly from task state."""
         return self.state.task_result
 
     @property
     def calib_data(self) -> CalibDataModel:
-        """Get calibration data directly from state manager."""
+        """Get calibration data directly from task state."""
         return self.state.calib_data
 
     # === Format Checking ===
@@ -161,7 +151,7 @@ class TaskContext:
     def set_upstream_task_ids_by_qid(
         self, upstream_ids: Mapping[str, str], fallback_task_id: str = ""
     ) -> None:
-        """Set per-qid upstream task IDs; see TaskStateManager for the rules."""
+        """Set per-qid upstream task IDs; see TaskState for the rules."""
         self.state.set_upstream_task_ids_by_qid(upstream_ids, fallback_task_id)
 
     # === Figure/Data Saving ===
@@ -175,7 +165,8 @@ class TaskContext:
         qid: str = "",
     ) -> None:
         """Save figures for a task."""
-        override_dir = savedir or None
+        # Absolute, so the recorded paths never read as relative to the calibration data root.
+        override_dir = str(Path(savedir).absolute()) if savedir else None
         png_paths, json_paths = self.data_saver.save_figures(
             figures,
             task_name,

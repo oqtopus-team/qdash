@@ -17,9 +17,9 @@ from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import BackendCapability, BaseBackend, WiringCapability
-from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
-from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
-from qdash.workflow.engine.scheduler.one_qubit_types import BOX_MIXED, BOX_STANDALONE
+from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
+from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
+from qdash.workflow.engine.scheduler.one_qubit.types import BOX_MIXED, BOX_STANDALONE
 from qdash.workflow.engine.scheduler.wiring import (
     declared_wiring_path,
     load_optional_wiring_config,

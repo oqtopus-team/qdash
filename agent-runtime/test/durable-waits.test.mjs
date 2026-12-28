@@ -198,12 +198,12 @@ test("a wait parks between polls and ends with the pi CLI's result", async () =>
   }
 });
 
-test("a pipeline step's execution waits for the whole pipeline, as the client does", async () => {
+test("a step's execution waits for the whole calibration run, as the client does", async () => {
   requests.length = 0;
   serve(
     "/executions/e1",
-    execution("completed", { pipeline: { status: "running" } }),
-    execution("completed", { pipeline: { status: "completed" } }),
+    execution("completed", { run_progress: { status: "running" } }),
+    execution("completed", { run_progress: { status: "completed" } }),
   );
   const chat = await open();
   try {
@@ -214,7 +214,7 @@ test("a pipeline step's execution waits for the whole pipeline, as the client do
     assert.equal((await submission.wait(context)).status, "done");
     const message = await result(chat.conversation);
     assert.equal(message.isError, false);
-    assert.equal(JSON.parse(text(message)).pipeline.status, "completed");
+    assert.equal(JSON.parse(text(message)).run_progress.status, "completed");
     assert.equal(requests.length, 2);
   } finally {
     await chat.harness.close(context);

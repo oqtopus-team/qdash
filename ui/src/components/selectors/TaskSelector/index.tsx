@@ -14,6 +14,8 @@ interface TaskSelectorProps {
   disabled?: boolean;
   /** Id for the search input so a visible `<label htmlFor>` can name it */
   inputId?: string;
+  /** `sm` lines up with `input-sm` fields */
+  size?: "sm";
 }
 
 const PLACEHOLDER = "Select a task";
@@ -27,6 +29,7 @@ export function TaskSelector({
   onTaskSelect,
   disabled = false,
   inputId,
+  size,
 }: TaskSelectorProps) {
   const options = useMemo(
     () => tasks.map((task) => ({ value: task.name, label: task.name })),
@@ -41,6 +44,7 @@ export function TaskSelector({
       placeholder={PLACEHOLDER}
       disabled={disabled}
       id={inputId}
+      className={size === "sm" ? "input-sm" : undefined}
       aria-label={inputId ? undefined : "Task"}
     />
   );

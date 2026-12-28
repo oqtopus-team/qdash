@@ -14,11 +14,11 @@ from tests.qdash.workflow.task_call_helpers import effective_settings, names, se
 bringup_module = importlib.import_module("qdash_qubex.templates.bringup")
 
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 def test_bringup_configures_muxes_before_measurements(monkeypatch) -> None:
-    install_fake_session(monkeypatch, bringup_module, FakeCalibService)
+    install_fake_session(monkeypatch, bringup_module, FakeSession)
 
     result = bringup_module.bringup(
         username="alice",
@@ -57,7 +57,7 @@ def test_bringup_step_accepts_resonator_assignment_order() -> None:
 
 
 def test_bringup_template_passes_template_task_list(monkeypatch) -> None:
-    install_fake_session(monkeypatch, bringup_module, FakeCalibService)
+    install_fake_session(monkeypatch, bringup_module, FakeSession)
 
     result = bringup_module.bringup(username="alice", chip_id="16Q-test", mux_ids=[0])
 
@@ -65,13 +65,13 @@ def test_bringup_template_passes_template_task_list(monkeypatch) -> None:
 
 
 def test_bringup_template_preserves_task_specific_acquisition_settings(monkeypatch) -> None:
-    install_fake_session(monkeypatch, bringup_module, FakeCalibService)
+    install_fake_session(monkeypatch, bringup_module, FakeSession)
 
     result = bringup_module.bringup(username="alice", chip_id="16Q-test", mux_ids=[0])
 
-    assert FakeCalibService.last_kwargs is not None
-    assert "task_parameters" not in FakeCalibService.last_kwargs
-    assert FakeCalibService.last_kwargs["default_run_parameters"] == {
+    assert FakeSession.last_kwargs is not None
+    assert "task_parameters" not in FakeSession.last_kwargs
+    assert FakeSession.last_kwargs["default_run_parameters"] == {
         "readout_duration": 1024,
         "interval": 150 * 1024,
     }
@@ -88,7 +88,7 @@ def test_bringup_template_preserves_task_specific_acquisition_settings(monkeypat
 
 
 def test_bringup_template_requires_explicit_mux_ids(monkeypatch) -> None:
-    install_fake_session(monkeypatch, bringup_module, FakeCalibService)
+    install_fake_session(monkeypatch, bringup_module, FakeSession)
 
     with pytest.raises(ValueError, match="mux_ids is required"):
         bringup_module.bringup(username="alice", chip_id="16Q-test")

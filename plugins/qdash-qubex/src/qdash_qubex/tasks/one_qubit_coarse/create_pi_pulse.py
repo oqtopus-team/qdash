@@ -123,9 +123,9 @@ class CreatePIPulse(QubexTask):
             result = exp.calibrate_pi_pulse(
                 targets=[label],
                 n_rotations=1,
-                duration=self.run_parameters["pi_duration"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                duration=self.run_int("pi_duration"),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
             )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

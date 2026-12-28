@@ -46,9 +46,11 @@ if "prefect" not in sys.modules:
     sys.modules["prefect.events.schemas.events"] = MagicMock()
 
 import mongomock
+import mongomock.aggregate
 import pytest
 from pymongo import IndexModel
 from pymongo.database import Database
+from pymongo.errors import OperationFailure
 
 # Configure pytest-asyncio
 pytest_plugins = ("pytest_asyncio",)
@@ -75,6 +77,10 @@ os.environ.setdefault("CALIB_DATA_PATH", "/tmp/calib")
 os.environ.pop("QDASH_CONFIG_DIR", None)
 # Nor a developer's configuration override layer.
 os.environ.pop("QDASH_CONFIG_OVERRIDE_DIR", None)
+# Nor a developer's QDash home, which moves the plugin data directories under it.
+os.environ.pop("QDASH_HOME", None)
+# Nor a developer's Qubex tree, which would win over the CONFIG_PATH a test sets.
+os.environ.pop("QUBEX_CONFIG_PATH", None)
 os.environ.setdefault("QPU_DATA_PATH", "/tmp/qpu")
 os.environ.setdefault("OPENAI_API_KEY", "test-openai-key")
 # Tests read the default Agent model files unless they select a profile.
@@ -125,6 +131,33 @@ def _patched_create_indexes(self: Any, indexes: list[IndexModel], session: Any =
     return names
 
 
+_mongomock_parse = mongomock.aggregate._Parser.parse
+
+
+def _parse_expression(self: Any, expression: Any) -> Any:
+    """Evaluate the string operators of the task result list, which mongomock lacks.
+
+    Like MongoDB, ``$strLenCP`` rejects a null, ``$trim`` rejects anything else that is no
+    string, and ``$and`` stops at the first false operand.
+    """
+    if not isinstance(expression, dict) or len(expression) != 1:
+        return _mongomock_parse(self, expression)
+    [(operator, operand)] = expression.items()
+    if operator == "$and":
+        return all(self._parse_to_bool(value) for value in operand)
+    if operator == "$type":
+        value = self.parse(operand)
+        return "string" if isinstance(value, str) else type(value).__name__
+    if operator not in {"$strLenCP", "$trim"}:
+        return _mongomock_parse(self, expression)
+    value = self.parse(operand["input"] if operator == "$trim" else operand)
+    if operator == "$trim" and value is None:
+        return None
+    if not isinstance(value, str):
+        raise OperationFailure(f"{operator} requires a string argument, found: {type(value)}")
+    return len(value) if operator == "$strLenCP" else value.strip()
+
+
 @pytest.fixture
 def reset_topology_config_caches() -> Generator[None, None, None]:
     """Clear topology, metrics and plugin-config caches around a test that swaps the config dir.
@@ -171,7 +204,10 @@ def init_db() -> Generator[Database[Any], None, None]:
     client: mongomock.MongoClient[dict[str, Any]] = mongomock.MongoClient()
     db_name = "qdash_test"
 
-    with patch.object(mongomock.Collection, "create_indexes", _patched_create_indexes):
+    with (
+        patch.object(mongomock.Collection, "create_indexes", _patched_create_indexes),
+        patch.object(mongomock.aggregate._Parser, "parse", _parse_expression),
+    ):
         set_test_client(client, db_name=db_name)
         db = client[db_name]
         yield db

@@ -500,6 +500,213 @@
         "task_type": "qubit"
       },
       {
+        "class_name": "CheckAdaptiveRamsey",
+        "description": "Fits a short Y-axis Ramsey sweep, then uses its qubit frequency estimate as the reference for a longer sweep. A rejected long fit falls back to the short fit. Both measured sweeps are saved for inspection.",
+        "documentation": {
+          "description": "Fits a short Y-axis Ramsey sweep, then uses its qubit frequency estimate as the reference for a longer sweep. A rejected long fit falls back to the short fit. Both measured sweeps are saved for inspection.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "A calibrated control frequency, readout amplitude, and half-pi pulse.",
+            "Rabi parameters from CheckRabi with the current readout duration.",
+            "An initial control frequency whose error plus the detuning stays within the Nyquist limit of the delay sweep (0.5 / delay step, 5 MHz for the default initial sweep); a larger offset aliases to a wrong frequency."
+          ],
+          "when_to_use": "Refine the control frequency and estimate T2* after calibrating a half-pi pulse."
+        },
+        "file_path": "one_qubit_coarse/check_adaptive_ramsey.py",
+        "input_parameters": {
+          "control_amplitude": {
+            "default_value": null,
+            "parameter_name": "control_amplitude",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "control_frequency": {
+            "default_value": null,
+            "description": "Calibrated GE control frequency",
+            "fallback_parameter_names": [
+              "qubit_frequency"
+            ],
+            "resolution": "database_required",
+            "unit": "GHz",
+            "user_override": "allowed"
+          },
+          "hpi_amplitude": {
+            "default_value": null,
+            "description": "HPI pulse amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "hpi_duration": {
+            "default_value": null,
+            "description": "HPI pulse duration",
+            "resolution": "database_required",
+            "unit": "ns",
+            "user_override": "allowed"
+          },
+          "maximum_rabi_frequency": {
+            "default_value": null,
+            "parameter_name": "maximum_rabi_frequency",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "MHz/a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_amplitude": {
+            "default_value": null,
+            "parameter_name": "rabi_amplitude",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_angle": {
+            "default_value": null,
+            "parameter_name": "rabi_angle",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "rad",
+            "user_override": "allowed"
+          },
+          "rabi_distance": {
+            "default_value": null,
+            "parameter_name": "rabi_distance",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_noise": {
+            "default_value": null,
+            "parameter_name": "rabi_noise",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_offset": {
+            "default_value": null,
+            "parameter_name": "rabi_offset",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_phase": {
+            "default_value": null,
+            "parameter_name": "rabi_phase",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "rabi_r2": {
+            "default_value": null,
+            "parameter_name": "rabi_r2",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "",
+            "user_override": "allowed"
+          },
+          "rabi_reference_phase": {
+            "default_value": null,
+            "parameter_name": "rabi_reference_phase",
+            "qid_role": "self",
+            "resolution": "database_required",
+            "ui_group": "Rabi normalization",
+            "ui_group_collapsed": true,
+            "unit": "a.u.",
+            "user_override": "allowed"
+          },
+          "readout_amplitude": {
+            "default_value": null,
+            "description": "Readout pulse amplitude",
+            "resolution": "database_required",
+            "unit": "a.u.",
+            "user_override": "allowed"
+          }
+        },
+        "name": "CheckAdaptiveRamsey",
+        "output_parameters": [
+          "ramsey_frequency",
+          "qubit_frequency",
+          "t2_star"
+        ],
+        "run_parameters": {
+          "coarse_detuning": {
+            "description": "Drive detuning from the initial control frequency",
+            "unit": "GHz",
+            "value": 0.001,
+            "value_type": "float"
+          },
+          "coarse_time_range": {
+            "description": "Delay sweep for the initial Ramsey measurement",
+            "unit": "ns",
+            "value": [
+              0,
+              10001,
+              100
+            ],
+            "value_type": "np.arange"
+          },
+          "fine_detuning": {
+            "description": "Drive detuning from the initial Ramsey estimate",
+            "unit": "GHz",
+            "value": 0.0002,
+            "value_type": "float"
+          },
+          "fine_time_range": {
+            "description": "Delay sweep for the refined Ramsey measurement",
+            "unit": "ns",
+            "value": [
+              0,
+              50001,
+              500
+            ],
+            "value_type": "np.arange"
+          },
+          "interval": {
+            "description": "Time between shots in either sweep",
+            "unit": "ns",
+            "value": 153600.0,
+            "value_type": "float"
+          },
+          "readout_duration": {
+            "description": "Readout pulse duration shared by the Qubex calibration session.",
+            "unit": "ns",
+            "value": 1024,
+            "value_type": "float"
+          },
+          "shots": {
+            "description": "Shots per delay in each Ramsey sweep",
+            "unit": "a.u.",
+            "value": 1024,
+            "value_type": "int"
+          }
+        },
+        "task_type": "qubit"
+      },
+      {
         "class_name": "CheckBellState",
         "description": "Prepares a Bell state with a control Y90 and the stored ZX90 gate and plots the Z-basis outcome probabilities, raw and readout-mitigated. It writes no calibration values.",
         "documentation": {
@@ -3925,8 +4132,16 @@
       },
       {
         "class_name": "CheckJAZZ",
-        "description": "Measure ZZ for a coupling; the first qid is measured, the second is the spectator.",
-        "documentation": null,
+        "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the measured qubit with simultaneous pi pulses on both qubits) and writes the signed static_zz_interaction in kHz.",
+        "documentation": {
+          "description": "Measures the static ZZ interaction with a JAZZ echo sequence (Ramsey on the measured qubit with simultaneous pi pulses on both qubits) and writes the signed static_zz_interaction in kHz.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "The first qid is the measured qubit and the second the spectator.",
+            "Both qubits have Rabi parameters, control_frequency (or qubit_frequency), hpi_amplitude, hpi_duration, readout_frequency (or resonator_frequency), and readout_amplitude stored."
+          ],
+          "when_to_use": "Run it to quantify residual ZZ crosstalk on a coupling. Use CheckCouplingStrength instead to also estimate the qubit-qubit coupling strength."
+        },
         "file_path": "two_qubit/check_jazz.py",
         "input_parameters": {
           "control_control_amplitude": {
@@ -4270,8 +4485,15 @@
       },
       {
         "class_name": "CheckNoise",
-        "description": "Task to check the noise.",
-        "documentation": null,
+        "description": "Captures the readout signal of every qubit in the session with the Qubex noise check, without a drive or readout tone. It writes no calibration values and attaches no figure to the task result.",
+        "documentation": {
+          "description": "Captures the readout signal of every qubit in the session with the Qubex noise check, without a drive or readout tone. It writes no calibration values and attaches no figure to the task result.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "The boxes are connected and configured, for example by ConfigureAll."
+          ],
+          "when_to_use": "Run it during box setup to confirm that the readout capture path of the selected qubits works before spectroscopy."
+        },
         "file_path": "box_setup/check_noise.py",
         "input_parameters": {},
         "name": "CheckNoise",
@@ -5818,8 +6040,15 @@
       },
       {
         "class_name": "CheckStatus",
-        "description": "Task to check the status of the experiment.",
-        "documentation": null,
+        "description": "Logs the link, clock, and configuration status of the session's boxes. It writes no calibration values, and an NG status is only logged; it does not fail the task.",
+        "documentation": {
+          "description": "Logs the link, clock, and configuration status of the session's boxes. It writes no calibration values, and an NG status is only logged; it does not fail the task.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "The session is connected to its boxes; otherwise only a warning is logged."
+          ],
+          "when_to_use": "Run it when measurements fail or look wrong, to check in the execution logs whether a box lost its link, clock synchronization, or pushed settings."
+        },
         "file_path": "box_setup/check_status.py",
         "input_parameters": {},
         "name": "CheckStatus",
@@ -7353,9 +7582,9 @@
       },
       {
         "class_name": "CorrectCaptureDelay",
-        "description": "MUX-level task that sweeps the readout capture delay with a fixed readout tone and picks a delay that centers the readout pulse in the capture window. It writes capture_delay (and capture_delay_word on QuEL-1) for every qubit of the MUX and updates the Qubex params files.",
+        "description": "MUX-level task that sweeps the readout capture delay with a fixed readout tone and picks a delay that centers the readout pulse in the capture window. For every qubit of the MUX it writes capture_delay (128 ns units) and capture_delay_word (8 ns units) on QuEL-1, or capture_delay_ns (ns) on QuEL-3. It updates the Qubex capture_delay.yaml params file, plus capture_delay_word.yaml on QuEL-1.",
         "documentation": {
-          "description": "MUX-level task that sweeps the readout capture delay with a fixed readout tone and picks a delay that centers the readout pulse in the capture window. It writes capture_delay (and capture_delay_word on QuEL-1) for every qubit of the MUX and updates the Qubex params files.",
+          "description": "MUX-level task that sweeps the readout capture delay with a fixed readout tone and picks a delay that centers the readout pulse in the capture window. For every qubit of the MUX it writes capture_delay (128 ns units) and capture_delay_word (8 ns units) on QuEL-1, or capture_delay_ns (ns) on QuEL-3. It updates the Qubex capture_delay.yaml params file, plus capture_delay_word.yaml on QuEL-1.",
           "evaluation_guidance": "",
           "prerequisites": [
             "None from calibration storage. The default tone sits 0.25 GHz above the readout box's default resonator spectroscopy range, away from the resonators."
@@ -7367,7 +7596,8 @@
         "name": "CorrectCaptureDelay",
         "output_parameters": [
           "capture_delay",
-          "capture_delay_word"
+          "capture_delay_word",
+          "capture_delay_ns"
         ],
         "run_parameters": {
           "capture_delay_ns_range": {
@@ -9031,8 +9261,15 @@
       },
       {
         "class_name": "DumpBox",
-        "description": "DumpBox class to dump the box information.",
-        "documentation": null,
+        "description": "Reads the current hardware configuration of each box in the session through the Qubex box dump. It writes no calibration values and attaches no dump to the task result.",
+        "documentation": {
+          "description": "Reads the current hardware configuration of each box in the session through the Qubex box dump. It writes no calibration values and attaches no dump to the task result.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "The session's boxes are reachable and their Qubex backend supports box dumps."
+          ],
+          "when_to_use": "Run it when debugging box setup, to check that every box answers a dump."
+        },
         "file_path": "box_setup/dump_box.py",
         "input_parameters": {},
         "name": "DumpBox",
@@ -9154,8 +9391,15 @@
       },
       {
         "class_name": "LinkUp",
-        "description": "Task to link up the box.",
-        "documentation": null,
+        "description": "Links up every box in the session and synchronizes their clocks. It measures nothing and writes no calibration values.",
+        "documentation": {
+          "description": "Links up every box in the session and synchronizes their clocks. It measures nothing and writes no calibration values.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "The session's boxes are powered on, reachable, and use a backend with link-up."
+          ],
+          "when_to_use": "Run it at the start of box setup to check box links and synchronize clocks before Configure or ConfigureAll. On QuEL-1, recover a dropped link with relinkup first."
+        },
         "file_path": "box_setup/link_up.py",
         "input_parameters": {},
         "name": "LinkUp",
@@ -9458,15 +9702,23 @@
       },
       {
         "class_name": "ReadoutConfigure",
-        "description": "Task to configure the box.",
-        "documentation": null,
+        "description": "Reloads the chip's experiment system from the Qubex config files, leaves out the readout frequencies of all qubits not listed in the qubits run parameter, and pushes the settings to the session's boxes. It measures nothing and writes no calibration values.",
+        "documentation": {
+          "description": "Reloads the chip's experiment system from the Qubex config files, leaves out the readout frequencies of all qubits not listed in the qubits run parameter, and pushes the settings to the session's boxes. It measures nothing and writes no calibration values.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "The chip's Qubex config and params files exist.",
+            "The qubits run parameter lists qubit IDs; with an empty list the task pushes no settings."
+          ],
+          "when_to_use": "Run it to apply changed readout settings to selected qubits. Control settings are pushed from the config files too; use Configure to push a single qubit."
+        },
         "file_path": "box_setup/readout_configure.py",
         "input_parameters": {},
         "name": "ReadoutConfigure",
         "output_parameters": [],
         "run_parameters": {
           "qubits": {
-            "description": "List of muxes to update readout settings",
+            "description": "List of qubit IDs to update readout settings",
             "unit": "a.u.",
             "value": [],
             "value_type": "list"
@@ -9476,8 +9728,17 @@
       },
       {
         "class_name": "X180InterleavedRandomizedBenchmarking",
-        "description": "Task to perform X180 interleaved randomized benchmarking.",
-        "documentation": null,
+        "description": "Interleaves the DRAG X180 gate between random single-qubit Cliffords. Reports x180_gate_fidelity from the reference and interleaved decays and x180_depolarizing_rate from the reference RB fit.",
+        "documentation": {
+          "description": "Interleaves the DRAG X180 gate between random single-qubit Cliffords. Reports x180_gate_fidelity from the reference and interleaved decays and x180_depolarizing_rate from the reference RB fit.",
+          "evaluation_guidance": "",
+          "prerequisites": [
+            "DRAG half-pi and pi pulse parameters (drag_hpi_*, drag_pi_*) stored by CreateDRAGHPIPulse and CreateDRAGPIPulse.",
+            "Rabi parameters stored for the qubit at the benchmark's readout_duration.",
+            "control_frequency (or qubit_frequency), readout_frequency (or resonator_frequency), and readout_amplitude are stored for the qubit."
+          ],
+          "when_to_use": "Run it after RandomizedBenchmarking to isolate the error of the X180 gate."
+        },
         "file_path": "benchmark/x180_interleaved_randomized_benchmarking.py",
         "input_parameters": {
           "control_amplitude": {

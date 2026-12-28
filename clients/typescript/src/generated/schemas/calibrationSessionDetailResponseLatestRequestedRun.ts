@@ -8,6 +8,6 @@
 import type { CalibrationLatestRequestedRun } from './calibrationLatestRequestedRun';
 
 /**
- * The most recently requested pipeline run and its recorded execution outcome; null without a run. Not the current or last written hardware state
+ * The most recently requested run and its recorded execution outcome; null without a run. Not the current or last written hardware state
  */
 export type CalibrationSessionDetailResponseLatestRequestedRun = CalibrationLatestRequestedRun | null;

@@ -11,8 +11,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
-from qdash.workflow.engine.scheduler.plugins import (
+from qdash.workflow.engine.scheduler.cr.plugins import (
     CandidateQubitFilter,
     FidelityFilter,
     FilterContext,
@@ -21,6 +20,7 @@ from qdash.workflow.engine.scheduler.plugins import (
     MuxConflictScheduler,
     ScheduleContext,
 )
+from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
 
 
 @pytest.fixture

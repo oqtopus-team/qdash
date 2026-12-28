@@ -675,16 +675,19 @@ test("a script that names qdash gets qdash.calibration; the model's call and eve
     /^\(0, globalThis\.eval\)\(".*"\);text\(qdash\.calibration\.SPEC_VERSION\)$/,
   );
 
-  const plan = piTool("qdash_plan_pipeline", (params) => ({ valid: true, spec: params.spec }));
+  const plan = piTool("qdash_validate_calibration_spec", (params) => ({
+    valid: true,
+    spec: params.spec,
+  }));
   const code = [
     '// @options: {"timeout_ms": 30000}',
     "const c = qdash.calibration;",
     "const spec = c.calibrationSpec(c.qubitTargets(['0']), [c.oneQubit({ step_id: 'check', tasks: [c.taskCall('CheckRabi')] }), c.filterByStatus({ step: 'check' })]);",
-    "const result = await tools.qdash_plan_pipeline({ spec });",
-    "text('valid ' + result.valid + ' ' + ('qdash_run_pipeline' in tools));",
+    "const result = await tools.qdash_validate_calibration_spec({ spec });",
+    "text('valid ' + result.valid + ' ' + ('qdash_run_calibration' in tools));",
   ].join("\n");
   const chat = await openChat({
-    piExtensions: [piExtension([plan, piTool("qdash_run_pipeline")])],
+    piExtensions: [piExtension([plan, piTool("qdash_run_calibration")])],
     responses: [
       fauxAssistantMessage([fauxToolCall(CODEMODE_TOOL_NAME, { code }, { id: "s1" })], {
         stopReason: "toolUse",

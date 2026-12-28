@@ -144,6 +144,8 @@ _STABLE: Final = frozenset(
         "MuxMappingError",
         "resolve_qid",
         "run_logger",
+        # Plugin data directory.
+        "resolve_plugin_data_dir",
         # Core lifecycle events.
         "PluginEvent",
         "ExecutionStartedEvent",
@@ -195,14 +197,6 @@ _EXPERIMENTAL: Final = frozenset(
         "ReanalysisQubitError",
         # Typed task parameter access.
         "TaskInputs",
-        "RunParam",
-        "int_param",
-        "float_param",
-        "bool_param",
-        "str_param",
-        "optional_float_param",
-        "sweep_param",
-        "float_list_param",
         # Resolving declared inputs from stored calibration records.
         "ResolvedInputs",
         "resolve_database_inputs",

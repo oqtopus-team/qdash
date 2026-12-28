@@ -40,7 +40,7 @@ class RBTask(QubexTask):
             "n_trials": self.run_int("n_trials"),
             "save_image": False,
             "n_shots": self.run_int("shots"),
-            "shot_interval": self.run_parameters["interval"].get_value(),
+            "shot_interval": self.run_int("interval"),
         }
 
 

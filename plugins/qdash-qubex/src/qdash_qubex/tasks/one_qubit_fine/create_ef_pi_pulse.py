@@ -14,9 +14,7 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
-    float_param,
     inputs,
-    int_param,
     outputs,
     r2_quality_metrics,
 )
@@ -93,17 +91,19 @@ class CreateEFPIPulse(QubexTask):
             default=PI_DURATION,
             description="EF pi pulse duration",
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Shots per EF pi calibration point",
+        ),
+        "interval": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="float",
+            default=DEFAULT_INTERVAL,
+            description="Time interval between shots",
+        ),
     }
-    shots = int_param(
-        default=CALIBRATION_SHOTS,
-        unit=Unit.au,
-        description="Shots per EF pi calibration point",
-    )
-    interval = float_param(
-        default=DEFAULT_INTERVAL,
-        unit=Unit.ns,
-        description="Time interval between shots",
-    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.ef_pi_amplitude,
         params.ef_pi_duration,
@@ -129,8 +129,8 @@ class CreateEFPIPulse(QubexTask):
                 targets=label,
                 duration=self.run_parameters["ef_pi_duration"].get_value(),
                 r2_threshold=self.r2_threshold,
-                n_shots=self.shots,
-                shot_interval=self.interval,
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
                 plot=False,
             )
         if not self.r2_is_lower_than_threshold(result.data[ef_label].r2):

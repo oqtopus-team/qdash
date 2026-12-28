@@ -13,13 +13,12 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
+    RunParameterSpec,
     RunResult,
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
-    sweep_param,
 )
 from qdash_laboneq.analysis.fitting import FitError, FitResult, fit_cosine_rabi
 from qdash_laboneq.analysis.plotting import fit_figure
@@ -68,13 +67,20 @@ class CheckRabi(LabOneQTask):
         params.qubit_frequency.optional(),
         params.readout_frequency.optional(),
     )
-    amplitude_range = sweep_param(
-        value_type="np.linspace",
-        default=(0.0, 1.0, 41),
-        unit=Unit.au,
-        description="Drive amplitudes, as fractions of the output range, as [start, stop, num]",
-    )
-    count = int_param(default=DEFAULT_COUNT, description="Averages per amplitude")
+    run_spec: ClassVar[dict[str, RunParameterSpec]] = {
+        "amplitude_range": RunParameterSpec(
+            unit=Unit.au,
+            value_type="np.linspace",
+            default=(0.0, 1.0, 41),
+            description="Drive amplitudes, as fractions of the output range, as [start, stop, num]",
+        ),
+        "count": RunParameterSpec(
+            unit=Unit.none,
+            value_type="int",
+            default=DEFAULT_COUNT,
+            description="Averages per amplitude",
+        ),
+    }
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.pi_amplitude.with_description("Drive amplitude of a ge pi rotation"),
         params.hpi_amplitude.with_description("Drive amplitude of a ge pi/2 rotation"),
@@ -96,7 +102,7 @@ class CheckRabi(LabOneQTask):
                 invalid.
 
         """
-        amplitudes = self.increasing_points("amplitude_range", self.amplitude_range)
+        amplitudes = self.increasing_points("amplitude_range", self.run_sweep("amplitude_range"))
         if amplitudes[0] < 0 or amplitudes[-1] > 1:
             raise ValueError("amplitude_range must lie within [0, 1] of the drive output range")
         return ExperimentRequest(
@@ -104,7 +110,7 @@ class CheckRabi(LabOneQTask):
             qubit=uid,
             sweep=amplitudes,
             temporary_parameters=self.temporary_parameters(),
-            options={"count": self.positive_count("count", self.count)},
+            options={"count": self.positive_count("count", self.run_int("count"))},
         )
 
     @override

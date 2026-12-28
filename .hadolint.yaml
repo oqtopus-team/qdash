@@ -1,0 +1,11 @@
+# Repository-wide hadolint policy for every tracked Dockerfile (`task lint-dockerfiles`).
+# Prefer fixing a finding, or an inline `# hadolint ignore=<rule>` with a reason next to a
+# deliberate exception; list a rule here only when it is a policy for all images.
+ignored:
+  # Debian apt packages stay unpinned: the base images are pinned by tag, and Debian removes
+  # superseded package versions from its mirrors, so exact pins would break rebuilds after
+  # every point release while security updates are wanted anyway.
+  - DL3008
+  # Images switch to the named users that they or their base image create (vscode, bun).
+  # They run under Docker Compose and the DevContainer, which resolve the names in the image.
+  - DL3066

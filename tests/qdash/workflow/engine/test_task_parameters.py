@@ -8,10 +8,10 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.workflow import sweep
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 from qdash.workflow.engine.runner import ExecutionRunner
-from qdash.workflow.engine.task.executor import TaskExecutor
-from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task_parameters import (
     merge_task_parameters,
     normalize_default_run_parameters,
@@ -20,9 +20,8 @@ from qdash.workflow.engine.task_parameters import (
     task_settings_from_task_details,
     validate_task_names,
 )
-from qdash.workflow.service._internal.runtime import ExecutionRuntime
+from qdash.workflow.service._internal.runtime import CalibrationRuntime
 from qdash.workflow.service._internal.settings import RuntimeSettings
-from qdash.workflow.service.calib_service import CalibService
 from qdash_qubex.tasks.one_qubit_coarse.check_adaptive_chevron import (
     CheckAdaptiveChevron,
 )
@@ -30,7 +29,7 @@ from qdash_qubex.tasks.one_qubit_coarse.check_adaptive_chevron import (
 
 def _runner(backend_name: str = "qubex_emulator", **config: Any) -> ExecutionRunner:
     return ExecutionRunner(
-        CalibConfig(
+        ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -376,14 +375,6 @@ class TestLegacyTaskRunParameters:
 
 
 class TestPerTaskDefaultsAreInternal:
-    @pytest.mark.parametrize("name", ["task_parameters", "task_run_parameters", "_task_defaults"])
-    def test_calib_service_rejects_per_task_defaults_with_task_call_guidance(
-        self, name: str
-    ) -> None:
-        options: dict[str, Any] = {name: {"CheckRabi": {"run": {"shots": 256}}}}
-        with pytest.raises(TypeError, match=rf"{name}: set run, input and .* on each TaskCall"):
-            CalibService("alice", "chip-1", **options)
-
     def test_bundled_templates_do_not_pass_deprecated_task_settings(self) -> None:
         from pathlib import Path
 
@@ -407,7 +398,7 @@ class TestPerTaskDefaultsAreInternal:
             task_defaults={"CheckRabi": {"run": {"shots": 256}}},
         )
 
-        assert ExecutionRuntime(settings).task_parameters == {
+        assert CalibrationRuntime(settings).task_parameters == {
             "CheckRabi": {"run": {"shots": {"value": 256}}, "input": {}}
         }
         assert not [w for w in recwarn if issubclass(w.category, DeprecationWarning)]
@@ -448,7 +439,7 @@ class TestLegacyTaskDetails:
             },
         )
         runner = ExecutionRunner(
-            CalibConfig(
+            ExecutionConfig(
                 username="alice",
                 chip_id="chip-1",
                 qids=["0"],
@@ -481,7 +472,7 @@ class TestValidateTaskNames:
 
     def test_session_rejects_misspelled_task_before_starting(self) -> None:
         with pytest.raises(ValueError, match="did you mean 'CheckRabi'"):
-            ExecutionRuntime(
+            CalibrationRuntime(
                 RuntimeSettings(
                     username="alice",
                     chip_id="chip-1",
@@ -505,7 +496,7 @@ def test_merge_later_layer_wins_per_parameter() -> None:
 
 def test_coarse_control_amplitude_override_survives_database_resolution() -> None:
     """Regression: a workflow override of coarse_control_amplitude reached run()."""
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -521,21 +512,23 @@ def test_coarse_control_amplitude_override_survives_database_resolution() -> Non
 
     # What QubexTask.resolve_inputs does for a fresh execution.
     calibration_data = {
-        "coarse_control_amplitude": {"value": 0.2},
+        "coarse_control_amplitude": {"value": 0.2, "unit": "a.u."},
         "control_frequency": {"value": 7.0, "unit": "GHz"},
         "readout_frequency": {"value": 10.0, "unit": "GHz"},
-        "readout_amplitude": {"value": 0.1},
+        "readout_amplitude": {"value": 0.1, "unit": "a.u."},
     }
     task._populate_parameters({"": [calibration_data], "self": [calibration_data]})
     assert task.input_parameters["coarse_control_amplitude"].value == 0.2
 
-    executor = TaskExecutor(
-        state_manager=MagicMock(),
+    task_runner = TaskRunner(
+        state=MagicMock(),
         calib_dir="/tmp/calib",
         execution_id="exec-1",
         task_manager_id="tm-1",
     )
-    executor._parameter_resolver.apply_input_overrides(task, "CheckAdaptiveChevron", "qubit", "0")
+    task_runner._parameter_resolver.apply_input_overrides(
+        task, "CheckAdaptiveChevron", "qubit", "0"
+    )
     TaskParameterResolver.validate_effective_inputs(task)
 
     assert task.input_parameters["coarse_control_amplitude"].value == 0.05

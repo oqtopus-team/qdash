@@ -1,8 +1,10 @@
 import { useCallback, useRef } from "react";
-import { Copy, RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
+import { RotateCcw, X, ZoomIn, ZoomOut } from "lucide-react";
 
+import { CopyFeedbackIcon } from "@/components/ui/CopyFeedbackIcon";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { useToast } from "@/components/ui/Toast";
+import { useCopiedFeedback } from "@/hooks/useCopiedFeedback";
 import { resetDiagram, startDiagramPan, zoomDiagram, ZOOM_STEP } from "@/lib/chatMermaidView";
 import { copyText } from "@/lib/utils/clipboard";
 
@@ -19,9 +21,33 @@ interface ChatMermaidDialogProps {
   onClose: () => void;
 }
 
+function CopySourceButton({ source }: { source: string }) {
+  const toast = useToast();
+  const { copied, markCopied, resetCopied } = useCopiedFeedback();
+
+  const copySource = () => {
+    copyText(source).then(
+      () => {
+        markCopied();
+        toast.success("Diagram source copied");
+      },
+      () => {
+        resetCopied();
+        toast.error("Failed to copy diagram source");
+      },
+    );
+  };
+
+  return (
+    <button type="button" className="btn btn-ghost btn-sm" onClick={copySource}>
+      <CopyFeedbackIcon copied={copied} data-icon="inline-start" />
+      Copy source
+    </button>
+  );
+}
+
 /** A diagram from an answer at full size, with wheel zoom and drag to pan. */
 export function ChatMermaidDialog({ diagram, onClose }: ChatMermaidDialogProps) {
-  const toast = useToast();
   const viewport = useRef<HTMLDivElement | null>(null);
 
   // The viewport mounts inside the dialog portal; a ref callback attaches the
@@ -41,14 +67,6 @@ export function ChatMermaidDialog({ diagram, onClose }: ChatMermaidDialogProps) 
 
   const zoom = (factor: number) => {
     if (viewport.current) zoomDiagram(viewport.current, factor);
-  };
-
-  const copySource = () => {
-    if (!diagram) return;
-    copyText(diagram.source).then(
-      () => toast.success("Diagram source copied"),
-      () => toast.error("Failed to copy diagram source"),
-    );
   };
 
   return (
@@ -102,10 +120,7 @@ export function ChatMermaidDialog({ diagram, onClose }: ChatMermaidDialogProps) 
             >
               <RotateCcw className="size-4" aria-hidden="true" />
             </button>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={copySource}>
-              <Copy data-icon="inline-start" aria-hidden="true" />
-              Copy source
-            </button>
+            {diagram && <CopySourceButton source={diagram.source} />}
             <button
               type="button"
               className="btn btn-ghost btn-sm btn-square"

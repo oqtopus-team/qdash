@@ -260,7 +260,7 @@ class AdminExecutionLockService:
     ) -> list[str]:
         """Flow runs of the open executions and of every claim owner, whatever its status.
 
-        A closed pipeline step keeps its claim while later steps of its flow run still run,
+        A closed step of a calibration run keeps its claim while later steps of its flow run still run,
         so an owner's flow run is cancelled even when its own execution is closed.
         """
         candidates = [_flow_run_id_of(execution) for execution in executions]

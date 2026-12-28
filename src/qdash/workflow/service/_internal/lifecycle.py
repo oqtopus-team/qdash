@@ -100,7 +100,7 @@ def _run_terminal_hook(
         initialize_repository()
 
         if not project_id:
-            # Direct callers may let CalibService resolve the project. Use the
+            # Direct callers may let resolve_calib_context pick the project. Use the
             # recorded execution, not a user's default that may have changed.
             from qdash.repository.execution_history import MongoExecutionHistoryRepository
 

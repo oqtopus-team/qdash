@@ -10,6 +10,7 @@ installs its own with :func:`install_services`.
 from __future__ import annotations
 
 import os
+import re
 import threading
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Final, Protocol
@@ -27,6 +28,7 @@ __all__ = [
     "clear_services",
     "get_services",
     "install_services",
+    "resolve_plugin_data_dir",
     "resolve_runtime_base_path",
 ]
 
@@ -34,12 +36,47 @@ CONTAINER_CONFIG_DIR: Final = Path("/app/config")
 """Configuration directory of the QDash API and worker containers."""
 
 
-def _first_existing_env_path(names: tuple[str, ...]) -> Path | None:
+_QDASH_HOME_ENV: Final = "QDASH_HOME"
+_XDG_DATA_HOME_ENV: Final = "XDG_DATA_HOME"
+# The PluginSpec id pattern: it admits no separator, dot, or empty value.
+_PLUGIN_ID_PATTERN: Final = re.compile(r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$")
+
+
+def _user_home(environ: Mapping[str, str] | None) -> Path:
+    """``HOME`` of ``environ`` when it sets one, else the home of this process's user."""
+    if environ is not None:
+        home = environ.get("HOME", "")
+        if home.strip():
+            return Path(home)
+    return Path.home()
+
+
+def _expand_user(value: str, environ: Mapping[str, str] | None) -> Path:
+    """``value`` with a leading ``~`` expanded against ``environ``'s ``HOME``.
+
+    Without ``environ`` this is ``Path.expanduser``. ``~user`` always names that user's home.
+    """
+    path = Path(value)
+    if environ is None or not value.startswith("~"):
+        return path.expanduser()
+    head, _separator, tail = value[1:].replace(os.sep, "/").partition("/")
+    if head:
+        return path.expanduser()
+    home = _user_home(environ)
+    # "~//data" leaves "/data"; joined as is, that absolute tail would discard the home.
+    tail = tail.lstrip("/")
+    return home / tail if tail else home
+
+
+def _first_existing_env_path(
+    names: tuple[str, ...], environ: Mapping[str, str] | None = None
+) -> Path | None:
+    env = os.environ if environ is None else environ
     for name in names:
-        value = os.getenv(name)
-        if value is None or value == "":
+        value = env.get(name, "")
+        if not value:
             continue
-        path = Path(value).expanduser().resolve()
+        path = _expand_user(value, environ).resolve()
         if path.exists():
             return path
     return None
@@ -67,6 +104,66 @@ def resolve_runtime_base_path(
     if repo_local_path is not None:
         return repo_local_path.resolve()
     return container_path
+
+
+def resolve_plugin_data_dir(
+    plugin_id: str,
+    *,
+    env_name: str | tuple[str, ...] | None = None,
+    container_path: Path | None = None,
+    repo_local_path: Path | None = None,
+    environ: Mapping[str, str] | None = None,
+) -> Path:
+    """The directory a plugin keeps its mutable data in, such as a configuration repository.
+
+    The first rule that applies wins:
+
+    1. The first of the ``env_name`` variables that names an existing path, such as
+       ``CONFIG_PATH`` for an external Git checkout. A variable naming a missing path is
+       skipped, as in :func:`resolve_runtime_base_path`, because Docker Compose passes the
+       host's value into containers, where only the mount point exists.
+    2. ``$QDASH_HOME/data/plugins/<plugin_id>`` when ``QDASH_HOME`` is set, so each local
+       instance started by ``qdash server start`` keeps its own data.
+    3. ``container_path`` when it exists, such as a Docker Compose mount.
+    4. ``repo_local_path`` resolved against the current directory, for a source checkout.
+    5. ``container_path``, else ``$XDG_DATA_HOME/qdash/data/plugins/<plugin_id>``
+       (``XDG_DATA_HOME`` defaults to ``~/.local/share``), the data directory of the default
+       QDash home.
+
+    Nothing is created; a plugin creates the directory when it first writes to it.
+    ``environ`` replaces ``os.environ`` for every variable read, ``HOME`` included: a leading
+    ``~`` and the default ``~/.local/share`` use its ``HOME`` when it sets one. A blank
+    variable counts as unset; any other value is used as given, without trimming spaces.
+
+    Raises:
+        ValueError: ``plugin_id`` is not a plugin id, a lowercase name such as ``my-lab``;
+            an empty id, a path separator, or ``..`` would leave the plugins directory.
+    """
+    if not isinstance(plugin_id, str) or _PLUGIN_ID_PATTERN.fullmatch(plugin_id) is None:
+        msg = f"Invalid plugin id {plugin_id!r}: expected a lowercase name such as 'my-lab'"
+        raise ValueError(msg)
+    env = os.environ if environ is None else environ
+    if env_name is not None and len(env_name) > 0:
+        names = (env_name,) if isinstance(env_name, str) else env_name
+        configured = _first_existing_env_path(names, environ)
+        if configured is not None:
+            return configured
+    # A blank value is unset; any other value is a path, kept as given, spaces included.
+    home = env.get(_QDASH_HOME_ENV, "")
+    if home.strip():
+        return _expand_user(home, environ).resolve() / "data" / "plugins" / plugin_id
+    if container_path is not None and container_path.exists():
+        return container_path
+    if repo_local_path is not None:
+        return repo_local_path.resolve()
+    if container_path is not None:
+        return container_path
+    data_home = env.get(_XDG_DATA_HOME_ENV, "")
+    if data_home.strip():
+        base = _expand_user(data_home, environ)
+    else:
+        base = _user_home(environ) / ".local" / "share"
+    return base.resolve() / "qdash" / "data" / "plugins" / plugin_id
 
 
 class CalibrationNoteStore(Protocol):

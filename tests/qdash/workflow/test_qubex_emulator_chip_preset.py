@@ -67,7 +67,7 @@ def emulator_deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iter
     from qdash.api.main import app
     from qdash.api.services.chip import ChipConfigSetup
     from qdash.workflow import paths as workflow_paths
-    from qdash.workflow.engine import task_runner
+    from qdash.workflow.engine import prefect_tasks
     from qdash_qubex.config import paths as qubex_paths
 
     config_root = tmp_path / "qubex-config"
@@ -87,8 +87,8 @@ def emulator_deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iter
     )
     # The suite's Prefect stub leaves tasks as plain functions without ``with_options``.
     for run_task in (
-        task_runner.execute_dynamic_task_by_qid_service,
-        task_runner.execute_dynamic_task_batch_service,
+        prefect_tasks.run_task_for_qid,
+        prefect_tasks.run_task_batch,
     ):
         monkeypatch.setattr(
             run_task, "with_options", lambda _task=run_task, **_: _task, raising=False
@@ -212,7 +212,7 @@ def test_qubex_fits_never_open_a_browser_during_tests(monkeypatch: pytest.Monkey
 
 
 class _RecordingStageSession:
-    """The parts of ExecutionRuntime the scheduled one-qubit strategy reads."""
+    """The parts of CalibrationRuntime the scheduled one-qubit strategy reads."""
 
     def __init__(self) -> None:
         self.username = USERNAME
@@ -243,13 +243,13 @@ class _RecordingStageSession:
                 backend_name="qubex_emulator",
             ).for_worker(),
             lease=WorkerLease(execution_id=self.execution_id),
-            # Pinned from the owner, as ExecutionRuntime.worker_spec does.
+            # Pinned from the owner, as CalibrationRuntime.worker_spec does.
             mux_mapping=MuxMappingSnapshot.of(self.mux_mapping),
         )
 
     @property
     def mux_mapping(self) -> Any:
-        """The created chip's topology mapping, resolved as ExecutionRuntime does."""
+        """The created chip's topology mapping, resolved as CalibrationRuntime does."""
         from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 
         return resolve_chip_mux_mapping(self.project_id, self.chip_id)
@@ -308,7 +308,7 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
     order inside the group, exactly as it would for a hardware chip with that wiring.
     """
     from qdash.workflow.engine import OneQubitScheduler
-    from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash.workflow.service.steps.sequence import StepContext
     from qdash_qubex.config.paths import get_qubex_paths
 
     _create_emulator_chip(test_client)
@@ -344,7 +344,7 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
         return {qid: {"status": "success"} for group in mux_groups for qid in group}
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
         _record_mux_run,
     )
     session = _RecordingStageSession()

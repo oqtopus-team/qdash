@@ -295,7 +295,7 @@ vi.mock("@/features/overview/CouplingMetricGrid", () => ({
   ),
 }));
 
-// Canvas (Beta) stand-ins: they report which presentation the page chose and forward clicks.
+// Canvas stand-ins: they report which presentation the page chose and forward clicks.
 vi.mock("@/features/overview/OverviewQubitCanvas", () => ({
   OverviewQubitCanvas: ({
     presentation,
@@ -327,6 +327,8 @@ vi.mock("@/features/overview/OverviewCouplingCanvas", () => ({
 describe("OverviewPageContent", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    // Most tests read the DOM grids; "chip renderer" covers the default canvases.
+    localStorage.setItem("qdash:chip-grid:renderer", "grid");
     mockForumPosts.mockReturnValue([]);
     mockCurrentCooldownId.mockReturnValue(null);
     mockCooldowns.mockReturnValue([]);
@@ -337,6 +339,7 @@ describe("OverviewPageContent", () => {
 
   afterEach(() => {
     cleanup();
+    localStorage.clear();
   });
 
   it("filters overview forum markers by the active cool-down", async () => {
@@ -610,17 +613,14 @@ describe("OverviewPageContent", () => {
         name,
       });
 
-    beforeEach(() => localStorage.clear());
-    afterEach(() => localStorage.clear());
-
-    it("switches the summary and metric topologies to Canvas (Beta) and keeps their clicks", async () => {
+    it("switches the summary and metric topologies to Canvas and keeps their clicks", async () => {
       render(<OverviewPageContent />);
       fireEvent.click(screen.getByRole("button", { name: /Target Summaries/ }));
       expect(rendererTab("Grid").getAttribute("aria-selected")).toBe("true");
       await expectNoA11yViolations();
       expect(screen.getAllByRole("button", { name: "Open qubit" }).length).toBeGreaterThan(0);
 
-      fireEvent.click(rendererTab("Canvas (Beta)"));
+      fireEvent.click(rendererTab("Canvas"));
 
       expect(localStorage.getItem("qdash:chip-grid:renderer")).toBe("canvas");
       expect(screen.queryByRole("button", { name: "Open qubit" })).toBeNull();
@@ -637,11 +637,11 @@ describe("OverviewPageContent", () => {
       expect(screen.getByTestId("metric-note-modal").textContent).toContain("0:t1");
     });
 
-    it("starts with the stored Canvas (Beta) choice and switches back to the grids", () => {
-      localStorage.setItem("qdash:chip-grid:renderer", "canvas");
+    it("starts with Canvas when nothing is stored and switches to the grids", () => {
+      localStorage.clear();
       render(<OverviewPageContent />);
       fireEvent.click(screen.getByRole("button", { name: /Target Summaries/ }));
-      expect(rendererTab("Canvas (Beta)").getAttribute("aria-selected")).toBe("true");
+      expect(rendererTab("Canvas").getAttribute("aria-selected")).toBe("true");
       expect(screen.getByRole("button", { name: "Canvas qubit summary" })).toBeTruthy();
 
       fireEvent.click(rendererTab("Grid"));

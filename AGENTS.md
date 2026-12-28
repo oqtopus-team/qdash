@@ -16,7 +16,7 @@ QDash is a web platform for managing and monitoring qubit calibration workflows.
 - Frontend: `ui/` is a Vite single-page app using React, TypeScript, TanStack Router, DaisyUI, TanStack Query, and Bun. It is a member of the root Bun workspace: install from the repository root, and put dependency `overrides` in the root `package.json`.
 - Backend API: `src/qdash/api/` uses FastAPI with MongoDB/PostgreSQL-related services.
 - Pi extensions: `packages/pi-qdash/` and `packages/pi-qcaleval/` share a root Bun workspace with `agent-runtime/`, `clients/typescript/`, and `sdks/typescript/`; install dependencies from the repository root. They remain independently published npm packages.
-- Python plugins: `plugins/qdash-qubex/`, `plugins/qdash-qubex-emulator/`, and `plugins/qdash-slack/` are uv workspace members that register only through the `qdash.plugins` entry point with a `PluginSpec` from the plugin SDK (`sdks/plugin-python/`). Core installs them through the optional `qubex` and `slack` extras and never imports them. The Qubex backends ship their tasks and flow templates in their own packages. `plugins/qdash-qibocal-emulator/` and `plugins/qdash-tergite-emulator/` are outside the workspace and run their own tests: Backend CI runs their mocked suites, and `.github/workflows/plugin-emulators-real.yml` runs their `real_backend` tests in isolated environments with the Qibocal and tergite-tuner extras. `plugins/qdash-qm/` (Quantum Machines, native QUA programs and QuAM state) is experimental: it is verified only by its offline suite against fake QM and QuAM doubles, its interfaces may change without compatibility guarantees, and it stays out of `docs/` until it is validated on hardware. `plugins/qdash-qblox/` (Qblox Scheduler `HardwareAgent` schedules, with explicit `hardware` and `dummy` modes and replay data) is experimental on the same terms: offline suite against fake `qblox_scheduler` and qcodes doubles only, no compatibility guarantees, and out of `docs/` until validated on hardware. `plugins/qdash-laboneq/` (Zurich Instruments LabOne Q, native device setup descriptor and serialized QPU, explicit `hardware` and `emulation` modes) is experimental on the same terms: it is verified by its offline suite against a fake LabOne Q API and has not run on hardware, and its container, Compose, and hardware instructions live only in its `README.md`. All three are outside the workspace too, and Backend CI runs their offline suites. Never add those extras, the `qm-qua` and `quam` of `qdash-qm[backend]`, the `qblox-scheduler` and `qblox-instruments` of `qdash-qblox[backend]`, or the `laboneq` and `laboneq-applications` of `qdash-laboneq[backend]`, to the root workspace or to `backend-ci.yml`.
+- Python plugins: `plugins/qdash-qubex/`, `plugins/qdash-qubex-emulator/`, and `plugins/qdash-slack/` are uv workspace members that register only through the `qdash.plugins` entry point with a `PluginSpec` from the plugin SDK (`sdks/plugin-python/`). Core installs them through the optional `qubex` and `slack` extras and never imports them. The Qubex backends ship their tasks and flow templates in their own packages. `plugins/qdash-qibocal-emulator/` and `plugins/qdash-tergite-emulator/` are outside the workspace and run their own tests: Backend CI runs their mocked suites, and `.github/workflows/plugin-emulators-real.yml` runs their `real_backend` tests in isolated environments with the Qibocal and tergite-tuner extras. `plugins/qdash-qm/` (Quantum Machines, native QUA programs and QuAM state) is experimental: it is verified only by its offline suite against fake QM and QuAM doubles, its interfaces may change without compatibility guarantees, and it stays out of `docs/` until it is validated on hardware. `plugins/qdash-qblox/` (Qblox Scheduler `HardwareAgent` schedules, with explicit `hardware` and `dummy` modes and replay data) is experimental on the same terms: offline suite against fake `qblox_scheduler` and qcodes doubles only, no compatibility guarantees, and out of `docs/` until validated on hardware. `plugins/qdash-laboneq/` (Zurich Instruments LabOne Q, native device setup descriptor and serialized QPU, explicit `hardware` and `emulation` modes) is experimental on the same terms: it is verified by its offline suite against a fake LabOne Q API and has not run on hardware, and its container, Compose, and hardware instructions live only in its `README.md`. All three are outside the workspace too, and Backend CI runs their offline suites. Never add those extras, the `qm-qua` and `quam` of `qdash-qm[worker]`, the `qblox-scheduler` and `qblox-instruments` of `qdash-qblox[worker]`, or the `laboneq` and `laboneq-applications` of `qdash-laboneq[worker]`, to the root workspace or to `backend-ci.yml`.
 - Agent UI spec: `packages/agent-ui-spec/` is a private workspace package holding the `render_ui` catalog and validation; `ui/` and `agent-runtime/` both import it as `@oqtopus-team/agent-ui-spec`. TypeScript packages import each other by package name, never by relative paths that leave their own directory.
 - Workflow engine: `src/qdash/workflow/` uses Prefect 3 and qubex.
 - Shared data/model code lives under `src/qdash/common`, `src/qdash/datamodel`, `src/qdash/dbmodel`, and repository/service modules.
@@ -37,6 +37,7 @@ add rules to this file; they do not replace it.
 | Any file under `src/qdash/workflow/` | `src/qdash/workflow/AGENTS.md` |
 | Task parameters, specs, or parameter overrides | `docs/src/content/docs/developer-guide/workflow/parameter-resolution.mdx` |
 | `sdks/plugin-python/`, `src/qdash/common/plugins/`, or a core-to-plugin boundary | `docs/src/content/docs/developer-guide/workflow/plugins/compatibility.mdx` |
+| Tasks or flow templates in `plugins/qdash-qubex/` | `.agents/skills/qubex-tasks/SKILL.md`, `docs/src/content/docs/developer-guide/workflow/plugins/backends-and-tasks.mdx` |
 | Physical quantities, unit fields, unit conversion | `docs/src/content/docs/developer-guide/conventions/units.mdx` |
 | Any file under `agent-runtime/` | `agent-runtime/AGENTS.md` |
 | Any file under `packages/pi-qdash/` | `packages/pi-qdash/AGENTS.md` |
@@ -59,6 +60,8 @@ Do not manually edit generated files:
 - `sdks/typescript/src/_generated/`
 - `clients/python/src/qdash/client/services/models.py`
 - `docs/oas/openapi.json`
+- `deploy/compose.yaml` and `deploy/compose.{qm,qibocal-emulator,tergite-emulator}.yaml`: edit the root
+  `compose.yaml` or `plugins/qdash-<name>/deploy/compose.yaml`, then run `task generate-deploy-bundle`
 
 When backend API schemas or routes change, run `task generate` from the repository root to regenerate the OpenAPI document, clients, and SDKs.
 SDK-only regeneration uses `task generate-python-sdk` or `task generate-typescript-sdk`; both require Node.js (`npx`) and Docker.
@@ -70,21 +73,64 @@ SDK-only regeneration uses `task generate-python-sdk` or `task generate-typescri
   `_authoring.py` defines no `RootModel` wrappers. Run `task check-sdk-codegen-quality` after a
   schema or codegen change.
 
+## Parallel development with agents
+
+Use a separate Git worktree for each agent editing independently. Each `mise run dev`
+instance gets its own free ports, temporary database, and Vite cache. Instances in the
+same checkout still reload each other's source edits.
+
+1. Run `./scripts/bootstrap.sh` from each new worktree's root; after pulling updates in a trusted worktree, run `mise run sync`.
+2. Start `mise run dev` in that worktree for hot reload and the simulated `demo-16q` chip.
+   The saved `qubex_emulator_calibration` workflow runs on MUXes 0–3 in parallel when launched.
+   Use `mise run dev -- --no-show-login` to hide the login when sharing or recording output.
+3. Use the URL next to **Open QDash in your browser** for that instance. Keep its **Home**
+   path with the URL so you can identify it later.
+4. For browser checks with Computer Use, sign in at that URL with the temporary **User ID**
+   and **Password** from the same terminal. If hidden, use `username` and `password` from
+   that instance's `<Home>/config/admin-credentials.json`. Keep credentials out of chat,
+   pull requests, and screenshots.
+5. Stop your own instance with Ctrl-C in its terminal or `uv run qdash server stop --home <Home>`
+   using its printed path. Stopping deletes its temporary data.
+
+For a developer's persistent hardware lab, see [Lab setup](docs/src/content/docs/developer-guide/setup.mdx#persistent-lab).
+`mise run lab` defaults to Qubex on first setup and installs the selected plugin into `<home>/venv/`.
+Use `--init-only` to install without starting services. Use `qdash server list --all` to inspect
+named server and Lab instances, and `--name NAME` with `mise run lab` or `qdash server start|status|stop`
+to target the same instance (`qdash server start` uses `<home>/venv/` automatically when present). Confirm
+the home, backend, chip, and target with the operator before hardware runs.
+Lab data survives shutdown. Keep parallel agent tests on `mise run dev`.
+
+Run `mise run check-core` or `task check-fast` in parallel while editing. Before pushing,
+run `mise run check` in that worktree. It selects affected suites and scans for leaks.
+Only full checks take turns across linked worktrees.
+
 ## Common Commands
 
 Run commands from the repository root unless a directory is specified.
 
-On the host, run `task check` as `nix develop -c task check` and create commits inside the Nix
-shell (for example `nix develop -c git commit`) so the leak scans and pre-commit hook use the
-Betterleaks release pinned by `BETTERLEAKS_VERSION` in `.devcontainer/Dockerfile`. Inside the
-DevContainer, run the commands directly. Any brief that delegates checks or commits must carry
-this requirement. If `task check-betterleaks-version` fails, fix the environment; do not bypass
-the hook or edit leak allowlists to silence findings from another release.
+On the host, run the pre-push check with the pinned mise toolchain, `mise run check` (after
+`./scripts/bootstrap.sh`), and create commits the same way
+(`mise exec -- git commit`) so the leak scans and pre-commit hook use the Betterleaks release
+pinned in `mise.toml` (mirrored by `.devcontainer/Dockerfile`). Inside the DevContainer, run the
+commands directly.
+Any brief that delegates checks or commits must carry this requirement. If
+`task check-betterleaks-version` fails, fix the environment; do not bypass the hook or edit leak
+allowlists to silence findings from another release.
+
+`mise.toml` and `mise.lock` are the source of truth for tool versions; when you change a pin,
+update the matching `.devcontainer/Dockerfile` ARG (enforced by
+`tests/scripts/test_tool_versions.py`) and run `mise lock`. `mise run check-full` holds a mise task
+lock shared by the repository's linked worktrees, so full checks take turns; a direct
+`task check` bypasses it. `mise run check-core` takes no lock.
 
 - Show available tasks: `task -l`
-- Install host-side local dependencies: `task dev-local-setup`
-- Start lightweight host-side stack: `task dev-local`
-- Start full Docker Compose stack: `task deploy-local`
+- First-time setup after cloning or creating a worktree (trusts `mise.toml`, installs locked tools, workspace plugins/extras, and Git hooks): `./scripts/bootstrap.sh`
+- Synchronize the locked toolchain, workspace dependencies (all plugins and extras), and Git hooks after pulling: `mise run sync`
+- Core-only setup without plugins or Docker: `mise run setup`; add every plugin and extra: `mise run setup-plugins`
+- Isolated per-worktree instance with API reload and Vite HMR, no Docker or `.env`: `mise run dev` (extra flags after `--`, such as `mise run dev -- --no-ui`; use `mise run dev-core` for a blank project without the emulator)
+- Docker-free Core check without the Qubex plugins: `mise run check-core`
+- Force all checks, serialized across worktrees: `mise run check-full`
+- Start the full Docker Compose deployment: `task deploy-local`
 - Start API only: `uvicorn src.qdash.api.main:app --reload`
 - Start UI dev server: `task dev-ui` or `bun run dev` in `ui/`
 - Generate API client: `task generate`
@@ -98,19 +144,16 @@ the hook or edit leak allowlists to silence findings from another release.
 - Pi package tests and typecheck: `task ci-pi-packages`
 - Agent runtime tests and typecheck: `task ci-agent-runtime`
 - Python CI checks: `task ci`
-- Fast changed-files check during development: `task check-fast` (does not replace `task check`)
-- Required before every push: `task check` (`task check-all` is an alias)
+- Fast changed-files check during development: `task check-fast`
+- Preview the pre-push checks: `mise run check -- --dry-run`
 - Python lint/format with fixes: `task lint-python`
 - UI lint/format with fixes: `task lint-ui`
 - TypeScript package (outside `ui/`) lint/format with fixes: `task lint-ts`; check only: `task ci-ts-lint`
 - UI production build: `task build` or `task ci-ui-build`
 - Docs dev server: `task docs`
-- Docs build: `task build-docs` (Nimbus on Astro; needs Node.js 22.23.4 or later, provided by `nix develop`)
+- Docs build: `task build-docs` (Nimbus on Astro; needs Node.js 22.23.4 or later, provided by mise)
 - Docs checks: `task check-docs` (Nimbus check, lint, and type check after a build), `task check-docs-links`, `task check-docs-mermaid`
-- Optional local CodeQL (GitHub Code Quality) check: `nix develop .#codeql -c task code-quality-local`
-
-Use `task check-fast` or focused tests during development. Before every push, run the full `task check`
-regardless of change size, including documentation-only changes.
+- Optional local CodeQL (GitHub Code Quality) check, when the `codeql` CLI bundle is on `PATH`: `task code-quality-local`
 
 ## Plugin Compatibility Guardrails
 
@@ -201,13 +244,14 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
 - Keep commit titles short, specific, English, no emoji, and no trailing period.
 - For PR text, follow `.github/pull_request_template.md` and `.github/instructions/pull-request-description-instructions.md`.
 - Branches usually start from `develop`; common prefixes are `feature/`, `bugfix/`, and `hotfix/`.
-- Before every push, including updates to an existing PR, run `task check` from the
-  repository root (`nix develop -c task check` on the host) and require exit status 0.
+- Before every push, including updates to an existing PR, run `mise run check` from the
+  repository root (`task check-affected` in the DevContainer) and require exit status 0.
+  Use `mise run check-full` (`task check` in the container) for risks beyond the selected suites.
   Focused tests, pre-commit hooks, and CI do not replace this gate. Follow the [pre-push procedure](docs/src/content/docs/developer-guide/development-flow.mdx#before-pushing).
 - Stage intended new files before checking so the leak scan includes them. Fetch the
   PR target and use `LEAKS_BASE=origin/<target>` when it is not `develop`.
 - Review any auto-fix changes from `task check` and include intended fixes in the
-  commit. If you edit files afterward, rerun `task check` before pushing.
+  commit. If you edit files afterward, rerun the pre-push check.
 - If the check fails or cannot run, resolve the failure before pushing. If blocked,
   report the failed command and reason; do not push or claim validation succeeded.
 - Record the command and result in the PR description and final handoff.

@@ -153,8 +153,15 @@ def test_run_publishes_centered_delay_for_the_mux(arrival_ns, expected):
 
     assert run_result.raw_result.target == "Q00"
     assert result.validation_error is None
-    assert result.output_parameters["capture_delay"].value == expected[0]
-    assert result.output_parameters["capture_delay_word"].value == expected[1]
+    assert set(result.output_parameters) == {"capture_delay", "capture_delay_word"}
+    capture_delay = result.output_parameters["capture_delay"]
+    capture_delay_word = result.output_parameters["capture_delay_word"]
+    assert (capture_delay.unit, capture_delay.value_type) == ("ndelay", "int")
+    assert (capture_delay_word.unit, capture_delay_word.value_type) == ("word", "int")
+    assert capture_delay.value == expected[0]
+    assert capture_delay_word.value == expected[1]
+    assert type(capture_delay.value) is int
+    assert type(capture_delay_word.value) is int
     assert len(result.figures) == 3
     # Only the representative qubit is captured, at the fixed tone.
     assert task.run_parameters["readout_frequency"].value == pytest.approx(11.0)
@@ -192,7 +199,7 @@ def test_run_rejects_unsupported_backend():
         _run(task, _backend(experiment))
 
 
-def test_quel3_publishes_capture_delay_in_ns_without_word():
+def test_quel3_publishes_capture_delay_ns_without_quel1_parameters():
     experiment = _FakeQuel3(arrival_ns=1430.0)
     backend = _backend(experiment)
     task = CorrectCaptureDelay()
@@ -201,10 +208,12 @@ def test_quel3_publishes_capture_delay_in_ns_without_word():
     result = task.postprocess(backend, "0", run_result)
 
     assert result.validation_error is None
-    assert set(result.output_parameters) == {"capture_delay"}
-    capture_delay = result.output_parameters["capture_delay"]
-    assert capture_delay.unit == "ns"
+    # The ndelay and word parameters never carry ns values.
+    assert set(result.output_parameters) == {"capture_delay_ns"}
+    capture_delay = result.output_parameters["capture_delay_ns"]
+    assert (capture_delay.unit, capture_delay.value_type) == ("ns", "float")
     assert isinstance(capture_delay.value, float)
+    assert task.output_parameters["capture_delay"].unit == "ndelay"
     steps = capture_delay.value / 32.0
     assert steps == pytest.approx(round(steps), abs=1e-6)
     # Calibration uses the same 32 ns grid and ±16 ns tolerance as QuEL-1.

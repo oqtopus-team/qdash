@@ -12,14 +12,14 @@ import pytest
 import test_sdk_calibration_session as sessions
 import test_sdk_tasks as tasks
 import test_sdk_workflows as workflows
-from test_sdk_session import CHIP, Server, execute_body, pipeline
+from test_sdk_session import CHIP, Server, example_spec, execute_body
 from typing_extensions import override
 
 from qdash.calibration import CalibrationRunError, TaskCall
 from qdash.sdk import CalibrationSession, QDash, QDashAuthError
 
 EXEC_PATH = ("GET", "/executions/exec-1")
-PIPELINE_EXECUTE = ("POST", "/calibration-pipelines/execute")
+PIPELINE_EXECUTE = ("POST", "/calibration-runs/execute")
 
 
 def step(
@@ -44,7 +44,7 @@ def pipeline_detail(
         "status": execution_status,
         "task": [],
         "note": {},
-        "pipeline": {
+        "run_progress": {
             "name": "coherence",
             "flow_run_id": "run-1",
             "root_execution_id": "exec-1",
@@ -157,21 +157,21 @@ def test_redirected_stderr_gets_one_line_per_change_by_default(
     server = pipeline_server(*RUNNING_STEPS)
     with server.session() as qdash:
         timed(qdash)
-        run = qdash.pipelines.execute(pipeline(), chip_id=CHIP)
+        run = qdash.calibration_runs.execute(example_spec(), chip_id=CHIP)
         detail = run.wait(poll_interval_seconds=5)
 
-    assert detail.pipeline is not None and detail.pipeline.status == "completed"
+    assert detail.run_progress is not None and detail.run_progress.status == "completed"
     assert capsys.readouterr().err.splitlines() == [
         (
-            "qdash: pipeline run exec-1: running | steps 0/2 ended | "
+            "qdash: calibration run exec-1: running | steps 0/2 ended | "
             "step 1 s1 running, tasks 1/4 finished | elapsed 0s"
         ),
         # The first step's execution completed; the whole run is still running.
         (
-            "qdash: pipeline run exec-1: running | steps 1/2 ended | "
+            "qdash: calibration run exec-1: running | steps 1/2 ended | "
             "step 2 s2 running, tasks 0/2 finished | elapsed 10s"
         ),
-        "qdash: pipeline run exec-1: completed | steps 2/2 ended | elapsed 15s",
+        "qdash: calibration run exec-1: completed | steps 2/2 ended | elapsed 15s",
     ]
     # Exactly the reads the wait makes anyway: one per poll.
     assert server.paths().count(EXEC_PATH) == 4
@@ -182,7 +182,7 @@ def test_progress_false_writes_nothing_and_reads_the_same(
 ) -> None:
     server = pipeline_server(*RUNNING_STEPS)
     with server.session() as qdash:
-        run = qdash.pipelines.execute(pipeline(), chip_id=CHIP)
+        run = qdash.calibration_runs.execute(example_spec(), chip_id=CHIP)
         run.wait(poll_interval_seconds=0, progress=False)
 
     assert capsys.readouterr() == ("", "")

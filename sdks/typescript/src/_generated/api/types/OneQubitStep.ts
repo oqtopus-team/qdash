@@ -5,11 +5,11 @@ import type * as QDashApi from "../index.js";
 /**
  * The listed qubit task calls, in order, on every candidate qubit.
  *
- * The first one-qubit step runs on the pipeline targets. After a filter or an earlier
+ * The first one-qubit step runs on the spec's targets. After a filter or an earlier
  * OneQubit or BringUp step it runs on the current candidate qubits.
  */
 export interface OneQubitStep {
-    /** Identifier of this step, unique within the pipeline; filters reference it. Defaults to "one_qubit". Set it when a pipeline runs the same step type twice. */
+    /** Identifier of this step, unique within the spec; filters reference it. Defaults to "one_qubit". Set it when a spec runs the same step type twice. */
     step_id?: (string | null) | undefined;
     /** Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Put a {"name": "Configure"} call first to configure each qubit before its tasks. */
     tasks: QDashApi.TaskCall[];

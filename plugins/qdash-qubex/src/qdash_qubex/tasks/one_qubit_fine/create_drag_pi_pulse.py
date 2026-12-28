@@ -97,6 +97,7 @@ class CreateDRAGPIPulse(QubexTask):
         params.drag_pi_duration.with_default(None),
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by Qubex DRAG pi calibration."""
         return ProgressPlan(4, 4)
@@ -146,9 +147,9 @@ class CreateDRAGPIPulse(QubexTask):
                 n_rotations=4,
                 n_turns=1,
                 n_iterations=2,
-                duration=self.run_parameters["drag_pi_duration"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                duration=self.run_int("drag_pi_duration"),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
             )
         self.save_calibration(backend)
         return RunResult(raw_result=result)

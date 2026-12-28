@@ -216,8 +216,8 @@ class TaskParameters:
         server resolves it when the task runs. Every run parameter with a value is sent as it
         is. ``update_calibration_parameters`` is False by default, so a run only records its
         results, as in the Workbench; pass True, or None for the server's default in a
-        pipeline step. The input values belong to ``qid``: to call the task on other qubits
-        in a pipeline, leave ``input`` out of that call.
+        calibration step. The input values belong to ``qid``: to call the task on other qubits
+        in a calibration, leave ``input`` out of that call.
 
         Raises ``ValueError``, sending nothing, for a name the definition does not declare,
         an edited forbidden input, or an input still in ``missing``. The values themselves,
@@ -512,7 +512,7 @@ class Tasks:
         and the chip's current calibration values. Its ``update_calibration_parameters``
         decides whether validated outputs replace the current calibration values; None leaves
         them unchanged, as in the Workbench, and the run still saves its history, figures and
-        raw data. ``call_id`` and ``on_failure`` order calls within a pipeline step and have
+        raw data. ``call_id`` and ``on_failure`` order calls within a calibration step and have
         no meaning for a single task; a call that sets either is rejected before any request.
 
         A task name alone is short for ``TaskCall(name=...)``; only with a name may
@@ -545,7 +545,7 @@ class Tasks:
                 "running a task needs a project: set QDASH_PROJECT_ID, "
                 "project_id in the profile, or QDash(..., project_id=...)"
             )
-        # The JSON form of the call: run and input go out exactly as a pipeline spec has them.
+        # The JSON form of the call: run and input go out exactly as a calibration spec has them.
         spec = call.model_dump(mode="json")
         with api_errors():
             response = self._api.task.quick_run_task(
@@ -600,15 +600,15 @@ class Tasks:
                 f"the TaskCall already carries its settings; set {', '.join(duplicated)} on "
                 "the TaskCall (input, run, update_calibration_parameters) instead"
             )
-        pipeline_only = [
+        step_only = [
             label
             for label, value in (("call_id", task.call_id), ("on_failure", task.on_failure))
             if value is not None
         ]
-        if pipeline_only:
+        if step_only:
             raise ValueError(
-                f"{' and '.join(pipeline_only)} only apply to calls within a calibration "
-                "pipeline step; a single task run cannot carry them. Remove them, or run the "
+                f"{' and '.join(step_only)} only apply to calls within a calibration "
+                "calibration step; a single task run cannot carry them. Remove them, or run the "
                 "call in a step with CalibrationSession.run(...)"
             )
         if isinstance(task, TaskCall):

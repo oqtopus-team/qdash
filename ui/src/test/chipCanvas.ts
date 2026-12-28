@@ -164,6 +164,17 @@ export class FakeFigureImage {
   }
 }
 
+/** A real `<img>` reporting a loaded picture of the given size, which happy-dom never loads. */
+export function loadedImageElement(width: number, height: number): HTMLImageElement {
+  const image = document.createElement("img");
+  Object.defineProperties(image, {
+    complete: { value: true },
+    naturalWidth: { value: width },
+    naturalHeight: { value: height },
+  });
+  return image;
+}
+
 let createdImages: FakeFigureImage[] = [];
 let pendingFrames = new Map<number, FrameRequestCallback>();
 let nextFrameId = 1;

@@ -59,13 +59,13 @@ test("only deferred tools get the request-type search line, after their first li
   assert.doesNotMatch(registered.get("qdash_get_task_result").description, /Request type:/);
   assert.doesNotMatch(registered.get("qdash_list_chips").description, /Request type:/);
   // A deferred write carries the write words, never a read type.
-  assert.match(registered.get("qdash_run_pipeline").description, /Request type: write:.*needs approval/);
+  assert.match(registered.get("qdash_run_calibration").description, /Request type: write:.*needs approval/);
   for (const name of DEFERRED_TOOL_NAMES) {
     const line = intentSearchLine(name);
     if (line && registered.has(name)) assert.ok(registered.get(name).description.includes(line), name);
   }
   // Applying the policy twice does not repeat the line.
-  const once = applyToolPolicy({ name: "qdash_plan_pipeline", description: "Plan." });
+  const once = applyToolPolicy({ name: "qdash_validate_calibration_spec", description: "Plan." });
   assert.equal(applyToolPolicy(once).description, once.description);
   assert.equal(withIntentSearchText("qdash_unknown", "Same."), "Same.");
 });
@@ -75,12 +75,12 @@ test("the guide maps request types to available tools only, and marks deferred o
     "qdash_get_chip_metrics",
     "qdash_get_task_result",
     "qdash_get_task_result_evidence",
-    "qdash_plan_pipeline",
+    "qdash_validate_calibration_spec",
   ];
-  const guide = intentRoutingGuide(available, ["qdash_get_task_result_evidence", "qdash_plan_pipeline"]);
+  const guide = intentRoutingGuide(available, ["qdash_get_task_result_evidence", "qdash_validate_calibration_spec"]);
   assert.match(guide, /- Stored values \([^)]*\): `qdash_get_chip_metrics`, `qdash_get_task_result`$/m);
   assert.match(guide, /- Diagnosis \([^)]*\): `qdash_get_task_result_evidence`\*$/m);
-  assert.match(guide, /- Measurement preparation \([^)]*run and save nothing\): `qdash_plan_pipeline`\*$/m);
+  assert.match(guide, /- Measurement preparation \([^)]*run and save nothing\): `qdash_validate_calibration_spec`\*$/m);
   assert.doesNotMatch(guide, /Writes/);
   assert.match(guide, /tool_search` "diagnosis task result evidence"/);
   assert.equal(intentRoutingGuide(["read", "bash"]), null);

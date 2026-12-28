@@ -28,6 +28,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/compone
 import { useForumLabels } from "@/hooks/useForumLabels";
 import { formatDateTime } from "@/lib/utils/datetime";
 import type { GetChipNotesSummaryParams, NoteCommentModel, SystemRole } from "@/schemas";
+import { useNoteSave } from "@/hooks/useNoteSave";
 
 import { formatForumPostTitle, getForumLabel } from "../forum/categories";
 import { ForumLabelBadge } from "../forum/ForumLabelBadge";
@@ -72,6 +73,7 @@ export function OverviewTargetNoteModal({
   const updateCouplingComment = useUpdateCouplingNoteComment();
   const deleteQubitComment = useDeleteQubitNoteComment();
   const deleteCouplingComment = useDeleteCouplingNoteComment();
+  const noteSave = useNoteSave();
   const mutationPending = isCoupling
     ? createCouplingComment.isPending ||
       updateCouplingComment.isPending ||
@@ -101,75 +103,78 @@ export function OverviewTargetNoteModal({
       queryKey: getGetChipNotesSummaryQueryKey(chipId, noteScopeParams),
     });
 
-  const handleCreateEntry = async () => {
-    const trimmed = entryDraft.trim();
-    if (!trimmed || entryDraft.length > 5000) return;
-    if (isCoupling) {
-      await createCouplingComment.mutateAsync({
-        chipId,
-        couplingId: targetId,
-        data: { content: entryDraft },
-        params: noteScopeParams,
-      });
-    } else {
-      await createQubitComment.mutateAsync({
-        chipId,
-        qid: targetId,
-        data: { content: entryDraft },
-        params: noteScopeParams,
-      });
-    }
-    setEntryDraft("");
-    await invalidate();
-  };
+  const handleCreateEntry = () =>
+    noteSave.run(async () => {
+      const trimmed = entryDraft.trim();
+      if (!trimmed || entryDraft.length > 5000) return;
+      if (isCoupling) {
+        await createCouplingComment.mutateAsync({
+          chipId,
+          couplingId: targetId,
+          data: { content: entryDraft },
+          params: noteScopeParams,
+        });
+      } else {
+        await createQubitComment.mutateAsync({
+          chipId,
+          qid: targetId,
+          data: { content: entryDraft },
+          params: noteScopeParams,
+        });
+      }
+      setEntryDraft("");
+      await invalidate();
+    });
 
-  const handleUpdateEntry = async (entryId: string) => {
-    const trimmed = editingEntryDraft.trim();
-    if (!trimmed || editingEntryDraft.length > 5000) return;
-    if (isCoupling) {
-      await updateCouplingComment.mutateAsync({
-        chipId,
-        couplingId: targetId,
-        commentId: entryId,
-        data: { content: editingEntryDraft },
-        params: noteScopeParams,
-      });
-    } else {
-      await updateQubitComment.mutateAsync({
-        chipId,
-        qid: targetId,
-        commentId: entryId,
-        data: { content: editingEntryDraft },
-        params: noteScopeParams,
-      });
-    }
-    setEditingEntryId(null);
-    setEditingEntryDraft("");
-    await invalidate();
-  };
-
-  const handleDeleteEntry = async (entryId: string) => {
-    if (isCoupling) {
-      await deleteCouplingComment.mutateAsync({
-        chipId,
-        couplingId: targetId,
-        commentId: entryId,
-        params: noteScopeParams,
-      });
-    } else {
-      await deleteQubitComment.mutateAsync({
-        chipId,
-        qid: targetId,
-        commentId: entryId,
-        params: noteScopeParams,
-      });
-    }
-    if (editingEntryId === entryId) {
+  const handleUpdateEntry = (entryId: string) =>
+    noteSave.run(async () => {
+      const trimmed = editingEntryDraft.trim();
+      if (!trimmed || editingEntryDraft.length > 5000) return;
+      if (isCoupling) {
+        await updateCouplingComment.mutateAsync({
+          chipId,
+          couplingId: targetId,
+          commentId: entryId,
+          data: { content: editingEntryDraft },
+          params: noteScopeParams,
+        });
+      } else {
+        await updateQubitComment.mutateAsync({
+          chipId,
+          qid: targetId,
+          commentId: entryId,
+          data: { content: editingEntryDraft },
+          params: noteScopeParams,
+        });
+      }
       setEditingEntryId(null);
       setEditingEntryDraft("");
-    }
-    await invalidate();
-  };
+      await invalidate();
+    });
+
+  const handleDeleteEntry = (entryId: string) =>
+    noteSave.run(async () => {
+      if (isCoupling) {
+        await deleteCouplingComment.mutateAsync({
+          chipId,
+          couplingId: targetId,
+          commentId: entryId,
+          params: noteScopeParams,
+        });
+      } else {
+        await deleteQubitComment.mutateAsync({
+          chipId,
+          qid: targetId,
+          commentId: entryId,
+          params: noteScopeParams,
+        });
+      }
+      if (editingEntryId === entryId) {
+        setEditingEntryId(null);
+        setEditingEntryDraft("");
+      }
+      await invalidate();
+    });
 
   const entries = existing?.comments ?? [];
   const isEntryTooLong = entryDraft.length > 5000;
@@ -395,6 +400,12 @@ export function OverviewTargetNoteModal({
               </div>
             )}
           </section>
+
+          {noteSave.error && (
+            <p role="alert" className="text-xs text-error">
+              {noteSave.error}
+            </p>
+          )}
 
           <section className="rounded-md border border-base-300 bg-base-100 p-3 space-y-2">
             <div className="flex items-center justify-between gap-3">

@@ -8,15 +8,12 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal import dask_runner, scheduling_tasks
-from qdash.workflow.service._internal.call_runner import (
-    _ends_run,
-    aborts_batch_retry,
-    run_target_calls,
-)
+from qdash.workflow.service._internal.execution import dask_runner, parallel_tasks
+from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry, is_run_ending
+from qdash.workflow.service._internal.execution.call_runner import run_target_calls
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
 
 
 class HardwareStateUnknown(RuntimeError):
@@ -76,8 +73,8 @@ def test_a_self_referencing_chain_terminates() -> None:
 def test_a_cancellation_inside_a_nested_group_ends_the_run() -> None:
     error = ExceptionGroup("outer", [ExceptionGroup("inner", [CancelledRun("stop")])])
 
-    assert _ends_run(error)
-    assert not _ends_run(ExceptionGroup("outer", [ValueError("x")]))
+    assert is_run_ending(error)
+    assert not is_run_ending(ExceptionGroup("outer", [ValueError("x")]))
 
 
 class _AbortingSession:
@@ -107,7 +104,7 @@ def test_a_single_target_call_raises_a_hardware_state_error_even_when_best_effor
 
     with pytest.raises(type(error)):
         run_target_calls(
-            cast("ExecutionRuntime", session), "0", _plan("first", "breaks", "last"), logger
+            cast("CalibrationRuntime", session), "0", _plan("first", "breaks", "last"), logger
         )
 
     assert session.calls == ["first", "breaks"]
@@ -118,7 +115,10 @@ def test_an_ordinary_single_target_failure_is_still_recorded() -> None:
     session = _AbortingSession(ValueError("fit failed"))
 
     result = run_target_calls(
-        cast("ExecutionRuntime", session), "0", _plan("first", "breaks", "last"), RecordingLogger()
+        cast("CalibrationRuntime", session),
+        "0",
+        _plan("first", "breaks", "last"),
+        RecordingLogger(),
     )
 
     assert [call["status"] for call in result["calls"]] == ["success", "failed", "success"]
@@ -137,7 +137,7 @@ def test_a_chunk_whose_hardware_state_is_unknown_stops_the_stage() -> None:
     error.__cause__ = HardwareStateUnknown("port unit0:tx_p02")
 
     with pytest.raises(RuntimeError) as raised:
-        scheduling_tasks._chunk_result(
+        parallel_tasks._chunk_result(
             RecordingLogger(), [["0", "1"]], _RaisingFuture(error), _plan("a")
         )
 
@@ -145,7 +145,7 @@ def test_a_chunk_whose_hardware_state_is_unknown_stops_the_stage() -> None:
 
 
 def test_an_ordinary_chunk_failure_still_fails_only_its_qubits() -> None:
-    results = scheduling_tasks._chunk_result(
+    results = parallel_tasks._chunk_result(
         RecordingLogger(), [["0", "1"]], _RaisingFuture(RuntimeError("worker died")), _plan("a")
     )
 
@@ -173,7 +173,7 @@ def test_a_lost_dask_worker_stops_the_stage(wrap: Any) -> None:
     error = wrap(FakeKilledWorkerError("worker died running calibrate_mux_chunk"))
 
     with pytest.raises(type(error)) as raised:
-        scheduling_tasks._chunk_result(
+        parallel_tasks._chunk_result(
             RecordingLogger(), [["0", "1"]], _RaisingFuture(error), _plan("a")
         )
 
@@ -181,13 +181,11 @@ def test_a_lost_dask_worker_stops_the_stage(wrap: Any) -> None:
 
 
 def test_a_replayed_hardware_task_stops_the_stage() -> None:
-    error = scheduling_tasks.HardwareTaskReplayError("started twice")
+    error = parallel_tasks.HardwareTaskReplayError("started twice")
 
     assert aborts_batch_retry(error)
-    with pytest.raises(scheduling_tasks.HardwareTaskReplayError):
-        scheduling_tasks._chunk_result(
-            RecordingLogger(), [["0"]], _RaisingFuture(error), _plan("a")
-        )
+    with pytest.raises(parallel_tasks.HardwareTaskReplayError):
+        parallel_tasks._chunk_result(RecordingLogger(), [["0"]], _RaisingFuture(error), _plan("a"))
 
 
 def _caused(error: BaseException, cause: BaseException) -> BaseException:
@@ -198,10 +196,10 @@ def _caused(error: BaseException, cause: BaseException) -> BaseException:
 def test_the_execution_fence_refuses_a_second_start(tmp_path: Path) -> None:
     fence = str(tmp_path / "task-0")
 
-    scheduling_tasks._claim_execution_fence(fence)
-    with pytest.raises(scheduling_tasks.HardwareTaskReplayError, match="task-0"):
-        scheduling_tasks._claim_execution_fence(fence)
-    scheduling_tasks._claim_execution_fence(None)
+    parallel_tasks._claim_execution_fence(fence)
+    with pytest.raises(parallel_tasks.HardwareTaskReplayError, match="task-0"):
+        parallel_tasks._claim_execution_fence(fence)
+    parallel_tasks._claim_execution_fence(None)
 
 
 @pytest.mark.parametrize("task_name", ["calibrate_mux_chunk", "calibrate_mux_qubits"])
@@ -214,15 +212,15 @@ def test_a_replayed_hardware_task_fails_before_touching_the_hardware(
         sessions.append(qids)
         return {}
 
-    monkeypatch.setattr(scheduling_tasks, "_run_in_task_session", run_in_session)
-    task = getattr(scheduling_tasks, task_name)
+    monkeypatch.setattr(parallel_tasks, "_run_in_task_session", run_in_session)
+    task = getattr(parallel_tasks, task_name)
     args: dict[str, Any] = (
         {"mux_groups": [["0", "1"]]} if task_name == "calibrate_mux_chunk" else {"qids": ["0", "1"]}
     )
     fence = str(tmp_path / "task-0")
 
     task(**args, plan=_plan("a"), worker=None, fence_path=fence)
-    with pytest.raises(scheduling_tasks.HardwareTaskReplayError):
+    with pytest.raises(parallel_tasks.HardwareTaskReplayError):
         task(**args, plan=_plan("a"), worker=None, fence_path=fence)
     # Without a fence, direct callers keep running as before.
     task(**args, plan=_plan("a"), worker=None)
@@ -231,11 +229,11 @@ def test_a_replayed_hardware_task_fails_before_touching_the_hardware(
 
 
 def test_the_fence_directory_is_removed_after_the_flow() -> None:
-    with scheduling_tasks._execution_fences(2) as fences:
+    with parallel_tasks._execution_fences(2) as fences:
         directory = Path(fences[0]).parent
         assert directory.is_dir()
         assert len(set(fences)) == 2
-        scheduling_tasks._claim_execution_fence(fences[0])
+        parallel_tasks._claim_execution_fence(fences[0])
 
     assert not directory.exists()
 
@@ -282,7 +280,7 @@ def test_a_dask_worker_that_dies_mid_task_is_not_replayed(
 def test_a_batch_whose_results_cannot_be_saved_is_never_measured_again() -> None:
     from types import SimpleNamespace
 
-    from qdash.workflow.engine import task_runner
+    from qdash.workflow.engine import prefect_tasks
 
     measured: list[list[str]] = []
 
@@ -294,14 +292,14 @@ def test_a_batch_whose_results_cannot_be_saved_is_never_measured_again() -> None
         raise OSError("database unavailable")
 
     context = SimpleNamespace(
-        id="ctx", executor=SimpleNamespace(execute_batch=execute_batch), save=save
+        id="ctx", runner=SimpleNamespace(execute_batch=execute_batch), save=save
     )
     task = SimpleNamespace(get_name=lambda: "CheckResonatorSpectroscopy")
 
     with pytest.raises(
-        task_runner.TaskPersistenceError, match="saving its results failed"
+        prefect_tasks.TaskPersistenceError, match="saving its results failed"
     ) as raised:
-        task_runner.execute_dynamic_task_batch_service(
+        prefect_tasks.run_task_batch(
             cast("Any", None),
             cast("Any", object()),
             cast("Any", context),
@@ -316,46 +314,44 @@ def test_a_batch_whose_results_cannot_be_saved_is_never_measured_again() -> None
     assert aborts_batch_retry(wrapped)
 
 
-def _history_failing_executor(saved: list[str], fail_on: str) -> Any:
-    """A ``TaskExecutor`` whose terminal history write fails for ``fail_on``."""
+def _history_failing_task_runner(saved: list[str], fail_on: str) -> Any:
+    """A ``TaskRunner`` whose terminal history write fails for ``fail_on``."""
     from contextlib import nullcontext
     from types import SimpleNamespace
     from unittest.mock import MagicMock
 
     from pymongo.errors import AutoReconnect
 
-    from qdash.workflow.engine.task.executor import TaskExecutor
     from qdash.workflow.engine.task.outcomes import TaskOutcomeRecorder
+    from qdash.workflow.engine.task.runner import TaskRunner
 
     def save(task: Any, _model: Any) -> None:
         saved.append(task.qid)
         if task.qid == fail_on:
             raise AutoReconnect("transient disconnect on the terminal history write")
 
-    state_manager = MagicMock()
-    state_manager.get_task.side_effect = lambda _name, _kind, qid: SimpleNamespace(
+    state = MagicMock()
+    state.get_task.side_effect = lambda _name, _kind, qid: SimpleNamespace(
         qid=qid, quality_metrics={}
     )
     events = MagicMock()
     events.require_task_allowed.return_value = SimpleNamespace(overrides={})
-    executor: Any = object.__new__(TaskExecutor)
-    executor.state_manager = state_manager
-    executor._events = events
-    executor._outcomes = TaskOutcomeRecorder(
-        state_manager, cast("Any", SimpleNamespace(record_task_result=save)), events
+    task_runner: Any = object.__new__(TaskRunner)
+    task_runner.state = state
+    task_runner._events = events
+    task_runner._outcomes = TaskOutcomeRecorder(
+        state, cast("Any", SimpleNamespace(record_task_result=save)), events
     )
-    executor._outcomes.record_failure = MagicMock()
-    executor._reject_batch_input_overrides = MagicMock()
-    executor._start_task = MagicMock()
-    executor._require_mux_mapping = MagicMock()
-    executor._prepare_batch_inputs = MagicMock()
-    executor._prepare_batch_mux_participants = MagicMock()
-    executor._progress_context = lambda *_args: nullcontext()
-    executor._parameter_resolver = MagicMock()
-    executor._save_run_raw_data = MagicMock()
-    executor._completer = MagicMock()
-    executor._update_execution = lambda record: record
-    return executor
+    task_runner._outcomes.record_failure = MagicMock()
+    task_runner._outcomes.record_task_start = MagicMock()
+    task_runner._start_task = MagicMock()
+    task_runner._require_mux_mapping = MagicMock()
+    task_runner._progress_context = lambda *_args: nullcontext()
+    task_runner._parameter_resolver = MagicMock()
+    task_runner._save_run_raw_data = MagicMock()
+    task_runner._completer = MagicMock()
+    task_runner._update_execution = lambda record: record
+    return task_runner
 
 
 def test_a_terminal_history_failure_after_the_batch_measured_is_not_retried() -> None:
@@ -376,15 +372,16 @@ def test_a_terminal_history_failure_after_the_batch_measured_is_not_retried() ->
             measured.append(list(qids))
             return RunResult(raw_result=None)
 
-    executor = _history_failing_executor(saved, fail_on="36")
+    task_runner = _history_failing_task_runner(saved, fail_on="36")
     task = SimpleNamespace(
         get_name=lambda: "CheckResonatorSpectroscopy",
         get_task_type=lambda: "qubit",
+        input_overrides={},
         batch_runner=_MeasuringRunner(),
     )
 
     with pytest.raises(TaskPersistenceError, match="recording its results failed") as raised:
-        executor.execute_batch(task, MagicMock(), ["36", "40"], execution_record=MagicMock())
+        task_runner.execute_batch(task, MagicMock(), ["36", "40"], execution_record=MagicMock())
 
     assert measured == [["36", "40"]]
     # The other qid's history is still written.

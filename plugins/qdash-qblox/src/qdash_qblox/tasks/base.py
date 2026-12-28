@@ -6,7 +6,7 @@ builder, and the task's ``run`` hands the backend a
 the qid, the sweep axis, the run settings, and the calibration inputs it used. The backend
 runs every request the same way and returns a :class:`~qdash_qblox.backend.MeasurementResult`.
 The builders import ``qblox_scheduler`` only when called, so importing a task module never
-needs the ``backend`` extra.
+needs the ``worker`` extra.
 
 The same schedule and the same analysis serve both modes. What differs is where the data come
 from, and the task says so: a replayed result is saved with a ``:replay`` source type, its

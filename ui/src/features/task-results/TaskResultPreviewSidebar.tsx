@@ -2,7 +2,7 @@ import { AppLink } from "@/components/ui/AppLink";
 import { ExternalLink, X, XCircle } from "lucide-react";
 
 import { useDefaultBackendTaskInfo } from "@/hooks/useDefaultBackendTaskInfo";
-import { useGetTaskResult } from "@/client/task/task";
+import { useBrowseTaskResult } from "@/hooks/useBrowseQueries";
 import { FigureStrip } from "@/components/charts/FigureStrip";
 import { TaskFigure } from "@/components/charts/TaskFigure";
 import { ExecutionTaskProgress } from "@/features/execution/ExecutionTaskProgress";
@@ -148,15 +148,11 @@ export function TaskResultPreviewSidebar({
     data: response,
     isLoading,
     isError,
-  } = useGetTaskResult(taskId ?? "", {
-    query: {
-      enabled: isOpen,
-      refetchInterval: (query) => {
-        const status = query.state.data?.data.status;
-        return status === "running" || status === "scheduled" || status === "pending"
-          ? 2000
-          : false;
-      },
+  } = useBrowseTaskResult(taskId ?? "", {
+    enabled: isOpen,
+    refetchInterval: (query) => {
+      const status = query.state.data?.data.status;
+      return status === "running" || status === "scheduled" || status === "pending" ? 2000 : false;
     },
   });
   const taskResult = response?.data;

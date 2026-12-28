@@ -15,6 +15,8 @@ import {
 import { executeFlow } from "@/client/flow/flow";
 import type { JourneyContext } from "@/features/first-calibration/useFirstCalibrationJourney";
 import { executionHref } from "@/features/first-calibration/journeyProgress";
+import { getProjectId } from "@/lib/auth/session";
+import { invalidateExecutions } from "@/lib/browse/invalidation";
 import { isExecutionTerminal } from "@/lib/executionStatus";
 import { calibrationSessionHref } from "@/lib/agentChat/chatCalibrationSession";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
@@ -138,7 +140,10 @@ export function useWorkflowExecution({ onRunStopped }: { onRunStopped: () => voi
 
   const cancelMutation = useCancelExecution({
     mutation: {
-      onSuccess: () => {
+      // Read before the request: the project or the run may be another one when it is answered.
+      onMutate: () => ({ projectId: getProjectId(), executionId: lastExecutionId }),
+      onSuccess: (_response, _variables, { projectId, executionId }) => {
+        void invalidateExecutions(queryClient, projectId, executionId);
         toast.success("Cancellation requested successfully");
       },
       onError: (error: unknown) => {

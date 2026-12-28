@@ -45,13 +45,14 @@ from qdash.client.services.errors import (
 )
 from qdash.client.services.exporter_models import NormalizedMetricRecord
 from qdash.client.services.models import (
-    CalibrationPipelineSpec,
+    CalibrationCatalogResponse,
+    CalibrationSpec,
     CancelExecutionResponse,
     ChipMetricsResponse,
     ChipResponse,
     CouplingResponse,
+    ExecuteCalibrationRunResponse,
     ExecuteFlowResponse,
-    ExecutePipelineResponse,
     ExecutionActivityResponse,
     ExecutionResponseDetail,
     FileTreeNode,
@@ -70,7 +71,6 @@ from qdash.client.services.models import (
     ListTaskResponse,
     NoteModel,
     ParameterModel,
-    PipelineCatalogResponse,
     ProjectResponse,
     ProvenanceStatsResponse,
     QdashApiSchemasProjectProjectListResponse,
@@ -85,7 +85,7 @@ from qdash.client.services.models import (
     TaskResultListResponse,
     TaskResultResponse,
     TimeSeriesData,
-    ValidatePipelineResponse,
+    ValidateCalibrationSpecResponse,
 )
 
 from . import rest
@@ -111,14 +111,15 @@ __all__ = [
     "AgentSessionResponse",
     "AgentSkillTransition",
     "AgentStepOutcome",
-    "CalibrationPipelineSpec",
+    "CalibrationCatalogResponse",
+    "CalibrationSpec",
     "CancelExecutionResponse",
     "CandidateGateResponse",
     "ChipMetricsResponse",
     "ChipResponse",
     "CouplingResponse",
+    "ExecuteCalibrationRunResponse",
     "ExecuteFlowResponse",
-    "ExecutePipelineResponse",
     "ExecutionActivityResponse",
     "ExecutionResponseDetail",
     "FileTreeNode",
@@ -142,7 +143,6 @@ __all__ = [
     "NormalizedMetricRecord",
     "NoteModel",
     "ParameterModel",
-    "PipelineCatalogResponse",
     "ProjectResponse",
     "ProvenanceStatsResponse",
     "QDashApiError",
@@ -167,6 +167,6 @@ __all__ = [
     "TaskResultListResponse",
     "TaskResultResponse",
     "TimeSeriesData",
-    "ValidatePipelineResponse",
+    "ValidateCalibrationSpecResponse",
     "rest",
 ]

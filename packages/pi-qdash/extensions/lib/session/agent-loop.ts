@@ -529,7 +529,7 @@ export function buildAgentLoopContext(input: {
         "An expert authorized resuming a qdash-agent plan. That resume is claimed by `qdash-agent resume-plan`, not by pi; run nothing in this session and tell the user.";
     } else {
       state = "waiting_for_expert";
-      next = `The session is paused until an expert answers intervention ${session.active_intervention_id ?? "(unknown)"} in QDash. Start no measurement, commit, apply, flow, or pipeline for it; wait with qdash_wait_agent_intervention or tell the user, and continue only after the expert answers.`;
+      next = `The session is paused until an expert answers intervention ${session.active_intervention_id ?? "(unknown)"} in QDash. Start no measurement, commit, apply, flow, or calibration run for it; wait with qdash_wait_agent_intervention or tell the user, and continue only after the expert answers.`;
     }
   } else if (inFlight.length > 0) {
     state = "in_flight";
@@ -874,10 +874,10 @@ function statusOf(error: unknown): number | undefined {
 export const PAUSED_SESSION_LIST_LIMIT = 100;
 
 /**
- * Why a flow or pipeline must not run now, or null: one of the user's own
+ * Why a flow or calibration run must not run now, or null: one of the user's own
  * agent sessions on the chip is paused for an expert and covers one of the
  * targets. Unknown targets (`qids` undefined) or an unknown chip (`chipId`
- * undefined) count as overlapping, so any such paused session blocks. Running the work through a flow or pipeline
+ * undefined) count as overlapping, so any such paused session blocks. Running the work through a flow or calibration run
  * would bypass the pause and the session's candidate gate.
  *
  * Any failure to read the list blocks the run, because the guard cannot tell.
@@ -915,7 +915,7 @@ export async function pausedSessionConflict(
     if (signal?.aborted) throw new WriteCancelled("The call");
     const status = statusOf(error);
     if (status === 404 || status === 405) {
-      return `Nothing was started: this QDash server cannot list agent sessions (HTTP ${status}; it predates GET /agent-sessions), so pi cannot tell whether one of your agent sessions on ${where} is paused for an expert. A flow or pipeline could bypass such a pause and the session's candidate gate. Upgrade QDash to a release with the agent session list, or start the run from QDash itself.`;
+      return `Nothing was started: this QDash server cannot list agent sessions (HTTP ${status}; it predates GET /agent-sessions), so pi cannot tell whether one of your agent sessions on ${where} is paused for an expert. A flow or calibration run could bypass such a pause and the session's candidate gate. Upgrade QDash to a release with the agent session list, or start the run from QDash itself.`;
     }
     return `QDash could not tell whether one of your agent sessions on ${where} is paused for an expert (${errorText(error)}), so nothing was started. Try again once QDash answers.`;
   }
@@ -926,7 +926,7 @@ export async function pausedSessionConflict(
   );
   if (blocking.length === 0) {
     if (paused.length < PAUSED_SESSION_LIST_LIMIT) return null;
-    return `Nothing was started: you have at least ${PAUSED_SESSION_LIST_LIMIT} agent sessions paused for an expert on ${where}, as many as QDash lists at once, so pi cannot show that no older paused session covers ${wanted ? "these targets" : "this run"}. A flow or pipeline could bypass such a pause and the session's candidate gate. Have an expert answer or stop the paused sessions in QDash, or start the run from QDash itself.`;
+    return `Nothing was started: you have at least ${PAUSED_SESSION_LIST_LIMIT} agent sessions paused for an expert on ${where}, as many as QDash lists at once, so pi cannot show that no older paused session covers ${wanted ? "these targets" : "this run"}. A flow or calibration run could bypass such a pause and the session's candidate gate. Have an expert answer or stop the paused sessions in QDash, or start the run from QDash itself.`;
   }
   const names = blocking
     .map(
@@ -934,7 +934,7 @@ export async function pausedSessionConflict(
         `${session.session_id} (qubits ${session.policy.qids.join(", ")}, waiting on intervention ${session.active_intervention_id ?? "unknown"})`,
     )
     .join("; ");
-  return `Nothing was started: your agent session ${names} is paused for an expert on ${where}${wanted ? " and covers these targets" : ""}. A flow or pipeline would bypass that pause and the session's candidate gate. Wait for the expert's answer in QDash (or have them stop the session) before running other work on these qubits.`;
+  return `Nothing was started: your agent session ${names} is paused for an expert on ${where}${wanted ? " and covers these targets" : ""}. A flow or calibration run would bypass that pause and the session's candidate gate. Wait for the expert's answer in QDash (or have them stop the session) before running other work on these qubits.`;
 }
 
 /**

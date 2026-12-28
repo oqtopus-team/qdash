@@ -113,11 +113,11 @@ export const EXECUTION_DETAIL_SCHEMA = Type.Object({
   chip_id: Type.Optional(Type.String()),
   tags: Type.Optional(Type.Array(Type.String())),
   task: Type.Array(EXECUTION_TASK, { description: "The execution's task runs, in run order." }),
-  pipeline: optionalNullable(
+  run_progress: optionalNullable(
     Type.Object({
       name: Type.String(),
       root_execution_id: Type.String(),
-      status: Type.String({ description: "Status of the whole pipeline run." }),
+      status: Type.String({ description: "Status of the whole calibration run." }),
       steps: Type.Array(Type.Unknown()),
     }),
   ),

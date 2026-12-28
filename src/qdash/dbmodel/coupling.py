@@ -3,16 +3,9 @@ from typing import Annotated, Any, ClassVar
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
-from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.note import NoteModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel._calib_target import (
-    calib_target_query,
-    merge_calib_data,
-    save_calib_edit,
-    save_status,
-)
-from qdash.dbmodel.coupling_history import CouplingHistoryDocument
+from qdash.dbmodel._calib_target import save_status
 from qdash.dbmodel.odm import Document
 
 
@@ -47,6 +40,33 @@ class CouplingDocument(Document):
         dict[str, NoteModel],
         Field(default_factory=dict, description="Per-metric notes keyed by metric_key"),
     ]
+    data_revision: Annotated[
+        int,
+        Field(
+            default=0,
+            description=(
+                "Incremented by every calibration state write of data; 0 until the first one"
+            ),
+        ),
+    ]
+    data_revisions: Annotated[
+        dict[str, int],
+        Field(
+            default_factory=dict,
+            description="Per-parameter write counters, incremented with data_revision",
+        ),
+    ]
+    data_unsettled: Annotated[
+        dict[str, Any],
+        Field(
+            default_factory=dict,
+            description=(
+                "Per-parameter rollback bookkeeping, present only while writes of the "
+                "parameter wait for their history snapshot: the last settled value and "
+                "revision, and the revisions still pending"
+            ),
+        ),
+    ]
     system_info: Annotated[SystemInfoModel, Field(description="The system information")]
 
     model_config = ConfigDict(
@@ -67,73 +87,6 @@ class CouplingDocument(Document):
                 unique=True,
             ),
         ]
-
-    @staticmethod
-    def merge_calib_data(existing: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
-        """Merge calibration data recursively."""
-        return merge_calib_data(existing, new)
-
-    @classmethod
-    def _find_target(
-        cls, *, username: str, qid: str, chip_id: str, project_id: str | None
-    ) -> "CouplingDocument":
-        query = calib_target_query(
-            project_id=project_id, username=username, qid=qid, chip_id=chip_id
-        )
-        doc = cls.find_one(query).run()
-        if doc is None:
-            raise ValueError(f"Coupling {qid} not found in chip {chip_id}")
-        return doc
-
-    def _record_history(self) -> None:
-        CouplingHistoryDocument.create_history(
-            CouplingModel(
-                project_id=self.project_id,
-                user_id=self.user_id,
-                qid=self.qid,
-                chip_id=self.chip_id,
-                data=self.data,
-                username=self.username,
-            )
-        )
-
-    @classmethod
-    def update_calib_data(
-        cls,
-        username: str,
-        qid: str,
-        chip_id: str,
-        output_parameters: dict[str, Any],
-        project_id: str | None,
-    ) -> "CouplingDocument":
-        """Update the CouplingDocument's calibration data with new values."""
-        coupling_doc = cls._find_target(
-            username=username, qid=qid, chip_id=chip_id, project_id=project_id
-        )
-        coupling_doc.data = merge_calib_data(coupling_doc.data, output_parameters)
-        save_calib_edit(coupling_doc, username)
-        coupling_doc._record_history()
-        return coupling_doc
-
-    @classmethod
-    def delete_calib_parameter(
-        cls,
-        username: str,
-        qid: str,
-        chip_id: str,
-        parameter_name: str,
-        project_id: str | None,
-    ) -> "CouplingDocument":
-        """Delete one current calibration parameter and record a history snapshot."""
-        coupling_doc = cls._find_target(
-            username=username, qid=qid, chip_id=chip_id, project_id=project_id
-        )
-        if parameter_name not in coupling_doc.data:
-            raise ValueError(f"Parameter {parameter_name} not found for coupling {qid}")
-        coupling_doc.data.pop(parameter_name)
-        save_calib_edit(coupling_doc, username)
-        coupling_doc._record_history()
-        return coupling_doc
 
     @classmethod
     def update_status(cls, qid: str, chip_id: str, status: str) -> "CouplingDocument":

@@ -15,21 +15,20 @@
   anything from ``qblox_scheduler``; the provenance records that no schedule executed.
 
 ``qblox_scheduler`` and the device-element modules are imported only inside
-:func:`open_runner`, so this module imports without the ``backend`` extra.
+:func:`open_runner`, so this module imports without the ``worker`` extra.
 """
 
 from __future__ import annotations
 
 import copy
-import importlib
 import math
 import threading
 import uuid
 from collections.abc import Mapping
 from contextlib import suppress
-from importlib import metadata
+from importlib import import_module, metadata
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Self
 
 import numpy as np
 
@@ -45,11 +44,12 @@ from qdash_qblox.backend.session import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from types import TracebackType
 
 MISSING_QBLOX_MESSAGE: Final = (
     "The qblox backend needs qblox-scheduler to run schedules. Install the plugin with its "
-    "backend extra into the QDash worker environment: "
-    "`uv pip install -e 'plugins/qdash-qblox[backend]'`."
+    "worker extra into the QDash worker environment: "
+    "`uv pip install -e 'plugins/qdash-qblox[worker]'`."
 )
 
 
@@ -71,6 +71,29 @@ def package_version(name: str) -> str:
         return metadata.version(name)
     except metadata.PackageNotFoundError:
         return "not installed"
+
+
+class _CaptureError:
+    """Keep whatever the ``with`` body raises, ``BaseException`` included, in ``error``.
+
+    A helper thread runs its work under it, so the thread that waits can raise the error
+    itself instead of ``threading.excepthook`` printing it.
+    """
+
+    def __init__(self) -> None:
+        self.error: BaseException | None = None
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> bool:
+        self.error = exc
+        return True
 
 
 def call_with_timeout(
@@ -98,7 +121,8 @@ def call_with_timeout(
         AbandonedCallError: If the call does not finish in time.
 
     """
-    outcome: dict[str, Any] = {}
+    values: list[Any] = []
+    captured = _CaptureError()
     guard = threading.Lock()
     finished = threading.Event()
     abandoned = threading.Event()
@@ -107,9 +131,8 @@ def call_with_timeout(
 
     def target() -> None:
         try:
-            outcome["value"] = function()
-        except BaseException as e:  # Re-raised in the caller's thread.
-            outcome["error"] = e
+            with captured:  # Re-raised in the caller's thread.
+                values.append(function())
         finally:
             with guard:
                 finished.set()
@@ -156,9 +179,9 @@ def call_with_timeout(
     error = abandon(f"Timed out after {timeout_s:.1f} s")
     if error is not None:
         raise error
-    if "error" in outcome:
-        raise outcome["error"]
-    return outcome.get("value")
+    if captured.error is not None:
+        raise captured.error
+    return values[0]
 
 
 def extract_signal(dataset: Any, request: ScheduleRequest) -> np.ndarray:
@@ -367,7 +390,7 @@ def import_element_modules(options: QbloxBackendOptions) -> None:
     """
     for module in options.device_element_modules:
         try:
-            importlib.import_module(module)
+            import_module(module)
         except ImportError as e:
             raise ImportError(
                 f"Cannot import {module!r} from backend_options.device_element_modules: {e}. "

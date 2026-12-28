@@ -55,7 +55,7 @@ beforeEach(() => {
   useGetExecution.mockReturnValue({
     data: {
       data: {
-        name: "pipeline-x",
+        name: "run-x",
         status: "running",
         chip_id: "64Qv3",
         start_at: "2026-10-06T01:00:00+00:00",
@@ -185,7 +185,7 @@ describe("chat link hover cards", () => {
     wrap(<ChatMarkdown>{MARKDOWN}</ChatMarkdown>);
     hover(link("the run"));
     advance(CARD_OPEN_DELAY_MS);
-    expect(card()).toHaveTextContent("pipeline-x");
+    expect(card()).toHaveTextContent("run-x");
 
     unhover(link("the run"), link("the thread"));
     hover(link("the thread"));
@@ -199,7 +199,7 @@ describe("chat link hover cards", () => {
     const shown = screen.getByRole("tooltip");
     expect(useGetExecution).toHaveBeenCalledWith("20261006-012", expect.anything());
     expect(shown).toHaveTextContent("Execution");
-    expect(shown).toHaveTextContent("pipeline-x");
+    expect(shown).toHaveTextContent("run-x");
     expect(shown).toHaveTextContent("running");
     expect(shown).toHaveTextContent("64Qv3");
     expect(shown).toHaveTextContent("2 tasks");
@@ -267,7 +267,7 @@ describe("chat link hover cards", () => {
   it("opens at once on keyboard focus, and closes on Escape or blur", () => {
     wrap(<ChatMarkdown>{MARKDOWN}</ChatMarkdown>);
     act(() => link("the run").focus());
-    expect(card()).toHaveTextContent("pipeline-x");
+    expect(card()).toHaveTextContent("run-x");
     // Focus stays on the link.
     expect(document.activeElement).toBe(link("the run"));
 

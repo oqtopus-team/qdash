@@ -13,6 +13,6 @@ export type CalibrationChildKind = typeof CalibrationChildKind[keyof typeof Cali
 
 
 export const CalibrationChildKind = {
-  pipeline_run: 'pipeline_run',
+  run: 'run',
   agent_session: 'agent_session',
 } as const;

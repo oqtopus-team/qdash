@@ -7,6 +7,7 @@
  */
 import type { AllConfigResponseAgent } from './allConfigResponseAgent';
 import type { AllConfigResponseMetrics } from './allConfigResponseMetrics';
+import type { RuntimeCapabilities } from './runtimeCapabilities';
 import type { UISettings } from './uISettings';
 
 /**
@@ -16,4 +17,6 @@ export interface AllConfigResponse {
   ui?: UISettings;
   metrics?: AllConfigResponseMetrics;
   agent?: AllConfigResponseAgent;
+  /** Optional features of this deployment, and why one is not available */
+  capabilities?: RuntimeCapabilities;
 }

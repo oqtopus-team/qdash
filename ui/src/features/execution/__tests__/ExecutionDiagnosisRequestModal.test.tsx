@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { chatModelChoice, evaluationModelChoice } from "@/lib/agentChat/agentModels";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 
 import {
   buildExecutionTriageRequest,
@@ -23,6 +24,10 @@ const mocks = vi.hoisted(() => ({
   isPending: false,
 }));
 
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
 vi.mock("@/client/agent/agent", () => ({
   useGetAgentConfig: () => ({
     data: mocks.config ? { data: mocks.config } : undefined,
@@ -76,6 +81,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetFeatures();
   vi.clearAllMocks();
 });
 
@@ -107,6 +113,18 @@ describe("buildExecutionTriageRequest", () => {
 });
 
 describe("ExecutionDiagnosisRequestModal", () => {
+  it("gives the reason once and starts nothing on a server without the Agent Runtime", async () => {
+    setFeatureUnavailable("agent_runtime", "Docker Compose only.");
+    mocks.config = { enabled: true, chat_models: [] };
+    renderModal();
+
+    expect(screen.getByRole("note")).toHaveTextContent("Docker Compose only.");
+    expect(startButton()).toBeDisabled();
+    // Advice about API keys would point at the wrong cause.
+    expect(screen.queryByText(/No chat model is available/)).toBeNull();
+    await expectNoA11yViolations(screen.getByRole("dialog"));
+  });
+
   it("defaults to the Settings chat model and sends it explicitly", async () => {
     chatModelChoice.write("model:openai-compatible-chat:kimi");
     renderModal();

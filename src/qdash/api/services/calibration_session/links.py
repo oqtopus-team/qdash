@@ -3,7 +3,7 @@
 A calibration session never owns an execution through a tag, a name, the chip, or the time.
 Two server records relate one, and this module reads only those:
 
-- A run recorded in the session (``CalibrationPipelineRunDocument``) whose ``run_id`` is the
+- A run recorded in the session (``RunDocument``) whose ``run_id`` is the
   execution's ``note.calibration_run_id``, which the worker stamps on every step execution,
   or, for a run recorded before that note existed, whose flow run is the execution's
   ``note.flow_run_id``; on the execution's chip. An agent action's run is left to its agent
@@ -13,10 +13,10 @@ Two server records relate one, and this module reads only those:
   pending or rejected never operated, so it relates nothing.
 
 The session itself must exist in the request's project and be on the execution's chip. When
-the records name different sessions, or more than one pipeline run claims a flow run, the
+the records name different sessions, or more than one run claims a flow run, the
 execution belongs to none: the reader shows it as an ordinary execution rather than guess.
 
-The origin is the ``PipelineLaunchDocument`` of the execution's flow run: what the caller
+The origin is the ``RunLaunchDocument`` of the execution's flow run: what the caller
 reported, never verified. It says nothing about membership, and membership says nothing about
 who ran an execution.
 
@@ -41,7 +41,7 @@ from qdash.datamodel.calibration_session import (
 from qdash.datamodel.launch_origin import ReportedLaunchOrigin
 from qdash.repository import calibration_session_children as children
 from qdash.repository.calibration_session import MongoCalibrationSessionRepository
-from qdash.repository.pipeline_launch import MongoPipelineLaunchRepository
+from qdash.repository.run_launch import MongoRunLaunchRepository
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -148,7 +148,7 @@ def resolve_execution_relations(
     if flow_run_ids:
         for doc in children.list_flow_run_links(project_id, flow_run_ids):
             runs.setdefault((str(doc["chip_id"]), str(doc.get("flow_run_id"))), []).append(doc)
-        for doc in MongoPipelineLaunchRepository().list_origins(project_id, flow_run_ids):
+        for doc in MongoRunLaunchRepository().list_origins(project_id, flow_run_ids):
             try:
                 origin = ReportedLaunchOrigin.model_validate(doc.get("reported_origin"))
             except ValueError:
@@ -184,13 +184,13 @@ def resolve_execution_relations(
                 and stamped_session is not None
                 and stamped_session != ""
             ):
-                found.append((stamped_session, "pipeline_run", str(stamped_run["run_id"])))
+                found.append((stamped_session, "calibration_run", str(stamped_run["run_id"])))
         elif flow_run_id is not None:
             for run in runs.get((execution.chip_id, flow_run_id), []):
                 run_session = run.get("calibration_session_id")
                 if run_session is None or run_session == "":
                     continue
-                found.append((run_session, "pipeline_run", str(run["run_id"])))
+                found.append((run_session, "calibration_run", str(run["run_id"])))
         link = links.get(execution.execution_id)
         agent = agents.get(link.session_id) if link is not None and link.linked else None
         if agent is not None and agent.get("chip_id") == execution.chip_id:
@@ -213,12 +213,12 @@ def resolve_execution_relations(
             calibration_session_id = found[0][0]
             ref = refs.get(calibration_session_id)
             if ref is not None and ref.chip_id == execution.chip_id:
-                run_id = next((child for _, via, child in found if via == "pipeline_run"), None)
+                run_id = next((child for _, via, child in found if via == "calibration_run"), None)
                 agent_id = next((child for _, via, child in found if via == "agent_session"), None)
                 membership = ExecutionCalibrationSessionLink(
                     **ref.model_dump(),
-                    via="pipeline_run" if run_id is not None else "agent_session",
-                    pipeline_run_id=run_id,
+                    via="calibration_run" if run_id is not None else "agent_session",
+                    calibration_run_id=run_id,
                     agent_session_id=agent_id,
                 )
         flow_run_id = _flow_run_id(execution)

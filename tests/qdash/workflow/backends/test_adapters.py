@@ -17,15 +17,17 @@ from qdash.plugin_sdk import (
     BaseBackend,
     ExecutionConfigProtocol,
     PluginSpec,
+    SharedResourceCapability,
 )
 from qdash.workflow.backends import adapters
 from qdash.workflow.backends.adapters import (
     ExecutionConfigView,
+    backend_shared_resource,
     resolve_backend_capability,
     to_execution_config_view,
 )
 from qdash.workflow.backends.factory import create_backend_for_execution
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -72,8 +74,8 @@ class RuntimeLabBackend(LabBackend):
     capabilities: ClassVar[tuple[BackendCapability, ...]] = (PulseLibrary(shapes=("gauss",)),)
 
 
-def _config() -> CalibConfig:
-    return CalibConfig(
+def _config() -> ExecutionConfig:
+    return ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -136,7 +138,7 @@ def test_execution_prepares_the_backend_with_the_view(monkeypatch: pytest.Monkey
 
     [(view, manager)] = [call.args for call in backend.prepare_for_execution.call_args_list]
     assert isinstance(view, ExecutionConfigView)
-    assert not isinstance(view, CalibConfig)
+    assert not isinstance(view, ExecutionConfig)
     assert view == to_execution_config_view(config)
     assert manager == "manager-1"
 
@@ -171,3 +173,48 @@ def test_backend_without_a_published_manifest_resolves_to_none(
     monkeypatch.setattr(adapters, "iter_backend_specs", tuple)
 
     assert resolve_backend_capability(LabBackend({}), PulseLibrary) is None
+
+
+@dataclass(frozen=True)
+class InstrumentLease(SharedResourceCapability):
+    """A lease subclass that adds a diagnostic field, as backends do."""
+
+    instrument: str = "cluster-a"
+
+
+class LeasingLabBackend(LabBackend):
+    @override
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        return (
+            *self.capabilities,
+            InstrumentLease(resource_keys=("10.0.0.5",), mode="hardware", lock_timeout_s=30.0),
+        )
+
+
+def test_shared_resource_declared_on_the_instance(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(adapters, "iter_backend_specs", tuple)
+
+    lease = backend_shared_resource(LeasingLabBackend({}))
+
+    assert lease == InstrumentLease(
+        resource_keys=("10.0.0.5",), mode="hardware", lock_timeout_s=30.0
+    )
+
+
+def test_shared_resource_falls_back_to_the_manifest(monkeypatch: pytest.MonkeyPatch) -> None:
+    manifest_lease = SharedResourceCapability(
+        resource_keys=("rack-1",), lock_scope="session", cross_process=True
+    )
+    _publish(monkeypatch, BackendManifest(name="adapter_lab", capabilities=(manifest_lease,)))
+
+    assert backend_shared_resource(LabBackend({})) == manifest_lease
+
+
+def test_shared_resource_is_none_without_a_lease(monkeypatch: pytest.MonkeyPatch) -> None:
+    _publish(monkeypatch, BackendManifest(name="adapter_lab", capabilities=(Spectroscopy(),)))
+
+    assert backend_shared_resource(LabBackend({})) is None
+
+
+def test_shared_resource_is_none_for_a_non_backend_session() -> None:
+    assert backend_shared_resource(MagicMock()) is None

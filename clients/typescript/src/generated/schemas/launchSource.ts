@@ -9,7 +9,7 @@
 /**
  * What a caller reports started a run.
  *
- * ``agent_tool``: a tool of an agent host, such as pi-qdash's ``qdash_run_pipeline``, made
+ * ``agent_tool``: a tool of an agent host, such as pi-qdash's ``qdash_run_calibration``, made
  * the request with the user's sign-in after the user approved it.
  */
 export type LaunchSource = typeof LaunchSource[keyof typeof LaunchSource];

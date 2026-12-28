@@ -13,7 +13,7 @@ import type { LaunchSource } from './launchSource';
 export interface ReportedLaunchOrigin {
   source: LaunchSource;
   /**
-     * The tool that made the request, such as qdash_run_pipeline
+     * The tool that made the request, such as qdash_run_calibration
      * @minLength 1
      * @maxLength 100
      * @pattern ^[A-Za-z0-9_.:-]+$

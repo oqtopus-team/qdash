@@ -7,7 +7,7 @@ from ..core.pydantic_utilities import UniversalBaseModel
 from .calibration_experiment_measurement_evidence_status import CalibrationExperimentMeasurementEvidenceStatus
 from .calibration_measured_task import CalibrationMeasuredTask
 from .calibration_measured_value import CalibrationMeasuredValue
-from .calibration_pipeline_run_status import CalibrationPipelineRunStatus
+from .calibration_run_status import CalibrationRunStatus
 
 
 class CalibrationExperimentMeasurement(UniversalBaseModel):
@@ -23,7 +23,7 @@ class CalibrationExperimentMeasurement(UniversalBaseModel):
     """
 
     evidence_status: CalibrationExperimentMeasurementEvidenceStatus
-    pipeline_dispatch_status: typing.Optional[CalibrationPipelineRunStatus] = None
+    run_dispatch_status: typing.Optional[CalibrationRunStatus] = None
     execution_ids: typing.Optional[typing.List[str]] = None
     tasks: typing.Optional[typing.List[CalibrationMeasuredTask]] = None
     measurements: typing.Optional[typing.Dict[str, CalibrationMeasuredValue]] = pydantic.Field(default=None)

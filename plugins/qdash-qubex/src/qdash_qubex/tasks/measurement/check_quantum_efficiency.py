@@ -21,7 +21,6 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -137,12 +136,13 @@ class CheckQuantumEfficiency(QubexTask):
             default=DEFAULT_INTERVAL,
             description="Interval between shots",
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=DEFAULT_SHOTS,
+            description="Shots per Ramsey phase and readout-state measurement",
+        ),
     }
-    shots = int_param(
-        default=DEFAULT_SHOTS,
-        unit=Unit.au,
-        description="Shots per Ramsey phase and readout-state measurement",
-    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.quantum_efficiency,
     )
@@ -162,7 +162,7 @@ class CheckQuantumEfficiency(QubexTask):
 
     def _run_kwargs(self) -> dict[str, Any]:
         shots, interval = validate_shots_interval(
-            self.shots, self.run_parameters["interval"].get_value()
+            self.run_int("shots"), self.run_parameters["interval"].get_value()
         )
         readout_duration = float(self.run_parameters["readout_duration"].get_value())
         if not math.isfinite(readout_duration) or readout_duration <= 0:

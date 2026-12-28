@@ -11,20 +11,20 @@ from pydantic import TypeAdapter, ValidationError
 
 from qdash.datamodel.one_qubit_execution_mode import ONE_QUBIT_EXECUTION_MODES
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal import strategy as strategy_module
+from qdash.workflow.service._internal.execution import one_qubit_strategy as strategy_module
 from qdash.workflow.service.steps import (
     BringUp,
     ConfigureAll,
     OneQubit,
 )
-from qdash.workflow.service.steps.pipeline import StepContext
+from qdash.workflow.service.steps.sequence import StepContext
 from qdash.workflow.service.targets import MuxTargets
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
 from tests.qdash.workflow.template_modules import import_template
 
 if TYPE_CHECKING:
     from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
 
 # Names used before the rename; they are no longer accepted anywhere.
 REMOVED = ["synchronized", "scheduled", "serial"]
@@ -121,7 +121,7 @@ def test_execute_dispatches_the_strategy_of_its_mode(
     session = SimpleNamespace(chip_id="64Qv3", plan_digest=None)
 
     OneQubit(tasks=RABI, execution_mode=mode).execute(
-        cast("ExecutionRuntime", session), MuxTargets(mux_ids=[0]), StepContext()
+        cast("CalibrationRuntime", session), MuxTargets(mux_ids=[0]), StepContext()
     )
 
     assert requested == [mode]

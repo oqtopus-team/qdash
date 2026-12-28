@@ -28,7 +28,6 @@ import { useLiveElapsedTime } from "./useLiveElapsedTime";
 
 import type { ExecutionResponseDetail } from "@/schemas";
 
-import { useGetExecution, useCancelExecution } from "@/client/execution/execution";
 import { InvestigateWithAiButton } from "@/features/chat/InvestigateWithAiButton";
 import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { CancelExecutionModal } from "@/features/execution/CancelExecutionModal";
@@ -50,6 +49,8 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip
 import { useToast } from "@/components/ui/Toast";
 import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import { useProject } from "@/contexts/ProjectContext";
+import { useBrowseExecution } from "@/hooks/useBrowseQueries";
+import { useExecutionCancellation } from "@/hooks/useExecutionCancellation";
 import { useFullscreenPanel } from "@/hooks/useFullscreenPanel";
 import { Combobox } from "@/components/ui/Combobox";
 import { saveBlob } from "@/lib/utils/download";
@@ -100,13 +101,11 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
     data: executionDetailData,
     isLoading: isDetailLoading,
     isError: isDetailError,
-  } = useGetExecution(executionId, {
-    query: {
-      refetchInterval: (query) => executionDetailPollInterval(query.state.data?.data.status),
-    },
+  } = useBrowseExecution(executionId, {
+    refetchInterval: (query) => executionDetailPollInterval(query.state.data?.data.status),
   });
 
-  const cancelMutation = useCancelExecution();
+  const cancelMutation = useExecutionCancellation(executionId);
   const toast = useToast();
 
   const execution = executionDetailData?.data as
@@ -221,8 +220,8 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
     );
     const objective = calibration.objective || calibration.calibration_session_id;
     crumbs.push({ label: objective, title: objective, href: sessionHref });
-    if (calibration.via === "pipeline_run" && calibration.pipeline_run_id) {
-      const runId = calibration.pipeline_run_id;
+    if (calibration.via === "calibration_run" && calibration.calibration_run_id) {
+      const runId = calibration.calibration_run_id;
       crumbs.push({
         label: `Run ${runId.slice(0, 8)}`,
         title: `Run ${runId}`,

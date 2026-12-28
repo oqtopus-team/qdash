@@ -4,12 +4,14 @@ import { useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { twMerge } from "tailwind-merge";
 
 import {
+  CHEVRON_CLASS,
   CONTROL_CLASS,
   GROUP_LABEL_CLASS,
   ITEM_CLASS,
   LIST_CLASS,
   MESSAGE_CLASS,
   POPUP_CLASS,
+  TRIGGER_GROUP_CLASS,
   flattenOptions,
   isSameOption,
   toBaseUiItems,
@@ -122,8 +124,11 @@ function ComboboxPopup({ loading, emptyMessage }: { loading: boolean; emptyMessa
 
 function OpenButton() {
   return (
-    <ComboboxPrimitive.Trigger className={ICON_BUTTON_CLASS} aria-label="Show options">
-      <ChevronDown className="size-4" aria-hidden="true" />
+    <ComboboxPrimitive.Trigger
+      className={`${ICON_BUTTON_CLASS} ${TRIGGER_GROUP_CLASS}`}
+      aria-label="Show options"
+    >
+      <ChevronDown className={CHEVRON_CLASS} aria-hidden="true" />
     </ComboboxPrimitive.Trigger>
   );
 }

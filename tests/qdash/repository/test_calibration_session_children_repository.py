@@ -11,8 +11,8 @@ from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState, RunKind
 from qdash.dbmodel.agent_session import AgentSessionDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.repository import calibration_session_children as children
-from qdash.repository.pipeline_launch import MongoPipelineLaunchRepository, PipelineLaunchRecord
 from qdash.repository.run_dispatch import RunRecord, find_run
+from qdash.repository.run_launch import MongoRunLaunchRepository, RunLaunchRecord
 
 BASE = datetime(2026, 12, 1, tzinfo=UTC)
 
@@ -198,10 +198,10 @@ def test_chip_session_runs_and_their_step_executions_are_projected(init_db: Any)
 
 
 def test_launch_origins_are_read_for_the_project_flow_runs(init_db: Any) -> None:
-    origin = ReportedLaunchOrigin(source=LaunchSource.AGENT_TOOL, tool="qdash_run_pipeline")
-    repo = MongoPipelineLaunchRepository()
+    origin = ReportedLaunchOrigin(source=LaunchSource.AGENT_TOOL, tool="qdash_run_calibration")
+    repo = MongoRunLaunchRepository()
     repo.insert_once(
-        PipelineLaunchRecord(
+        RunLaunchRecord(
             project_id="proj-1",
             chip_id="chip-1",
             flow_run_id="flow-1",
@@ -210,7 +210,7 @@ def test_launch_origins_are_read_for_the_project_flow_runs(init_db: Any) -> None
         )
     )
     repo.insert_once(
-        PipelineLaunchRecord(
+        RunLaunchRecord(
             project_id="proj-2",
             chip_id="chip-1",
             flow_run_id="flow-2",

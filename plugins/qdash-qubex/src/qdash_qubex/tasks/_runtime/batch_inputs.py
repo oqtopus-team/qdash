@@ -3,7 +3,7 @@
 Batch execution skips the task's ``resolve_inputs``, so a task's shared ``input_parameters``
 hold no qubit's calibration. A batch task resolves each qubit's declared
 inputs here instead, from that qubit's stored calibration, with the same
-fallbacks, unit conversions and checks ``resolve_inputs`` and the executor apply.
+fallbacks, unit conversions and checks ``resolve_inputs`` and the task runner apply.
 """
 
 from __future__ import annotations

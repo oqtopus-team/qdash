@@ -10,7 +10,7 @@ import pytest
 
 from qdash.plugin_sdk import BaseBackend, BeforeTaskRunHook
 from qdash.workflow.backends.adapters import run_before_task_hook
-from qdash.workflow.engine.task.executor import TaskExecutor
+from qdash.workflow.engine.task.runner import TaskRunner
 from qdash_qubex.config.paths import QubexPaths
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
 from qdash_qubex_emulator.backend.faults import (
@@ -155,14 +155,14 @@ class _PlainBackend:
     name = "qubex"
 
 
-def test_executor_asks_the_backend_before_the_task_measures() -> None:
-    executor = TaskExecutor.__new__(TaskExecutor)
+def test_task_runner_asks_the_backend_before_the_task_measures() -> None:
+    task_runner = TaskRunner.__new__(TaskRunner)
     # The stand-ins implement only the members _run_task touches.
     task: Any = _Task()
     refusing: Any = _RefusingBackend()
     plain: Any = _PlainBackend()
     with pytest.raises(EmulatorValidationFault, match="CheckT1:4"):
-        executor._run_task(task, refusing, "4")
+        task_runner._run_task(task, refusing, "4")
     assert task.ran is False
-    executor._run_task(task, plain, "4")
+    task_runner._run_task(task, plain, "4")
     assert task.ran is True

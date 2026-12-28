@@ -47,7 +47,7 @@ def test_from_import_of_removed_step_explains_migration(
 
     message = str(excinfo.value)
     assert "cannot import name" not in message
-    assert f"{name} was removed in pipeline spec v3 (QDash 1.12.0)" in message
+    assert f"{name} was removed in calibration spec v3 (QDash 1.12.0)" in message
     assert f"Use {replacement} from qdash.calibration" in message
     assert "saved flows are stored in MongoDB" in message
     assert "save it again in QDash" in message

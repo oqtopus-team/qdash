@@ -7,13 +7,12 @@ from typing import Any
 import pytest
 
 from qdash.datamodel.calibration_session import (
-    CalibrationPipelineRunStatus,
     CalibrationRunIdentity,
+    CalibrationRunKind,
+    CalibrationRunStatus,
 )
-from qdash.dbmodel.calibration_session import (
-    CalibrationPipelineRunDocument,
-    CalibrationSessionDocument,
-)
+from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.run import RunDocument
 from qdash.repository.calibration_run import (
     CalibrationRunMismatch,
     adopt_recorded_run,
@@ -23,6 +22,7 @@ from qdash.repository.calibration_run import (
     record_worker_run,
     run_kind_of_flow,
 )
+from qdash.repository.calibration_session_children import list_session_runs
 
 
 def _session(**overrides: Any) -> CalibrationSessionDocument:
@@ -73,10 +73,41 @@ def test_the_key_derived_id_is_scoped_to_project_and_user() -> None:
 
 
 def test_system_flows_name_their_kind_and_others_are_workflows() -> None:
-    assert run_kind_of_flow("calibration-pipeline") == "pipeline"
+    assert run_kind_of_flow("calibration-run") == "spec"
     assert run_kind_of_flow("single-task-executor") == "task"
     assert run_kind_of_flow("nightly") == "workflow"
     assert run_kind_of_flow(None) == "workflow"
+
+
+def test_a_run_stored_with_the_legacy_pipeline_kind_is_read_as_spec(init_db: Any) -> None:
+    kwargs: dict[str, Any] = {
+        "project_id": "p",
+        "chip_id": "c",
+        "username": "alice",
+        "flow_run_id": "fr-legacy",
+        "flow_name": "calibration-run",
+        "run_name": "nightly",
+        "auto_scheduled": False,
+    }
+    identity = record_worker_run(**kwargs)
+    assert identity.calibration_session_id is not None
+    stored = RunDocument.get_collection()
+    stored.update_one({"run_id": identity.run_id}, {"$set": {"run_kind": "pipeline"}})
+
+    run = RunDocument.find_one({"run_id": identity.run_id}).run()
+    assert run is not None
+    assert run.run_kind is CalibrationRunKind.SPEC
+    assert run.pipeline_name == "nightly"
+    [listed] = list_session_runs("p", identity.calibration_session_id)
+    assert listed.run_kind is CalibrationRunKind.SPEC
+    # A retry of the same flow run still adopts the stored run.
+    assert record_worker_run(**kwargs) == identity
+
+
+def test_only_the_legacy_kind_is_normalized() -> None:
+    assert CalibrationRunKind("pipeline") is CalibrationRunKind.SPEC
+    with pytest.raises(ValueError, match="not a valid"):
+        CalibrationRunKind("Pipeline")
 
 
 def test_the_worker_records_an_unrecorded_flow_run_once(init_db: Any) -> None:
@@ -92,7 +123,7 @@ def test_the_worker_records_an_unrecorded_flow_run_once(init_db: Any) -> None:
     first = record_worker_run(**kwargs)
     again = record_worker_run(**kwargs)
     assert first == again
-    [run] = CalibrationPipelineRunDocument.find_all().to_list()
+    [run] = RunDocument.find_all().to_list()
     # Not started by the cron scheduler: a one-time schedule or a run started in Prefect.
     assert run.trigger == "worker"
     assert run.run_kind == "workflow"
@@ -121,7 +152,7 @@ def _api_run(
         [
             CalibrationChildReservation(
                 reservation_id="res-1",
-                kind=CalibrationChildKind.PIPELINE_RUN,
+                kind=CalibrationChildKind.RUN,
                 child_id="cpr-1",
                 reserved_by="alice",
                 reserved_at=now(),
@@ -138,7 +169,7 @@ def _api_run(
         created_by="alice",
         pending_children=pending,
     ).insert()
-    CalibrationPipelineRunDocument(
+    RunDocument(
         run_id="cpr-1",
         reservation_id="res-1",
         project_id="p",
@@ -167,7 +198,7 @@ def _adopt(identity: CalibrationRunIdentity, **overrides: Any) -> CalibrationRun
 
 
 def _bound() -> str | None:
-    run = CalibrationPipelineRunDocument.find_one({"run_id": "cpr-1"}).run()
+    run = RunDocument.find_one({"run_id": "cpr-1"}).run()
     assert run is not None
     return run.flow_run_id
 
@@ -184,7 +215,7 @@ class TestAdoptRecordedRun:
         assert _bound() == "fr-1"
         # A later step or a Prefect retry of the same flow run adopts it again.
         assert _adopt(identity) == identity
-        run = CalibrationPipelineRunDocument.find_one({"run_id": "cpr-1"}).run()
+        run = RunDocument.find_one({"run_id": "cpr-1"}).run()
         assert run is not None and run.status == status
 
     def test_a_flow_run_naming_the_same_ids_with_another_token_is_refused(
@@ -209,11 +240,11 @@ class TestAdoptRecordedRun:
         self, init_db: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         identity = _api_run()
-        unbound = CalibrationPipelineRunDocument.find_one({"run_id": "cpr-1"}).run()
+        unbound = RunDocument.find_one({"run_id": "cpr-1"}).run()
         _adopt(identity, flow_run_id="fr-1")
         # The second flow run read the run before the first bound it: only the conditional
         # update decides, and it refuses the second.
-        original = CalibrationPipelineRunDocument.find_one
+        original = RunDocument.find_one
         reads = iter([unbound])
 
         def stale_first_read(*args: Any, **kwargs: Any) -> Any:
@@ -222,7 +253,7 @@ class TestAdoptRecordedRun:
                 return original(*args, **kwargs)
             return type("Query", (), {"run": staticmethod(lambda: snapshot)})()
 
-        monkeypatch.setattr(CalibrationPipelineRunDocument, "find_one", stale_first_read)
+        monkeypatch.setattr(RunDocument, "find_one", stale_first_read)
         with pytest.raises(CalibrationRunMismatch, match="claimed by another flow run"):
             _adopt(identity, flow_run_id="fr-2")
         monkeypatch.undo()
@@ -237,7 +268,7 @@ class TestAdoptRecordedRun:
         with pytest.raises(CalibrationRunMismatch, match="without its dispatch token"):
             _adopt(identity)
         assert _bound() is None
-        CalibrationPipelineRunDocument.get_collection().update_one(
+        RunDocument.get_collection().update_one(
             {"run_id": "cpr-1"}, {"$set": {"flow_run_id": "fr-1", "status": "dispatched"}}
         )
         assert _adopt(identity) == identity
@@ -301,8 +332,8 @@ class TestAdoptRecordedRun:
 
 class TestLateSettlement:
     @staticmethod
-    def _claim() -> CalibrationPipelineRunDocument:
-        run = CalibrationPipelineRunDocument.find_one({"run_id": "cpr-1"}).run()
+    def _claim() -> RunDocument:
+        run = RunDocument.find_one({"run_id": "cpr-1"}).run()
         assert run is not None
         return run
 
@@ -314,7 +345,7 @@ class TestLateSettlement:
         identity = _api_run()
         claim = self._claim()
         _adopt(identity, flow_run_id="fr-1")
-        RunLedger.settle(claim, CalibrationPipelineRunStatus.DISPATCHED, flow_run_id="fr-1")
+        RunLedger.settle(claim, CalibrationRunStatus.DISPATCHED, flow_run_id="fr-1")
         run = self._claim()
         assert (run.status, run.flow_run_id) == ("dispatched", "fr-1")
 
@@ -326,7 +357,7 @@ class TestLateSettlement:
         identity = _api_run()
         claim = self._claim()
         _adopt(identity, flow_run_id="fr-1")
-        RunLedger.settle(claim, CalibrationPipelineRunStatus.DISPATCHED, flow_run_id="fr-2")
+        RunLedger.settle(claim, CalibrationRunStatus.DISPATCHED, flow_run_id="fr-2")
         run = self._claim()
         assert (run.status, run.flow_run_id) == ("unknown", "fr-1")
         assert "fr-2" in run.error

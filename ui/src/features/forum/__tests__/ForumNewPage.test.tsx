@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { renderWithRouter } from "@/test/router";
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 
 import { ForumNewPage } from "../ForumNewPage";
 
@@ -34,6 +35,11 @@ vi.mock("@tanstack/react-query", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@tanstack/react-query")>()),
   useQueryClient: () => ({ invalidateQueries: mocks.invalidateQueries }),
 }));
+
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
 
 vi.mock("@/client/chip/chip", () => ({
   useListChips: () => ({ data: { data: { chips: [{ chip_id: "64Qv3" }] } } }),
@@ -93,6 +99,7 @@ describe("ForumNewPage", () => {
 
   afterEach(() => {
     cleanup();
+    resetFeatures();
     mocks.mutateAsync.mockReset();
     mocks.triggerAiReply.mockReset();
     mocks.invalidateQueries.mockReset();
@@ -320,6 +327,27 @@ describe("ForumNewPage", () => {
         expect.any(Function),
       ),
     );
+  });
+
+  it("keeps a thread that asks an unavailable Agent, with the reason, until the mention goes", async () => {
+    setFeatureUnavailable("agent_runtime", "Docker Compose only.");
+    searchParams = new URLSearchParams({ title: "T", content: "@qdash why?" });
+    mocks.mutateAsync.mockResolvedValue({ data: { id: "post-1" } });
+    const { navigate } = renderPage();
+    const editor = await screen.findByLabelText("Content editor");
+    await act(async () => submit());
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "@qdash cannot reply: Docker Compose only. Remove @qdash to post the thread.",
+    );
+    expect(mocks.mutateAsync).not.toHaveBeenCalled();
+    expect(navigate).not.toHaveBeenCalled();
+
+    fireEvent.change(editor, { target: { value: "why?" } });
+    await act(async () => submit());
+    expect(mocks.mutateAsync).toHaveBeenCalledTimes(1);
+    expect(mocks.triggerAiReply).not.toHaveBeenCalled();
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/forum/post-1" }));
   });
 
   it("prefills the form from search params and sends the target", async () => {

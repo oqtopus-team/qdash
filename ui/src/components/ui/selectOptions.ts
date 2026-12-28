@@ -39,9 +39,17 @@ export function isSameOption(item: SelectOption, value: SelectOption): boolean {
   return item.value === value.value;
 }
 
-// The popup may grow past the control to fit long labels, but stays within the viewport.
+// The popup may grow past the control to fit long labels, but stays within the viewport. Its motion
+// follows the Radix floating panels in `globals.css`: it grows from the trigger with a 4px nudge
+// off its side, and leaves faster than it arrives.
 export const POPUP_CLASS =
-  "min-w-[var(--anchor-width)] w-max max-w-[min(28rem,var(--available-width))] origin-[var(--transform-origin)] rounded-[var(--radius-box)] border border-base-300 bg-base-100 text-sm text-base-content shadow-lg outline-none transition-[opacity,scale] duration-100 data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[starting-style]:scale-95 data-[starting-style]:opacity-0";
+  "min-w-[var(--anchor-width)] w-max max-w-[min(28rem,var(--available-width))] origin-[var(--transform-origin)] rounded-[var(--radius-box)] border border-base-300 bg-base-100 text-sm text-base-content shadow-lg outline-none transition-[opacity,scale,translate] duration-150 ease-out-snappy data-[side=bottom]:[--popup-nudge:0_-4px] data-[side=left]:[--popup-nudge:4px_0] data-[side=right]:[--popup-nudge:-4px_0] data-[side=top]:[--popup-nudge:0_4px] data-[ending-style]:[translate:var(--popup-nudge,none)] data-[ending-style]:scale-95 data-[ending-style]:opacity-0 data-[ending-style]:duration-100 data-[ending-style]:ease-in-exit data-[starting-style]:[translate:var(--popup-nudge,none)] data-[starting-style]:scale-95 data-[starting-style]:opacity-0 motion-reduce:transition-none";
+
+/** Put on the element Base UI marks with `data-popup-open`, so `CHEVRON_CLASS` can follow it. */
+export const TRIGGER_GROUP_CLASS = "group/select-trigger";
+
+export const CHEVRON_CLASS =
+  "size-4 transition-transform duration-150 ease-out group-data-[popup-open]/select-trigger:rotate-180 motion-reduce:transition-none";
 
 export const LIST_CLASS =
   "max-h-[min(20rem,var(--available-height))] overflow-y-auto overscroll-contain p-1 outline-none scroll-py-1";

@@ -1,7 +1,8 @@
 import "@testing-library/jest-dom/vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 import { SearchInput } from "@/components/ui/SearchInput";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 afterEach(() => {
   cleanup();
@@ -66,6 +67,25 @@ describe("SearchInput", () => {
     expect(onClear).toHaveBeenCalledOnce();
     expect(onChange).not.toHaveBeenCalled();
     expect(screen.getByRole("textbox")).toHaveFocus();
+  });
+
+  it("swaps the shortcut hint and the clear button as the query comes and goes", async () => {
+    const { rerender } = render(<SearchInput value="" onChange={vi.fn()} />);
+    expect(screen.getByText("/")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).toBeNull();
+    await expectNoA11yViolations();
+
+    rerender(<SearchInput value="rabi" onChange={vi.fn()} />);
+    const clear = screen.getByRole("button", { name: "Clear search" });
+    expect(clear).not.toHaveAttribute("inert");
+    await waitFor(() => expect(screen.queryByText("/")).toBeNull());
+    await expectNoA11yViolations();
+
+    rerender(<SearchInput value="" onChange={vi.fn()} />);
+    expect(screen.getByText("/")).toBeInTheDocument();
+    // The button is inert while it fades out, then leaves.
+    expect(clear).toHaveAttribute("inert");
+    await waitFor(() => expect(clear).not.toBeInTheDocument());
   });
 
   it.each(["input", "textarea", "select", "contenteditable"])(

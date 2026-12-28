@@ -17,7 +17,6 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qibocal_emulator.tasks import params
@@ -77,8 +76,13 @@ class CheckT1(QibocalEmulatorTask):
             default=(16, 200_000, 4_000),
             description="Delay before readout as [start, stop, step] in ns",
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.none,
+            value_type="int",
+            default=1024,
+            description="Number of shots per delay point",
+        ),
     }
-    shots = int_param(default=1024, description="Number of shots per delay point")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.t1,
     )
@@ -91,7 +95,7 @@ class CheckT1(QibocalEmulatorTask):
                 "delay_before_readout_start": start,
                 "delay_before_readout_end": stop,
                 "delay_before_readout_step": step,
-                "nshots": self.shots,
+                "nshots": self.run_int("shots"),
             },
         )
 

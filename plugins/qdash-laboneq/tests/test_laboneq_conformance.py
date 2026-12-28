@@ -1,7 +1,7 @@
 """The qdash-plugin-sdk conformance kit accepts the ``laboneq`` plugin end to end.
 
 The fake LabOne Q API (see ``conftest.make_backend``) stands in for laboneq, so the backend
-lifecycle, the session, the real runtime runner, and every task run without the ``backend``
+lifecycle, the session, the real runtime runner, and every task run without the ``worker``
 extra. NumPy, PyYAML, LabOne Q, and the plugin's backend and tasks stay out of the spec module
 and its database-only manifest.
 """

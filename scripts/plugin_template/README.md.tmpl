@@ -15,7 +15,7 @@ your own control software.
 | `src/{{pkg}}/backend/experiment.py` | `ExperimentRequest`, which a task builds for the experiment it measures; `ControllerRunner`, the generic `run(request)` interface every runner implements; and `ExperimentResult`, what a run returns. |
 | `src/{{pkg}}/backend/mock.py` | `MockController`, the in-memory controller a `mock://` address drives. |
 | `src/{{pkg}}/backend/session.py` | `{{cls}}Session`, whose one `run(request)` drives the controller through a runner its `runner_factory` builds, and `{{cls}}Lease`, which claims the controller for each measurement through `ResourceLease`. |
-| `src/{{pkg}}/backend/runtime.py` | The only module that imports the vendor SDK, loaded only to open a real controller. Without the `backend` extra it raises an `ImportError` that names the extra. |
+| `src/{{pkg}}/backend/runtime.py` | The only module that imports the vendor SDK, loaded only to open a real controller. Without the `worker` extra it raises an `ImportError` that names the extra. |
 {{^calibration_note}}
 | `src/{{pkg}}/backend/adapter.py` | `{{cls}}Backend`, the `BaseBackend` QDash drives. |
 {{/calibration_note}}
@@ -35,7 +35,7 @@ your own control software.
    `HardwareRunner.run`, dispatching each `ExperimentRequest.experiment` to your SDK's calls.
    A new task builds its own `ExperimentRequest` and adds a branch there, and in
    `MockController.run` to test it offline; the session needs no new method.
-2. In `pyproject.toml`, add your SDK to the `backend` extra.
+2. In `pyproject.toml`, add your SDK to the `worker` extra.
 3. Set the `controller` backend option to the controller's address; a `mock://` address keeps
    the mock.
 
@@ -73,9 +73,9 @@ pytest
 
 Install the package into the QDash API and worker environments, then check that QDash
 finds the plugin and can import its modules. A worker that drives a real controller installs
-the `backend` extra:
+the `worker` extra:
 
 ```bash
-pip install -e '/path/to/{{dist}}[backend]'
+pip install -e '/path/to/{{dist}}[worker]'
 python -m qdash.common.plugins doctor --check-modules
 ```

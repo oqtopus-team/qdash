@@ -1,6 +1,6 @@
 """Fault injection: no unvalidated calibration output survives a failed task.
 
-These tests run the real ``TaskExecutor``, ``TaskStateManager``, ``ExecutionRecord``,
+These tests run the real ``TaskRunner``, ``TaskState``, ``ExecutionRecord``,
 ``TaskHistoryRecorder`` with ``ProvenanceRecorder``, and the pre-push params sync,
 replacing only storage (figures, raw data, calibration database, history,
 provenance, params files) with recording fakes so a failure can be injected at
@@ -35,15 +35,19 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskWarning,
 )
+from qdash.repository.calibration_state import CalibrationWriteResult
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.task.executor import TaskExecutor
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.provenance_recorder import ProvenanceRecorder
-from qdash.workflow.engine.task.result_processor import TaskResultProcessor
-from qdash.workflow.engine.task.result_saver import BACKEND_PARAMS_EXPORT_FAILED, ResultSaver
-from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.results.provenance_recorder import ProvenanceRecorder
+from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.results.result_saver import (
+    BACKEND_PARAMS_EXPORT_FAILED,
+    ResultSaver,
+)
+from qdash.workflow.engine.task.runner import TaskRunner
+from qdash.workflow.engine.task.state import TaskState
 from qdash.workflow.engine.task.types import TaskExecutionError, TaskExecutionResult
 from qdash.workflow.service._internal.runtime.publication import (
     PublicationContext,
@@ -53,7 +57,9 @@ from qdash.workflow.service.github import GitHubPushConfig
 from tests.qdash.workflow.engine.task.batch_fakes import MethodBatchRunner
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
+
+    from qdash.repository.calibration_state import CalibrationTarget, CalibrationWriteOptions
 
 TASK = "CheckQubitFrequency"
 PARAM = "qubit_frequency"
@@ -121,19 +127,26 @@ class _ProvenanceRepos:
 
 
 class _CalibrationDb:
-    """Qubit calibration repository whose write can be made to fail."""
+    """Calibration state store whose write can be made to fail."""
 
     def __init__(self) -> None:
         self.data: dict[str, dict[str, Any]] = {}
         self.fail_for: set[str] = set()
 
-    def get_calibration_data_for_update(self, *, qid: str, **_kwargs: Any) -> dict[str, Any]:
-        return dict(self.data.get(qid, {}))
-
-    def update_calib_data(self, *, qid: str, output_parameters: dict[str, Any], **_kw: Any):
-        if qid in self.fail_for:
-            raise RuntimeError(f"database unavailable for qid {qid}")
-        self.data.setdefault(qid, {}).update(output_parameters)
+    def apply_parameters(
+        self,
+        target: CalibrationTarget,
+        parameters: Mapping[str, Any],
+        _options: CalibrationWriteOptions,
+    ) -> CalibrationWriteResult:
+        if target.qid in self.fail_for:
+            raise RuntimeError(f"database unavailable for qid {target.qid}")
+        stored = self.data.setdefault(target.qid, {})
+        previous = {name: stored[name] for name in parameters if name in stored}
+        stored.update(parameters)
+        return CalibrationWriteResult(
+            applied=True, created=False, previous_values=previous, updated_values=dict(parameters)
+        )
 
 
 class _Notes:
@@ -341,7 +354,7 @@ class _Task:
 class _DownstreamTask(_Task):
     """A later task that reads its input from the execution's calib_data."""
 
-    def __init__(self, state: TaskStateManager, qids: list[str]) -> None:
+    def __init__(self, state: TaskState, qids: list[str]) -> None:
         super().__init__({qid: PostProcessResult(output_parameters={}) for qid in qids})
         self.name = "CheckRabi"
         self._state = state
@@ -366,7 +379,7 @@ def _result(value: float = 5.1, **kwargs: Any) -> PostProcessResult:
 
 
 class _Harness:
-    """A TaskExecutor wired to real state with fake storage and a prior valid value."""
+    """A TaskRunner wired to real state with fake storage and a prior valid value."""
 
     def __init__(
         self,
@@ -384,9 +397,11 @@ class _Harness:
         self.history = _RecordingHistoryRepo()
         self.provenance = _ProvenanceRepos()
         self.result_processor = TaskResultProcessor()
-        monkeypatch.setattr("qdash.repository.MongoQubitCalibrationRepository", lambda: self.db)
+        monkeypatch.setattr(
+            "qdash.repository.calibration_state.MongoCalibrationStateStore", lambda: self.db
+        )
 
-        self.state = TaskStateManager(qids=qids)
+        self.state = TaskState(qids=qids)
         self.record = ExecutionRecord.create(
             username="alice",
             execution_id=EXECUTION_ID,
@@ -411,8 +426,8 @@ class _Harness:
                 activity_repo=cast("Any", self.provenance),
             ),
         )
-        self.executor = TaskExecutor(
-            state_manager=self.state,
+        self.runner = TaskRunner(
+            state=self.state,
             calib_dir="/tmp/calib",
             execution_id=EXECUTION_ID,
             task_manager_id="tm-1",
@@ -424,12 +439,12 @@ class _Harness:
         )
 
     def execute(self, task: _Task, qid: str) -> None:
-        self.executor.execute(
+        self.runner.execute(
             cast("Any", task), cast("Any", self.backend), qid, execution_record=self.record
         )
 
     def execute_batch(self, task: _Task) -> dict[str, TaskExecutionResult]:
-        _, results = self.executor.execute_batch(
+        _, results = self.runner.execute_batch(
             cast("Any", task), cast("Any", self.backend), self.qids, execution_record=self.record
         )
         return results
@@ -828,7 +843,7 @@ def test_mux_member_cancelled_during_save_rolls_back_its_outputs(
     with pytest.raises(asyncio.CancelledError):
         harness.execute(task, "0")
     # The caller fails the runs a cancellation left running and finalizes the record.
-    harness.executor.fail_running_tasks(
+    harness.runner.fail_running_tasks(
         TASK, "qubit", ["0"], TimeoutError("task timed out"), harness.record
     )
 
@@ -867,7 +882,7 @@ def test_mux_member_history_error_does_not_mask_cancellation(
 
     with pytest.raises(asyncio.CancelledError):
         harness.execute(task, "0")
-    harness.executor.fail_running_tasks(
+    harness.runner.fail_running_tasks(
         TASK, "qubit", ["0"], TimeoutError("task timed out"), harness.record
     )
 

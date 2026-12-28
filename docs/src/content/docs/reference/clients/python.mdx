@@ -202,10 +202,10 @@ cancelling active work, and the server can refuse closure while work remains. HT
 close a session. Explicit sessions stay open until closed; automatic sessions created by other
 launch APIs follow the [automatic closing rules](/developer-guide/agent/calibration-sessions/#closing).
 
-`chip.calibrate(targets, steps, ...)` and `chip.calibrate(pipeline)` remain available with
+`chip.calibrate(targets, steps, ...)` and `chip.calibrate(spec)` remain available with
 asynchronous handles that return failed outcomes as results rather than raising. When passing a
-stored `Pipeline` from `qdash.sdk.pipeline`, keep its name, tags, and defaults on that object;
-passing duplicate keyword arguments raises `TypeError`.
+stored `CalibrationSpec` from `qdash.sdk.calibration_spec`, keep its name, tags, and defaults on
+that object; passing duplicate keyword arguments raises `TypeError`.
 
 ### Inspect Step Outcomes
 
@@ -218,15 +218,16 @@ no request.
 `transform` (an empty task list is normal for a transform). Keys use the calibration step ID or a
 unique transform name, adding its plan position on collisions. In a workflow, typed calibration
 results stay in `result.steps` and transform snapshots live in `result.details["transforms"]`. Full
-per-step progress is available for system pipeline runs; saved-workflow handles list executions
+per-step progress is available for system calibration runs; saved-workflow handles list executions
 instead.
 
-### Run a Whole Pipeline Spec
+### Run a Whole Calibration Spec
 
-For a stored spec, use `qdash.pipelines.validate(spec, chip_id=...)` and
-`qdash.pipelines.execute(spec, chip_id=...)`. The returned handle's `wait()` returns raw execution
-detail: read `detail.pipeline.status` for the whole pipeline when present and `detail.status` for
-the individual execution. See [Pipeline specs](/developer-guide/workflow/calibration-pipeline/).
+For a stored spec, use `qdash.calibration_runs.validate(spec, chip_id=...)` and
+`qdash.calibration_runs.execute(spec, chip_id=...)`. The returned handle's `wait()` returns raw
+execution detail: read `detail.run_progress.status` for the whole run when present and
+`detail.status` for the individual execution. See
+[Calibration specs](/developer-guide/workflow/calibration-pipeline/).
 
 ### Run a Stored Plan
 
@@ -240,12 +241,12 @@ spec = {
     "targets": {"qids": ["0"]},
     "steps": [{"type": "OneQubit", "step_id": "t1", "tasks": [{"name": "CheckT1"}]}],
 }
-plan = qdash.pipelines.create_plan(
+plan = qdash.calibration_runs.create_plan(
     spec, chip_id="64Qv3", idempotency_key="t1-proposal-001"
 )
 print(plan)  # Review targets, settings, warnings, and expiry before executing.
 # Run only after the required authorization:
-run = qdash.pipelines.execute_plan(
+run = qdash.calibration_runs.execute_plan(
     plan.plan_id,
     chip_id=plan.chip_id,
     expected_review_digest=plan.review_digest,
@@ -297,7 +298,7 @@ one request without retrying or waiting; check the run's state before retrying a
 error. Cancelling an already-ended run raises `QDashConflictError`, and other runs in the
 calibration session are unaffected.
 
-Workflow, pipeline, and Workbench launches check hardware availability before creating a session
+Workflow, calibration spec, and Workbench launches check hardware availability before creating a session
 or run record. A conflicting lock raises `QDashConflictError` without starting work or adding
 history; a same-key replay returns its saved response without rechecking. If another request
 acquires the lock concurrently, the final atomic lock check still blocks execution, though a
@@ -316,7 +317,7 @@ print(result.status)
 ```
 
 Replace the ID with one from an earlier launch. Creating the handle dispatches no work; waiting
-follows the whole pipeline, returns failed or cancelled outcomes, and raises `TimeoutError` on
+follows the whole run, returns failed or cancelled outcomes, and raises `TimeoutError` on
 timeout without cancelling the run.
 
 ## List Executions and Task Results
@@ -366,7 +367,7 @@ and `coupling_metrics` map metric names to display metadata (title, unit), `colo
 ## Inspect Execution Results
 
 `WorkflowRun.get()` and `wait()` report the whole workflow. A handle from `qdash.run(execution_id)`
-follows that execution and its pipeline progress, not an arbitrary multi-execution workflow.
+follows that execution and its run progress, not an arbitrary multi-execution workflow.
 `run.executions()` reads each started execution in step order (omitting pending steps without an
 execution ID); each `ExecutionResult.status` is local to that execution.
 
@@ -429,7 +430,7 @@ for task in run.results():
 ```
 
 `TaskCall` matches the definition used in `OneQubit(tasks=[call])`, except single-task runs reject
-pipeline-only `call_id` and `on_failure`. Put call parameters on `TaskCall` rather than as
+multi-step `call_id` and `on_failure`. Put call parameters on `TaskCall` rather than as
 duplicate arguments to `tasks.run()`.
 
 To inspect current target inputs and run defaults before building a call:

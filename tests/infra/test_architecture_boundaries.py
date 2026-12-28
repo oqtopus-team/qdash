@@ -186,9 +186,96 @@ def test_workflow_does_not_import_api() -> None:
 
 
 def test_api_and_workflow_do_not_import_the_runtime() -> None:
-    """``qdash.runtime`` starts the API and the worker; neither depends on it."""
-    violations = sorted(_import_counts(["src/qdash/api", "src/qdash/workflow"], ["qdash.runtime"]))
-    assert not violations, f"qdash.runtime imported from: {violations}"
+    """``qdash.runtime`` and ``qdash.cli`` start the API and the worker; neither depends on them."""
+    violations = sorted(
+        _import_counts(["src/qdash/api", "src/qdash/workflow"], ["qdash.runtime", "qdash.cli"])
+    )
+    assert not violations, f"qdash.runtime or qdash.cli imported from: {violations}"
+
+
+def test_runtime_does_not_import_the_cli() -> None:
+    """``qdash.cli`` builds on ``qdash.runtime``, never the reverse."""
+    violations = sorted(_import_counts(["src/qdash/runtime"], ["qdash.cli"]))
+
+    assert not violations, (
+        "The runtime must not import the CLI. Move the shared code to `qdash.runtime`:\n"
+        + "\n".join(violations)
+    )
+
+
+def test_agent_does_not_import_app_layers() -> None:
+    """`qdash.agent` never imports the API, the workflow, the runtime, or the CLI."""
+    violations = sorted(
+        _import_counts(
+            ["src/qdash/agent"], ["qdash.api", "qdash.workflow", "qdash.runtime", "qdash.cli"]
+        )
+    )
+
+    assert not violations, (
+        "The agent context must not import an application layer. Move the code that needs both "
+        "to that layer, or pass in what it needs:\n" + "\n".join(violations)
+    )
+
+
+def test_datamodel_does_not_import_higher_layers() -> None:
+    """`qdash.datamodel` never imports persistence, the API, the workflow, or the runtime."""
+    violations = sorted(
+        _import_counts(
+            ["src/qdash/datamodel"],
+            [
+                "qdash.dbmodel",
+                "qdash.repository",
+                "qdash.api",
+                "qdash.workflow",
+                "qdash.runtime",
+                "qdash.cli",
+            ],
+        )
+    )
+
+    assert not violations, (
+        "The data models must not import a higher layer. Move the code that needs both to "
+        "that layer:\n" + "\n".join(violations)
+    )
+
+
+def test_common_does_not_import_higher_layers() -> None:
+    """`qdash.common` never imports the API, the workflow, the runtime, or the CLI."""
+    violations = sorted(
+        _import_counts(
+            ["src/qdash/common"], ["qdash.api", "qdash.workflow", "qdash.runtime", "qdash.cli"]
+        )
+    )
+
+    assert not violations, (
+        "Shared code must not import a higher layer. Move the code that needs both to that "
+        "layer, or pass in what it needs:\n" + "\n".join(violations)
+    )
+
+
+def test_dbmodel_does_not_import_higher_layers() -> None:
+    """`qdash.dbmodel` never imports repositories, the API, the workflow, or the runtime."""
+    violations = sorted(
+        _import_counts(
+            ["src/qdash/dbmodel"],
+            ["qdash.repository", "qdash.api", "qdash.workflow", "qdash.runtime", "qdash.cli"],
+        )
+    )
+
+    assert not violations, (
+        "The database documents must not import a higher layer. Move queries to "
+        "`qdash.repository` and other code to the layer that needs it:\n" + "\n".join(violations)
+    )
+
+
+def test_runtime_binaries_do_not_import_runtime_local() -> None:
+    """`qdash.runtime.local` starts the programs of `qdash.runtime.binaries`, never the reverse."""
+    violations = sorted(_import_counts(["src/qdash/runtime/binaries"], ["qdash.runtime.local"]))
+
+    assert not violations, (
+        "The binaries must not import the local instance. Move the shared code to "
+        "`qdash.runtime`:\n" + "\n".join(violations)
+    )
 
 
 def test_workflow_backends_do_not_import_calibtasks() -> None:
@@ -287,7 +374,7 @@ def test_common_does_not_import_backend_specific_code() -> None:
 
 
 # The modules of the qdash-qubex plugin that the API imports. They install without the
-# plugin's backend extra, so they must load without `qubex`, Prefect, or the workflow.
+# plugin's worker extra, so they must load without `qubex`, Prefect, or the workflow.
 _QUBEX_PLUGIN_API_LAYER = (
     f"{QUBEX_PLUGIN_SRC}/config",
     f"{QUBEX_PLUGIN_SRC}/manifest.py",
@@ -411,6 +498,68 @@ def test_direct_persistence_imports_do_not_grow() -> None:
         "repository in `qdash.repository` (injected via its protocol) and exchange "
         "`qdash.datamodel` types instead:\n" + "\n".join(violations)
     )
+
+
+_CALIBRATION_STATE_WRITERS = frozenset(
+    {
+        "update_calib_data",
+        "delete_calib_parameter",
+        "upsert_parameters",
+        "compare_and_set_parameter",
+        "update_qubit_parameters",
+    }
+)
+_CALIBRATION_STATE_CHECKED_ROOTS = ("src/qdash/workflow", "src/qdash/api/services")
+
+
+def _calibration_state_writer_calls(source: str) -> list[str]:
+    """The names of direct calibration-state writer calls in Python source."""
+    names: list[str] = []
+    for node in ast.walk(ast.parse(source)):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        name = (
+            func.attr
+            if isinstance(func, ast.Attribute)
+            else func.id
+            if isinstance(func, ast.Name)
+            else None
+        )
+        if name in _CALIBRATION_STATE_WRITERS:
+            names.append(name)
+    return names
+
+
+def test_calibration_state_is_written_only_through_the_store() -> None:
+    """The workflow and API services change ``qubit.data`` / ``coupling.data`` only via the store."""
+    violations = [
+        f"{_relative(path)}: {', '.join(names)}"
+        for path in _iter_sources(_CALIBRATION_STATE_CHECKED_ROOTS, frozenset({".py"}))
+        if (names := _calibration_state_writer_calls(path.read_text(encoding="utf-8")))
+    ]
+
+    assert not violations, (
+        "Write calibration parameters through "
+        "`qdash.repository.calibration_state.CalibrationStateStore` (`apply_parameters` / "
+        "`delete_parameter`), which validates them, writes only the touched fields "
+        "atomically, and records history:\n" + "\n".join(violations)
+    )
+
+
+@pytest.mark.parametrize(
+    ("source", "expected"),
+    [
+        ("repo.update_calib_data(qid='0')", ["update_calib_data"]),
+        ("QubitDocument.delete_calib_parameter()", ["delete_calib_parameter"]),
+        ("upsert_parameters(project_id='p')", ["upsert_parameters"]),
+        ("store.apply_parameters(target, {}, options)", []),
+        ("update_calib_data = None", []),
+    ],
+)
+def test_calibration_state_writer_scanner(source: str, expected: list[str]) -> None:
+    """Calls of the retired writers are flagged; the store and plain names are not."""
+    assert _calibration_state_writer_calls(source) == expected
 
 
 # A `/` after one of these tokens starts a regex literal; anywhere else it is division.

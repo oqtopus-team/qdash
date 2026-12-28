@@ -16,10 +16,8 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from qdash.calibration import CalibrationResult
-from qdash.dbmodel.calibration_session import (
-    CalibrationPipelineRunDocument,
-    CalibrationSessionDocument,
-)
+from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.run import RunDocument
 from qdash.repository import MongoExecutionRepository
 from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_calibration_run_grouping_emulator_e2e import (
@@ -119,7 +117,7 @@ def _run_as_worker(
 ) -> tuple[CalibrationResult, CalibrationResult]:
     """Run the saved entrypoint as the worker does, with the loaded flow in the context."""
     from qdash.dbmodel.flow import FlowDocument
-    from qdash.workflow.service._internal import prefect_context
+    from qdash.workflow.service._internal import run_identity
 
     flow = FlowDocument.find_one({"project_id": PROJECT_ID, "name": FLOW_NAME}).run()
     assert flow is not None
@@ -146,7 +144,7 @@ def _run_as_worker(
             get_run_context=lambda: run_context,
         ),
     )
-    monkeypatch.setattr(prefect_context, "read_flow_run_id_from_context", lambda: flow_run_id)
+    monkeypatch.setattr(run_identity, "read_flow_run_id_from_context", lambda: flow_run_id)
     monkeypatch.setattr(MongoExecutionRepository, "claim_scheduled_execution", _claim_in_memory)
     return cast(
         "tuple[CalibrationResult, CalibrationResult]",
@@ -205,7 +203,7 @@ class TestCalibrationSessionInASavedFlow:
         assert set(first.steps) == {"bringup"} and set(second.steps) == {"rabi"}
         assert first["candidate_qids"] == ["0"]  # the legacy result dictionary stays readable
         assert CalibrationSessionDocument.find_all().count() == 1
-        assert CalibrationPipelineRunDocument.find_all().count() == 1
+        assert RunDocument.find_all().count() == 1
 
     def test_an_explicit_session_keeps_its_own_name(
         self,
@@ -249,7 +247,7 @@ class TestCalibrationSessionInASavedFlow:
         [session] = CalibrationSessionDocument.find_all().to_list()
         assert session.calibration_session_id == "cs-flow-fr-sched"
         assert session.objective == SESSION_NAME
-        [recorded] = CalibrationPipelineRunDocument.find_all().to_list()
+        [recorded] = RunDocument.find_all().to_list()
         assert recorded.trigger == "schedule"
         assert first.run_id == second.run_id == recorded.run_id
         assert first.calibration_session_id == "cs-flow-fr-sched"

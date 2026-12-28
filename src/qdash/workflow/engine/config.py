@@ -1,4 +1,4 @@
-"""Calibration configuration for workflows."""
+"""ExecutionConfig: what an ExecutionRunner needs to run one Execution."""
 
 from __future__ import annotations
 
@@ -16,8 +16,8 @@ if TYPE_CHECKING:
 
 
 @dataclass
-class CalibConfig:
-    """Configuration for a calibration session.
+class ExecutionConfig:
+    """Configuration of one Execution, resolved before its runner starts.
 
     Attributes:
         username: Username for the session
@@ -36,7 +36,7 @@ class CalibConfig:
         enable_provenance_tracking: Whether to track data provenance for lineage
         connect_backend: Whether to connect hardware during session initialization
         configuration_mode: Control layout for the session. ``None`` leaves the
-            choice to the backend; ``ExecutionRuntime`` fills in the backend's
+            choice to the backend; ``CalibrationRuntime`` fills in the backend's
             ``SessionModeCapability.default_mode`` so its workers inherit one value.
         backend_options: Backend-specific session settings. They reach the
             backend as ``backend_options`` in its session config, merged over
@@ -71,8 +71,6 @@ class CalibConfig:
     enable_provenance_tracking: bool = True
     skip_execution: bool = False  # Isolated worker borrowing its step's Execution
     connect_backend: bool = True  # Parent may delegate all hardware work to isolated workers
-    # Kept for API compatibility; a rejected or failed-R² result never updates backend params.
-    force_update_params: bool = False
     configuration_mode: str | None = None
     backend_options: dict[str, Any] = field(default_factory=dict)
     default_run_parameters: dict[str, Any] = field(

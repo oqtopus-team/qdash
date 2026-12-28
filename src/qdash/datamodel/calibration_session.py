@@ -1,7 +1,7 @@
 """Calibration sessions: one calibration objective and the runs that work toward it.
 
 A calibration session groups the runs and agent sessions started for one objective on one
-chip. A run is one launch of a saved workflow, a calibration pipeline, a single task, or an
+chip. A run is one launch of a saved workflow, a calibration spec, a single task, or an
 agent action; every step execution of the run carries the session and run IDs in its note.
 A session is a record of purpose, not an authority: it grants no operation, holds no hardware,
 and stops nothing. Each child keeps its own authority (an agent session its policy, gates,
@@ -21,12 +21,13 @@ from datetime import datetime  # noqa: TC003 - pydantic resolves this runtime an
 from enum import StrEnum
 
 from pydantic import BaseModel
+from typing_extensions import override
 
 # Run vocabulary, defined with the run; re-exported here, where it was first defined.
 from qdash.datamodel.run import (
     RUN_CONTEXT_KEY,
-    CalibrationPipelineRunStatus,
     CalibrationRunKind,
+    CalibrationRunStatus,
     CalibrationRunTrigger,
     RunIdentity,
 )
@@ -42,9 +43,9 @@ __all__ = [
     "CalibrationChildReservation",
     "CalibrationDecisionOutcome",
     "CalibrationExperimentStage",
-    "CalibrationPipelineRunStatus",
     "CalibrationRunIdentity",
     "CalibrationRunKind",
+    "CalibrationRunStatus",
     "CalibrationRunTrigger",
     "CalibrationSessionCloseOrigin",
     "CalibrationSessionOrigin",
@@ -90,11 +91,21 @@ class CalibrationSessionCloseOrigin(StrEnum):
     AUTOMATIC = "automatic"
 
 
+# The ``kind`` stored for a run's reservation before it was named ``run``.
+_LEGACY_RUN_CHILD_KIND = "pipeline_run"
+
+
 class CalibrationChildKind(StrEnum):
     """What a child of a calibration session is."""
 
-    PIPELINE_RUN = "pipeline_run"
+    RUN = "run"
     AGENT_SESSION = "agent_session"
+
+    @classmethod
+    @override
+    def _missing_(cls, value: object) -> CalibrationChildKind | None:
+        """Read the kind earlier releases stored for a run in a pending reservation."""
+        return cls.RUN if value == _LEGACY_RUN_CHILD_KIND else None
 
 
 class CalibrationAdmission(StrEnum):
@@ -124,7 +135,7 @@ class CalibrationChildReservation(BaseModel):
 
     The reservation is pushed into the session by the same conditional update that checks the
     session is open, with the ID the child will have. The request that made it removes it
-    (``finalize``) once the child's record exists, and only then may a pipeline run be
+    (``finalize``) once the child's record exists, and only then may a run be
     launched. Closing the session clears every reservation it accepts; a request whose
     reservation was cleared undoes its child instead of starting it.
     """

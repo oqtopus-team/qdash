@@ -14,7 +14,7 @@
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 
-import { runPipelineArgumentProblem } from "../approval/pipeline-plan-preview.js";
+import { runCalibrationArgumentProblem } from "../approval/calibration-plan-preview.js";
 
 // Written as `{ type, enum }`: a union of literals compiles to anyOf/const,
 // which vLLM's guided decoding ignores.
@@ -167,7 +167,7 @@ function scopeProblems(policy: AgentSessionPolicyInput): string | null {
  */
 export function preApprovalProblems(toolName: string, args: unknown): string | null {
   // Exactly one of a spec and a stored plan: an approval never has to cover both.
-  if (toolName === "qdash_run_pipeline") return runPipelineArgumentProblem(args);
+  if (toolName === "qdash_run_calibration") return runCalibrationArgumentProblem(args);
   if (toolName !== "qdash_create_agent_session") return null;
   const policy = args !== null && typeof args === "object" ? (args as { policy?: unknown }).policy : undefined;
   // A missing policy is a shape error the tool's schema and execute report.

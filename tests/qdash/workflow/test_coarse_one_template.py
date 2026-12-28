@@ -17,12 +17,12 @@ from tests.qdash.workflow.task_call_helpers import effective_settings, names, se
 coarse_one_module = importlib.import_module("qdash_qubex.templates.coarse_one")
 
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 @pytest.fixture(autouse=True)
 def fake_calibration_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_fake_session(monkeypatch, coarse_one_module, FakeCalibService)
+    install_fake_session(monkeypatch, coarse_one_module, FakeSession)
 
 
 def test_coarse_one_configures_before_readout_search_and_calibrates_all_pulses() -> None:
@@ -48,7 +48,7 @@ def test_coarse_one_configures_before_readout_search_and_calibrates_all_pulses()
         "CheckDRAGPIPulse",
         "CheckT1",
         "CheckT2Echo",
-        "CheckRamsey",
+        "CheckAdaptiveRamsey",
     ]
 
 

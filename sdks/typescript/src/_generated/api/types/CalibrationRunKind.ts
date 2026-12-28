@@ -3,12 +3,12 @@
 /**
  * What one run launched.
  *
- * ``pipeline``: a calibration pipeline spec (every run recorded before other kinds existed).
+ * ``spec``: a calibration spec (every run recorded before other kinds existed).
  * ``workflow``: a saved workflow (flow). ``task``: one catalog task, from the Task Workbench
  * or a re-execution. ``agent_action``: the task an agent session's action ran.
  */
 export const CalibrationRunKind = {
-    Pipeline: "pipeline",
+    Spec: "spec",
     Workflow: "workflow",
     Task: "task",
     AgentAction: "agent_action",

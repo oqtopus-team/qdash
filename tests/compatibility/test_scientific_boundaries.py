@@ -34,16 +34,20 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
 )
-from qdash.workflow.engine.task.parameter_resolver import TaskParameterResolver
-from qdash.workflow.engine.task.postprocess_policy import evaluate_r2, store_output_parameters
-from qdash.workflow.engine.task.result_processor import (
+from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
+from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
+from qdash.workflow.engine.task.results.postprocess_policy import (
+    evaluate_r2,
+    store_output_parameters,
+)
+from qdash.workflow.engine.task.results.result_processor import (
     FidelityValidationError,
     OutputValueValidationError,
     R2ValidationError,
     TaskResultProcessor,
     is_invalid_measurement,
 )
-from qdash.workflow.engine.task.result_saver import ResultSaver
+from qdash.workflow.engine.task.results.result_saver import ResultSaver
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -326,15 +330,15 @@ class TestResolvedInputs:
     def test_a_batch_runner_input_changed_after_validation_is_not_recorded(
         self, item: object
     ) -> None:
-        state_manager = MagicMock()
-        resolver = TaskParameterResolver(state_manager)
+        state = MagicMock()
+        resolver = TaskParameterResolver(state)
 
         with pytest.raises(ValueError, match="'qubit_frequency' is invalid"):
             resolver.resolve_and_record_batch_run_parameters(
                 _InputProbeTask(item), _MutatedInputsRunner(item), MagicMock(), "0"
             )
 
-        state_manager.put_input_parameters.assert_not_called()
+        state.put_input_parameters.assert_not_called()
 
     def test_an_undeclared_input_with_a_changed_error_is_rejected(self) -> None:
         task = _InputProbeTask(5.0)
@@ -431,11 +435,11 @@ class TestStoreOutputParameters:
     @pytest.mark.parametrize("field", FIELDS)
     @pytest.mark.parametrize("item", UNVALIDATED_INVALID, ids=_stable_id)
     def test_a_changed_value_stores_nothing(self, how: str, field: str, item: object) -> None:
-        state_manager = MagicMock()
+        state = MagicMock()
 
         with pytest.raises(ValueError, match=r"not a finite number for CheckProbe\.t1"):
             store_output_parameters(
-                state_manager=state_manager,
+                state=state,
                 result_processor=TaskResultProcessor(),
                 execution_id="exec-7",
                 task=_probe_task(),
@@ -445,15 +449,15 @@ class TestStoreOutputParameters:
                 },
                 qid="0",
             )
-        state_manager.get_task.assert_not_called()
-        state_manager.put_output_parameters.assert_not_called()
+        state.get_task.assert_not_called()
+        state.put_output_parameters.assert_not_called()
 
 
 class TestResultSaverPublication:
     @staticmethod
     def _save(output_parameters: dict[str, Any]) -> SimpleNamespace:
-        state_manager = MagicMock()
-        state_manager.get_task.return_value = SimpleNamespace(
+        state = MagicMock()
+        state.get_task.return_value = SimpleNamespace(
             output_parameters=output_parameters, status=TaskStatusModel.RUNNING
         )
         execution_record = cast(
@@ -463,22 +467,18 @@ class TestResultSaverPublication:
         backend = MagicMock()
         # The mock serves as each of its own capabilities, so it records the note update.
         backend.get_capability.side_effect = lambda _capability_type: backend
+        target = CalibrationTarget("proj-1", "chip-1", "0", "qubit")
+        store = InMemoryCalibrationStateStore()
+        store.seed(target, {})
         saver = ResultSaver(
-            state_manager=state_manager,
+            state=state,
             username="alice",
             calib_dir="/tmp/calib",
             task_manager_id="tm-1",
+            calibration_state=store,
         )
-        with (
-            patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo,
-            patch("qdash.repository.MongoCouplingCalibrationRepository") as coupling_repo,
-        ):
-            saver.save(_probe_task(), execution_record, "0", backend)
-        return SimpleNamespace(
-            backend=backend,
-            qubit_repo=qubit_repo.return_value,
-            coupling_repo=coupling_repo.return_value,
-        )
+        saver.save(_probe_task(), execution_record, "0", backend)
+        return SimpleNamespace(backend=backend, stored=store.read_parameters(target))
 
     @pytest.mark.parametrize("shape", ["model", "dict"])
     @pytest.mark.parametrize("field", FIELDS)
@@ -511,10 +511,9 @@ class TestResultSaverPublication:
         written = self._save(outputs)
 
         written.backend.update_note.assert_called_once()
-        [call] = written.qubit_repo.update_calib_data.call_args_list
-        published = call.kwargs["output_parameters"]
+        published = written.stored
         assert published["qubit_frequency"]["value"] == 0.0
-        assert published["t1"].value is None
+        assert published["t1"]["value"] is None
 
 
 class TestHistoricalCalibrationRecords:

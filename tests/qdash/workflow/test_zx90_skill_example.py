@@ -32,7 +32,7 @@ from qubex.experiment.experiment import Experiment
 from qubex.experiment.models.calibration_note import CalibrationNote
 from qubex.experiment.services.calibration_service import CalibrationService
 
-from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
+from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.plugin_sdk import InputParameterModel
 from qdash_qubex.tasks.benchmark.zx90_interleaved_randomized_benchmarking import (
     ZX90InterleavedRandomizedBenchmarking,
@@ -111,7 +111,7 @@ def test_example_spec_validates_and_changes_one_search_key() -> None:
     specs = _example_specs()
     assert specs, "the skill should show one runnable spec"
     for raw in specs:
-        spec = CalibrationPipelineSpec.model_validate(raw)
+        spec = CalibrationSpec.model_validate(raw)
         for step in spec.steps:
             calls = getattr(step, "tasks", None) or []
             names = [call.name for call in calls]

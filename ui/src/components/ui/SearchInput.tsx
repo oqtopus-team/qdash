@@ -1,17 +1,9 @@
-import { useHotkey } from "@tanstack/react-hotkeys";
 import { Search, X } from "lucide-react";
+import { useIsPresent } from "motion/react";
 import { useRef } from "react";
 
-import { appHotkeys } from "@/lib/appHotkeys";
-import { isCharacterShortcutBlocked } from "@/lib/utils/keyboard";
-
-const FOCUS_SEARCH = appHotkeys["search.focus"];
-
-/** The first search field that is laid out; `/` focuses it and no other. */
-function firstVisibleSearchInput(): HTMLInputElement | null {
-  const inputs = document.querySelectorAll<HTMLInputElement>("input[data-focus-search]");
-  return Array.from(inputs).find((input) => input.getClientRects().length > 0) ?? null;
-}
+import { IconSwap } from "@/components/ui/IconSwap";
+import { usePageSearchHotkey } from "@/hooks/usePageSearchHotkey";
 
 interface SearchInputProps {
   /** Current input value */
@@ -32,6 +24,23 @@ interface SearchInputProps {
   className?: string;
 }
 
+function ClearButton({ onClear }: { onClear: () => void }) {
+  // The button outlives the query while it fades out; it must not take focus or clicks then.
+  const isPresent = useIsPresent();
+  return (
+    <button
+      type="button"
+      onClick={onClear}
+      inert={!isPresent}
+      aria-label="Clear search"
+      title="Clear search (Esc)"
+      className="btn btn-ghost btn-xs btn-square"
+    >
+      <X className="h-4 w-4" aria-hidden="true" />
+    </button>
+  );
+}
+
 /**
  * Search/filter text input with a leading search icon and a clear button.
  *
@@ -46,29 +55,12 @@ export function SearchInput({
   className = "w-full max-w-sm",
 }: SearchInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
+  const pageSearchProps = usePageSearchHotkey(inputRef);
   const handleClear = () => {
     if (onClear) onClear();
     else onChange("");
     inputRef.current?.focus();
   };
-
-  // `/` focuses the first laid-out search field; a hidden one, such as on an inactive tab, and any
-  // later one stay out of the way.
-  useHotkey(
-    FOCUS_SEARCH,
-    () => {
-      inputRef.current?.focus();
-      inputRef.current?.select();
-    },
-    {
-      // Several pages mount more than one search field; only the first visible one is enabled.
-      conflictBehavior: "allow",
-      enabled: () =>
-        inputRef.current !== null &&
-        firstVisibleSearchInput() === inputRef.current &&
-        !isCharacterShortcutBlocked(),
-    },
-  );
 
   return (
     <label className={`input input-sm flex min-w-0 items-center gap-2 ${className}`}>
@@ -76,9 +68,8 @@ export function SearchInput({
       <input
         ref={inputRef}
         type="text"
-        data-focus-search=""
+        {...pageSearchProps}
         aria-label={placeholder || "Search"}
-        aria-keyshortcuts={FOCUS_SEARCH.defaultHotkey}
         className="min-w-0 grow"
         placeholder={placeholder}
         value={value}
@@ -91,26 +82,20 @@ export function SearchInput({
           }
         }}
       />
-      <span className="flex h-6 w-6 shrink-0 items-center justify-center">
-        {value ? (
-          <button
-            type="button"
-            onClick={handleClear}
-            aria-label="Clear search"
-            title="Clear search (Esc)"
-            className="btn btn-ghost btn-xs btn-square"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        ) : (
-          <kbd
-            className="hidden rounded border border-base-300 px-1 text-xs text-base-content/60 sm:inline"
-            title="Press / to focus search; Esc to clear"
-            aria-hidden="true"
-          >
-            /
-          </kbd>
-        )}
+      <span className="relative flex h-6 w-6 shrink-0 items-center justify-center">
+        <IconSwap state={value ? "clear" : "hint"}>
+          {value ? (
+            <ClearButton onClear={handleClear} />
+          ) : (
+            <kbd
+              className="hidden rounded border border-base-300 px-1 text-xs text-base-content/60 sm:inline"
+              title="Press / to focus search; Esc to clear"
+              aria-hidden="true"
+            >
+              /
+            </kbd>
+          )}
+        </IconSwap>
       </span>
     </label>
   );

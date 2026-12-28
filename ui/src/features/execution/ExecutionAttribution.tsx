@@ -49,7 +49,7 @@ export function AgentActorLabel({
 
 /**
  * Who ran an execution: the recorded user for a manual run, or "Agent · @user" when a verified
- * agent session action dispatched it. A pipeline whose caller reported an agent tool keeps the
+ * agent session action dispatched it. A calibration run whose caller reported an agent tool keeps the
  * recorded user and adds "Agent tool, reported": the report is never shown as the verified
  * agent label. Calibration session membership plays no part here.
  */

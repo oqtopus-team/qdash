@@ -24,4 +24,6 @@ exclude = [
   '^https://github\.com/qiqb-osaka/qdash-task-knowledge$',
   # The DOI resolver returns 403 to automated requests, so DOI references stay unchecked.
   '^https://doi\.org/',
+  # The Pages `demo` job publishes the live demo: it is absent before its first deploy and in docs-only builds.
+  '^https://oqtopus-team\.github\.io/qdash/demo/',
 ]

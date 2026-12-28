@@ -28,7 +28,7 @@ from qdash.workflow.backends.registry import (
     backend_class,
     register_backend,
 )
-from qdash.workflow.engine.config import CalibConfig
+from qdash.workflow.engine.config import ExecutionConfig
 from qdash_qubex import plugin as qubex_plugin
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex_emulator import plugin as emulator_plugin
@@ -130,10 +130,10 @@ def test_workspace_plugins_declare_a_compatible_sdk_api_version_once(
 ) -> None:
     # The spec pins the contract it was built against as a literal, so a later compatible
     # SDK release keeps loading it unchanged; its backend and manifest inherit the version.
-    # The Qubex tasks, which the emulator also runs, postprocess each batch qid through
-    # ``BatchRunner.postprocess``, added in contract 1.3.0.
+    # Both resolve the Qubex configuration tree through ``resolve_plugin_data_dir``, added in
+    # contract 1.4.0.
     required = plugin_module.REQUIRED_SDK_API_VERSION
-    assert plugin_module.PLUGIN.sdk_api_version == required == "1.3.0"
+    assert plugin_module.PLUGIN.sdk_api_version == required == "1.4.0"
     assert is_sdk_api_compatible(required, current=PLUGIN_SDK_API_VERSION)
     assert backend_cls.sdk_api_version is None
     [backend] = plugin_module.PLUGIN.backends
@@ -198,7 +198,7 @@ def test_factory_returning_a_compatible_or_unpinned_backend_is_built(
 
 def test_server_objects_satisfy_the_hook_protocols() -> None:
     mapping: MuxMappingProtocol = MuxMapping.from_groups({0: ["0", "1"]})
-    config: ExecutionConfigProtocol = CalibConfig(
+    config: ExecutionConfigProtocol = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],

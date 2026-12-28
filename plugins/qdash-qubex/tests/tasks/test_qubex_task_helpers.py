@@ -93,6 +93,9 @@ def test_session_overrides_apply_inside_and_restore_after_the_block() -> None:
 def test_session_overrides_restore_when_the_measurement_raises() -> None:
     exp = _Experiment()
 
+    def _fail() -> None:
+        raise RuntimeError("measurement failed")
+
     with (
         pytest.raises(RuntimeError, match="measurement failed"),
         CheckT1().session_overrides(
@@ -102,7 +105,7 @@ def test_session_overrides_restore_when_the_measurement_raises() -> None:
             frequencies={"Q00": 5.1},
         ),
     ):
-        raise RuntimeError("measurement failed")
+        _fail()
 
     assert exp.params.readout_amplitude == {"Q00": 0.01}
     assert exp.params.control_amplitude == {"Q00": 0.05}
@@ -159,18 +162,18 @@ def test_coupling_labels_reject_a_qubit_id(qid: str) -> None:
         CheckT1().get_coupling_labels(_backend(_Experiment()), qid)
 
 
-def test_run_value_falls_back_to_the_declared_default_for_old_snapshots() -> None:
+def test_run_accessors_fall_back_to_the_declared_default_for_old_snapshots() -> None:
     task = CheckControlAmplitude()
     task.run_parameters["min_r2"] = RunParameterModel(value=0.9, value_type="float")
     task.run_parameters.pop("allow_adjacent_multiplex")
     task.run_parameters["max_readout_span_ghz"].value = None
 
-    assert task._run_value("min_r2") == 0.9
+    assert task.run_float("min_r2") == 0.9
     assert (
-        task._run_value("allow_adjacent_multiplex")
+        task.run_bool("allow_adjacent_multiplex")
         == CheckControlAmplitude.run_spec["allow_adjacent_multiplex"].default
     )
-    assert task._run_value("max_readout_span_ghz") is None
+    assert task._run_optional_float("max_readout_span_ghz") is None
 
 
 def test_max_readout_span_prefers_the_explicit_value() -> None:

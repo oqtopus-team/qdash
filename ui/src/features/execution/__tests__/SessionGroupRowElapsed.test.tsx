@@ -107,7 +107,7 @@ function calibrationSummary(running: number): CalibrationSessionGroupSummary {
     created_at: "2026-12-06T00:00:00Z",
     targets: ["0"],
     counts: {
-      pipeline_runs: 1,
+      runs: 1,
       agent_sessions: 1,
       executions: 2,
       executions_in_filter: 2,
@@ -131,7 +131,7 @@ function renderCalibrationRow({
   const item: ExecutionGroupItem = {
     kind: "calibration_session",
     calibration_session: calibrationSummary(running),
-    pipeline_runs: [
+    runs: [
       {
         run_id: "cpr-1",
         dispatch_status: "dispatched",
@@ -231,7 +231,7 @@ describe("AgentSessionGroupRow elapsed time", () => {
 });
 
 describe("CalibrationSessionGroupRow elapsed time", () => {
-  it("counts up a running pipeline step beside the running count", () => {
+  it("counts up a running calibration step beside the running count", () => {
     renderCalibrationRow({
       running: 1,
       runExecutions: [execution({ status: "running", elapsed_time: null })],

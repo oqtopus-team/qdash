@@ -7,8 +7,10 @@ Configure model endpoints after [Setup](/user-guide/setup/) to enable chat and e
 runs do not require AI.
 
 An installation created from `deploy/compose.yaml` runs the Agent only with the `agent` Compose
-profile: set `COMPOSE_PROFILES=agent` in `.env` and run `docker compose up -d`. A source checkout
-always runs it.
+profile: set `COMPOSE_PROFILES=agent` in `.env` and run `docker compose up -d`. The source
+stack of a checkout (`task deploy-local`) always runs it. In a checkout, first
+[name the source files in `.env`](/user-guide/setup/#run-from-a-source-checkout), so the
+`docker compose` commands below keep using it.
 
 ## Connect Model Endpoints
 
@@ -92,7 +94,13 @@ Keep API keys when the server requires them; classifiers always need a nonempty 
 Recreate the runtime to load changed environment values:
 
 ```bash
-docker compose up -d --build --force-recreate agent-runtime
+docker compose up -d --force-recreate agent-runtime
+```
+
+In a checkout, rebuild it from source, adding `-f compose.override.yaml` when you have that file:
+
+```bash
+docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build --force-recreate agent-runtime
 ```
 
 Conversations remain in the `agent-runtime-state` volume. Open **Agent**, select a configured

@@ -30,8 +30,8 @@ def test_literal_defaults(expression, expected):
 
 
 def test_service_construction_does_not_declare_targets():
-    """CalibService takes no targets; only run() targets are defaults."""
-    code = 'def run():\n    cal = CalibService("user", "chip", project_id="p")\n    cal.run(QubitTargets(["4"]), [])'
+    """A session takes no targets; only run() targets are defaults."""
+    code = 'def run():\n    session = CalibrationSession.from_context(resolve_calib_context("user", "chip", project_id="p"))\n    session.run(QubitTargets(["4"]), [])'
     result = resolve_target_defaults(code, "run", {})
     assert result is not None
     assert result.qids == ["4"]
@@ -40,8 +40,8 @@ def test_service_construction_does_not_declare_targets():
 def test_from_context_services_are_recognized():
     code = """
 def run(qids=["7"]):
-    cal = CalibService.from_context(resolve_calib_context("u", "c", backend="qubex_emulator"))
-    cal.run(QubitTargets(qids), steps=[])
+    session = CalibrationSession.from_context(resolve_calib_context("u", "c", backend="qubex_emulator"))
+    session.run(QubitTargets(qids), steps=[])
 """
     result = resolve_target_defaults(code, "run", {})
     assert result is not None
@@ -101,10 +101,10 @@ def test_required_argument_shadows_module_binding():
         "del qids[0]\n    QubitTargets(qids)",
         "qids, other = load()\n    QubitTargets(qids)",
         'for qid in ["2"]:\n        qids = [qid]\n    QubitTargets(qids)',
-        'cal = CalibService("u", "c")\n    cal.run(AllMuxTargets(), [])',
-        'cal = CalibService("u", "c")\n    cal.run(load_targets(), [])',
-        'QubitTargets(qids)\n    cal = CalibService("u", "c")\n    cal.run(make(), [])',
-        'CalibService("u", "c", **options)',
+        'session = CalibrationSession.from_context(resolve_calib_context("u", "c"))\n    session.run(AllMuxTargets(), [])',
+        'session = CalibrationSession.from_context(resolve_calib_context("u", "c"))\n    session.run(load_targets(), [])',
+        'QubitTargets(qids)\n    session = CalibrationSession.from_context(resolve_calib_context("u", "c"))\n    session.run(make(), [])',
+        "CalibrationSession.from_context(context, **options)",
         "QubitTargets(*values)",
         "QubitTargets(None)",
     ],
@@ -139,8 +139,8 @@ def run(mux_ids=None, exclude_qids=None, qids=None):
         targets = MuxTargets(mux_ids=mux_ids, exclude_qids=exclude_qids or [])
     else:
         targets = QubitTargets(qids=qids)
-    with CalibService("u", "c") as cal:
-        cal.run(targets, steps=[])
+    with CalibrationSession.from_context(resolve_calib_context("u", "c")) as session:
+        session.run(targets, steps=[])
 """
     result = resolve_target_defaults(code, "run", {"mux_ids": [1, 2]})
     assert result is not None
@@ -168,9 +168,11 @@ def test_dynamic_or_invalid_coupling_defaults_remain_unknown(expression):
     assert resolve_target_defaults(code, "run", {}) is None
 
 
-PAIR_RUN = "CalibService(u, c).run({targets}, steps={steps})"
+PAIR_RUN = (
+    "CalibrationSession.from_context(resolve_calib_context(u, c)).run({targets}, steps={steps})"
+)
 PAIRS = "CouplingTargets(p)"
-AUTOMATIC = "[GenerateCRSchedule(), TwoQubit(tasks=FULL_2Q_TASKS)]"
+AUTOMATIC = "[GenerateCRSchedule(), TwoQubit(tasks=PAIR_TASKS)]"
 
 
 def _modes(body: str, prefix: str = "") -> list[TargetMode]:
@@ -184,23 +186,23 @@ def _modes(body: str, prefix: str = "") -> list[TargetMode]:
         (PAIR_RUN.format(targets=PAIRS, steps=AUTOMATIC), ["coupling_pairs"]),
         (
             f"t = {PAIRS}\nsteps = {AUTOMATIC}\nsteps.append(ConfigureAll())\n"
-            "with CalibService(u, c) as cal:\n    cal.run(t, steps)",
+            "with CalibrationSession.from_context(resolve_calib_context(u, c)) as session:\n    session.run(t, steps)",
             ["coupling_pairs"],
         ),
         # Automatic steps schedule only the directed target pairs.
         (
-            PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=FULL_2Q_TASKS)]"),
+            PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=PAIR_TASKS)]"),
             ["coupling_pairs"],
         ),
         # Building a schedule does not count unless the executed pipeline uses it.
         (
             f"unused = {AUTOMATIC}\n"
-            + PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=FULL_2Q_TASKS)]"),
+            + PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=PAIR_TASKS)]"),
             ["coupling_pairs"],
         ),
         (
             "GenerateCRSchedule()\n"
-            + PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=FULL_2Q_TASKS)]"),
+            + PAIR_RUN.format(targets=PAIRS, steps="[TwoQubit(tasks=PAIR_TASKS)]"),
             ["coupling_pairs"],
         ),
         (
@@ -255,7 +257,9 @@ def test_target_modes_ignore_unused_module_helpers():
     # An unused scheduled helper does not enable pairs for the real entrypoint.
     assert _modes(unscheduled, helper.format(scheduled)) == ["mux_ids", "qids"]
     # An unused MUX helper does not disable a valid entrypoint.
-    mux_helper = helper.format("CalibService(u, c).run(MuxTargets([0]), steps=[])")
+    mux_helper = helper.format(
+        "CalibrationSession.from_context(resolve_calib_context(u, c)).run(MuxTargets([0]), steps=[])"
+    )
     assert _modes(scheduled, mux_helper) == ["coupling_pairs"]
     # A helper the entrypoint calls may run its own pipeline.
     assert _modes(f"helper(u, c, p, s)\n{scheduled}", mux_helper) == ["mux_ids", "qids"]
@@ -266,7 +270,7 @@ def test_target_modes_ignore_unused_module_helpers():
 def test_target_modes_follow_the_named_entrypoint():
     source = (
         f"def other(u, c, p, s):\n    {PAIR_RUN.format(targets=PAIRS, steps=AUTOMATIC)}\n\n"
-        "def run(u, c):\n    CalibService(u, c).run(QubitTargets(['0']), steps=[])\n"
+        "def run(u, c):\n    CalibrationSession.from_context(resolve_calib_context(u, c)).run(QubitTargets(['0']), steps=[])\n"
     )
     assert supported_target_modes(source, "other") == ["coupling_pairs"]
     assert supported_target_modes(source, "run") == ["mux_ids", "qids"]
@@ -302,7 +306,7 @@ def test_saved_sources_that_still_pass_the_run_name_keep_their_target_modes():
 )
 def test_unused_pair_step_does_not_enable_pair_overrides(steps):
     assert _modes(
-        "unused = TwoQubit(tasks=FULL_2Q_TASKS)\n" + PAIR_RUN.format(targets=PAIRS, steps=steps)
+        "unused = TwoQubit(tasks=PAIR_TASKS)\n" + PAIR_RUN.format(targets=PAIRS, steps=steps)
     ) == ["mux_ids", "qids"]
 
 
@@ -315,7 +319,7 @@ def test_each_run_requires_a_pair_step():
 
 
 @pytest.mark.parametrize("initial", ["[]", "[GenerateCRSchedule()]"])
-@pytest.mark.parametrize("pair", ["TwoQubit(tasks=FULL_2Q_TASKS)", "TwoQubit(tasks=[])"])
+@pytest.mark.parametrize("pair", ["TwoQubit(tasks=PAIR_TASKS)", "TwoQubit(tasks=[])"])
 @pytest.mark.parametrize(
     "addition",
     [
@@ -335,21 +339,21 @@ def test_pair_additions_enable_overrides(initial, pair, addition):
 @pytest.mark.parametrize(
     "body",
     [
-        "steps = []\n{run}\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))",
-        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n{run}",
-        "steps = []\nif s:\n    steps += [TwoQubit(tasks=FULL_2Q_TASKS)]\n{run}",
-        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nsteps = []\n{run}",
-        "steps = [TwoQubit(tasks=FULL_2Q_TASKS)]\nif s:\n    steps = []\n{run}",
-        "steps = []\n{run}\nsteps.extend([TwoQubit(tasks=FULL_2Q_TASKS)])\n{run}",
-        "steps = [TwoQubit(tasks=FULL_2Q_TASKS)]\n{run}\nsteps = []\n{run}",
-        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nsteps.clear()\n{run}",
-        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nalias = steps\n{run}",
-        "steps = alias = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nalias.clear()\n{run}",
-        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nedit(steps)\n{run}",
-        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nsteps[0] = ConfigureAll()\n{run}",
-        "steps = []\nsteps.extend(build_steps())\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n{run}",
-        "steps = []\nsteps.append(OpaqueStep())\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n{run}",
-        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=FULL_2Q_TASKS))\nelse:\n    {run}",
+        "steps = []\n{run}\nsteps.append(TwoQubit(tasks=PAIR_TASKS))",
+        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=PAIR_TASKS))\n{run}",
+        "steps = []\nif s:\n    steps += [TwoQubit(tasks=PAIR_TASKS)]\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\nsteps = []\n{run}",
+        "steps = [TwoQubit(tasks=PAIR_TASKS)]\nif s:\n    steps = []\n{run}",
+        "steps = []\n{run}\nsteps.extend([TwoQubit(tasks=PAIR_TASKS)])\n{run}",
+        "steps = [TwoQubit(tasks=PAIR_TASKS)]\n{run}\nsteps = []\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\nsteps.clear()\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\nalias = steps\n{run}",
+        "steps = alias = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\nalias.clear()\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\nedit(steps)\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\nsteps[0] = ConfigureAll()\n{run}",
+        "steps = []\nsteps.extend(build_steps())\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\n{run}",
+        "steps = []\nsteps.append(OpaqueStep())\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\n{run}",
+        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=PAIR_TASKS))\nelse:\n    {run}",
     ],
 )
 def test_pair_additions_require_guaranteed_presence_at_every_run(body):
@@ -362,12 +366,12 @@ def test_pair_additions_require_guaranteed_presence_at_every_run(body):
 @pytest.mark.parametrize(
     "body",
     [
-        "steps = []\nsteps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n{run}\nsteps.append(ConfigureAll())\n{run}",
-        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n    {run}",
-        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=FULL_2Q_TASKS))\n    {run}\nelse:\n    steps.append(TwoQubit(tasks=[]))\n    {run}",
-        "steps = [TwoQubit(tasks=FULL_2Q_TASKS)]\nif s:\n    steps.append(ConfigureAll())\n{run}",
-        "steps = [TwoQubit(tasks=FULL_2Q_TASKS)]\n{run}\nsteps = []\nsteps.append(TwoQubit(tasks=[]))\n{run}",
-        "pair = TwoQubit(tasks=FULL_2Q_TASKS)\nsteps = [pair]\n{run}",
+        "steps = []\nsteps.append(TwoQubit(tasks=PAIR_TASKS))\n{run}\nsteps.append(ConfigureAll())\n{run}",
+        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=PAIR_TASKS))\n    {run}",
+        "steps = []\nif s:\n    steps.append(TwoQubit(tasks=PAIR_TASKS))\n    {run}\nelse:\n    steps.append(TwoQubit(tasks=[]))\n    {run}",
+        "steps = [TwoQubit(tasks=PAIR_TASKS)]\nif s:\n    steps.append(ConfigureAll())\n{run}",
+        "steps = [TwoQubit(tasks=PAIR_TASKS)]\n{run}\nsteps = []\nsteps.append(TwoQubit(tasks=[]))\n{run}",
+        "pair = TwoQubit(tasks=PAIR_TASKS)\nsteps = [pair]\n{run}",
     ],
 )
 def test_pair_presence_follows_enclosing_blocks_and_each_run(body):

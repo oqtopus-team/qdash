@@ -1,7 +1,7 @@
-"""Worker-side check that a run carries out the calibration pipeline plan it was approved as.
+"""Worker-side check that a run carries out the calibration plan it was approved as.
 
-A run started from a stored plan (``POST /calibration-pipelines/plans/{id}/execute``) reaches
-the worker with the approved review content (``ApprovedPipelinePlan``). Before any step
+A run started from a stored plan (``POST /calibration-runs/plans/{id}/execute``) reaches
+the worker with the approved review content (``ApprovedCalibrationPlan``). Before any step
 reserves hardware or measures, the worker rebuilds that content from what it is about to
 run: the Step objects built from the dispatched spec, the qubits its targets resolve to with
 the session's MUX mapping and wiring, and the run defaults of its settings. A difference,
@@ -20,7 +20,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from qdash.datamodel.calibration_plan import (
-    ApprovedPipelinePlan,
+    ApprovedCalibrationPlan,
     ReviewStepDict,
     canonical_qids,
     content_differences,
@@ -70,7 +70,7 @@ def observed_review_steps(steps: Sequence[Step]) -> list[ReviewStepDict]:
 
 
 def check_dispatched_plan(
-    approved: ApprovedPipelinePlan,
+    approved: ApprovedCalibrationPlan,
     *,
     chip_id: str,
     backend_name: str,
@@ -99,7 +99,7 @@ def check_dispatched_plan(
 class ApprovedPlanCheck:
     """Compare what the run is about to do with its approved plan, before any reservation."""
 
-    def __init__(self, approved: ApprovedPipelinePlan) -> None:
+    def __init__(self, approved: ApprovedCalibrationPlan) -> None:
         self.approved = approved
 
     def __call__(

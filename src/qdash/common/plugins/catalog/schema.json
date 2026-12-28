@@ -1,0 +1,82 @@
+{
+  "$defs": {
+    "PluginRecord": {
+      "additionalProperties": false,
+      "description": "Release metadata for one plugin. A source version is not proof of publication.",
+      "properties": {
+        "experimental": {
+          "default": false,
+          "title": "Experimental",
+          "type": "boolean"
+        },
+        "id": {
+          "pattern": "^[a-z0-9]+(_[a-z0-9]+)*$",
+          "title": "Id",
+          "type": "string"
+        },
+        "package": {
+          "title": "Package",
+          "type": "string"
+        },
+        "published_version": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Published Version"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "version": {
+          "title": "Version",
+          "type": "string"
+        },
+        "worker_python": {
+          "anyOf": [
+            {
+              "pattern": "^3\\.[0-9]+$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Worker Python"
+        }
+      },
+      "required": [
+        "id",
+        "package",
+        "version",
+        "source"
+      ],
+      "title": "PluginRecord",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "description": "A self-contained snapshot with one record per plugin ID.",
+  "properties": {
+    "plugins": {
+      "items": {
+        "$ref": "#/$defs/PluginRecord"
+      },
+      "minItems": 1,
+      "title": "Plugins",
+      "type": "array"
+    }
+  },
+  "required": [
+    "plugins"
+  ],
+  "title": "Catalog",
+  "type": "object"
+}

@@ -15,7 +15,7 @@ import type { BringUpStepTasks } from './bringUpStepTasks';
  */
 export interface BringUpStep {
   type: 'BringUp';
-  /** Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice. */
+  /** Identifier of this step, unique within the spec; filters reference it. Defaults to the step's name. Set it when a spec runs the same step type twice. */
   step_id?: BringUpStepStepId;
   /** Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Defaults to BRINGUP_TASKS. */
   tasks?: BringUpStepTasks;

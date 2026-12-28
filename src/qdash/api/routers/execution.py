@@ -24,6 +24,7 @@ from qdash.api.dependencies.aliases import (
     FlowServiceDep,
 )
 from qdash.api.lib.cache_control import IMMUTABLE_ARTIFACT_CACHE_CONTROL
+from qdash.api.lib.figure_media import figure_media_type, figure_security_headers
 from qdash.api.lib.project import EditorProjectContextDep, ProjectContextDep
 from qdash.api.schemas.error import Detail, OperationErrorDetail
 from qdash.api.schemas.execution import (
@@ -65,26 +66,9 @@ router = APIRouter()
 
 logger = logging.getLogger(__name__)
 
-# Figure files a task can save, by extension. Anything else is served as PNG, as before.
-_FIGURE_MEDIA_TYPES = {
-    ".png": "image/png",
-    ".svg": "image/svg+xml",
-    ".webp": "image/webp",
-    ".jpg": "image/jpeg",
-    ".jpeg": "image/jpeg",
-}
-# An SVG opened directly is a document that could run scripts; sandbox it.
-_SVG_SECURITY_HEADERS = {
-    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-    "X-Content-Type-Options": "nosniff",
-}
-
 
 def _figure_headers(path: Path) -> dict[str, str]:
-    headers = {"Cache-Control": IMMUTABLE_ARTIFACT_CACHE_CONTROL}
-    if path.suffix.lower() == ".svg":
-        headers.update(_SVG_SECURITY_HEADERS)
-    return headers
+    return {"Cache-Control": IMMUTABLE_ARTIFACT_CACHE_CONTROL, **figure_security_headers(path)}
 
 
 def _served_file(path: str) -> Path:
@@ -119,7 +103,8 @@ def get_figure_by_path(path: str) -> FileResponse:
     Parameters
     ----------
     path : str
-        Absolute file path to the calibration figure image
+        Path of the calibration figure image as the task result lists it, relative to the
+        calibration data root or absolute in older results
 
     Returns
     -------
@@ -139,7 +124,7 @@ def get_figure_by_path(path: str) -> FileResponse:
     # chunked encoding.
     return FileResponse(
         resolved_path,
-        media_type=_FIGURE_MEDIA_TYPES.get(resolved_path.suffix.lower(), "image/png"),
+        media_type=figure_media_type(resolved_path),
         headers=_figure_headers(resolved_path),
     )
 

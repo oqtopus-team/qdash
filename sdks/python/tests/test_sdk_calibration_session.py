@@ -31,8 +31,8 @@ from qdash.sdk import (
 SESSION_PATH = ("GET", "/calibration-sessions/cs-1")
 CREATE = ("POST", "/calibration-sessions")
 CLOSE = ("POST", "/calibration-sessions/cs-1/close")
-EXECUTE = ("POST", "/calibration-pipelines/execute")
-VALIDATE = ("POST", "/calibration-pipelines/validate")
+EXECUTE = ("POST", "/calibration-runs/execute")
+VALIDATE = ("POST", "/calibration-runs/validate")
 
 
 def record(status: str = "open", *, objective: str = "Coherence check") -> dict[str, Any]:
@@ -53,7 +53,7 @@ def launched(run_id: str = "cpr-1", execution_id: str = "exec-1") -> dict[str, A
         **execute_body(),
         "execution_id": execution_id,
         "calibration_session_id": "cs-1",
-        "pipeline_run_id": run_id,
+        "calibration_run_id": run_id,
     }
 
 
@@ -69,12 +69,11 @@ def state(
         "run_id": run_id,
         "calibration_session_id": "cs-1",
         "chip_id": CHIP,
-        "run_kind": "pipeline",
+        "run_kind": "spec",
         "idempotency_key": "k",
         "requested_by": "alice",
         "dispatch_status": "dispatched",
         "attempts": 1,
-        "pipeline_name": "pipeline",
         "backend_name": "qubex",
         "flow_run_id": "run-1",
         "requested_at": "2026-11-24T00:00:00Z",
@@ -88,7 +87,7 @@ def state(
         "observed_at": "2026-11-24T00:01:00Z",
     }
     if steps:
-        body["pipeline"] = {
+        body["run_progress"] = {
             "name": "pipeline",
             "flow_run_id": "run-1",
             "root_execution_id": executions[0] if executions else "exec-1",
@@ -311,7 +310,7 @@ def test_a_closed_session_admits_no_run_and_is_never_reopened() -> None:
 
 
 def test_close_ends_admission_without_closing_the_client() -> None:
-    closed = {**record("closed"), "pipeline_runs": [], "agent_sessions": []}
+    closed = {**record("closed"), "runs": [], "agent_sessions": []}
     server = Server(
         {
             SESSION_PATH: [httpx.Response(200, json=record())],
@@ -347,7 +346,7 @@ def test_a_session_closed_since_it_was_read_is_refused_by_the_server() -> None:
 
 
 def test_an_unconfirmed_association_is_unknown_not_retried() -> None:
-    unlinked = {**execute_body(), "calibration_session_id": None, "pipeline_run_id": None}
+    unlinked = {**execute_body(), "calibration_session_id": None, "calibration_run_id": None}
     server = Server(
         {
             SESSION_PATH: [httpx.Response(200, json=record())],
@@ -397,7 +396,7 @@ def test_validate_reports_problems_and_dispatches_nothing() -> None:
 
 def test_every_step_occurrence_is_a_result_step_with_its_recorded_outcome() -> None:
     body = state("completed", executions=("exec-1", "exec-2", "exec-3"))
-    body["pipeline"] = {
+    body["run_progress"] = {
         "name": "pipeline",
         "flow_run_id": "run-1",
         "root_execution_id": "exec-1",

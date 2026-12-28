@@ -60,7 +60,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"FAIL {problem}", file=sys.stderr)
     if problems:
         print(
-            "The real backend suite did not run; check the backend extra install.", file=sys.stderr
+            "The real backend suite did not run; check the worker extra install.", file=sys.stderr
         )
         return 1
     print(f"The real backend suite ran: {args.report}")

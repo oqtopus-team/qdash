@@ -41,6 +41,43 @@ parallel_batch only: the most worker processes the step's MUX chunks run in. Uns
 """
 
 
+CalibrationSpecTargetsPair = TypeAliasType(
+    "CalibrationSpecTargetsPair",
+    Annotated[list[str], Field(max_length=2, min_length=2)],
+)
+
+
+class CalibrationSpecTargets(BaseModel):
+    """
+    Which qubits or couplings the spec starts from.
+
+    Set exactly one of qids, mux_ids and pairs to a nonempty list without duplicates.
+    exclude_qids may be nonempty only with mux_ids.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    qids: Annotated[list[str] | None, Field(title='Qids')] = None
+    """
+    Qubit ids as QDash lists them, e.g. ["0", "1"]. Set exactly one of qids, mux_ids and pairs, as a nonempty list without duplicates.
+    """
+    mux_ids: Annotated[list[int] | None, Field(title='Mux Ids')] = None
+    """
+    MUX ids; every qubit of each MUX is a target. Set exactly one of qids, mux_ids and pairs, as a nonempty list without duplicates.
+    """
+    pairs: Annotated[list[CalibrationSpecTargetsPair] | None, Field(title='Pairs')] = (
+        None
+    )
+    """
+    Directed coupling pairs [control, target], e.g. [["0", "1"], ["4", "5"]]; the candidate qubits are their qubits and the candidate couplings the pairs, in that direction. Set exactly one of qids, mux_ids and pairs.
+    """
+    exclude_qids: Annotated[list[str], Field(title='Exclude Qids')] = []
+    """
+    Qubits to leave out of the MUX targets. Must be empty with qids or pairs.
+    """
+
+
 class DashboardCreateRequestVisibility(StrEnum):
     private = 'private'
     project = 'project'
@@ -306,40 +343,6 @@ class PanelLayoutModel(BaseModel):
     """
 
 
-PipelineTargetsPair = TypeAliasType(
-    "PipelineTargetsPair", Annotated[list[str], Field(max_length=2, min_length=2)]
-)
-
-
-class PipelineTargets(BaseModel):
-    """
-    Which qubits or couplings the pipeline starts from.
-
-    Set exactly one of qids, mux_ids and pairs to a nonempty list without duplicates.
-    exclude_qids may be nonempty only with mux_ids.
-    """
-
-    model_config = ConfigDict(
-        extra='forbid',
-    )
-    qids: Annotated[list[str] | None, Field(title='Qids')] = None
-    """
-    Qubit ids as QDash lists them, e.g. ["0", "1"]. Set exactly one of qids, mux_ids and pairs, as a nonempty list without duplicates.
-    """
-    mux_ids: Annotated[list[int] | None, Field(title='Mux Ids')] = None
-    """
-    MUX ids; every qubit of each MUX is a target. Set exactly one of qids, mux_ids and pairs, as a nonempty list without duplicates.
-    """
-    pairs: Annotated[list[PipelineTargetsPair] | None, Field(title='Pairs')] = None
-    """
-    Directed coupling pairs [control, target], e.g. [["0", "1"], ["4", "5"]]; the candidate qubits are their qubits and the candidate couplings the pairs, in that direction. Set exactly one of qids, mux_ids and pairs.
-    """
-    exclude_qids: Annotated[list[str], Field(title='Exclude Qids')] = []
-    """
-    Qubits to leave out of the MUX targets. Must be empty with qids or pairs.
-    """
-
-
 class RelativePeriod(BaseModel):
     """
     The last ``days`` days, resolved to ``[now - days, now]`` at evaluation.
@@ -467,7 +470,7 @@ class TwoQubitStep(BaseModel):
         Field(title='Step Id'),
     ] = None
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to "two_qubit". Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the spec; filters reference it. Defaults to "two_qubit". Set it when a spec runs the same step type twice.
     """
     tasks: Annotated[list[TaskCall], Field(min_length=1, title='Tasks')]
     """
@@ -511,7 +514,7 @@ class BringUpStep(BaseModel):
         Field(title='Step Id'),
     ] = None
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to the step's name. Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the spec; filters reference it. Defaults to the step's name. Set it when a spec runs the same step type twice.
     """
     tasks: Annotated[list[TaskCall] | None, Field(title='Tasks')] = None
     """
@@ -704,7 +707,7 @@ class OneQubitStep(BaseModel):
     """
     The listed qubit task calls, in order, on every candidate qubit.
 
-    The first one-qubit step runs on the pipeline targets. After a filter or an earlier
+    The first one-qubit step runs on the spec's targets. After a filter or an earlier
     OneQubit or BringUp step it runs on the current candidate qubits.
     """
 
@@ -717,7 +720,7 @@ class OneQubitStep(BaseModel):
         Field(title='Step Id'),
     ] = None
     """
-    Identifier of this step, unique within the pipeline; filters reference it. Defaults to "one_qubit". Set it when a pipeline runs the same step type twice.
+    Identifier of this step, unique within the spec; filters reference it. Defaults to "one_qubit". Set it when a spec runs the same step type twice.
     """
     tasks: Annotated[list[TaskCall], Field(min_length=1, title='Tasks')]
     """
@@ -745,9 +748,9 @@ class OneQubitStep(BaseModel):
     """
 
 
-class CalibrationPipelineSpec(BaseModel):
+class CalibrationSpec(BaseModel):
     """
-    A complete, runnable calibration pipeline.
+    A complete, runnable calibration: targets, ordered steps, and task settings.
     """
 
     model_config = ConfigDict(
@@ -763,7 +766,7 @@ class CalibrationPipelineSpec(BaseModel):
     """
     Optional display name of the run. Each step's execution is named <name>_<step name> when given, and after the step alone when omitted.
     """
-    targets: PipelineTargets
+    targets: CalibrationSpecTargets
     steps: Annotated[
         list[
             Annotated[

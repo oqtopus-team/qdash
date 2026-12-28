@@ -1,0 +1,9 @@
+enabled: true
+thinking_language: en
+response_language: auto
+task_chat:
+  multimodal: true
+  max_expected_images: 2
+tools:
+  - search
+  - plot

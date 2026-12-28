@@ -2,14 +2,28 @@
 
 ``resolve_qubex_config_dir()`` finds the tree for the current process, and ``QubexPaths``
 names the files of one chip inside it. Host-side locations are customized through ``.env``
-and the ``compose.yaml`` volume mounts.
+and the ``compose.yaml`` volume mounts, or through ``QUBEX_CONFIG_PATH`` (the legacy
+``CONFIG_PATH`` still works) and ``QDASH_HOME`` on a host.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Final
 
-from qdash.plugin_sdk.runtime import CONTAINER_CONFIG_DIR, resolve_runtime_base_path
+from qdash.plugin_sdk.runtime import CONTAINER_CONFIG_DIR
+
+QUBEX_PLUGIN_ID: Final = "qubex"
+"""The plugin id that names the tree's directory under ``$QDASH_HOME/data/plugins``."""
+
+QUBEX_CONFIG_PATH_ENV: Final = "QUBEX_CONFIG_PATH"
+"""Environment variable naming an external Qubex configuration repository."""
+
+CONFIG_PATH_ENV: Final = "CONFIG_PATH"
+"""Legacy name of :data:`QUBEX_CONFIG_PATH_ENV`, read when that names no directory."""
+
+CONFIG_PATH_ENVS: Final = (QUBEX_CONFIG_PATH_ENV, CONFIG_PATH_ENV)
+"""The variables naming the tree, in precedence order."""
 
 QUBEX_CONFIG_BASE: Path = CONTAINER_CONFIG_DIR / "qubex-config"
 """Container directory of the Qubex configuration tree."""
@@ -24,11 +38,18 @@ DEFAULT_CALIB_NOTE_PATH = Path("/app/calib_note.json")
 def resolve_qubex_config_dir() -> Path:
     """Resolve the Qubex configuration tree for host and container execution.
 
-    ``CONFIG_PATH`` wins when it names an existing directory, then the container path,
-    then the repository-local tree.
+    ``QUBEX_CONFIG_PATH`` wins when it names an existing directory, then the legacy
+    ``CONFIG_PATH``, then ``$QDASH_HOME/data/plugins/qubex`` when ``QDASH_HOME`` is set, then the container path,
+    then the repository-local tree (see ``qdash.plugin_sdk.resolve_plugin_data_dir``).
     """
-    return resolve_runtime_base_path(
-        env_name="CONFIG_PATH",
+    # Imported on first use, not with the plugin: an SDK older than contract 1.4.0 lacks it,
+    # and QDash must reach the version handshake of the PluginSpec to reject the plugin with
+    # an incompatibility error instead of an ImportError while loading its entry point.
+    from qdash.plugin_sdk import resolve_plugin_data_dir
+
+    return resolve_plugin_data_dir(
+        QUBEX_PLUGIN_ID,
+        env_name=CONFIG_PATH_ENVS,
         container_path=QUBEX_CONFIG_BASE,
         repo_local_path=REPO_QUBEX_CONFIG_BASE,
     )
@@ -107,8 +128,12 @@ _default_qubex_paths: QubexPaths | None = None
 
 
 def get_qubex_paths() -> QubexPaths:
-    """Get the default QubexPaths instance."""
+    """Get the default QubexPaths instance, rooted at :func:`resolve_qubex_config_dir`.
+
+    The worker then reads the same tree the API writes chips to: the container tree in Docker
+    Compose, and ``QUBEX_CONFIG_PATH``, such as the home of ``qdash server start``, on a host.
+    """
     global _default_qubex_paths
     if _default_qubex_paths is None:
-        _default_qubex_paths = QubexPaths()
+        _default_qubex_paths = QubexPaths(resolve_qubex_config_dir())
     return _default_qubex_paths

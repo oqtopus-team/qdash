@@ -1,0 +1,4 @@
+ui:
+  table:
+    page_size: 100
+  timezone: Asia/Tokyo

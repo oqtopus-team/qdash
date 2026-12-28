@@ -4,20 +4,26 @@ description: "How to install QDash with Docker Compose from a source checkout or
 ---
 
 Install QDash with Docker Compose from a [source checkout](#run-from-a-source-checkout) or from
-prebuilt container images. In v1.12, deploy production and laboratory hardware installations
-from a source checkout with `task deploy-local` or `task deploy`. Prebuilt images, started from a
-release's `deploy/compose.yaml`, are a preview: use them for a quick evaluation with the Qubex
-emulator or for staged testing until prebuilt image deployment stabilizes. The procedure below
+prebuilt container images. Both need only Docker with Compose on the host, and Git for a checkout;
+[Operations](/user-guide/operations/#know-which-tool-does-what) lists what each tool does. In v1.12,
+deploy production and laboratory hardware installations from a source checkout. Prebuilt images, started from a
+release's deployment bundle, are a preview for staged testing.
+The standard images omit the Qubex emulator. The procedure below
 creates a prebuilt installation; the checkout shares its
 [deployment settings](#configure-shared-deployment-settings) and
 [verification](#verify-the-installation).
 
 ## Choose a Backend
 
-Use the [Qubex emulator](/user-guide/setup/qubex-emulator/) to try QDash without hardware, or
+To compare Docker Compose, native `qdash server start`, and source-checkout deployments side by
+side, start with [Installation](/user-guide/install/). Use the [Qubex emulator](/user-guide/setup/qubex-emulator/) to try QDash without hardware, or
 [Qubex](/user-guide/setup/qubex-backend/) for a supported lab setup. To build the images from
 source, use a [source checkout](#run-from-a-source-checkout); for host-side code development, use
-[developer setup](/developer-guide/setup/).
+[developer setup](/developer-guide/setup/). To evaluate QDash on synthetic data without Docker,
+[run it with `qdash server start`](/user-guide/setup/native/); native instances include the remote
+MCP endpoint (`/mcp`) and can run the in-app AI Agent (`qdash-agent-runtime`) when model
+credentials are set, while Docker Compose adds the production isolation and operations layer
+(`agent-sandbox`, `metric-runner`, PostgreSQL, and container resource limits).
 
 ## Prepare the Host
 
@@ -26,17 +32,34 @@ Docker Desktop or your Docker provider).
 
 ## Create an Installation
 
-Download the two deployment files into a new directory, choosing a release or the `develop`
-build:
+These steps are for releases after v1.12 and for the `develop` build. A v1.12 release uses other data
+directories and settings, so install it with
+[its own deployment guide](https://github.com/oqtopus-team/qdash/blob/v1.12.2/deploy/README.md).
+
+Download the deployment files:
 
 <Tabs syncKey="qdash-build">
 <TabItem label="Release">
 
-Pick a release from [GitHub Releases](https://github.com/oqtopus-team/qdash/releases) and replace
-`X.Y.Z` with it. Releases include the prebuilt deployment files from v1.12.0.
+Each release after v1.12 attaches a bundle of its deployment files, `qdash-deploy_X.Y.Z.tar.gz`. Pick
+a release from [GitHub Releases](https://github.com/oqtopus-team/qdash/releases), replace `X.Y.Z` with
+it, and verify the checksum:
 
 ```bash
-QDASH_REF=vX.Y.Z
+release=X.Y.Z
+base="https://github.com/oqtopus-team/qdash/releases/download/v${release}"
+curl -fsSLO "${base}/qdash-deploy_${release}.tar.gz"
+curl -fsSLO "${base}/qdash-deploy_${release}_checksums.txt"
+sha256sum -c "qdash-deploy_${release}_checksums.txt"
+```
+
+On a macOS host without `sha256sum`, use `shasum -a 256 -c` instead. When the check prints `OK`,
+extract the bundle and copy its settings:
+
+```bash
+tar -xzf "qdash-deploy_${release}.tar.gz"
+cd qdash-deploy
+cp .env.example .env
 ```
 
 </TabItem>
@@ -45,31 +68,28 @@ QDASH_REF=vX.Y.Z
 The `beta` images follow the `develop` branch, so take the files from it:
 
 ```bash
-QDASH_REF=develop
+mkdir -p ~/qdash && cd ~/qdash
+curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/compose.yaml"
+curl -fsSL -o .env "https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/.env.example"
 ```
 
 </TabItem>
 </Tabs>
 
-```bash
-mkdir -p ~/qdash && cd ~/qdash
-curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/${QDASH_REF}/deploy/compose.yaml"
-curl -fsSL -o .env "https://raw.githubusercontent.com/oqtopus-team/qdash/${QDASH_REF}/deploy/.env.example"
-mkdir -p mongo_data/data/db postgres_data calib_data qubex-config config
-```
+Create the data directories, so Docker does not create them owned by root:
 
-Creating the data directories first keeps Docker from creating them owned by root.
+```bash
+mkdir -p data/mongo/db data/postgres data/calib data/plugins/qubex config.d
+```
 
 Edit `.env`:
 
-1. Set `QDASH_VERSION` to the release without its `v`, such as `1.12.0`, or to `beta` for the
-   develop build.
+1. For the develop build, set `QDASH_VERSION` to `beta`. A bundle already pins its release.
 2. Replace every `change-me` value with a unique password, for example from
    `openssl rand -hex 24`.
-3. Keep `DEFAULT_BACKEND="qubex_emulator"`, the example's value, to try QDash without hardware.
-   For real hardware, set it to `qubex` and complete the
+3. The example selects `DEFAULT_BACKEND="qubex"` for real hardware. Complete the
    [prebuilt Qubex installation steps](/user-guide/setup/qubex-backend/#prepare-a-prebuilt-installation)
-   before starting.
+   before starting. For the Qubex emulator, [build from source](#run-from-a-source-checkout).
 
 To enable optional services, set `COMPOSE_PROFILES` in `.env`: `agent` for the
 [AI Agent](/user-guide/setup/ai/), and `tunnel` for [remote access](#enable-remote-access).
@@ -82,15 +102,49 @@ Change these settings in `.env` when needed:
 | --- | --- |
 | `QDASH_ADMIN_USERNAME`, `QDASH_ADMIN_PASSWORD` | Initial administrator credentials |
 | `ENV` | Deployment and Compose project name |
-| `UI_PORT` | Published port; default `5714` |
+| `QDASH_PORT` | Published port; default `5714`. The legacy `UI_PORT` still works; when you rename it in an older `.env`, also remove or update its `CLIENT_URL=http://localhost:${UI_PORT}` |
 | `QDASH_VERSION` | Image tag of the `qdash-*` images; pin a release such as `1.12.0` |
-| `DEFAULT_BACKEND` | Calibration backend: `qubex` or `qubex_emulator` |
+| `DEFAULT_BACKEND` | Defaults to `qubex` for hardware. Select `qubex_emulator` for a source build with simulation. |
 | `MONGO_VERSION` | MongoDB image release; example `9.0.8` is for empty data only |
-| `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH` | Optional: database directories; default `./mongo_data/data/db` and `./postgres_data` |
-| `CALIB_DATA_PATH` | Optional: figures, raw data, and artifacts; default `./calib_data` |
-| `CONFIG_PATH` | Optional: Qubex configuration tree; default `./qubex-config` (`./config/qubex-config` in a checkout) |
-| `QDASH_CONFIG_OVERRIDE_PATH` | Optional: directory of files merged over QDash's `config/` at the same paths, such as `app/settings.yaml`; default `./config` (`./config.local` in a checkout) |
-| `CLIENT_URL` | Public UI URL for links and redirects |
+| `QDASH_HOME` | Optional: absolute path of the host directory that holds `data/` and `config.d/`; default is the directory of `compose.yaml`. The path variables below win over it |
+| `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH` | Optional: database directories; default `./data/mongo/db` and `./data/postgres` |
+| `CALIB_DATA_PATH` | Optional: figures, raw data, and artifacts; default `./data/calib` |
+| `QUBEX_CONFIG_PATH` | Optional: Qubex configuration tree; default `./data/plugins/qubex`. The legacy `CONFIG_PATH` still works |
+| `QDASH_CONFIG_OVERRIDE_DIR` | Optional: directory of files merged over QDash's `config/` at the same paths, such as `app/settings.yaml`, and of `plugins/<plugin id>.yaml` files; default `./config.d` (the legacy `QDASH_CONFIG_OVERRIDE_PATH` still works) |
+| `CLIENT_URL` | Optional: public UI URL for links and redirects; default `http://localhost:<QDASH_PORT>` |
+
+To relocate `data/` and `config.d/` together, set `QDASH_HOME=/srv/qdash` in `.env` and create the
+directories there. The `./data` and `./config.d` defaults in this guide are then under
+`/srv/qdash`. Setting it moves no data, so stop the stack and move existing directories first. A
+`QDASH_HOME` exported in the shell wins over `.env`. Do not point it at the home of a
+`qdash server start` instance: even though both store MongoDB files under `data/mongo/db/`, a
+native instance manages its own `mongod` (`data/mongo/qdash-mongod.json`), generated credentials
+(`config/mongo-credentials.json`), and SQLite Prefect database there.
+
+Keep site settings in the override directory and leave the bundled `config/` as shipped: its
+`domain/` catalogs and logging files change with each release, and the UI image copies the
+`caddy/` files into `/etc/caddy/`, out of reach of the override directory. The Qubex
+workflow settings `seed_import`, `params_updater`, and `github` belong in
+`config.d/plugins/qubex.yaml` under `config:`, as in
+[Override the Configuration](/user-guide/setup/native/#override-the-configuration); a
+`config.d/app/workflow.yaml` still works but is deprecated.
+
+### Configuration Layout
+
+Docker Compose and [`qdash server start`](/user-guide/setup/native/) read the same settings and
+override files; only their locations and the services differ:
+
+| What | Docker Compose | `qdash server start` |
+| --- | --- | --- |
+| Settings file | `.env` next to `compose.yaml`, read by Compose | `.env` in the home, read when it exists unless `--env-file` names another; `qdash server init` writes it |
+| Port browsers open | `QDASH_PORT`, default `5714` | `QDASH_PORT`, default `5714` |
+| Home | `QDASH_HOME`, default the directory of `compose.yaml` | `--home` or `QDASH_HOME`, default `~/.local/share/qdash` |
+| Override directory | `./config.d`, mounted at `/app/config.d` | `config.d/` in the home |
+| Plugin settings | `config.d/plugins/<plugin id>.yaml` | `config.d/plugins/<plugin id>.yaml` |
+| Qubex configuration tree | `QUBEX_CONFIG_PATH`, default `./data/plugins/qubex` | `QUBEX_CONFIG_PATH`, default `data/plugins/qubex/` in the home |
+| Calibration data | `CALIB_DATA_PATH`, default `./data/calib` | `CALIB_DATA_PATH`, default `data/calib/` in the home |
+| Remote MCP endpoint (`/mcp`) | The Agent Runtime of the `agent` profile | The managed `qdash-mcp`, or the server `QDASH_MCP_URL` or `PI_AGENT_RUNTIME_URL` names |
+| Agent Runtime | The `agent` profile | An [external container](/user-guide/setup/native/#connect-an-external-agent-runtime-container) named by `PI_AGENT_RUNTIME_URL` |
 
 <Aside type="caution" title="Existing MongoDB data">
 [Pin the release that last wrote the data](/user-guide/mongodb-upgrade/) before starting.
@@ -106,6 +160,7 @@ In the installation directory, check the configuration and start the services:
 
 ```bash
 docker compose config --quiet
+docker compose pull
 docker compose up -d
 ```
 
@@ -118,7 +173,7 @@ Run `docker compose ps --all`. Long-running services should be running, and Mong
 should be healthy. If startup fails, read [service logs](/user-guide/operations/#inspect-logs)
 before continuing.
 
-Open these addresses using your configured `UI_PORT`:
+Open these addresses using your configured `QDASH_PORT`:
 
 | Service | Default address |
 | --- | --- |
@@ -127,7 +182,7 @@ Open these addresses using your configured `UI_PORT`:
 | Prefect | [http://localhost:5714/prefect/dashboard](http://localhost:5714/prefect/dashboard) |
 
 Sign in with the administrator credentials. QDash creates a default project for that account.
-Only `UI_PORT` is exposed; use [Operations](/user-guide/operations/) for logs and database access.
+Only `QDASH_PORT` is exposed; use [Operations](/user-guide/operations/) for logs and database access.
 Then [run your first calibration](/user-guide/first-calibration/); on hardware, confirm the chip's
 configuration before starting a task.
 
@@ -137,19 +192,24 @@ Two experimental emulator backends run a calibration flow without hardware or a 
 configuration: `qibocal_emulator` ([Qibocal](https://github.com/qiboteam/qibocal) protocols on a
 Qibolab emulator) and `tergite_emulator` ([Tergite Tuner](https://github.com/tergite/tergite-tuner)
 in dummy mode). Each is one Compose overlay file that pulls the backend's prebuilt API and worker
-images, so it needs no checkout and no local build. Releases include the overlays from
-v1.12.0, and the images carry the same `QDASH_VERSION` tag as the rest of the stack.
+images, so it needs no checkout and no local build. The images carry the same `QDASH_VERSION` tag
+as the rest of the stack.
 
-In the installation directory, download one overlay from the same `QDASH_REF` as
-[the deployment files](#create-an-installation), next to `compose.yaml`, and start the stack with
-it, replacing `qibocal` with `tergite` for the other backend:
+A release bundle has the overlays next to `compose.yaml`. For the develop build, download one next to
+[the deployment files](#create-an-installation):
 
 ```bash
-curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/${QDASH_REF}/deploy/compose.qibocal-emulator.yaml"
+curl -fsSLO "https://raw.githubusercontent.com/oqtopus-team/qdash/develop/deploy/compose.qibocal-emulator.yaml"
+```
+
+In the installation directory, start the stack with the overlay, replacing `qibocal` with `tergite`
+for the other backend:
+
+```bash
 docker compose -f compose.yaml -f compose.qibocal-emulator.yaml up -d
 ```
 
-The overlay makes the backend the default and replaces `./config` with its own `plugins.yaml` as
+The overlay makes the backend the default and replaces `./config.d` with its own `plugins.yaml` as
 the configuration override directory. The Tergite worker image is `linux/amd64` only, so on an
 arm64 host such as Apple silicon it runs under emulation and is slower. Pass the same `-f`
 options to every `docker compose` command of the stack, or set
@@ -171,29 +231,62 @@ cd qdash
 cp .env.example .env
 ```
 
-The example selects the Qubex emulator. Set a unique administrator password and the
-[shared settings](#configure-shared-deployment-settings) in `.env`; for real hardware, set
-`DEFAULT_BACKEND="qubex"` and [prepare the configuration tree](/user-guide/setup/qubex-backend/).
-Then start the stack, or run `task deploy-local`, which also pulls the configured knowledge
-repository:
+Set a unique administrator password and the [shared settings](#configure-shared-deployment-settings)
+in `.env`. The example targets real hardware with `DEFAULT_BACKEND="qubex"`.
+[Prepare the configuration tree](/user-guide/setup/qubex-backend/) before using hardware.
+For simulation, set `DEFAULT_BACKEND="qubex_emulator"` before building. Compose includes
+the emulator plugin in both the API and worker images only when selected.
+
+Create the data directories, so Docker does not create them owned by root, then check the
+configuration and start the stack:
 
 ```bash
-docker compose up -d --build
+mkdir -p data/mongo/db data/postgres data/calib data/plugins/qubex config.d
+docker compose -f compose.yaml -f deploy/compose.build.yaml config --quiet
+docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
+
+The same commands serve real hardware and the emulator. `./scripts/deploy.sh` (requires Python
+3.10+), `mise run deploy-local`, and `task deploy-local` also refuse outdated settings and pull the
+configured knowledge repository; use `./scripts/deploy.sh --tunnel`, `mise run deploy`, or
+`task deploy` to include the `tunnel` profile.
+
+Add `-f compose.override.yaml` last when you have that file; Compose does not load it by itself
+once you pass `-f`.
+
+<Aside type="caution" title="Name the source files in every Compose command">
+Without `deploy/compose.build.yaml`, `docker compose` in a checkout uses only `compose.yaml`: it
+runs the published images instead of your source, and the Agent only with `--profile agent`. To run
+the `docker compose` commands of these guides on the source stack, name its files once in `.env`:
+
+```dotenv title=".env"
+COMPOSE_FILE=compose.yaml:deploy/compose.build.yaml
+```
+
+Append `:compose.override.yaml` when you have that file. The `task` and `mise run` commands follow
+this setting.
+</Aside>
 
 [System Updates](/user-guide/system-updates/) covers updating a checkout deployment.
 
 ### Run Prebuilt Images from a Checkout
 
-`task deploy-image` runs the checkout's `deploy/compose.yaml` with the checkout's `.env` and data,
-and `task deploy-local` switches back to the source stack. The
-[deployment README](https://github.com/oqtopus-team/qdash/blob/develop/deploy/README.md#switch-between-source-and-prebuilt-images-in-a-checkout)
-lists the settings both stacks must share. The prebuilt stack does not mount the QuEL
-credentials that the checkout's `compose.yaml` mounts, so keep the source stack for QuEL hardware.
+`compose.yaml` without the build file runs the published images with the checkout's `.env` and data:
+
+```bash
+docker compose -f compose.yaml --profile agent pull
+docker compose -f compose.yaml --profile agent up -d
+```
+
+Leave out `--profile agent` to run without the Agent, and add `--profile tunnel` for the bundled
+tunnel. Before you change a running deployment to these images or back, follow
+[Switch Between Source and Published Images](/user-guide/system-updates/#switch-between-source-and-published-images). The prebuilt stack does not mount the QuEL
+credentials that `deploy/compose.build.yaml` mounts, so keep the source stack for QuEL hardware.
 
 ## Optional Settings
 
-Run the `docker compose` commands below in the installation directory or the checkout.
+Run the `docker compose` commands below in the installation directory, or in a checkout whose
+`.env` [names the source files](#run-from-a-source-checkout).
 
 ### Configure AI
 
@@ -291,7 +384,7 @@ is logged without altering the recorded session or intervention.
 
 ### Run Several Deployments on One Host
 
-Give each deployment its own directory and distinct `ENV` and `UI_PORT` values in `.env`.
+Give each deployment its own directory and distinct `ENV` and `QDASH_PORT` values in `.env`.
 `docker compose ls` lists the Compose projects on the host. Keep database and artifact
 directories separate as well; different Compose names alone do not separate data.
 
@@ -305,4 +398,4 @@ TUNNEL_TOKEN=<cloudflare-tunnel-token>
 COMPOSE_PROFILES=tunnel
 ```
 
-Apply with `docker compose up -d`; in a checkout, use `docker compose up -d --build` or `task deploy`.
+Apply with `docker compose up -d`; in a checkout, use `task deploy`.

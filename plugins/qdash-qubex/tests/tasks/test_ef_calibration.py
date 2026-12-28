@@ -10,6 +10,7 @@ import plotly.graph_objects as go
 import pytest
 
 from qdash.plugin_sdk import InputParameterModel
+from qdash_qubex.tasks._runtime.input_loading import populate_input_parameters
 from qdash_qubex.tasks.measurement.ef_readout_classification import (
     EFReadoutClassification,
 )
@@ -110,12 +111,6 @@ def test_ef_tasks_resolve_control_frequency_before_measured_frequency(
     expected_source: str,
 ) -> None:
     task = task_type()
-    _set_inputs(task)
-    other_inputs = {
-        name: parameter.model_dump()
-        for name, parameter in task.input_parameters.items()
-        if name != "control_frequency_ef"
-    }
     sources: list[dict[str, Any]] = [
         {
             name: {
@@ -128,9 +123,11 @@ def test_ef_tasks_resolve_control_frequency_before_measured_frequency(
         }
         for source in frequency_sources
     ]
-    sources[0].update(other_inputs)
+    declaration = task_type.input_spec["control_frequency_ef"]
 
-    task._populate_parameters({"self": sources})
+    populate_input_parameters(
+        task.input_parameters, {"control_frequency_ef": declaration}, {"self": sources}
+    )
 
     frequency = task.input_parameters["control_frequency_ef"]
     assert frequency.value == pytest.approx(4.7)
@@ -250,6 +247,35 @@ def test_create_ef_pulse_tasks_do_not_save_non_finite_fit(
     assert processed.quality_metrics == {}
     assert processed.validation_error is not None
     save_calibration.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    ("task_type", "method_name", "duration_name"),
+    [
+        (CreateEFHPIPulse, "calibrate_ef_hpi_pulse", "ef_hpi_duration"),
+        (CreateEFPIPulse, "calibrate_ef_pi_pulse", "ef_pi_duration"),
+    ],
+)
+def test_create_ef_pulse_tasks_reject_non_finite_duration(
+    monkeypatch: pytest.MonkeyPatch,
+    task_type: type[CreateEFHPIPulse | CreateEFPIPulse],
+    method_name: str,
+    duration_name: str,
+) -> None:
+    task = task_type()
+    _set_inputs(task)
+    exp = _experiment()
+    getattr(exp, method_name).return_value = SimpleNamespace(data={"Q00-ef": _PulseData()})
+    save_calibration = MagicMock()
+    monkeypatch.setattr(task, "save_calibration", save_calibration)
+
+    run_result = task.run(_backend(exp), "0")
+    task.run_parameters[duration_name].value = float("nan")
+    processed = task.postprocess(_backend(exp), "0", run_result)
+
+    assert processed.validation_error is not None
+    assert "duration for Q00-ef" in processed.validation_error
+    assert processed.output_parameters == {}
 
 
 @pytest.mark.parametrize("task_type", [CreateEFHPIPulse, CreateEFPIPulse])

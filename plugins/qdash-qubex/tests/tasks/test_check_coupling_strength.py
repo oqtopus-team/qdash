@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import DEFAULT, MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock
 
 import numpy as np
 import plotly.graph_objects as go
@@ -10,13 +10,14 @@ import pytest
 
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import RunResult
+from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
 from qdash.workflow.calibtasks.instances import generate_task_instances
-from qdash.workflow.engine.task.result_saver import ResultSaver
+from qdash.workflow.engine.task.results.result_saver import ResultSaver
 from qdash_qubex.tasks._runtime.input_loading import (
     coupling_role_data_sources,
     populate_input_parameters,
+    resolve_stored_record,
 )
-from qdash_qubex.tasks._runtime.input_units import stored_input_in_declared_unit
 from qdash_qubex.tasks.two_qubit.check_coupling_strength import CheckCouplingStrength
 
 
@@ -163,22 +164,22 @@ def test_registered_task_saves_both_coupling_metrics() -> None:
         "0-1",
         RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "zeta": -0.00002})),
     ).output_parameters
-    state_manager = MagicMock()
-    state_manager.get_task.return_value = SimpleNamespace(
+    state = MagicMock()
+    state.get_task.return_value = SimpleNamespace(
         output_parameters=output, status=TaskStatusModel.RUNNING
     )
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock(name="backend")
     backend.name = "qubex"
-    saver = ResultSaver(state_manager, "alice", "/tmp/calib", "tm-1")
+    target = CalibrationTarget("proj-1", "chip-1", "0-1", "coupling")
+    store = InMemoryCalibrationStateStore()
+    store.seed(target, {})
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1", calibration_state=store)
 
-    with patch("qdash.repository.MongoCouplingCalibrationRepository") as repository:
-        repository.return_value.get_calibration_data_for_update.return_value = {}
-        saver.save(task, cast("Any", execution), "0-1", backend)
+    saver.save(task, cast("Any", execution), "0-1", backend)
 
-    saved = repository.return_value.update_calib_data.call_args.kwargs
-    assert saved["qid"] == "0-1"
-    assert saved["project_id"] == "proj-1"
+    saved = store.read_parameters(target)
+    assert saved is not None
     expected = task._calculate_coupling_strength(
         xi=-0.00001,
         control_frequency=5.0,
@@ -186,13 +187,11 @@ def test_registered_task_saves_both_coupling_metrics() -> None:
         control_qubit_anharmonicity=-0.3,
         target_qubit_anharmonicity=-0.31,
     )
-    assert saved["output_parameters"]["qubit_qubit_coupling_strength"].value == pytest.approx(
-        expected * 1e3
-    )
-    assert saved["output_parameters"]["qubit_qubit_coupling_strength"].unit == "MHz"
+    assert saved["qubit_qubit_coupling_strength"]["value"] == pytest.approx(expected * 1e3)
+    assert saved["qubit_qubit_coupling_strength"]["unit"] == "MHz"
 
-    assert saved["output_parameters"]["static_zz_interaction"].value == pytest.approx(-20.0)
-    assert saved["output_parameters"]["static_zz_interaction"].unit == "kHz"
+    assert saved["static_zz_interaction"]["value"] == pytest.approx(-20.0)
+    assert saved["static_zz_interaction"]["unit"] == "kHz"
 
 
 def test_registered_task_saves_only_static_zz_without_anharmonicities() -> None:
@@ -204,23 +203,24 @@ def test_registered_task_saves_only_static_zz_without_anharmonicities() -> None:
         "0-1",
         RunResult(raw_result=SimpleNamespace(data={"r2": 0.96, "zeta": -0.00002})),
     ).output_parameters
-    state_manager = MagicMock()
-    state_manager.get_task.return_value = SimpleNamespace(
+    state = MagicMock()
+    state.get_task.return_value = SimpleNamespace(
         output_parameters=output, status=TaskStatusModel.RUNNING
     )
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock(name="backend")
     backend.name = "qubex"
-    saver = ResultSaver(state_manager, "alice", "/tmp/calib", "tm-1")
+    target = CalibrationTarget("proj-1", "chip-1", "0-1", "coupling")
+    store = InMemoryCalibrationStateStore()
+    store.seed(target, {"qubit_qubit_coupling_strength": {"value": 4.5, "unit": "MHz"}})
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1", calibration_state=store)
 
-    with patch("qdash.repository.MongoCouplingCalibrationRepository") as repository:
-        repository.return_value.get_calibration_data_for_update.return_value = {
-            "qubit_qubit_coupling_strength": {"value": 4.5, "unit": "MHz"}
-        }
-        saver.save(task, cast("Any", execution), "0-1", backend)
+    saver.save(task, cast("Any", execution), "0-1", backend)
 
-    saved = repository.return_value.update_calib_data.call_args.kwargs
-    assert set(saved["output_parameters"]) == {"static_zz_interaction"}
+    saved = store.read_parameters(target)
+    assert saved is not None
+    assert set(saved) == {"qubit_qubit_coupling_strength", "static_zz_interaction"}
+    assert saved["qubit_qubit_coupling_strength"] == {"value": 4.5, "unit": "MHz"}
 
 
 @pytest.mark.parametrize("zeta", [0.00002, -0.00002, 0.0])
@@ -258,11 +258,10 @@ def test_coupling_strength_matches_hand_calculation_in_mhz() -> None:
 )
 def test_legacy_ghz_and_new_mhz_anharmonicity_inputs_resolve_to_mhz(stored) -> None:
     declaration = CheckCouplingStrength.input_spec["control_qubit_anharmonicity"]
-    value, _error, unit = stored_input_in_declared_unit(
-        "control_qubit_anharmonicity", declaration, stored
-    )
-    assert value == pytest.approx(-300.0)
-    assert unit == "MHz"
+    model = resolve_stored_record("control_qubit_anharmonicity", declaration, stored)
+    assert model is not None
+    assert model.value == pytest.approx(-300.0)
+    assert model.unit == "MHz"
 
 
 @pytest.mark.parametrize(

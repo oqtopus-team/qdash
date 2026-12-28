@@ -44,7 +44,7 @@ import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { formatDateTime } from "@/lib/utils/datetime";
 import type {
   CalibrationAgentSessionChild,
-  CalibrationPipelineRunResponse,
+  CalibrationRunResponse,
   ExecutionResponseSummary,
 } from "@/schemas";
 
@@ -143,20 +143,20 @@ interface TriageContext {
 }
 
 /** One run: its launch, then each planned step and the execution it ran in. */
-function PipelineRunItem({
+function CalibrationRunItem({
   run,
   executionLink,
   targeted,
   triage,
 }: {
-  run: CalibrationPipelineRunResponse;
+  run: CalibrationRunResponse;
   executionLink: ExecutionLink;
   /** Whether the link that opened the page pointed at this run. */
   targeted: boolean;
   triage: TriageContext;
 }) {
   const dispatch = dispatchStatusStyle(run.dispatch_status);
-  const steps = run.pipeline?.steps ?? [];
+  const steps = run.run_progress?.steps ?? [];
   const executions = run.executions ?? [];
   const trigger = runTriggerLabel(run.trigger);
   return (
@@ -166,14 +166,14 @@ function PipelineRunItem({
         targeted ? "-mx-2 rounded-box bg-base-200 px-2" : ""
       }`}
       aria-current={targeted ? "location" : undefined}
-      data-testid="calibration-pipeline-run"
+      data-testid="calibration-run"
     >
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-sm font-medium">{runDisplayName(run)}</span>
         <span className="badge badge-outline badge-sm">{runKindLabel(run.run_kind)}</span>
         {trigger ? <span className="badge badge-ghost badge-sm">{trigger}</span> : null}
         <span className={`badge badge-soft badge-sm ${dispatch.badge}`}>{dispatch.label}</span>
-        {run.pipeline ? <StatusBadge status={run.pipeline.status} /> : null}
+        {run.run_progress ? <StatusBadge status={run.run_progress.status} /> : null}
         {run.reported_origin ? <ReportedOriginBadge origin={run.reported_origin} /> : null}
         <span className="ml-auto text-xs text-base-content/60">
           {run.requested_by} · {formatDateTime(run.requested_at)}
@@ -320,7 +320,7 @@ export function CalibrationSessionPageContent({
       // A closed session is still read while a triage of one of its runs works.
       refetchInterval: (query) => {
         const detail = query.state.data?.data;
-        const triaging = (detail?.pipeline_runs ?? []).some((run) => triageActive(run.triage));
+        const triaging = (detail?.runs ?? []).some((run) => triageActive(run.triage));
         return detail?.status === "open" || triaging ? REFRESH_MS : false;
       },
     },
@@ -328,7 +328,7 @@ export function CalibrationSessionPageContent({
   });
   const data = session.data?.data;
   const targetRunShown =
-    targetRunId !== null && (data?.pipeline_runs ?? []).some((run) => run.run_id === targetRunId);
+    targetRunId !== null && (data?.runs ?? []).some((run) => run.run_id === targetRunId);
 
   // The fragment's run appears only once the session has loaded, after the browser looked for
   // it; bring it into view then, once per fragment.
@@ -376,9 +376,9 @@ export function CalibrationSessionPageContent({
     );
   }
 
-  const runs = data.pipeline_runs ?? [];
+  const runs = data.runs ?? [];
   const agents = data.agent_sessions ?? [];
-  const runTotal = data.pipeline_run_total ?? runs.length;
+  const runTotal = data.run_total ?? runs.length;
   const agentTotal = data.agent_session_total ?? agents.length;
   const blockers = data.close_blockers ?? [];
   const unknownAgentStarts = (data.unknown_starts ?? []).map((start) => start.child_id);
@@ -503,7 +503,7 @@ export function CalibrationSessionPageContent({
             ) : (
               <ul className="flex flex-col divide-y divide-base-content/10">
                 {runs.map((run) => (
-                  <PipelineRunItem
+                  <CalibrationRunItem
                     key={run.run_id}
                     run={run}
                     executionLink={executionLink}

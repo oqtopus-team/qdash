@@ -939,13 +939,13 @@ async def test_execute_single_task_reports_a_dispatch_failure(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
-async def test_execute_calibration_pipeline_merges_only_the_given_tags(tmp_path: Path) -> None:
+async def test_execute_calibration_spec_merges_only_the_given_tags(tmp_path: Path) -> None:
     """Pipeline runs merge their own tags and request tags, adding no marker of their own."""
     coordinator = _StubCoordinator()
     service = _service(tmp_path, coordinator=coordinator)
     spec = {"name": "pipe", "steps": [{"task": "CheckRabi"}], "tags": ["auto"]}
 
-    response = await service.execute_calibration_pipeline(
+    response = await service.execute_calibration_spec(
         spec=spec,
         chip_id="chip-1",
         username="operator",
@@ -960,10 +960,10 @@ async def test_execute_calibration_pipeline_merges_only_the_given_tags(tmp_path:
     assert call["parameters"]["tags"] == ["auto", "manual"]
     assert call["parameters"]["spec"] == spec
     assert call["workflow"] is True
-    assert response.message == "Calibration pipeline 'pipe' started"
+    assert response.message == "Calibration run 'pipe' started"
 
 
-def _unnamed_pipeline_spec(**extra: Any) -> dict[str, Any]:
+def _unnamed_spec(**extra: Any) -> dict[str, Any]:
     return {
         "spec_version": 3,
         "targets": {"qids": ["0"]},
@@ -976,7 +976,7 @@ def _unnamed_pipeline_spec(**extra: Any) -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
-async def test_execute_calibration_pipeline_leaves_an_unnamed_run_unnamed(
+async def test_execute_calibration_spec_leaves_an_unnamed_run_unnamed(
     tmp_path: Path,
 ) -> None:
     """An unnamed run reaches the worker without a name and adds no pipeline tag.
@@ -987,8 +987,8 @@ async def test_execute_calibration_pipeline_leaves_an_unnamed_run_unnamed(
     coordinator = _StubCoordinator()
     service = _service(tmp_path, coordinator=coordinator)
 
-    await service.execute_calibration_pipeline(
-        spec=_unnamed_pipeline_spec(),
+    await service.execute_calibration_spec(
+        spec=_unnamed_spec(),
         chip_id="chip-1",
         username="operator",
         project_id="project-1",
@@ -1002,15 +1002,15 @@ async def test_execute_calibration_pipeline_leaves_an_unnamed_run_unnamed(
 
 
 @pytest.mark.asyncio
-async def test_execute_calibration_pipeline_keeps_an_explicit_pipeline_name_and_tag(
+async def test_execute_calibration_spec_keeps_an_explicit_pipeline_name_and_tag(
     tmp_path: Path,
 ) -> None:
     """A caller's own 'pipeline' name and tag are kept as given."""
     coordinator = _StubCoordinator()
     service = _service(tmp_path, coordinator=coordinator)
 
-    await service.execute_calibration_pipeline(
-        spec=_unnamed_pipeline_spec(name="pipeline", tags=["pipeline", "nightly"]),
+    await service.execute_calibration_spec(
+        spec=_unnamed_spec(name="pipeline", tags=["pipeline", "nightly"]),
         chip_id="chip-1",
         username="operator",
         project_id="project-1",
@@ -1023,7 +1023,7 @@ async def test_execute_calibration_pipeline_keeps_an_explicit_pipeline_name_and_
 
 
 @pytest.mark.asyncio
-async def test_execute_calibration_pipeline_reports_a_dispatch_failure(tmp_path: Path) -> None:
+async def test_execute_calibration_spec_reports_a_dispatch_failure(tmp_path: Path) -> None:
     """A failed pipeline dispatch is surfaced as a server error."""
     service = _service(
         tmp_path,
@@ -1031,7 +1031,7 @@ async def test_execute_calibration_pipeline_reports_a_dispatch_failure(tmp_path:
     )
 
     with pytest.raises(AppError) as exc_info:
-        await service.execute_calibration_pipeline(
+        await service.execute_calibration_spec(
             spec={"name": "pipe", "steps": []},
             chip_id="chip-1",
             username="operator",
@@ -1040,8 +1040,8 @@ async def test_execute_calibration_pipeline_reports_a_dispatch_failure(tmp_path:
 
     assert exc_info.value.status_code == 500
     assert isinstance(exc_info.value, OperationFailedError)
-    assert exc_info.value.code == "pipeline_dispatch_failed"
-    assert exc_info.value.detail == "Failed to execute calibration pipeline 'pipe'"
+    assert exc_info.value.code == "calibration_run_dispatch_failed"
+    assert exc_info.value.detail == "Failed to execute calibration run 'pipe'"
     assert "is down" in str(exc_info.value.__cause__)
 
 
@@ -1070,6 +1070,30 @@ async def test_execute_agent_candidate_apply_dispatches_in_the_background(
     assert response.execution_id == "flow-run-7"
     assert response.flow_run_id == "flow-run-7"
     assert response.flow_run_url.endswith("/prefect/runs/flow-run/flow-run-7")
+
+
+@pytest.mark.asyncio
+async def test_agent_candidate_apply_links_to_the_prefect_public_url(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qdash.api.services.flow import system_flows
+    from qdash.config import Settings
+
+    settings = Settings.model_construct(
+        client_url="http://127.0.0.1:5715", qdash_prefect_public_url="http://127.0.0.1:4200"
+    )
+    monkeypatch.setattr(system_flows, "get_settings", lambda: settings)
+    service = _service(tmp_path, coordinator=_StubCoordinator(flow_run_id="flow-run-7"))
+
+    response = await service.execute_agent_candidate_apply(
+        project_id="project-1",
+        session_id="session-1",
+        commit_id="commit-1",
+        push_to_github=True,
+    )
+
+    assert response.flow_run_url == "http://127.0.0.1:4200/runs/flow-run/flow-run-7"
+    assert response.qdash_ui_url == "http://127.0.0.1:5715/"
 
 
 @pytest.mark.asyncio
@@ -1658,7 +1682,7 @@ async def test_save_without_create_only_still_overwrites_an_existing_flow(
 async def test_target_override_uses_context_without_adding_unknown_parameters(tmp_path, signature):
     from qdash.datamodel.flow_targets import TARGET_CONTEXT_KEY, FlowTargetOverride
 
-    source = f'def my_flow({signature}):\n    CalibService("user", "chip", qids=["0"])\n'
+    source = f'def my_flow({signature}):\n    CalibrationSession.from_context(resolve_calib_context("user", "chip"))\n'
     coordinator = _StubCoordinator()
     service = _service(
         tmp_path, repo=_FakeFlowRepository(flow=_make_flow(code=source)), coordinator=coordinator
@@ -1675,7 +1699,7 @@ async def test_target_override_uses_context_without_adding_unknown_parameters(tm
         assert call["parameters"]["qids"] is None
     else:
         # A flow that cannot receive MUX targets keeps its saved qids; the
-        # run context still carries the override to CalibService.
+        # run context still carries the override to CalibrationSession.
         assert "mux_ids" not in call["parameters"]
         assert "qids" not in call["parameters"]
 
@@ -1683,8 +1707,9 @@ async def test_target_override_uses_context_without_adding_unknown_parameters(tm
 PAIR_FLOW = """
 def my_flow(username, chip_id, schedule, project_id=None):
     targets = CouplingTargets(pairs=[pair for group in schedule for pair in group])
-    steps = [GenerateCRSchedule(), TwoQubit(tasks=FULL_2Q_TASKS)]
-    return CalibService(username, chip_id, project_id=project_id).run(targets, steps=steps)
+    steps = [GenerateCRSchedule(), TwoQubit(tasks=PAIR_TASKS)]
+    context = resolve_calib_context(username, chip_id, project_id=project_id)
+    return CalibrationSession.from_context(context).run(targets, steps=steps)
 """
 
 
@@ -1766,7 +1791,7 @@ async def test_invalid_pair_overrides_are_rejected_before_dispatch(
 async def test_pair_override_is_rejected_for_qubit_flows(tmp_path: Path) -> None:
     from qdash.datamodel.flow_targets import FlowTargetOverride
 
-    source = 'def my_flow():\n    CalibService("u", "c").run(QubitTargets(["0"]))\n'
+    source = 'def my_flow():\n    CalibrationSession.from_context(resolve_calib_context("u", "c")).run(QubitTargets(["0"]))\n'
     coordinator = _StubCoordinator()
     service = _service(
         tmp_path,

@@ -22,6 +22,7 @@ from qdash.common.config.paths import (
     CONFIG_OVERRIDE_DIR_ENV,
     resolve_config_override_dir,
 )
+from qdash.common.config.plugins import PluginsConfig
 from qdash.common.config.topology import list_topologies, load_topology
 from qdash.common.infrastructure import logging as logging_config
 
@@ -180,6 +181,140 @@ class TestYamlConfigs:
         _write(override / "app" / "settings.yaml", "ui:\n  theme: ${QDASH_TEST_THEME}\n")
 
         assert ConfigLoader.load_settings() == {"ui": {"theme": "site"}}
+
+
+class TestWorkflowPluginConfig:
+    """``plugins.qubex.config`` wins over the legacy and bundled ``app/workflow.yaml``."""
+
+    BASE = (
+        "seed_import:\n  params_file_names: [base.yaml]\n"
+        "params_updater:\n  parameter_file_map: {t1: t1.yaml, t2: t2.yaml}\n"
+        "github:\n  enabled: true\n  branch: main\n"
+        "other:\n  kept: true\n"
+    )
+
+    def test_bundled_defaults_alone(self, layers):
+        base, _ = layers
+        _write(base / "app" / "workflow.yaml", self.BASE)
+
+        workflow = ConfigLoader.load_workflow()
+
+        assert workflow["github"] == {"enabled": True, "branch": "main"}
+        assert workflow["other"] == {"kept": True}
+
+    def test_the_plugin_file_wins_over_the_legacy_override_and_the_base(self, layers):
+        base, override = layers
+        _write(base / "app" / "workflow.yaml", self.BASE)
+        _write(
+            override / "app" / "workflow.yaml",
+            "github:\n  branch: legacy\n  enabled: false\n"
+            "seed_import:\n  params_file_names: [legacy.yaml]\n",
+        )
+        _write(
+            override / "plugins" / "qubex.yaml",
+            "config:\n  github:\n    branch: lab\n"
+            "  params_updater:\n    parameter_file_map: {t1: t1_lab.yaml}\n",
+        )
+
+        workflow = ConfigLoader.load_workflow()
+
+        assert workflow["github"] == {"enabled": False, "branch": "lab"}
+        assert workflow["seed_import"] == {"params_file_names": ["legacy.yaml"]}
+        assert workflow["params_updater"] == {
+            "parameter_file_map": {"t1": "t1_lab.yaml", "t2": "t2.yaml"}
+        }
+        assert workflow["other"] == {"kept": True}
+
+    def test_plugins_yaml_sets_the_plugin_config_too(self, layers):
+        base, override = layers
+        _write(base / "app" / "workflow.yaml", self.BASE)
+        _write(
+            override / "app" / "plugins.yaml",
+            "plugins:\n  qubex:\n    config:\n      seed_import:\n        params_file_names: []\n",
+        )
+
+        assert ConfigLoader.load_workflow()["seed_import"] == {"params_file_names": []}
+
+    def test_other_plugin_config_keys_are_not_workflow_settings(self, layers):
+        base, override = layers
+        _write(base / "app" / "workflow.yaml", self.BASE)
+        _write(override / "plugins" / "qubex.yaml", "config:\n  unrelated: 1\n")
+        _write(override / "plugins" / "slack.yaml", "config:\n  github: {branch: x}\n")
+
+        workflow = ConfigLoader.load_workflow()
+
+        assert "unrelated" not in workflow
+        assert workflow["github"]["branch"] == "main"
+
+    def test_a_plugin_entry_without_config_changes_nothing(self, layers):
+        base, override = layers
+        _write(base / "app" / "workflow.yaml", self.BASE)
+        _write(override / "plugins" / "qubex.yaml", "enabled: true\n")
+
+        assert ConfigLoader.load_workflow()["github"] == {"enabled": True, "branch": "main"}
+
+    def test_a_disabled_plugin_contributes_no_workflow_settings(self, layers):
+        base, override = layers
+        _write(base / "app" / "workflow.yaml", self.BASE)
+        _write(
+            override / "plugins" / "qubex.yaml",
+            "enabled: false\nconfig:\n  github: {branch: lab}\n",
+        )
+
+        assert ConfigLoader.load_workflow()["github"] == {"enabled": True, "branch": "main"}
+
+    @pytest.mark.parametrize(
+        "enabled",
+        ["${QDASH_TEST_QUBEX_ENABLED}", '"false"', "0", "'no'", "off"],
+        ids=["expanded-variable", "quoted-false", "zero", "quoted-no", "off"],
+    )
+    def test_enabled_reads_as_the_plugin_configuration_reads_it(self, layers, monkeypatch, enabled):
+        """What disables the plugin in config view and validate disables its settings here."""
+        base, override = layers
+        monkeypatch.setenv("QDASH_TEST_QUBEX_ENABLED", "false")
+        _write(base / "app" / "workflow.yaml", self.BASE)
+        _write(
+            override / "plugins" / "qubex.yaml",
+            f"enabled: {enabled}\nconfig:\n  github: {{branch: lab}}\n",
+        )
+
+        assert (
+            PluginsConfig.model_validate(ConfigLoader.load_plugins()).plugins["qubex"].enabled
+            is False
+        )
+        assert ConfigLoader.load_workflow()["github"] == {"enabled": True, "branch": "main"}
+
+    @pytest.mark.parametrize("enabled", ['"true"', "1", "${QDASH_TEST_QUBEX_ENABLED}"])
+    def test_a_truthy_enabled_applies_the_settings(self, layers, monkeypatch, enabled):
+        base, override = layers
+        monkeypatch.setenv("QDASH_TEST_QUBEX_ENABLED", "true")
+        _write(base / "app" / "workflow.yaml", self.BASE)
+        _write(
+            override / "plugins" / "qubex.yaml",
+            f"enabled: {enabled}\nconfig:\n  github: {{branch: lab}}\n",
+        )
+
+        assert ConfigLoader.load_workflow()["github"]["branch"] == "lab"
+
+    def test_an_invalid_enabled_fails_as_the_plugin_configuration_does(self, layers):
+        base, override = layers
+        _write(base / "app" / "workflow.yaml", self.BASE)
+        _write(override / "plugins" / "qubex.yaml", "enabled: maybe-secret\n")
+
+        with pytest.raises(PluginsConfigError) as info:
+            ConfigLoader.load_workflow()
+        assert "plugins.qubex: enabled: bool_parsing" in str(info.value)
+        assert "maybe-secret" not in str(info.value)
+
+    def test_clear_cache_rereads_the_plugin_file(self, layers):
+        base, override = layers
+        _write(base / "app" / "workflow.yaml", self.BASE)
+        assert ConfigLoader.load_workflow()["github"]["branch"] == "main"
+
+        _write(override / "plugins" / "qubex.yaml", "config:\n  github: {branch: lab}\n")
+        ConfigLoader.clear_cache()
+
+        assert ConfigLoader.load_workflow()["github"]["branch"] == "lab"
 
 
 class TestPlugins:

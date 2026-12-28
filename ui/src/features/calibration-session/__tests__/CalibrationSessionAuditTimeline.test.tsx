@@ -55,12 +55,12 @@ vi.mock("@/client/calibration-session/calibration-session", () => ({
             },
           },
           {
-            event_id: "pipeline_requested:cpr-1",
+            event_id: "run_requested:cpr-1",
             sequence: 1,
             at: "2026-11-23T00:01:00Z",
             state_version: 0,
-            kind: "pipeline_requested",
-            summary: "alice requested pipeline 'zx90' for decision cd-1",
+            kind: "run_requested",
+            summary: "alice requested calibration run 'zx90' for decision cd-1",
             actor: "alice",
             actor_kind: "agent",
             provenance: "server_record",
@@ -114,7 +114,7 @@ describe("CalibrationSessionAuditTimeline", () => {
     expect(
       screen.getByText(/screening c03 on 0-1: CheckCrossResonance.adiabatic_safe_factor = 0.8/),
     ).toBeTruthy();
-    expect(screen.getByText("Pipeline requested")).toBeTruthy();
+    expect(screen.getByText("Run requested")).toBeTruthy();
     expect(screen.getByText("cr_c03: adiabatic_safe_factor 0.8")).toBeTruthy();
     expect(screen.getByText("Not recorded: host_approval")).toBeTruthy();
     expect(screen.getByText("Agent session ses-1234")).toBeTruthy();

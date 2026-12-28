@@ -1,0 +1,103 @@
+name: Demo snapshot (weekly)
+
+# Records the API snapshot the static demo answers from (ui/.demo-data) on the Qubex emulator and
+# keeps it as the `demo-snapshot` artifact. deploy-pages.yml reuses the newest one, so a push to
+# develop only builds the UI. A run on develop then dispatches deploy-pages.yml with its run ID to
+# publish the new data; a dispatch, unlike `workflow_run`, gives that run no payload or artifact
+# of this one to trust, and deploy-pages.yml verifies the run it is given before it reuses it.
+
+on:
+  schedule:
+    # Monday 01:00 UTC (10:00 JST), after the weekly Code Quality report.
+    - cron: "0 1 * * 1"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  record:
+    name: Record demo snapshot
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          # The commit of this run, which deploy-pages.yml compares with its own as the run's
+          # head_sha; `develop` may have moved since the run started.
+          ref: ${{ github.sha }}
+          # The package version comes from the tags.
+          fetch-depth: 0
+      - name: Install uv
+        uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7
+        with:
+          version: "latest"
+          # Pages publishes what this run records, so no cache that could be poisoned is restored.
+          enable-cache: false
+      - name: Install Python dependencies
+        timeout-minutes: 10
+        run: |
+          uv python install 3.11
+          uv sync --locked --all-packages --all-extras --python 3.11
+      - name: Record the API snapshot
+        timeout-minutes: 15
+        run: uv run --no-sync python scripts/generate_demo_snapshot.py --timeout 600
+      - name: Summarize the snapshot
+        run: |
+          set -euo pipefail
+          manifest=ui/.demo-data/manifest.json
+          if [ ! -f "$manifest" ]; then
+            echo "::error title=Demo snapshot missing::$manifest was not written"
+            exit 1
+          fi
+          {
+            echo "### Demo snapshot"
+            echo
+            echo "| Commit | Schema | Recorded at | Entries | Size |"
+            echo "| --- | --- | --- | --- | --- |"
+            printf '| %s | %s | %s | %s | %s |\n' \
+              "$(git rev-parse --short HEAD)" \
+              "$(jq -r '.schema' "$manifest")" \
+              "$(jq -r '.generatedAt' "$manifest")" \
+              "$(jq '.entries | length' "$manifest")" \
+              "$(du -sh ui/.demo-data | cut -f1)"
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload the snapshot
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: demo-snapshot
+          path: ui/.demo-data
+          # The snapshot directory is itself hidden, and upload-artifact skips hidden paths.
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    name: Republish Pages
+    needs: record
+    # deploy-pages.yml reuses only snapshots recorded on develop.
+    if: ${{ github.ref == 'refs/heads/develop' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      # Dispatches deploy-pages.yml; GITHUB_TOKEN starts other workflows only by a dispatch.
+      actions: write
+    steps:
+      # This run is still in progress when deploy-pages.yml starts, so it names itself: a search
+      # for successful runs would miss it. A failed dispatch only warns, because a failed run would
+      # disqualify the snapshot it recorded; the next push to develop publishes it then.
+      - name: Dispatch the Pages deployment
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          if ! gh workflow run deploy-pages.yml --ref develop -f snapshot_run_id="${GITHUB_RUN_ID}"; then
+            echo "::warning title=Pages not republished::Could not dispatch deploy-pages.yml; the next deployment publishes this snapshot."
+          fi

@@ -1,8 +1,6 @@
 import { Check } from "lucide-react";
 import { useMemo, useState, useRef, useCallback, memo, useEffect, type KeyboardEvent } from "react";
 
-import type { Task } from "@/schemas";
-
 import {
   GridDownloadConfirmModal,
   GridDownloadControls,
@@ -12,7 +10,8 @@ import {
   hasDownloadableArtifacts,
   useGridArtifactDownload,
 } from "@/features/chip/useGridArtifactDownload";
-import { TaskFigure } from "@/components/charts/TaskFigure";
+import { cellFigure } from "@/features/chip/cellFigure";
+import { CellFigureImage } from "@/features/chip/CellFigureImage";
 import { TaskHistoryModal } from "@/features/chip/modals/TaskHistoryModal";
 import { gridFullscreenPanelClass } from "@/components/ui/GridFullscreenButton";
 import {
@@ -35,7 +34,7 @@ import { usePanClickGuard } from "@/hooks/usePanClickGuard";
 import { useQubitTaskResults } from "@/hooks/useQubitTaskResults";
 import { useTopologyConfig } from "@/hooks/useTopologyConfig";
 import { getQubitGridPosition, type TopologyLayoutParams } from "@/lib/utils/grid-position";
-import { firstFigurePath } from "@/lib/utils/executionFiles";
+import type { ChipTaskRow, ChipTaskRows } from "@/lib/utils/chipTaskRow";
 import { calculateGridContainerWidth } from "@/lib/utils/grid-layout";
 import {
   buildMuxCellMap,
@@ -70,8 +69,7 @@ const EmptyCell = memo(function EmptyCell({ muxBgClass }: { muxBgClass: string }
 // Memoized grid cell component for performance
 interface GridCellProps {
   qid: string;
-  task: Task | null;
-  figurePath: string | null;
+  task: ChipTaskRow | null;
   muxBgClass: string;
   showLabels: boolean;
   /** Figure tile below 50px: thinner chrome so the overlays leave the figure visible. */
@@ -87,7 +85,6 @@ interface GridCellProps {
 const GridCell = memo(function GridCell({
   qid,
   task,
-  figurePath,
   muxBgClass,
   showLabels,
   compact,
@@ -119,8 +116,10 @@ const GridCell = memo(function GridCell({
   const accessibleName = `${label}${downloadState}`;
   const isUnavailable = isDownloadMode && !canBeDownloaded;
 
+  const figure = cellFigure(task);
+
   // Without a figure: status-colored tile (heatmap style)
-  if (!figurePath) {
+  if (!figure) {
     return (
       <Tooltip>
         <TooltipTrigger asChild>
@@ -183,12 +182,7 @@ const GridCell = memo(function GridCell({
           } ${isUnavailable ? "opacity-40 cursor-not-allowed" : ""}`}
         >
           <div className={`absolute ${compact ? "inset-px" : "inset-0.5"}`}>
-            <TaskFigure
-              path={figurePath}
-              qid={qid}
-              className="w-full h-full object-contain"
-              hideExpandButton
-            />
+            <CellFigureImage figure={figure} qid={qid} />
           </div>
           {showLabels && (
             <div
@@ -307,7 +301,7 @@ export function QubitGrid({
     startAt,
     endAt,
   });
-  const taskResultMap = useMemo(
+  const taskResultMap = useMemo<ChipTaskRows>(
     () => taskResponse?.data?.result ?? {},
     [taskResponse?.data?.result],
   );
@@ -427,8 +421,6 @@ export function QubitGrid({
       />
     );
 
-  const getTaskResult = (qid: string): Task | null => taskResponse?.data?.result?.[qid] || null;
-
   // Calculate displayed grid size based on zoom mode
   const displayGridStart = selectedRegion
     ? {
@@ -480,8 +472,7 @@ export function QubitGrid({
           return <EmptyCell key={`empty-${index}`} muxBgClass={muxBgClass} />;
         }
 
-        const task = getTaskResult(qid);
-        const figurePath = task ? firstFigurePath(task.figure_path) : null;
+        const task = taskResultMap[qid] ?? null;
         const isSelectedForDownload = download.selectedIds.has(qid);
         const canBeDownloaded = hasDownloadableArtifacts(task);
 
@@ -490,7 +481,6 @@ export function QubitGrid({
             key={qid}
             qid={qid}
             task={task}
-            figurePath={figurePath}
             muxBgClass={muxBgClass}
             showLabels={showLabels}
             compact={compactFigures}

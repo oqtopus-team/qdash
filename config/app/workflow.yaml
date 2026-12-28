@@ -45,6 +45,8 @@ params_updater:
     dispersive_shift: dispersive_shift.yaml
     critical_photon_number: critical_photon_number.yaml
     capture_delay: capture_delay.yaml
+    # QuEL-3 publishes the delay in ns; the file declares the unit in meta.unit.
+    capture_delay_ns: capture_delay.yaml
     capture_delay_word: capture_delay_word.yaml
 
   # Additional params/*.yaml files to update from the same output parameter.

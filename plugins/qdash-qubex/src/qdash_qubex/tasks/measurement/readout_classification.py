@@ -21,7 +21,6 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -101,8 +100,13 @@ class ReadoutClassification(QubexTask):
             default=DEFAULT_INTERVAL,
             description="Time interval",
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Number of shots",
+        ),
     }
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.average_readout_fidelity,
         params.readout_fidelity_0,
@@ -225,9 +229,9 @@ class ReadoutClassification(QubexTask):
             result = exp.build_classifier(
                 targets=label,
                 save_dir=exp.classifier_dir,
-                n_shots=self.shots,
-                shot_interval=self.run_parameters["interval"].get_value(),
-                readout_duration=self.run_parameters["readout_duration"].get_value(),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
+                readout_duration=self.run_float("readout_duration"),
             )
         self.save_calibration(backend)
         return RunResult(raw_result=result)
@@ -254,9 +258,9 @@ class ReadoutClassification(QubexTask):
                 # Each accepted qubit's classifier is saved on its own afterwards, so a
                 # failed save fails that qubit instead of the measured group.
                 save_classifier=False,
-                n_shots=self.shots,
-                shot_interval=self.run_parameters["interval"].get_value(),
-                readout_duration=self.run_parameters["readout_duration"].get_value(),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
+                readout_duration=self.run_float("readout_duration"),
                 # Without it Qubex measures the targets one after another.
                 simultaneous=True,
             )

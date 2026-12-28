@@ -1,114 +1,182 @@
-import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { SettingsPageContent } from "@/features/settings/SettingsPageContent";
+import { SETTINGS_SEARCH_DEFAULTS, settingsSearchSchema } from "@/hooks/url-state";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { renderAtRoute } from "@/test/router";
 
-import { SettingsPageContent } from "../SettingsPageContent";
+const demo = vi.hoisted(() => ({ on: false }));
+vi.mock("@/lib/demo/demoMode", () => ({
+  get IS_DEMO_MODE() {
+    return demo.on;
+  },
+}));
 
-const CLAUDE = { provider: "anthropic", name: "claude-neon" };
-const GEMINI = { provider: "google", name: "gemini-4-neon" };
-const agentConfig = vi.hoisted(() => ({ chatModels: [] as object[] }));
+const session = vi.hoisted(() => ({ mustChangePassword: false }));
 
-vi.mock("@/client/agent/agent", () => ({
-  useGetAgentConfig: () => ({
-    data: { data: { chat_models: agentConfig.chatModels } },
-    isError: false,
+vi.mock("@/contexts/AuthContext", () => ({
+  useAuth: () => ({
+    user: { username: "tester", must_change_password: session.mustChangePassword },
   }),
 }));
 
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({ user: { username: "olivia" } }),
+// The password form is real; the other panels are outside the notice and order under test.
+vi.mock("@/features/settings/ProfileSettingsPanel", () => ({
+  ProfileSettingsPanel: () => (
+    <section>
+      <h2>Profile</h2>
+      <input aria-label="Display name" defaultValue="" />
+    </section>
+  ),
 }));
-
-vi.mock("@/hooks/url-state", () => ({
-  useSettingsUrlState: () => ({ tab: "agent", setTab: vi.fn() }),
+vi.mock("@/features/settings/AppearanceSettingsPanel", () => ({
+  AppearanceSettingsPanel: () => <h2>Appearance panel</h2>,
 }));
-
+vi.mock("@/features/settings/ApiAccessTokenPanel", () => ({
+  ApiAccessTokenPanel: () => <h2>API token panel</h2>,
+}));
+vi.mock("@/features/settings/ProjectSettingsPanel", () => ({
+  ProjectSettingsPanel: () => <h2>Project panel</h2>,
+}));
+vi.mock("@/features/project-import/ProjectExportPanel", () => ({
+  ProjectExportPanel: () => <h2>Export panel</h2>,
+}));
 vi.mock("@/features/project-import/ProjectImportPanel", () => ({
   ProjectImportPanel: () => null,
 }));
-vi.mock("@/features/settings/ApiAccessTokenPanel", () => ({ ApiAccessTokenPanel: () => null }));
-vi.mock("@/features/settings/AppearanceSettingsPanel", () => ({
-  AppearanceSettingsPanel: () => null,
-}));
-vi.mock("@/features/settings/PasswordChangeCard", () => ({ PasswordChangeCard: () => null }));
-vi.mock("@/features/settings/ProfileSettingsPanel", () => ({ ProfileSettingsPanel: () => null }));
-vi.mock("../AgentInstructionsSettings", () => ({ AgentInstructionsSettings: () => null }));
-vi.mock("../AgentSystemPromptView", () => ({ AgentSystemPromptView: () => null }));
-vi.mock("../EvaluationModelSettings", () => ({ EvaluationModelSettings: () => null }));
-vi.mock("../ProjectSettingsPanel", () => ({ ProjectSettingsPanel: () => null }));
+
+function Wrapper({ children }: { children: ReactNode }) {
+  return <QueryClientProvider client={new QueryClient()}>{children}</QueryClientProvider>;
+}
+
+function renderSettings(url: string) {
+  return renderAtRoute(<SettingsPageContent />, {
+    url,
+    path: "/settings",
+    validateSearch: settingsSearchSchema,
+    searchDefaults: SETTINGS_SEARCH_DEFAULTS,
+    wrapper: Wrapper,
+  });
+}
+
+async function openTab(name: string) {
+  await act(async () => {
+    fireEvent.click(screen.getByText(name, { selector: ".tab" }));
+  });
+}
+
+function headings() {
+  return screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent);
+}
 
 beforeEach(() => {
-  localStorage.clear();
-  agentConfig.chatModels = [CLAUDE, GEMINI];
+  session.mustChangePassword = false;
 });
 
 afterEach(cleanup);
 
-/** The trigger of the chat model select, found through its visible label. */
-function chatModelSelect() {
-  return screen.getByLabelText("Default chat model");
-}
+describe("SettingsPageContent API token tab", () => {
+  afterEach(() => {
+    demo.on = false;
+  });
 
-/** Picks an option of the open list; Base UI commits a mouse click only after a pointerdown. */
-function pickOption(name: string) {
-  const option = screen.getByRole("option", { name });
-  fireEvent.pointerDown(option, { pointerType: "mouse" });
-  fireEvent.click(option);
-}
+  it("opens from the URL on a server", async () => {
+    await renderSettings("/settings?tab=api");
 
-describe("SettingsPageContent Agent tab", () => {
-  it("labels the chat model select and marks the configured default", async () => {
-    render(<SettingsPageContent />);
+    expect(headings()).toEqual(["API token panel"]);
+    expect(screen.getByText("API Token", { selector: ".tab" })).toBeTruthy();
+  });
 
-    expect(chatModelSelect().getAttribute("role")).toBe("combobox");
-    expect(chatModelSelect().textContent).toContain("claude-neon (default)");
+  it("is missing in the static demo, also when the URL names it", async () => {
+    demo.on = true;
+    await renderSettings("/settings?tab=api");
+
+    expect(screen.queryByText("API token panel")).toBeNull();
+    expect(screen.queryByText("API Token", { selector: ".tab" })).toBeNull();
+    expect(headings()).toEqual(["Appearance panel"]);
+  });
+});
+
+describe("SettingsPageContent project tab", () => {
+  it("shows the calibration export after the project settings", async () => {
+    await renderSettings("/settings?tab=project");
+
+    expect(headings()).toEqual(["Project panel", "Export panel"]);
+  });
+});
+
+describe("SettingsPageContent with a temporary password", () => {
+  beforeEach(() => {
+    session.mustChangePassword = true;
+  });
+
+  it("opens Account with the notice above the tabs and the password form first", async () => {
+    await renderSettings("/settings");
+
+    expect(await screen.findByRole("heading", { name: "Change Password" })).toBeTruthy();
+    const banner = screen.getByRole("alert");
+    expect(banner).toHaveTextContent(/temporary password/);
+    const tabs = document.querySelector(".tabs")!;
+    expect(banner.compareDocumentPosition(tabs)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(within(banner).queryByRole("button")).toBeNull();
+    expect(headings()).toEqual(["Change Password", "Profile"]);
     await expectNoA11yViolations();
+  });
 
-    fireEvent.click(chatModelSelect());
-    expect(screen.getByRole("option", { name: "claude-neon (default)" })).toBeTruthy();
-    expect(screen.getByRole("option", { name: "gemini-4-neon" })).toBeTruthy();
-    await act(async () => {
-      await expectNoA11yViolations();
+  it.each([
+    ["Appearance", "Appearance panel"],
+    ["Project", "Project panel"],
+    ["API Token", "API token panel"],
+  ])("keeps the notice on the %s tab and links back to Account", async (tab, panel) => {
+    await renderSettings("/settings?tab=account");
+    await openTab(tab);
+
+    expect(screen.getByRole("heading", { name: panel })).toBeTruthy();
+    const button = within(screen.getByRole("alert")).getByRole("button", {
+      name: "Go to Account",
     });
-  });
-
-  it("remembers the chosen chat model", () => {
-    render(<SettingsPageContent />);
-
-    fireEvent.click(chatModelSelect());
-    pickOption("gemini-4-neon");
-
-    expect(localStorage.getItem("qdash_chat_model_key")).toBe("model:google:gemini-4-neon");
-    expect(chatModelSelect().textContent).toContain("gemini-4-neon");
-    expect(screen.getByText("google:gemini-4-neon")).toBeTruthy();
-  });
-
-  it("describes the chat model select with its help text", () => {
-    render(<SettingsPageContent />);
-
-    expect(chatModelSelect()).toHaveAccessibleDescription(
-      /Agent sends your messages to this model\./,
-    );
-  });
-
-  it("disables the chat model select when only one model is configured", async () => {
-    agentConfig.chatModels = [CLAUDE];
-    render(<SettingsPageContent />);
-
-    expect(chatModelSelect()).toBeDisabled();
-    expect(chatModelSelect().textContent).toContain("claude-neon (default)");
-    fireEvent.click(chatModelSelect());
-    expect(screen.queryByRole("listbox")).toBeNull();
-    expect(chatModelSelect()).toHaveAccessibleDescription(/Only one chat model is configured/);
     await expectNoA11yViolations();
+
+    await act(async () => {
+      fireEvent.click(button);
+    });
+
+    expect(headings()).toEqual(["Change Password", "Profile"]);
+    expect(screen.queryByRole("button", { name: "Go to Account" })).toBeNull();
+    expect(screen.getByRole("alert")).toBeTruthy();
   });
+});
 
-  it("shows the no-model label when no chat model has its API key set", () => {
-    agentConfig.chatModels = [];
-    render(<SettingsPageContent />);
+describe("SettingsPageContent after the password change", () => {
+  it("restores the card order without discarding unsaved profile edits", async () => {
+    session.mustChangePassword = true;
+    const { rerender } = await renderSettings("/settings?tab=account");
+    const input = screen.getByLabelText("Display name");
+    fireEvent.change(input, { target: { value: "Unsaved name" } });
+    expect(headings()).toEqual(["Change Password", "Profile"]);
 
-    expect(chatModelSelect()).toBeDisabled();
-    expect(chatModelSelect().textContent).toContain("No chat model available");
+    session.mustChangePassword = false;
+    rerender(<SettingsPageContent />);
+
+    expect(headings()).toEqual(["Profile", "Change Password"]);
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByLabelText("Display name")).toBe(input);
+    expect(input).toHaveValue("Unsaved name");
+  });
+});
+
+describe("SettingsPageContent with a current password", () => {
+  it("shows no notice and keeps the profile before the password form", async () => {
+    await renderSettings("/settings?tab=account");
+
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(headings()).toEqual(["Profile", "Change Password"]);
+    await expectNoA11yViolations();
+
+    await openTab("Appearance");
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 });

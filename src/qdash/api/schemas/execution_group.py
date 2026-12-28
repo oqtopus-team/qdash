@@ -137,7 +137,7 @@ class AgentSessionChildExecution(BaseModel):
 class CalibrationGroupCounts(BaseModel):
     """What a calibration session row holds, counted from its explicit records."""
 
-    pipeline_runs: int = Field(description="Pipeline runs recorded in the session")
+    runs: int = Field(description="Runs recorded in the session")
     agent_sessions: int = Field(description="Admitted agent sessions on the chip in the session")
     executions: int = Field(description="Executions of its runs and agent sessions, every day")
     executions_in_filter: int = Field(description="Of those, the ones matching the day filter")
@@ -179,7 +179,7 @@ class CalibrationSessionGroupSummary(BaseModel):
     targets: list[str] = Field(
         default_factory=list,
         description=(
-            "Qubits the session's records name: resolved pipeline targets, agent session "
+            "Qubits the session's records name: resolved run targets, agent session "
             "policies, and experiment targets of its decisions; empty when none is recorded"
         ),
     )
@@ -191,14 +191,13 @@ class CalibrationSessionGroupSummary(BaseModel):
     recommendation: CalibrationRecommendationRef | None = None
 
 
-class CalibrationGroupPipelineRun(BaseModel):
+class CalibrationGroupRun(BaseModel):
     """One run of a calibration session row, whatever it launched, with its step executions."""
 
     run_id: str
-    run_kind: CalibrationRunKind = CalibrationRunKind.PIPELINE
-    run_name: str = Field(default="", description="The workflow, pipeline, or task it launched")
+    run_kind: CalibrationRunKind = CalibrationRunKind.SPEC
+    run_name: str = Field(default="", description="The workflow, spec, or task it launched")
     trigger: CalibrationRunTrigger = CalibrationRunTrigger.API
-    pipeline_name: str = ""
     dispatch_status: str
     requested_by: str
     requested_at: datetime
@@ -253,11 +252,11 @@ class ExecutionGroupItem(BaseModel):
     calibration_session: CalibrationSessionGroupSummary | None = Field(
         default=None, description="Set for a calibration session row"
     )
-    pipeline_runs: list[CalibrationGroupPipelineRun] = Field(
+    runs: list[CalibrationGroupRun] = Field(
         default_factory=list,
-        description="The row's latest pipeline runs (at most 20), oldest first",
+        description="The row's latest runs (at most 20), oldest first",
     )
-    pipeline_runs_omitted: int = Field(default=0, description="Earlier runs left out")
+    runs_omitted: int = Field(default=0, description="Earlier runs left out")
     nested_agent_sessions: list[CalibrationGroupAgentSession] = Field(
         default_factory=list,
         description="The row's latest admitted agent sessions (at most 20), oldest first",

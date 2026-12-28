@@ -13,7 +13,7 @@
  * Which tools a script may call is decided three times. Every tool states its
  * `callers` (see `buildQDashExtension` and `modelOnly`); a script is shown
  * and given only the audited read-only tools and the audited proposal tool
- * `qdash_create_pipeline_plan` (which stores an expiring plan and runs or
+ * `qdash_create_calibration_plan` (which stores an expiring plan and runs or
  * approves nothing); and a hook blocks every nested
  * call outside that set, so a tool added later without a decision cannot run
  * from a script. Write tools in particular stay model-only: their approval
@@ -74,6 +74,8 @@ import {
   nestedDataTooLargeMessage,
 } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
 
+import { runtimeAssets } from "../config/runtime-assets.ts";
+
 export { CODEMODE_TOOL_NAME, TOOL_SEARCH_TOOL_NAME };
 
 /** Heap of one script's VM. */
@@ -94,7 +96,7 @@ let wasm: Promise<CodemodeWasmModule> | undefined;
 
 /** QuickJS, compiled once per process and shared by every session's sandbox. */
 function quickjs(): Promise<CodemodeWasmModule> {
-  wasm ??= loadQuickJSWasm().catch((error: unknown) => {
+  wasm ??= (runtimeAssets().codeMode?.loadWasm() ?? loadQuickJSWasm()).catch((error: unknown) => {
     // A failed load is retried by the next script instead of failing them all.
     wasm = undefined;
     throw error;
@@ -130,10 +132,12 @@ export function runningScriptCount(): number {
  * was running resumes with the next sandbox the session opens.
  */
 export function createCodemodeSandbox(): CodemodeSandbox {
+  const workerUrl = runtimeAssets().codeMode?.workerUrl;
   return new CodemodeSandbox({
     wasm: quickjs(),
     memoryLimitBytes: CODEMODE_MEMORY_LIMIT_BYTES,
     acquireWorker,
+    ...(workerUrl === undefined ? {} : { workerUrl }),
   });
 }
 

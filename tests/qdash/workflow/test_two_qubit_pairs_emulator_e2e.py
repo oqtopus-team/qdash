@@ -3,7 +3,7 @@
 The flow is saved and executed through the API exactly as the workflow editor does: the template
 source comes from the template catalog, and the saved default parameters hold only the username
 and chip ID. The test records the parameters and run context the API hands to Prefect, then runs
-the saved flow, materialized by the worker's MongoDB pull step, with exactly those values. CalibService, the target override, the CR
+the saved flow, materialized by the worker's MongoDB pull step, with exactly those values. CalibrationSession, the target override, the CR
 scheduler on the wiring of a emulator chip created through the API and the TwoQubit step all run
 for real, with the in-memory MongoDB of ``tests/conftest.py``.
 
@@ -106,7 +106,7 @@ def coordinator(tmp_path: Path) -> Iterator[_RecordingCoordinator]:
 @pytest.fixture
 def executed_pairs(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     """Record each coupling group the pipeline sends to the per-pair worker processes."""
-    from qdash.workflow.service._internal import scheduling_tasks
+    from qdash.workflow.service._internal.execution import parallel_tasks
 
     groups: list[list[str]] = []
 
@@ -115,7 +115,7 @@ def executed_pairs(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
         groups.append(list(coupling_qids))
         return {qid: {} for qid in coupling_qids}
 
-    monkeypatch.setattr(scheduling_tasks, "run_coupling_calibrations_parallel", run_group)
+    monkeypatch.setattr(parallel_tasks, "run_coupling_calibrations_parallel", run_group)
     return groups
 
 
@@ -198,7 +198,7 @@ def _assert_hardware_safe(groups: list[list[str]]) -> None:
     """No group may run pairs that share a qubit, a MUX, or a conflicting MUX module."""
     import yaml
 
-    from qdash.workflow.engine.scheduler.cr_utils import (
+    from qdash.workflow.engine.scheduler.cr.utils import (
         build_mux_conflict_map,
         build_qubit_to_mux_map,
     )

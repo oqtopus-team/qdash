@@ -127,7 +127,7 @@ class WorkflowCancellation:
 _UNRECORDED = (
     "Workflow run {execution_id!r} has no recorded calibration run: the server that started "
     "it predates run recording, so the whole workflow's state cannot be read. QDash.run("
-    "execution_id) follows the first execution's pipeline progress instead, which does not "
+    "execution_id) follows the first execution's run progress instead, which does not "
     "say whether a workflow with several executions ended."
 )
 
@@ -145,7 +145,7 @@ class WorkflowRun:
     :meth:`executions` lists every execution recorded for the run. A run started by a server
     that predates run recording has no recorded run: :meth:`get` and :meth:`wait` raise
     ``RuntimeError`` instead of reporting the first execution's status, and :meth:`executions`
-    follows the first execution's pipeline progress. ``QDash.run(execution_id)`` follows that
+    follows the first execution's run progress. ``QDash.run(execution_id)`` follows that
     execution as a :class:`~qdash.sdk.Run`.
 
     :meth:`cancel` asks the server to cancel the whole flow run, named by ``flow_run_id``.
@@ -308,10 +308,10 @@ class WorkflowRun:
     def executions(self) -> list[ExecutionResult]:
         """Every execution recorded for the run as it is now, oldest first.
 
-        Reads the recorded run, then each of its executions; a pipeline step's result carries
+        Reads the recorded run, then each of its executions; a calibration step's result carries
         its ``step``. Each result's ``status`` is that execution's own; :meth:`get` reports the
         whole run's. Waits for nothing. A run without a recorded calibration run follows its
-        first execution's pipeline progress instead, as :meth:`~qdash.sdk.Run.executions` does.
+        first execution's run progress instead, as :meth:`~qdash.sdk.Run.executions` does.
         """
         from qdash.sdk._results import ExecutionResult, collect_executions
 
@@ -322,7 +322,7 @@ class WorkflowRun:
         state = self._executions.calibration_run(*recorded)
         steps = {
             step.execution_id: step
-            for step in (state.pipeline.steps if state.pipeline is not None else [])
+            for step in (state.run_progress.steps if state.run_progress is not None else [])
             if step.execution_id is not None and step.execution_id != ""
         }
         results: list[ExecutionResult] = []

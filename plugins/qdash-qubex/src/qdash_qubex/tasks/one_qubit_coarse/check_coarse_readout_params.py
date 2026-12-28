@@ -194,6 +194,7 @@ class CheckCoarseReadoutParams(QubexTask):
         amplitudes = np.unique(np.minimum(amplitude * ratios, 1.0))
         return frequencies, amplitudes
 
+    @override
     def get_progress_plan(self) -> ProgressPlan | None:
         """Count one Rabi sweep per effective readout frequency/amplitude pair.
 
@@ -257,9 +258,9 @@ class CheckCoarseReadoutParams(QubexTask):
                 target=label,
                 frequency_range=frequencies,
                 readout_amplitudes=amplitudes,
-                time_range=self.run_parameters["time_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                time_range=np.asarray(self.run_sweep("time_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_int("interval"),
             )
 
         r2 = _selected_rabi_r2(result, label)
@@ -362,11 +363,11 @@ class CheckCoarseReadoutParams(QubexTask):
             frequencies[read_label] = float(sweeps[qid][0][frequency_index])
         return exp.rabi_experiment(
             readout_duration=readout_duration,
-            time_range=self.run_parameters["time_range"].get_value(),
+            time_range=np.asarray(self.run_sweep("time_range")),
             amplitudes={labels[qid]: exp.ctx.params.control_amplitude[labels[qid]] for qid in qids},
             frequencies=frequencies,
-            n_shots=self.run_parameters["shots"].get_value(),
-            shot_interval=self.run_parameters["interval"].get_value(),
+            n_shots=self.run_int("shots"),
+            shot_interval=self.run_int("interval"),
             plot=False,
             store_params=False,
         )

@@ -9,6 +9,13 @@ export interface SkillSummary {
   name: string;
   description: string;
   filePath: string;
+  /** The document itself, for a skill embedded in the executable rather than on disk. */
+  text?: string;
+}
+
+/** The skill's whole `SKILL.md`. */
+export function readSkill(skill: SkillSummary): string {
+  return skill.text ?? readFileSync(skill.filePath, "utf8");
 }
 
 /**
@@ -34,7 +41,7 @@ export function buildSkillTool(skills: readonly SkillSummary[]) {
     execute: async ({ name }) => {
       const skill = byName.get(name);
       if (!skill) throw new Error(`unknown skill: ${name}`);
-      return { output: [{ type: "text", text: readFileSync(skill.filePath, "utf8") }] };
+      return { output: [{ type: "text", text: readSkill(skill) }] };
     },
   });
 }
@@ -72,7 +79,7 @@ export function expandSkillCommand(text: string, skills: readonly SkillSummary[]
   if (!skill) return text;
   let body: string;
   try {
-    body = stripFrontmatter(readFileSync(skill.filePath, "utf8")).trim();
+    body = stripFrontmatter(readSkill(skill)).trim();
   } catch (error) {
     console.warn(`[agent-runtime] skill ${skill.name} unreadable: ${String(error)}`);
     return text;

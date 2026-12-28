@@ -40,8 +40,8 @@ const SLOW_MS = 3_000;
 const UNAPPROVED = [
   "qdash_raw_get",
   "qdash_config_info",
-  "qdash_create_pipeline_plan",
-  "qdash_run_pipeline",
+  "qdash_create_calibration_plan",
+  "qdash_run_calibration",
   "qdash_get_figure",
   "qdash_wait_execution",
   "qdash_create_forum_post",
@@ -445,12 +445,12 @@ test("Code Mode adds two read-only tools and leaves every dedicated tool and wri
 
   // A reviewed write still needs its approval, with Code Mode on as off.
   const writes = remoteToolCatalog(undefined, { enableWrites: true });
-  assert.equal(writes.kind("qdash_run_pipeline"), "reviewed_write");
+  assert.equal(writes.kind("qdash_run_calibration"), "reviewed_write");
   const plainWrites = remoteToolCatalog(undefined, { enableWrites: true, enableCodeMode: false });
   const args = { chipId: "A64", planId: "plan-1" };
   const [refused, plainRefused] = await Promise.all([
-    writes.call("qdash_run_pipeline", args, callAs()),
-    plainWrites.call("qdash_run_pipeline", args, callAs()),
+    writes.call("qdash_run_calibration", args, callAs()),
+    plainWrites.call("qdash_run_calibration", args, callAs()),
   ]);
   assert.equal(refused.isError, true);
   assert.deepEqual(refused, plainRefused);
@@ -718,7 +718,7 @@ test("unapproved tools are absent from search and from the script's tools", asyn
   const searched = textOf(
     await catalog.call(
       "qdash_search",
-      { query: "raw get config figure wait run pipeline plan", limit: 50 },
+      { query: "raw get config figure wait run calibration plan", limit: 50 },
       callAs(),
     ),
   );

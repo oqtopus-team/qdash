@@ -1,7 +1,7 @@
 """Task progress plans and capture helpers for the workflow engine.
 
 The progress models themselves are defined in ``qdash.plugin_sdk``. A task that knows how many
-progress phases its backend emits declares them through ``get_progress_plan()``; the engine
+progress phases its backend emits overrides ``BaseTask.get_progress_plan()``; the engine
 never keeps per-task plans of its own.
 """
 
@@ -10,12 +10,14 @@ from __future__ import annotations
 from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any, cast
 
+from qdash.plugin_sdk import BaseTask
+
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from qdash.plugin_sdk import ProgressPlan, ProgressReporter, TaskProgress
-    from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-    from qdash.workflow.engine.task.state_manager import TaskStateManager
+    from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+    from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import BackendProtocol, TaskProtocol
 
 __all__ = [
@@ -29,6 +31,9 @@ def resolve_progress_plan(task: Any) -> ProgressPlan | None:
     """Return the phase-count bounds the task declares, or ``None`` when it declares none."""
     # Tasks calculate their plan after database/snapshot resolution and user overrides have
     # been applied, so input-dependent sweep sizes are honest.
+    if isinstance(task, BaseTask):
+        return task.get_progress_plan()
+    # Engine test doubles that are not BaseTask subclasses may omit the method.
     get_progress_plan = getattr(task, "get_progress_plan", None)
     if callable(get_progress_plan):
         return cast("ProgressPlan | None", get_progress_plan())
@@ -60,16 +65,14 @@ def capture_task_progress(
     backend: BackendProtocol,
     task: TaskProtocol,
     qids: list[str],
-    state_manager: TaskStateManager,
+    state: TaskState,
     history_recorder: TaskHistoryRecorder,
     project_id: str | None,
 ) -> AbstractContextManager[None]:
     """Copy each backend progress update into the qids' task notes and history."""
 
     def create_reporter() -> ProgressReporter:
-        task_models = [
-            state_manager.get_task(task.get_name(), task.get_task_type(), qid) for qid in qids
-        ]
+        task_models = [state.get_task(task.get_name(), task.get_task_type(), qid) for qid in qids]
 
         def report(progress: TaskProgress) -> None:
             progress_data = progress.to_dict()

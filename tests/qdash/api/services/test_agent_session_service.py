@@ -36,9 +36,9 @@ from qdash.datamodel.agent_session import (
     NumericBounds,
 )
 from qdash.datamodel.calibration_session import (
-    CalibrationPipelineRunStatus,
     CalibrationRunIdentity,
     CalibrationRunKind,
+    CalibrationRunStatus,
 )
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.agent_session import (
@@ -47,13 +47,11 @@ from qdash.dbmodel.agent_session import (
     AgentCandidateSetCommitDocument,
     AgentSessionDocument,
 )
-from qdash.dbmodel.calibration_session import (
-    CalibrationPipelineRunDocument,
-    CalibrationSessionDocument,
-)
+from qdash.dbmodel.calibration_session import CalibrationSessionDocument
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.qubit import QubitDocument
+from qdash.dbmodel.run import RunDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from tests.qdash.api._legacy_records import make_standalone_agent_session
 
@@ -1050,16 +1048,58 @@ def test_a_concurrent_set_commit_with_the_same_key_is_replayed_or_refused(
     assert _state_version(service, session_id) == 3
 
 
+def test_a_set_commit_reports_the_values_it_replaced_and_keeps_other_writes(
+    service: AgentSessionService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The before snapshot is what the atomic write replaced, not an earlier read."""
+    from qdash.api.services.agent.candidate_commit import AgentCandidateCommitService
+    from qdash.repository.calibration_state import (
+        CalibrationTarget,
+        CalibrationWriteOptions,
+        MongoCalibrationStateStore,
+    )
+
+    session_id, body = _candidate_set(service)
+    reserve = AgentCandidateCommitService._reserve_commit
+
+    def reserve_then_external_write(*args: Any, **kwargs: Any) -> Any:
+        result = reserve(*args, **kwargs)
+        MongoCalibrationStateStore().apply_parameters(
+            CalibrationTarget("project-1", "chip-001", "Q00", "qubit"),
+            {"drive_amplitude": {"value": 0.09}, "t1": {"value": 30.0}},
+            CalibrationWriteOptions(username="bob", source="manual"),
+        )
+        return result
+
+    monkeypatch.setattr(
+        AgentCandidateCommitService, "_reserve_commit", staticmethod(reserve_then_external_write)
+    )
+    committed = _commit_set(service, session_id, body)
+
+    assert committed.before_snapshot == {
+        "drive_amplitude": {"value": 0.09},
+        "qubit_frequency": None,
+    }
+    qubit = QubitDocument.find_one(
+        {"project_id": "project-1", "chip_id": "chip-001", "qid": "Q00"}
+    ).run()
+    assert qubit is not None
+    assert qubit.data["drive_amplitude"]["value"] == 0.12
+    assert qubit.data["t1"] == {"value": 30.0}
+
+
 def test_a_failed_set_write_retains_a_failed_audit_record(
     service: AgentSessionService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A write that fails after the reservation settles its record as failed, never in flight."""
 
-    def fail(**kwargs: Any) -> Any:
+    from qdash.repository.calibration_state import MongoCalibrationStateStore
+
+    def fail(*args: Any) -> Any:
         raise RuntimeError("storage unavailable")
 
     session_id, body = _candidate_set(service)
-    monkeypatch.setattr(QubitDocument, "update_calib_data", fail)
+    monkeypatch.setattr(MongoCalibrationStateStore, "apply_parameters", fail)
 
     with pytest.raises(HTTPException) as refused:
         _commit_set(service, session_id, body)
@@ -1459,7 +1499,7 @@ async def test_execute_authorized_action_runs_like_the_task_workbench(
     # the launch and handed to the worker, which stamps it on the execution.
     run_id = f"cpr-action-{action.action_id}"
     assert sent["ungrouped"] is False
-    run = CalibrationPipelineRunDocument.find_one({"run_id": run_id}).run()
+    run = RunDocument.find_one({"run_id": run_id}).run()
     assert run is not None
     # The flow run receives the dispatch token of the run's launch, its proof of the run.
     assert sent["calibration_run"] == CalibrationRunIdentity(
@@ -1469,7 +1509,7 @@ async def test_execute_authorized_action_runs_like_the_task_workbench(
     )
     assert run.run_kind == CalibrationRunKind.AGENT_ACTION
     assert (run.agent_session_id, run.action_id) == (session.session_id, action.action_id)
-    assert run.status == CalibrationPipelineRunStatus.DISPATCHED
+    assert run.status == CalibrationRunStatus.DISPATCHED
     assert run.flow_run_id == "operation-1"
     assert run.requested_by == session.created_by
 
@@ -1478,15 +1518,15 @@ async def test_execute_authorized_action_runs_like_the_task_workbench(
 @pytest.mark.parametrize(
     ("status_code", "outcome"),
     [
-        (409, CalibrationPipelineRunStatus.REJECTED),
-        (500, CalibrationPipelineRunStatus.UNKNOWN),
+        (409, CalibrationRunStatus.REJECTED),
+        (500, CalibrationRunStatus.UNKNOWN),
     ],
 )
 async def test_a_failed_action_launch_settles_its_run_like_any_run(
     service: AgentSessionService,
     monkeypatch: pytest.MonkeyPatch,
     status_code: int,
-    outcome: CalibrationPipelineRunStatus,
+    outcome: CalibrationRunStatus,
 ) -> None:
     session = _create_session(service)
     action = service.submit_action(
@@ -1506,9 +1546,7 @@ async def test_a_failed_action_launch_settles_its_run_like_any_run(
             flow_service=cast("FlowService", FailingFlowService()),
             task_file_service=_catalog(monkeypatch),
         )
-    run = CalibrationPipelineRunDocument.find_one(
-        {"run_id": f"cpr-action-{action.action_id}"}
-    ).run()
+    run = RunDocument.find_one({"run_id": f"cpr-action-{action.action_id}"}).run()
     assert run is not None and run.status == outcome
     # The action itself failed and is never dispatched again.
     stored = AgentActionDocument.find_one({"action_id": action.action_id}).run()
@@ -1545,7 +1583,7 @@ async def test_an_action_of_a_legacy_session_stays_out_of_any_calibration_sessio
     assert sent["calibration_run"] is None
     # The worker is told not to record it in an automatic session of its own either.
     assert sent["ungrouped"] is True
-    assert CalibrationPipelineRunDocument.find_all().count() == 0
+    assert RunDocument.find_all().count() == 0
 
 
 @pytest.mark.asyncio
@@ -1683,9 +1721,7 @@ async def test_a_stand_alone_session_record_still_records_its_action_runs_withou
         flow_service=cast("FlowService", FakeFlowService()),
         task_file_service=_catalog(monkeypatch),
     )
-    run = CalibrationPipelineRunDocument.find_one(
-        {"run_id": f"cpr-action-{action.action_id}"}
-    ).run()
+    run = RunDocument.find_one({"run_id": f"cpr-action-{action.action_id}"}).run()
     assert run is not None
     assert run.calibration_session_id is None and run.association == "none"
     assert (run.status, run.flow_run_id) == ("dispatched", "operation-1")

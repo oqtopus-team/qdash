@@ -33,6 +33,7 @@ from qdash.calibration import (
     OneQubit,
     TaskCall,
     TwoQubit,
+    sweep,
 )
 from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context
 
@@ -44,7 +45,16 @@ FAST_1Q_CHECK_TASKS: list[TaskCall] = [
     TaskCall(name="CheckRabi", run={"interval": SHORT_INTERVAL}),
     TaskCall(name="CreateHPIPulse", run={"hpi_duration": 32, "interval": SHORT_INTERVAL}),
     TaskCall(name="CheckHPIPulse", run={"interval": STANDARD_INTERVAL}),
-    TaskCall(name="CheckRamsey", run={"interval": STANDARD_INTERVAL}),
+    TaskCall(
+        name="CheckAdaptiveRamsey",
+        run={
+            "coarse_time_range": sweep.arange(0, 10_001, 100),
+            "coarse_detuning": 0.001,
+            "fine_time_range": sweep.arange(0, 50_001, 500),
+            "fine_detuning": 0.0002,
+            "interval": STANDARD_INTERVAL,
+        },
+    ),
 ]
 
 FAST_1Q_FINE_TUNE_TASKS: list[TaskCall] = [

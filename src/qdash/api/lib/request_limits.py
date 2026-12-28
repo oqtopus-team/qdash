@@ -8,7 +8,7 @@ app-wide default, which lets upload routes accept more than ordinary JSON routes
 from typing import Final
 
 # Largest JSON or form body an ordinary route accepts. The biggest legitimate JSON bodies
-# (inline Plotly figures sent for reanalysis, metric scripts, pipeline specs) stay well below.
+# (inline Plotly figures sent for reanalysis, metric scripts, calibration specs) stay well below.
 DEFAULT_MAX_BODY_BYTES: Final = 10 * 1024 * 1024
 
 # Room for multipart boundaries and part headers on top of an upload route's file limit, so a

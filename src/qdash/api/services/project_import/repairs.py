@@ -51,6 +51,9 @@ def find_repairs(
         source_chip_id=request.source_chip_id,
         target_chip_id=request.resolved_target_chip_id,
         running_before=running_before,
+        source_kind=snapshot.source.source_kind,
+        source_namespace=snapshot.source.source_namespace,
+        archive_digest=snapshot.source.archive_digest,
     )
     if not failed_writes:
         return []
@@ -95,8 +98,7 @@ def find_repairs(
         lineage = snapshot.lineage.get((preview.target_type, preview.qid, preview.parameter_name))
         lineage_ok = (
             lineage is not None
-            and lineage.source_project_id == request.source_project_id
-            and lineage.source_chip_id == request.source_chip_id
+            and snapshot.source.is_origin_of(lineage)
             and lineage.fingerprint == parameter_fingerprint(parameter)
         )
         version_ok = provenance.complete(

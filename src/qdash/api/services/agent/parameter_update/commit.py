@@ -45,6 +45,7 @@ if TYPE_CHECKING:
         AgentDecisionRecord,
         AgentSessionRecord,
     )
+    from qdash.repository.calibration_state import CalibrationStateStore
 
 
 @dataclass(frozen=True)
@@ -216,6 +217,7 @@ def _unchanged_baseline(
     action: AgentActionRecord,
     candidate: AgentCandidateResponse,
     qid: str,
+    calibration_state: CalibrationStateStore,
 ) -> StoredParameter:
     """The stored value recorded at proposal, refused unless the qubit still stores it."""
     recorded = action.metadata.get(BASELINE_METADATA_KEY)
@@ -228,7 +230,13 @@ def _unchanged_baseline(
             "was proposed, so QDash cannot tell whether its result is stale; commit it with "
             "the reviewed call or measure again"
         )
-    current = read_parameter(session.project_id, session.chip_id, qid, candidate.parameter_name)
+    current = read_parameter(
+        session.project_id,
+        session.chip_id,
+        qid,
+        candidate.parameter_name,
+        store=calibration_state,
+    )
     if not parameter_matches(current, baseline):
         raise conflict(
             f"The stored {candidate.parameter_name} of {qid} changed after action "
@@ -315,8 +323,12 @@ def check_commit(
     session_run_tasks: list[AgentActionRecord],
     candidates_of: CandidatesOf,
     evaluations_of: EvaluationsOf,
+    calibration_state: CalibrationStateStore,
 ) -> CommitGrounds:
-    """Refuse an autonomous commit QDash cannot ground; else what to freeze with it."""
+    """Refuse an autonomous commit QDash cannot ground; else what to freeze with it.
+
+    ``calibration_state`` is the store the commit writes to, so the staleness check reads it.
+    """
     task_name = action.task_name or ""
     qid = action.qids[0] if action.qids else ""
     _refuse_outside_grant(updates, action, candidate, task_name)
@@ -332,7 +344,7 @@ def check_commit(
     )
     if review.refusal is not None:
         raise conflict(review.refusal)
-    baseline = _unchanged_baseline(session, action, candidate, qid)
+    baseline = _unchanged_baseline(session, action, candidate, qid, calibration_state)
     evidence = _commit_evidence(
         session=session,
         updates=updates,

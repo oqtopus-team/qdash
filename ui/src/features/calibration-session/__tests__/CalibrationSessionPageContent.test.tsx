@@ -9,6 +9,7 @@ import {
   sessionReturnSearchSchema,
 } from "@/hooks/url-state/useSessionReturnUrlState";
 import { renderAtRoute } from "@/test/router";
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 
 const state = vi.hoisted(() => ({
   detail: null as null | Record<string, unknown>,
@@ -23,6 +24,10 @@ const state = vi.hoisted(() => ({
 vi.mock("@/client/agent/agent", () => ({
   useGetAgentConfig: () => ({ data: { data: { enabled: state.agentEnabled } } }),
 }));
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
 vi.mock("@/contexts/ChatDockContext", () => ({
   useOptionalChatDock: () => ({ openMiniChatForSession: state.openChat }),
 }));
@@ -77,7 +82,7 @@ const DETAIL = {
   status: "open",
   created_at: "2026-11-23T00:00:00Z",
   updated_at: "2026-11-23T00:00:00Z",
-  pipeline_runs: [
+  runs: [
     {
       run_id: "cpr-1",
       calibration_session_id: "cs-1",
@@ -86,14 +91,14 @@ const DETAIL = {
       requested_by: "alice",
       dispatch_status: "dispatched",
       attempts: 1,
-      pipeline_name: "coarse-then-coherence",
+      run_name: "coarse-then-coherence",
       backend_name: "qubex",
       flow_run_id: "fr-1",
       execution_id: "exec-1",
       error: "",
       requested_at: "2026-11-23T00:00:00Z",
       updated_at: "2026-11-23T00:00:00Z",
-      pipeline: {
+      run_progress: {
         name: "coarse-then-coherence",
         flow_run_id: "fr-1",
         root_execution_id: "exec-1",
@@ -114,7 +119,7 @@ const DETAIL = {
       requested_by: "alice",
       dispatch_status: "unknown",
       attempts: 1,
-      pipeline_name: "fine",
+      run_name: "fine",
       backend_name: "",
       error: "RuntimeError",
       requested_at: "2026-11-23T00:00:00Z",
@@ -136,7 +141,7 @@ const DETAIL = {
       executions: [{ execution_id: "exec-9", status: "completed" }],
     },
   ],
-  close_blockers: ["pipeline run cpr-1 is running", "agent session as-1 waits for a person"],
+  close_blockers: ["run cpr-1 is running", "agent session as-1 waits for a person"],
   unknown_runs: ["cpr-2"],
 };
 
@@ -161,26 +166,24 @@ beforeEach(() => {
 
 describe("CalibrationSessionPageContent", () => {
   it("names an automatic session and what each of its runs launched", async () => {
-    const [first] = DETAIL.pipeline_runs;
+    const [first] = DETAIL.runs;
     state.detail = {
       ...DETAIL,
       origin: "automatic",
       objective: "Workflow nightly_1q",
-      pipeline_runs: [
-        { ...first, run_kind: "workflow", run_name: "nightly_1q", trigger: "schedule" },
-      ],
+      runs: [{ ...first, run_kind: "workflow", run_name: "nightly_1q", trigger: "schedule" }],
     };
     await renderPage();
     expect(screen.getByText("Automatic")).toBeTruthy();
     expect(screen.getByText(/QDash created it for a run started without a session/)).toBeTruthy();
-    const [run] = screen.getAllByTestId("calibration-pipeline-run");
+    const [run] = screen.getAllByTestId("calibration-run");
     expect(within(run).getByText("nightly_1q")).toBeTruthy();
     expect(within(run).getByText("Workflow")).toBeTruthy();
     expect(within(run).getByText("Scheduled")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
   });
 
-  it("shows one pipeline run with every step execution, and the agent session with its executions", async () => {
+  it("shows one calibration run with every step execution, and the agent session with its executions", async () => {
     await renderPage();
     expect(state.requests[0]).toEqual({
       key: ["/calibration-sessions/cs-1", "lab-a"],
@@ -188,7 +191,7 @@ describe("CalibrationSessionPageContent", () => {
     });
     expect(screen.getByText("Bring up qubits 0 and 1")).toBeTruthy();
 
-    const [run, unknown] = screen.getAllByTestId("calibration-pipeline-run");
+    const [run, unknown] = screen.getAllByTestId("calibration-run");
     expect(within(run).getByRole("link", { name: "exec-1" }).getAttribute("href")).toBe(
       "/execution/64Qv3/exec-1?project=lab-a",
     );
@@ -210,16 +213,20 @@ describe("CalibrationSessionPageContent", () => {
 
   it("labels only a reported agent tool run, and says it is reported", async () => {
     const [manual, tool] = [
-      (DETAIL.pipeline_runs as Array<Record<string, unknown>>)[0],
+      (DETAIL.runs as Array<Record<string, unknown>>)[0],
       {
-        ...(DETAIL.pipeline_runs as Array<Record<string, unknown>>)[0],
+        ...(DETAIL.runs as Array<Record<string, unknown>>)[0],
         run_id: "cpr-3",
-        reported_origin: { source: "agent_tool", tool: "qdash_run_pipeline", client: "pi-qdash" },
+        reported_origin: {
+          source: "agent_tool",
+          tool: "qdash_run_calibration",
+          client: "pi-qdash",
+        },
       },
     ];
-    state.detail = { ...DETAIL, pipeline_runs: [manual, tool] };
+    state.detail = { ...DETAIL, runs: [manual, tool] };
     await renderPage();
-    const [manualRow, toolRow] = screen.getAllByTestId("calibration-pipeline-run");
+    const [manualRow, toolRow] = screen.getAllByTestId("calibration-run");
     expect(within(manualRow).queryByTestId("reported-origin-badge")).toBeNull();
     const badge = within(toolRow).getByTestId("reported-origin-badge");
     expect(badge.textContent).toBe("Agent tool, reported");
@@ -257,7 +264,7 @@ describe("CalibrationSessionPageContent", () => {
   });
 
   it("says when the lists are cut, and counts every child", async () => {
-    state.detail = { ...DETAIL, pipeline_run_total: 140, agent_session_total: 1 };
+    state.detail = { ...DETAIL, run_total: 140, agent_session_total: 1 };
     await renderPage();
     const [cut] = screen.getAllByTestId("calibration-list-cut");
     expect(cut.textContent).toBe(
@@ -293,7 +300,7 @@ describe("CalibrationSessionPageContent", () => {
     expect(confirm.hasAttribute("disabled")).toBe(false);
   });
 
-  it("says an admitted pipeline run with an unknown start may still start after closing", async () => {
+  it("says an admitted calibration run with an unknown start may still start after closing", async () => {
     state.detail = { ...DETAIL, close_blockers: [], unknown_runs: ["cpr-2"] };
     await renderPage();
     fireEvent.click(screen.getByRole("button", { name: "Close session" }));
@@ -314,7 +321,7 @@ describe("CalibrationSessionPageContent", () => {
   });
 
   it("names empty sections", async () => {
-    state.detail = { ...DETAIL, pipeline_runs: [], agent_sessions: [], close_blockers: [] };
+    state.detail = { ...DETAIL, runs: [], agent_sessions: [], close_blockers: [] };
     await renderPage();
     expect(screen.getByText("No runs")).toBeTruthy();
     expect(screen.getByText("No agent sessions")).toBeTruthy();
@@ -341,7 +348,7 @@ describe("CalibrationSessionPageContent", () => {
           requested_changes: [],
           rationale: "Latest validated chain",
           recorded_at: "2026-11-23T00:00:00Z",
-          pipeline_run_id: null,
+          calibration_run_id: null,
           parameter_checks: [],
           measured: measured({
             measurements: {
@@ -379,7 +386,7 @@ describe("CalibrationSessionPageContent", () => {
           ],
           rationale: "The factor binds",
           recorded_at: "2026-11-23T00:10:00Z",
-          pipeline_run_id: "cpr-9",
+          calibration_run_id: "cpr-9",
           parameter_checks: [
             {
               task_name: "CheckCrossResonance",
@@ -421,7 +428,7 @@ describe("CalibrationSessionPageContent", () => {
           requested_changes: [],
           rationale: "Declined by the user",
           recorded_at: "2026-11-23T00:20:00Z",
-          pipeline_run_id: null,
+          calibration_run_id: null,
           parameter_checks: [],
           measured: { evidence_status: "not_run" },
         },
@@ -438,7 +445,7 @@ describe("CalibrationSessionPageContent", () => {
         model: { provider: "local", model_id: "qwen", host: "pi" },
       },
       latest_requested_run: {
-        pipeline_run_id: "cpr-9",
+        calibration_run_id: "cpr-9",
         requested_at: "2026-11-23T00:10:00Z",
         dispatch_status: "dispatched",
         execution_outcome: "completed",
@@ -508,7 +515,7 @@ describe("CalibrationSessionPageContent", () => {
       experiments: [],
       recommendation: null,
       latest_requested_run: {
-        pipeline_run_id: "cpr-10",
+        calibration_run_id: "cpr-10",
         requested_at: "2026-11-23T00:40:00Z",
         dispatch_status: "rejected",
         execution_outcome: "refused",
@@ -531,7 +538,7 @@ describe("CalibrationSessionPageContent", () => {
       experiments: [],
       recommendation: null,
       latest_requested_run: {
-        pipeline_run_id: "cpr-11",
+        calibration_run_id: "cpr-11",
         requested_at: "2026-11-23T00:40:00Z",
         finished_at: "2026-11-23T02:15:00Z",
         dispatch_status: "dispatched",
@@ -563,7 +570,7 @@ describe("CalibrationSessionPageContent", () => {
       experiments: [],
       recommendation: null,
       latest_requested_run: {
-        pipeline_run_id: "cpr-12",
+        calibration_run_id: "cpr-12",
         requested_at: "2026-11-23T00:40:00Z",
         dispatch_status: outcome === "unknown" ? "unknown" : "dispatched",
         execution_outcome: outcome,
@@ -663,7 +670,7 @@ describe("CalibrationSessionPageContent", () => {
 
     it("anchors each run so an execution's breadcrumbs can point at it", async () => {
       await renderPage();
-      const [run] = screen.getAllByTestId("calibration-pipeline-run");
+      const [run] = screen.getAllByTestId("calibration-run");
       expect(run.id).toBe("run-cpr-1");
     });
 
@@ -707,7 +714,7 @@ describe("CalibrationSessionPageContent", () => {
         const scrollIntoView = vi.spyOn(HTMLElement.prototype, "scrollIntoView");
         window.history.replaceState(null, "", "/calibration-sessions/cs-1#run-cpr-2");
         await renderPage();
-        const [first, second] = screen.getAllByTestId("calibration-pipeline-run");
+        const [first, second] = screen.getAllByTestId("calibration-run");
         expect(second.getAttribute("aria-current")).toBe("location");
         expect(first.getAttribute("aria-current")).toBeNull();
         expect(scrollIntoView).toHaveBeenCalledTimes(1);
@@ -717,12 +724,12 @@ describe("CalibrationSessionPageContent", () => {
 
       it("says so when the run is not among the latest runs listed", async () => {
         window.history.replaceState(null, "", "/calibration-sessions/cs-1#run-cpr-old");
-        state.detail = { ...DETAIL, pipeline_run_total: 30 };
+        state.detail = { ...DETAIL, run_total: 30 };
         await renderPage();
         expect(screen.getByTestId("calibration-run-not-listed").textContent).toBe(
           "Run cpr-old is not among the latest 2 runs listed here. Its executions stay on the Execution list.",
         );
-        for (const run of screen.getAllByTestId("calibration-pipeline-run")) {
+        for (const run of screen.getAllByTestId("calibration-run")) {
           expect(run.getAttribute("aria-current")).toBeNull();
         }
       });
@@ -731,11 +738,13 @@ describe("CalibrationSessionPageContent", () => {
 });
 
 describe("CalibrationSessionPageContent Agent Triage", () => {
-  const [first] = DETAIL.pipeline_runs;
+  afterEach(resetFeatures);
+
+  const [first] = DETAIL.runs;
   const ended = {
     ...first,
     flow_end_state: "failed",
-    pipeline: { ...first.pipeline, status: "failed" },
+    run_progress: { ...first.run_progress, status: "failed" },
   };
   const triaged = {
     ...ended,
@@ -753,7 +762,7 @@ describe("CalibrationSessionPageContent Agent Triage", () => {
   };
 
   it("shows a run's triage with its summary and opens its chat", async () => {
-    state.detail = { ...DETAIL, pipeline_runs: [triaged] };
+    state.detail = { ...DETAIL, runs: [triaged] };
     await renderPage();
 
     const panel = screen.getByTestId("run-triage");
@@ -770,7 +779,7 @@ describe("CalibrationSessionPageContent Agent Triage", () => {
   it("names whose chat holds a triage another user started, and its agent session", async () => {
     state.detail = {
       ...DETAIL,
-      pipeline_runs: [
+      runs: [
         {
           ...triaged,
           triage: {
@@ -801,9 +810,21 @@ describe("CalibrationSessionPageContent Agent Triage", () => {
     ).toBeInTheDocument();
   });
 
+  it("disables the triage with the reason on a server without the Agent Runtime", async () => {
+    setFeatureUnavailable("agent_runtime", "Docker Compose only.");
+    state.agentEnabled = true;
+    state.detail = { ...DETAIL, runs: [ended] };
+    await renderPage();
+
+    const button = screen.getByRole("button", { name: "Run Triage" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription("Docker Compose only.");
+    expect(screen.getByText("Docker Compose only.")).toBeVisible();
+  });
+
   it("offers a triage of an ended run when the Agent is enabled", async () => {
     state.agentEnabled = true;
-    state.detail = { ...DETAIL, pipeline_runs: [ended] };
+    state.detail = { ...DETAIL, runs: [ended] };
     await renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Run Triage" }));
@@ -817,7 +838,7 @@ describe("CalibrationSessionPageContent Agent Triage", () => {
     state.agentEnabled = true;
     state.detail = {
       ...DETAIL,
-      pipeline_runs: [{ ...first, pipeline: { ...first.pipeline, status: "failed" } }],
+      runs: [{ ...first, run_progress: { ...first.run_progress, status: "failed" } }],
     };
     await renderPage();
 
@@ -832,14 +853,14 @@ describe("CalibrationSessionPageContent Agent Triage", () => {
 
     cleanup();
     state.agentEnabled = false;
-    state.detail = { ...DETAIL, pipeline_runs: [ended] };
+    state.detail = { ...DETAIL, runs: [ended] };
     await renderPage();
     expect(screen.queryByTestId("run-triage")).toBeNull();
   });
 });
 
 describe("CalibrationSessionPageContent triage polling", () => {
-  const [first] = DETAIL.pipeline_runs;
+  const [first] = DETAIL.runs;
   const interval = async (detail: Record<string, unknown>) => {
     await renderPage();
     expect(state.refetchInterval).not.toBeNull();
@@ -848,7 +869,7 @@ describe("CalibrationSessionPageContent triage polling", () => {
   const withTriage = (status: string) => ({
     ...DETAIL,
     status: "closed",
-    pipeline_runs: [{ ...first, triage: { config: { enabled: true }, status } }],
+    runs: [{ ...first, triage: { config: { enabled: true }, status } }],
   });
 
   it.each(["pending", "evaluating_gate", "running"])(

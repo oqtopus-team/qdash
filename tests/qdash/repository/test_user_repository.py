@@ -3,6 +3,7 @@
 from typing import Any
 
 import pytest
+from pymongo.errors import DuplicateKeyError
 
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -161,3 +162,75 @@ def test_clear_default_project_for_user_undoes_only_the_named_write(
     # The token is stored outside the model, which reads without it.
     assert MongoUserRepository().find_by_username("alice") is not None
     assert repo.set_default_project("usr-nobody", "p-1") is None
+
+
+def test_insert_if_absent_keeps_the_user_that_was_inserted_first(init_db: Any) -> None:
+    _user("alice")
+    second = UserDocument(
+        user_id="usr-other",
+        username="alice",
+        hashed_password="other",
+        access_token="token-other",
+        system_info=SystemInfoModel(),
+    )
+    repo = MongoUserRepository()
+
+    assert repo.insert_if_absent(second) is False
+    [stored] = UserDocument.find({}).run()
+    assert stored.user_id == "usr-alice"
+
+    second.username = "bob"
+    assert repo.insert_if_absent(second) is True
+    assert repo.find_by_username("bob") is not None
+
+
+@pytest.mark.parametrize("field", ["user_id", "access_token"])
+def test_insert_if_absent_reports_a_clash_of_another_unique_value(init_db: Any, field: str) -> None:
+    alice = _user("alice")
+    values = {"user_id": "usr-bob", "access_token": "token-bob", field: getattr(alice, field)}
+    bob = UserDocument(
+        username="bob", hashed_password="hash", system_info=SystemInfoModel(), **values
+    )
+
+    with pytest.raises(DuplicateKeyError):
+        MongoUserRepository().insert_if_absent(bob)
+
+    assert [user.username for user in UserDocument.find({}).run()] == ["alice"]
+
+
+@pytest.mark.parametrize(
+    ("details", "stored", "clash"),
+    [
+        ({"keyPattern": {"username": 1}}, False, True),
+        # The server names the violated index, so a stored namesake does not hide it.
+        ({"keyPattern": {"user_id": 1}}, True, False),
+        ({"keyPattern": {"access_token": 1}}, True, False),
+        ({}, True, True),
+        ({}, False, False),
+        (None, True, True),
+        (None, False, False),
+    ],
+)
+def test_insert_if_absent_reads_the_violated_index(
+    init_db: Any,
+    monkeypatch: pytest.MonkeyPatch,
+    details: dict[str, Any] | None,
+    *,
+    stored: bool,
+    clash: bool,
+) -> None:
+    if stored:
+        _user("alice")
+
+    def insert(_self: MongoUserRepository, _user: UserDocument) -> None:
+        raise DuplicateKeyError("E11000", details=details)
+
+    monkeypatch.setattr(MongoUserRepository, "insert", insert)
+    user = UserDocument(
+        username="alice", hashed_password="h", access_token="t", system_info=SystemInfoModel()
+    )
+    if clash:
+        assert MongoUserRepository().insert_if_absent(user) is False
+    else:
+        with pytest.raises(DuplicateKeyError):
+            MongoUserRepository().insert_if_absent(user)

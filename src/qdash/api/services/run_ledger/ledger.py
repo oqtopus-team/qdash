@@ -166,7 +166,7 @@ class RunLedger:
         ``run_name`` may be a function of the validated request, called only once the request
         was validated, so a replayed run never needs what the name is derived from.
 
-        ``recorded_plan`` returns, for a run started from a stored calibration pipeline plan,
+        ``recorded_plan`` returns, for a run started from a stored calibration plan,
         the plan's provenance, recorded on the run with the spec.
 
         ``session_name`` is the name (objective) of the automatic session a run without
@@ -486,7 +486,7 @@ class RunLedger:
                 calibration_session_id=calibration_session_id,
                 chip_id=chip_id,
                 username=username,
-                kind=CalibrationChildKind.PIPELINE_RUN,
+                kind=CalibrationChildKind.RUN,
                 child_id=run_id,
             )
         try:
@@ -663,7 +663,7 @@ class RunLedger:
                 requested_by=username,
                 reported_origin=reported_origin,
                 dispatch_token=token,
-                pipeline_name=run_name if kind == RunKind.PIPELINE else "",
+                pipeline_name=run_name if kind == RunKind.SPEC else "",
                 spec=spec,
                 decision_id=decision_id,
                 triage=triage,

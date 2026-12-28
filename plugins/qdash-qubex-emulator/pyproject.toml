@@ -8,7 +8,7 @@ requires-python = ">=3.11,<3.14"
 # The base install holds only what the API imports: the backend manifest and the virtual device
 # (qdash_qubex_emulator.device), both pure Python. The plugin runs inside a QDash process, which
 # provides the qdash package these modules import. The simulator behind the backend adapter
-# imports the qubex library and its simulation packages, which the backend extra installs.
+# imports the qubex library and its simulation packages, which the worker extra installs.
 dependencies = [
     "qdash-plugin-sdk",
     "qdash-qubex",
@@ -16,10 +16,13 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-backend = ["qdash-qubex[backend]"]
+worker = ["qdash-qubex[worker]"]
 
 [project.entry-points."qdash.plugins"]
 qubex_emulator = "qdash_qubex_emulator.plugin:PLUGIN"
+
+[tool.qdash.registry]
+worker-python = "3.11"
 
 [build-system]
 requires = ["hatchling"]
@@ -42,7 +45,7 @@ src = [
 [tool.ruff.lint.extend-per-file-ignores]
 "tests/**" = ["ANN", "S101", "S106", "S108", "T201", "RUF002"]
 
-# Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden (nix develop).
+# Own pytest config, so the suite finds src/ even where PYTHONPATH is overridden.
 [tool.pytest.ini_options]
 pythonpath = ["src"]
 testpaths = ["tests"]

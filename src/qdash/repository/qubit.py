@@ -8,105 +8,23 @@ import logging
 from typing import Any
 
 from qdash.datamodel.qubit import QubitModel
-from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.qubit import QubitDocument
 
 logger = logging.getLogger(__name__)
 
 
 class MongoQubitCalibrationRepository:
-    """MongoDB implementation of QubitCalibrationRepository.
+    """MongoDB reads of qubit calibration data.
 
-    This class encapsulates all MongoDB-specific logic for qubit calibration,
-    delegating to the existing QubitDocument methods.
-
-    Note
-    ----
-        Currently delegates to QubitDocument.update_calib_data() which handles:
-        - Data merging
-        - Chip document synchronization
-        - History recording
-
-        In future refactoring, these concerns may be separated into
-        domain services for better testability.
+    The current parameters are written only through
+    ``qdash.repository.calibration_state.CalibrationStateStore``.
 
     Example
     -------
         >>> repo = MongoQubitCalibrationRepository()
-        >>> updated = repo.update_calib_data(
-        ...     username="alice",
-        ...     qid="0",
-        ...     chip_id="64Qv3",
-        ...     output_parameters={"qubit_frequency": {"value": 5.0}},
-        ...     project_id="proj-1",
-        ... )
+        >>> data = repo.get_calibration_data(project_id="proj-1", chip_id="64Qv3", qid="0")
 
     """
-
-    def update_calib_data(
-        self,
-        *,
-        username: str,
-        qid: str,
-        chip_id: str,
-        output_parameters: dict[str, Any],
-        project_id: str | None,
-    ) -> QubitModel:
-        """Update qubit calibration data with new measurement results.
-
-        Parameters
-        ----------
-        username : str
-            The username performing the update
-        qid : str
-            The qubit identifier
-        chip_id : str
-            The chip identifier
-        output_parameters : dict[str, Any]
-            The new calibration parameters to merge
-        project_id : str
-            The project identifier
-
-        Returns
-        -------
-        QubitModel
-            The updated qubit model
-
-        Raises
-        ------
-        ValueError
-            If the qubit or chip is not found
-
-        """
-        # Delegate to existing QubitDocument method
-        doc = QubitDocument.update_calib_data(
-            username=username,
-            qid=qid,
-            chip_id=chip_id,
-            output_parameters=output_parameters,
-            project_id=project_id,
-        )
-
-        return self._to_model(doc, project_id)
-
-    def delete_calib_parameter(
-        self,
-        *,
-        username: str,
-        qid: str,
-        chip_id: str,
-        parameter_name: str,
-        project_id: str | None,
-    ) -> QubitModel:
-        """Delete one current calibration parameter."""
-        doc = QubitDocument.delete_calib_parameter(
-            username=username,
-            qid=qid,
-            chip_id=chip_id,
-            parameter_name=parameter_name,
-            project_id=project_id,
-        )
-        return self._to_model(doc, project_id)
 
     def find_one(
         self,
@@ -175,58 +93,6 @@ class MongoQubitCalibrationRepository:
             return {}
 
         return dict(doc.data)
-
-    def get_calibration_data_for_update(
-        self,
-        *,
-        username: str,
-        project_id: str | None,
-        chip_id: str,
-        qid: str,
-    ) -> dict[str, Any]:
-        """Get the data from the same document resolution path used by updates."""
-        if project_id is not None:
-            query = {"project_id": project_id, "chip_id": chip_id, "qid": qid}
-        else:
-            query = {"username": username, "chip_id": chip_id, "qid": qid}
-        doc = QubitDocument.find_one(query).run()
-        return dict(doc.data) if doc is not None else {}
-
-    def upsert_parameters(
-        self,
-        *,
-        project_id: str,
-        chip_id: str,
-        qid: str,
-        user_id: str | None,
-        username: str,
-        parameters: dict[str, Any],
-    ) -> bool:
-        """Merge ``parameters`` into the project's qubit, creating the qubit when missing.
-
-        Returns True when the qubit row was created. Unlike ``update_calib_data`` this writes
-        no history snapshot and does not require the chip to exist, as a seed import needs.
-        """
-        doc = QubitDocument.find_one(
-            {"project_id": project_id, "chip_id": chip_id, "qid": qid}
-        ).run()
-        if doc is None:
-            QubitDocument(
-                project_id=project_id,
-                user_id=user_id,
-                username=username,
-                chip_id=chip_id,
-                qid=qid,
-                status="active",
-                data=parameters,
-                system_info=SystemInfoModel(),
-            ).insert()
-            return True
-        doc.user_id = user_id
-        doc.data = QubitDocument.merge_calib_data(doc.data, parameters)
-        doc.system_info.update_time()
-        doc.save()
-        return False
 
     def get_calibration_data_by_chip(
         self, *, project_id: str, chip_id: str

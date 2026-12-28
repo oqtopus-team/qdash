@@ -4,16 +4,9 @@ from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
 from qdash.datamodel.note import NoteModel
-from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel._calib_target import (
-    calib_target_query,
-    merge_calib_data,
-    save_calib_edit,
-    save_status,
-)
+from qdash.dbmodel._calib_target import save_status
 from qdash.dbmodel.odm import Document
-from qdash.dbmodel.qubit_history import QubitHistoryDocument
 
 
 class QubitDocument(Document):
@@ -48,6 +41,33 @@ class QubitDocument(Document):
             description="Per-metric notes keyed by metric_key (e.g. 't1', 't2_echo')",
         ),
     ]
+    data_revision: Annotated[
+        int,
+        Field(
+            default=0,
+            description=(
+                "Incremented by every calibration state write of data; 0 until the first one"
+            ),
+        ),
+    ]
+    data_revisions: Annotated[
+        dict[str, int],
+        Field(
+            default_factory=dict,
+            description="Per-parameter write counters, incremented with data_revision",
+        ),
+    ]
+    data_unsettled: Annotated[
+        dict[str, Any],
+        Field(
+            default_factory=dict,
+            description=(
+                "Per-parameter rollback bookkeeping, present only while writes of the "
+                "parameter wait for their history snapshot: the last settled value and "
+                "revision, and the revisions still pending"
+            ),
+        ),
+    ]
     system_info: Annotated[SystemInfoModel, Field(description="The system information")]
 
     model_config = ConfigDict(
@@ -68,73 +88,6 @@ class QubitDocument(Document):
                 unique=True,
             ),
         ]
-
-    @staticmethod
-    def merge_calib_data(existing: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
-        """Merge calibration data recursively."""
-        return merge_calib_data(existing, new)
-
-    @classmethod
-    def _find_target(
-        cls, *, username: str, qid: str, chip_id: str, project_id: str | None
-    ) -> "QubitDocument":
-        query = calib_target_query(
-            project_id=project_id, username=username, qid=qid, chip_id=chip_id
-        )
-        doc = cls.find_one(query).run()
-        if doc is None:
-            raise ValueError(f"Qubit {qid} not found in chip {chip_id}")
-        return doc
-
-    def _record_history(self) -> None:
-        QubitHistoryDocument.create_history(
-            QubitModel(
-                project_id=self.project_id,
-                user_id=self.user_id,
-                qid=self.qid,
-                chip_id=self.chip_id,
-                data=self.data,
-                username=self.username,
-            )
-        )
-
-    @classmethod
-    def update_calib_data(
-        cls,
-        username: str,
-        qid: str,
-        chip_id: str,
-        output_parameters: dict[str, Any],
-        project_id: str | None,
-    ) -> "QubitDocument":
-        """Update the QubitDocument's calibration data with new values."""
-        qubit_doc = cls._find_target(
-            username=username, qid=qid, chip_id=chip_id, project_id=project_id
-        )
-        qubit_doc.data = merge_calib_data(qubit_doc.data, output_parameters)
-        save_calib_edit(qubit_doc, username)
-        qubit_doc._record_history()
-        return qubit_doc
-
-    @classmethod
-    def delete_calib_parameter(
-        cls,
-        username: str,
-        qid: str,
-        chip_id: str,
-        parameter_name: str,
-        project_id: str | None,
-    ) -> "QubitDocument":
-        """Delete one current calibration parameter and record a history snapshot."""
-        qubit_doc = cls._find_target(
-            username=username, qid=qid, chip_id=chip_id, project_id=project_id
-        )
-        if parameter_name not in qubit_doc.data:
-            raise ValueError(f"Parameter {parameter_name} not found for qubit {qid}")
-        qubit_doc.data.pop(parameter_name)
-        save_calib_edit(qubit_doc, username)
-        qubit_doc._record_history()
-        return qubit_doc
 
     @classmethod
     def update_status(cls, qid: str, chip_id: str, status: str) -> "QubitDocument":

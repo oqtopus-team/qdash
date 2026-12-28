@@ -15,6 +15,7 @@ from ..errors.internal_server_error import InternalServerError
 from ..errors.not_found_error import NotFoundError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
 from ..types.chip_metrics_response import ChipMetricsResponse
+from ..types.metric_series_response import MetricSeriesResponse
 from ..types.metrics_config import MetricsConfig
 from ..types.operation_error_detail import OperationErrorDetail
 from ..types.qubit_metric_history_response import QubitMetricHistoryResponse
@@ -373,6 +374,166 @@ class RawMetricsClient:
                     QubitMetricHistoryResponse,
                     parse_obj_as(
                         type_=QubitMetricHistoryResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def get_qubit_metric_series(
+        self,
+        chip_id: str,
+        qid: str,
+        *,
+        metric: str,
+        limit: typing.Optional[int] = None,
+        within_days: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[MetricSeriesResponse]:
+        """
+        Get the chart points of one metric for a qubit, newest first.
+
+        Returns the same points as `/chips/{chip_id}/qubits/{qid}/history` with the value,
+        its unit and uncertainty, the source task and execution, and the exclusion state, but
+        without task parameters.
+
+        Parameters
+        ----------
+        chip_id : str
+
+        qid : str
+
+        metric : str
+            Metric name (e.g., t1, qubit_frequency)
+
+        limit : typing.Optional[int]
+            Max number of task results read (None for unlimited)
+
+        within_days : typing.Optional[int]
+            Filter to last N days
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[MetricSeriesResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"metrics/chips/{quote_path_param(chip_id)}/qubits/{quote_path_param(qid)}/series",
+            method="GET",
+            params={
+                "metric": metric,
+                "limit": limit,
+                "within_days": within_days,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    MetricSeriesResponse,
+                    parse_obj_as(
+                        type_=MetricSeriesResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def get_coupling_metric_series(
+        self,
+        chip_id: str,
+        coupling_id: str,
+        *,
+        metric: str,
+        limit: typing.Optional[int] = None,
+        within_days: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[MetricSeriesResponse]:
+        """
+        Get the chart points of one metric for a coupling, newest first.
+
+        Returns the same points as `/chips/{chip_id}/couplings/{coupling_id}/history` with the value,
+        its unit and uncertainty, the source task and execution, and the exclusion state, but
+        without task parameters. The `qid` field holds the coupling ID.
+
+        Parameters
+        ----------
+        chip_id : str
+
+        coupling_id : str
+
+        metric : str
+            Metric name (e.g., zx90_gate_fidelity)
+
+        limit : typing.Optional[int]
+            Max number of task results read (None for unlimited)
+
+        within_days : typing.Optional[int]
+            Filter to last N days
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[MetricSeriesResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"metrics/chips/{quote_path_param(chip_id)}/couplings/{quote_path_param(coupling_id)}/series",
+            method="GET",
+            params={
+                "metric": metric,
+                "limit": limit,
+                "within_days": within_days,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    MetricSeriesResponse,
+                    parse_obj_as(
+                        type_=MetricSeriesResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -876,6 +1037,166 @@ class AsyncRawMetricsClient:
                     QubitMetricHistoryResponse,
                     parse_obj_as(
                         type_=QubitMetricHistoryResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def get_qubit_metric_series(
+        self,
+        chip_id: str,
+        qid: str,
+        *,
+        metric: str,
+        limit: typing.Optional[int] = None,
+        within_days: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[MetricSeriesResponse]:
+        """
+        Get the chart points of one metric for a qubit, newest first.
+
+        Returns the same points as `/chips/{chip_id}/qubits/{qid}/history` with the value,
+        its unit and uncertainty, the source task and execution, and the exclusion state, but
+        without task parameters.
+
+        Parameters
+        ----------
+        chip_id : str
+
+        qid : str
+
+        metric : str
+            Metric name (e.g., t1, qubit_frequency)
+
+        limit : typing.Optional[int]
+            Max number of task results read (None for unlimited)
+
+        within_days : typing.Optional[int]
+            Filter to last N days
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[MetricSeriesResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"metrics/chips/{quote_path_param(chip_id)}/qubits/{quote_path_param(qid)}/series",
+            method="GET",
+            params={
+                "metric": metric,
+                "limit": limit,
+                "within_days": within_days,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    MetricSeriesResponse,
+                    parse_obj_as(
+                        type_=MetricSeriesResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def get_coupling_metric_series(
+        self,
+        chip_id: str,
+        coupling_id: str,
+        *,
+        metric: str,
+        limit: typing.Optional[int] = None,
+        within_days: typing.Optional[int] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[MetricSeriesResponse]:
+        """
+        Get the chart points of one metric for a coupling, newest first.
+
+        Returns the same points as `/chips/{chip_id}/couplings/{coupling_id}/history` with the value,
+        its unit and uncertainty, the source task and execution, and the exclusion state, but
+        without task parameters. The `qid` field holds the coupling ID.
+
+        Parameters
+        ----------
+        chip_id : str
+
+        coupling_id : str
+
+        metric : str
+            Metric name (e.g., zx90_gate_fidelity)
+
+        limit : typing.Optional[int]
+            Max number of task results read (None for unlimited)
+
+        within_days : typing.Optional[int]
+            Filter to last N days
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[MetricSeriesResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"metrics/chips/{quote_path_param(chip_id)}/couplings/{quote_path_param(coupling_id)}/series",
+            method="GET",
+            params={
+                "metric": metric,
+                "limit": limit,
+                "within_days": within_days,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    MetricSeriesResponse,
+                    parse_obj_as(
+                        type_=MetricSeriesResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )

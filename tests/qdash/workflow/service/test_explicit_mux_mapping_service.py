@@ -10,14 +10,14 @@ import pytest
 
 from qdash.common.execution_resources import ExecutionResourceScope
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.workflow.service._internal.mux_execution import (
+from qdash.workflow.service._internal.execution.mux_execution import (
     is_mux_representative,
     should_skip_task_for_qid,
 )
 from qdash.workflow.service.targets import AllMuxTargets, MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
 
 GROUPS = {9: ["0", "17", "5", "2"], 4: ["12", "3", "30", "7"]}
 
@@ -42,7 +42,7 @@ def test_representative_is_local_slot_zero() -> None:
 
 
 def test_mux_task_skip_uses_the_session_mapping() -> None:
-    session = cast("ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping()))
+    session = cast("CalibrationRuntime", SimpleNamespace(mux_mapping=_mapping()))
 
     with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=True) as is_mux_task:
         assert not should_skip_task_for_qid("CheckResonatorSpectroscopy", "12", "qubex", session)
@@ -51,7 +51,7 @@ def test_mux_task_skip_uses_the_session_mapping() -> None:
 
     with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=False):
         # Non-MUX tasks never consult the mapping.
-        broken = cast("ExecutionRuntime", SimpleNamespace())
+        broken = cast("CalibrationRuntime", SimpleNamespace())
         assert not should_skip_task_for_qid("CheckRabi", "17", "qubex", broken)
 
 
@@ -86,7 +86,7 @@ def test_configure_all_derives_mux_ids_from_the_mapping() -> None:
     from qdash.workflow.service.steps.box_setup import ConfigureAll
 
     service = cast(
-        "ExecutionRuntime",
+        "CalibrationRuntime",
         SimpleNamespace(chip_id="chip-x", backend_name="qubex", mux_mapping=_mapping()),
     )
 
@@ -99,7 +99,7 @@ def test_qubit_targets_outside_the_topology_fail() -> None:
     from qdash.workflow.service.steps.box_setup import ConfigureAll
 
     service = cast(
-        "ExecutionRuntime",
+        "CalibrationRuntime",
         SimpleNamespace(chip_id="chip-x", backend_name="qubex", mux_mapping=_mapping()),
     )
 
@@ -108,7 +108,7 @@ def test_qubit_targets_outside_the_topology_fail() -> None:
 
 
 def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
-    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.run_resources import plan_run_resources
     from qdash.workflow.service.steps import ConfigureAll
 
     mapping = _mapping()
@@ -125,10 +125,10 @@ def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
         return ExecutionResourceScope(chip_id, (f"p{len(calls)}",))
 
     with patch(
-        "qdash.workflow.service._internal.pipeline_resources.resolve_execution_resource_scope",
+        "qdash.workflow.service._internal.run_resources.resolve_execution_resource_scope",
         scope,
     ):
-        planned = plan_pipeline_resources(
+        planned = plan_run_resources(
             "chip-x",
             QubitTargets(["17"]),
             [ConfigureAll(mux_ids=[9])],
@@ -141,21 +141,21 @@ def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
 
 
 def test_pipeline_plan_reserves_the_chip_for_unresolvable_targets() -> None:
-    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.run_resources import plan_run_resources
 
     targets = MagicMock()
     targets.to_qids.side_effect = MuxMappingError("MUX 0 is not defined")
 
-    planned = plan_pipeline_resources("chip-x", targets, [], mux_mapping=_mapping())
+    planned = plan_run_resources("chip-x", targets, [], mux_mapping=_mapping())
 
     assert planned.exclusive
 
 
-def _session() -> ExecutionRuntime:
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+def _session() -> CalibrationRuntime:
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
     from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
-    return ExecutionRuntime(
+    return CalibrationRuntime(
         RuntimeSettings(
             username="alice",
             chip_id="chip-x",

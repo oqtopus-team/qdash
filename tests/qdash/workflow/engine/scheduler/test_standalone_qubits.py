@@ -15,13 +15,13 @@ import pytest
 import yaml
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
-from qdash.workflow.engine.scheduler.cr_utils import (
+from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
+from qdash.workflow.engine.scheduler.cr.utils import (
     group_cr_pairs_by_conflict,
     split_fast_slow_pairs,
 )
-from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
-from qdash.workflow.engine.scheduler.one_qubit_types import BOX_STANDALONE
+from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
+from qdash.workflow.engine.scheduler.one_qubit.types import BOX_STANDALONE
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -251,7 +251,7 @@ def test_plugin_schedule_drops_pairs_outside_the_topology(
     tmp_path: Path, custom_filters: bool
 ) -> None:
     """Default and custom filter lists never schedule a qubit the topology does not define."""
-    from qdash.workflow.engine.scheduler.plugins import FrequencyDirectionalityFilter
+    from qdash.workflow.engine.scheduler.cr.plugins import FrequencyDirectionalityFilter
 
     couplings = ["0-17", "1-6", "2-99"]
     scheduler = _cr_scheduler(tmp_path, _mapping(), couplings)

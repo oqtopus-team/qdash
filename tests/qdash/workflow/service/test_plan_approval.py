@@ -9,9 +9,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.datamodel.calibration_pipeline import CalibrationPipelineSpec
 from qdash.datamodel.calibration_plan import (
-    ApprovedPipelinePlan,
+    ApprovedCalibrationPlan,
     canonical_json,
     content_differences,
     materialize_default_tasks,
@@ -19,9 +18,10 @@ from qdash.datamodel.calibration_plan import (
     review_digest,
     review_steps,
 )
+from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.datamodel.task_call import TaskCall, calls_json
-from qdash.workflow.service._internal.flows import pipeline_flow
-from qdash.workflow.service._internal.pipeline_runner import run_pipeline
+from qdash.workflow.service._internal.execution.steps_runner import run_steps
+from qdash.workflow.service._internal.flows import calibration_run_flow
 from qdash.workflow.service._internal.plan_approval import (
     ApprovedPlanCheck,
     PlanApprovalMismatch,
@@ -31,28 +31,63 @@ from qdash.workflow.service._internal.plan_approval import (
 from qdash.workflow.service._internal.spec_builder import build_steps, build_targets
 from qdash.workflow.service.steps import BringUp, GenerateCRSchedule
 from qdash.workflow.service.targets import QubitTargets
-from qdash.workflow.service.tasks import CHECK_1Q_TASKS, FULL_1Q_TASKS, FULL_2Q_TASKS
 from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fixtures
     chips_without_topology,
     mock_flow_session_deps,
-    pipeline_execution_env,
+    run_execution_env,
 )
-from tests.qdash.workflow.service.test_pipeline_flow import EVERY_STEP
+from tests.qdash.workflow.service.test_calibration_run_flow import EVERY_STEP
 from tests.qdash.workflow.service.test_transform_step_executions import _owner
 
+ONE_QUBIT_CHECK_CALLS = [
+    TaskCall(name="CheckRabi"),
+    TaskCall(name="CreateHPIPulse"),
+    TaskCall(name="CreatePIPulse"),
+]
+# A step may run one task twice; distinct call IDs tell the runs apart.
+ONE_QUBIT_FULL_CALLS = [
+    TaskCall(name="CheckRabi", call_id="rabi_check"),
+    TaskCall(name="CreateHPIPulse", call_id="hpi_pulse_check"),
+    TaskCall(name="CreatePIPulse", call_id="pi_pulse_check"),
+    TaskCall(name="CheckRabi", call_id="rabi"),
+    TaskCall(name="CreateHPIPulse", call_id="hpi_pulse"),
+    TaskCall(name="CheckHPIPulse"),
+    TaskCall(name="CreatePIPulse", call_id="pi_pulse"),
+    TaskCall(name="CheckPIPulse"),
+    TaskCall(name="CreateDRAGHPIPulse"),
+    TaskCall(name="CheckDRAGHPIPulse"),
+    TaskCall(name="CreateDRAGPIPulse"),
+    TaskCall(name="CheckDRAGPIPulse"),
+    TaskCall(name="ReadoutClassification"),
+    TaskCall(name="CheckT1Average"),
+    TaskCall(name="CheckT2EchoAverage"),
+    TaskCall(name="Check1QGateCoherenceLimit"),
+    TaskCall(name="RandomizedBenchmarking"),
+    TaskCall(name="X90InterleavedRandomizedBenchmarking"),
+]
+TWO_QUBIT_CALLS = [
+    TaskCall(name="CheckCrossResonance"),
+    TaskCall(name="CreateZX90"),
+    TaskCall(name="CheckZX90"),
+    TaskCall(name="CheckBellState"),
+    TaskCall(name="CheckBellStateTomography"),
+    TaskCall(name="Check2QGateCoherenceLimit"),
+    TaskCall(name="ZX90InterleavedRandomizedBenchmarking"),
+]
+
 # BringUp runs its catalog defaults until the plan writes them out; the other
-# steps list the standard task lists themselves.
+# steps list their calls themselves.
 DEFAULT_STEPS: list[dict[str, Any]] = [
     {"type": "ConfigureAll"},
     {"type": "BringUp", "step_id": "bringup_default"},
     {
         "type": "OneQubit",
         "step_id": "check_default",
-        "tasks": [{"name": "Configure"}, *calls_json(list(CHECK_1Q_TASKS))],
+        "tasks": [{"name": "Configure"}, *calls_json(ONE_QUBIT_CHECK_CALLS)],
     },
-    {"type": "OneQubit", "step_id": "fine_default", "tasks": calls_json(list(FULL_1Q_TASKS))},
+    {"type": "OneQubit", "step_id": "fine_default", "tasks": calls_json(ONE_QUBIT_FULL_CALLS)},
     {"type": "GenerateCRSchedule"},
-    {"type": "TwoQubit", "step_id": "two_default", "tasks": calls_json(list(FULL_2Q_TASKS))},
+    {"type": "TwoQubit", "step_id": "two_default", "tasks": calls_json(TWO_QUBIT_CALLS)},
     {
         "type": "TwoQubit",
         "step_id": "manual_zx",
@@ -63,22 +98,24 @@ DEFAULT_STEPS: list[dict[str, Any]] = [
 ]
 
 
-def _spec(steps: list[dict[str, Any]], **fields: Any) -> CalibrationPipelineSpec:
+def _spec(steps: list[dict[str, Any]], **fields: Any) -> CalibrationSpec:
     return materialize_default_tasks(
-        CalibrationPipelineSpec.model_validate(
+        CalibrationSpec.model_validate(
             {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": steps, **fields}
         )
     )
 
 
-def _approved(spec: CalibrationPipelineSpec, qids: list[str]) -> ApprovedPipelinePlan:
+def _approved(spec: CalibrationSpec, qids: list[str]) -> ApprovedCalibrationPlan:
     review = review_content(
         chip_id="chip-1", backend_name="qubex_emulator", spec=spec, target_qids=qids
     )
-    return ApprovedPipelinePlan(plan_id="cpp-1", review_digest=review_digest(review), review=review)
+    return ApprovedCalibrationPlan(
+        plan_id="cpp-1", review_digest=review_digest(review), review=review
+    )
 
 
-def _check(approved: ApprovedPipelinePlan, spec: CalibrationPipelineSpec, **observed: Any) -> None:
+def _check(approved: ApprovedCalibrationPlan, spec: CalibrationSpec, **observed: Any) -> None:
     steps = observed.pop("steps", build_steps(spec))
     ApprovedPlanCheck(approved)(
         targets=observed.pop("targets", build_targets(spec)),
@@ -220,9 +257,9 @@ def test_a_dispatched_spec_with_a_boolean_for_a_number_is_refused() -> None:
 
 def _run_flow(monkeypatch: pytest.MonkeyPatch, raw_spec: dict[str, Any], **kwargs: Any) -> Any:
     captured: dict[str, Any] = {}
-    monkeypatch.setattr(pipeline_flow, "get_run_logger", MagicMock)
+    monkeypatch.setattr(calibration_run_flow, "get_run_logger", MagicMock)
     monkeypatch.setattr(
-        pipeline_flow,
+        calibration_run_flow,
         "resolve_calib_context",
         MagicMock(return_value=SimpleNamespace(backend_name="qubex_emulator", project_id="p")),
     )
@@ -232,9 +269,9 @@ def _run_flow(monkeypatch: pytest.MonkeyPatch, raw_spec: dict[str, Any], **kwarg
         return fields
 
     run = MagicMock()
-    monkeypatch.setattr(pipeline_flow, "workflow_settings", settings)
-    monkeypatch.setattr(pipeline_flow, "run_calibration", run)
-    body = getattr(pipeline_flow.calibration_pipeline, "fn", pipeline_flow.calibration_pipeline)
+    monkeypatch.setattr(calibration_run_flow, "workflow_settings", settings)
+    monkeypatch.setattr(calibration_run_flow, "run_calibration", run)
+    body = getattr(calibration_run_flow.calibration_run, "fn", calibration_run_flow.calibration_run)
     body(username="alice", chip_id="chip-1", spec=raw_spec, **kwargs)
     return captured, run
 
@@ -279,25 +316,25 @@ def cr_scheduler(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 
 def _transform_plan(qids: list[str]) -> ApprovedPlanCheck:
-    spec = CalibrationPipelineSpec.model_validate(
+    spec = CalibrationSpec.model_validate(
         {"spec_version": 3, "targets": {"qids": ["0"]}, "steps": [{"type": "GenerateCRSchedule"}]}
     )
     review = review_content(
         chip_id="chip-1", backend_name="qubex_emulator", spec=spec, target_qids=qids
     )
     return ApprovedPlanCheck(
-        ApprovedPipelinePlan(plan_id="cpp-1", review_digest=review_digest(review), review=review)
+        ApprovedCalibrationPlan(plan_id="cpp-1", review_digest=review_digest(review), review=review)
     )
 
 
 def test_a_mismatch_stops_the_run_before_any_reservation_or_execution(
-    pipeline_execution_env: Any,  # noqa: F811
+    run_execution_env: Any,  # noqa: F811
     cr_scheduler: MagicMock,
 ) -> None:
-    env = pipeline_execution_env
+    env = run_execution_env
     session = _owner(env)
     with pytest.raises(PlanApprovalMismatch, match="target_qids"):
-        run_pipeline(
+        run_steps(
             session,
             QubitTargets(["0"]),
             steps=[GenerateCRSchedule()],
@@ -309,12 +346,12 @@ def test_a_mismatch_stops_the_run_before_any_reservation_or_execution(
 
 
 def test_a_matching_plan_runs(
-    pipeline_execution_env: Any,  # noqa: F811
+    run_execution_env: Any,  # noqa: F811
     cr_scheduler: MagicMock,
 ) -> None:
-    env = pipeline_execution_env
+    env = run_execution_env
     session = _owner(env)
-    run_pipeline(
+    run_steps(
         session,
         QubitTargets(["0"]),
         steps=[GenerateCRSchedule()],
@@ -337,7 +374,7 @@ def test_pipeline_flow_advertises_the_approved_plan_contract() -> None:
     from qdash.api.services.flow.dispatch import approved_plan_contract
     from qdash.datamodel.calibration_plan import APPROVED_PLAN_CONTRACT
 
-    hints = typing.get_type_hints(pipeline_flow.calibration_pipeline, include_extras=True)
+    hints = typing.get_type_hints(calibration_run_flow.calibration_run, include_extras=True)
     fields: dict[str, Any] = {"approved_plan": (hints["approved_plan"], None)}
     model = create_model("Parameters", **fields)
     schema = model.model_json_schema()

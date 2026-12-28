@@ -7,7 +7,7 @@
  */
 import type { AgentSessionChildExecution } from './agentSessionChildExecution';
 import type { CalibrationGroupAgentSession } from './calibrationGroupAgentSession';
-import type { CalibrationGroupPipelineRun } from './calibrationGroupPipelineRun';
+import type { CalibrationGroupRun } from './calibrationGroupRun';
 import type { ExecutionGroupItemAgentSession } from './executionGroupItemAgentSession';
 import type { ExecutionGroupItemCalibrationSession } from './executionGroupItemCalibrationSession';
 import type { ExecutionGroupItemExecution } from './executionGroupItemExecution';
@@ -36,10 +36,10 @@ export interface ExecutionGroupItem {
   children_omitted?: number;
   /** Set for a calibration session row */
   calibration_session?: ExecutionGroupItemCalibrationSession;
-  /** The row's latest pipeline runs (at most 20), oldest first */
-  pipeline_runs?: CalibrationGroupPipelineRun[];
+  /** The row's latest runs (at most 20), oldest first */
+  runs?: CalibrationGroupRun[];
   /** Earlier runs left out */
-  pipeline_runs_omitted?: number;
+  runs_omitted?: number;
   /** The row's latest admitted agent sessions (at most 20), oldest first */
   nested_agent_sessions?: CalibrationGroupAgentSession[];
   nested_agent_sessions_omitted?: number;

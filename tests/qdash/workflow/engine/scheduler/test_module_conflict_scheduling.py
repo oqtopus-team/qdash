@@ -15,13 +15,13 @@ import yaml
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.engine.scheduler.one_qubit_grouping import (
+from qdash.workflow.engine.scheduler.one_qubit.grouping import (
     build_mux_module_map,
     channel_physical_module,
     partition_muxes_by_module_conflict,
 )
-from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
-from qdash.workflow.engine.scheduler.one_qubit_types import (
+from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
+from qdash.workflow.engine.scheduler.one_qubit.types import (
     BOX_A,
     BOX_B,
     BOX_MIXED,
@@ -29,8 +29,8 @@ from qdash.workflow.engine.scheduler.one_qubit_types import (
     OneQubitScheduleResult,
     OneQubitStageInfo,
 )
-from qdash.workflow.service._internal import strategy
-from qdash.workflow.service._internal.one_qubit_stage_runner import OneQubitStageRunner
+from qdash.workflow.service._internal.execution import one_qubit_strategy
+from qdash.workflow.service._internal.execution.one_qubit_stage_runner import OneQubitStageRunner
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -357,7 +357,7 @@ def test_stage_runner_keeps_schedule_order_across_box_types(
 ) -> None:
     calls: list[list[list[str]]] = []
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
         _record_runs(calls),
     )
     # A box type may label non-adjacent waves; the runner must not regroup them.
@@ -387,7 +387,7 @@ def test_stage_runner_runs_generated_waves_conflict_free(
 ) -> None:
     calls: list[list[list[str]]] = []
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
         _record_runs(calls),
     )
     schedule = _scheduler(tmp_path, WIRING_64QV3).generate(_mux_range(range(16)))
@@ -407,21 +407,25 @@ def test_parallel_by_mux_strategy_runs_conflict_free_stages_in_order(
 ) -> None:
     calls: list[list[list[str]]] = []
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
         _record_runs(calls),
     )
     scheduler = _scheduler(tmp_path, _wave_wiring())
     monkeypatch.setattr(
-        strategy.OneQubitParallelByMuxStrategy, "_scheduler", lambda self, session: scheduler
+        one_qubit_strategy.OneQubitParallelByMuxStrategy,
+        "_scheduler",
+        lambda self, session: scheduler,
     )
     recorded: list[tuple[str, Any]] = []
     session: Any = SimpleNamespace(
         worker_spec=lambda: "worker",
         record_stage_result=lambda key, value: recorded.append((key, value)),
     )
-    config = strategy.OneQubitConfig(mux_ids=[0, 1, 2], exclude_qids=["2", "3"], plan=_plan())
+    config = one_qubit_strategy.OneQubitConfig(
+        mux_ids=[0, 1, 2], exclude_qids=["2", "3"], plan=_plan()
+    )
 
-    result = strategy.OneQubitParallelByMuxStrategy().execute(session, config)
+    result = one_qubit_strategy.OneQubitParallelByMuxStrategy().execute(session, config)
 
     assert calls == [[["0", "1"], ["8", "9", "10", "11"]], [["4", "5", "6", "7"]]]
     for groups in calls:

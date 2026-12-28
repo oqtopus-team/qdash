@@ -26,7 +26,7 @@ is read by the worker from the paths in the backend options. The manifest also s
 `Quantum Machines Calibration` flow template (`templates/qm_calibration.py`), which the Workflow
 Editor offers for the `qm` backend.
 
-![qdash-qm architecture: the QDash API image installs only the base package and reads the task source; the worker image installs the backend extra and runs the seven QUA tasks through QMBackend, which holds a cluster lease, submits programs to the QOP server and OPX cluster, loads the QuAM state read-only, and stores fitted outputs, figures, and raw data in QDash](architecture.svg)
+![qdash-qm architecture: the QDash API image installs only the base package and reads the task source; the worker image installs the worker extra and runs the seven QUA tasks through QMBackend, which holds a cluster lease, submits programs to the QOP server and OPX cluster, loads the QuAM state read-only, and stores fitted outputs, figures, and raw data in QDash](architecture.svg)
 
 The package follows the layout of the other QDash backend plugins:
 
@@ -41,18 +41,18 @@ The package follows the layout of the other QDash backend plugins:
 
 QDash supports Python `>=3.11,<3.14`, and so does this package. The base package depends on
 NumPy, PyYAML, and the plugin SDK only, so the API can discover the backend and list its tasks
-without the QM software. The `backend` extra adds `qm-qua>=1.2,<2` and `quam>=0.4,<1`.
+without the QM software. The `worker` extra adds `qm-qua>=1.2,<2` and `quam>=0.4,<1`.
 
 A QuAM state built with [quam-builder](https://github.com/qua-platform/quam-builder)
 (`FixedFrequencyQuam`, `FluxTunableQuam`) also needs `quam-builder` in the worker, because
-its components are quam-builder classes. It is not part of the `backend` extra; install the
+its components are quam-builder classes. It is not part of the `worker` extra; install the
 release the state was built with next to it (the sequences were exercised with quam-builder
 0.10).
 
 | Environment | Installs | What works |
 | --- | --- | --- |
 | QDash API, or a worker that does not run these tasks | QDash and `qdash-qm` (no extra) | Plugin discovery, the AST task catalog, `plugins.yaml` wiring, and the offline tests |
-| QDash workflow worker next to a cluster | QDash and `qdash-qm[backend]` | Everything above, plus the tasks on a real cluster |
+| QDash workflow worker next to a cluster | QDash and `qdash-qm[worker]` | Everything above, plus the tasks on a real cluster |
 
 Install the package into the API environment, or any environment that does not run the tasks:
 
@@ -63,7 +63,7 @@ uv pip install -e plugins/qdash-qm
 Install it with the extra into the worker environment that reaches the cluster:
 
 ```bash
-uv pip install -e 'plugins/qdash-qm[backend]'
+uv pip install -e 'plugins/qdash-qm[worker]'
 ```
 
 `uv pip install` changes the environment outside the lockfile, so a later `uv sync` removes the
@@ -73,15 +73,34 @@ package; reinstall it after each sync. Connecting the backend without the extra 
 ## Container images
 
 QDash publishes two images of this plugin under the same tags as the rest of the stack, for
-`linux/amd64` and `linux/arm64`; `deploy/compose.qm.yaml` runs them, as
+`linux/amd64` and `linux/arm64`. The overlay [`deploy/compose.yaml`](deploy/compose.yaml) in this
+directory runs them; an installation without a checkout downloads its identical copy
+`compose.qm.yaml`, as
 [the deploy guide](../../deploy/README.md#connect-a-quantum-machines-cluster) describes:
 
 | Image | Dockerfile | Contents |
 | --- | --- | --- |
 | `qdash-qm-api` | `Dockerfile.api` | `qdash-api` plus the base package (no qm-qua or QuAM), so the API lists the tasks and the Workflow Editor offers the template |
-| `qdash-qm-worker` | `Dockerfile` | `qdash-worker-base-py312` plus the `backend` extra, on the `qm-pool` work pool |
+| `qdash-qm-worker` | `Dockerfile` | `qdash-worker-base-py312` plus the `worker` extra, on the `qm-pool` work pool |
 
-Both build from this directory alone. To run local changes, or to add quam-builder for a state
+In a checkout, run the overlay from the repository root, over the root `compose.yaml`:
+
+```bash
+QM_HOST=qm-server.example QM_CLUSTER_NAME=my_cluster QM_STATE_DIR=./quam_state \
+  docker compose -f compose.yaml -f plugins/qdash-qm/deploy/compose.yaml up -d
+```
+
+To run the rest of the stack from source, name `-f deploy/compose.build.yaml` before the overlay
+and add `--build`; `api` and `qm-worker` still run the published images. Use one backend overlay
+at a time. The overlay's inline `plugins.yaml` replaces `./config.d` as the configuration override
+directory of `api` and the workers, so no file there takes effect on them while the overlay is in
+use.
+
+`QDASH_VERSION` tags the published images, such as `beta`, `latest`, or `1.13.0`. The wheels
+that `deploy/compose.build.yaml` builds take their optional PEP 440 version, such as
+`1.13.0+local`, from `QDASH_WHEEL_VERSION` instead.
+
+Both images build from this directory alone. To run local changes, or to add quam-builder for a state
 built with it, build them from the repository root under the names the overlay pulls:
 
 ```bash
@@ -312,16 +331,16 @@ The tests replace the QM runtime with an offline runner, so they run in the defa
 development environment without qm-qua or QuAM. From the repository root:
 
 ```bash
-nix develop -c env PYTHONPATH=plugins/qdash-qm/src \
+mise exec -- env PYTHONPATH=plugins/qdash-qm/src \
   uv run --no-sync pytest plugins/qdash-qm/tests -q
-nix develop -c uv run --no-sync ruff check plugins/qdash-qm
-nix develop -c sh -c 'cd plugins/qdash-qm && uv run --project ../.. --no-sync ty check src tests'
+mise exec -- uv run --no-sync ruff check plugins/qdash-qm
+mise exec -- sh -c 'cd plugins/qdash-qm && uv run --project ../.. --no-sync ty check src tests'
 ```
 
 `backend/runtime.py` imports `qm` and `quam` only inside `open_qm_runner`, and the program
 builders in `tasks/one_qubit_coarse/` and `tasks/measurement/` and the helpers in
 `tasks/qua_compat.py` import `qm.qua` only when called, so every plugin module imports without
-the `backend` extra. `tests/test_programs.py` runs the builders against
+the `worker` extra. `tests/test_programs.py` runs the builders against
 a recording stand-in for `qm.qua`. `tests/test_backend.py` checks that every plugin module
 except the flow template imports only `qdash.plugin_sdk` from QDash, that the template imports
 only the flow authoring API (`qdash.calibration`, `qdash.workflow`), and that no other module

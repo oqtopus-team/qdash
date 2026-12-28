@@ -5,14 +5,14 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.engine.scheduler.one_qubit_types import (
+from qdash.workflow.engine.scheduler.one_qubit.types import (
     MuxBatchScheduleResult,
     MuxBatchStepInfo,
     OneQubitScheduleResult,
     OneQubitStageInfo,
 )
-from qdash.workflow.service._internal.one_qubit_stage_runner import OneQubitStageRunner
-from qdash.workflow.service._internal.runtime import ExecutionRuntime
+from qdash.workflow.service._internal.execution.one_qubit_stage_runner import OneQubitStageRunner
+from qdash.workflow.service._internal.runtime import CalibrationRuntime
 from qdash.workflow.service._internal.settings import RuntimeSettings, WorkerLease, WorkerSpec
 from qdash.workflow.service._internal.types import CallResultDict
 
@@ -21,9 +21,9 @@ def _plan(*calls: TaskCall) -> StepCalls:
     return StepCalls(step_id="spectroscopy", calls=normalize_calls(calls))
 
 
-def _session(backend_name: str = "qubex") -> ExecutionRuntime:
+def _session(backend_name: str = "qubex") -> CalibrationRuntime:
     return cast(
-        "ExecutionRuntime",
+        "CalibrationRuntime",
         SimpleNamespace(
             username="alice",
             chip_id="144Q-test",
@@ -103,7 +103,7 @@ def test_execute_parallel_by_mux_schedule_hands_workers_the_owner_spec(
         return {qid: {"calls": [], "status": "success"} for group in mux_groups for qid in group}
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
         run_mux_calibrations_parallel,
     )
     schedule = _mux_schedule(("A", [["0", "4"], ["1"]]), ("B", [["8"]]))
@@ -152,7 +152,7 @@ class FakeBatchSession:
 
 def test_execute_simultaneous_spectroscopy_schedule_batches_current_session() -> None:
     session = FakeBatchSession()
-    runner = OneQubitStageRunner(cast("ExecutionRuntime", session))
+    runner = OneQubitStageRunner(cast("CalibrationRuntime", session))
     schedule = _batch_schedule(["0", "4"], ["1", "5"])
 
     result = runner.execute_simultaneous_spectroscopy_schedule(
@@ -171,7 +171,7 @@ def test_execute_simultaneous_spectroscopy_schedule_batches_current_session() ->
 
 def test_batch_repeats_a_call_per_batch_and_stops_only_the_failed_qubit() -> None:
     session = FakeBatchSession(failures={"coarse": {"0"}})
-    runner = OneQubitStageRunner(cast("ExecutionRuntime", session))
+    runner = OneQubitStageRunner(cast("CalibrationRuntime", session))
     schedule = _batch_schedule(["0", "4"])
 
     result = runner.execute_simultaneous_spectroscopy_schedule(
@@ -201,7 +201,7 @@ def test_batch_repeats_a_call_per_batch_and_stops_only_the_failed_qubit() -> Non
 def test_batch_preflight_rejects_input_overrides_and_non_batch_tasks(monkeypatch: Any) -> None:
     runner = OneQubitStageRunner(_session())
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.mux_execution.batch_capable_tasks",
+        "qdash.workflow.service._internal.execution.mux_execution.batch_capable_tasks",
         lambda backend: {"CheckQubitSpectroscopy": True, "CheckRabi": False},
     )
 
@@ -239,7 +239,9 @@ def test_batch_preflight_rejects_mux_level_tasks(task_name: str) -> None:
 
 def test_batch_capable_tasks_reads_the_task_registry() -> None:
     import qdash_qubex.tasks  # noqa: F401
-    from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
+    from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
+        batch_capable_tasks,
+    )
 
     capable = batch_capable_tasks("qubex")
     assert capable["CheckQubitSpectroscopy"] is True
@@ -251,7 +253,9 @@ def test_batch_capable_tasks_reads_the_task_registry() -> None:
 def test_fake_batch_preflight_rejects_a_task_without_a_batch_runner() -> None:
     import qdash_qubex_emulator.tasks  # noqa: F401 - registers the emulator tasks
     from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
+    from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
+        batch_capable_tasks,
+    )
 
     bring_up = BaseTask.registry["qubex_emulator"]["QubexEmulatorBringUp"]
     assert bring_up.supports_batch_run() is False
@@ -281,6 +285,6 @@ def test_step_preflight_rejects_a_mux_level_simultaneous_spectroscopy_plan(
     for step in (bad, ok):
         monkeypatch.setattr(step, "step_calls", lambda _session, step=step: _plan(*step.tasks))
 
-    ok.preflight(cast("ExecutionRuntime", session))
+    ok.preflight(cast("CalibrationRuntime", session))
     with pytest.raises(ValueError, match=r"CheckResonatorQubitMapping\): task is MUX-level"):
-        bad.preflight(cast("ExecutionRuntime", session))
+        bad.preflight(cast("CalibrationRuntime", session))

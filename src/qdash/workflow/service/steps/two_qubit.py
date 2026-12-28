@@ -9,7 +9,7 @@ This module defines steps for 2-qubit calibration:
 runs the step's ``rounds`` of directed pairs exactly as written (see
 :mod:`qdash.datamodel.two_qubit_execution_mode`).
 
-Automatic pairs come from the pipeline targets. With ``CouplingTargets`` the
+Automatic pairs come from the run's targets. With ``CouplingTargets`` the
 scheduler groups exactly the listed directed pairs whose qubits are still
 candidates; it never adds, reverses or replaces a pair. With qubit or MUX
 targets it generates pairs from the candidate qubits.
@@ -56,7 +56,7 @@ def _run_coupling_groups(
     pairs; pairs within a group run in parallel processes, each running the
     plan's calls in order without waiting for the other pairs.
     """
-    from qdash.workflow.service._internal.scheduling_tasks import (
+    from qdash.workflow.service._internal.execution.parallel_tasks import (
         run_coupling_calibrations_parallel,
     )
 
@@ -151,7 +151,7 @@ class GenerateCRSchedule(TransformStep):
     steps reuse the groups, leaving out pairs whose qubits a later filter
     removed; they do not regroup them.
 
-    The pairs depend on the pipeline targets:
+    The pairs depend on the run's targets:
 
     - ``CouplingTargets``: exactly the listed directed pairs whose qubits are
       still candidates, in their written direction. ``inverse=True`` is
@@ -265,8 +265,14 @@ class TwoQubit(CalibrationStep):
     exactly as written instead, and ``max_parallel_ops`` is rejected.
 
     Example:
-        # The full two-qubit calibration
-        TwoQubit(tasks=FULL_2Q_TASKS)
+        # Cross resonance, then the ZX90 pulse
+        TwoQubit(
+            tasks=[
+                TaskCall(name="CheckCrossResonance"),
+                TaskCall(name="CreateZX90"),
+                TaskCall(name="CheckZX90"),
+            ]
+        )
 
         # Run ZX90 calibration twice with different settings
         TwoQubit(
@@ -334,9 +340,9 @@ class TwoQubit(CalibrationStep):
 
     @override
     def preflight(self, session: StepRuntime) -> None:
-        """Check manual rounds against the chip before the pipeline starts."""
+        """Check manual rounds against the chip before the run starts."""
         if self._rounds is not None:
-            from qdash.workflow.service._internal.manual_rounds import check_pair_rounds
+            from qdash.workflow.service._internal.execution.manual_rounds import check_pair_rounds
 
             check_pair_rounds(session, self._rounds, step=self.name)
 
@@ -392,7 +398,7 @@ class TwoQubit(CalibrationStep):
         self, session: StepRuntime, ctx: StepContext, plan: StepCalls
     ) -> TargetResultsMap:
         """Run manual rounds after checking them against the current candidate qubits."""
-        from qdash.workflow.service._internal.manual_rounds import run_pair_rounds
+        from qdash.workflow.service._internal.execution.manual_rounds import run_pair_rounds
 
         if "cr_schedule" in ctx.metadata:
             get_run_logger().info(

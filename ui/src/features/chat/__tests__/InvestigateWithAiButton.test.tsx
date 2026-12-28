@@ -1,5 +1,8 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
+
+import { expectNoA11yViolations } from "@/test/a11y";
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 
 import { InvestigateWithAiButton } from "../InvestigateWithAiButton";
 
@@ -10,8 +13,14 @@ vi.mock("@/contexts/ChatDockContext", () => ({
   useOptionalChatDock: () => dock,
 }));
 
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
+
 afterEach(() => {
   cleanup();
+  resetFeatures();
   investigate.mockClear();
   dock = { investigate };
 });
@@ -31,6 +40,19 @@ describe("InvestigateWithAiButton", () => {
     expect(investigate).toHaveBeenCalledTimes(1);
     expect(investigate).toHaveBeenCalledWith(target, "mini");
     expect(onCardClick).not.toHaveBeenCalled();
+  });
+
+  it("is disabled with the reason on a server without the Agent Runtime", async () => {
+    setFeatureUnavailable("agent_runtime", "Docker Compose only.");
+    const { container } = render(<InvestigateWithAiButton target={{ executionId: "exec-1" }} />);
+
+    const button = screen.getByRole("button", { name: "Investigate with AI" });
+    expect(button).toBeDisabled();
+    expect(button).toHaveAccessibleDescription("Docker Compose only.");
+    // The button itself takes no pointer or focus; what surrounds it shows the reason.
+    act(() => screen.getByRole("group").focus());
+    expect(screen.getByRole("tooltip")).toHaveTextContent("Docker Compose only.");
+    await expectNoA11yViolations(container);
   });
 
   it("renders nothing without an execution or without the chat dock", () => {

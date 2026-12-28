@@ -2,12 +2,18 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
+
 import { EvaluationPromptPreview } from "../EvaluationPromptPreview";
 
 const { customInstance, projectState } = vi.hoisted(() => ({
   customInstance: vi.fn(),
   projectState: { canEdit: false },
 }));
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
 vi.mock("@/lib/api/custom-instance", () => ({ customInstance }));
 vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => projectState }));
 
@@ -78,10 +84,21 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetFeatures();
   vi.clearAllMocks();
 });
 
 describe("EvaluationPromptPreview", () => {
+  it("asks nothing and gives the reason on a server without the Agent Runtime", () => {
+    setFeatureUnavailable("agent_runtime", "Docker Compose only.");
+    renderPreview();
+
+    const preview = screen.getByRole("button", { name: "Preview" });
+    expect(preview).toBeDisabled();
+    expect(preview).toHaveAccessibleDescription(/Docker Compose only\./);
+    expect(customInstance).not.toHaveBeenCalled();
+  });
+
   it("builds the prompts on demand and shows one block per question", async () => {
     renderPreview();
     expect(customInstance).not.toHaveBeenCalled();

@@ -30,8 +30,11 @@ import type {
   DownloadMetricsPdfParams,
   GetChipMetricsParams,
   GetCouplingMetricHistoryParams,
+  GetCouplingMetricSeriesParams,
   GetQubitMetricHistoryParams,
+  GetQubitMetricSeriesParams,
   HTTPValidationError,
+  MetricSeriesResponse,
   MetricsConfig,
   OperationErrorDetail,
   QubitMetricHistoryResponse
@@ -525,6 +528,230 @@ export function useGetCouplingMetricHistory<TData = Awaited<ReturnType<typeof ge
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetCouplingMetricHistoryQueryOptions(chipId,couplingId,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Get the chart points of one metric for a qubit, newest first.
+ *
+ * Returns the same points as `/chips/{chip_id}/qubits/{qid}/history` with the value,
+ * its unit and uncertainty, the source task and execution, and the exclusion state, but
+ * without task parameters.
+ * @summary Get a compact qubit metric series
+ */
+export const getQubitMetricSeries = (
+    chipId: string,
+    qid: string,
+    params: GetQubitMetricSeriesParams,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<MetricSeriesResponse>(
+      {url: `/metrics/chips/${chipId}/qubits/${qid}/series`, method: 'GET',
+        params, signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetQubitMetricSeriesQueryKey = (chipId: string,
+    qid: string,
+    params?: GetQubitMetricSeriesParams,) => {
+    return [
+    `/metrics/chips/${chipId}/qubits/${qid}/series`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetQubitMetricSeriesQueryOptions = <TData = Awaited<ReturnType<typeof getQubitMetricSeries>>, TError = HTTPValidationError>(chipId: string,
+    qid: string,
+    params: GetQubitMetricSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQubitMetricSeries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetQubitMetricSeriesQueryKey(chipId,qid,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getQubitMetricSeries>>> = ({ signal }) => getQubitMetricSeries(chipId,qid,params, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: chipId !== null && chipId !== undefined && qid !== null && qid !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getQubitMetricSeries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetQubitMetricSeriesQueryResult = NonNullable<Awaited<ReturnType<typeof getQubitMetricSeries>>>
+export type GetQubitMetricSeriesQueryError = HTTPValidationError
+
+
+export function useGetQubitMetricSeries<TData = Awaited<ReturnType<typeof getQubitMetricSeries>>, TError = HTTPValidationError>(
+ chipId: string,
+    qid: string,
+    params: GetQubitMetricSeriesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQubitMetricSeries>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getQubitMetricSeries>>,
+          TError,
+          Awaited<ReturnType<typeof getQubitMetricSeries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQubitMetricSeries<TData = Awaited<ReturnType<typeof getQubitMetricSeries>>, TError = HTTPValidationError>(
+ chipId: string,
+    qid: string,
+    params: GetQubitMetricSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQubitMetricSeries>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getQubitMetricSeries>>,
+          TError,
+          Awaited<ReturnType<typeof getQubitMetricSeries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetQubitMetricSeries<TData = Awaited<ReturnType<typeof getQubitMetricSeries>>, TError = HTTPValidationError>(
+ chipId: string,
+    qid: string,
+    params: GetQubitMetricSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQubitMetricSeries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get a compact qubit metric series
+ */
+
+export function useGetQubitMetricSeries<TData = Awaited<ReturnType<typeof getQubitMetricSeries>>, TError = HTTPValidationError>(
+ chipId: string,
+    qid: string,
+    params: GetQubitMetricSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getQubitMetricSeries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetQubitMetricSeriesQueryOptions(chipId,qid,params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Get the chart points of one metric for a coupling, newest first.
+ *
+ * Returns the same points as `/chips/{chip_id}/couplings/{coupling_id}/history` with the value,
+ * its unit and uncertainty, the source task and execution, and the exclusion state, but
+ * without task parameters. The `qid` field holds the coupling ID.
+ * @summary Get a compact coupling metric series
+ */
+export const getCouplingMetricSeries = (
+    chipId: string,
+    couplingId: string,
+    params: GetCouplingMetricSeriesParams,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<MetricSeriesResponse>(
+      {url: `/metrics/chips/${chipId}/couplings/${couplingId}/series`, method: 'GET',
+        params, signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetCouplingMetricSeriesQueryKey = (chipId: string,
+    couplingId: string,
+    params?: GetCouplingMetricSeriesParams,) => {
+    return [
+    `/metrics/chips/${chipId}/couplings/${couplingId}/series`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getGetCouplingMetricSeriesQueryOptions = <TData = Awaited<ReturnType<typeof getCouplingMetricSeries>>, TError = HTTPValidationError>(chipId: string,
+    couplingId: string,
+    params: GetCouplingMetricSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCouplingMetricSeries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetCouplingMetricSeriesQueryKey(chipId,couplingId,params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCouplingMetricSeries>>> = ({ signal }) => getCouplingMetricSeries(chipId,couplingId,params, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: chipId !== null && chipId !== undefined && couplingId !== null && couplingId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getCouplingMetricSeries>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetCouplingMetricSeriesQueryResult = NonNullable<Awaited<ReturnType<typeof getCouplingMetricSeries>>>
+export type GetCouplingMetricSeriesQueryError = HTTPValidationError
+
+
+export function useGetCouplingMetricSeries<TData = Awaited<ReturnType<typeof getCouplingMetricSeries>>, TError = HTTPValidationError>(
+ chipId: string,
+    couplingId: string,
+    params: GetCouplingMetricSeriesParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCouplingMetricSeries>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCouplingMetricSeries>>,
+          TError,
+          Awaited<ReturnType<typeof getCouplingMetricSeries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCouplingMetricSeries<TData = Awaited<ReturnType<typeof getCouplingMetricSeries>>, TError = HTTPValidationError>(
+ chipId: string,
+    couplingId: string,
+    params: GetCouplingMetricSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCouplingMetricSeries>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getCouplingMetricSeries>>,
+          TError,
+          Awaited<ReturnType<typeof getCouplingMetricSeries>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetCouplingMetricSeries<TData = Awaited<ReturnType<typeof getCouplingMetricSeries>>, TError = HTTPValidationError>(
+ chipId: string,
+    couplingId: string,
+    params: GetCouplingMetricSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCouplingMetricSeries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get a compact coupling metric series
+ */
+
+export function useGetCouplingMetricSeries<TData = Awaited<ReturnType<typeof getCouplingMetricSeries>>, TError = HTTPValidationError>(
+ chipId: string,
+    couplingId: string,
+    params: GetCouplingMetricSeriesParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCouplingMetricSeries>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetCouplingMetricSeriesQueryOptions(chipId,couplingId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

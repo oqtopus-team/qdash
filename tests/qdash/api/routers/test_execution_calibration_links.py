@@ -16,11 +16,11 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_session import CalibrationAdmission
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import CalibrationPipelineRunDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.pipeline_launch import PipelineLaunchDocument
+from qdash.dbmodel.run import RunDocument
+from qdash.dbmodel.run_launch import RunLaunchDocument
 from tests.qdash.api._legacy_records import make_standalone_agent_session
-from tests.qdash.api.routers.test_calibration_pipeline import good_spec
+from tests.qdash.api.routers.test_calibration_run import good_spec
 from tests.qdash.api.routers.test_calibration_sessions import (
     CHIP,
     OTHER_CHIP,
@@ -34,7 +34,7 @@ from tests.qdash.api.routers.test_calibration_sessions import (
     prefect,
 )
 
-AGENT_TOOL = {"source": "agent_tool", "tool": "qdash_run_pipeline", "client": "pi-qdash"}
+AGENT_TOOL = {"source": "agent_tool", "tool": "qdash_run_calibration", "client": "pi-qdash"}
 
 
 def _execute(
@@ -50,7 +50,7 @@ def _execute(
         body["idempotency_key"] = key or "run-1"
     if origin is not None:
         body["reported_origin"] = origin
-    return test_client.post("/calibration-pipelines/execute", headers=_headers(), json=body)
+    return test_client.post("/calibration-runs/execute", headers=_headers(), json=body)
 
 
 def _plain_execution(
@@ -128,10 +128,13 @@ class TestOrdinaryExecutions:
         _step_execution(response.json()["execution_id"], "flow-plain", 1, "completed")
         row = _list(test_client)[response.json()["execution_id"]]
         assert row["calibration_session"]["calibration_session_id"] == automatic
-        assert row["calibration_session"]["pipeline_run_id"] == response.json()["pipeline_run_id"]
+        assert (
+            row["calibration_session"]["calibration_run_id"]
+            == response.json()["calibration_run_id"]
+        )
         # Grouping reports no origin: nothing was reported.
         assert row["reported_origin"] is None
-        assert PipelineLaunchDocument.find_all().count() == 0
+        assert RunLaunchDocument.find_all().count() == 0
 
 
 @pytest.mark.usefixtures("lab")
@@ -141,7 +144,7 @@ class TestPipelineMembership:
         with prefect(["flow-a"]):
             response = _execute(test_client, session_id=session_id)
         assert response.status_code == 202, response.text
-        run_id = response.json()["pipeline_run_id"]
+        run_id = response.json()["calibration_run_id"]
         first = response.json()["execution_id"]
         _step_execution(first, "flow-a", 1, "completed")
         _step_execution("step-3", "flow-a", 3, "running")
@@ -154,8 +157,8 @@ class TestPipelineMembership:
                 "chip_id": CHIP,
                 "objective": "Bring up qubits 0 and 1",
                 "status": "open",
-                "via": "pipeline_run",
-                "pipeline_run_id": run_id,
+                "via": "calibration_run",
+                "calibration_run_id": run_id,
                 "agent_session_id": None,
             }
             # Membership is no claim about who ran it.
@@ -169,11 +172,11 @@ class TestPipelineMembership:
         [row] = items
         assert row["kind"] == "calibration_session"
         assert row["calibration_session"]["calibration_session_id"] == session_id
-        [run] = row["pipeline_runs"]
+        [run] = row["runs"]
         assert run["run_id"] == run_id
         steps = {e["execution_id"]: e for e in run["executions"]}
         assert set(steps) == {first, "step-3"}
-        assert steps["step-3"]["calibration_session"]["pipeline_run_id"] == run_id
+        assert steps["step-3"]["calibration_session"]["calibration_run_id"] == run_id
 
     def test_other_chip_project_or_flow_run_is_not_a_member(self, test_client):
         session_id = _create_session(test_client)
@@ -197,7 +200,7 @@ class TestPipelineMembership:
         second = _create_session(test_client)
         with prefect(["flow-a"]):
             assert _execute(test_client, session_id=first).status_code == 202
-        [run] = CalibrationPipelineRunDocument.find_all().run()
+        [run] = RunDocument.find_all().run()
         clash = run.model_copy(
             update={
                 "id": None,
@@ -221,7 +224,7 @@ class TestReportedOrigin:
         execution_id = response.json()["execution_id"]
         _step_execution(execution_id, "flow-tool", 1, "completed")
         _step_execution("step-3", "flow-tool", 3, "running")
-        [launch] = PipelineLaunchDocument.find_all().run()
+        [launch] = RunLaunchDocument.find_all().run()
         assert launch.requested_by == "owner"
         assert launch.flow_run_id == "flow-tool"
 
@@ -248,7 +251,7 @@ class TestReportedOrigin:
         assert row["reported_origin"] == AGENT_TOOL
         assert row["calibration_session"]["calibration_session_id"] == session_id
         [run] = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers()).json()[
-            "pipeline_runs"
+            "runs"
         ]
         assert run["reported_origin"] == AGENT_TOOL
 
@@ -257,7 +260,7 @@ class TestReportedOrigin:
         with prefect(["flow-manual"]):
             assert _execute(test_client, session_id=session_id).status_code == 202
         [run] = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers()).json()[
-            "pipeline_runs"
+            "runs"
         ]
         assert run["reported_origin"] is None
 
@@ -300,7 +303,7 @@ class TestAgentSessionMembership:
         assert row["agent_session"]["linked"] is True
         assert row["calibration_session"]["via"] == "agent_session"
         assert row["calibration_session"]["agent_session_id"] == agent_id
-        assert row["calibration_session"]["pipeline_run_id"] is None
+        assert row["calibration_session"]["calibration_run_id"] is None
         assert (
             _detail(test_client, "agent-exec")["calibration_session"] == row["calibration_session"]
         )

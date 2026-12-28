@@ -9,16 +9,23 @@ from unittest.mock import Mock, patch
 import plotly.graph_objects as go
 import plotly.io as pio
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from qdash.api.app.error_handlers import register_error_handlers
+from qdash.api.dependencies import get_manual_update_service
 from qdash.api.lib.backend_manifest import (
     BackendManifest,
     clear_backend_manifest_cache,
     register_backend_manifest,
 )
+from qdash.api.lib.errors import ValidationError as InvalidRequestError
+from qdash.api.lib.project import get_project_context_editor
+from qdash.api.routers.calibration import router as calibration_router
 from qdash.api.schemas.calibration import ManualParameterUpdateRequest
 from qdash.api.services.manual_update_service import ManualUpdateService
+from qdash.common.config.path_resolver import to_portable_calib_data_paths
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.coupling import CouplingDocument
@@ -184,13 +191,15 @@ def test_manual_update_requires_source_task(correction_point: dict[str, float] |
 def test_persistence_failure_does_not_update_calibration_and_removes_artifacts(
     tmp_path: Path,
     init_db: Any,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
     png_path = tmp_path / "correction.png"
     json_path = tmp_path / "correction.json"
     png_path.touch()
     json_path.touch()
 
-    qubit_repo = Mock()
+    calibration_state = Mock()
     activity = SimpleNamespace(activity_id="activity", status="running", ended_at=None, save=Mock())
     activity_repo = Mock()
     activity_repo.create_activity.return_value = activity
@@ -199,7 +208,7 @@ def test_persistence_failure_does_not_update_calibration_and_removes_artifacts(
     param_version_repo.get_by_task.return_value = []
     relation_repo = Mock()
     service = ManualUpdateService(
-        qubit_repo=qubit_repo,
+        calibration_state=calibration_state,
         activity_repo=activity_repo,
         param_version_repo=param_version_repo,
         relation_repo=relation_repo,
@@ -223,13 +232,14 @@ def test_persistence_failure_does_not_update_calibration_and_removes_artifacts(
     ):
         service.update_parameters(_request(), "project", "tester")
 
-    qubit_repo.update_calib_data.assert_not_called()
+    calibration_state.apply_parameters.assert_not_called()
     assert activity.status == "failed"
     assert not png_path.exists()
     assert not json_path.exists()
 
 
-def test_save_correction_figure_persists_marker_artifacts(tmp_path) -> None:
+def test_save_correction_figure_persists_marker_artifacts(tmp_path, monkeypatch) -> None:
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
     figure_dir = tmp_path / "fig"
     figure_dir.mkdir()
     source_path = figure_dir / "source.json"
@@ -249,6 +259,156 @@ def test_save_correction_figure_persists_marker_artifacts(tmp_path) -> None:
     assert corrected.data[-1].name == "Manual correction"
     assert list(corrected.data[-1].x) == [9.95]
     assert list(corrected.data[-1].y) == [-25.0]
+
+
+@pytest.mark.parametrize("stored", ["relative", "absolute"])
+def test_a_correction_figure_is_read_and_removed_by_its_stored_path(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stored: str
+) -> None:
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
+    source_path = tmp_path / "alice" / "fig" / "source.json"
+    source_path.parent.mkdir(parents=True)
+    go.Figure(go.Scatter(x=[1], y=[1])).write_json(source_path)
+    path = str(source_path) if stored == "absolute" else "alice/fig/source.json"
+
+    png_paths, json_paths = ManualUpdateService._save_correction_figure(
+        source_doc=_source(json_figure_path=[path]),  # ty: ignore[invalid-argument-type]
+        request=_request(correction_point={"x": 1.0, "y": 1.0}),
+    )
+    written = [Path(item) for item in (*png_paths, *json_paths)]
+    assert written
+    assert all(item.is_file() and item.is_absolute() for item in written)
+
+    if stored == "relative":
+        png_paths = to_portable_calib_data_paths(png_paths)
+        json_paths = to_portable_calib_data_paths(json_paths)
+    ManualUpdateService._remove_correction_artifacts(png_paths, json_paths)
+
+    assert not any(item.exists() for item in written)
+    assert source_path.exists()
+
+
+@pytest.mark.parametrize("stored", ["absolute", "symlink", "traversal"])
+def test_a_correction_never_reaches_files_outside_calibration_data(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, stored: str
+) -> None:
+    """Neither the source figure, the new figures, nor the rollback leaves the tree."""
+    calib_data, outside = tmp_path / "calib_data", tmp_path / "outside"
+    calib_data.mkdir()
+    outside.mkdir()
+    (calib_data / "linked").symlink_to(outside)
+    monkeypatch.setenv("CALIB_DATA_PATH", str(calib_data))
+    secret = outside / "source.json"
+    go.Figure(go.Scatter(x=[1], y=[1])).write_json(secret)
+    path = {
+        "absolute": str(secret),
+        "symlink": "linked/source.json",
+        "traversal": "../outside/source.json",
+    }[stored]
+
+    with pytest.raises(HTTPException) as excinfo:
+        ManualUpdateService._save_correction_figure(
+            source_doc=_source(json_figure_path=[path]),  # ty: ignore[invalid-argument-type]
+            request=_request(correction_point={"x": 1.0, "y": 1.0}),
+        )
+    ManualUpdateService._remove_correction_artifacts([path], [path])
+
+    assert excinfo.value.status_code == 404
+    assert list(outside.iterdir()) == [secret]
+
+
+def _two_roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Path, Path]:
+    """The active calibration data root, and another one files may be read from."""
+    active, other = (tmp_path / "native").resolve(), (tmp_path / "container").resolve()
+    active.mkdir()
+    other.mkdir()
+    monkeypatch.setattr("qdash.common.config.path_resolver.CALIB_DATA_BASE", other)
+    monkeypatch.setenv("CALIB_DATA_PATH", str(active))
+    return active, other
+
+
+@pytest.mark.parametrize("dangling", [True, False])
+def test_a_correction_is_not_written_through_a_symlinked_output_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, dangling: bool
+) -> None:
+    calib_data, outside = tmp_path / "calib_data", tmp_path / "outside"
+    figures = calib_data / "fig"
+    figures.mkdir(parents=True)
+    outside.mkdir()
+    monkeypatch.setenv("CALIB_DATA_PATH", str(calib_data))
+    go.Figure(go.Scatter(x=[1], y=[1])).write_json(figures / "source.json")
+    for extension in ("json", "png"):
+        target = outside / f"target.{extension}"
+        if not dangling:
+            target.write_text("untouched")
+        (figures / f"ManualParameterEdit_4_0.{extension}").symlink_to(target)
+
+    png_paths, json_paths = ManualUpdateService._save_correction_figure(
+        source_doc=_source(json_figure_path=["fig/source.json"]),  # ty: ignore[invalid-argument-type]
+        request=_request(correction_point={"x": 1.0, "y": 1.0}),
+    )
+
+    assert [Path(path).name for path in json_paths] == ["ManualParameterEdit_4_0_1.json"]
+    assert all(not Path(path).is_symlink() for path in (*png_paths, *json_paths))
+    assert [path.read_text() for path in outside.iterdir()] == (
+        [] if dangling else ["untouched"] * 2
+    )
+
+
+def test_a_correction_of_a_figure_in_another_root_is_written_to_the_active_one(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    active, other = _two_roots(tmp_path, monkeypatch)
+    source = other / "alice" / "fig" / "source.json"
+    source.parent.mkdir(parents=True)
+    go.Figure(go.Scatter(x=[1], y=[1])).write_json(source)
+
+    _, json_paths = ManualUpdateService._save_correction_figure(
+        source_doc=_source(json_figure_path=[str(source)]),  # ty: ignore[invalid-argument-type]
+        request=_request(correction_point={"x": 1.0, "y": 1.0}),
+    )
+
+    assert [Path(path).parent for path in json_paths] == [active / "alice" / "fig"]
+    assert list(source.parent.iterdir()) == [source]
+
+
+def test_a_correction_is_refused_when_its_active_directory_links_outside(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    active, other = _two_roots(tmp_path, monkeypatch)
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (active / "fig").symlink_to(outside)
+    (other / "fig").mkdir()
+    source = other / "fig" / "source.json"
+    go.Figure(go.Scatter(x=[1], y=[1])).write_json(source)
+
+    with pytest.raises(HTTPException) as excinfo:
+        ManualUpdateService._save_correction_figure(
+            source_doc=_source(json_figure_path=[str(source)]),  # ty: ignore[invalid-argument-type]
+            request=_request(correction_point={"x": 1.0, "y": 1.0}),
+        )
+
+    assert excinfo.value.status_code == 404
+    assert list(outside.iterdir()) == []
+
+
+@pytest.mark.parametrize("form", ["relative", "through-link", "absolute"])
+def test_a_rollback_never_removes_a_file_of_another_root(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, form: str
+) -> None:
+    active, other = _two_roots(tmp_path, monkeypatch)
+    (other / "correction.png").touch()
+    (active / "linked").symlink_to(other)
+    path = {
+        "relative": "correction.png",
+        "through-link": "linked/correction.png",
+        "absolute": str(other / "correction.png"),
+    }[form]
+
+    ManualUpdateService._remove_correction_artifacts([path], [])
+
+    assert (other / "correction.png").exists()
 
 
 @pytest.fixture
@@ -634,6 +794,57 @@ def test_yaml_failure_does_not_update_database(manual_backend):
     assert history.status == "failed"
 
 
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {"readout_frequency": {"value": float("nan")}},
+        {"readout_frequency": {"value": float("inf")}},
+        {"readout_frequency": {"value": "NaN"}},
+        {"readout_frequency": {"value": "1e9999"}},
+        {"readout_frequency": {"value": True}},
+        {"readout_frequency": {"value": [True, "NaN"]}},
+        {"readout_frequency": {"value": {"nested": True}}},
+        {"readout_frequency": {"value": 10.1, "error": [0.1]}},
+        {},
+    ],
+    ids=repr,
+)
+def test_an_invalid_or_empty_edit_is_refused_before_any_write(
+    manual_backend, monkeypatch, parameters
+):
+    service, path = manual_backend
+    before = path.read_bytes()
+    events: list[Any] = []
+    monkeypatch.setattr("qdash.api.services.manual_update_service.emit_event", events.append)
+
+    with pytest.raises(InvalidRequestError) as refused:
+        service.update_parameters(_request(parameters=parameters), "project", "tester")
+
+    assert refused.value.status_code == 400
+    assert path.read_bytes() == before
+    assert _qubit_data()["readout_frequency"]["value"] == 9.0
+    assert TaskResultHistoryDocument.find_one({"name": "ManualParameterEdit"}).run() is None
+    assert ActivityDocument.find_one({"task_name": "ManualParameterEdit"}).run() is None
+    assert events == []
+
+
+def test_an_invalid_edit_is_an_http_400(manual_backend):
+    service, _ = manual_backend
+    app = FastAPI()
+    register_error_handlers(app)
+    app.include_router(calibration_router)
+    app.dependency_overrides[get_manual_update_service] = lambda: service
+    app.dependency_overrides[get_project_context_editor] = lambda: SimpleNamespace(
+        project_id="project", user=SimpleNamespace(username="tester")
+    )
+    request = _request(parameters={"readout_frequency": {"value": True}})
+
+    response = TestClient(app).patch("/calibrations/parameters", json=request.model_dump())
+
+    assert response.status_code == 400
+    assert "readout_frequency" in response.json()["detail"]
+
+
 @pytest.mark.parametrize("missing", [False, True])
 def test_database_failure_restores_yaml(manual_backend, missing):
     service, path = manual_backend
@@ -642,7 +853,7 @@ def test_database_failure_restores_yaml(manual_backend, missing):
         path.unlink()
     with (
         patch.object(
-            service._qubit_repo, "update_calib_data", side_effect=RuntimeError("DB failed")
+            service._calibration_state, "apply_parameters", side_effect=RuntimeError("DB failed")
         ),
         pytest.raises(RuntimeError, match="DB failed"),
     ):
@@ -672,7 +883,9 @@ def test_failure_after_database_write_restores_database_and_yaml(manual_backend)
     before = path.read_bytes()
     with (
         patch.object(
-            QubitHistoryDocument, "create_history", side_effect=RuntimeError("history failed")
+            QubitHistoryDocument,
+            "create_history_at_revision",
+            side_effect=RuntimeError("history failed"),
         ),
         pytest.raises(RuntimeError, match="history failed"),
     ):
@@ -743,7 +956,7 @@ def test_coupling_update_and_rollback_use_coupling_label(manual_backend, history
         with (
             patch.object(
                 CouplingHistoryDocument,
-                "create_history",
+                "create_history_at_revision",
                 side_effect=RuntimeError("history failed"),
             ),
             pytest.raises(RuntimeError, match="history failed"),
@@ -770,7 +983,7 @@ def test_a_failed_edit_records_no_parameter_version(manual_backend, failure):
         )
         if failure == "yaml"
         else patch.object(
-            service._qubit_repo, "update_calib_data", side_effect=RuntimeError("DB failed")
+            service._calibration_state, "apply_parameters", side_effect=RuntimeError("DB failed")
         )
     )
     with (
@@ -807,6 +1020,7 @@ def test_a_provenance_failure_keeps_the_committed_edit(
     json_path = tmp_path / "correction.json"
     png_path.touch()
     json_path.touch()
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
     monkeypatch.setattr(
         service,
         "_save_correction_figure",
@@ -828,7 +1042,8 @@ def test_a_provenance_failure_keeps_the_committed_edit(
     task_result = TaskResultHistoryDocument.find_one({"task_id": result.task_id}).run()
     assert task_result is not None
     assert task_result.status != "failed"
-    assert task_result.figure_path == [str(png_path)]
+    assert task_result.figure_path == ["correction.png"]
+    assert task_result.json_figure_path == ["correction.json"]
     activity = ActivityDocument.find_one({"activity_id": result.provenance_activity_id}).run()
     assert activity is not None
     assert activity.status == "completed"
@@ -846,6 +1061,7 @@ def test_an_activity_completion_failure_keeps_the_committed_edit(
     json_path = tmp_path / "correction.json"
     png_path.touch()
     json_path.touch()
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
     monkeypatch.setattr(
         service,
         "_save_correction_figure",
@@ -870,7 +1086,8 @@ def test_an_activity_completion_failure_keeps_the_committed_edit(
     task_result = TaskResultHistoryDocument.find_one({"task_id": result.task_id}).run()
     assert task_result is not None
     assert task_result.status == "completed"
-    assert task_result.figure_path == [str(png_path)]
+    assert task_result.figure_path == ["correction.png"]
+    assert task_result.json_figure_path == ["correction.json"]
     assert png_path.exists()
     assert json_path.exists()
     assert [event.source for event in events] == ["manual_edit"]

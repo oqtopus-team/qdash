@@ -16,14 +16,12 @@ import pytest
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import (
-    CalibrationDecisionDocument,
-    CalibrationPipelineRunDocument,
-)
+from qdash.dbmodel.calibration_session import CalibrationDecisionDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.run import RunDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from tests.qdash.api._legacy_records import make_standalone_agent_session
-from tests.qdash.api.routers.test_calibration_pipeline import good_spec
+from tests.qdash.api.routers.test_calibration_run import good_spec
 from tests.qdash.api.routers.test_calibration_sessions import (
     CHIP,
     OTHER_CHIP,
@@ -37,7 +35,7 @@ from tests.qdash.api.routers.test_calibration_sessions import (
     prefect,
 )
 
-AGENT_TOOL = {"source": "agent_tool", "tool": "qdash_run_pipeline", "client": "pi-qdash"}
+AGENT_TOOL = {"source": "agent_tool", "tool": "qdash_run_calibration", "client": "pi-qdash"}
 MODEL = {"provider": "local", "model_id": "qwen"}
 
 
@@ -88,7 +86,7 @@ def _execute(
     if origin is not None:
         body["reported_origin"] = origin
     with prefect([flow_run_id]):
-        response = test_client.post("/calibration-pipelines/execute", headers=_headers(), json=body)
+        response = test_client.post("/calibration-runs/execute", headers=_headers(), json=body)
     assert response.status_code == 202, response.text
     _release_locks()
     return dict(response.json())
@@ -165,7 +163,7 @@ def _row_executions(item: dict[str, Any]) -> list[str]:
         return [item["execution"]["execution_id"]]
     if item["kind"] == "agent_session":
         return [child["execution"]["execution_id"] for child in item["children"]]
-    ids: list[str] = [e["execution_id"] for run in item["pipeline_runs"] for e in run["executions"]]
+    ids: list[str] = [e["execution_id"] for run in item["runs"] for e in run["executions"]]
     for nested in item["nested_agent_sessions"]:
         ids += [child["execution"]["execution_id"] for child in nested["children"]]
     return ids
@@ -250,7 +248,7 @@ class TestGroupedList:
         row = whole["items"][0]
         summary = row["calibration_session"]
         assert summary["counts"] == {
-            "pipeline_runs": 2,
+            "runs": 2,
             "agent_sessions": 1,
             "executions": 4,
             "executions_in_filter": 4,
@@ -261,9 +259,9 @@ class TestGroupedList:
         }
         assert summary["targets"] == ["0", "1"]
         assert summary["recommendation"] is None
-        assert [run["run_id"] for run in row["pipeline_runs"]] == [
-            first["pipeline_run_id"],
-            second["pipeline_run_id"],
+        assert [run["run_id"] for run in row["runs"]] == [
+            first["calibration_run_id"],
+            second["calibration_run_id"],
         ]
         assert row["nested_agent_sessions"][0]["agent_session"]["session_id"] == nested
 
@@ -284,7 +282,7 @@ class TestGroupedList:
             {"session_id": pending}, {"$set": {"calibration_admission": "pending"}}
         )
         executed = _execute(test_client, session_id, "run-a", "flow-a")
-        [run] = CalibrationPipelineRunDocument.find_all().run()
+        [run] = RunDocument.find_all().run()
         run.model_copy(
             update={
                 "id": None,
@@ -453,10 +451,10 @@ class TestAudit:
 
         detail = _detail(test_client, session_id)
         rows = {row["candidate_id"]: row for row in detail["experiments"]}
-        assert rows["incumbent"]["pipeline_run_id"] is None
+        assert rows["incumbent"]["calibration_run_id"] is None
         assert rows["incumbent"]["measured"]["evidence_status"] == "complete"
         c1 = rows["c1"]
-        assert c1["pipeline_run_id"] == run["pipeline_run_id"]
+        assert c1["calibration_run_id"] == run["calibration_run_id"]
         assert c1["measured"]["evidence_status"] == "complete"
         assert c1["measured"]["task_seconds"] == 30.0
         [check] = c1["parameter_checks"]
@@ -471,7 +469,7 @@ class TestAudit:
             "missing": [],
         }
         [carrier] = [d for d in detail["decisions"] if d["decision_id"] == intent]
-        assert carrier["carried_out_by_run_ids"] == [run["pipeline_run_id"]]
+        assert carrier["carried_out_by_run_ids"] == [run["calibration_run_id"]]
 
         # Screening alone cannot back a recommendation; a confirmation run can.
         refused = _decide(
@@ -488,7 +486,7 @@ class TestAudit:
             session_id,
             "d-final",
             next_action="complete",
-            evidence_run_ids=[run["pipeline_run_id"]],
+            evidence_run_ids=[run["calibration_run_id"]],
             conclusion={"outcome": "recommend_candidate", "recommended_candidate_id": "c1"},
             model=MODEL,
         )
@@ -512,9 +510,9 @@ class TestAudit:
         assert audit["complete"] is True
         kinds = [(e["kind"], e.get("decision_id")) for e in audit["events"]]
         position = {kind: index for index, kind in enumerate(kinds)}
-        assert position[("decision", intent)] < position[("pipeline_requested", intent)]
-        requested = next(e for e in audit["events"] if e["kind"] == "pipeline_requested")
-        assert requested["pipeline_run_id"] == run["pipeline_run_id"]
+        assert position[("decision", intent)] < position[("run_requested", intent)]
+        requested = next(e for e in audit["events"] if e["kind"] == "run_requested")
+        assert requested["calibration_run_id"] == run["calibration_run_id"]
         assert requested["actor"] == "owner"
         assert requested["actor_kind"] == "agent"
         assert requested["data"]["actor_kind_basis"] == "client_reported_origin"
@@ -536,7 +534,7 @@ class TestAudit:
         assert plain["kind"] == "execution" and plain["execution"]["execution_id"] == "old-exec"
         assert row["calibration_session"]["recommendation"]["recommended_candidate_id"] == "c1"
         assert row["calibration_session"]["counts"]["decisions"] == 3
-        assert row["pipeline_runs"][0]["decision_id"] == intent
+        assert row["runs"][0]["decision_id"] == intent
 
     def test_recommendation_differs_from_latest_requested_run_and_unknown_paths(self, test_client):
         session_id = _create_session(test_client)
@@ -557,7 +555,7 @@ class TestAudit:
             session_id,
             "d-keep",
             next_action="complete",
-            evidence_run_ids=[inc_run["pipeline_run_id"], cand_run["pipeline_run_id"]],
+            evidence_run_ids=[inc_run["calibration_run_id"], cand_run["calibration_run_id"]],
             conclusion={"outcome": "keep_baseline", "recommended_candidate_id": "incumbent"},
         )
         assert keep.status_code == 201, keep.text
@@ -576,7 +574,7 @@ class TestAudit:
             for row in _detail(test_client, session_id)["experiments"]
             if row["candidate_id"] == "c3"
         ]
-        assert c3["pipeline_run_id"] is None
+        assert c3["calibration_run_id"] is None
         assert c3["measured"]["evidence_status"] == "not_run"
 
         # An agent tool run without a recorded intent, and a running latest run.
@@ -587,12 +585,12 @@ class TestAudit:
         requested = next(
             e
             for e in audit["events"]
-            if e["kind"] == "pipeline_requested"
-            and e["pipeline_run_id"] == running["pipeline_run_id"]
+            if e["kind"] == "run_requested"
+            and e["calibration_run_id"] == running["calibration_run_id"]
         )
         assert "decision" in requested["missing"]
         latest = _detail(test_client, session_id)["latest_requested_run"]
-        assert latest["pipeline_run_id"] == running["pipeline_run_id"]
+        assert latest["calibration_run_id"] == running["calibration_run_id"]
         assert latest["execution_outcome"] == "running"
         assert latest["finished_at"] is None
         assert latest["candidate_id"] is None and latest["candidate_is_recommended"] is None
@@ -600,8 +598,8 @@ class TestAudit:
     def test_legacy_run_without_spec_and_refused_dispatch(self, test_client):
         session_id = _create_session(test_client)
         run = _execute(test_client, session_id, "run-a", "flow-a")
-        CalibrationPipelineRunDocument.get_collection().update_one(
-            {"run_id": run["pipeline_run_id"]}, {"$unset": {"spec": ""}}
+        RunDocument.get_collection().update_one(
+            {"run_id": run["calibration_run_id"]}, {"$unset": {"spec": ""}}
         )
         from unittest.mock import AsyncMock, patch
 
@@ -612,7 +610,7 @@ class TestAudit:
             new=AsyncMock(side_effect=SystemDeploymentUnavailable("missing")),
         ):
             refused = test_client.post(
-                "/calibration-pipelines/execute",
+                "/calibration-runs/execute",
                 headers=_headers(),
                 json={
                     "chip_id": CHIP,
@@ -626,13 +624,13 @@ class TestAudit:
         legacy = next(
             e
             for e in audit["events"]
-            if e["kind"] == "pipeline_requested" and e["pipeline_run_id"] == run["pipeline_run_id"]
+            if e["kind"] == "run_requested" and e["calibration_run_id"] == run["calibration_run_id"]
         )
         assert legacy["missing"] == ["requested_spec"]
         statuses = {
-            e["pipeline_run_id"]: e["status"]
+            e["calibration_run_id"]: e["status"]
             for e in audit["events"]
-            if e["kind"] == "pipeline_dispatch"
+            if e["kind"] == "run_dispatch"
         }
         assert sorted(statuses.values()) == ["dispatched", "rejected"]
         # The refused request is the latest requested run; it never executed.
@@ -667,13 +665,13 @@ class TestAudit:
             session_id,
             "d-rec",
             next_action="complete",
-            evidence_run_ids=[run_a["pipeline_run_id"], run_b["pipeline_run_id"]],
+            evidence_run_ids=[run_a["calibration_run_id"], run_b["calibration_run_id"]],
             conclusion={"outcome": "recommend_candidate", "recommended_candidate_id": "ca"},
         )
         assert recommended.status_code == 201, recommended.text
         latest = _detail(test_client, session_id)["latest_requested_run"]
         # The latest *requested* run is B, even though A finished after it.
-        assert latest["pipeline_run_id"] == run_b["pipeline_run_id"]
+        assert latest["calibration_run_id"] == run_b["calibration_run_id"]
         assert latest["decision_id"] == dec_b
         assert latest["candidate_id"] == "cb"
         # Successful execution, but no authoritative write event exists.
@@ -711,7 +709,7 @@ class TestAudit:
         foreign_run = _execute(test_client, other, "run-o", "flow-o")
         assert (
             _decide(
-                test_client, session_id, "k1", evidence_run_ids=[foreign_run["pipeline_run_id"]]
+                test_client, session_id, "k1", evidence_run_ids=[foreign_run["calibration_run_id"]]
             ).status_code
             == 409
         )
@@ -771,7 +769,7 @@ class TestAudit:
         foreign_decision = _propose(test_client, other, "d-o", _plan("c", "screening"))
         with prefect(["flow-z"]) as create:
             response = test_client.post(
-                "/calibration-pipelines/execute",
+                "/calibration-runs/execute",
                 headers=_headers(),
                 json={
                     "chip_id": CHIP,
@@ -783,15 +781,13 @@ class TestAudit:
             )
         assert response.status_code == 422
         create.assert_not_awaited()
-        assert (
-            CalibrationPipelineRunDocument.find({"calibration_session_id": session_id}).count() == 0
-        )
+        assert RunDocument.find({"calibration_session_id": session_id}).count() == 0
         out_of_target = _propose(
             test_client, session_id, "d-far", _plan("c", "screening", target="5")
         )
         with prefect(["flow-z"]) as create:
             response = test_client.post(
-                "/calibration-pipelines/execute",
+                "/calibration-runs/execute",
                 headers=_headers(),
                 json={
                     "chip_id": CHIP,

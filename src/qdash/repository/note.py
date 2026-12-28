@@ -62,8 +62,18 @@ class MongoNoteRepository:
         ).run()
 
     def save_target(self, doc: NoteTargetRecord) -> None:
-        """Write back a qubit or coupling row loaded with :meth:`find_target`."""
-        doc.save()
+        """Write back the notes of a qubit or coupling row loaded with :meth:`find_target`.
+
+        Only ``note``, ``metric_notes``, and the update time are written, field by field, so
+        saving a note never overwrites calibration data or a status changed meanwhile.
+        """
+        doc.set(
+            {
+                "note": doc.note,
+                "metric_notes": doc.metric_notes,
+                "system_info.updated_at": doc.system_info.updated_at,
+            }
+        )
 
     def find_target_note(
         self, *, project_id: str, chip_id: str, target_type: str, target_id: str, scope_key: str

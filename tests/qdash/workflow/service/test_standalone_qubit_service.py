@@ -10,7 +10,7 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.datamodel.task_call import StepCalls, TaskCall
-from qdash.workflow.service._internal.mux_execution import should_skip_task_for_qid
+from qdash.workflow.service._internal.execution.mux_execution import should_skip_task_for_qid
 from qdash.workflow.service.targets import (
     AllMuxTargets,
     AllQubitTargets,
@@ -19,7 +19,7 @@ from qdash.workflow.service.targets import (
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
 
 GROUPS = {9: ["0", "17", "5", "2"], 4: ["12", "3"]}
 KNOWN = ["0", "1", "2", "3", "5", "6", "12", "17", "20"]
@@ -37,7 +37,7 @@ def _no_mux_mapping() -> MuxMapping:
 
 
 def test_mux_task_on_a_standalone_qubit_is_rejected_not_skipped() -> None:
-    session = cast("ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping()))
+    session = cast("CalibrationRuntime", SimpleNamespace(mux_mapping=_mapping()))
 
     with patch("qdash.workflow.calibtasks.instances.is_mux_task", return_value=True):
         with pytest.raises(MuxMappingError, match="cannot run on standalone qubit 6"):
@@ -53,12 +53,14 @@ def _plan() -> StepCalls:
     return StepCalls(step_id="check", calls=(TaskCall(name="CheckRabi"),))
 
 
-def _session(mapping: MuxMapping | None, backend_name: str = "qubex_emulator") -> ExecutionRuntime:
+def _session(
+    mapping: MuxMapping | None, backend_name: str = "qubex_emulator"
+) -> CalibrationRuntime:
     """An owner runtime; ``None`` leaves the MUX mapping to be resolved on first use."""
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
     from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 
-    return ExecutionRuntime(
+    return CalibrationRuntime(
         RuntimeSettings(
             username="alice",
             chip_id="chip-x",
@@ -167,7 +169,7 @@ def test_workers_never_resolve_a_mapping_of_their_own() -> None:
     """A worker without its owner's mapping is refused before any backend exists."""
     from pydantic import ValidationError
 
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
     from qdash.workflow.service._internal.settings import (
         GitHubPolicy,
         RuntimeSettings,
@@ -187,10 +189,10 @@ def test_workers_never_resolve_a_mapping_of_their_own() -> None:
     with pytest.raises(ValidationError, match="mux_mapping"):
         WorkerSpec(settings=settings, lease=lease)  # ty: ignore[missing-argument]
     with pytest.raises(ValueError, match="MUX mapping its owner resolved"):
-        ExecutionRuntime(settings, lease=lease)
+        CalibrationRuntime(settings, lease=lease)
 
 
-def _reserved_session(mapping: MuxMapping) -> tuple[ExecutionRuntime, MagicMock]:
+def _reserved_session(mapping: MuxMapping) -> tuple[CalibrationRuntime, MagicMock]:
     """A session holding a whole-chip reservation, with a mocked runner."""
     from qdash.common.execution_resources import ExecutionResourceScope
 
@@ -403,12 +405,13 @@ def test_all_mux_targets_select_only_declared_muxes() -> None:
 def test_qubit_targets_pass_standalone_qubits_to_the_strategy() -> None:
     from qdash.workflow.service.steps.one_qubit import _execute_scheduled_one_qubit
 
-    session = cast("ExecutionRuntime", SimpleNamespace(mux_mapping=_mapping()))
+    session = cast("CalibrationRuntime", SimpleNamespace(mux_mapping=_mapping()))
     strategy = MagicMock()
     strategy.execute.return_value = {}
 
     with patch(
-        "qdash.workflow.service._internal.strategy.get_one_qubit_strategy", return_value=strategy
+        "qdash.workflow.service._internal.execution.one_qubit_strategy.get_one_qubit_strategy",
+        return_value=strategy,
     ):
         _execute_scheduled_one_qubit(
             session,
@@ -429,7 +432,7 @@ def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
     import yaml
 
     from qdash.workflow.engine import OneQubitScheduler
-    from qdash.workflow.service._internal.strategy import (
+    from qdash.workflow.service._internal.execution.one_qubit_strategy import (
         OneQubitConfig,
         OneQubitParallelByMuxStrategy,
     )
@@ -461,11 +464,11 @@ def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
     strategy = OneQubitParallelByMuxStrategy()
     with (
         patch(
-            "qdash.workflow.service._internal.strategy.OneQubitScheduler",
+            "qdash.workflow.service._internal.execution.one_qubit_strategy.OneQubitScheduler",
             partial(OneQubitScheduler, wiring_config_path=str(wiring)),
         ),
         patch(
-            "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+            "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
             run,
         ),
     ):
@@ -480,7 +483,7 @@ def test_configure_all_refuses_to_derive_muxes_from_standalone_qubits() -> None:
     from qdash.workflow.service.steps.box_setup import ConfigureAll
 
     service = cast(
-        "ExecutionRuntime",
+        "CalibrationRuntime",
         SimpleNamespace(chip_id="chip-x", backend_name="qubex", mux_mapping=_mapping()),
     )
 
@@ -503,17 +506,15 @@ def test_bring_up_refuses_standalone_qubit_targets() -> None:
 
 
 def test_pipeline_plan_reserves_the_chip_for_standalone_targets() -> None:
-    from qdash.workflow.service._internal.pipeline_resources import plan_pipeline_resources
+    from qdash.workflow.service._internal.run_resources import plan_run_resources
 
-    planned = plan_pipeline_resources(
-        "chip-x", QubitTargets(["6"]), [], mux_mapping=_no_mux_mapping()
-    )
+    planned = plan_run_resources("chip-x", QubitTargets(["6"]), [], mux_mapping=_no_mux_mapping())
 
     assert planned.exclusive
 
 
 def test_mux_task_on_a_standalone_qubit_fails_only_that_call() -> None:
-    from qdash.workflow.service._internal.mux_execution import (
+    from qdash.workflow.service._internal.execution.mux_execution import (
         execute_single_qubit_with_session,
     )
 

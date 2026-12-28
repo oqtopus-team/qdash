@@ -3,10 +3,10 @@ import {
   getGetExecutionActivityQueryOptions,
   getListExecutionGroupsQueryKey,
   getListExecutionGroupsQueryOptions,
-  getListExecutionsQueryKey,
-  getListExecutionsQueryOptions,
 } from "@/client/execution/execution";
 import { executionSearchSchema } from "@/hooks/url-state";
+import { pinnedProjectRequest } from "@/lib/browse/scope";
+import { scopedExecutionsListQueryOptions } from "@/lib/browse/queryOptions";
 import type { PagePrefetchRequest } from "@/lib/router/prefetch";
 import { DEFAULT_TIMEZONE } from "@/lib/utils/datetime";
 import type { ChipResponse, GetExecutionActivityParams, ListExecutionsParams } from "@/schemas";
@@ -51,14 +51,13 @@ export function executionListParams(
 }
 
 /**
- * The flat and grouped list requests of one project. The key and header pin the project the page
- * shows, so a refetch during a project switch stays in its own project.
+ * The grouped list request of one project. The key and header pin the project the page shows, so
+ * a refetch during a project switch stays in its own project.
  */
-export function executionListRequest(params: ListExecutionsParams, projectId: string | null) {
+export function executionGroupsRequest(params: ListExecutionsParams, projectId: string | null) {
   return {
-    flatQueryKey: [...getListExecutionsQueryKey(params), projectId],
-    groupedQueryKey: [...getListExecutionGroupsQueryKey(params), projectId],
-    request: projectId ? { headers: { "X-Project-Id": projectId } } : undefined,
+    queryKey: [...getListExecutionGroupsQueryKey(params), projectId],
+    request: projectId ? pinnedProjectRequest(projectId) : undefined,
   };
 }
 
@@ -96,19 +95,14 @@ export async function prefetchExecutionListPage({
   if (!chipId || !chips.some((chip) => chip.chip_id === chipId)) return;
 
   const params = executionListParams(chipId, search.date, search.page);
-  const list = executionListRequest(params, projectId);
+  const groups = executionGroupsRequest(params, projectId);
   return Promise.all([
     search.flat
-      ? queryClient.prefetchQuery(
-          getListExecutionsQueryOptions(params, {
-            query: { queryKey: list.flatQueryKey },
-            request: list.request,
-          }),
-        )
+      ? queryClient.prefetchQuery(scopedExecutionsListQueryOptions(projectId, params))
       : queryClient.prefetchQuery(
           getListExecutionGroupsQueryOptions(params, {
-            query: { queryKey: list.groupedQueryKey },
-            request: list.request,
+            query: { queryKey: groups.queryKey },
+            request: groups.request,
           }),
         ),
     queryClient.prefetchQuery(getGetChipDatesQueryOptions(chipId)),

@@ -4,12 +4,14 @@ import { useMemo } from "react";
 import { twMerge } from "tailwind-merge";
 
 import {
+  CHEVRON_CLASS,
   CONTROL_CLASS,
   GROUP_LABEL_CLASS,
   ITEM_CLASS,
   LIST_CLASS,
   MESSAGE_CLASS,
   POPUP_CLASS,
+  TRIGGER_GROUP_CLASS,
   flattenOptions,
   isOptionGroups,
   type SelectOption,
@@ -85,6 +87,7 @@ export function Select({
         aria-describedby={ariaDescribedBy}
         className={twMerge(
           CONTROL_CLASS,
+          TRIGGER_GROUP_CLASS,
           "cursor-pointer justify-between gap-2 text-left data-[disabled]:cursor-not-allowed data-[disabled]:text-base-content/40",
           className,
         )}
@@ -96,7 +99,7 @@ export function Select({
           {(current: string | null) => (current === null ? placeholder : labels.get(current))}
         </SelectPrimitive.Value>
         <SelectPrimitive.Icon className="flex shrink-0 text-base-content/50">
-          <ChevronDown className="size-4" aria-hidden="true" />
+          <ChevronDown className={CHEVRON_CLASS} aria-hidden="true" />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal>

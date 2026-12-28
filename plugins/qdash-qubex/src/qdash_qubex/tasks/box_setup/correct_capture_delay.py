@@ -7,7 +7,8 @@ verifies the candidate, and then remeasures the final value.
 
 - QuEL-1 sweeps ``capture_delay`` (128 ns) with ``capture_delay_word`` fixed at 0,
   then sweeps the word (8 ns, 32 ns steps) at the chosen coarse delay.
-- QuEL-3 sweeps ``capture_delay`` in ns once (0.8 ns sampling grid).
+- QuEL-3 sweeps the capture delay in ns once (0.8 ns sampling grid) and
+  publishes it as ``capture_delay_ns``.
   Both backends select calibrated delays on a 32 ns grid.
 
 When ring-down broadens the pulse beyond the capture window, the delay centers
@@ -19,7 +20,6 @@ All captures use one representative qubit with readout amplitude 1.0.
 
 from __future__ import annotations
 
-import copy
 import logging
 import math
 from dataclasses import dataclass, field, replace
@@ -38,8 +38,6 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
-    float_param,
-    int_param,
     outputs,
     set_figure_role,
 )
@@ -180,7 +178,8 @@ class CorrectCaptureDelay(QubexTask):
 
     This is a MUX-level task: it runs once for the representative qubit and
     writes the same capture delay to every qubit in the MUX: ``capture_delay``
-    and ``capture_delay_word`` on QuEL-1, ``capture_delay`` in ns on QuEL-3.
+    and ``capture_delay_word`` on QuEL-1, ``capture_delay_ns`` on QuEL-3. Both
+    backends write the delay back to the Qubex ``capture_delay.yaml`` params file.
     The delay is a setting of the MUX, so the task captures only the
     representative qubit's readout at a fixed tone frequency. The capture units
     of a MUX read the same ADC samples, so capturing more qubits adds no information.
@@ -191,9 +190,10 @@ class CorrectCaptureDelay(QubexTask):
     documentation: ClassVar[TaskDocumentation] = TaskDocumentation(
         description=(
             "MUX-level task that sweeps the readout capture delay with a fixed readout tone and"
-            " picks a delay that centers the readout pulse in the capture window. It writes "
-            "capture_delay (and capture_delay_word on QuEL-1) for every qubit of the MUX and "
-            "updates the Qubex params files."
+            " picks a delay that centers the readout pulse in the capture window. For every qubit "
+            "of the MUX it writes capture_delay (128 ns units) and capture_delay_word (8 ns "
+            "units) on QuEL-1, or capture_delay_ns (ns) on QuEL-3. It updates the Qubex "
+            "capture_delay.yaml params file, plus capture_delay_word.yaml on QuEL-1."
         ),
         when_to_use=(
             "Run it first during box setup, before resonator spectroscopy, on QuEL-1 or QuEL-3 "
@@ -251,23 +251,29 @@ class CorrectCaptureDelay(QubexTask):
             ),
         ),
         "readout_duration": readout_duration_run_parameter(),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=1024,
+            description="Number of averaged shots per capture",
+        ),
+        "snr_threshold": RunParameterSpec(
+            unit=Unit.au,
+            value_type="float",
+            default=5.0,
+            description="Minimum signal-to-noise ratio of a detected pulse edge",
+        ),
+        "smoothing": RunParameterSpec(
+            unit=Unit.samples,
+            value_type="int",
+            default=5,
+            description="Moving-average window used to locate the pulse plateau",
+        ),
     }
-    shots = int_param(
-        default=1024, unit=Unit.au, description="Number of averaged shots per capture"
-    )
-    snr_threshold = float_param(
-        default=5.0,
-        unit=Unit.au,
-        description="Minimum signal-to-noise ratio of a detected pulse edge",
-    )
-    smoothing = int_param(
-        default=5,
-        unit=Unit.samples,
-        description="Moving-average window used to locate the pulse plateau",
-    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.capture_delay,
         params.capture_delay_word,
+        params.capture_delay_ns,
     )
 
     def _mux(self, exp: Any, label: str) -> int:
@@ -340,8 +346,8 @@ class CorrectCaptureDelay(QubexTask):
         frequency = float(self.run_parameters["readout_frequency"].get_value())
         if not math.isfinite(frequency) or frequency <= 0:
             raise ValueError("readout_frequency must be finite and positive")
-        snr_threshold = self.snr_threshold
-        smoothing = self.smoothing
+        snr_threshold = self.run_float("snr_threshold")
+        smoothing = self.run_int("smoothing")
 
         result = CaptureDelayRun(backend=backend_kind, mux=mux, target=target)
         measurement_errors: list[Exception] = []
@@ -366,7 +372,7 @@ class CorrectCaptureDelay(QubexTask):
             if not result.captures or any(error is failed for failed in measurement_errors):
                 raise
             # The analysis that picks the next capture failed; the captures already
-            # measured are returned so the executor saves them, and postprocess fails.
+            # measured are returned so the task runner saves them, and postprocess fails.
             logger.warning("%s MUX%d analysis failed", self.name, mux, exc_info=True)
             result.error = f"analysis failed ({type(error).__name__}: {error})"
         return RunResult(raw_result=result)
@@ -566,7 +572,7 @@ class CorrectCaptureDelay(QubexTask):
                         readout_amplitude=1.0,
                         readout_duration=duration,
                         add_pump_pulses=False,
-                        n_shots=self.shots,
+                        n_shots=self.run_int("shots"),
                         plot=False,
                     )
                 measured = measured_result.data[target]
@@ -604,17 +610,12 @@ class CorrectCaptureDelay(QubexTask):
         final_total = result.final.final_total_ns if result.final is not None else None
         if result.error is not None or final_total is None:
             return self.reject(f"{self.name} MUX{result.mux}: {result.error}", figures=figures)
-        output_parameters = copy.deepcopy(self.output_parameters)
         if result.backend == "quel1":
             delay, word = split_total_delay(final_total)
-            output_parameters["capture_delay"].value = delay
-            output_parameters["capture_delay"].value_type = "int"
-            output_parameters["capture_delay_word"].value = word
-        else:
-            output_parameters["capture_delay"].value = final_total
-            output_parameters["capture_delay"].unit = "ns"
-            del output_parameters["capture_delay_word"]
-        return PostProcessResult(output_parameters=output_parameters, figures=figures)
+            return self.accept(
+                outputs={"capture_delay": delay, "capture_delay_word": word}, figures=figures
+            )
+        return self.accept(outputs={"capture_delay_ns": final_total}, figures=figures)
 
 
 _RISE_COLOR = "#d62728"

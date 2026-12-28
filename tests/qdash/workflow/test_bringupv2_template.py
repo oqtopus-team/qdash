@@ -25,7 +25,7 @@ from tests.qdash.workflow.task_call_helpers import effective_settings, names, se
 bringupv2_module = importlib.import_module("qdash_qubex.templates.bringupv2")
 bringup_module = importlib.import_module("qdash_qubex.templates.bringup")
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 MAPPING_RUN = {
     "power_range": {"value": (-15, 5, 15), "value_type": "np.arange"},
@@ -59,7 +59,7 @@ def _instances(calls: Any) -> dict[str, BaseTask]:
 
 
 def test_bringupv2_configures_muxes_then_maps_between_spectroscopies(monkeypatch) -> None:
-    install_fake_session(monkeypatch, bringupv2_module, FakeCalibService)
+    install_fake_session(monkeypatch, bringupv2_module, FakeSession)
 
     result = bringupv2_module.bringupv2(username="alice", chip_id="16Q-test", mux_ids=[0])
 
@@ -74,12 +74,12 @@ def test_bringupv2_configures_muxes_then_maps_between_spectroscopies(monkeypatch
 
 
 def test_bringupv2_enables_every_multiplexed_measurement_by_default(monkeypatch) -> None:
-    install_fake_session(monkeypatch, bringupv2_module, FakeCalibService)
+    install_fake_session(monkeypatch, bringupv2_module, FakeSession)
 
     result = bringupv2_module.bringupv2(username="alice", chip_id="16Q-test", mux_ids=[0])
 
-    assert FakeCalibService.last_kwargs is not None
-    assert FakeCalibService.last_kwargs["default_run_parameters"] == {
+    assert FakeSession.last_kwargs is not None
+    assert FakeSession.last_kwargs["default_run_parameters"] == {
         "readout_duration": 1024,
         "interval": 150 * 1024,
     }
@@ -111,14 +111,14 @@ def test_bringupv2_differs_from_bringup_only_in_mapping_and_multiplexing() -> No
 
 
 def test_bringupv2_requires_explicit_mux_ids(monkeypatch) -> None:
-    install_fake_session(monkeypatch, bringupv2_module, FakeCalibService)
+    install_fake_session(monkeypatch, bringupv2_module, FakeSession)
 
     with pytest.raises(ValueError, match="mux_ids is required"):
         bringupv2_module.bringupv2(username="alice", chip_id="16Q-test")
 
 
 def test_bringupv2_task_settings_match_task_specs(monkeypatch) -> None:
-    install_fake_session(monkeypatch, bringupv2_module, FakeCalibService)
+    install_fake_session(monkeypatch, bringupv2_module, FakeSession)
     result = bringupv2_module.bringupv2(username="alice", chip_id="16Q-test", mux_ids=[0])
     calls = result["steps"][1].calls()
 
@@ -173,7 +173,9 @@ def test_bringupv2_is_listed_as_an_experimental_template() -> None:
 
 
 def test_bringupv2_documents_experimental_shim_and_batch_limits() -> None:
-    from qdash.workflow.service._internal.one_qubit_stage_runner import batch_capable_tasks
+    from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
+        batch_capable_tasks,
+    )
 
     capable = batch_capable_tasks("qubex")
     unsupported = [name for name in names(bringupv2_module.BRINGUPV2_TASKS) if not capable[name]]
@@ -198,7 +200,9 @@ def test_simultaneous_spectroscopy_preflight_rejects_the_bringupv2_tasks() -> No
     from types import SimpleNamespace
 
     from qdash.datamodel.task_call import StepCalls, normalize_calls
-    from qdash.workflow.service._internal.one_qubit_stage_runner import OneQubitStageRunner
+    from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
+        OneQubitStageRunner,
+    )
 
     session = SimpleNamespace(backend_name="qubex", task_parameters={})
     runner = OneQubitStageRunner(cast("Any", session))

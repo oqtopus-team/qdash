@@ -13,7 +13,12 @@ from qdash.api.lib.backend_manifest import (
     clear_backend_manifest_cache,
     register_backend_manifest,
 )
-from qdash.api.lib.errors import AppError, OperationFailedError, ValidationError
+from qdash.api.lib.errors import (
+    AppError,
+    NotFoundError,
+    OperationFailedError,
+    ValidationError,
+)
 from qdash.api.services.file_service import FileService
 from qdash.common.config.loader import ConfigLoader
 from qdash.plugin_sdk import ConfigTreeSpec
@@ -72,6 +77,37 @@ def test_uses_config_path_from_environment(monkeypatch, tmp_path: Path) -> None:
 
     assert service._base_path == config_dir.resolve()
     assert [node.name for node in service.get_file_tree()] == ["settings.yaml"]
+
+
+def test_qubex_config_path_wins_over_the_legacy_config_path(monkeypatch, tmp_path: Path) -> None:
+    canonical, legacy = tmp_path / "canonical", tmp_path / "legacy"
+    canonical.mkdir()
+    legacy.mkdir()
+    monkeypatch.setenv("QUBEX_CONFIG_PATH", str(canonical))
+    monkeypatch.setenv("CONFIG_PATH", str(legacy))
+
+    assert FileService()._base_path == canonical.resolve()
+
+
+def test_database_only_backend_prefers_qubex_config_path(monkeypatch, tmp_path: Path) -> None:
+    canonical, legacy = tmp_path / "canonical", tmp_path / "legacy"
+    canonical.mkdir()
+    legacy.mkdir()
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
+    monkeypatch.setenv("QUBEX_CONFIG_PATH", str(canonical))
+    monkeypatch.setenv("CONFIG_PATH", str(legacy))
+
+    assert FileService()._base_path == canonical.resolve()
+
+
+def test_database_only_backend_skips_a_missing_qubex_config_path(
+    monkeypatch, tmp_path: Path
+) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", "my_backend")
+    monkeypatch.setenv("QUBEX_CONFIG_PATH", str(tmp_path / "missing"))
+    monkeypatch.setenv("CONFIG_PATH", str(tmp_path))
+
+    assert FileService()._base_path == tmp_path.resolve()
 
 
 def test_falls_back_to_container_qubex_config_path(monkeypatch) -> None:
@@ -201,6 +237,24 @@ def test_an_explicit_database_only_backend_gets_no_other_backends_tree(
 def test_an_invalid_backend_name_is_rejected(backend: str) -> None:
     with pytest.raises(ValidationError, match="Invalid backend name"):
         FileService(backend=backend)
+
+
+def test_download_file_takes_relative_and_absolute_calibration_paths(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calib_data = tmp_path / "calib_data"
+    raw = calib_data / "alice" / "raw_data" / "rabi.nc"
+    raw.parent.mkdir(parents=True)
+    raw.write_bytes(b"nc")
+    (tmp_path / "secret.nc").write_bytes(b"secret")
+    monkeypatch.setenv("CALIB_DATA_PATH", str(calib_data))
+    service = FileService(config_base_path=tmp_path)
+
+    for path in ("alice/raw_data/rabi.nc", str(raw), "/app/calib_data/alice/raw_data/rabi.nc"):
+        assert Path(service.download_file(path).path) == raw.resolve()
+    for path in ("../secret.nc", str(tmp_path / "secret.nc")):
+        with pytest.raises(NotFoundError):
+            service.download_file(path)
 
 
 def test_download_zip_file_maps_config_parent_to_qubex_config(tmp_path: Path) -> None:

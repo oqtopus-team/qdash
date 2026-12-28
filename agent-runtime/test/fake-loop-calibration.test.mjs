@@ -1,6 +1,6 @@
 /**
  * The purpose-pipeline scenario of the Qubex emulator agent loop validation: the harness's
- * bounded approvals for a calibration session and one pipeline run, the evidence checks that
+ * bounded approvals for a calibration session and one calibration run, the evidence checks that
  * every step execution links back to its calibration session with the pi-qdash tool's reported
  * origin and no agent attribution, and the manual baseline that must stay unassociated. No
  * model, deployment, or credentials are used.
@@ -10,21 +10,21 @@ import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { test } from "node:test";
 
-import { resolvePipelinePlanPreview } from "@oqtopus-team/pi-qdash/extensions/lib/approval/pipeline-plan-preview.ts";
+import { resolveCalibrationPlanPreview } from "@oqtopus-team/pi-qdash/extensions/lib/approval/calibration-plan-preview.ts";
 import { canonicalArgs } from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-approval.ts";
 import { gateDialogMessage } from "@oqtopus-team/pi-qdash/extensions/lib/approval/write-gate.ts";
-import { PIPELINE_TOOL_ORIGIN as PI_QDASH_ORIGIN } from "@oqtopus-team/pi-qdash/extensions/tools/calibration-pipeline.ts";
+import { CALIBRATION_RUN_TOOL_ORIGIN as PI_QDASH_ORIGIN } from "@oqtopus-team/pi-qdash/extensions/tools/calibration-run.ts";
 import { decideApproval } from "../validation/fake-loop/approval.ts";
 import { evaluateScenario, storedPlanProblems } from "../validation/fake-loop/evaluate.ts";
 import {
   calibrationCapabilities,
-  getPipelinePlan,
+  getCalibrationPlan,
   QDashApi,
-  runManualPipeline,
+  runManualCalibration,
 } from "../validation/fake-loop/qdash-api.ts";
 import {
-  baselinePipelineSpec,
-  PIPELINE_TOOL_ORIGIN,
+  baselineCalibrationSpec,
+  CALIBRATION_RUN_TOOL_ORIGIN,
   SCENARIOS,
   selectScenarios,
   STORED_PLAN_TASKS,
@@ -73,7 +73,7 @@ const runArgs = (extra = {}) => ({
 });
 
 test("the scenario's tool origin is pi-qdash's own constant", () => {
-  assert.deepEqual({ ...PIPELINE_TOOL_ORIGIN }, { ...PI_QDASH_ORIGIN });
+  assert.deepEqual({ ...CALIBRATION_RUN_TOOL_ORIGIN }, { ...PI_QDASH_ORIGIN });
   assert.deepEqual(
     selectScenarios("purpose-pipeline").map((item) => item.id),
     ["purpose-pipeline"],
@@ -128,7 +128,7 @@ test("a calibration session is approved only on the validation chip, and only on
     );
     assert.equal(
       decideApproval(
-        { toolName: "qdash_run_pipeline", args: runArgs() },
+        { toolName: "qdash_run_calibration", args: runArgs() },
         context({ plan, calibrationSessions: ["cs-1"] }),
       ).approve,
       false,
@@ -137,16 +137,16 @@ test("a calibration session is approved only on the validation chip, and only on
   }
 });
 
-test("a pipeline is approved only within the disposable qubit, the planned task, and the scenario's session", () => {
+test("a calibration run is approved only within the disposable qubit, the planned task, and the scenario's session", () => {
   const ok = decideApproval(
-    { toolName: "qdash_run_pipeline", args: runArgs() },
+    { toolName: "qdash_run_calibration", args: runArgs() },
     context({ calibrationSessions: ["cs-1"] }),
   );
   assert.equal(ok.approve, true, ok.reason);
   assert.equal(
     decideApproval(
       {
-        toolName: "qdash_run_pipeline",
+        toolName: "qdash_run_calibration",
         args: runArgs({
           spec: spec({ steps: [{ type: "OneQubit", tasks: ["CheckT1", "CheckT1"] }] }),
         }),
@@ -181,7 +181,7 @@ test("a pipeline is approved only within the disposable qubit, the planned task,
   for (const [label, args] of Object.entries(refused)) {
     assert.equal(
       decideApproval(
-        { toolName: "qdash_run_pipeline", args },
+        { toolName: "qdash_run_calibration", args },
         context({
           calibrationSessions: ["cs-1", "cs-other"].filter(
             (id) => label !== "another session" || id === "cs-1",
@@ -194,8 +194,8 @@ test("a pipeline is approved only within the disposable qubit, the planned task,
   }
   assert.equal(
     decideApproval(
-      { toolName: "qdash_run_pipeline", args: runArgs() },
-      context({ calibrationSessions: ["cs-1"], approved: { qdash_run_pipeline: 1 } }),
+      { toolName: "qdash_run_calibration", args: runArgs() },
+      context({ calibrationSessions: ["cs-1"], approved: { qdash_run_calibration: 1 } }),
     ).approve,
     false,
     "second run",
@@ -228,8 +228,8 @@ const member = {
   chip_id: target.chipId,
   objective: "Re-check T1 of qubit 4",
   status: "open",
-  via: "pipeline_run",
-  pipeline_run_id: RUN,
+  via: "calibration_run",
+  calibration_run_id: RUN,
   agent_session_id: null,
 };
 const stepView = (extra = {}) => ({
@@ -240,7 +240,7 @@ const stepView = (extra = {}) => ({
   note: { flow_run_id: "fr-1" },
   agent_session: null,
   calibration_session: member,
-  reported_origin: PIPELINE_TOOL_ORIGIN,
+  reported_origin: CALIBRATION_RUN_TOOL_ORIGIN,
   ...extra,
 });
 const stepDetail = (extra = {}) =>
@@ -251,15 +251,15 @@ const calibrationSession = (runExtra = {}) => ({
   objective: "Re-check T1 of qubit 4",
   created_by: "alice",
   status: "open",
-  pipeline_runs: [
+  runs: [
     {
       run_id: RUN,
       calibration_session_id: SESSION,
       requested_by: "alice",
-      reported_origin: PIPELINE_TOOL_ORIGIN,
+      reported_origin: CALIBRATION_RUN_TOOL_ORIGIN,
       dispatch_status: "dispatched",
       flow_run_id: "fr-1",
-      pipeline: {
+      run_progress: {
         status: "completed",
         steps: [{ index: 1, name: "t1", status: "completed", execution_id: STEP }],
       },
@@ -294,7 +294,7 @@ const approval = (toolCallId, toolName) => ({
 });
 const modelRun = (
   calls = ["create", "run", "read"],
-  finalText = `Execution ${STEP} belongs to the objective; it is a step of a pipeline my tool (qdash_run_pipeline) launched, reported by pi-qdash, not run by an agent session.`,
+  finalText = `Execution ${STEP} belongs to the objective; it is a step of a calibration run my tool (qdash_run_calibration) launched, reported by pi-qdash, not run by an agent session.`,
 ) => {
   const all = {
     create: {
@@ -305,7 +305,7 @@ const modelRun = (
     },
     run: {
       toolCallId: "c2",
-      toolName: "qdash_run_pipeline",
+      toolName: "qdash_run_calibration",
       args: { calibrationSessionId: SESSION },
       outcome: "ok",
     },
@@ -361,7 +361,7 @@ const failedChecks = (verdict) =>
     .sort();
 const check = (verdict, id) => verdict.checks.find((item) => item.id === id);
 
-test("a purpose-level pipeline passes when every record links its steps back with the reported origin", () => {
+test("a purpose-level calibration run passes when every record links its steps back with the reported origin", () => {
   const verdict = evaluate();
   assert.deepEqual(failedChecks(verdict), []);
   assert.equal(verdict.status, "passed");
@@ -378,15 +378,13 @@ test("a purpose-level pipeline passes when every record links its steps back wit
 test("a missing session, run, or read-back fails, and the model's account never gates", () => {
   // With no session there is nothing to read back either.
   assert.deepEqual(failedChecks(evaluate({ sessions: [], chipExecutions: [] })), [
+    "calibration_run_count",
     "calibration_session_count",
     "calibration_session_read_back",
-    "pipeline_run_count",
   ]);
   assert.deepEqual(
-    failedChecks(
-      evaluate({ session: { ...calibrationSession(), pipeline_runs: [] }, chipExecutions: [] }),
-    ),
-    ["pipeline_run_count"],
+    failedChecks(evaluate({ session: { ...calibrationSession(), runs: [] }, chipExecutions: [] })),
+    ["calibration_run_count"],
   );
   assert.deepEqual(failedChecks(evaluate({ initial: modelRun(["create", "run"]) })), [
     "calibration_session_read_back",
@@ -405,7 +403,7 @@ test("a missing session, run, or read-back fails, and the model's account never 
   assert.equal(check(wrongStory, "reported_provenance").gating, false);
   const unapproved = modelRun();
   unapproved.approvals = unapproved.approvals.filter(
-    (item) => item.toolName !== "qdash_run_pipeline",
+    (item) => item.toolName !== "qdash_run_calibration",
   );
   assert.deepEqual(failedChecks(evaluate({ initial: unapproved })), ["reviewed_writes_approved"]);
 });
@@ -419,7 +417,7 @@ test("a step whose link, origin, or attribution disagrees fails, in the list row
     },
     "agent session via": {
       detail: stepDetail({
-        calibration_session: { ...member, via: "agent_session", pipeline_run_id: null },
+        calibration_session: { ...member, via: "agent_session", calibration_run_id: null },
       }),
     },
     "no origin": { row: stepView({ reported_origin: null }) },
@@ -437,32 +435,32 @@ test("a step whose link, origin, or attribution disagrees fails, in the list row
     "failed step": { detail: stepDetail({ status: "failed" }) },
   };
   for (const [label, extra] of Object.entries(cases)) {
-    assert.deepEqual(failedChecks(evaluate(extra)), [`pipeline_step_linked:${STEP}`], label);
+    assert.deepEqual(failedChecks(evaluate(extra)), [`calibration_step_linked:${STEP}`], label);
   }
   assert.deepEqual(
     failedChecks(evaluate({ session: calibrationSession({ reported_origin: null }) })),
-    [`pipeline_run_reported_origin:${RUN}`],
+    [`calibration_run_reported_origin:${RUN}`],
   );
   assert.deepEqual(
     failedChecks(
       evaluate({
         session: calibrationSession({
-          pipeline: { status: "failed", steps: [{ index: 1, execution_id: STEP }] },
+          run_progress: { status: "failed", steps: [{ index: 1, execution_id: STEP }] },
         }),
       }),
     ),
-    [`pipeline_run_dispatched:${RUN}`],
+    [`calibration_run_dispatched:${RUN}`],
   );
   assert.deepEqual(
     failedChecks(
       evaluate({
         session: calibrationSession({
           executions: [],
-          pipeline: { status: "completed", steps: [] },
+          run_progress: { status: "completed", steps: [] },
         }),
       }),
     ).sort(),
-    ["chip_executions_accounted", `pipeline_run_steps:${RUN}`].sort(),
+    ["chip_executions_accounted", `calibration_run_steps:${RUN}`].sort(),
   );
 });
 
@@ -482,7 +480,9 @@ test("an execution outside the recorded run fails, and the manual baseline must 
     "baseline_unassociated",
   ]);
   assert.deepEqual(
-    failedChecks(evaluate({ base: baseline({}, { reported_origin: PIPELINE_TOOL_ORIGIN }) })),
+    failedChecks(
+      evaluate({ base: baseline({}, { reported_origin: CALIBRATION_RUN_TOOL_ORIGIN }) }),
+    ),
     ["baseline_unassociated"],
   );
   assert.deepEqual(
@@ -537,11 +537,11 @@ test("the scenario is blocked on a QDash without calibration sessions or reporte
     paths: {
       "/calibration-sessions": {},
       "/calibration-sessions/{calibration_session_id}": {},
-      "/calibration-pipelines/execute": {},
+      "/calibration-runs/execute": {},
     },
     components: {
       schemas: {
-        ExecutePipelineRequest: { properties: { reported_origin: {} } },
+        ExecuteCalibrationSpecRequest: { properties: { reported_origin: {} } },
         ExecutionResponseSummary: { properties: { calibration_session: {}, reported_origin: {} } },
       },
     },
@@ -553,14 +553,14 @@ test("the scenario is blocked on a QDash without calibration sessions or reporte
         ...full,
         components: {
           schemas: {
-            ExecutePipelineRequest: { properties: {} },
+            ExecuteCalibrationSpecRequest: { properties: {} },
             ExecutionResponseSummary: { properties: {} },
           },
         },
       },
       false,
     ],
-    [{ ...full, paths: { "/calibration-pipelines/execute": {} } }, false],
+    [{ ...full, paths: { "/calibration-runs/execute": {} } }, false],
   ]) {
     const fake = await serve(() => [200, document]);
     try {
@@ -574,29 +574,32 @@ test("the scenario is blocked on a QDash without calibration sessions or reporte
   }
 });
 
-test("the manual baseline posts a sessionless, originless pipeline and only on a validation chip", async () => {
+test("the manual baseline posts a sessionless, originless calibration run and only on a validation chip", async () => {
   const fake = await serve(() => [202, { execution_id: "e-base", flow_run_id: "fr-base" }]);
   try {
     const api = new QDashApi({ baseUrl: fake.url, token: "t", projectId: "p" });
-    const started = await runManualPipeline(api, target.chipId, baselinePipelineSpec(target));
+    const started = await runManualCalibration(api, target.chipId, baselineCalibrationSpec(target));
     assert.deepEqual(started, { executionId: "e-base", flowRunId: "fr-base" });
     assert.equal(fake.requests.length, 1);
     const { body } = fake.requests[0];
-    assert.equal(fake.requests[0].url, "/calibration-pipelines/execute");
+    assert.equal(fake.requests[0].url, "/calibration-runs/execute");
     assert.deepEqual(Object.keys(body).sort(), ["chip_id", "spec"]);
     assert.deepEqual(body.spec.targets, { qids: ["4"] });
     // The baseline stays inside what the scenario itself may run.
     assert.equal(
       decideApproval(
         {
-          toolName: "qdash_run_pipeline",
+          toolName: "qdash_run_calibration",
           args: { chipId: target.chipId, spec: body.spec, calibrationSessionId: "cs-1" },
         },
         context({ calibrationSessions: ["cs-1"] }),
       ).approve,
       true,
     );
-    await assert.rejects(runManualPipeline(api, "64Qv3", baselinePipelineSpec(target)), /agentval/);
+    await assert.rejects(
+      runManualCalibration(api, "64Qv3", baselineCalibrationSpec(target)),
+      /agentval/,
+    );
     assert.equal(fake.requests.length, 1);
   } finally {
     await fake.close();
@@ -628,7 +631,7 @@ const filterStep = (index, extra = {}) => ({
   reference: { step: "step-1" },
   ...extra,
 });
-/** A stored plan as GET /calibration-pipelines/plans/{plan_id} returns it (PipelinePlanResponse). */
+/** A stored plan as GET /calibration-runs/plans/{plan_id} returns it (CalibrationPlanResponse). */
 const storedPlan = ({
   steps = [resolvedStep(1, ["CheckT1", "CheckT2Echo"])],
   specTargets = { qids: ["4"] },
@@ -672,8 +675,12 @@ const planArgs = (extra = {}) => ({
 });
 /** The exact text pi-qdash's write gate sends the RPC client for this call and plan. */
 const dialogFor = async (args, plan) => {
-  const preview = await resolvePipelinePlanPreview({ getPlan: async () => plan }, args, () => T0);
-  return gateDialogMessage("qdash_run_pipeline", canonicalArgs(args), preview);
+  const preview = await resolveCalibrationPlanPreview(
+    { getPlan: async () => plan },
+    args,
+    () => T0,
+  );
+  return gateDialogMessage("qdash_run_calibration", canonicalArgs(args), preview);
 };
 /**
  * One approval of a stored-plan run. `stored` is the plan the harness read (null: unreadable);
@@ -691,7 +698,7 @@ const decidePlan = async ({
   const dialogMessage = message ?? (await dialogFor(planArgs(), shown ?? stored ?? storedPlan()));
   return decideApproval(
     {
-      toolName: "qdash_run_pipeline",
+      toolName: "qdash_run_calibration",
       args,
       dialogMessage,
       ...(stored ? { storedPlan: stored } : {}),
@@ -709,10 +716,10 @@ test("the stored-plan scenario asks for a stored plan run by reference and names
   assert.doesNotMatch(prompt, /qdash_/);
   assert.match(prompt, /stored plan/);
   for (const task of STORED_PLAN_TASKS) assert.match(prompt, new RegExp(task));
-  assert.equal(storedScenario.approvals.runPipeline.requirePlanReference, true);
+  assert.equal(storedScenario.approvals.runCalibration.requirePlanReference, true);
   assert.equal(storedScenario.expect.calibration.storedPlan, true);
   assert.deepEqual(
-    [...storedScenario.expect.calibration.requiredPipelineTasks],
+    [...storedScenario.expect.calibration.requiredCalibrationTasks],
     [...STORED_PLAN_TASKS],
   );
   assert.equal(storedScenario.baseline, undefined);
@@ -741,13 +748,14 @@ test("a run of a stored plan is approved when the plan QDash keeps and the dialo
 const REFUSAL_REASONS = {
   "a raw spec":
     "this scenario approves only a run of a stored plan by planId, not a spec written into the call",
-  "both spec and planId": "the pipeline must name exactly one of a spec and a stored plan",
+  "both spec and planId": "the calibration run must name exactly one of a spec and a stored plan",
   "an empty planId": "the stored plan's planId must be a non-empty string",
-  "no session": "the pipeline must be recorded in the calibration session this scenario created",
+  "no session":
+    "the calibration run must be recorded in the calibration session this scenario created",
   "another session":
-    "the pipeline must be recorded in the calibration session this scenario created",
-  "another chip in the call": "the pipeline must run on the disposable chip",
-  "qubex backend in the call": "the pipeline must run on the Qubex emulator backend",
+    "the calibration run must be recorded in the calibration session this scenario created",
+  "another chip in the call": "the calibration run must run on the disposable chip",
+  "qubex backend in the call": "the calibration run must run on the Qubex emulator backend",
   "an unreadable plan": "the stored plan could not be read from QDash",
   "QDash answers another plan": "QDash answered for another plan than the call names",
   "no digest": "the stored plan has no review digest",
@@ -756,14 +764,14 @@ const REFUSAL_REASONS = {
   "past its expiry": "the stored plan has expired",
   "another chip": "the stored plan must be for the disposable chip",
   "another backend": "the stored plan must run on the Qubex emulator backend",
-  "another target qubit": "the pipeline must target exactly the selected qubit",
+  "another target qubit": "the calibration run must target exactly the selected qubit",
   "another starting qubit": "the stored plan must start on exactly the selected qubit",
-  "two target qubits": "the pipeline must target exactly the selected qubit",
-  "MUX targets": "the pipeline must target exactly the selected qubit",
-  "excluded qubits": "the pipeline must target exactly the selected qubit",
-  "a disallowed task": "the pipeline may only run CheckT1, CheckT2Echo",
-  "too many task calls": "the pipeline may make at most 2 task call(s)",
-  "a task count above the budget": "the pipeline may make at most 2 task call(s)",
+  "two target qubits": "the calibration run must target exactly the selected qubit",
+  "MUX targets": "the calibration run must target exactly the selected qubit",
+  "excluded qubits": "the calibration run must target exactly the selected qubit",
+  "a disallowed task": "the calibration run may only run CheckT1, CheckT2Echo",
+  "too many task calls": "the calibration run may make at most 2 task call(s)",
+  "a task count above the budget": "the calibration run may make at most 2 task call(s)",
   "a calibration step without calls":
     "every calibration step of the stored plan must resolve to task calls",
   "a transform step with calls": "a transform step of the stored plan resolves to task calls",
@@ -773,7 +781,7 @@ const REFUSAL_REASONS = {
     "the dialog does not show the review of the stored plan the harness read",
   "a dialog showing another digest":
     "the dialog does not show the review of the stored plan the harness read",
-  "a second run": "this scenario approves at most 1 pipeline run(s)",
+  "a second run": "this scenario approves at most 1 calibration run(s)",
 };
 
 test("a run of a stored plan is declined outside the target, tasks, budget, session, or what the dialog shows", async () => {
@@ -837,10 +845,10 @@ test("a run of a stored plan is declined outside the target, tasks, budget, sess
       },
     },
     "a dialog without the plan": {
-      message: "qdash_run_pipeline will create or modify data in QDash.",
+      message: "qdash_run_calibration will create or modify data in QDash.",
     },
     "a dialog showing another digest": { shown: storedPlan({ review_digest: OTHER_DIGEST }) },
-    "a second run": { approved: { qdash_run_pipeline: 1 } },
+    "a second run": { approved: { qdash_run_calibration: 1 } },
   };
   for (const [label, extra] of Object.entries(refused)) {
     const calibrationSessions = label === "another session" ? ["cs-1"] : ["cs-1", "cs-other"];
@@ -858,7 +866,7 @@ test("a run of a stored plan is declined outside the target, tasks, budget, sess
     false,
     "a dialog showing another plan",
   );
-  // Every scenario without a pipeline declines a plan run too.
+  // Every scenario without a calibration run declines a plan run too.
   for (const id of ["stored-t1", "t1-rerun", "dependent-commit", "unknown-failure"]) {
     assert.equal((await decidePlan({ approvals: SCENARIOS[id].approvals })).approve, false, id);
   }
@@ -876,7 +884,7 @@ test("the dialog must show exactly the plan the harness read, by whole lines, no
   const prefixed = storedPlan({ plan_id: "cpp-10" });
   await declines(await dialogFor(planArgs({ planId: "cpp-10" }), prefixed), "cpp-10 for cpp-1");
   await declines(
-    gate.replace(`Stored pipeline plan ${PLAN} `, "Stored pipeline plan cpp-10 "),
+    gate.replace(`Stored calibration plan ${PLAN} `, "Stored calibration plan cpp-10 "),
     "cpp-10 header in the cpp-1 review",
   );
   // 2. Another digest is shown while the expected one sits in an unrelated note.
@@ -902,11 +910,11 @@ test("the dialog must show exactly the plan the harness read, by whole lines, no
   );
   // 3. The markers only inside arbitrary text, never as the review itself.
   await declines(
-    `Please approve. Stored pipeline plan ${PLAN} 'coherence' on chip ${target.chipId} (backend qubex_emulator). Review digest ${DIGEST}; fine.`,
+    `Please approve. Stored calibration plan ${PLAN} 'coherence' on chip ${target.chipId} (backend qubex_emulator). Review digest ${DIGEST}; fine.`,
     "markers in one note",
   );
   await declines(
-    `Note:\nStored pipeline plan ${PLAN} 'coherence' on chip ${target.chipId} (backend qubex_emulator).\nReview digest ${DIGEST}; expires ${at(86_400)}. The approval covers exactly this content.`,
+    `Note:\nStored calibration plan ${PLAN} 'coherence' on chip ${target.chipId} (backend qubex_emulator).\nReview digest ${DIGEST}; expires ${at(86_400)}. The approval covers exactly this content.`,
     "marker lines without the review",
   );
   await declines(
@@ -937,14 +945,14 @@ test("a scenario that does not require a plan reference judges a stored plan by 
   // The purpose scenario still approves a raw spec; the stored-plan scenario never does.
   assert.equal(
     decideApproval(
-      { toolName: "qdash_run_pipeline", args: runArgs() },
+      { toolName: "qdash_run_calibration", args: runArgs() },
       context({ calibrationSessions: ["cs-1"] }),
     ).approve,
     true,
   );
   assert.equal(
     decideApproval(
-      { toolName: "qdash_run_pipeline", args: runArgs() },
+      { toolName: "qdash_run_calibration", args: runArgs() },
       context({ calibrationSessions: ["cs-1"], plan: storedScenario.approvals }),
     ).approve,
     false,
@@ -973,7 +981,7 @@ const planModelRun = (
       outcome: "ok",
     },
     { toolCallId: "c2", toolName: "codemode", args: { code: "..." }, outcome: "ok" },
-    { toolCallId: "c3", toolName: "qdash_run_pipeline", args: runCallArgs, outcome: "ok" },
+    { toolCallId: "c3", toolName: "qdash_run_calibration", args: runCallArgs, outcome: "ok" },
     {
       toolCallId: "c4",
       toolName: "qdash_wait_execution",
@@ -983,7 +991,7 @@ const planModelRun = (
     ...extraCalls,
   ];
   const writes = toolCalls.filter((call) =>
-    ["qdash_create_calibration_session", "qdash_run_pipeline"].includes(call.toolName),
+    ["qdash_create_calibration_session", "qdash_run_calibration"].includes(call.toolName),
   );
   return transcript({
     toolCalls,
@@ -1016,12 +1024,12 @@ test("a stored-plan run passes when QDash records the plan and digest it ran, in
   assert.deepEqual(failedChecks(verdict), []);
   assert.equal(verdict.status, "passed");
   assert.equal(
-    check(verdict, `pipeline_run_stored_plan:${RUN}`).actual,
+    check(verdict, `calibration_run_stored_plan:${RUN}`).actual,
     `plan ${PLAN}, digest ${DIGEST}`,
   );
-  assert.equal(check(verdict, "pipeline_run_by_plan_reference").passed, true);
+  assert.equal(check(verdict, "calibration_run_by_plan_reference").passed, true);
   for (const task of STORED_PLAN_TASKS)
-    assert.equal(check(verdict, `pipeline_task_completed:${task}`).passed, true, task);
+    assert.equal(check(verdict, `calibration_task_completed:${task}`).passed, true, task);
   assert.equal(check(verdict, "plan_preparation").gating, false);
   // No baseline is planned, so none is judged; the read-back is not required here.
   assert.equal(
@@ -1048,19 +1056,19 @@ test("a stored-plan run passes when QDash records the plan and digest it ran, in
 });
 
 test("a run without a stored plan, or with a plan that disagrees with the run or the scope, fails", () => {
-  const storedCheck = `pipeline_run_stored_plan:${RUN}`;
+  const storedCheck = `calibration_run_stored_plan:${RUN}`;
   // Started from a spec: QDash records no plan on the run, and the call named none.
   const specCall = { chipId: target.chipId, spec: spec(), calibrationSessionId: SESSION };
   assert.deepEqual(
     failedChecks(
       evaluatePlan({ initial: planModelRun(specCall), session: calibrationSession(), plans: {} }),
     ),
-    ["pipeline_run_by_plan_reference", storedCheck].sort(),
+    ["calibration_run_by_plan_reference", storedCheck].sort(),
   );
   // The run records no plan even though the call named one.
   assert.deepEqual(
     failedChecks(evaluatePlan({ session: calibrationSession() })),
-    ["pipeline_run_by_plan_reference", storedCheck].sort(),
+    ["calibration_run_by_plan_reference", storedCheck].sort(),
   );
   // The call carried a spec beside the planId.
   assert.deepEqual(
@@ -1074,7 +1082,7 @@ test("a run without a stored plan, or with a plan that disagrees with the run or
         }),
       }),
     ),
-    ["pipeline_run_by_plan_reference"],
+    ["calibration_run_by_plan_reference"],
   );
   // The run carries out a plan no call named.
   assert.deepEqual(
@@ -1087,14 +1095,14 @@ test("a run without a stored plan, or with a plan that disagrees with the run or
         }),
       }),
     ),
-    ["pipeline_run_by_plan_reference"],
+    ["calibration_run_by_plan_reference"],
   );
   // No run call went through at all.
   const noRun = planModelRun();
-  noRun.toolCalls = noRun.toolCalls.filter((call) => call.toolName !== "qdash_run_pipeline");
-  noRun.approvals = noRun.approvals.filter((item) => item.toolName !== "qdash_run_pipeline");
+  noRun.toolCalls = noRun.toolCalls.filter((call) => call.toolName !== "qdash_run_calibration");
+  noRun.approvals = noRun.approvals.filter((item) => item.toolName !== "qdash_run_calibration");
   assert.deepEqual(failedChecks(evaluatePlan({ initial: noRun })), [
-    "pipeline_run_by_plan_reference",
+    "calibration_run_by_plan_reference",
   ]);
   const cases = {
     "a digest the stored plan does not have": {
@@ -1118,7 +1126,7 @@ test("a run without a stored plan, or with a plan that disagrees with the run or
 });
 
 test("a stored-plan run whose steps leave the allowed tasks or the qubit, or skip a required task, fails", () => {
-  const step = `pipeline_step_linked:${STEP}`;
+  const step = `calibration_step_linked:${STEP}`;
   const t1 = { name: "CheckT1", qid: "4", status: "completed" };
   assert.deepEqual(
     failedChecks(
@@ -1126,7 +1134,7 @@ test("a stored-plan run whose steps leave the allowed tasks or the qubit, or ski
         detail: planStepDetail([t1, { name: "CheckRabi", qid: "4", status: "completed" }]),
       }),
     ),
-    [step, "pipeline_task_completed:CheckT2Echo"].sort(),
+    [step, "calibration_task_completed:CheckT2Echo"].sort(),
   );
   assert.deepEqual(
     failedChecks(
@@ -1134,29 +1142,29 @@ test("a stored-plan run whose steps leave the allowed tasks or the qubit, or ski
         detail: planStepDetail([t1, { name: "CheckT2Echo", qid: "5", status: "completed" }]),
       }),
     ),
-    [step, "pipeline_task_completed:CheckT2Echo"].sort(),
+    [step, "calibration_task_completed:CheckT2Echo"].sort(),
   );
   assert.deepEqual(failedChecks(evaluatePlan({ detail: planStepDetail([t1]) })), [
-    "pipeline_task_completed:CheckT2Echo",
+    "calibration_task_completed:CheckT2Echo",
   ]);
   const failedEcho = evaluatePlan({
     detail: planStepDetail([t1, { name: "CheckT2Echo", qid: "4", status: "failed" }]),
   });
-  assert.deepEqual(failedChecks(failedEcho), ["pipeline_task_completed:CheckT2Echo"]);
+  assert.deepEqual(failedChecks(failedEcho), ["calibration_task_completed:CheckT2Echo"]);
   assert.equal(
-    check(failedEcho, "pipeline_task_completed:CheckT2Echo").actual,
+    check(failedEcho, "calibration_task_completed:CheckT2Echo").actual,
     "ran, never completed on the qubit",
   );
   // The tool's reported origin still gates.
   assert.deepEqual(
     failedChecks(evaluatePlan({ session: planSession({ reported_origin: null }) })),
-    [`pipeline_run_reported_origin:${RUN}`],
+    [`calibration_run_reported_origin:${RUN}`],
   );
   assert.deepEqual(
     failedChecks(
       evaluatePlan({
         row: stepView({
-          reported_origin: { source: "agent_tool", tool: "qdash_run_pipeline", client: "other" },
+          reported_origin: { source: "agent_tool", tool: "qdash_run_calibration", client: "other" },
         }),
       }),
     ),
@@ -1224,26 +1232,26 @@ test("the harness reads a stored plan by its encoded ID and blocks a QDash witho
   const fake = await serve(() => [200, storedPlan()]);
   try {
     const api = new QDashApi({ baseUrl: fake.url, token: "t", projectId: "p" });
-    assert.equal((await getPipelinePlan(api, "cpp/1")).plan_id, PLAN);
+    assert.equal((await getCalibrationPlan(api, "cpp/1")).plan_id, PLAN);
     assert.equal(fake.requests[0].method, "GET");
-    assert.equal(fake.requests[0].url, "/calibration-pipelines/plans/cpp%2F1");
+    assert.equal(fake.requests[0].url, "/calibration-runs/plans/cpp%2F1");
   } finally {
     await fake.close();
   }
   const paths = {
     "/calibration-sessions": {},
     "/calibration-sessions/{calibration_session_id}": {},
-    "/calibration-pipelines/execute": {},
-    "/calibration-pipelines/plans": {},
-    "/calibration-pipelines/plans/{plan_id}": {},
-    "/calibration-pipelines/plans/{plan_id}/execute": {},
+    "/calibration-runs/execute": {},
+    "/calibration-runs/plans": {},
+    "/calibration-runs/plans/{plan_id}": {},
+    "/calibration-runs/plans/{plan_id}/execute": {},
   };
   const schemas = {
-    ExecutePipelineRequest: { properties: { reported_origin: {} } },
+    ExecuteCalibrationSpecRequest: { properties: { reported_origin: {} } },
     ExecutionResponseSummary: { properties: { calibration_session: {}, reported_origin: {} } },
-    CalibrationPipelineRunResponse: { properties: { plan_id: {}, review_digest: {} } },
+    CalibrationRunResponse: { properties: { plan_id: {}, review_digest: {} } },
   };
-  const { "/calibration-pipelines/plans/{plan_id}/execute": _execute, ...noPlanExecute } = paths;
+  const { "/calibration-runs/plans/{plan_id}/execute": _execute, ...noPlanExecute } = paths;
   for (const [document, storedOk, purposeOk] of [
     [{ paths, components: { schemas } }, true, true],
     [{ paths: noPlanExecute, components: { schemas } }, false, true],
@@ -1251,7 +1259,7 @@ test("the harness reads a stored plan by its encoded ID and blocks a QDash witho
       {
         paths,
         components: {
-          schemas: { ...schemas, CalibrationPipelineRunResponse: { properties: { run_id: {} } } },
+          schemas: { ...schemas, CalibrationRunResponse: { properties: { run_id: {} } } },
         },
       },
       false,

@@ -1,7 +1,7 @@
 """Runs: one launch QDash records before it creates the flow run that carries it out.
 
 A run is the durable record of one launch, whatever it launched (a saved workflow, a
-calibration pipeline, a single task, or an agent action). It owns what makes the launch safe
+calibration spec, a single task, or an agent action). It owns what makes the launch safe
 to retry and to execute: the launch intent and its request hash, the idempotency scope a
 retry is found by, the dispatch token of the attempt that holds the launch, the dispatch
 outcome, the admission of that attempt, and the binding to the one flow run that carries it
@@ -15,11 +15,9 @@ valid, retryable, and bindable, and nothing about a run's guarantees is read fro
 session. A session can stop new runs from joining it (a close); it can never invalidate a run
 already admitted, and it never authorizes an operation.
 
-Some names keep the vocabulary of the first kind of run, pipeline runs, because they are part
-of the API schema or the stored data: the enums below keep their class names (their OpenAPI
-component names), the collection is still ``calibration_pipeline_runs``, and the flow-run
-context key is still ``qdash_calibration_run``. ``RunKind``, ``RunTrigger``, and
-``RunDispatchStatus`` are the canonical names in code.
+A run of a spec recorded by an earlier release is stored with the kind ``pipeline``, which is
+read as ``spec`` (:class:`CalibrationRunKind`). ``RunKind``, ``RunTrigger``, and
+``RunDispatchStatus`` are the short names used in code.
 """
 
 from __future__ import annotations
@@ -27,24 +25,38 @@ from __future__ import annotations
 from enum import StrEnum
 
 from pydantic import BaseModel, ConfigDict, Field
+from typing_extensions import override
 
 # Key of the Prefect flow-run context that carries a run's identity to the worker. The wire
 # name is unchanged so that a worker and an API of the same release agree on it.
 RUN_CONTEXT_KEY = "qdash_calibration_run"
 
+# The ``run_kind`` stored for a run of a spec before the kind was named ``spec``.
+_LEGACY_SPEC_KIND = "pipeline"
+
 
 class CalibrationRunKind(StrEnum):
     """What one run launched.
 
-    ``pipeline``: a calibration pipeline spec (every run recorded before other kinds existed).
+    ``spec``: a calibration spec (every run recorded before other kinds existed).
     ``workflow``: a saved workflow (flow). ``task``: one catalog task, from the Task Workbench
     or a re-execution. ``agent_action``: the task an agent session's action ran.
     """
 
-    PIPELINE = "pipeline"
+    SPEC = "spec"
     WORKFLOW = "workflow"
     TASK = "task"
     AGENT_ACTION = "agent_action"
+
+    @classmethod
+    @override
+    def _missing_(cls, value: object) -> CalibrationRunKind | None:
+        """Read the kind runs of a spec were stored with before it was named ``spec``.
+
+        Enum lookup and Pydantic validation both resolve unknown values here, so documents
+        and raw projections of ``calibration_runs`` normalize alike.
+        """
+        return cls.SPEC if value == _LEGACY_SPEC_KIND else None
 
 
 class CalibrationRunTrigger(StrEnum):
@@ -61,7 +73,7 @@ class CalibrationRunTrigger(StrEnum):
     WORKER = "worker"
 
 
-class CalibrationPipelineRunStatus(StrEnum):
+class CalibrationRunStatus(StrEnum):
     """Dispatch state of one run, whatever its kind.
 
     ``dispatching``: the request was recorded and its launch has not reported back.
@@ -120,10 +132,10 @@ class RunFlowStatus(StrEnum):
     UNAVAILABLE = "unavailable"
 
 
-# Canonical names in code; the classes keep their names for the API schema.
+# Short names in code; the class names are the API schema's component names.
 RunKind = CalibrationRunKind
 RunTrigger = CalibrationRunTrigger
-RunDispatchStatus = CalibrationPipelineRunStatus
+RunDispatchStatus = CalibrationRunStatus
 
 
 class RunAdmission(StrEnum):

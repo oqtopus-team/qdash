@@ -42,7 +42,7 @@ templates for the `qblox` backend: `Qblox Calibration` and `Qblox Hardware Smoke
 
 QDash supports Python `>=3.11,<3.14`, and so does this package. The base package depends on
 NumPy and the plugin SDK only, so the API can discover the backend and list its tasks without
-the Qblox software. The `backend` extra adds `qblox-scheduler>=1.0.1,<2` and
+the Qblox software. The `worker` extra adds `qblox-scheduler>=1.0.1,<2` and
 `qblox-instruments>=0.17.0,<2`.
 
 The transmon device element, `BasicTransmonElement`, is not part of `qblox-scheduler`: it ships
@@ -56,7 +56,7 @@ A missing module fails the connection with an `ImportError` that names the optio
 | Environment | Installs | What works |
 | --- | --- | --- |
 | QDash API, or a worker that does not run these tasks | QDash and `qdash-qblox` (no extra) | Plugin discovery, the AST task catalog, `plugins.yaml` wiring, dummy mode with `dummy_cluster: false`, and the offline tests |
-| QDash workflow worker next to a Cluster | QDash, `qdash-qblox[backend]`, and `qblox-applications` | Everything above, plus dummy Clusters and the tasks on a real Cluster |
+| QDash workflow worker next to a Cluster | QDash, `qdash-qblox[worker]`, and `qblox-applications` | Everything above, plus dummy Clusters and the tasks on a real Cluster |
 
 Install the package into the API environment, or any environment that does not run the tasks:
 
@@ -67,7 +67,7 @@ uv pip install -e plugins/qdash-qblox
 Install it with the extra into the worker environment that reaches the Cluster:
 
 ```bash
-uv pip install -e 'plugins/qdash-qblox[backend]'
+uv pip install -e 'plugins/qdash-qblox[worker]'
 ```
 
 `uv pip install` changes the environment outside the lockfile, so a later `uv sync` removes the
@@ -91,7 +91,7 @@ directory alone:
 | Image | Dockerfile | Contents |
 | --- | --- | --- |
 | `qdash-qblox-api` | `Dockerfile.api` | `qdash-api` plus the base package (no `qblox-scheduler`), so the API lists the tasks and the Workflow Editor offers the templates |
-| `qdash-qblox-worker` | `Dockerfile` | `qdash-worker-base-py312` plus the `backend` extra, on the `qblox-pool` work pool |
+| `qdash-qblox-worker` | `Dockerfile` | `qdash-worker-base-py312` plus the `worker` extra, on the `qblox-pool` work pool |
 
 ```bash
 docker build -f plugins/qdash-qblox/Dockerfile.api -t qdash-qblox-api plugins/qdash-qblox
@@ -106,17 +106,28 @@ the QDash images to build on (`latest` by default).
 
 ## Start locally
 
-`deploy/compose.qblox.yaml` is an overlay for `deploy/compose.yaml` that builds both images
-from this checkout, runs the backend on its own `qblox-worker` service, makes `qblox` the
-default backend, and carries the backend's `plugins.yaml` inline. Run it from the repository
-root, with `deploy/compose.yaml` first so its relative paths resolve from `deploy/`. The
-mode has no default, so `QBLOX_MODE` is required.
+[`deploy/compose.yaml`](deploy/compose.yaml) in this directory is an overlay for the
+repository-root `compose.yaml` that builds both images from this checkout, runs the backend on its
+own `qblox-worker` service, makes `qblox` the default backend, and carries the backend's
+`plugins.yaml` inline. Run it from the repository root, with the root `compose.yaml` first so its
+relative paths resolve from there, after creating `.env` from `.env.example`. The mode has no
+default, so `QBLOX_MODE` is required.
+
+The plugin images build on the published `qdash-api` and worker base images. To run the rest of
+the stack from source, name `-f deploy/compose.build.yaml` before the overlay. Use one backend
+overlay at a time. The overlay's inline `plugins.yaml` replaces `./config.d` as the configuration
+override directory of `api` and the workers, so no file there takes effect on them while the
+overlay is in use.
+
+`QDASH_VERSION` tags the published base images, such as `beta`, `latest`, or `1.13.0`. The wheels
+that `deploy/compose.build.yaml` builds take their optional PEP 440 version, such as
+`1.13.0+local`, from `QDASH_WHEEL_VERSION` instead.
 
 To try the tasks without an instrument, start the stack in dummy mode with the example files:
 
 ```bash
-QBLOX_MODE=dummy docker compose -f deploy/compose.yaml \
-  -f plugins/qdash-qblox/deploy/compose.qblox.yaml up -d --build
+QBLOX_MODE=dummy docker compose -f compose.yaml \
+  -f plugins/qdash-qblox/deploy/compose.yaml up -d --build
 ```
 
 This demo needs no `qblox-applications`: the overlay sets `dummy_cluster` from
@@ -127,8 +138,8 @@ the transmon element and ask for one:
 ```bash
 QBLOX_MODE=dummy QBLOX_DUMMY_CLUSTER=true \
   QBLOX_APPLICATIONS_SPEC="qblox-applications @ git+https://<host>/qblox-applications.git@<ref>" \
-  docker compose -f deploy/compose.yaml \
-  -f plugins/qdash-qblox/deploy/compose.qblox.yaml up -d --build
+  docker compose -f compose.yaml \
+  -f plugins/qdash-qblox/deploy/compose.yaml up -d --build
 ```
 
 To run on a Cluster, prepare your lab's native files in one directory (next section) and point
@@ -137,8 +148,8 @@ the overlay at it:
 ```bash
 QBLOX_MODE=hardware QBLOX_CONFIG_DIR=/srv/qblox/lab-a \
   QBLOX_APPLICATIONS_SPEC="qblox-applications @ git+https://<host>/qblox-applications.git@<ref>" \
-  docker compose -f deploy/compose.yaml \
-  -f plugins/qdash-qblox/deploy/compose.qblox.yaml up -d --build
+  docker compose -f compose.yaml \
+  -f plugins/qdash-qblox/deploy/compose.yaml up -d --build
 ```
 
 Hardware mode needs `QBLOX_APPLICATIONS_SPEC` and refuses `QBLOX_DUMMY_CLUSTER=true`. The
@@ -270,7 +281,7 @@ inputs differ). The bundled datasets for `q0` and `q1` are synthetic, generated 
 
 Bring up a new Cluster in this order:
 
-1. Install the worker next to the instrument with the `backend` extra and
+1. Install the worker next to the instrument with the `worker` extra and
    `qblox-applications`, and prepare the native files as above.
 2. Run the opt-in hardware test from the worker host. It connects in hardware mode, runs
    resonator spectroscopy, qubit spectroscopy, and Rabi on one qubit, checks each result is a
@@ -429,13 +440,13 @@ zero. The figure, a Plotly JSON `FigureArtifact`, is still saved.
 ## Develop
 
 The tests replace `qblox_scheduler` and qcodes with fakes, so they run in the default QDash
-development environment without the `backend` extra. From the repository root:
+development environment without the `worker` extra. From the repository root:
 
 ```bash
-nix develop -c env PYTHONPATH=plugins/qdash-qblox/src \
+mise exec -- env PYTHONPATH=plugins/qdash-qblox/src \
   uv run --no-sync pytest plugins/qdash-qblox/tests -q
-nix develop -c uv run --no-sync ruff check plugins/qdash-qblox
-nix develop -c sh -c 'cd plugins/qdash-qblox && uv run --project ../.. --no-sync ty check src tests'
+mise exec -- uv run --no-sync ruff check plugins/qdash-qblox
+mise exec -- sh -c 'cd plugins/qdash-qblox && uv run --project ../.. --no-sync ty check src tests'
 ```
 
 `backend/runtime.py` imports `qblox_scheduler` only inside `open_runner`, and the schedule

@@ -23,6 +23,7 @@ import {
   type TargetMode,
 } from "@/features/workflow/flowTargetsSchema";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 
 type ConfirmTab = "settings" | "preview";
 
@@ -113,7 +114,7 @@ export function FlowExecuteConfirmModal({
         ? "mux"
         : null;
   // Code defaults the flow cannot accept as an override (for example pairs of
-  // a pipeline with custom steps) are treated as unknown so they are never submitted.
+  // a calibration run with custom steps) are treated as unknown so they are never submitted.
   const defaults = resolvedMode && modes.includes(resolvedMode) ? targetDefaults : null;
   const defaultMode: TargetMode = (defaults && resolvedMode) || modes[0];
   const defaultIds = defaults?.coupling_pairs
@@ -133,8 +134,10 @@ export function FlowExecuteConfirmModal({
   const [mode, ids, excluded] = useWatch({ control, name: ["mode", "ids", "excluded"] });
   const [changed, setChanged] = useState(false);
   const [triageSettings, setTriageSettings] = useState(DEFAULT_TRIAGE_SETTINGS);
+  const agent = useFeatureAvailability("agent_runtime");
   // QDash records a run it can triage only when it knows the run's chip before the launch.
-  const triageUnavailable = chipId ? null : "Triage needs a chip; this workflow names none.";
+  const triageUnavailable =
+    agent.reason ?? (chipId ? null : "Triage needs a chip; this workflow names none.");
   const triage = agentEnabled && !triageUnavailable ? triageConfigOf(triageSettings) : undefined;
   const tagList = flowTagsSchema.parse(tags);
   const parsed = flowTargetsSchema.safeParse({ mode, ids, excluded });

@@ -119,7 +119,7 @@ def test_batch_representative_failure_still_fans_out(
     harness = _mux_harness(monkeypatch)
     task = _mux_task(representative, {**r2, "1": 0.99, "2": 0.99})
 
-    _, results = harness.executor.execute_batch(
+    _, results = harness.runner.execute_batch(
         cast("Any", task),
         cast("Any", harness.backend),
         ["0"],
@@ -187,8 +187,8 @@ def test_mux_members_record_the_runs_parameters_and_source_task(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     harness = _mux_harness(monkeypatch)
-    harness.executor._outcomes.source_task_id = "task-source"
-    harness.executor._mux_distributor._source_task_id = "task-source"
+    harness.runner._outcomes.source_task_id = "task-source"
+    harness.runner._mux_distributor._source_task_id = "task-source"
     sources: dict[str, str] = {}
     harness.history.set_source_task_id = lambda *, project_id, task_id, source_task_id: (
         sources.__setitem__(task_id, source_task_id)
@@ -343,12 +343,12 @@ class _CleanupSpy:
 
     def __init__(self, harness: _Harness) -> None:
         self.chip_history = MagicMock()
-        harness.executor.history_recorder.chip_history_repo = self.chip_history
+        harness.runner.history_recorder.chip_history_repo = self.chip_history
         self.history_failed = False
         self.updates_after_failure: list[bool] = []
-        recorder = harness.executor.history_recorder
+        recorder = harness.runner.history_recorder
         record = recorder.record_task_result
-        update = harness.executor._update_execution
+        update = harness.runner._update_execution
 
         def recording_record(task: Any, execution_model: Any) -> None:
             try:
@@ -362,7 +362,7 @@ class _CleanupSpy:
             return update(execution_record)
 
         recorder.record_task_result = recording_record
-        harness.executor._update_execution = recording_update
+        harness.runner._update_execution = recording_update
 
     def assert_updated_after_history_failure(self) -> None:
         assert self.updates_after_failure[-1:] == [True]
@@ -538,17 +538,17 @@ def test_batch_persistence_failure_outranks_an_earlier_unexpected_error(
 ) -> None:
     from pymongo.errors import OperationFailure
 
-    from qdash.workflow.service._internal.call_runner import aborts_batch_retry
+    from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
 
     harness = _Harness(monkeypatch, ["0", "1", "2"])
-    write = harness.db.update_calib_data
+    write = harness.db.apply_parameters
 
-    def update_calib_data(*, qid: str, **kwargs: Any) -> None:
-        if qid == "1":
+    def apply_parameters(target: Any, parameters: Any, _options: Any) -> Any:
+        if target.qid == "1":
             raise OperationFailure("write conflict")
-        write(qid=qid, **kwargs)
+        return write(target, parameters, _options)
 
-    harness.db.update_calib_data = update_calib_data
+    harness.db.apply_parameters = apply_parameters
     task = _Task(
         {"0": KeyError("fit"), "1": _result(value=6.5), "2": _result(value=5.7)},
         r2={"0": 0.99, "1": 0.99, "2": 0.99},
@@ -571,7 +571,7 @@ def test_batch_persistence_failure_outranks_an_earlier_unexpected_error(
 def test_active_error_after_the_measurement_forbids_a_retry_only_when_cleanup_failed(
     monkeypatch: pytest.MonkeyPatch, history_fails: bool
 ) -> None:
-    from qdash.workflow.service._internal.call_runner import aborts_batch_retry
+    from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
 
     harness = _Harness(monkeypatch, ["0", "1"])
     if history_fails:
@@ -582,7 +582,7 @@ def test_active_error_after_the_measurement_forbids_a_retry_only_when_cleanup_fa
 
     # Raised after the batch run returned, so the batch counts as measured.
     monkeypatch.setattr(
-        harness.executor._parameter_resolver,
+        harness.runner._parameter_resolver,
         "record_post_batch_run_parameters",
         record_post_batch_run_parameters,
     )
@@ -601,7 +601,7 @@ def test_active_error_after_the_measurement_forbids_a_retry_only_when_cleanup_fa
 def test_qid_postprocess_error_with_a_failed_cleanup_raises_a_persistence_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.service._internal.call_runner import aborts_batch_retry
+    from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
 
     harness = _Harness(monkeypatch, ["0", "1"])
     _fail_history_for(harness, "1")
@@ -674,15 +674,15 @@ def test_repeated_attempt_without_r2_clears_the_previous_r2(
 def _fail_db_save_for(harness: _Harness, qid: str) -> None:
     from pymongo.errors import OperationFailure
 
-    write = harness.db.update_calib_data
+    write = harness.db.apply_parameters
 
-    def update_calib_data(*, qid: str, **kwargs: Any) -> None:
-        if qid == failing:
+    def apply_parameters(target: Any, parameters: Any, _options: Any) -> Any:
+        if target.qid == failing:
             raise OperationFailure("write conflict")
-        write(qid=qid, **kwargs)
+        return write(target, parameters, _options)
 
     failing = qid
-    harness.db.update_calib_data = update_calib_data
+    harness.db.apply_parameters = apply_parameters
 
 
 def _assert_representative_kept(harness: _Harness, qid: str, value: float) -> None:
@@ -697,7 +697,7 @@ def test_mux_member_persistence_failure_keeps_the_saved_representative(
 ) -> None:
     from pymongo.errors import OperationFailure
 
-    from qdash.workflow.service._internal.call_runner import aborts_batch_retry
+    from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
 
     harness = _mux_harness(monkeypatch)
     _fail_db_save_for(harness, "1")
@@ -718,7 +718,7 @@ def test_mux_member_persistence_failure_keeps_the_saved_representative(
 def test_batch_mux_member_persistence_failure_still_postprocesses_later_muxes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.service._internal.call_runner import aborts_batch_retry
+    from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
 
     qids = ["0", "1", "2", "4", "5", "6"]
     harness = _Harness(
@@ -735,7 +735,7 @@ def test_batch_mux_member_persistence_failure_still_postprocesses_later_muxes(
     )
 
     with pytest.raises(TaskPersistenceError) as raised:
-        harness.executor.execute_batch(
+        harness.runner.execute_batch(
             cast("Any", task),
             cast("Any", harness.backend),
             ["0", "4"],

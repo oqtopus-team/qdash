@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { executionFigureUrl } from "@/lib/utils/executionFiles";
@@ -12,15 +12,20 @@ import {
   loadAllFigures,
   squareChipTopology,
 } from "@/test/chipCanvas";
+import { deferred } from "@/test/deferred";
 import { renderWithRouter } from "@/test/router";
 
 import { QubitTaskCanvas } from "../QubitTaskCanvas";
 
-const { taskResults, loading, chipSize } = vi.hoisted(() => ({
-  taskResults: { current: {} as Record<string, unknown> },
-  loading: { current: false },
-  chipSize: { current: 12 },
-}));
+const { getTaskResultFigure, useGetTaskResult, taskResults, loading, chipSize } = vi.hoisted(
+  () => ({
+    getTaskResultFigure: vi.fn(),
+    useGetTaskResult: vi.fn(),
+    taskResults: { current: {} as Record<string, unknown> },
+    loading: { current: false },
+    chipSize: { current: 12 },
+  }),
+);
 
 vi.mock("@/hooks/useTopologyConfig", () => ({
   useTopologyConfig: () => squareChipTopology(chipSize.current),
@@ -36,7 +41,15 @@ vi.mock("@/hooks/useQubitTaskResults", () => ({
   }),
 }));
 
-vi.mock("@/client/task-result/task-result", () => ({ downloadFiguresAsZip: vi.fn() }));
+vi.mock("@/client/task-result/task-result", () => ({
+  downloadFiguresAsZip: vi.fn(),
+  getTaskResultFigure,
+}));
+vi.mock("@/client/task/task", () => ({
+  getTaskResult: vi.fn(),
+  getGetTaskResultQueryKey: (taskId: string) => [taskId],
+  useGetTaskResult,
+}));
 vi.mock("@/components/ui/Toast", () => ({ useToast: () => ({ error: vi.fn() }) }));
 vi.mock("@/components/charts/TaskFigure", () => ({
   TaskFigure: ({ path, jsonFigurePath }: { path: string; jsonFigurePath?: string | null }) => (
@@ -172,6 +185,29 @@ describe("QubitTaskCanvas", () => {
     expect(lastCanvasFrame().fills).toBeGreaterThanOrEqual(1024);
   });
 
+  it("loads only the figures on screen when zoomed in on a 1024-qubit chip", () => {
+    chipSize.current = 32;
+    taskResults.current = results(1024);
+    renderCanvas();
+    expect(figureImages()).toHaveLength(0);
+
+    jumpTo("Q0");
+    const first = figureImages().length;
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(150);
+    loadAllFigures();
+    expect(lastCanvasFrame().images).toHaveLength(first);
+
+    // The opposite corner loads its own cells and draws none of the first ones.
+    jumpTo("Q1023");
+    loadAllFigures();
+    const { images } = lastCanvasFrame();
+    expect(images).toContain(executionFigureUrl("/figures/1023.png"));
+    expect(images).not.toContain(executionFigureUrl("/figures/0.png"));
+    expect(images).toHaveLength(figureImages().length - first);
+    expect(figureImages().length).toBeLessThan(512);
+  });
+
   it("shows the selected qubit's live figure and steps it with the arrow keys", () => {
     renderCanvas();
 
@@ -247,5 +283,105 @@ describe("QubitTaskCanvas", () => {
     expect(inspector()).not.toBeNull();
 
     await expectNoA11yViolations();
+  });
+});
+
+describe("QubitTaskCanvas with summaries", () => {
+  let answers: (() => void)[] = [];
+
+  beforeEach(() => {
+    answers = [];
+    getTaskResultFigure.mockReset().mockImplementation((taskId: string) => {
+      const { promise, resolve } = deferred<{ data: Blob }>();
+      answers.push(() => resolve({ data: new Blob([taskId]) }));
+      return promise;
+    });
+    useGetTaskResult
+      .mockReset()
+      .mockReturnValue({ data: undefined, isFetching: true, refetch: vi.fn() });
+    let created = 0;
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:${created++}`);
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    taskResults.current = Object.fromEntries(
+      Object.keys(results()).map((id) => [
+        id,
+        { task_id: `t${id}`, name: "CheckRabi", status: "completed", figure_count: 1 },
+      ]),
+    );
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("loads the thumbnails a few at a time, draws them, and frees them on unmount", async () => {
+    const { unmount } = renderCanvas();
+    expect(getTaskResultFigure).toHaveBeenCalledTimes(4);
+    expect(getTaskResultFigure).toHaveBeenCalledWith(
+      "t0",
+      0,
+      { variant: "thumbnail" },
+      expect.anything(),
+      expect.any(AbortSignal),
+    );
+
+    for (let answered = 0; answered < 144; answered += 1) {
+      // Never more than four requests are open.
+      expect(answers.length - answered).toBeLessThanOrEqual(4);
+      answers[answered]();
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    loadAllFigures();
+
+    expect(getTaskResultFigure).toHaveBeenCalledTimes(144);
+    const { images } = lastCanvasFrame();
+    expect(images).toHaveLength(144);
+    expect(images.every((src) => src.startsWith("blob:"))).toBe(true);
+
+    unmount();
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(144);
+  });
+
+  const openSignals = () =>
+    getTaskResultFigure.mock.calls.map(([, , , , signal]) => signal as AbortSignal);
+
+  it("replaces requests of qubits off screen with those on screen in a single move", async () => {
+    renderCanvas();
+    const before = openSignals();
+
+    // Centers Q143, the last corner, at a scale that no longer shows Q0 to Q3.
+    jumpTo("Q143");
+    expect(before.every((signal) => signal.aborted)).toBe(true);
+    await act(async () => undefined);
+
+    const requested = getTaskResultFigure.mock.calls
+      .slice(before.length)
+      .map(([taskId]) => Number(String(taskId).slice(1)));
+    expect(requested).toHaveLength(4);
+    expect(requested.every((qid) => Math.floor(qid / 12) >= 6 && qid % 12 >= 4)).toBe(true);
+  });
+
+  it("drops every request when the chip is dragged out of view", async () => {
+    renderCanvas();
+    const before = openSignals();
+
+    fireEvent.pointerDown(canvas(), { clientX: 400, clientY: 280, pointerId: 1, button: 0 });
+    fireEvent.pointerMove(canvas(), { clientX: 5000, clientY: 280, pointerId: 1, buttons: 1 });
+    await act(async () => undefined);
+
+    expect(lastCanvasFrame().texts).toHaveLength(0);
+    expect(before.every((signal) => signal.aborted)).toBe(true);
+    expect(getTaskResultFigure).toHaveBeenCalledTimes(before.length);
+  });
+
+  it("loads the full result of the selected qubit only", () => {
+    renderCanvas();
+    expect(useGetTaskResult).not.toHaveBeenCalled();
+
+    jumpTo("Q3");
+
+    expect(new Set(useGetTaskResult.mock.calls.map(([taskId]) => taskId))).toEqual(new Set(["t3"]));
+    expect(within(inspector()!).getByText("completed")).toBeInTheDocument();
+    expect(within(inspector()!).getByRole("status")).toHaveTextContent("Loading parameters");
   });
 });

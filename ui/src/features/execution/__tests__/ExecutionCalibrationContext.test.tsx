@@ -14,26 +14,26 @@ import { ExecutionCalibrationNotice } from "@/features/execution/ExecutionCalibr
 import { ExecutionListCard } from "@/features/execution/ExecutionListCard";
 import { renderWithRouter as render } from "@/test/router";
 
-const PIPELINE_MEMBER: ExecutionCalibrationSessionLink = {
+const RUN_MEMBER: ExecutionCalibrationSessionLink = {
   calibration_session_id: "cs-1",
   chip_id: "chip-1",
   objective: "Bring up qubits 0 and 1",
   status: "open",
-  via: "pipeline_run",
-  pipeline_run_id: "cpr-1",
+  via: "calibration_run",
+  calibration_run_id: "cpr-1",
   agent_session_id: null,
 };
 
 const AGENT_MEMBER: ExecutionCalibrationSessionLink = {
-  ...PIPELINE_MEMBER,
+  ...RUN_MEMBER,
   via: "agent_session",
-  pipeline_run_id: null,
+  calibration_run_id: null,
   agent_session_id: "session-1",
 };
 
 const AGENT_TOOL: ReportedLaunchOrigin = {
   source: "agent_tool",
-  tool: "qdash_run_pipeline",
+  tool: "qdash_run_calibration",
   client: "pi-qdash",
 };
 
@@ -48,7 +48,7 @@ const LINKED: ExecutionAgentSessionLink = {
 
 function execution(fields: Partial<ExecutionResponseSummary> = {}): ExecutionResponseSummary {
   return {
-    name: "pipeline-exec-1",
+    name: "run-exec-1",
     execution_id: "exec-1",
     status: "completed",
     start_at: "2026-11-20T00:00:00Z",
@@ -83,8 +83,8 @@ describe("calibration session and reported origin on executions", () => {
     expect(container.textContent).toBe("");
   });
 
-  it("shows a manual pipeline step's objective without calling it an agent run", () => {
-    const card = renderCard(execution({ calibration_session: PIPELINE_MEMBER }));
+  it("shows a manual calibration step's objective without calling it an agent run", () => {
+    const card = renderCard(execution({ calibration_session: RUN_MEMBER }));
     const badge = within(card).getByTestId("calibration-session-badge");
     expect(badge.textContent).toBe("Calibration session: Bring up qubits 0 and 1");
     expect(within(card).getByText("@carol")).toBeTruthy();
@@ -93,7 +93,7 @@ describe("calibration session and reported origin on executions", () => {
     expect(within(card).queryByRole("link")).toBeNull();
   });
 
-  it("labels a reported agent tool pipeline as reported, apart from a verified agent", () => {
+  it("labels a reported agent tool calibration run as reported, apart from a verified agent", () => {
     const card = renderCard(execution({ reported_origin: AGENT_TOOL }));
     expect(within(card).getByTestId("reported-origin-badge").textContent).toBe(
       "Agent tool, reported",
@@ -111,13 +111,13 @@ describe("calibration session and reported origin on executions", () => {
   });
 
   it("links back to the calibration session in the execution's project", () => {
-    render(
-      <ExecutionCalibrationNotice link={PIPELINE_MEMBER} origin={AGENT_TOOL} projectId="lab-a" />,
-    );
+    render(<ExecutionCalibrationNotice link={RUN_MEMBER} origin={AGENT_TOOL} projectId="lab-a" />);
     const note = screen.getByRole("note");
     expect(note.textContent).toContain("Bring up qubits 0 and 1");
     expect(note.textContent).toContain("Step of run cpr-1");
-    expect(note.textContent).toContain("pi-qdash reported that the agent tool qdash_run_pipeline");
+    expect(note.textContent).toContain(
+      "pi-qdash reported that the agent tool qdash_run_calibration",
+    );
     expect(note.textContent).toContain("QDash does not verify this");
     expect(
       within(note).getByRole("link", { name: "Open calibration session" }).getAttribute("href"),

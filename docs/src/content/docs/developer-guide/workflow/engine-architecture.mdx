@@ -3,31 +3,78 @@ title: "Workflow Engine Architecture"
 description: "How the workflow engine executes and records tasks, and what the service layer owns."
 ---
 
-The engine executes and records tasks; the service layer owns pipelines and reservations.
+The engine executes and records tasks; the service layer owns calibration runs and reservations.
 
 ## Responsibility Boundaries
 
 | Component | Owns |
 | --- | --- |
 | `CalibrationSession` | Checked context and `run(targets, steps)` |
-| `ExecutionRuntime` | Pipeline lifecycle, hardware reservations, worker borrowing, and GitHub publication |
-| `ExecutionRunner` | Running one Execution's tasks: backend, `TaskContext`, Prefect tasks, and result merging |
+| `CalibrationRuntime` | Calibration run lifecycle, hardware reservations, worker borrowing, and GitHub publication |
+| `ExecutionRunner` | Running one Execution's tasks: backend, `TaskRunContext`, Prefect tasks, and result merging |
 | `ExecutionRecord` | One Execution record's state transitions and MongoDB persistence |
-| `TaskContext` | In-memory task state and artifacts |
-| `TaskExecutor` | Task lifecycle and result persistence |
+| `TaskRunContext` | In-memory task state and artifacts |
+| `TaskRunner` | Task lifecycle and result persistence |
 | Backend | Hardware-specific operations |
 
-Three components share the work of one Execution, from the outside in:
+From the outside in, a run flows through `CalibrationRuntime` → `ExecutionRunner` → `TaskRunner`,
+with `ExecutionState` and `TaskState` holding in-memory state at the execution and task levels:
 
-- `ExecutionRuntime` (`service/_internal/runtime/`) runs the pipeline. It reserves hardware
-  (the lock) once, lends the Execution and reservation to workers, decides how each Execution
-  ends, and publishes chip history and GitHub results when an owned Execution completes.
+- `CalibrationRuntime` (`service/_internal/runtime/runtime.py`) runs the step sequence. It reserves
+  hardware (the lock) once, lends the Execution and reservation to workers, decides how each
+  Execution ends, and publishes chip history and GitHub results when an owned Execution completes.
 - `ExecutionRunner` (`engine/runner.py`) runs inside one Execution. The runtime creates one for
-  each calibration step, and each worker creates its own; it connects the backend, manages the
-  session `TaskContext`, runs each task as a Prefect task, and merges the results back.
-- `ExecutionRecord` (`engine/execution/record.py`) is the handle for one Execution document.
-  It applies the `start`, `complete`, `fail`, and `cancel` transitions and saves them to MongoDB.
-  The runner opens it; a transform step has no runner, so the runtime opens it directly.
+  each calibration step, and each worker creates its own; it connects the backend when hardware
+  tasks run in its process, manages the Execution's `TaskRunContext`, runs each task as a Prefect
+  task, and merges the results back.
+- `ExecutionRecord` (`engine/execution/record.py`) is the handle for one Execution document,
+  wrapping an `ExecutionState` (`engine/execution/state.py`). It applies the `start`, `complete`,
+  `fail`, and `cancel` transitions and saves them to MongoDB. The runner opens it; a transform
+  step has no runner, so the runtime opens it directly.
+- `TaskRunner` (`engine/task/runner.py`) runs one task (or batch) through its lifecycle against
+  a `TaskState` (`engine/task/state/state.py`) held by `TaskRunContext`.
+
+## End-to-End Call Path
+
+Read a calibration run from the outside in along this path:
+
+1. `CalibrationSession.run()` (`src/qdash/workflow/service/calibration_session.py`) converts
+   `qdash.calibration` targets and steps to runtime objects, resolves launch names and defaults
+   through `src/qdash/workflow/service/_internal/runs.py`, and constructs an owner
+   `CalibrationRuntime`.
+2. `run_steps()` (`src/qdash/workflow/service/_internal/execution/steps_runner.py`) validates wiring,
+   step order, and any approved plan, records the plan and run identity, reserves the union of step
+   hardware scopes once, and iterates through the steps.
+3. `CalibrationRuntime` (`src/qdash/workflow/service/_internal/runtime/runtime.py`) opens one
+   Execution per reached step (`owned_execution()` for calibration steps, `transform_execution()`
+   for filters and schedulers) and issues frozen `WorkerSpec` leases for parallel workers.
+4. Step classes (`src/qdash/workflow/service/steps/`) schedule targets and invoke
+   `run_target_calls()` or `run_batch_calls()` (`src/qdash/workflow/service/_internal/execution/call_runner.py`),
+   which calls `CalibrationRuntime.execute_task()` or `execute_task_batch()` for each `TaskCall`.
+5. `ExecutionRunner` (`src/qdash/workflow/engine/runner.py`) connects the backend when its
+   runtime runs hardware tasks directly; in parallel and manual modes
+   (`src/qdash/workflow/service/steps/one_qubit.py`), the owner runtime opens no backend
+   connection and each isolated worker connects its own. For each call, the runner builds a
+   `TaskRunContext` with `build_task_run_context()`
+   (`src/qdash/workflow/engine/task_run_context.py`), submits `run_task_for_qid` or
+   `run_task_batch` (`src/qdash/workflow/engine/prefect_tasks.py`), and merges completed results
+   back into the Execution's `TaskRunContext`.
+6. `TaskRunner` (`src/qdash/workflow/engine/task/runner.py`) drives the task lifecycle on
+   `BaseTask` and `BaseBackend` (`qdash.plugin_sdk`): resolves and validates inputs, runs hardware
+   measurements, saves raw data and figures, validates outputs, publishes accepted parameters, and
+   records history.
+
+## Package Layout
+
+`src/qdash/workflow/` separates calibration run policy, task execution, backend integration, and task
+loading into four subpackages:
+
+| Subpackage | Owns | Entry points |
+| --- | --- | --- |
+| `service/` | Public workflow API (`CalibrationSession`, `@calibration_flow`, steps, targets) and `_internal/` execution helpers, runtime, reservations, and worker leases | `calibration_session.py`, `steps/`, `_internal/execution/`, `_internal/runtime/runtime.py` |
+| `engine/` | Execution runner, Prefect task wrappers, Execution records and state, task runner/inputs/state/results, and 1Q/CR schedulers | `runner.py`, `prefect_tasks.py`, `execution/record.py`, `execution/state.py`, `task/context.py`, `task/runner.py`, `task/{inputs,state,results}/`, `scheduler/{cr,one_qubit}/` |
+| `backends/` | Backend registry, execution factory, capability adapters, and stored calibration reader | `registry.py`, `factory.py`, `adapters.py`, `calibration_data.py` |
+| `calibtasks/` | Lazy plugin task loader, `CALIB_TASKS_EXTRA_PATHS` extension loader, task instantiation, and raw-data helpers | `loader.py`, `extensions.py`, `instances.py`, `raw_data.py` |
 
 ## Execution Identity
 
@@ -38,11 +85,11 @@ allocators cannot safely coexist. Existing collisions are not repaired automatic
 
 ## Task Lifecycle
 
-The executor applies any re-execution snapshot and records the running task, preprocesses to
+`TaskRunner` applies any re-execution snapshot and records the running task, preprocesses to
 load inputs from the database, applies explicit input overrides and validates the effective
 inputs, resolves and records run parameters from those inputs, syncs the inputs into the backend
 context, runs hardware, saves raw data, postprocesses, validates outputs, and records results.
-`TaskExecutor` delegates snapshot application, input overrides, input validation, and
+`TaskRunner` delegates snapshot application, input overrides, input validation, and
 run-parameter recording to `TaskParameterResolver`, plugin before-hooks and task events to
 `TaskEventEmitter`, artifact saving to `TaskArtifactSaver`, each measured qid's completion to
 `TargetCompleter`, its recorded outcome and history to `TaskOutcomeRecorder`, and output
@@ -50,11 +97,12 @@ acceptance, the R² check, and MUX fan-out to `PostprocessApplier`.
 Batch execution skips the task's `resolve_inputs` and input overrides, invokes one experiment, and distributes its
 results to target records. See [Parameter Resolution](/developer-guide/workflow/parameter-resolution/).
 
-<Diagram name="task-lifecycle" caption="Which component writes what during each TaskExecutor phase, and where it lands. Execution state is saved separately." />
+<Diagram name="task-lifecycle" caption="Which component writes what during each TaskRunner phase, and where it lands. Execution state is saved separately." />
 
 ## State and Persistence
 
-Execution and task states have separate managers. `ExecutionRecord.merge_calib_data()` changes
+Execution and task state stay separate: `ExecutionRecord` wraps an `ExecutionState`, and
+`TaskRunContext` holds a `TaskState`. `ExecutionRecord.merge_calib_data()` changes
 memory only; repositories own durable calibration. `TaskHistoryRecorder` saves history,
 `ResultSaver` publishes accepted outputs and records only the calibration note of a rejected
 result, and the filesystem saver writes scoped artifacts.
@@ -66,7 +114,7 @@ Every reached step creates one Execution. `ExecutionStep` is the shared step def
 the internal runtime retains calibration and transform categories. Calibration steps use
 `owned_execution`; transforms use `transform_execution` to record start, end, status, and output
 without a backend connection, task records, data directories, chip-history updates, or GitHub sync.
-The surrounding pipeline retains its hardware reservation across transforms.
+The surrounding run retains its hardware reservation across transforms.
 
 A transform's note stores a copied `transform_result`: candidates before and after, filter
 exclusions with reasons, or generated CR groups. Exceptions fail the record, cancellation cancels
@@ -76,12 +124,12 @@ Existing measurement IDs and artifact references are unchanged. See
 
 ## Hardware Reservations
 
-The owning `ExecutionRuntime` reserves the union of pipeline scopes before hardware work and
+The owning `CalibrationRuntime` reserves the union of step scopes before hardware work and
 retains it until a terminal path. The persistent `CalibrationSession` group holds no reservation.
 Requests exceeding that scope fail before the backend call. Worker runtimes
 borrow the owner execution and reservation; only the owner can release them.
 
-<Diagram name="execution-reservation" caption="The pipeline owner reserves hardware once; workers borrow that reservation, and terminal hooks release it only for the owner." />
+<Diagram name="execution-reservation" caption="The run owner reserves hardware once; workers borrow that reservation, and terminal hooks release it only for the owner." />
 
 ## Isolated Workers
 
@@ -159,11 +207,8 @@ fault injection, and migration notes.
 
 ## Source and Tests
 
-Engine code lives under `src/qdash/workflow/engine/`, backend registration and adapters under
-`src/qdash/workflow/backends/`, and pipeline runtime policy under
-`src/qdash/workflow/service/_internal/runtime/`. The engine never imports the service layer or
-concrete backends, and `backends/` never imports `calibtasks/`;
-`tests/infra/test_architecture_boundaries.py` enforces these boundaries.
+The engine never imports the service layer or concrete backends, and `backends/` never imports
+`calibtasks/`; `tests/infra/test_architecture_boundaries.py` enforces these boundaries.
 
 Run `task test-workflow` (and matching API or repository tests for shared persistence changes).
 Scheduling details are in the [1-qubit](/developer-guide/architecture/one-qubit-scheduler/) and

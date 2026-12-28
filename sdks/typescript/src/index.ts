@@ -9,7 +9,7 @@
  * with Fern; its types are in the `QDashApi` namespace. On top of it, `qdash.chip(chipId)`
  * validates (`validateCalibration`) or dispatches (`calibrate`) a calibration;
  * `qdash.workflows` lists, reads and runs the project's registered workflows;
- * `qdash.pipelines` works with whole specs; `qdash.scripts` and `qdash.dashboards` save
+ * `qdash.calibrationRuns` works with whole specs; `qdash.scripts` and `qdash.dashboards` save
  * metric scripts and custom dashboards defined with `Script` and `Dashboard`;
  * `qdash.taskResults` combines task-result reads, such as `compareLatest`, `evidence` and `summarize`;
  * `qdash.run(executionId)` follows any dispatched run.
@@ -48,13 +48,13 @@ export {
   QDashValidationError,
 } from "./errors.js";
 export type { QDashErrorOptions } from "./errors.js";
-export { CalibrationRun, Chip, PipelineRun, Pipelines } from "./pipelines.js";
+export { CalibrationRun, Chip, CalibrationSpecRun, CalibrationRuns } from "./calibration-runs.js";
 export type {
-  PipelineLaunchOptions,
-  PipelineRecording,
-  PipelineSpecInput,
-  PipelineTarget,
-} from "./pipelines.js";
+  CalibrationRunLaunchOptions,
+  CalibrationRunRecording,
+  CalibrationSpecInput,
+  CalibrationRunTarget,
+} from "./calibration-runs.js";
 export { Workflow, WorkflowRun, Workflows } from "./workflows.js";
 export type { WorkflowRunOptions } from "./workflows.js";
 export {
@@ -151,15 +151,15 @@ export type {
   TwoQubitFields,
 } from "./calibration.js";
 export type {
-  CalibrationPipelineSpec,
-  CalibrationPipelineSpecStepsItem,
+  CalibrationSpec,
+  CalibrationSpecStepsItem,
   ChipMetricsResponse,
   CooldownResponse,
   CouplingResponse,
   DashboardPanelModel,
   DashboardResponse,
   ExecuteFlowResponse,
-  ExecutePipelineResponse,
+  ExecuteCalibrationRunResponse,
   ExecutionResponseDetail,
   FlowSummary,
   GetFlowResponse,
@@ -171,9 +171,9 @@ export type {
   MetricValue,
   OneQubitStep,
   ParameterModel,
-  PipelineCatalogResponse,
-  PipelineProblem,
-  PipelineTargets,
+  CalibrationCatalogResponse,
+  CalibrationSpecProblem,
+  CalibrationSpecTargets,
   QubitResponse,
   Task,
   TaskCall,
@@ -182,5 +182,5 @@ export type {
   TaskResultListResponse,
   TaskResultResponse,
   TimeSeriesData,
-  ValidatePipelineResponse,
+  ValidateCalibrationSpecResponse,
 } from "./types.js";

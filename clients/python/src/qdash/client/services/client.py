@@ -53,6 +53,7 @@ from qdash.client.services.errors import (
 from qdash.client.services.exporter_models import NormalizedMetricRecord
 from qdash.client.services.models import (
     BodyReExecuteTaskResult,
+    CalibrationCatalogResponse,
     CancelExecutionResponse,
     ChipMetricsResponse,
     ChipResponse,
@@ -60,8 +61,8 @@ from qdash.client.services.models import (
     DashboardCreateRequest,
     DashboardResponse,
     DashboardUpdateRequest,
+    ExecuteCalibrationRunResponse,
     ExecuteFlowResponse,
-    ExecutePipelineResponse,
     ExecutionActivityResponse,
     ExecutionResponseDetail,
     FileTreeNode,
@@ -91,7 +92,6 @@ from qdash.client.services.models import (
     NoteModel,
     ParameterHistoryResponse,
     ParameterVersionResponse,
-    PipelineCatalogResponse,
     ProjectResponse,
     ProvenanceStatsResponse,
     QdashApiSchemasProjectProjectListResponse,
@@ -106,11 +106,11 @@ from qdash.client.services.models import (
     TaskResultListResponse,
     TaskResultResponse,
     TimeSeriesData,
-    ValidatePipelineResponse,
+    ValidateCalibrationSpecResponse,
 )
 
 PACKAGE_NAME = "qdash"
-# Execution and pipeline statuses after which nothing more runs.
+# Execution and run statuses after which nothing more runs.
 _EXECUTION_TERMINAL_STATUSES = frozenset(
     {"completed", "failed", "cancelled", "canceled", "crashed"}
 )
@@ -860,33 +860,33 @@ class QDashClient:
         )
         return self._validate_model_payload(DashboardResponse, response.data)
 
-    def get_calibration_pipeline_catalog(
+    def get_calibration_catalog(
         self, *, backend_name: str | None = None
-    ) -> PipelineCatalogResponse:
-        """Step types, task names and the spec schema for writing a calibration pipeline."""
+    ) -> CalibrationCatalogResponse:
+        """Step types, task names and the spec schema for writing a calibration."""
         params = {"backend_name": backend_name} if backend_name is not None else None
-        response = self._request("GET", "/calibration-pipelines/catalog", params=params)
-        return self._validate_model_payload(PipelineCatalogResponse, response.data)
+        response = self._request("GET", "/calibration-runs/catalog", params=params)
+        return self._validate_model_payload(CalibrationCatalogResponse, response.data)
 
-    def validate_calibration_pipeline(
+    def validate_calibration_spec(
         self,
         *,
         chip_id: str,
         spec: Mapping[str, Any],
         backend_name: str | None = None,
-    ) -> ValidatePipelineResponse:
-        """Check a pipeline spec on the server without running it.
+    ) -> ValidateCalibrationSpecResponse:
+        """Check a calibration spec on the server without running it.
 
         Problems with the spec come back in the response, not as an exception.
         """
         response = self._request(
             "POST",
-            "/calibration-pipelines/validate",
+            "/calibration-runs/validate",
             json=self._query_params(chip_id=chip_id, spec=dict(spec), backend_name=backend_name),
         )
-        return self._validate_model_payload(ValidatePipelineResponse, response.data)
+        return self._validate_model_payload(ValidateCalibrationSpecResponse, response.data)
 
-    def execute_calibration_pipeline(
+    def execute_calibration_spec(
         self,
         *,
         chip_id: str,
@@ -895,8 +895,8 @@ class QDashClient:
         calibration_session_id: str | None = None,
         idempotency_key: str | None = None,
         decision_id: str | None = None,
-    ) -> ExecutePipelineResponse:
-        """Dispatch a validated pipeline run with an execution for each step reached.
+    ) -> ExecuteCalibrationRunResponse:
+        """Dispatch a validated calibration run with an execution for each step reached.
 
         A spec with problems raises :class:`QDashValidationError` (422) whose ``payload`` holds
         the server's problem list; nothing is dispatched. The run is recorded before it is
@@ -918,7 +918,7 @@ class QDashClient:
             self._preflight_calibration_session(calibration_session_id, chip_id)
         response = self._request(
             "POST",
-            "/calibration-pipelines/execute",
+            "/calibration-runs/execute",
             json=self._query_params(
                 chip_id=chip_id,
                 spec=dict(spec),
@@ -933,21 +933,21 @@ class QDashClient:
             if (
                 not isinstance(data, dict)
                 or data.get("calibration_session_id") != calibration_session_id
-                or not isinstance(data.get("pipeline_run_id"), str)
-                or not data["pipeline_run_id"].strip()
+                or not isinstance(data.get("calibration_run_id"), str)
+                or not data["calibration_run_id"].strip()
             ):
                 raise RuntimeError(
-                    "Pipeline result unknown: the execution may have started without its "
+                    "Calibration run result unknown: the execution may have started without its "
                     "association. Do not retry automatically or use a new key; "
                     "reconcile the execution first."
                 )
             if decision_id is not None and data.get("decision_id") != decision_id:
                 raise RuntimeError(
-                    "Pipeline result unknown: the run may have been recorded without its "
+                    "Calibration run result unknown: the run may have been recorded without its "
                     f"decision {decision_id!r}. Do not retry automatically or use a new key; "
                     "reconcile the run in the calibration session audit first."
                 )
-        return self._validate_model_payload(ExecutePipelineResponse, response.data)
+        return self._validate_model_payload(ExecuteCalibrationRunResponse, response.data)
 
     def get_execution_activity(
         self,
@@ -992,14 +992,14 @@ class QDashClient:
         timeout_seconds: float = 600.0,
         poll_interval_seconds: float = 1.0,
         terminal_statuses: set[str] | None = None,
-        whole_pipeline: bool = True,
+        whole_run: bool = True,
     ) -> ExecutionResponseDetail:
         """Poll an execution until it reaches a terminal state or times out.
 
-        When the execution is one step of a pipeline run and ``whole_pipeline`` is true, wait
+        When the execution is one step of a calibration run and ``whole_run`` is true, wait
         for the whole run instead: a step's own execution finishes long before the run does.
-        The returned detail's ``pipeline.status`` then carries the run's outcome. An execution
-        without pipeline metadata, including one from a server that does not report it, is
+        The returned detail's ``run_progress.status`` then carries the run's outcome. An execution
+        without run progress, including one from a server that does not report it, is
         judged by its own ``status``. A failed or cancelled run is returned, not raised.
         """
         if timeout_seconds < 0 or poll_interval_seconds < 0:
@@ -1016,8 +1016,8 @@ class QDashClient:
                 execution = None
             if execution is not None:
                 status = (
-                    execution.pipeline.status
-                    if whole_pipeline and execution.pipeline is not None
+                    execution.run_progress.status
+                    if whole_run and execution.run_progress is not None
                     else execution.status
                 )
                 if status.lower() in terminal:

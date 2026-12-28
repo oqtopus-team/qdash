@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 import yaml
@@ -10,12 +11,27 @@ import yaml
 from qdash_laboneq.compose_config import ComposeConfigError, combine, main
 
 PLUGIN_DIR = Path(__file__).resolve().parents[1]
+OVERLAY = PLUGIN_DIR / "deploy" / "compose.yaml"
+ROOT_COMPOSE = PLUGIN_DIR.parents[1] / "compose.yaml"
 LABONEQ_PLUGINS = {
     "backends": {
         "laboneq": {"work_pool": "laboneq-pool", "options": {"mode": "emulation"}},
         "qubex": {"tasks": {"One Qubit": ["CheckRabi"]}},
     }
 }
+
+
+class _ComposeLoader(yaml.SafeLoader):
+    """Reads the overlay's !override mappings as plain ones."""
+
+
+_ComposeLoader.add_constructor(
+    "!override", lambda loader, node: loader.construct_mapping(node, deep=True)
+)
+
+
+def _load_overlay() -> dict[str, Any]:
+    return yaml.load(OVERLAY.read_text(encoding="utf-8"), Loader=_ComposeLoader)  # noqa: S506
 
 
 def _write(path: Path, data: object) -> Path:
@@ -122,7 +138,7 @@ def test_the_command_reports_failures_with_its_exit_status(
 
 
 def test_the_overlay_points_every_qdash_service_at_the_combined_tree() -> None:
-    overlay = yaml.safe_load((PLUGIN_DIR / "compose.laboneq.yaml").read_text(encoding="utf-8"))
+    overlay = _load_overlay()
     services = overlay["services"]
     init = services["laboneq-config"]
 
@@ -134,7 +150,10 @@ def test_the_overlay_points_every_qdash_service_at_the_combined_tree() -> None:
         "/app/laboneq-config",
     ]
     # The deployment's own override tree is the source, read-only.
-    assert "${QDASH_CONFIG_OVERRIDE_PATH:-./config}:/app/config.d:ro" in init["volumes"]
+    assert (
+        "${QDASH_CONFIG_OVERRIDE_DIR:-${QDASH_CONFIG_OVERRIDE_PATH:-${QDASH_HOME:-.}/config.d}}"
+        ":/app/config.d:ro" in init["volumes"]
+    )
     assert "laboneq-config:/app/laboneq-config" in init["volumes"]
     assert init["configs"] == [{"source": "laboneq-plugins", "target": "/laboneq/plugins.yaml"}]
     for name in ("api", "user-flow-worker", "laboneq-worker"):
@@ -146,3 +165,27 @@ def test_the_overlay_points_every_qdash_service_at_the_combined_tree() -> None:
         }
         # Nothing mounts a lone plugins file over the combined tree.
         assert "configs" not in service
+
+
+def test_the_overlay_s_relative_paths_exist_from_the_repository_root() -> None:
+    """Compose resolves them against the directory of the first file, the root compose.yaml."""
+    root = ROOT_COMPOSE.parent
+    overlay = _load_overlay()
+    services = overlay["services"]
+
+    extends = services["laboneq-worker"]["extends"]
+    base = yaml.safe_load((root / extends["file"]).read_text(encoding="utf-8"))
+    assert extends["service"] in base["services"]
+    for name in ("laboneq-config", "api", "laboneq-worker"):
+        build = services[name]["build"]
+        assert (root / build["context"]).resolve() == PLUGIN_DIR
+        assert (PLUGIN_DIR / build.get("dockerfile", "Dockerfile")).is_file()
+        assert services[name]["pull_policy"] == "build"
+    [config_dir] = [
+        volume for volume in services["laboneq-worker"]["volumes"] if "LABONEQ_CONFIG_DIR" in volume
+    ]
+    default = config_dir.removeprefix("${LABONEQ_CONFIG_DIR:-").removesuffix("}:/laboneq_config:ro")
+    assert (root / default).resolve() == PLUGIN_DIR / "examples" / "hardware"
+    plugins = overlay["configs"]["laboneq-plugins"]["file"]
+    default = plugins.removeprefix("${LABONEQ_PLUGINS:-").removesuffix("}")
+    assert (root / default).resolve() == PLUGIN_DIR / "examples" / "emulation" / "plugins.yaml"

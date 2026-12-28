@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
+import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 
 import {
   buildEvaluationRunRequest,
@@ -13,6 +14,11 @@ import {
 
 const toast = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn() }));
 vi.mock("@/components/ui/Toast", () => ({ useToast: () => toast }));
+
+vi.mock(
+  "@/contexts/RuntimeCapabilitiesContext",
+  async () => (await import("@/test/runtimeCapabilities")).runtimeCapabilitiesMocks,
+);
 
 const ISING = { provider: "openai-compatible-evaluation", name: "nvidia/Ising-Calibration" };
 const QWEN = { provider: "openai-compatible-chat", name: "qwen" };
@@ -47,6 +53,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  resetFeatures();
   mutateAsync.mockReset();
   uploadDraft.mockReset();
   toast.success.mockClear();
@@ -69,6 +76,15 @@ describe("evaluationTargets", () => {
       { qid: "Q10" },
     ]);
     expect(evaluationTargets(undefined)).toEqual([]);
+  });
+
+  it("counts the figures of results read as summaries", () => {
+    expect(
+      evaluationTargets({
+        "0": { task_id: "t0", status: "completed", figure_count: 1 },
+        "1": { task_id: "t1", status: "completed", figure_count: 0 },
+      }),
+    ).toEqual([{ qid: "0" }, { qid: "1", blocked: "no figure" }]);
   });
 });
 
@@ -122,6 +138,28 @@ describe("buildEvaluationRunRequest", () => {
 });
 
 describe("EvaluationRequestModal", () => {
+  it("gives the reason once and queues nothing on a server without the Agent Runtime", async () => {
+    setFeatureUnavailable("agent_runtime", "Docker Compose only.");
+    agentConfig.evaluationModels = [];
+    renderWithRouter(
+      <QueryClientProvider client={new QueryClient()}>
+        <EvaluationRequestModal
+          isOpen
+          onClose={vi.fn()}
+          scope={scope}
+          scopeLabel="all qubits on 64Qv3"
+        />
+      </QueryClientProvider>,
+    );
+
+    const notice = screen.getByRole("note");
+    expect(notice).toHaveTextContent("Docker Compose only.");
+    expect(screen.getByRole("button", { name: /^Evaluate$/ })).toBeDisabled();
+    expect(screen.queryByText(/No evaluation model is available/)).toBeNull();
+    // Scoped like the test of the model picker below, because of the hidden file input.
+    await expectNoA11yViolations(notice);
+  });
+
   it("starts a planner run and offers to open it", async () => {
     mutateAsync.mockResolvedValue({
       data: {

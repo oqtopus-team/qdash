@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
+import numpy as np
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
@@ -478,9 +479,9 @@ class CheckResonatorSpectroscopy(QubexTask):
         ``_resonator_sweep``; an experiment without its primitives falls back to
         Qubex ``resonator_spectroscopy``.
         """
-        power_range = self.run_parameters["power_range"].get_value()
-        n_shots = self.run_parameters["shots"].get_value()
-        shot_interval = self.run_parameters["interval"].get_value()
+        power_range = np.asarray(self.run_sweep("power_range"))
+        n_shots = self.run_int("shots")
+        shot_interval = self.run_float("interval")
         with (
             guard_quel3_execution(f"resonator spectroscopy of {label}"),
             quel3_sweep_port_workaround(exp, resonator_label),
@@ -540,9 +541,9 @@ class CheckResonatorSpectroscopy(QubexTask):
                 exp,
                 labels,
                 frequency_range=ranges,
-                power_range=self.run_parameters["power_range"].get_value(),
-                n_shots=self.run_parameters["shots"].get_value(),
-                shot_interval=self.run_parameters["interval"].get_value(),
+                power_range=np.asarray(self.run_sweep("power_range")),
+                n_shots=self.run_int("shots"),
+                shot_interval=self.run_float("interval"),
             )
 
     @cached_property

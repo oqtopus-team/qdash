@@ -2,7 +2,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 
 import { agentSessionApprovalText } from "../session/agent-loop.js";
 import { preApprovalProblems } from "../policy/agent-session-policy.js";
-import { needsApprovalPreview, type ApprovalPreview } from "./pipeline-plan-preview.js";
+import { needsApprovalPreview, type ApprovalPreview } from "./calibration-plan-preview.js";
 import { isReviewedWriteTool, nestedBlockMessage } from "../policy/tool-policy.js";
 import {
   cancelledApprovalMessage,
@@ -32,7 +32,7 @@ export function gateDialogMessage(toolName: string, approvedArgs: string, previe
 export interface WriteGateOptions {
   /**
    * Fetch what a call's approval must show besides its arguments (`needsApprovalPreview`):
-   * the stored plan a `qdash_run_pipeline` call names. A throw blocks the call before the
+   * the stored plan a `qdash_run_calibration` call names. A throw blocks the call before the
    * user is asked. Without it such a call is blocked.
    */
   resolvePreview?: (toolName: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<ApprovalPreview>;

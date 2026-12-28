@@ -12,7 +12,9 @@ import pytest
 from qdash.api.lib.flow_metadata import declared_session_name
 from qdash.api.services.flow.validation import validate_flow_code
 from qdash.datamodel.task_call import StepCalls, normalize_calls
-from qdash.workflow.service._internal.mux_execution import parallel_batch_preflight_problems
+from qdash.workflow.service._internal.execution.mux_execution import (
+    parallel_batch_preflight_problems,
+)
 from qdash.workflow.service.steps import FilterByStatus, OneQubit
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
@@ -24,11 +26,11 @@ from tests.qdash.workflow.task_call_helpers import effective_settings
 batch_module = importlib.import_module("qdash_qubex.templates.one_qubit_batch")
 one_qubit_module = importlib.import_module("qdash_qubex.templates.one_qubit")
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 def _run(monkeypatch: pytest.MonkeyPatch, module: Any, function: str, **kwargs: Any) -> Any:
-    install_fake_session(monkeypatch, module, FakeCalibService)
+    install_fake_session(monkeypatch, module, FakeSession)
     return getattr(module, function)(username="alice", chip_id="64Q", **kwargs)
 
 

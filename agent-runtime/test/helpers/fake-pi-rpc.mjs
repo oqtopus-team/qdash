@@ -4,7 +4,7 @@
  * without a model. FAKE_PI_MODE selects the behaviour:
  *
  * - `approve`: one reviewed-write call with a confirm dialog, then an answer.
- * - `plan`: one `qdash_run_pipeline` call naming a stored plan, whose confirm dialog carries the
+ * - `plan`: one `qdash_run_calibration` call naming a stored plan, whose confirm dialog carries the
  *   multi-line plan review text in FAKE_PI_DIALOG_MESSAGE, then an answer.
  * - `hang`: accept the prompt and settle only after an `abort` command.
  */
@@ -45,7 +45,12 @@ function dialog(
 async function planFlow() {
   out({ type: "agent_start" });
   const args = { chipId: "agentval-loop", planId: "cpp-1", calibrationSessionId: "cs-1" };
-  out({ type: "tool_execution_start", toolCallId: "run-1", toolName: "qdash_run_pipeline", args });
+  out({
+    type: "tool_execution_start",
+    toolCallId: "run-1",
+    toolName: "qdash_run_calibration",
+    args,
+  });
   const answer = await dialog(
     "ui-plan",
     "Approve QDash write operation?",
@@ -54,7 +59,7 @@ async function planFlow() {
   out({
     type: "tool_execution_end",
     toolCallId: "run-1",
-    toolName: "qdash_run_pipeline",
+    toolName: "qdash_run_calibration",
     result: {
       content: [
         {

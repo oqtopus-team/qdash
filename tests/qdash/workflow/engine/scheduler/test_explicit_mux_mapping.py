@@ -8,13 +8,13 @@ import pytest
 import yaml
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.workflow.engine.scheduler.cr_utils import build_qubit_to_mux_map, split_fast_slow_pairs
-from qdash.workflow.engine.scheduler.one_qubit_plugins import (
+from qdash.workflow.engine.scheduler.cr.utils import build_qubit_to_mux_map, split_fast_slow_pairs
+from qdash.workflow.engine.scheduler.one_qubit.plugins import (
     CheckerboardOrderingStrategy,
     DefaultOrderingStrategy,
     OrderingContext,
 )
-from qdash.workflow.engine.scheduler.one_qubit_scheduler import OneQubitScheduler
+from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -194,8 +194,8 @@ def test_cr_mux_map_without_mapping_keeps_legacy() -> None:
 def test_cr_scheduler_resolves_the_chip_topology(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
 
-    from qdash.workflow.engine.scheduler import cr_scheduler as cr_module
-    from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
+    from qdash.workflow.engine.scheduler.cr import scheduler as cr_module
+    from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
 
     calls: list[str | None] = []
 
@@ -214,8 +214,8 @@ def test_cr_scheduler_resolves_the_chip_topology(monkeypatch: pytest.MonkeyPatch
 def test_cr_scheduler_propagates_unusable_topology(monkeypatch: pytest.MonkeyPatch) -> None:
     from types import SimpleNamespace
 
-    from qdash.workflow.engine.scheduler import cr_scheduler as cr_module
-    from qdash.workflow.engine.scheduler.cr_scheduler import CRScheduler
+    from qdash.workflow.engine.scheduler.cr import scheduler as cr_module
+    from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
 
     def resolve(topology_id: str | None) -> MuxMapping:
         raise MuxMappingError(f"Topology {topology_id!r} not found")

@@ -1,13 +1,15 @@
-"""Check the ``qdash`` application distribution that the root ``pyproject.toml`` builds.
+"""Check the ``qdash-app`` application distribution that the root ``pyproject.toml`` builds.
 
-The root project publishes the server modules under ``src/qdash`` as the ``qdash`` wheel.
+The root project publishes the server modules under ``src/qdash`` as the ``qdash-app`` wheel;
+``qdash-app`` is the distribution name until ``qdash`` is available on PyPI, while the import
+package and the primary command stay ``qdash``.
 ``qdash`` is a namespace package shared with ``qdash-sdk``, ``qdash-plugin-sdk``, and
 ``qdash-client``, so the wheel must not ship ``qdash/__init__.py`` or a module another
-distribution owns. ``src/qdash/api`` and ``src/qdash/workflow`` keep their virtual dependency
-projects for the production images; those are repository files, not part of the wheel.
+distribution owns. It is the only project of the server: the root Dockerfile installs its wheel
+in every API and worker image, so no dependency project under ``src/qdash`` remains.
 
-``hatch_build.py`` adds the default configuration under ``qdash/_resources/config`` and, when
-``ui/dist`` is built, the web UI under ``qdash/web``; ``QDASH_REQUIRE_UI_BUILD=1`` makes a
+``hatch_build.py`` adds the default configuration under ``qdash/_resources/config``, the Caddy
+files under ``qdash/_resources/caddy``, and, when ``ui/dist`` is built, the web UI under ``qdash/web``; ``QDASH_REQUIRE_UI_BUILD=1`` makes a
 missing UI build fail.
 """
 
@@ -30,11 +32,11 @@ from packaging.utils import canonicalize_name
 pytestmark = pytest.mark.xdist_group("qdash_distribution")
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-VIRTUAL_PROJECTS = ("src/qdash/api/pyproject.toml", "src/qdash/workflow/pyproject.toml")
 SDK_PROJECTS = ("sdks/python/pyproject.toml", "sdks/plugin-python/pyproject.toml")
 OWNED_MODULES = (
     "qdash/agent/",
     "qdash/api/",
+    "qdash/cli/",
     "qdash/common/",
     "qdash/config.py",
     "qdash/datamodel/",
@@ -43,9 +45,15 @@ OWNED_MODULES = (
     "qdash/runtime/",
     "qdash/workflow/",
 )
-RESOURCE_DIRS = ("qdash/_resources/config/", "qdash/web/")
-"""Package data hatch_build.py adds: the default configuration and the built web UI."""
+"""The server modules; backend plugins, such as qubex_emulator, ship in their own wheels."""
+RESOURCE_DIRS = ("qdash/_resources/config/", "qdash/_resources/caddy/", "qdash/web/")
+"""Package data hatch_build.py adds: the configuration, the Caddy files, and the built UI."""
+BUNDLED_CADDY = ("Caddyfile", "Caddyfile.common")
 BUNDLED_CONFIG = (
+    "agent/chat.yaml",
+    "agent/classifier.yaml",
+    "agent/config.yaml",
+    "agent/evaluation.yaml",
     "app/logging/api.yaml",
     "app/logging/prefect.yaml",
     "app/logging/workflow.yaml",
@@ -65,6 +73,7 @@ SDIST_EXCLUDED_DIRS = (
     "clients",
     "agent-runtime",
     "packages",
+    "data",
     "calib_data",
     "mongo_data",
     "postgres_data",
@@ -108,8 +117,8 @@ def built_distributions(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path,
     out_dir = tmp_path_factory.mktemp("qdash-dist")
     result = _build(REPO_ROOT, out_dir)
     assert result.returncode == 0, result.stderr
-    (sdist,) = out_dir.glob("qdash-*.tar.gz")
-    (wheel,) = out_dir.glob("qdash-*.whl")
+    (sdist,) = out_dir.glob("qdash_app-*.tar.gz")
+    (wheel,) = out_dir.glob("qdash_app-*.whl")
     return sdist, wheel
 
 
@@ -144,13 +153,13 @@ def wheel_entries(built_distributions: tuple[Path, Path]) -> list[str]:
 @pytest.fixture(scope="module")
 def sdist_entries(built_distributions: tuple[Path, Path]) -> list[str]:
     with tarfile.open(built_distributions[0]) as sdist:
-        # Drop the leading "qdash-<version>/" directory.
+        # Drop the leading "qdash_app-<version>/" directory.
         return [name.partition("/")[2] for name in sdist.getnames() if "/" in name]
 
 
-def test_root_project_is_the_qdash_distribution() -> None:
+def test_root_project_is_the_qdash_app_distribution() -> None:
     project = _pyproject()["project"]
-    assert project["name"] == "qdash"
+    assert project["name"] == "qdash-app"
     assert project["dynamic"] == ["version"]
     assert "version" not in project
     assert project["license"] == "Apache-2.0"
@@ -172,13 +181,20 @@ def test_root_project_versions_from_vcs_like_the_sdks() -> None:
         assert raw == sdk_raw, f"the version options must match {sdk_project}"
 
 
+def test_the_root_project_is_the_only_server_project() -> None:
+    """The images install the qdash wheel; no dependency project may come back beside it."""
+    nested = sorted(
+        path.relative_to(REPO_ROOT).as_posix()
+        for path in (REPO_ROOT / "src").rglob("pyproject.toml")
+    )
+    assert nested == []
+    members = _pyproject()["tool"]["uv"]["workspace"]["members"]
+    assert not [member for member in members if member.startswith("src/")]
+
+
 def test_root_dependencies_are_publishable() -> None:
     requirements = _requirements(_pyproject())
     names = {canonicalize_name(requirement.name) for requirement in requirements}
-    virtual = {canonicalize_name(_pyproject(path)["project"]["name"]) for path in VIRTUAL_PROJECTS}
-    assert not names & virtual, (
-        f"{sorted(names & virtual)} are package = false projects and cannot be published"
-    )
     assert "prefect" in names
     assert "prefect-client" not in names, "prefect already ships prefect-client's modules"
     extras = _pyproject()["project"]["optional-dependencies"].values()
@@ -187,22 +203,18 @@ def test_root_dependencies_are_publishable() -> None:
     assert not direct, f"a published distribution cannot require direct URLs: {direct}"
 
 
-def test_root_dependencies_cover_the_virtual_projects() -> None:
-    """Root requires every package and extra the image projects install, so the wheel runs both."""
-    required: dict[str, set[str]] = {}
-    for requirement in _requirements(_pyproject()):
-        required.setdefault(canonicalize_name(requirement.name), set()).update(requirement.extras)
-    for path in VIRTUAL_PROJECTS:
-        missing = [
-            str(requirement)
-            for requirement in _requirements(_pyproject(path))
-            if requirement.name != "prefect-client"
-            and (
-                canonicalize_name(requirement.name) not in required
-                or not requirement.extras <= required[canonicalize_name(requirement.name)]
-            )
-        ]
-        assert not missing, f"qdash must require what {path} installs: {missing}"
+def test_the_plugin_sdk_floor_excludes_releases_with_the_older_task_contract() -> None:
+    """qdash-plugin-sdk 1.12.2 ships API 1.2.0, which core and the plugins cannot run on."""
+    [requirement] = [
+        requirement
+        for requirement in _requirements(_pyproject())
+        if canonicalize_name(requirement.name) == "qdash-plugin-sdk"
+    ]
+    assert not requirement.specifier.contains("1.12.2")
+    assert not requirement.specifier.contains("1.12.2b1")
+    # The develop images build the next patch's betas before its release is tagged.
+    for accepted in ("1.12.3b1", "1.12.3b1859", "1.12.3", "1.13.0"):
+        assert requirement.specifier.contains(accepted), accepted
 
 
 def test_wheel_ships_only_the_modules_qdash_owns(wheel_entries: list[str]) -> None:
@@ -235,22 +247,31 @@ def test_wheel_keeps_runtime_data_files(wheel_entries: list[str]) -> None:
 def test_wheel_exposes_the_qdash_command(
     built_distributions: tuple[Path, Path], wheel_entries: list[str]
 ) -> None:
-    assert "qdash/runtime/cli.py" in wheel_entries
-    assert "qdash/runtime/__main__.py" in wheel_entries
+    assert "qdash/common/plugins/catalog/plugins.json" in wheel_entries
+    assert "qdash/common/plugins/catalog/schema.json" in wheel_entries
+    assert "qdash/cli/main.py" in wheel_entries
+    assert "qdash/cli/__main__.py" in wheel_entries
     (entry_points_file,) = [
         entry for entry in wheel_entries if entry.endswith(".dist-info/entry_points.txt")
     ]
     with zipfile.ZipFile(built_distributions[1]) as wheel:
         text = wheel.read(entry_points_file).decode("utf-8")
     assert "[console_scripts]" in text
-    assert "qdash = qdash.runtime.cli:entrypoint" in text
+    assert "qdash = qdash.cli.main:entrypoint" in text
+    assert "qdash-app = qdash.cli.main:entrypoint" in text
+    assert "[qdash.plugins]" not in text, "core registers no plugin of its own"
 
 
-def test_only_the_qdash_distribution_declares_the_qdash_command() -> None:
-    assert _pyproject()["project"]["scripts"] == {"qdash": "qdash.runtime.cli:entrypoint"}
+def test_only_the_qdash_app_distribution_declares_the_qdash_command() -> None:
+    """``uvx qdash-app`` and ``uvx --from qdash-app qdash`` run the same command."""
+    assert _pyproject()["project"]["scripts"] == {
+        "qdash": "qdash.cli.main:entrypoint",
+        "qdash-app": "qdash.cli.main:entrypoint",
+    }
     for path in (*SDK_PROJECTS, "clients/python/pyproject.toml"):
         scripts = _pyproject(path)["project"].get("scripts", {})
-        assert "qdash" not in scripts, f"{path} must not install a competing qdash command"
+        for command in ("qdash", "qdash-app"):
+            assert command not in scripts, f"{path} must not install a competing {command}"
 
 
 def test_sdist_carries_only_the_qdash_sources(sdist_entries: list[str]) -> None:
@@ -277,8 +298,22 @@ def test_wheel_bundles_the_default_configuration(wheel_entries: list[str]) -> No
     assert bundled == sorted([*BUNDLED_CONFIG, *topologies])
 
 
+def test_wheel_bundles_the_caddy_files_unchanged(
+    built_distributions: tuple[Path, Path], wheel_entries: list[str]
+) -> None:
+    """The native server runs the Caddyfiles of the Docker image, byte for byte."""
+    prefix = "qdash/_resources/caddy/"
+    assert sorted(entry for entry in wheel_entries if entry.startswith(prefix)) == [
+        f"{prefix}{name}" for name in BUNDLED_CADDY
+    ]
+    with zipfile.ZipFile(built_distributions[1]) as wheel:
+        for name in BUNDLED_CADDY:
+            source = REPO_ROOT / "config" / "caddy" / name
+            assert wheel.read(f"{prefix}{name}") == source.read_bytes(), name
+
+
 def test_wheel_leaves_deployment_configuration_out(wheel_entries: list[str]) -> None:
-    for excluded in ("qubex-config", "caddy", "agent", "qubex", "task-knowledge"):
+    for excluded in ("qubex-config", "caddy", "agent/profiles", "qubex", "task-knowledge"):
         leaked = [entry for entry in wheel_entries if f"/config/{excluded}/" in entry]
         assert not leaked, f"the wheel ships config/{excluded}: {leaked}"
 
@@ -290,6 +325,7 @@ def test_sdist_carries_the_configuration_and_the_build_hook(sdist_entries: list[
         f"config/{name}"
         for name in [
             *BUNDLED_CONFIG,
+            *(f"caddy/{name}" for name in BUNDLED_CADDY),
             *(
                 path.relative_to(REPO_ROOT / "config").as_posix()
                 for path in (REPO_ROOT / "config" / "domain" / "topologies").glob("*.yaml")
@@ -304,7 +340,7 @@ def test_sdist_carries_the_configuration_and_the_build_hook(sdist_entries: list[
 def test_a_wheel_without_a_ui_build_skips_the_ui(sdist_tree: Path, tmp_path: Path) -> None:
     result = _build(_pack(sdist_tree, tmp_path / "src"), tmp_path, "--wheel")
     assert result.returncode == 0, result.stderr
-    (wheel,) = tmp_path.glob("qdash-*.whl")
+    (wheel,) = tmp_path.glob("qdash_app-*.whl")
     with zipfile.ZipFile(wheel) as archive:
         names = archive.namelist()
     assert not any(name.startswith("qdash/web/") for name in names)
@@ -316,7 +352,7 @@ def test_a_required_ui_build_fails_without_ui_dist(sdist_tree: Path, tmp_path: P
     assert result.returncode != 0
     assert "QDASH_REQUIRE_UI_BUILD is set" in result.stdout + result.stderr
     assert "bun run --cwd ui build" in result.stdout + result.stderr
-    assert not list(tmp_path.glob("qdash-*.whl"))
+    assert not list(tmp_path.glob("qdash_app-*.whl"))
 
 
 def _add_unsafe_files(dist: Path) -> None:
@@ -395,7 +431,7 @@ def test_a_required_ui_build_bundles_ui_dist(sdist_tree: Path, tmp_path: Path) -
     result = _build(_pack(source, tmp_path / "src"), out_dir, "--wheel", require_ui=True)
 
     assert result.returncode == 0, result.stderr
-    (wheel,) = out_dir.glob("qdash-*.whl")
+    (wheel,) = out_dir.glob("qdash_app-*.whl")
     with zipfile.ZipFile(wheel) as archive:
         web = sorted(name for name in archive.namelist() if name.startswith("qdash/web/"))
     assert web == [

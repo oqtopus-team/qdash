@@ -96,8 +96,8 @@ export function KeyboardShortcutsDialog({
           <div>
             <DialogTitle className="text-sm font-medium">Keyboard shortcuts</DialogTitle>
             <DialogDescription className="mt-1 text-sm text-base-content/70">
-              Single-key shortcuts work anywhere outside text fields and other dialogs, and editor
-              and chat shortcuts work on their own pages. For navigation, press{" "}
+              Single-key shortcuts work anywhere outside text fields and other dialogs. Task
+              Results, editor, and chat shortcuts work on their own pages. For navigation, press{" "}
               <kbd className="kbd kbd-xs">G</kbd> and then the destination key.
             </DialogDescription>
           </div>

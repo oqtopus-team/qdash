@@ -28,7 +28,7 @@ def read_target_override() -> FlowTargetOverride | None:
 
 
 def override_target(target: Target, override: FlowTargetOverride | None) -> Target:
-    """Replace initial pipeline targets only, preserving later filtering steps."""
+    """Replace the run's initial targets only, preserving later filtering steps."""
     if override is None:
         return target
     if override.coupling_pairs is not None:
@@ -48,19 +48,19 @@ def target_from_override(override: FlowTargetOverride) -> Target:
     return QubitTargets(list(override.qids or []))
 
 
-def override_pipeline(
+def override_run(
     target: Target,
     steps: Sequence[Step],
     override: FlowTargetOverride | None,
 ) -> tuple[Target, list[Step]]:
-    """Apply an override to the pipeline targets; the steps are never rewritten.
+    """Apply an override to the run's targets; the steps are never rewritten.
 
-    A pipeline with a ``manual`` step rejects every override: its rounds name
+    A run with a ``manual`` step rejects every override: its rounds name
     their own targets and are never regrouped.
 
     A coupling override replaces the initial ``CouplingTargets``. Automatic
     two-qubit steps and ``GenerateCRSchedule`` then group exactly the selected
-    directed pairs, so the pipeline must consist of built-in steps only (a
+    directed pairs, so the run must consist of built-in steps only (a
     custom step could calibrate other pairs) and run at least one two-qubit
     step.
     """
@@ -77,12 +77,12 @@ def override_pipeline(
             raise ValueError(f"{MANUAL_TARGET_OVERRIDE_REASON} Manual steps: {', '.join(manual)}")
     new_target = override_target(target, override)
     if override is not None and override.coupling_pairs is not None:
-        _check_pair_pipeline(steps)
+        _check_pair_steps(steps)
     return new_target, list(steps)
 
 
-def _check_pair_pipeline(steps: Sequence[Step]) -> None:
-    """Reject pipelines that could run pairs other than the selected ones."""
+def _check_pair_steps(steps: Sequence[Step]) -> None:
+    """Reject steps that could run pairs other than the selected ones."""
     from qdash.workflow.service import steps as builtin
 
     pair_steps = {builtin.TwoQubit}

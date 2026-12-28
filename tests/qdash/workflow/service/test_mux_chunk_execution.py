@@ -10,25 +10,26 @@ import pytest
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.workflow.engine.task.types import TaskExecutionError
-from qdash.workflow.service._internal import (
+from qdash.workflow.service._internal.execution import (
     mux_execution,
     one_qubit_stage_runner,
-    scheduling_tasks,
+    parallel_tasks,
 )
-from qdash.workflow.service._internal.call_runner import aborts_batch_retry, run_batch_calls
-from qdash.workflow.service._internal.mux_execution import (
+from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
+from qdash.workflow.service._internal.execution.call_runner import run_batch_calls
+from qdash.workflow.service._internal.execution.mux_execution import (
     check_parallel_batch_plan,
     execute_mux_chunk_with_session,
     execute_mux_qubits_with_session,
 )
-from qdash.workflow.service._internal.one_qubit_stage_runner import OneQubitStageRunner
-from qdash.workflow.service._internal.strategy import OneQubitConfig
+from qdash.workflow.service._internal.execution.one_qubit_stage_runner import OneQubitStageRunner
+from qdash.workflow.service._internal.execution.one_qubit_strategy import OneQubitConfig
 from qdash.workflow.service.steps.bringup import BringUp
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
     from qdash.workflow.service._internal.settings import WorkerSpec
     from qdash.workflow.service._internal.types import TargetCallSummaryDict
 
@@ -168,7 +169,7 @@ def _plan(
 
 def _chunk(session: FakeSession, groups: list[list[str]], plan: StepCalls) -> dict[str, Any]:
     return execute_mux_chunk_with_session(
-        cast("ExecutionRuntime", session), groups, plan, FakeLogger()
+        cast("CalibrationRuntime", session), groups, plan, FakeLogger()
     )
 
 
@@ -224,7 +225,7 @@ def test_ordinary_batch_calls_never_request_fanout() -> None:
     session = FakeSession(batch_status={"1": "failed"})
     plan = _plan(TaskCall(name=QSPEC), TaskCall(name=RESO))
 
-    results = run_batch_calls(cast("ExecutionRuntime", session), ["0", "1"], plan, FakeLogger())
+    results = run_batch_calls(cast("CalibrationRuntime", session), ["0", "1"], plan, FakeLogger())
 
     assert session.events == [("batch", QSPEC, ["0", "1"]), ("batch", RESO, ["0"])]
     assert session.fanouts == [None, None]
@@ -240,7 +241,7 @@ def test_chunk_results_match_per_mux_results_when_nothing_fails() -> None:
     for group in (MUX0, MUX1):
         per_mux.update(
             execute_mux_qubits_with_session(
-                cast("ExecutionRuntime", FakeSession()), group, plan, FakeLogger()
+                cast("CalibrationRuntime", FakeSession()), group, plan, FakeLogger()
             )
         )
 
@@ -362,7 +363,7 @@ def test_without_a_batch_mux_task_each_mux_runs_as_before(groups: list[list[str]
     expected = FakeSession()
     for group in groups:
         execute_mux_qubits_with_session(
-            cast("ExecutionRuntime", expected), group, plan, FakeLogger()
+            cast("CalibrationRuntime", expected), group, plan, FakeLogger()
         )
     assert session.events == expected.events
     assert list(result) == [qid for group in groups for qid in group]
@@ -510,10 +511,10 @@ def test_a_single_representative_batch_that_raises_is_not_retried() -> None:
 
 
 def test_cancellation_is_never_rescued(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service._internal import call_runner
+    from qdash.workflow.service._internal.execution import mux_calls
 
     session = FakeSession(broken_batch_qids={"4"})
-    monkeypatch.setattr(call_runner, "_ends_run", lambda _exc: True)
+    monkeypatch.setattr(mux_calls, "is_run_ending", lambda _exc: True)
 
     with pytest.raises(TimeoutError):
         _chunk(session, [MUX0, MUX1], _plan(TaskCall(name=RESO)))
@@ -535,8 +536,8 @@ def test_a_chunk_whose_process_fails_fails_only_its_own_qubits() -> None:
     plan = _plan(TaskCall(name=RESO), TaskCall(name=QSPEC))
     healthy = {qid: {"status": "success", "calls": []} for qid in MUX0}
 
-    good = scheduling_tasks._chunk_result(FakeLogger(), [MUX0], _Future(healthy), plan)
-    bad = scheduling_tasks._chunk_result(
+    good = parallel_tasks._chunk_result(FakeLogger(), [MUX0], _Future(healthy), plan)
+    bad = parallel_tasks._chunk_result(
         FakeLogger(), [MUX1, MUX2], _Future(error=RuntimeError("worker died")), plan
     )
 
@@ -552,16 +553,16 @@ def test_a_chunk_whose_process_fails_fails_only_its_own_qubits() -> None:
 
 
 def test_a_chunk_cancellation_propagates(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(scheduling_tasks, "is_run_ending", lambda _exc: True)
+    monkeypatch.setattr(parallel_tasks, "is_run_ending", lambda _exc: True)
 
     with pytest.raises(RuntimeError, match="cancelled"):
-        scheduling_tasks._chunk_result(
+        parallel_tasks._chunk_result(
             FakeLogger(), [MUX0], _Future(error=RuntimeError("cancelled")), _plan()
         )
 
 
 def test_parallel_batch_preflight_accepts_mux_and_qubit_level_batch_tasks() -> None:
-    session = cast("ExecutionRuntime", FakeSession())
+    session = cast("CalibrationRuntime", FakeSession())
     check_parallel_batch_plan(
         session, _plan(TaskCall(name=RESO), TaskCall(name=QSPEC), TaskCall(name=CHEVRON))
     )
@@ -587,20 +588,20 @@ def test_parallel_batch_preflight_rejects_qubit_level_input_overrides() -> None:
     session = FakeSession(task_parameters={QSPEC: {"input": {"qubit_frequency": {"value": 5.0}}}})
 
     with pytest.raises(ValueError, match=rf"{QSPEC} \({QSPEC}\).*calibration input overrides"):
-        check_parallel_batch_plan(cast("ExecutionRuntime", session), _plan(TaskCall(name=QSPEC)))
+        check_parallel_batch_plan(cast("CalibrationRuntime", session), _plan(TaskCall(name=QSPEC)))
 
 
 def test_parallel_batch_preflight_rejects_input_overrides() -> None:
     session = FakeSession(task_parameters={RESO: {"input": {"readout_frequency": {"value": 10.0}}}})
 
     with pytest.raises(ValueError, match="calibration input overrides"):
-        check_parallel_batch_plan(cast("ExecutionRuntime", session), _plan(TaskCall(name=RESO)))
+        check_parallel_batch_plan(cast("CalibrationRuntime", session), _plan(TaskCall(name=RESO)))
 
 
 def test_parallel_batch_stage_runner_runs_each_stage_chunks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.engine.scheduler.one_qubit_types import (
+    from qdash.workflow.engine.scheduler.one_qubit.types import (
         ParallelBatchChunk,
         ParallelBatchScheduleResult,
         ParallelBatchStage,
@@ -634,7 +635,7 @@ def test_parallel_batch_stage_runner_runs_each_stage_chunks(
     )
 
     results = OneQubitStageRunner(
-        cast("ExecutionRuntime", object())
+        cast("CalibrationRuntime", object())
     ).execute_parallel_batch_schedule(
         schedule, plan=_plan(TaskCall(name=RESO)), worker=cast("WorkerSpec", object())
     )
@@ -664,9 +665,9 @@ def test_max_parallel_workers_applies_only_to_parallel_batch() -> None:
 def test_bringup_passes_max_parallel_workers_to_the_strategy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.service._internal import strategy
+    from qdash.workflow.service._internal.execution import one_qubit_strategy
     from qdash.workflow.service.steps import bringup
-    from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash.workflow.service.steps.sequence import StepContext
     from qdash.workflow.service.targets import MuxTargets
 
     configs: list[OneQubitConfig] = []
@@ -681,14 +682,14 @@ def test_bringup_passes_max_parallel_workers_to_the_strategy(
         modes.append(mode)
         return RecordingStrategy()
 
-    monkeypatch.setattr(strategy, "get_one_qubit_strategy", get_strategy)
+    monkeypatch.setattr(one_qubit_strategy, "get_one_qubit_strategy", get_strategy)
     monkeypatch.setattr(bringup, "get_run_logger", FakeLogger)
     step = BringUp(
         tasks=[TaskCall(name=RESO)], execution_mode="parallel_batch", max_parallel_workers=4
     )
     monkeypatch.setattr(step, "step_calls", lambda _session: _plan(TaskCall(name=RESO)))
 
-    step.execute(cast("ExecutionRuntime", object()), MuxTargets(mux_ids=[0, 1]), StepContext())
+    step.execute(cast("CalibrationRuntime", object()), MuxTargets(mux_ids=[0, 1]), StepContext())
 
     assert modes == ["parallel_batch"]
     assert [config.max_parallel_workers for config in configs] == [4]
@@ -696,7 +697,7 @@ def test_bringup_passes_max_parallel_workers_to_the_strategy(
 
 def test_bringup_parallel_batch_needs_mux_targets(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.workflow.service.steps import bringup
-    from qdash.workflow.service.steps.pipeline import StepContext
+    from qdash.workflow.service.steps.sequence import StepContext
     from qdash.workflow.service.targets import QubitTargets
 
     monkeypatch.setattr(bringup, "get_run_logger", FakeLogger)
@@ -704,13 +705,13 @@ def test_bringup_parallel_batch_needs_mux_targets(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(step, "step_calls", lambda _session: _plan(TaskCall(name=RESO)))
 
     with pytest.raises(ValueError, match="parallel_batch needs MUX targets"):
-        step.execute(cast("ExecutionRuntime", object()), QubitTargets(qids=["0"]), StepContext())
+        step.execute(cast("CalibrationRuntime", object()), QubitTargets(qids=["0"]), StepContext())
 
 
 def test_bringup_preflight_rejects_a_parallel_batch_plan_before_hardware(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    session = cast("ExecutionRuntime", FakeSession())
+    session = cast("CalibrationRuntime", FakeSession())
     ok = BringUp(tasks=[TaskCall(name=RESO)], execution_mode="parallel_batch")
     bad = BringUp(
         tasks=[TaskCall(name=RESO), TaskCall(name=MAPPING)], execution_mode="parallel_batch"

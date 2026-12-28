@@ -43,7 +43,7 @@ class CalibrationDecisionResponse(UniversalBaseModel):
     model: typing.Optional[AgentModelIdentity] = None
     carried_out_by_run_ids: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
     """
-    Pipeline runs that named this decision when they were started
+    Runs that named this decision when they were started
     """
 
     superseded_by_decision_id: typing.Optional[str] = None

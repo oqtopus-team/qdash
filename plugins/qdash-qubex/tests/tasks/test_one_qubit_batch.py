@@ -15,10 +15,8 @@ import pytest
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.plugin_sdk import BaseTask, InputParameterSpec, PostProcessResult, RunResult
-from qdash.workflow.service._internal.call_runner import (
-    _run_cross_mux_qubit_batch_call,
-    aborts_batch_retry,
-)
+from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
+from qdash.workflow.service._internal.execution.mux_calls import _run_cross_mux_qubit_batch_call
 from qdash_qubex.tasks._multiplexed import one_qubit
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     LONG_SWEEP_MAX_TARGETS_PER_ACQUISITION,
@@ -71,7 +69,7 @@ def _runner(task: BaseTask) -> OneQubitBatchRunner:
 def _postprocess(
     task: BaseTask, backend: Any, run_result: RunResult, qid: str
 ) -> PostProcessResult:
-    """Postprocess batch qid ``qid`` as the executor does, through ``task``'s runner."""
+    """Postprocess batch qid ``qid`` as the task runner does, through ``task``'s runner."""
     result = _runner(task).postprocess(backend, qid, run_result)
     assert result is not None
     return result
@@ -671,7 +669,7 @@ class TestFailureIsolation:
 
         assert restored_contexts == [("0", pytest.approx(0.01)), ("4", pytest.approx(0.05))]
 
-    def test_snapshot_inputs_the_executor_did_not_apply_per_qubit_are_refused(self) -> None:
+    def test_snapshot_inputs_the_task_runner_did_not_apply_per_qubit_are_refused(self) -> None:
         task = CheckT1()
         task.input_parameters_from_snapshot = True
 
@@ -1173,7 +1171,7 @@ class TestBatchInputs:
     def test_a_re_execution_replays_each_qubits_snapshot_inputs(
         self, restored_contexts: list[tuple[str, Any]]
     ) -> None:
-        # The executor applies each qid's snapshot, then prepares that qid.
+        # The task runner applies each qid's snapshot, then prepares that qid.
         backend = FakeBackend(FakeExperiment(), stored=None)
         snapshots = {
             qid: {name: spec.create_model() for name, spec in CheckT1.input_spec.items()}
@@ -1220,7 +1218,7 @@ def test_a_group_is_retried_at_most_once_without_the_qubits_qubex_lacked() -> No
 
 
 def _replay_with_shots(task: QubexTask, backend: Any, shots: dict[str, int]) -> None:
-    """Prepare each qid as the executor does after applying its own snapshot."""
+    """Prepare each qid as the task runner does after applying its own snapshot."""
     shared = task.run_parameters
     for qid, count in shots.items():
         task.run_parameters = {name: model.model_copy(deep=True) for name, model in shared.items()}

@@ -23,7 +23,7 @@ the same for a single run and a batch.
 Batch execution skips the task's ``resolve_inputs`` and ``prepare_run``, so each qubit's inputs
 are resolved from its own stored calibration (or its re-execution snapshot),
 exactly as the task's ``resolve_inputs`` resolves them, in the runner's ``resolve_inputs``; the
-executor records them on the qubit's result. Every qubit's calibration context is restored
+task runner records them on the qubit's result. Every qubit's calibration context is restored
 and checked before the first group is measured. A qubit whose inputs or context
 cannot be resolved, whose result Qubex left out (a failed fit), or whose group's
 call failed on its data fails alone or with its group; the other qubits keep their
@@ -51,6 +51,7 @@ from qdash.plugin_sdk import (
     RunResult,
     run_logger,
 )
+from qdash_qubex import params
 from qdash_qubex.tasks._runtime.batch_errors import ends_batch, measured_batch_scope
 from qdash_qubex.tasks._runtime.parameter_overrides import (
     overridden_control_params,
@@ -212,7 +213,7 @@ class OneQubitBatchRunner(BatchRunner):
 
     The task keeps its own base class and returns one runner per task instance as its
     ``batch_runner`` (a ``functools.cached_property``, since the runner holds the
-    batch's per-qid inputs and run parameters). The executor drives every batch hook
+    batch's per-qid inputs and run parameters). The task runner drives every batch hook
     of the runner, including :meth:`postprocess`, so the task overrides none of them
     and its ``postprocess`` serves single runs and batches alike.
 
@@ -329,13 +330,12 @@ class OneQubitBatchRunner(BatchRunner):
             raise NotImplementedError(f"{self.task.name} sets no group_pulse")
         exp = self.task.get_experiment(backend)
         pulses = getattr(exp, self.group_pulse)
-        run_parameters = self.task.run_parameters
         with self.readout_amplitudes(backend, qids) as labels:
             result = exp.repeat_sequence(
                 sequence={label: pulses[label] for label in labels},
-                repetitions=run_parameters["repetitions"].get_value(),
-                n_shots=run_parameters["shots"].get_value(),
-                shot_interval=run_parameters["interval"].get_value(),
+                repetitions=self.task.run_int("repetitions"),
+                n_shots=self.task.run_int("shots"),
+                shot_interval=self.task.run_int("interval"),
             )
         return dict.fromkeys(qids, result)
 
@@ -385,7 +385,7 @@ class OneQubitBatchRunner(BatchRunner):
     def record_run_parameters(self, qid: str) -> None:
         """Keep ``qid``'s run parameters, which the task just resolved, as recorded for it.
 
-        The executor calls this after the task's ``resolve_run_parameters`` for ``qid``.
+        The task runner calls this after the task's ``resolve_run_parameters`` for ``qid``.
         """
         self._prepared_runs[qid] = {
             name: model.model_copy(deep=True) for name, model in self.task.run_parameters.items()
@@ -395,7 +395,7 @@ class OneQubitBatchRunner(BatchRunner):
     def resolve_inputs(self, backend: QubexBackend, qid: str) -> None:
         """Resolve ``qid``'s inputs before its run parameters are recorded.
 
-        The executor calls this right after it applies ``qid``'s snapshot, so a
+        The task runner calls this right after it applies ``qid``'s snapshot, so a
         re-execution resolves the qid's own snapshot inputs, never current values.
         A qid whose inputs cannot be resolved fails in :meth:`run`.
         """
@@ -469,7 +469,7 @@ class OneQubitBatchRunner(BatchRunner):
 
         A qid :meth:`resolve_inputs` did not see, as when :meth:`run` is called
         directly, is resolved here, unless its inputs come from a snapshot, which
-        only the executor applies per qid.
+        only the task runner applies per qid.
         """
         prepared, input_errors = self._prepared_inputs, self._input_errors
         self._batch_inputs = {}
@@ -718,7 +718,7 @@ class OneQubitBatchRunner(BatchRunner):
         if error is None and qid not in batch.results:
             error = f"{task.name} produced no result for qid {qid}"
         if error is not None:
-            return PostProcessResult(output_parameters={}, validation_error=error)
+            return task.reject(error)
         single = RunResult(raw_result=batch.results[qid])
         # A note save here follows the batch's measurement, as in the batch run.
         with measured_batch_scope(task), self.qubit_inputs(qid):
@@ -727,12 +727,7 @@ class OneQubitBatchRunner(BatchRunner):
             except (KeyError, IndexError) as missing:
                 if ends_batch(missing):
                     raise
-                return PostProcessResult(
-                    output_parameters={},
-                    validation_error=(
-                        f"{task.name} result for {batch.labels[qid]} lacks {missing!r}"
-                    ),
-                )
+                return task.reject(f"{task.name} result for {batch.labels[qid]} lacks {missing!r}")
 
     def frequency_overrides(self, backend: QubexBackend, qids: list[str]) -> dict[str, float]:
         """The control frequencies that differ from Qubex's, by qubit label.
@@ -746,7 +741,7 @@ class OneQubitBatchRunner(BatchRunner):
             with self.qubit_inputs(qid):
                 if task._is_frequency_overridden(backend, qid):
                     label = task.get_qubit_label(backend, qid)
-                    overrides[label] = task._get_calibration_value("control_frequency")
+                    overrides[label] = task.inputs[params.control_frequency]
         return overrides
 
     @contextmanager
@@ -776,12 +771,12 @@ class OneQubitBatchRunner(BatchRunner):
             for qid in qids:
                 with self.qubit_inputs(qid):
                     readout = (
-                        task._get_calibration_value("readout_amplitude")
+                        task.inputs[params.readout_amplitude]
                         if "readout_amplitude" in task.input_parameters
                         else None
                     )
                     control = (
-                        task._get_calibration_value("control_amplitude")
+                        task.inputs[params.control_amplitude]
                         if "control_amplitude" in task.input_parameters
                         else None
                     )

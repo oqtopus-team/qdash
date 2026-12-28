@@ -1,3 +1,7 @@
+import { existsSync } from "node:fs";
+import { cp } from "node:fs/promises";
+import { resolve } from "node:path";
+
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import react from "@vitejs/plugin-react";
@@ -61,12 +65,66 @@ function backendPathsNotFound(): Plugin {
   };
 }
 
+/**
+ * The static demo (`VITE_DEMO_MODE=true`) has no server to write `/runtime-config.js`, and may be
+ * hosted in a subdirectory, so index.html carries fixed settings instead of loading the script.
+ */
+function demoRuntimeConfig(): Plugin {
+  const script = '<script src="/runtime-config.js" vite-ignore></script>';
+  return {
+    name: "qdash-demo-runtime-config",
+    transformIndexHtml: {
+      order: "pre",
+      handler(html) {
+        if (!html.includes(script)) {
+          throw new Error("index.html no longer loads /runtime-config.js as the demo expects");
+        }
+        return html.replace(script, `<script>${runtimeConfigScript({}).trim()}</script>`);
+      },
+    },
+  };
+}
+
+/**
+ * Adds the API snapshot of `scripts/generate_demo_snapshot.py` to a demo build. It is over 100 MB
+ * and stays out of `public/`, so no other build or dev server copies or serves it.
+ */
+function demoData(): Plugin {
+  let source = "";
+  let target = "";
+  return {
+    name: "qdash-demo-data",
+    apply: "build",
+    configResolved(config) {
+      source = resolve(config.root, ".demo-data");
+      target = resolve(config.root, config.build.outDir, "demo-data");
+    },
+    buildStart() {
+      if (!existsSync(resolve(source, "manifest.json"))) {
+        throw new Error(`No demo snapshot in ${source}: run scripts/generate_demo_snapshot.py`);
+      }
+    },
+    writeBundle: () => cp(source, target, { recursive: true }),
+  };
+}
+
+const isDemo = process.env.VITE_DEMO_MODE === "true";
+
 // Vitest sets VITEST before it loads this file. Tests keep the plugin set they had under a
 // separate Vitest config: route code splitting, the route tree generator, Tailwind, and the dev
 // server middleware stay out of the test run.
 const isVitest = Boolean(process.env.VITEST);
+// Vite stores the dev command lock alongside optimized dependencies. Each managed
+// instance has its own home even when two agents serve the same checkout.
+const instanceHome = process.env.QDASH_HOME;
 
 export default defineConfig({
+  // Relative asset URLs work under any path, such as /qdash/demo/ on GitHub Pages.
+  base: isDemo ? "./" : "/",
+  cacheDir:
+    !isVitest && instanceHome && process.env.UI_DEV_PORT
+      ? `${instanceHome}/run/vite-cache`
+      : undefined,
   // The router plugin generates the route tree and code-splits routes, so it runs before react().
   plugins: isVitest
     ? [react()]
@@ -74,7 +132,7 @@ export default defineConfig({
         tanstackRouter({ target: "react", autoCodeSplitting: true }),
         react(),
         tailwindcss(),
-        runtimeConfig(),
+        ...(isDemo ? [demoRuntimeConfig(), demoData()] : [runtimeConfig()]),
         backendPathsNotFound(),
       ],
   resolve: {
@@ -96,6 +154,12 @@ export default defineConfig({
             {
               name: "vendor-tanstack",
               test: /[\\/]node_modules[\\/]@tanstack[\\/](history|query-core|react-query|react-router|router-core|store|react-store)[\\/]/,
+            },
+            // Only the pages with CDF or time-series charts load uPlot. Its own chunk stays cached when the
+            // shared components it would otherwise be merged with change.
+            {
+              name: "vendor-uplot",
+              test: /[\\/]node_modules[\\/]uplot[\\/]/,
             },
           ],
         },

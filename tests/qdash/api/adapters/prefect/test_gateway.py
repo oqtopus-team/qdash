@@ -103,7 +103,7 @@ async def test_read_deployment_id_returns_the_registered_deployment() -> None:
     client = _FakeClient(deployment_id="deployment-7")
 
     deployment_id = await _gateway(client).read_deployment_id(
-        "calibration-pipeline/system-calibration-pipeline"
+        "calibration-run/system-calibration-run"
     )
 
     assert str(deployment_id) == "deployment-7"
@@ -163,7 +163,7 @@ async def test_read_deployment_returns_its_id_and_recorded_schema() -> None:
     schema = {"properties": {"approved_plan": {"x-contract": 1}}}
     deployment = await _gateway(
         _FakeClient(deployment_id="deployment-7", parameter_schema=schema)
-    ).read_deployment("calibration-pipeline/system-calibration-pipeline")
+    ).read_deployment("calibration-run/system-calibration-run")
     assert deployment.id == "deployment-7"
     assert deployment.parameter_schema == schema
 

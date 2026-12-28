@@ -17,7 +17,7 @@ from qdash.plugin_sdk import (
     RunResult,
     Unit,
 )
-from qdash.workflow.engine.task.snapshot_parameters import (
+from qdash.workflow.engine.task.inputs.snapshot_parameters import (
     apply_run_overrides,
     ensure_snapshot_inputs_compatible,
     merge_overrides,

@@ -17,7 +17,6 @@ from qdash.plugin_sdk import (
     TaskDocumentation,
     Unit,
     inputs,
-    int_param,
     outputs,
 )
 from qdash_qubex import params
@@ -101,11 +100,19 @@ class CheckCrossResonance(QubexTask):
                 "control f_ge is at or above the target f_ef)."
             ),
         ),
+        "shots": RunParameterSpec(
+            unit=Unit.au,
+            value_type="int",
+            default=CALIBRATION_SHOTS,
+            description="Number of shots",
+        ),
+        "max_time_range": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="int",
+            default=4096,
+            description="Maximum CR pulse search duration",
+        ),
     }
-    shots = int_param(default=CALIBRATION_SHOTS, unit=Unit.au, description="Number of shots")
-    max_time_range = int_param(
-        default=4096, unit=Unit.ns, description="Maximum CR pulse search duration"
-    )
 
     # Input parameters from control and target qubits
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
@@ -163,6 +170,7 @@ class CheckCrossResonance(QubexTask):
         params.cr_adiabatic_safe_factor.role("coupling"),
     )
 
+    @override
     def get_progress_plan(self) -> ProgressPlan:
         """Return the progress range emitted by Qubex CR calibration."""
         return ProgressPlan(4, 8)
@@ -246,7 +254,7 @@ class CheckCrossResonance(QubexTask):
     ) -> PostProcessResult:
         """Check the stored fit and publish it, or put the CR entry back.
 
-        These checks run here, after the executor saved the tomography history, so a
+        These checks run here, after the task runner saved the tomography history, so a
         failed check fails the task without losing the measurement. Any failure,
         including one raised here, puts the pair's CR note entry back to the one the run
         started from.
@@ -341,7 +349,7 @@ class CheckCrossResonance(QubexTask):
         if validation_error is None:
             self.save_calibration(backend)
         else:
-            # Keep the rejected fit out of the Qubex note before the executor records it.
+            # Keep the rejected fit out of the Qubex note before the task runner records it.
             put_back_cr_entry(exp.calib_note, label, raw["previous_cr_entry"])
 
         # Built after the note decision so a plotting error cannot skip it.
@@ -394,11 +402,11 @@ class CheckCrossResonance(QubexTask):
                     control,
                     target,
                     x90=x90,
-                    n_shots=self.shots,
-                    shot_interval=self.run_parameters["interval"].get_value(),
+                    n_shots=self.run_int("shots"),
+                    shot_interval=self.run_int("interval"),
                     adiabatic_safe_factor=adiabatic_safe_factor,
                     max_amplitude=max_amplitude,
-                    max_time_range=self.max_time_range,
+                    max_time_range=self.run_int("max_time_range"),
                     **optional,
                 )
             except BaseException:

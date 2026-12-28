@@ -1,3 +1,4 @@
+import "@testing-library/jest-dom/vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -64,6 +65,27 @@ function ControlledMulti() {
     </>
   );
 }
+
+describe("open button", () => {
+  it.each([
+    ["Combobox", <ControlledCombobox key="single" />],
+    ["MultiCombobox", <ControlledMulti key="multi" />],
+  ])("is marked while the %s popup is open so its chevron turns", (_name, element) => {
+    render(element);
+    const button = screen.getByRole("button", { name: "Show options" });
+    expect(button).toHaveClass("group/select-trigger");
+    expect(button.querySelector("svg")).toHaveClass(
+      "group-data-[popup-open]/select-trigger:rotate-180",
+      "motion-reduce:transition-none",
+    );
+    expect(button).not.toHaveAttribute("data-popup-open");
+
+    openPopup();
+    expect(button).toHaveAttribute("data-popup-open");
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    expect(button).not.toHaveAttribute("data-popup-open");
+  });
+});
 
 describe("Combobox", () => {
   it("selects an option and shows its label in the input", () => {

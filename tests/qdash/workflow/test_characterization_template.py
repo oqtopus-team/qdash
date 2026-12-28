@@ -26,12 +26,12 @@ from tests.qdash.workflow.task_call_helpers import effective_settings, names, se
 characterization_module = importlib.import_module("qdash_qubex.templates.characterization")
 
 
-FakeCalibService = fake_session_class()
+FakeSession = fake_session_class()
 
 
 @pytest.fixture(autouse=True)
 def fake_calibration_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    install_fake_session(monkeypatch, characterization_module, FakeCalibService)
+    install_fake_session(monkeypatch, characterization_module, FakeSession)
 
 
 def test_characterization_builds_full_pipeline_in_dependency_order() -> None:
@@ -215,7 +215,7 @@ def test_characterization_sets_the_configure_all_mode_on_its_call(
     # Every setting lives on a call; the template no longer passes per-task defaults.
     assert "task_parameters" not in result["kwargs"]
     # The pipeline runs later steps and their workers in the ConfigureAll layout.
-    from qdash.workflow.service._internal.pipeline_runner import configured_layout
+    from qdash.workflow.service._internal.execution.steps_runner import configured_layout
 
     assert configured_layout(configure_all) == configuration_mode
     assert result["kwargs"]["default_run_parameters"] == {

@@ -1,10 +1,10 @@
 """Shapes of the dicts the internal calibration runners build and return.
 
 Step runners return, per target, the ordered results of the step's calls (see
-:mod:`qdash.workflow.service._internal.call_runner`). These results cross Prefect
+:mod:`qdash.workflow.service._internal.execution.call_results`). These results cross Prefect
 task and Dask process boundaries as plain dicts, so they are described here as
 ``TypedDict`` shapes instead of models: the runtime value stays the same dict. The
-owner runtime's pipeline results, Execution note entries and GitHub push results are
+owner runtime's step results, Execution note entries and GitHub push results are
 described the same way.
 
 Optional keys are omitted, never set to ``None``, when they have no value. They are
@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, TypedDict
 
-# Imported at runtime so ``typing.get_type_hints`` resolves PipelineResultsDict.
+# Imported at runtime so ``typing.get_type_hints`` resolves StepResultsDict.
 from qdash.workflow.service.results import (  # noqa: TC001
     FilterResult,
     OneQubitResult,
@@ -152,15 +152,15 @@ class HardwareReservationNoteDict(TypedDict):
     exclusive: bool
 
 
-class _PipelineCandidatesDict(TypedDict):
-    """The candidates every finished pipeline returns."""
+class _StepCandidatesDict(TypedDict):
+    """The candidates every finished run returns."""
 
     candidate_qids: list[str]
     candidate_couplings: list[str]
 
 
-class PipelineResultsDict(_PipelineCandidatesDict, total=False):
-    """What a finished pipeline returns.
+class StepResultsDict(_StepCandidatesDict, total=False):
+    """What a finished run returns.
 
     The step sections are omitted, never set to ``None`` or left empty, when no step
     filled them. ``steps`` maps each calibration step's ``step_id`` to its typed result

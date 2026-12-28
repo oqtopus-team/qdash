@@ -7,8 +7,8 @@ import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .execution_agent_session_link import ExecutionAgentSessionLink
 from .execution_calibration_session_link import ExecutionCalibrationSessionLink
-from .pipeline_progress import PipelineProgress
 from .reported_launch_origin import ReportedLaunchOrigin
+from .run_progress import RunProgress
 from .task import Task
 
 
@@ -44,9 +44,9 @@ class ExecutionResponseDetail(UniversalBaseModel):
     note: typing.Dict[str, typing.Any]
     tags: typing.Optional[typing.List[str]] = None
     chip_id: typing.Optional[str] = None
-    pipeline: typing.Optional[PipelineProgress] = pydantic.Field(default=None)
+    run_progress: typing.Optional[RunProgress] = pydantic.Field(default=None)
     """
-    Set when this execution belongs to a pipeline run; covers every step of it
+    Set when this execution is a step of a calibration run; covers every step of it
     """
 
     agent_session: typing.Optional[ExecutionAgentSessionLink] = pydantic.Field(default=None)
@@ -56,12 +56,12 @@ class ExecutionResponseDetail(UniversalBaseModel):
 
     calibration_session: typing.Optional[ExecutionCalibrationSessionLink] = pydantic.Field(default=None)
     """
-    The calibration session this execution belongs to, from QDash's own records: a pipeline run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session
+    The calibration session this execution belongs to, from QDash's own records: a run recorded in it, or an action of an agent session admitted to it. Null when no record relates it, or when records disagree on the session
     """
 
     reported_origin: typing.Optional[ReportedLaunchOrigin] = pydantic.Field(default=None)
     """
-    How the caller that launched this execution's pipeline said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it
+    How the caller that launched this execution's run said it was started, such as an agent tool. Client reported, not verified by QDash; null when nothing was reported. The recorded user is still the one whose sign-in started it
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

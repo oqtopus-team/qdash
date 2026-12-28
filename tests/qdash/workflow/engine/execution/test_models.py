@@ -11,7 +11,7 @@ from qdash.dbmodel import execution_history
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
 from qdash.plugin_sdk import OutputParameterModel
 from qdash.workflow.engine.execution.models import ExecutionNote, StageResult
-from qdash.workflow.engine.execution.state_manager import ExecutionStateManager
+from qdash.workflow.engine.execution.state import ExecutionState
 
 
 def test_from_dict_loads_legacy_stage_without_timestamp() -> None:
@@ -116,7 +116,7 @@ def test_a_1024_qubit_fine_tune_stage_fits_one_execution_document(
         "calls": [_call(index, 2) for index in range(37)],
     }
     result = {"Box_MIXED": {str(qid): copy.deepcopy(summary) for qid in range(1024)}}
-    state = ExecutionStateManager(execution_id="20261219-001", chip_id="chip", project_id="p")
+    state = ExecutionState(execution_id="20261219-001", chip_id="chip", project_id="p")
     state.start()
 
     state.note.record_stage("1q_parallel_batch", result, datetime(2026, 12, 19, tzinfo=UTC))

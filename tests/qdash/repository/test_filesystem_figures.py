@@ -17,7 +17,13 @@ import plotly.graph_objs as go
 import pytest
 from typing_extensions import override
 
-from qdash.plugin_sdk import PNG_SIGNATURE, FigureArtifact, TaskWarning, set_figure_role
+from qdash.plugin_sdk import (
+    PNG_SIGNATURE,
+    FigureArtifact,
+    RawDataFile,
+    TaskWarning,
+    set_figure_role,
+)
 from qdash.repository.filesystem import (
     FIGURE_PNG_EXPORT_FAILED,
     FIGURE_SAVE_FAILED,
@@ -501,3 +507,84 @@ def test_failed_cleanup_keeps_the_warning_and_the_other_figures(
     assert [w.code for w in warnings] == [FIGURE_SAVE_FAILED]
     assert "OSError: disk full" in warnings[0].message
     assert "Could not remove partial figure file" in caplog.text
+
+
+class _Matplotlib:
+    def savefig(self, path: str, **_kwargs: object) -> None:
+        Path(path).write_bytes(PNG)
+
+
+class _Plotly:
+    def write_json(self, path: str) -> None:
+        Path(path).write_text("{}")
+
+    def write_image(self, path: str) -> None:
+        Path(path).write_bytes(PNG)
+
+
+@pytest.mark.parametrize(
+    "figure",
+    [
+        PNG,
+        {"data": []},
+        _Matplotlib(),
+        _Plotly(),
+        FigureArtifact(
+            image_bytes=b"<svg xmlns='http://www.w3.org/2000/svg'/>", image_format="svg"
+        ),
+    ],
+    ids=["png", "mapping", "savefig", "plotly", "svg"],
+)
+def test_a_figure_is_never_written_through_a_dangling_symlink(
+    tmp_path: Path, figure: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.delenv(SKIP_FIGURE_PNG_EXPORT_ENV, raising=False)
+    outside, fig_dir = tmp_path / "outside", tmp_path / "calib" / "fig"
+    outside.mkdir()
+    fig_dir.mkdir(parents=True)
+    for extension in ("png", "json", "svg"):
+        for suffix in ("", "_1"):
+            link = fig_dir / f"Task_0_0{suffix}.{extension}"
+            link.symlink_to(outside / link.name)
+
+    png_paths, json_paths = FilesystemCalibDataSaver(str(tmp_path / "calib")).save_figures(
+        [figure], "Task", "qubit", "0"
+    )
+
+    saved = [Path(path) for path in (*png_paths, *json_paths)]
+    assert saved
+    assert {path.stem for path in saved} == {"Task_0_0_2"}
+    assert all(path.is_file() and not path.is_symlink() for path in saved)
+    assert list(outside.iterdir()) == []
+
+
+def test_a_figure_name_that_leaves_the_directory_is_skipped(tmp_path: Path) -> None:
+    (tmp_path / "calib" / "fig" / "Task_x").mkdir(parents=True)
+    warnings: list[TaskWarning] = []
+
+    saved = FilesystemCalibDataSaver(str(tmp_path / "calib")).save_figures(
+        [PNG], "Task", "qubit", "x/../../../escaped", warnings=warnings
+    )
+
+    assert saved == ([], [])
+    assert [warning.code for warning in warnings] == [FIGURE_SAVE_FAILED]
+    assert not list(tmp_path.glob("escaped*"))
+
+
+def test_raw_data_and_task_json_are_never_written_through_a_dangling_symlink(
+    tmp_path: Path,
+) -> None:
+    outside, calib = tmp_path / "outside", tmp_path / "calib"
+    for directory in (outside, calib / "raw_data", calib / "task"):
+        directory.mkdir(parents=True)
+    (calib / "raw_data" / "Task_0_raw_0.bin").symlink_to(outside / "raw.bin")
+    (calib / "task" / "task-1.json").symlink_to(outside / "task.json")
+    saver = FilesystemCalibDataSaver(str(calib))
+
+    raw = saver.save_raw_data([RawDataFile(content=b"raw", extension="bin")], "Task", "qubit", "0")
+    task_json = Path(saver.save_task_json("task-1", {"a": 1}))
+
+    assert _names(raw) == ["Task_0_raw_0_1.bin"]
+    assert json.loads(task_json.read_text()) == {"a": 1}
+    assert not task_json.is_symlink()
+    assert list(outside.iterdir()) == []

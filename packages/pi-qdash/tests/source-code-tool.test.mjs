@@ -143,6 +143,6 @@ test("an API without the source routes is reported as outdated, not as a missing
       throw error;
     },
   }).get("qdash_read_source");
-  const text = (await tool.execute("t", { path: "qdash/workflow/engine/task/executor.py" })).content[0].text;
+  const text = (await tool.execute("t", { path: "qdash/workflow/engine/task/runner.py" })).content[0].text;
   assert.match(text, /endpoint may be unavailable.*routing\/proxy configuration.*update the API image/);
 });

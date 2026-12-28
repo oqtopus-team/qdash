@@ -28,7 +28,7 @@ All four accept `mux_ids` (with optional `exclude_qids`) or `qids`.
 
 To measure one property again, such as the T1 of named qubits, a run of only that task is
 usually smaller than any of these templates: the `simple` template with `qids` and that task.
-Read the task's prerequisites with `qdash_get_pipeline_catalog` and the qubits' latest results
+Read the task's prerequisites with `qdash_get_calibration_catalog` and the qubits' latest results
 in the current cooldown first; the run must apply the configuration the task needs, and a qubit
 without current pulses needs `qdash-one-qubit-calibration` before its coherence means much. A run
 that applies `Configure` needs a fresh `CheckRabi` before T1, T2 echo, or Ramsey; follow the
@@ -77,7 +77,7 @@ provided the run first applies the configuration layout the task needs.
 
 List templates with `qdash_query` action `flow_templates`, read one with action `flow_template`,
 and check `qdash_list_flows` for a flow the user saved from it. Before running, read unfamiliar
-tasks with `qdash_get_pipeline_catalog` and `taskNames`. Before interpreting a value or figure,
+tasks with `qdash_get_calibration_catalog` and `taskNames`. Before interpreting a value or figure,
 read the task with `qdash_get_task_knowledge`, and assign each result to its cooldown with
 `qdash_list_cooldowns`. For coherence trends over time, follow the `qdash-timeseries-diagnosis`
 skill.
@@ -90,14 +90,14 @@ next step is unclear or requires expanding that scope.
 ## Running
 
 Saved flows run with `qdash_execute_flow`; a template the user has not saved can be saved with
-`qdash_save_flow` or reproduced as a pipeline, as the `qdash` skill describes. Both paths are
+`qdash_save_flow` or reproduced as a calibration run, as the `qdash` skill describes. Both paths are
 confirmation-gated, take the project execution lock, and write the results of completed tasks to
 QDash directly. Before running `characterization` or `ef_calibration` on qubits calibrated for
 other work, tell the user which parameters the run will replace. To remeasure a property of one
 or a few named qubits with the results staged as candidates rather than written, run the task
 through an agent session with the `qdash-agent-calibration` skill.
 
-Use a pipeline in place of a template only after checking that it preserves the template's
+Use a calibration run in place of a template only after checking that it preserves the template's
 configuration, session boundaries, target selection, failure filtering, and coupling schedule
-semantics. Validate the resulting spec with `qdash_plan_pipeline` before execution. If those
+semantics. Validate the resulting spec with `qdash_validate_calibration_spec` before execution. If those
 semantics cannot be represented, use the saved template flow.

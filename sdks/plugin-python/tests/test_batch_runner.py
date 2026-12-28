@@ -217,11 +217,11 @@ def test_every_removed_task_hook_is_named_with_its_replacement() -> None:
         def batch_run(self, backend: object, qids: list[str]) -> None:
             del backend, qids
 
-    with pytest.raises(TypeError) as raised:
+    def preprocess(self: BaseTask, backend: object, qid: str) -> None:
+        del self, backend, qid
 
-        class MixedTask(LegacyMixin, StubTask):
-            def preprocess(self, backend: object, qid: str) -> None:
-                del backend, qid
+    with pytest.raises(TypeError) as raised:
+        type("MixedTask", (LegacyMixin, StubTask), {"preprocess": preprocess})
 
     message = str(raised.value)
     assert f"defines preprocess, batch_run (from {__name__}.LegacyMixin)" in message
@@ -230,11 +230,11 @@ def test_every_removed_task_hook_is_named_with_its_replacement() -> None:
 
 
 def test_a_runner_defining_prepare_inputs_fails_at_class_creation() -> None:
-    with pytest.raises(TypeError, match=r"defines prepare_inputs, which the batch runner"):
+    def prepare_inputs(self: BatchRunner, backend: object, qid: str) -> None:
+        del self, backend, qid
 
-        class LegacyRunner(RunOnly):
-            def prepare_inputs(self, backend: object, qid: str) -> None:
-                del backend, qid
+    with pytest.raises(TypeError, match=r"defines prepare_inputs, which the batch runner"):
+        type("LegacyRunner", (RunOnly,), {"prepare_inputs": prepare_inputs})
 
 
 def test_a_runner_inheriting_prepare_inputs_from_a_mixin_fails_at_class_creation() -> None:
@@ -243,9 +243,7 @@ def test_a_runner_inheriting_prepare_inputs_from_a_mixin_fails_at_class_creation
             del backend, qid
 
     with pytest.raises(TypeError) as raised:
-
-        class MixedRunner(LegacyInputsMixin, RunOnly):
-            pass
+        type("MixedRunner", (LegacyInputsMixin, RunOnly), {})
 
     message = str(raised.value)
     assert f"defines prepare_inputs (from {__name__}.LegacyInputsMixin), which the batch" in message
@@ -296,7 +294,7 @@ def _check(task_cls: type[BaseTask], **kwargs: Any) -> PostProcessResult | None:
     return assert_task_conforms(task_cls, backend=backend, qid="3", **kwargs)
 
 
-def test_conformance_kit_runs_the_runner_lifecycle_as_the_executor_does(
+def test_conformance_kit_runs_the_runner_lifecycle_as_the_task_runner_does(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     created: list[RecordingRunner] = []

@@ -1,5 +1,6 @@
 import { useCallback, useRef, useState } from "react";
 
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { API_BASE_URL } from "@/lib/api/baseUrl";
 import { buildHeaders, consumeSSEEvents } from "@/lib/agentChat/sseUtils";
 
@@ -7,10 +8,16 @@ export function useForumAiReply() {
   const [isGenerating, setIsGenerating] = useState(false);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const agent = useFeatureAvailability("agent_runtime");
+  const unavailableReason = agent.reason;
   const abortRef = useRef<AbortController | null>(null);
 
   const triggerAiReply = useCallback(
     async (postId: string, userMessage: string, onComplete: () => void) => {
+      if (unavailableReason !== null) {
+        setError(`@qdash cannot reply: ${unavailableReason}`);
+        return;
+      }
       abortRef.current?.abort();
       const controller = new AbortController();
       abortRef.current = controller;
@@ -71,7 +78,7 @@ export function useForumAiReply() {
         abortRef.current = null;
       }
     },
-    [],
+    [unavailableReason],
   );
 
   return {

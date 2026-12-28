@@ -26,24 +26,25 @@ afterEach(() => {
 });
 
 describe("ChipGridRendererSwitch", () => {
-  it("defaults to the grids and applies one choice to qubit and coupling views", async () => {
+  it("defaults to the canvases and applies one choice to qubit and coupling views", async () => {
     const { rerender } = render(<ChipGridRendererSwitch target="1q" {...props} />);
-    expect(screen.getByText("qubit grid")).toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Grid" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByText("qubit canvas")).toBeInTheDocument();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(["Canvas", "Grid"]);
+    expect(screen.getByRole("tab", { name: "Canvas" })).toHaveAttribute("aria-selected", "true");
     await expectNoA11yViolations();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Canvas (Beta)" }));
-    expect(screen.getByText("qubit canvas")).toBeInTheDocument();
-    expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("canvas");
+    fireEvent.click(screen.getByRole("tab", { name: "Grid" }));
+    expect(screen.getByText("qubit grid")).toBeInTheDocument();
+    expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("grid");
     await expectNoA11yViolations();
 
     rerender(<ChipGridRendererSwitch target="2q" {...props} />);
-    expect(screen.getByText("coupling canvas")).toBeInTheDocument();
+    expect(screen.getByText("coupling grid")).toBeInTheDocument();
     expect(screen.getByRole("tablist", { name: "Coupling chip renderer" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("tab", { name: "Grid" }));
-    expect(screen.getByText("coupling grid")).toBeInTheDocument();
-    expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("grid");
+    fireEvent.click(screen.getByRole("tab", { name: "Canvas" }));
+    expect(screen.getByText("coupling canvas")).toBeInTheDocument();
+    expect(localStorage.getItem(CHIP_GRID_RENDERER_STORAGE_KEY)).toBe("canvas");
   });
 
   it("keeps two mounted switches in step", () => {
@@ -53,8 +54,8 @@ describe("ChipGridRendererSwitch", () => {
         <ChipGridRendererSwitch target="2q" {...props} />
       </>,
     );
-    fireEvent.click(screen.getAllByRole("tab", { name: "Canvas (Beta)" })[0]);
-    expect(screen.getByText("qubit canvas")).toBeInTheDocument();
-    expect(screen.getByText("coupling canvas")).toBeInTheDocument();
+    fireEvent.click(screen.getAllByRole("tab", { name: "Grid" })[0]);
+    expect(screen.getByText("qubit grid")).toBeInTheDocument();
+    expect(screen.getByText("coupling grid")).toBeInTheDocument();
   });
 });

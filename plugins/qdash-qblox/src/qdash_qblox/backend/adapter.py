@@ -4,7 +4,7 @@ The backend is database-only on the API side: chips live in MongoDB, and the nat
 ``hardware_config.json`` and ``quantum_device.json`` are read by the worker from the paths in
 ``backend_options``. ``qblox_scheduler`` is imported only when :meth:`QbloxBackend.connect`
 builds the default runner, so QDash can import this module and the API can list the tasks
-without the ``backend`` extra.
+without the ``worker`` extra.
 
 The mode is explicit (``backend_options.mode``) and fixed for the backend's lifetime:
 ``hardware`` acquires live and never replays, ``dummy`` replays and never touches an
@@ -97,7 +97,7 @@ class ElementPreflightHook(BeforeTaskRunHook):
 
 def _default_runner_factory(options: QbloxBackendOptions, config: NativeConfig) -> ScheduleRunner:
     # runtime.open_runner imports qblox_scheduler only when a schedule must execute, and
-    # raises an ImportError naming the backend extra when it is missing.
+    # raises an ImportError naming the worker extra when it is missing.
     from qdash_qblox.backend.runtime import open_runner
 
     return open_runner(options, config)
@@ -191,7 +191,7 @@ class QbloxBackend(BaseBackend):
         Raises:
             NativeConfigError: If the configuration fails the preflight of the mode.
             InstrumentBusyError: If the instruments stay claimed by someone else.
-            ImportError: If the default runner needs the ``backend`` extra.
+            ImportError: If the default runner needs the ``worker`` extra.
 
         """
         with self._lock:

@@ -10,9 +10,6 @@ from pydantic import ValidationError
 from qdash.datamodel.flow_targets import FlowTargetOverride, TargetMode
 
 _OVERRIDABLE_TARGETS = {"MuxTargets", "QubitTargets", "CouplingTargets"}
-# Classes whose ``from_context(...)`` returns what a run is called on: the current
-# CalibrationSession and the legacy CalibService.
-_SESSION_CLASSES = frozenset({"CalibrationSession", "CalibService"})
 # Steps that run the target pairs; a pair override needs one of them.
 _PAIR_STEPS = frozenset({"TwoQubit"})
 _QUBIT_MODES: list[TargetMode] = ["mux_ids", "qids"]
@@ -36,13 +33,12 @@ def flow_parameter_names(code: str, function_name: str) -> set[str]:
 def supported_target_modes(code: str, function_name: str) -> list[TargetMode]:
     """Return the override types the execution dialog may offer for this source.
 
-    Pair overrides need every ``CalibrationSession.run`` (or legacy ``CalibService.run``)
-    the entrypoint executes to
+    Pair overrides need every ``CalibrationSession.run`` the entrypoint executes to
     receive ``CouplingTargets`` and a list of built-in steps. The selected pairs
     replace those targets, and the automatic two-qubit steps group exactly
     them. Only the entrypoint is inspected; anything the check cannot follow
     statically keeps the MUX and qubit overrides instead (see
-    ``_runs_pair_pipelines``). A source that writes ``execution_mode="manual"``
+    ``_runs_target_pairs``). A source that writes ``execution_mode="manual"``
     on a step accepts no override. User code never executes.
     """
     from qdash.api.services.flow.execution_plan import uses_manual_rounds
@@ -55,23 +51,20 @@ def supported_target_modes(code: str, function_name: str) -> list[TargetMode]:
         # Manual rounds name their own targets; no override may replace them.
         return []
     function = _function(tree, function_name)
-    if function is not None and _runs_pair_pipelines(tree, function):
+    if function is not None and _runs_target_pairs(tree, function):
         return ["coupling_pairs"]
     return list(_QUBIT_MODES)
 
 
-def _runs_pair_pipelines(
-    tree: ast.Module, function: ast.FunctionDef | ast.AsyncFunctionDef
-) -> bool:
-    """Whether every pipeline the entrypoint runs is a pipeline of target pairs.
+def _runs_target_pairs(tree: ast.Module, function: ast.FunctionDef | ast.AsyncFunctionDef) -> bool:
+    """Whether every calibration the entrypoint runs is of target pairs.
 
     Conservative by design. Pair mode is rejected when the entrypoint:
 
-    - has no ``CalibrationSession`` or ``CalibService`` ``.run`` call, or runs one inside a
-      loop,
+    - has no ``CalibrationSession`` ``.run`` call, or runs one inside a loop,
       comprehension or lambda;
     - defines nested functions or classes, or references any function or class
-      defined in the module (a helper may run its own pipeline);
+      defined in the module (a helper may run its own calibration);
     - builds other target types, or calls no ``TwoQubit``;
     - passes targets that are not ``CouplingTargets(...)`` bound in the entrypoint;
     - passes steps that are not a list literal of built-in step calls, or a list
@@ -398,17 +391,15 @@ def _call_name(node: ast.Call) -> str:
 
 
 def _is_service(node: ast.expr) -> bool:
-    """``CalibrationSession.from_context(...)``, ``CalibService(...)`` or
-    ``CalibService.from_context(...)``: what a run's ``.run(targets, steps)`` is called on."""
+    """``CalibrationSession.from_context(...)``: what a run's ``.run(targets, steps)`` is
+    called on."""
     if not isinstance(node, ast.Call):
         return False
-    if _call_name(node) == "CalibService":
-        return True
     func = node.func
     return (
         isinstance(func, ast.Attribute)
         and func.attr == "from_context"
-        and _call_name(ast.Call(func=func.value, args=[], keywords=[])) in _SESSION_CLASSES
+        and _call_name(ast.Call(func=func.value, args=[], keywords=[])) == "CalibrationSession"
     )
 
 
@@ -577,7 +568,7 @@ class _Resolver:
             self.invalidate_writes(statement)
 
     def enter(self, item: ast.withitem) -> None:
-        """Bind ``with CalibService(...) as cal`` before visiting the block."""
+        """Bind ``with ... as name`` before visiting the block."""
         self.invalidate_writes(item.context_expr)
         if item.optional_vars is not None:
             self.invalidate_writes(item.optional_vars)

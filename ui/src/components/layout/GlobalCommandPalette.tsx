@@ -34,6 +34,7 @@ import {
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { appHotkeys } from "@/lib/appHotkeys";
+import { appUrl } from "@/lib/navigation";
 
 const VIEW_PLACEHOLDERS: Record<PaletteView, string> = {
   commands: "Search commands",
@@ -103,7 +104,7 @@ export function GlobalCommandPalette() {
     openHref: (href) => {
       const newTab = newTabRef.current;
       closePalette();
-      if (newTab) window.open(href, "_blank", "noopener,noreferrer");
+      if (newTab) window.open(appUrl(href), "_blank", "noopener,noreferrer");
       else navigate({ href });
     },
     close: closePalette,

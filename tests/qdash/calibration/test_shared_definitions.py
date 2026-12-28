@@ -1,7 +1,7 @@
 """``qdash.calibration`` means what the server's spec model and the worker mean.
 
 The shared definitions are separate light classes; these tests hold them to the server's
-``CalibrationPipelineSpec`` field for field and default for default, and check that the SDK's
+``CalibrationSpec`` field for field and default for default, and check that the SDK's
 JSON and the worker's conversion of the same definitions agree, for every bundled template.
 """
 
@@ -21,9 +21,9 @@ from qdash.calibration import (
     MuxTargets,
     QubitTargets,
     TaskCall,
-    pipeline_spec,
+    calibration_spec,
 )
-from qdash.datamodel import calibration_pipeline as server
+from qdash.datamodel import calibration_spec as server
 from qdash.datamodel import sweep as server_sweep
 from qdash.datamodel.task_call import TaskCall as WorkerTaskCall
 from qdash.workflow import sweep as workflow_sweep
@@ -63,7 +63,7 @@ def test_definitions_have_the_server_fields_and_defaults(step_type: str) -> None
 def test_targets_and_task_calls_mirror_the_server_models() -> None:
     assert set(QubitTargets.model_fields) | set(MuxTargets.model_fields) | set(
         CouplingTargets.model_fields
-    ) == set(server.PipelineTargets.model_fields)
+    ) == set(server.CalibrationSpecTargets.model_fields)
     # The worker's call is the definition with its normalization: the same fields.
     assert issubclass(WorkerTaskCall, TaskCall)
     assert WorkerTaskCall.model_fields.keys() == TaskCall.model_fields.keys()
@@ -119,14 +119,14 @@ EXAMPLES: list[ExecutionStep] = [
 
 
 def test_the_sdk_json_and_the_worker_conversion_agree() -> None:
-    spec = pipeline_spec(QubitTargets(["0", "1"]), EXAMPLES, name="example", tags=["t"])
-    parsed = server.CalibrationPipelineSpec.model_validate(spec)
+    spec = calibration_spec(QubitTargets(["0", "1"]), EXAMPLES, name="example", tags=["t"])
+    parsed = server.CalibrationSpec.model_validate(spec)
     # Only what was set is sent; the server's defaults fill in the rest.
     assert spec["steps"][2] == {
         "type": "OneQubit",
         "tasks": [{"name": "Configure"}, {"name": "CheckRabi"}],
     }
-    adapter: TypeAdapter[Any] = TypeAdapter(server.PipelineStep)
+    adapter: TypeAdapter[Any] = TypeAdapter(server.CalibrationSpecStep)
     worker = runtime_steps(EXAMPLES)
     from qdash.workflow.service._internal.spec_builder import build_step
 
@@ -178,8 +178,8 @@ def test_every_template_writes_a_spec_the_server_accepts(
     definitions = result["definitions"]
     assert all(isinstance(step, ExecutionStep) for step in definitions)
     assert fake.last_definitions == definitions
-    spec = pipeline_spec(result["definition_targets"], definitions)
-    parsed = server.CalibrationPipelineSpec.model_validate(spec)
+    spec = calibration_spec(result["definition_targets"], definitions)
+    parsed = server.CalibrationSpec.model_validate(spec)
     assert [step.type for step in parsed.steps] == [type(step).type for step in definitions]
     assert getattr(flow, "qdash_session_name", None)
 

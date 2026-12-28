@@ -23,7 +23,7 @@ test("planning separates which parameters may update from numeric bounds", () =>
   assert.match(SKILL, /an output you leave out is staged for reference without affecting the granted one/);
   assert.match(
     SKILL,
-    /declared input and output parameters with units from `qdash_get_pipeline_catalog` with `taskNames`/,
+    /declared input and output parameters with units from `qdash_get_calibration_catalog` with `taskNames`/,
   );
 });
 

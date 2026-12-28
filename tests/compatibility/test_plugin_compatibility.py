@@ -86,10 +86,10 @@ from qdash.workflow.backends.factory import create_backend_for_execution
 from qdash.workflow.backends.registry import build_backend
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
-from qdash.workflow.engine.config import CalibConfig
-from qdash.workflow.engine.task.executor import TaskExecutor
-from qdash.workflow.engine.task.result_processor import TaskResultProcessor
-from qdash.workflow.engine.task.state_manager.manager import TaskStateManager
+from qdash.workflow.engine.config import ExecutionConfig
+from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
+from qdash.workflow.engine.task.runner import TaskRunner
+from qdash.workflow.engine.task.state.state import TaskState
 from qdash.workflow.engine.task.types import PostprocessValidationError
 from qdash.workflow.engine.task_parameters import resolve_task_instance_params
 from tests.compatibility.conftest import (
@@ -139,9 +139,9 @@ def connected_backend(calibration: dict[str, dict[str, dict[str, object]]]) -> B
     return backend
 
 
-def executor(env: FrozenEnv) -> TaskExecutor:
-    return TaskExecutor(
-        state_manager=TaskStateManager(qids=["0", "9"]),
+def task_runner(env: FrozenEnv) -> TaskRunner:
+    return TaskRunner(
+        state=TaskState(qids=["0", "9"]),
         calib_dir=str(env.calib_dir),
         execution_id="20260115-001",
         task_manager_id="tm-frozen",
@@ -257,7 +257,7 @@ def test_backend_builds_for_an_execution(frozen_env: FrozenEnv) -> None:
               shots: 256
         """
     )
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="frozen-chip",
         qids=["0"],
@@ -308,14 +308,14 @@ def test_api_lists_backend_and_task_plugin_tasks(frozen_env: FrozenEnv) -> None:
 
 
 @pytest.mark.usefixtures("init_db")
-def test_core_executor_runs_the_full_task_lifecycle(frozen_env: FrozenEnv) -> None:
+def test_core_task_runner_runs_the_full_task_lifecycle(frozen_env: FrozenEnv) -> None:
     frozen_env.install(HEALTHY)
     backend = connected_backend(STORED)
     task = frozen_task("CheckFrozenT1")
     received: list[PluginEvent] = []
     get_event_bus().register_hook("lifecycle", received.append, events=("task.completed",))
 
-    _, result = executor(frozen_env).execute(task, backend, "0")
+    _, result = task_runner(frozen_env).execute(task, backend, "0")
 
     assert result.success, result.message
     assert vars(backend)["calls"] == ["connect", "before_task_run:CheckFrozenT1:0"]
@@ -351,7 +351,7 @@ def test_parameters_resolve_through_aliases_defaults_units_and_overrides(
         "CheckFrozenT1"
     ]
 
-    executor(frozen_env).execute(task, backend, "0")
+    task_runner(frozen_env).execute(task, backend, "0")
 
     qubit_frequency = task.input_parameters["qubit_frequency"]
     assert qubit_frequency.value == 5.1
@@ -369,7 +369,7 @@ def test_parameters_resolve_through_aliases_defaults_units_and_overrides(
 def test_results_keep_warnings_and_reject_validation_errors(frozen_env: FrozenEnv) -> None:
     frozen_env.install(HEALTHY)
     backend = connected_backend(STORED)
-    run = executor(frozen_env)
+    run = task_runner(frozen_env)
 
     _, result = run.execute(frozen_task("CheckFrozenT1"), backend, "0")
     assert result.success
@@ -525,7 +525,7 @@ def test_before_hook_overrides_reach_the_task_run(frozen_env: FrozenEnv) -> None
     frozen_env.install(HEALTHY)
     task = frozen_task("CheckFrozenT1")
 
-    executor(frozen_env).execute(task, connected_backend(STORED), "0")
+    task_runner(frozen_env).execute(task, connected_backend(STORED), "0")
 
     assert task.run_parameters["shots"].get_value() == 64
 

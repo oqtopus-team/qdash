@@ -1,4 +1,4 @@
-"""When QDashClient.wait_for_execution stops polling, for standalone and pipeline executions."""
+"""When QDashClient.wait_for_execution stops polling, for standalone and calibration run executions."""
 
 from __future__ import annotations
 
@@ -15,11 +15,11 @@ _MISSING = object()
 def _detail(status: str, pipeline: object = _MISSING) -> dict[str, Any]:
     payload: dict[str, Any] = {"name": "exec-1", "status": status, "task": [], "note": {}}
     if pipeline is not _MISSING:
-        payload["pipeline"] = pipeline
+        payload["run_progress"] = pipeline
     return payload
 
 
-def _pipeline(status: str) -> dict[str, Any]:
+def _run_progress(status: str) -> dict[str, Any]:
     return {
         "name": "coarse",
         "flow_run_id": "run-1",
@@ -70,15 +70,15 @@ def _wait(server: _Server, **kwargs: Any) -> Any:
 
 def test_pipeline_wait_continues_past_a_completed_intermediate_step() -> None:
     server = _Server(
-        _detail("completed", _pipeline("running")),
-        _detail("completed", _pipeline("running")),
-        _detail("completed", _pipeline("completed")),
+        _detail("completed", _run_progress("running")),
+        _detail("completed", _run_progress("running")),
+        _detail("completed", _run_progress("completed")),
     )
 
     execution = _wait(server)
 
-    assert execution.pipeline is not None
-    assert execution.pipeline.status == "completed"
+    assert execution.run_progress is not None
+    assert execution.run_progress.status == "completed"
     assert server.calls == 3
     assert server.sleeps == [0.5, 0.5]
 
@@ -86,13 +86,13 @@ def test_pipeline_wait_continues_past_a_completed_intermediate_step() -> None:
 @pytest.mark.parametrize("outcome", ["failed", "cancelled", "canceled", "crashed"])
 def test_pipeline_wait_returns_a_run_that_ended_without_completing(outcome: str) -> None:
     server = _Server(
-        _detail("completed", _pipeline("running")), _detail("failed", _pipeline(outcome))
+        _detail("completed", _run_progress("running")), _detail("failed", _run_progress(outcome))
     )
 
     execution = _wait(server)
 
-    assert execution.pipeline is not None
-    assert execution.pipeline.status == outcome
+    assert execution.run_progress is not None
+    assert execution.run_progress.status == outcome
     assert execution.status == "failed"
     assert server.calls == 2
 
@@ -100,20 +100,20 @@ def test_pipeline_wait_returns_a_run_that_ended_without_completing(outcome: str)
 def test_pipeline_wait_follows_the_run_even_when_the_first_step_failed() -> None:
     # The run's status decides; the server reports the run running until it settles.
     server = _Server(
-        _detail("failed", _pipeline("running")), _detail("failed", _pipeline("failed"))
+        _detail("failed", _run_progress("running")), _detail("failed", _run_progress("failed"))
     )
 
-    assert _wait(server).pipeline.status == "failed"
+    assert _wait(server).run_progress.status == "failed"
     assert server.calls == 2
 
 
 def test_whole_pipeline_false_returns_when_the_step_itself_finishes() -> None:
-    server = _Server(_detail("completed", _pipeline("running")))
+    server = _Server(_detail("completed", _run_progress("running")))
 
-    execution = _wait(server, whole_pipeline=False)
+    execution = _wait(server, whole_run=False)
 
     assert execution.status == "completed"
-    assert execution.pipeline.status == "running"
+    assert execution.run_progress.status == "running"
     assert server.calls == 1
 
 
@@ -124,25 +124,25 @@ def test_execution_without_pipeline_metadata_uses_its_own_status(pipeline: objec
     execution = _wait(server)
 
     assert execution.status == "completed"
-    assert execution.pipeline is None
+    assert execution.run_progress is None
     assert server.calls == 2
 
 
 def test_wait_tolerates_an_execution_that_is_not_visible_yet() -> None:
-    server = _Server(None, _detail("completed", _pipeline("completed")))
+    server = _Server(None, _detail("completed", _run_progress("completed")))
 
-    assert _wait(server).pipeline.status == "completed"
+    assert _wait(server).run_progress.status == "completed"
     assert server.calls == 2
 
 
 def test_custom_terminal_statuses_apply_to_the_pipeline_status() -> None:
-    server = _Server(_detail("completed", _pipeline("paused")))
+    server = _Server(_detail("completed", _run_progress("paused")))
 
-    assert _wait(server, terminal_statuses={"Paused"}).pipeline.status == "paused"
+    assert _wait(server, terminal_statuses={"Paused"}).run_progress.status == "paused"
 
 
 def test_wait_times_out_while_the_pipeline_is_still_running() -> None:
-    server = _Server(_detail("completed", _pipeline("running")))
+    server = _Server(_detail("completed", _run_progress("running")))
     client = server.client()
     try:
         with pytest.raises(TimeoutError, match="exec-1"):

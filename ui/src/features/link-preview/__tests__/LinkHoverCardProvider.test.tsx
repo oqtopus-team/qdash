@@ -41,6 +41,9 @@ const { passThrough } = vi.hoisted(() => ({
   passThrough: ({ children }: { children: ReactNode }) => children,
 }));
 vi.mock("@/contexts/AuthContext", () => ({ AuthProvider: passThrough }));
+vi.mock("@/contexts/RuntimeCapabilitiesContext", () => ({
+  RuntimeCapabilitiesProvider: passThrough,
+}));
 vi.mock("@/contexts/ProjectContext", () => ({ ProjectProvider: passThrough }));
 
 const TASK_RESULT = {
@@ -64,7 +67,7 @@ beforeEach(() => {
   fetchSpy = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("no network in tests"));
   useGetTaskResult.mockReturnValue({ data: { data: TASK_RESULT } });
   useGetExecution.mockReturnValue({
-    data: { data: { name: "pipeline-x", status: "running", chip_id: "64Qv3", task: [] } },
+    data: { data: { name: "run-x", status: "running", chip_id: "64Qv3", task: [] } },
   });
   useGetForumPost.mockReturnValue({ data: undefined, isError: false });
 });
@@ -278,7 +281,7 @@ describe("link hover cards", () => {
     hoverOpen(link("Open run"));
     const shown = screen.getByRole("tooltip");
     expect(shown).toHaveTextContent("Execution");
-    expect(shown).toHaveTextContent("pipeline-x");
+    expect(shown).toHaveTextContent("run-x");
     expect(useGetExecution).toHaveBeenCalledWith("20261006-012", expect.anything());
 
     // A press inside the card is not a press outside the dialog.

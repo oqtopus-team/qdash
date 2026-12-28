@@ -19,10 +19,10 @@ from typing import Any
 
 import pytest
 
-from qdash.dbmodel.calibration_session import CalibrationPipelineRunDocument
 from qdash.dbmodel.coupling import CouplingDocument
+from qdash.dbmodel.run import RunDocument
 from qdash.dbmodel.task import TaskDocument
-from tests.qdash.api.routers.test_calibration_pipeline import good_spec
+from tests.qdash.api.routers.test_calibration_run import good_spec
 from tests.qdash.api.routers.test_calibration_session_audit import (
     MODEL,
     _audit,
@@ -85,7 +85,7 @@ def _propose(test_client, session_id: str, key: str, experiment: dict[str, Any])
 def _post(test_client, session_id: str, key: str, spec: dict[str, Any], decision_id: str) -> Any:
     with prefect([f"flow-{key}"]):
         response = test_client.post(
-            "/calibration-pipelines/execute",
+            "/calibration-runs/execute",
             headers=_headers(),
             json={
                 "chip_id": CHIP,
@@ -191,7 +191,7 @@ class TestTwoQubitDecisionLinkage:
         assert spec["steps"][0]["type"] == "TwoQubit"
         assert spec["steps"][0]["rounds"] == [[["0", "1"]]]
         response = test_client.post(
-            "/calibration-pipelines/validate",
+            "/calibration-runs/validate",
             headers=_headers(),
             json={"chip_id": CHIP, "spec": spec},
         )
@@ -214,7 +214,7 @@ class TestTwoQubitDecisionLinkage:
         dispatched = response.json()
         assert dispatched["decision_id"] == decision
         assert dispatched["targets"]["qids"] == ["0", "1"]
-        [run] = CalibrationPipelineRunDocument.find({"run_id": dispatched["pipeline_run_id"]}).run()
+        [run] = RunDocument.find({"run_id": dispatched["calibration_run_id"]}).run()
         assert run.decision_id == decision
         assert run.spec is not None
         assert run.spec["steps"][0]["rounds"] == [[["0", "1"]]]
@@ -253,7 +253,7 @@ class TestTwoQubitDecisionLinkage:
         [row] = detail["experiments"]
         assert row["target"] == "0-1"
         assert row["candidate_id"] == "c03"
-        assert row["pipeline_run_id"] == dispatched["pipeline_run_id"]
+        assert row["calibration_run_id"] == dispatched["calibration_run_id"]
         [check] = row["parameter_checks"]
         assert check["task_name"] == "CheckCrossResonance"
         assert check["parameter"] == "adiabatic_safe_factor"
@@ -274,7 +274,7 @@ class TestTwoQubitDecisionLinkage:
         assert any("hardware" in fact for fact in latest["missing"])
 
         audit = _audit(test_client, session_id)
-        requested = next(e for e in audit["events"] if e["kind"] == "pipeline_requested")
+        requested = next(e for e in audit["events"] if e["kind"] == "run_requested")
         assert requested["decision_id"] == decision
         calls = {c["call_id"]: c for c in requested["data"]["requested_task_calls"]}
         assert calls["cr_c03"]["run"] == {"adiabatic_safe_factor": 0.8}
@@ -326,7 +326,7 @@ class TestTwoQubitDecisionLinkage:
         assert "directed coupling 1-0" in response.json()["detail"]
         assert "0-1" in response.json()["detail"]
         # Refused before anything was recorded or dispatched.
-        assert CalibrationPipelineRunDocument.find({"idempotency_key": "run-rev"}).count() == 0
+        assert RunDocument.find({"idempotency_key": "run-rev"}).count() == 0
 
     def test_a_coupling_decision_never_links_to_a_one_qubit_spec(self, test_client):
         session_id = _create_session(test_client)
@@ -334,7 +334,7 @@ class TestTwoQubitDecisionLinkage:
         response = _post(test_client, session_id, "run-1q", good_spec(), decision)
         assert response.status_code == 422, response.text
         assert "no two-qubit step" in response.json()["detail"]
-        assert CalibrationPipelineRunDocument.find({"idempotency_key": "run-1q"}).count() == 0
+        assert RunDocument.find({"idempotency_key": "run-1q"}).count() == 0
 
     def test_automatic_pair_selection_only_checks_the_qubits(self, test_client):
         """A step that picks its pairs at run time cannot be checked for direction here."""

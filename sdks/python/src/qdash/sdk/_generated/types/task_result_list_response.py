@@ -13,9 +13,21 @@ class TaskResultListResponse(UniversalBaseModel):
     """
 
     items: typing.List[TaskResultListItem]
-    total: int
+    total: int = pydantic.Field()
+    """
+    Number of matching results; the number of returned items when include_counts is false
+    """
+
     skip: int
     limit: int
-    status_counts: typing.Dict[str, int]
+    status_counts: typing.Dict[str, int] = pydantic.Field()
+    """
+    Matching results by status; empty when include_counts is false
+    """
+
+    next_cursor: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Cursor of the page that follows this one; absent when the page is not full or ends with a result that has no start time
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

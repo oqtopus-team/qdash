@@ -79,7 +79,7 @@ domain mixes public and protected routes. See
 ## Trace an Existing Endpoint
 
 For a first change, follow `GET /chips`: `routers/chip.py` calls the provider in
-`dependencies/__init__.py`, then `services/chip/service.py`; its response is declared in
+`dependencies/chip.py`, then `services/chip/service.py`; its response is declared in
 `schemas/chip.py`. `tests/qdash/api/routers/test_chip.py` shows the user, project, and membership
 fixtures needed to test it. Start with a similar existing route rather than inventing new wiring.
 

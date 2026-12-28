@@ -13,7 +13,6 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskDocumentation,
     Unit,
-    optional_float_param,
 )
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
@@ -38,9 +37,6 @@ class CheckWaveform(QubexTask):
         prerequisites=("None from calibration storage.",),
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
-    # A blank shots or interval passes None so Qubex uses its default, which int_param
-    # refuses. The interval default is also the integral float Qubex declares, which
-    # int_param would change in the recorded default.
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "shots": RunParameterSpec(
             unit=Unit.au,
@@ -54,27 +50,31 @@ class CheckWaveform(QubexTask):
             default=DEFAULT_INTERVAL,
             description="Shot interval for waveform measurement",
         ),
+        "readout_amplitude": RunParameterSpec(
+            unit=Unit.au,
+            value_type="float",
+            default=None,
+            description="Readout pulse amplitude. Uses qubex default when unset.",
+        ),
+        "readout_duration": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="float",
+            default=None,
+            description="Readout pulse duration. Uses qubex default when unset.",
+        ),
+        "readout_pre_margin": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="float",
+            default=None,
+            description="Readout pre-margin. Uses qubex default when unset.",
+        ),
+        "readout_post_margin": RunParameterSpec(
+            unit=Unit.ns,
+            value_type="float",
+            default=None,
+            description="Readout post-margin. Uses qubex default when unset.",
+        ),
     }
-    readout_amplitude = optional_float_param(
-        default=None,
-        unit=Unit.au,
-        description="Readout pulse amplitude. Uses qubex default when unset.",
-    )
-    readout_duration = optional_float_param(
-        default=None,
-        unit=Unit.ns,
-        description="Readout pulse duration. Uses qubex default when unset.",
-    )
-    readout_pre_margin = optional_float_param(
-        default=None,
-        unit=Unit.ns,
-        description="Readout pre-margin. Uses qubex default when unset.",
-    )
-    readout_post_margin = optional_float_param(
-        default=None,
-        unit=Unit.ns,
-        description="Readout post-margin. Uses qubex default when unset.",
-    )
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}
 
     def _blank_or_int(self, name: str) -> int | None:
@@ -87,10 +87,10 @@ class CheckWaveform(QubexTask):
             targets=targets,
             n_shots=self._blank_or_int("shots"),
             shot_interval=self._blank_or_int("interval"),
-            readout_amplitude=self.readout_amplitude,
-            readout_duration=self.readout_duration,
-            readout_pre_margin=self.readout_pre_margin,
-            readout_post_margin=self.readout_post_margin,
+            readout_amplitude=self._run_optional_float("readout_amplitude"),
+            readout_duration=self._run_optional_float("readout_duration"),
+            readout_pre_margin=self._run_optional_float("readout_pre_margin"),
+            readout_post_margin=self._run_optional_float("readout_post_margin"),
         )
 
     @override

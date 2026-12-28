@@ -78,26 +78,32 @@ Qubex's `readout_duration` is session-scoped: set it in shared defaults (1024 ns
 A per-call value must agree. Spectroscopy uses its own pulse durations and does not expose this
 shared setting.
 
-Preprocessing resolves declared inputs from the database or allowed defaults, then the executor
+Preprocessing resolves declared inputs from the database or allowed defaults, then `TaskRunner`
 applies permitted explicit overrides. A required database input must exist even when an override
 is supplied. Forbidden overrides and batch input overrides are rejected.
 
 ### Database input units
 
-When a Qubex task resolves a database input whose `InputParameterSpec.unit` is a frequency
-or time unit, it converts the stored value into the declared unit. For example, 5000 MHz
-becomes 5 GHz for a GHz input, and 25500 ns becomes 25.5 μs for a μs input. The legacy
-spellings `KHz` and `us` are read as kHz and μs. A stored error is converted with its
-value, so 5000 ± 20 MHz becomes 5 ± 0.02 GHz.
+Qubex tasks read each stored record with the plugin SDK's `resolve_database_inputs`, the same
+conversion every backend uses. When a database input's `InputParameterSpec.unit` is a
+frequency or time unit, the stored value is converted into the declared unit. For example,
+5000 MHz becomes 5 GHz for a GHz input, and 25500 ns becomes 25.5 μs for a μs input. The
+legacy spellings `KHz` and `us` are read as kHz and μs. A stored error is converted with its
+value, so 5000 ± 20 MHz becomes 5 ± 0.02 GHz; a record without an error keeps `None`.
 
-- A stored unit in another dimension, one QDash does not recognize, or a missing or empty unit
-  on a finite value raises `ValueError` and fails preprocessing. A numeric string is checked
-  and converted like the number it becomes. For a `database_optional` input, this error, or
-  a malformed record, is logged as a warning and the input stays unset instead.
-- A value that is not a finite number, or an input whose declared unit is not a frequency or
-  time unit, is used as stored.
-- A record without a value resolves to the declared default, which is already in the
-  declared unit, with zero error.
+- Any other declared unit, such as `a.u.` or `rad`, is not converted: the stored unit must be
+  that unit. A finite value stored without a unit is accepted only when the declared unit is
+  empty.
+- A stored unit in another dimension, one QDash does not recognize, a stored unit that differs
+  from a non-convertible declared unit, or a missing unit where one is declared raises
+  `ValueError` and fails preprocessing. A numeric string is checked and converted like the
+  number it becomes. For a `database_optional` input, this error, or a malformed record, is
+  logged as a warning and the input stays unset instead.
+- A record without a value, or with a `null` value, counts as not stored: the next name or
+  source is searched, and an input found nowhere keeps its declared default.
+- A coupling task's `control` and `target` inputs search their qubit's record and then the
+  coupling record for the parameter name and aliases before any fallback name. A missing
+  `database_required` input fails with an error that names its role.
 
 ## Execution-level parameter policy
 
@@ -119,7 +125,7 @@ fields are explicit overrides.
 step ID, and call ID. Ambiguous legacy results fail instead of selecting arbitrarily.
 Snapshots and their exemptions propagate to every step and isolated worker.
 
-The executor restores recorded input and run collections, merges explicit overrides, and marks
+`TaskRunner` restores recorded input and run collections, merges explicit overrides, and marks
 inputs resolved so preprocessing cannot reload current calibration. Missing required snapshot
 inputs fail; there is no silent fallback to today's database or YAML.
 
@@ -148,16 +154,17 @@ and optional Configure call. False also disables GitHub push. Agent actions send
 Deprecated `persist_output_parameters` or nested settings are accepted only when all supplied
 values agree; conflicts fail before hardware work. Migrate to the top-level field.
 
-`force_update_params` (API `update_params`) is kept for compatibility and does not enable
-publication. A result rejected by postprocess validation or its R² check never reaches the
-calibration database or backend parameters, with or without it.
+The single-task API and deployment still accept `update_params` for compatibility, but the flow
+ignores it. A result rejected by postprocess validation or its R² check never reaches the
+calibration database or backend parameters.
 For destinations and failure ordering, see [Calibration Data Lifecycle](/developer-guide/workflow/calibration-data-lifecycle/).
 
 ## Entry points and testing
 
 Parameter specs live in `sdks/plugin-python/src/qdash/plugin_sdk/parameter_spec.py` (with static
-API parsing in `src/qdash/api/lib/task_catalog/parameters.py`). Runtime resolution, snapshot
-loading, and publication live in `src/qdash/workflow/engine/task/` and
+API parsing in `src/qdash/api/lib/task_catalog/parameters.py`). Runtime input resolution and
+snapshot loading live under `src/qdash/workflow/engine/task/inputs/`, publication lives under
+`src/qdash/workflow/engine/task/results/`, and single-task dispatch lives in
 `src/qdash/workflow/service/_internal/flows/single_task_flow.py`.
 
 Run `task test-workflow` when changing resolution, snapshots, or publication.

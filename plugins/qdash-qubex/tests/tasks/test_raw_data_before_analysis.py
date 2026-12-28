@@ -1,6 +1,6 @@
 """Qubex tasks keep their measurement when analysis, fitting, or plotting fails afterwards.
 
-Each test runs the task through the real ``TaskExecutor`` with an execution record, a
+Each test runs the task through the real ``TaskRunner`` with an execution record, a
 filesystem data saver, and an in-memory task result history, injects a failure after
 the measurement, and checks that the raw data files are on disk and readable, that the
 history references them, and that the task is recorded as failed.
@@ -46,9 +46,9 @@ from qdash.repository.inmemory import (
     InMemoryTaskResultHistoryRepository,
 )
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.task.executor import TaskExecutor
-from qdash.workflow.engine.task.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.state_manager import TaskStateManager
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.runner import TaskRunner
+from qdash.workflow.engine.task.state import TaskState
 from qdash_qubex.tasks._runtime.raw_data import CRTomographyRawData
 from qdash_qubex.tasks.box_setup import correct_capture_delay
 from qdash_qubex.tasks.box_setup.correct_capture_delay import CorrectCaptureDelay
@@ -66,14 +66,14 @@ def _analysis_error(*_args: Any, **_kwargs: Any) -> Any:
 
 
 class _Execution:
-    """One task execution through the real ``TaskExecutor`` with recorded history."""
+    """One task execution through the real ``TaskRunner`` with recorded history."""
 
     def __init__(self, tmp_path: Path, mux_mapping: MuxMapping | None = None) -> None:
         self.calib_dir = tmp_path / "calib"
-        self.state = TaskStateManager()
+        self.state = TaskState()
         self.history = InMemoryTaskResultHistoryRepository()
-        self.executor = TaskExecutor(
-            state_manager=self.state,
+        self.runner = TaskRunner(
+            state=self.state,
             calib_dir=str(self.calib_dir),
             execution_id="exec-1",
             task_manager_id="tm-1",
@@ -84,7 +84,7 @@ class _Execution:
             mux_mapping=mux_mapping,
         )
         # The calibration database is outside this test; only its calls are recorded.
-        self.executor._result_saver = cast("Any", MagicMock())
+        self.runner._result_saver = cast("Any", MagicMock())
         self.record = ExecutionRecord.create(
             username="alice",
             execution_id="exec-1",
@@ -121,8 +121,8 @@ class _Execution:
         if "readout_duration" in task.run_parameters:
             task.run_parameters["readout_duration"].value = None
         try:
-            self.executor.execute(task, backend, qid, self.record)
-        except Exception as error:  # the executor raises the task's failure
+            self.runner.execute(task, backend, qid, self.record)
+        except Exception as error:  # the task runner raises the task's failure
             self.error = error
         self.task_model = self.state.get_task(task.name, task.task_type, qid)
         return self

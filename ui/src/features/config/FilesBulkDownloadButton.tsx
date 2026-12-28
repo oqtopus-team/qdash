@@ -3,31 +3,11 @@ import { useState } from "react";
 
 import { downloadZipFile } from "@/client/file/file";
 import { getApiErrorMessage, parseBlobErrorBody } from "@/lib/utils/apiError";
-import { saveBlob } from "@/lib/utils/download";
+import { downloadFilename, saveBlob } from "@/lib/utils/download";
 
 interface FilesBulkDownloadButtonProps {
   disabled?: boolean;
   onError: (message: string) => void;
-}
-
-/**
- * Derives the archive's filename from a `Content-Disposition` header, preferring
- * the UTF-8 encoded `filename*` form and falling back to a default name.
- */
-function getArchiveFilename(contentDisposition: unknown): string {
-  if (typeof contentDisposition !== "string") return "config-files.zip";
-
-  const utf8Match = contentDisposition.match(/filename\*=UTF-8''([^;]+)/i);
-  if (utf8Match) {
-    try {
-      return decodeURIComponent(utf8Match[1]);
-    } catch {
-      // Fall back to the plain filename or default below.
-    }
-  }
-
-  const filenameMatch = contentDisposition.match(/filename="?([^";]+)"?/i);
-  return filenameMatch?.[1] ?? "config-files.zip";
 }
 
 /** Downloads the entire config file tree as a single ZIP archive. */
@@ -48,7 +28,7 @@ export function useConfigZipDownload(onError: (message: string) => void) {
         throw new Error("The server did not return a ZIP archive");
       }
       const blob = new Blob([archive], { type: "application/zip" });
-      saveBlob(blob, getArchiveFilename(response.headers["content-disposition"]));
+      saveBlob(blob, downloadFilename(response.headers["content-disposition"], "config-files.zip"));
     } catch (error) {
       onError(
         getApiErrorMessage(await parseBlobErrorBody(error), "Failed to download config files"),

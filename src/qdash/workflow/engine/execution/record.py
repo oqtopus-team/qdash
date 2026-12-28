@@ -43,8 +43,8 @@ from qdash.repository.initialize import initialize_repository
 from qdash.repository.protocols import ExecutionRepository
 from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
 from qdash.workflow.engine.execution.models import KNOWN_NOTE_FIELDS, ExecutionNote
-from qdash.workflow.engine.execution.state_manager import (
-    ExecutionStateManager,
+from qdash.workflow.engine.execution.state import (
+    ExecutionState,
 )
 
 initialize_repository()
@@ -72,7 +72,7 @@ LIFECYCLE_NOTE_KEYS: Final = frozenset(
     }
 )
 """Note keys the run lifecycle writes and API readers rely on to link executions to their
-flow run, calibration session, reservation, and pipeline step. Before-hooks cannot replace
+flow run, calibration session, reservation, and step. Before-hooks cannot replace
 them."""
 
 PROTECTED_NOTE_KEYS: Final = KNOWN_NOTE_FIELDS | LIFECYCLE_NOTE_KEYS
@@ -83,14 +83,14 @@ class ExecutionRecord:
 
     This class combines:
 
-    - Execution state transitions via ExecutionStateManager
+    - Execution state transitions via ExecutionState
     - Persistence via ExecutionRepository
     - Optimistic locking for concurrent updates
 
     Attributes
     ----------
-    state_manager : ExecutionStateManager
-        Manager for execution state (pure logic)
+    state : ExecutionState
+        The Execution's in-memory state (pure logic)
     repository : ExecutionRepository
         Repository for persistence operations
 
@@ -117,24 +117,24 @@ class ExecutionRecord:
     ```
     """
 
-    state_manager: ExecutionStateManager
+    state: ExecutionState
     repository: ExecutionRepository
 
     def __init__(
         self,
-        state_manager: ExecutionStateManager,
+        state: ExecutionState,
         repository: ExecutionRepository | None = None,
         *,
         backend: str = "",
         qids: Sequence[str] = (),
     ) -> None:
-        self.state_manager = state_manager
+        self.state = state
         self.repository = repository or MongoExecutionRepository()
         # The backend is reported to plugin hooks and stored on the execution and its task
         # results; the qids are reported to plugin hooks only.
-        self.backend = backend or state_manager.backend or ""
-        if backend and state_manager.backend is None:
-            state_manager.backend = backend
+        self.backend = backend or state.backend or ""
+        if backend and state.backend is None:
+            state.backend = backend
         self.qids = tuple(qids)
 
     @classmethod
@@ -185,7 +185,7 @@ class ExecutionRecord:
         ExecutionRecord
             New record with initialized state
         """
-        state_manager = ExecutionStateManager(
+        state = ExecutionState(
             username=username,
             execution_id=execution_id,
             calib_data_path=calib_data_path,
@@ -197,7 +197,7 @@ class ExecutionRecord:
             status=ExecutionStatusModel.SCHEDULED,
         )
 
-        return cls(state_manager=state_manager, repository=repository, backend=backend, qids=qids)
+        return cls(state=state, repository=repository, backend=backend, qids=qids)
 
     @classmethod
     def from_existing(
@@ -225,12 +225,12 @@ class ExecutionRecord:
         if model is None:
             return None
 
-        state_manager = ExecutionStateManager.from_datamodel(model)
-        return cls(state_manager=state_manager, repository=repo)
+        state = ExecutionState.from_datamodel(model)
+        return cls(state=state, repository=repo)
 
     def save(self) -> "ExecutionRecord":
         """Save current state to repository."""
-        model = self.state_manager.to_datamodel()
+        model = self.state.to_datamodel()
         self.repository.save(model)
         return self
 
@@ -265,7 +265,7 @@ class ExecutionRecord:
             self.fail(str(error))
             raise
         self._apply_overrides(decision.overrides)
-        self.state_manager.start()
+        self.state.start()
         self.save()
         emit_event(
             ExecutionStartedEvent(
@@ -322,7 +322,7 @@ class ExecutionRecord:
                     type(entry).__name__,
                 )
                 continue
-            self.state_manager.note.extra[key] = entry
+            self.state.note.extra[key] = entry
 
     def _merge_tags_override(self, value: object) -> None:
         if not isinstance(value, (list, tuple)) or not all(isinstance(t, str) for t in value):
@@ -333,14 +333,14 @@ class ExecutionRecord:
                 type(value).__name__,
             )
             return
-        tags = self.state_manager.tags
+        tags = self.state.tags
         for tag in value:
             if tag not in tags:
                 tags.append(tag)
 
     def complete(self) -> "ExecutionRecord":
         """Complete the execution, persist, and emit ``execution.completed``."""
-        return self._finish(self.state_manager.complete)
+        return self._finish(self.state.complete)
 
     def fail(self, error_message: str = "") -> "ExecutionRecord":
         """Fail the execution and persist, preserving an existing message if none is given.
@@ -348,12 +348,12 @@ class ExecutionRecord:
         Emits ``execution.completed`` with status ``failed``.
         """
         if error_message:
-            self.state_manager.message = error_message
-        return self._finish(self.state_manager.fail)
+            self.state.message = error_message
+        return self._finish(self.state.fail)
 
     def cancel(self) -> "ExecutionRecord":
         """Cancel the execution, persist, and emit ``execution.completed``."""
-        return self._finish(self.state_manager.cancel)
+        return self._finish(self.state.cancel)
 
     def _finish(self, transition: Callable[[], object]) -> "ExecutionRecord":
         """Apply a terminal ``transition`` and persist it.
@@ -363,7 +363,7 @@ class ExecutionRecord:
         once.
         """
         transition()
-        if self.repository.save_finished(self.state_manager.to_datamodel()):
+        if self.repository.save_finished(self.state.to_datamodel()):
             emit_event(
                 ExecutionCompletedEvent(
                     project_id=self.project_id,
@@ -379,21 +379,21 @@ class ExecutionRecord:
     def reload(self) -> "ExecutionRecord":
         """Reload state from repository, preserving in-memory calib_data."""
         # Preserve in-memory calib_data before reload
-        current_calib_data = self.state_manager.calib_data
+        current_calib_data = self.state.calib_data
 
-        model = self.repository.find_by_id(self.state_manager.execution_id)
+        model = self.repository.find_by_id(self.state.execution_id)
         if model is None:
-            raise ValueError(f"Execution {self.state_manager.execution_id} not found")
-        self.state_manager = ExecutionStateManager.from_datamodel(model)
+            raise ValueError(f"Execution {self.state.execution_id} not found")
+        self.state = ExecutionState.from_datamodel(model)
 
         # Restore in-memory calib_data (not persisted to DB)
-        self.state_manager.calib_data = current_calib_data
+        self.state.calib_data = current_calib_data
         return self
 
     def merge_calib_data(self, calib_data: CalibDataModel) -> "ExecutionRecord":
         """Merge calibration data into in-memory state (not persisted to DB)."""
         # Only update in-memory state, not persisted to DB
-        self.state_manager.merge_calib_data(calib_data)
+        self.state.merge_calib_data(calib_data)
         return self
 
     def update_note(self, key: str, value: Any) -> "ExecutionRecord":
@@ -404,108 +404,107 @@ class ExecutionRecord:
 
         self._update_with_lock(update_func)
         # Store in extra field for unknown keys
-        self.state_manager.note.extra[key] = value
+        self.state.note.extra[key] = value
         return self
 
     def _update_with_lock(self, update_func: Callable[[ExecutionModel], None]) -> None:
         """Update with optimistic locking via repository."""
-        initial_model = self.state_manager.to_datamodel()
+        initial_model = self.state.to_datamodel()
         self.repository.update_with_optimistic_lock(
-            execution_id=self.state_manager.execution_id,
+            execution_id=self.state.execution_id,
             update_func=update_func,
             initial_model=initial_model,
         )
 
-    # === Property accessors for compatibility ===
+    # The properties below delegate to the in-memory ExecutionState, so callers read the
+    # Execution through its record.
 
     @property
     def execution_id(self) -> str:
         """Get execution ID."""
-        return str(self.state_manager.execution_id)
+        return str(self.state.execution_id)
 
     @property
     def username(self) -> str:
         """Get username."""
-        return str(self.state_manager.username)
+        return str(self.state.username)
 
     @property
     def chip_id(self) -> str:
         """Get chip ID."""
-        return str(self.state_manager.chip_id)
+        return str(self.state.chip_id)
 
     @property
     def calib_data_path(self) -> str:
         """Get calibration data path."""
-        return str(self.state_manager.calib_data_path)
+        return str(self.state.calib_data_path)
 
     @property
     def status(self) -> ExecutionStatusModel:
         """Get execution status."""
-        return self.state_manager.status
+        return self.state.status
 
     @property
     def calib_data(self) -> CalibDataModel:
         """Get calibration data."""
-        return self.state_manager.calib_data
+        return self.state.calib_data
 
     @property
     def note(self) -> ExecutionNote:
         """Get note (returns ExecutionNote model)."""
-        return self.state_manager.note
+        return self.state.note
 
     @note.setter
     def note(self, value: ExecutionNote | dict[str, Any]) -> None:
         """Set note."""
         if isinstance(value, dict):
-            self.state_manager.note = ExecutionNote.from_dict(value)
+            self.state.note = ExecutionNote.from_dict(value)
         else:
-            self.state_manager.note = value
+            self.state.note = value
 
     def to_datamodel(self) -> ExecutionModel:
         """Convert to ExecutionModel."""
-        return self.state_manager.to_datamodel()
-
-    # === Additional properties for ExecutionManager compatibility ===
+        return self.state.to_datamodel()
 
     @property
     def name(self) -> str:
         """Get execution name."""
-        return str(self.state_manager.name)
+        return str(self.state.name)
 
     @property
     def project_id(self) -> str | None:
         """Get project ID."""
-        return self.state_manager.project_id
+        return self.state.project_id
 
     @property
     def tags(self) -> list[str]:
         """Get tags."""
-        return list(self.state_manager.tags)
+        return list(self.state.tags)
 
     @property
     def start_at(self) -> str:
         """Get start time."""
-        return str(self.state_manager.start_at)
+        return str(self.state.start_at)
 
     @property
     def end_at(self) -> str:
         """Get end time."""
-        return str(self.state_manager.end_at)
+        return str(self.state.end_at)
 
     @property
     def elapsed_time(self) -> str:
         """Get elapsed time."""
-        return str(self.state_manager.elapsed_time)
+        return str(self.state.elapsed_time)
 
     @property
     def system_info(self) -> SystemInfoModel:
         """Get system info."""
-        return self.state_manager.system_info
+        return self.state.system_info
 
     @property
     def message(self) -> str:
         """Get message."""
-        return str(self.state_manager.message)
+        return str(self.state.message)
 
 
 def _is_persistable(key: str, value: object) -> bool:

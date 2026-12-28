@@ -108,7 +108,7 @@ def record_decision(
     run_ids = list(dict.fromkeys(body.evidence_run_ids))
     unknown_runs = [run_id for run_id in run_ids if run_id not in runs]
     if unknown_runs:
-        raise conflict(f"Not pipeline runs of this session: {', '.join(unknown_runs)}")
+        raise conflict(f"Not runs of this session: {', '.join(unknown_runs)}")
     decision_ids = list(dict.fromkeys(body.evidence_decision_ids))
     referenced = decision_ids + (
         [body.supersedes_decision_id]

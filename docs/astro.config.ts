@@ -151,32 +151,13 @@ const nimbusConfig = defineNimbusConfig({
         label: "User Guide",
         collapsed: false,
         items: [
-          { label: "Overview", link: "/user-guide/" },
-          { label: "What is QDash", link: "/user-guide/what-is-qdash/" },
-          {
-            label: "Set Up and Operate",
-            collapsed: true,
-            items: [
-              {
-                label: "Setup",
-                collapsed: false,
-                items: [
-                  { label: "Install and Sign In", link: "/user-guide/setup/" },
-                  { label: "Qubex Emulator", link: "/user-guide/setup/qubex-emulator/" },
-                  { label: "Qubex Backend", link: "/user-guide/setup/qubex-backend/" },
-                  { label: "AI Setup", link: "/user-guide/setup/ai/" },
-                ],
-              },
-              { label: "Operations", link: "/user-guide/operations/" },
-              { label: "Device Gateway Export", link: "/user-guide/device-gateway-export/" },
-              { label: "System Updates", link: "/user-guide/system-updates/" },
-              { label: "Upgrade MongoDB", link: "/user-guide/mongodb-upgrade/" },
-            ],
-          },
           {
             label: "Get Started",
             collapsed: false,
             items: [
+              { label: "Overview", link: "/user-guide/" },
+              { label: "What is QDash", link: "/user-guide/what-is-qdash/" },
+              { label: "Installation", link: "/user-guide/install/" },
               { label: "Run Your First Calibration", link: "/user-guide/first-calibration/" },
               { label: "Application Tour", link: "/user-guide/application-tour/" },
             ],
@@ -196,19 +177,11 @@ const nimbusConfig = defineNimbusConfig({
             label: "Review Results",
             collapsed: true,
             items: [
-              { label: "Overview", link: "/user-guide/overview/" },
+              { label: "Chip Overview", link: "/user-guide/overview/" },
               { label: "Dashboards", link: "/user-guide/dashboards/" },
               { label: "Metric Scripts", link: "/user-guide/metric-scripts/" },
               { label: "Data and Provenance", link: "/user-guide/data-and-provenance/" },
               { label: "Reviewing Results", link: "/user-guide/reviewing-results/" },
-            ],
-          },
-          {
-            label: "Collaborate and Manage Access",
-            collapsed: true,
-            items: [
-              { label: "Projects and Data Sharing", link: "/user-guide/projects-and-data-sharing/" },
-              { label: "Authentication and Users", link: "/user-guide/authentication-and-users/" },
             ],
           },
           {
@@ -221,6 +194,36 @@ const nimbusConfig = defineNimbusConfig({
               { label: "Pi CLI", link: "/user-guide/pi-cli/" },
             ],
           },
+          {
+            label: "Collaborate and Manage Access",
+            collapsed: true,
+            items: [
+              { label: "Projects and Data Sharing", link: "/user-guide/projects-and-data-sharing/" },
+              { label: "Authentication and Users", link: "/user-guide/authentication-and-users/" },
+            ],
+          },
+          {
+            label: "Deploy and Operate",
+            collapsed: true,
+            items: [
+              {
+                label: "Setup & Configuration",
+                collapsed: false,
+                items: [
+                  { label: "Docker Compose Setup", link: "/user-guide/setup/" },
+                  { label: "Run Without Docker", link: "/user-guide/setup/native/" },
+                  { label: "Qubex Emulator", link: "/user-guide/setup/qubex-emulator/" },
+                  { label: "Qubex Backend", link: "/user-guide/setup/qubex-backend/" },
+                  { label: "AI Setup", link: "/user-guide/setup/ai/" },
+                ],
+              },
+              { label: "Operations", link: "/user-guide/operations/" },
+              { label: "Device Gateway Export", link: "/user-guide/device-gateway-export/" },
+              { label: "System Updates", link: "/user-guide/system-updates/" },
+              { label: "Upgrade to v1.13", link: "/user-guide/upgrade-v1-13/" },
+              { label: "Upgrade MongoDB", link: "/user-guide/mongodb-upgrade/" },
+            ],
+          },
         ],
       },
       {
@@ -230,6 +233,7 @@ const nimbusConfig = defineNimbusConfig({
           { label: "Overview", link: "/developer-guide/" },
           { label: "Architecture", link: "/developer-guide/architecture/" },
           { label: "Setup", link: "/developer-guide/setup/" },
+          { label: "Container Images", link: "/developer-guide/wheel-images/" },
           { label: "Codebase", link: "/developer-guide/codebase/" },
           { label: "Commands", link: "/developer-guide/commands/" },
           { label: "Testing", link: "/developer-guide/testing/" },
@@ -306,7 +310,7 @@ const nimbusConfig = defineNimbusConfig({
               },
               { label: "Services", link: "/developer-guide/workflow/services/" },
               { label: "Task Calls", link: "/developer-guide/workflow/task-calls/" },
-              { label: "Pipeline Specs", link: "/developer-guide/workflow/calibration-pipeline/" },
+              { label: "Calibration Specs", link: "/developer-guide/workflow/calibration-pipeline/" },
               {
                 label: "Calibration Data Lifecycle",
                 link: "/developer-guide/workflow/calibration-data-lifecycle/",

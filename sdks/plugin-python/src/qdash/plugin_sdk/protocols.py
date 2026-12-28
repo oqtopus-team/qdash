@@ -64,7 +64,10 @@ class MuxMappingProtocol(Protocol):
 
 
 class ExecutionConfigProtocol(Protocol):
-    """The calibration execution a backend prepares for: QDash's ``CalibConfig``."""
+    """The calibration execution a backend prepares for, as a read-only view.
+
+    QDash passes an immutable object with only these fields to ``prepare_for_execution``.
+    """
 
     @property
     def username(self) -> str:

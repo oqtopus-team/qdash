@@ -19,7 +19,9 @@ The identity is read once per flow run:
 
 A failure to resolve the identity fails the step before any hardware is used: a run whose
 history cannot be attributed is not started. Outside a Prefect flow run (a local script or a
-test) there is no run, and nothing is stamped.
+test) there is no run, and nothing is stamped: :func:`flow_run_context` and
+:func:`read_flow_run_id_from_context` return ``None`` there, so the workflow service works the
+same when called from plain Python as from a Prefect deployment.
 """
 
 from __future__ import annotations
@@ -28,14 +30,39 @@ import logging
 from typing import Any
 
 from qdash.datamodel.run import RUN_CONTEXT_KEY
-from qdash.workflow.service._internal.prefect_context import flow_run_context
 
 logger = logging.getLogger(__name__)
 
 # Identity of each flow run this process resolved, with the project, chip and owner it was resolved
-# for: every step of a pipeline, and every CalibrationSession.run of one flow, shares it. ``None``
+# for: every step of a run, and every CalibrationSession.run of one flow, shares it. ``None``
 # marks a launch QDash records no run for (``UNGROUPED_MARKER``).
 _resolved: dict[str, tuple[str, str, str, dict[str, str] | None]] = {}
+
+
+def flow_run_context() -> tuple[Any, Any] | None:
+    """The current Prefect flow run and its flow, or None outside a flow run."""
+    try:
+        from prefect.context import FlowRunContext
+    except ImportError:
+        return None
+    context = FlowRunContext.get()
+    if context is None or context.flow_run is None:
+        return None
+    return context.flow_run, getattr(context, "flow", None)
+
+
+def read_flow_run_id_from_context() -> str | None:
+    """Return the current Prefect flow run id, if any."""
+    try:
+        from prefect.context import get_run_context
+
+        ctx = get_run_context()
+        flow_run = getattr(ctx, "flow_run", None)
+        if flow_run:
+            return str(flow_run.id)
+    except Exception:
+        logger.debug("No Prefect run context available for flow_run_id")
+    return None
 
 
 def declared_session_name(flow: Any) -> str | None:

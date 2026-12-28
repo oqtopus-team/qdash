@@ -20,7 +20,7 @@ export interface RecordCalibrationDecisionRequest {
     interpretation: string;
     next_action: QDashApi.AgentDecisionNextAction;
     next_detail?: string;
-    /** Pipeline runs of this session */
+    /** Runs of this session */
     evidence_run_ids?: string[];
     /** Task results on the session's chip */
     evidence_task_ids?: string[];

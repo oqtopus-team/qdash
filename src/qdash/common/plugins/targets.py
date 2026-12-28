@@ -15,7 +15,7 @@ from __future__ import annotations
 import dataclasses
 import importlib
 import inspect
-from typing import TYPE_CHECKING, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from pydantic import BaseModel, ValidationError
 
@@ -32,6 +32,7 @@ __all__ = [
     "call_with_config",
     "import_target",
     "load_plugin_config",
+    "validate_plugin_config",
 ]
 
 _CONFIG_PARAMETER: Final = "config"
@@ -53,7 +54,20 @@ def import_target(reference: str) -> object:
 def load_plugin_config(spec: PluginSpec) -> object:
     """Return the plugin's ``plugins.yaml`` ``config``, validated into its ``config_schema``.
 
-    Without a schema the mapping is returned as a ``dict``. A Pydantic model validates the
+    See :func:`validate_plugin_config`, which this calls with the deployment's ``config``.
+
+    Raises:
+        PluginConfigError: ``config_schema`` names something that is not callable, or the
+            schema rejected the mapping.
+        Exception: Importing ``config_schema`` failed.
+    """
+    return validate_plugin_config(spec, get_plugin_config(spec.id))
+
+
+def validate_plugin_config(spec: PluginSpec, raw: dict[str, Any]) -> object:
+    """Return ``raw``, a plugin's ``config`` mapping, validated into its ``config_schema``.
+
+    Without a schema the mapping is returned as it is. A Pydantic model validates the
     mapping, a dataclass is built from it by keyword, and any other callable is called with it.
 
     Raises:
@@ -62,7 +76,6 @@ def load_plugin_config(spec: PluginSpec) -> object:
             own error may quote the values.
         Exception: Importing ``config_schema`` failed.
     """
-    raw = get_plugin_config(spec.id)
     if spec.config_schema is None:
         return raw
     schema = import_target(spec.config_schema)

@@ -3,9 +3,12 @@ export type { DownloadFiguresAsZipRequest } from "./DownloadFiguresAsZipRequest.
 export type { GetCouplingTaskHistoryRequest } from "./GetCouplingTaskHistoryRequest.js";
 export type { GetHistoricalCouplingTaskResultsRequest } from "./GetHistoricalCouplingTaskResultsRequest.js";
 export type { GetHistoricalQubitTaskResultsRequest } from "./GetHistoricalQubitTaskResultsRequest.js";
+export type { GetLatestCouplingTaskResultSummariesRequest } from "./GetLatestCouplingTaskResultSummariesRequest.js";
 export type { GetLatestCouplingTaskResultsRequest } from "./GetLatestCouplingTaskResultsRequest.js";
+export type { GetLatestQubitTaskResultSummariesRequest } from "./GetLatestQubitTaskResultSummariesRequest.js";
 export type { GetLatestQubitTaskResultsRequest } from "./GetLatestQubitTaskResultsRequest.js";
 export type { GetQubitTaskHistoryRequest } from "./GetQubitTaskHistoryRequest.js";
+export type { GetTaskResultFigureRequest } from "./GetTaskResultFigureRequest.js";
 export type { GetTimeseriesTaskResultsRequest } from "./GetTimeseriesTaskResultsRequest.js";
 export type { ListTaskResultsRequest } from "./ListTaskResultsRequest.js";
 export type { TaskResultExcludeRequest } from "./TaskResultExcludeRequest.js";

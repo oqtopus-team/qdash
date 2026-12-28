@@ -110,7 +110,7 @@ def _single_task(
     window: tuple[float, float] | None = (4.0, 4.4),
     run: dict[str, Any] | None = None,
 ) -> CheckQubitSpectroscopy:
-    """A task resolved for qid 0 as the executor would, with a stubbed Qubex session."""
+    """A task resolved for qid 0 as the task runner would, with a stubbed Qubex session."""
     task = CheckQubitSpectroscopy({"run": run} if run is not None else None)
     task.input_parameters = copy.deepcopy(task.input_parameters)
     task.input_parameters["readout_frequency"].value = 6.0
@@ -599,11 +599,11 @@ class TestFailureIsolation:
         assert result.validation_error is None
 
 
-def _executor(state_manager: MagicMock) -> Any:
-    from qdash.workflow.engine.task.executor import TaskExecutor
+def _task_runner(state: MagicMock) -> Any:
+    from qdash.workflow.engine.task.runner import TaskRunner
 
-    return TaskExecutor(
-        state_manager=state_manager,
+    return TaskRunner(
+        state=state,
         calib_dir="/tmp/calib",
         execution_id="exec-1",
         task_manager_id="tm-1",
@@ -612,17 +612,17 @@ def _executor(state_manager: MagicMock) -> Any:
     )
 
 
-def _recorded_ranges(state_manager: MagicMock) -> list[tuple[str, Any]]:
+def _recorded_ranges(state: MagicMock) -> list[tuple[str, Any]]:
     return [
         (call.args[3], tuple(call.args[1]["frequency_range"]["value"]))
-        for call in state_manager.put_run_parameters.call_args_list
+        for call in state.put_run_parameters.call_args_list
     ]
 
 
 class TestRecordedFrequencyRange:
-    """The execution record names the sweep that found f01, through TaskExecutor."""
+    """The execution record names the sweep that found f01, through TaskRunner."""
 
-    def _stub_executor_hooks(self, monkeypatch, task: CheckQubitSpectroscopy) -> None:
+    def _stub_task_runner_hooks(self, monkeypatch, task: CheckQubitSpectroscopy) -> None:
         def load_from_db(_backend: object, _qid: str) -> None:
             task.input_parameters["readout_frequency"].value = 6.0
             task.input_parameters["readout_amplitude"].value = 0.0316
@@ -644,15 +644,15 @@ class TestRecordedFrequencyRange:
 
         sweeps = _install(monkeypatch, _recovers_on_full_band)
         task = _single_task(monkeypatch, sweeps)
-        self._stub_executor_hooks(monkeypatch, task)
-        state_manager = MagicMock()
-        state_manager.get_task.return_value = QubitTaskModel(
+        self._stub_task_runner_hooks(monkeypatch, task)
+        state = MagicMock()
+        state.get_task.return_value = QubitTaskModel(
             name=task.name, qid="0", task_id="task-001", status=TaskStatusModel.RUNNING
         )
 
-        _executor(state_manager).execute(task, cast("Any", object()), "0")
+        _task_runner(state).execute(task, cast("Any", object()), "0")
 
-        assert _recorded_ranges(state_manager) == [("0", (4.0, 4.4, 0.005)), ("0", BOX_RANGE)]
+        assert _recorded_ranges(state) == [("0", (4.0, 4.4, 0.005)), ("0", BOX_RANGE)]
 
     def test_execute_batch_re_records_only_the_widened_qubit(self, monkeypatch) -> None:
         from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
@@ -662,15 +662,15 @@ class TestRecordedFrequencyRange:
 
         sweeps = _install(monkeypatch, rule)
         task = _single_task(monkeypatch, sweeps)
-        self._stub_executor_hooks(monkeypatch, task)
-        state_manager = MagicMock()
-        state_manager.get_task.side_effect = lambda _name, _type, qid: QubitTaskModel(
+        self._stub_task_runner_hooks(monkeypatch, task)
+        state = MagicMock()
+        state.get_task.side_effect = lambda _name, _type, qid: QubitTaskModel(
             name=task.name, qid=qid, task_id=f"task-{qid}", status=TaskStatusModel.RUNNING
         )
 
-        _executor(state_manager).execute_batch(task, cast("Any", object()), ["0", "1"])
+        _task_runner(state).execute_batch(task, cast("Any", object()), ["0", "1"])
 
-        assert _recorded_ranges(state_manager) == [
+        assert _recorded_ranges(state) == [
             ("0", (4.0, 4.4, 0.005)),
             ("1", (4.0, 4.4, 0.005)),
             ("1", BOX_RANGE),

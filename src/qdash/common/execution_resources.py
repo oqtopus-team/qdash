@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import timedelta
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -14,6 +15,13 @@ from qdash.plugin_sdk.wiring import mux_module_resources
 if TYPE_CHECKING:
     from collections.abc import Mapping
     from pathlib import Path
+
+
+# A database migration that must keep executions out claims the execution lock under an owner
+# id with this prefix. Such a claim has no execution record, so lock reconciliation releases
+# it only after MIGRATION_LOCK_LEASE, the lease a migration run holds its locks for.
+MIGRATION_EXECUTION_LOCK_PREFIX = "migration:"
+MIGRATION_LOCK_LEASE = timedelta(minutes=30)
 
 
 @dataclass(frozen=True)
@@ -87,7 +95,7 @@ def merge_resource_scopes(
 ) -> ExecutionResourceScope:
     """Keep every reservation when planning additional steps on the same chip."""
     if left.chip_id != right.chip_id:
-        raise ValueError("A pipeline cannot change chips within its hardware reservation")
+        raise ValueError("A calibration run cannot change chips within its hardware reservation")
     return ExecutionResourceScope(
         left.chip_id,
         tuple(sorted(set(left.resources).union(right.resources))),

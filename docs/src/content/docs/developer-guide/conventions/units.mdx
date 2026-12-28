@@ -64,7 +64,7 @@ Qubex unit rules live in `plugins/qdash-qubex/src/qdash_qubex/units.py`, outside
 | Boundary | Code | Rule |
 | --- | --- | --- |
 | Qubex task values | `qdash_qubex/tasks/_runtime/output_units.py` | `from_ghz()` and `to_ghz()` convert between Qubex GHz and the declared unit |
-| Database inputs | `qdash_qubex/tasks/_runtime/input_units.py` | Convert the stored value and error to the input's declared unit; reject a frequency or time value stored without a unit |
+| Database inputs | `qdash.plugin_sdk.resolve_database_inputs`, called by `qdash_qubex/tasks/_runtime/input_loading.py` | Convert the stored value and error to the input's declared frequency or time unit; reject a value stored without a unit, or in a unit that does not match a declared non-convertible unit |
 | Qubex seed files | `plugins/qdash-qubex/src/qdash_qubex/config/seed_import.py` | Report a file without `meta.unit` in the Qubex base unit (`GHz`, `ns`) of the parameter's registered unit family |
 | Seed import | `api/services/seed_import_service.py`, `api/services/seed_units.py` | Store frequencies and times converted from the unit the backend reports to the canonical unit |
 | Qubex params files | `plugins/qdash-qubex/src/qdash_qubex/config/params_updater.py` | Write in the file's `meta.unit`; without one, frequencies in `GHz` and times in `ns` |

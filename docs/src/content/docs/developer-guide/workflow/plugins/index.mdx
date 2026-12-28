@@ -66,7 +66,8 @@ follow its files.
 
 2. **Write the tasks.** `CheckT1` in `tasks/one_qubit_coarse/check_t1.py` builds its
    `input_spec` and `output_spec` from the backend's own `ParameterDef` registry in
-   `tasks/params.py`. Its `build_request` validates the run parameters and inputs and builds
+   `tasks/params.py` and declares its sweep and shot count directly in `run_spec`. Its
+   `build_request` validates the run parameters and inputs and builds
    the T1 experiment as an `ExperimentRequest`; `prepare_run` calls it to reject an invalid run
    before anything is measured. Its `run` runs that request through the session's generic
    `run(request)`, which returns an `ExperimentResult`, so a new task adds its own request and no
@@ -84,6 +85,15 @@ follow its files.
        input_spec: ClassVar[Mapping[str, InputParameterSpec]] = inputs(
            params.qubit_frequency.or_default(5.0),
        )
+       run_spec: ClassVar[Mapping[str, RunParameterSpec]] = {
+           "delays": RunParameterSpec(
+               unit=Unit.us,
+               value_type="np.linspace",
+               default=(0.0, 200.0, 41),
+               description="Delays after the pi pulse",
+           ),
+           "shots": RunParameterSpec(value_type="int", default=1024, description="Shots per delay"),
+       }
        output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = outputs(
            params.t1,
        )
@@ -91,7 +101,7 @@ follow its files.
        def build_request(self, config: MinimalLabConfig, qid: str) -> ExperimentRequest:
            delays = self.run_sweep("delays")
            shots = self.run_int("shots")
-           frequency = self.input_float("qubit_frequency", unit=Unit.GHz)
+           frequency = self.inputs.get(params.qubit_frequency, unit=Unit.GHz)
            ...  # raise ValueError for a sweep, shot count, or frequency that cannot run
            return t1_experiment(qid, delays_us=delays, shots=shots, qubit_frequency_ghz=frequency)
 
@@ -181,7 +191,7 @@ with QDash, and runs offline against an in-memory mock controller.
   runner, whose own `run(request)` dispatches on the experiment name. An injectable
   `runner_factory` builds the runner. The default factory runs the mock for a
   `mock://` controller and otherwise loads `backend/runtime.py`, the only module that imports
-  the vendor SDK; without the package's `backend` extra it raises an `ImportError` that names
+  the vendor SDK; without the package's `worker` extra it raises an `ImportError` that names
   the extra.
 - `tasks/` holds a base task whose `prepare_run` checks the run without connecting by calling
   each task's `build_request`, and whose
@@ -198,7 +208,7 @@ Qubex. Pass `--with-calibration-note` to give it a `CalibrationNoteCapability` t
 JSON note per execution, with a test.
 
 To wire in your control software, set the SDK's package and calls in `backend/runtime.py`, add
-the SDK to the `backend` extra in `pyproject.toml`, and set the `controller` backend option to
+the SDK to the `worker` extra in `pyproject.toml`, and set the `controller` backend option to
 the controller's address. Then check the package with `pytest`, `ruff check`, and
 `ty check src tests` from its directory. `tests/infra/test_scaffold_plugin.py` runs the same
 checks on freshly generated packages, with and without the calibration note, in QDash's own

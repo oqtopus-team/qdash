@@ -4,8 +4,11 @@ description: "What the Qubex emulator backend simulates and how to create a chip
 ---
 
 The Qubex emulator backend (`qubex_emulator`) simulates calibration without hardware. It still
-saves results and calibration values. Create an installation for it with
-`DEFAULT_BACKEND=qubex_emulator` in `.env` as described in [Setup](/user-guide/setup/).
+saves results and calibration values. In a [source checkout](/user-guide/setup/#run-from-a-source-checkout),
+set `DEFAULT_BACKEND=qubex_emulator` in `.env` and
+[start the source stack](/user-guide/operations/#start-qdash) to build the API and worker with the
+plugin. The standard prebuilt images omit it. For a temporary demo,
+use [native mode](/user-guide/setup/native/) with the emulator extra.
 
 The emulator runs the tasks of the `qubex` backend, so keep the `qubex` plugin enabled: do not
 set `plugins: {qubex: {enabled: false}}` in `config/app/plugins.yaml`. Without it, the emulator
@@ -39,11 +42,11 @@ As a project editor:
 
 In this default **Create new** mode, every emulator chip uses the same 16-qubit, 4-MUX virtual
 device and **Square Lattice with MUX** topology. QDash creates virtual configuration under
-`CONFIG_PATH` (default `./qubex-config`, or `./config/qubex-config` in a source checkout),
+`QUBEX_CONFIG_PATH` (default `./data/plugins/qubex`),
 preserving an existing chip directory.
 Creation is blocked if this configuration tree is not mounted.
 
-When `CONFIG_PATH` already contains chip directories, select **Use existing config** instead to
+When `QUBEX_CONFIG_PATH` already contains chip directories, select **Use existing config** instead to
 register one of them as a chip. Choose the directory under **Existing configuration** and a
 **Topology Template**, then select **Create Chip**; QDash uses the directory as is, without
 copying or modifying its files. For the steps, see

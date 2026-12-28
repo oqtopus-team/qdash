@@ -284,7 +284,8 @@ def test_call_with_timeout_runs_on_late_only_for_an_abandoned_call():
     gate.set()
     assert _wait_for(lambda: late == ["closed"])
 
-    assert call_with_timeout(lambda: 3, 1.0, "add", on_late=lambda: late.append("x")) == 3
+    result = call_with_timeout(lambda: 3, 1.0, "add", on_late=lambda: late.append("x"))
+    assert result == 3
     time.sleep(0.02)
     assert late == ["closed"]
 
@@ -320,9 +321,9 @@ def test_dummy_mode_reads_a_custom_replay_dir(make_backend, tmp_path):
         execute(CheckT1(), backend)
 
 
-def test_missing_qblox_scheduler_names_the_backend_extra(make_backend, monkeypatch):
+def test_missing_qblox_scheduler_names_the_worker_extra(make_backend, monkeypatch):
     monkeypatch.setitem(sys.modules, "qblox_scheduler", None)
-    with pytest.raises(ImportError, match="backend extra") as raised:
+    with pytest.raises(ImportError, match="worker extra") as raised:
         make_backend("hardware").connect()
     assert str(raised.value) == MISSING_QBLOX_MESSAGE
 

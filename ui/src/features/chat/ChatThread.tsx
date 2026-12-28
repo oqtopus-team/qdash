@@ -23,12 +23,14 @@ import { useChatGreeting } from "@/hooks/useChatGreeting";
 import { useAuth } from "@/contexts/AuthContext";
 import { useChatPageSummary } from "@/contexts/ChatDockContext";
 import { ChatFollowProvider } from "@/contexts/ChatFollowContext";
+import { useFeatureAvailability } from "@/contexts/RuntimeCapabilitiesContext";
 import { withViewTransition } from "@/lib/viewTransition";
 import { ChatComposer, type ChatComposerHandle } from "@/features/chat/ChatComposer";
 import { ChatContextBar } from "@/features/chat/ChatContextBar";
 import { ChatContextMeter } from "@/features/chat/ChatContextMeter";
 import { ChatCompactionBoundary, compactionIndex } from "@/features/chat/ChatCompactionBoundary";
 import { ChatHandoffDialog } from "@/features/chat/ChatHandoffDialog";
+import { ChatSandboxNotice } from "@/features/chat/ChatSandboxNotice";
 import { compactCommand, useChatContext } from "@/features/chat/useChatContext";
 import { ChatLinkPreviewProvider } from "@/features/chat/ChatLinkPreview";
 import { ChatNotice, ChatPendingSteers } from "@/features/chat/ChatPendingSteers";
@@ -37,6 +39,7 @@ import { ChatAgentSessionStatus } from "@/features/chat/ChatAgentSessionStatus";
 import { ChatCalibrationSessions } from "@/features/chat/ChatCalibrationSessions";
 import { linkedAgentSessions } from "@/lib/chatAgentSession";
 import { linkedCalibrationSessions } from "@/lib/agentChat/chatCalibrationSession";
+import { FeatureUnavailableNotice } from "@/components/ui/FeatureUnavailableNotice";
 import { QdashBotAvatar } from "@/components/ui/UserAvatar";
 import { AssistantMessage, LiveAssistantMessage, UserMessage } from "@/features/chat/ChatMessages";
 import {
@@ -87,11 +90,14 @@ function ScrollToBottomButton({ followKey }: { followKey: number }) {
 function EmptyState({
   variant,
   context,
+  hasSandbox,
   suggestions,
   onPick,
 }: {
   variant: ChatThreadVariant;
   context: TaskChatContext | null;
+  /** Whether the Agent can run code in its workspace. */
+  hasSandbox: boolean;
   suggestions: ChatSuggestion[];
   onPick: (text: string) => void;
 }) {
@@ -116,7 +122,9 @@ function EmptyState({
       <p className="text-xs text-base-content/50 mb-4 mx-auto max-w-64">
         {context
           ? "The result figures are attached to your first question."
-          : "I can fetch parameters, analyze trends, run Python and plot charts."}
+          : hasSandbox
+            ? "I can fetch parameters, analyze trends, run Python and plot charts."
+            : "I can fetch parameters, analyze trends, and plot charts."}
       </p>
       <div
         className={
@@ -145,6 +153,8 @@ function EmptyState({
   );
 }
 
+const NO_SUGGESTIONS: ChatSuggestion[] = [];
+
 /** Suggestion pills under the composer on the page. */
 function SuggestionPills({
   suggestions,
@@ -171,13 +181,14 @@ function SuggestionPills({
 }
 
 /** Above a branched chat: where it came from, and what it shares with that chat. */
-function BranchOrigin() {
+function BranchOrigin({ hasSandbox }: { hasSandbox: boolean }) {
   return (
     <p className="flex items-start gap-1.5 text-xs text-base-content/55">
       <GitBranch className="w-3.5 h-3.5 shrink-0 mt-px" aria-hidden="true" />
       <span>
-        Branched from another chat at one of its answers. It shares that chat&apos;s workspace files
-        as they are now, and only one of them answers at a time.
+        {hasSandbox
+          ? "Branched from another chat at one of its answers. It shares that chat's workspace files as they are now, and only one of them answers at a time."
+          : "Branched from another chat at one of its answers. Only one of them answers at a time."}
       </span>
     </p>
   );
@@ -231,10 +242,14 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
     branchingIndex,
     startChat,
   } = useAgentChat(sessionId);
+  // Without the runtime a stored chat stays readable, but nothing that starts a turn is offered.
+  const agent = useFeatureAvailability("agent_runtime");
+  // Without the sandbox chat works, but the agent has no shell or file tools.
+  const agentSandbox = useFeatureAvailability("agent_sandbox");
   const { data: preferences } = useGetAgentPreferences({ query: { staleTime: 60_000 } });
   // Offered after `/` in the composer; without the runtime the menu simply stays closed.
   const { data: skillList } = useListAgentSkills({
-    query: { staleTime: 5 * 60_000, retry: false },
+    query: { enabled: agent.available, staleTime: 5 * 60_000, retry: false },
   });
   const { username } = useAuth();
   // Unsent text stays with its chat across switches and reloads; a send forgets it.
@@ -260,10 +275,12 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
   const pageSuggestions = page?.suggestions;
   const suggestions = useMemo<ChatSuggestion[]>(
     () =>
-      !context && pageSuggestions?.length
-        ? pageSuggestions.map((text) => ({ text, Icon: LayoutDashboard }))
-        : generalSuggestions,
-    [context, generalSuggestions, pageSuggestions],
+      !agent.available
+        ? NO_SUGGESTIONS
+        : !context && pageSuggestions?.length
+          ? pageSuggestions.map((text) => ({ text, Icon: LayoutDashboard }))
+          : generalSuggestions,
+    [agent.available, context, generalSuggestions, pageSuggestions],
   );
   const isEmpty = messages.length === 0 && !liveTurn && !detachedTurn && steers.length === 0;
   // The agent session this chat's own tool calls last acted on, if any.
@@ -301,6 +318,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
   const artifactBeside = variant === "page" && wide;
 
   const chatContext = useChatContext({
+    available: agent.available,
     sessionId: session?.id,
     hasMessages: messageCount > 0,
     isStreaming,
@@ -337,7 +355,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
     (text: string) => {
       const trimmed = text.trim();
       // A compaction holds the chat's store: a turn would be refused until it ends.
-      if (!trimmed || isLoadingMessages || isCompacting || isPending()) return;
+      if (!agent.available || !trimmed || isLoadingMessages || isCompacting || isPending()) return;
       const focus = compactCommand(trimmed);
       if (focus !== null) {
         // `/compact [focus]` compacts this chat's context; it is never sent as a message.
@@ -360,6 +378,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
       });
     },
     [
+      agent.available,
       attachments,
       clear,
       compact,
@@ -379,6 +398,16 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
 
   const composer = (
     <>
+      {!agent.available && (
+        <FeatureUnavailableNotice
+          title="Agent is not available"
+          reason={agent.reason}
+          className="mb-2"
+        />
+      )}
+      {agent.available && !agentSandbox.available && (
+        <ChatSandboxNotice reason={agentSandbox.reason} />
+      )}
       <div className="flex items-start gap-1">
         <div className="min-w-0 flex-1">
           <ChatContextBar context={context} investigation={session?.investigation} page={page} />
@@ -407,14 +436,16 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
         onSubmit={() => submit(input)}
         onStop={stop}
         isStreaming={isStreaming}
-        disabled={isLoadingMessages || model.status === "none"}
+        disabled={!agent.available || isLoadingMessages || model.status === "none"}
         sendBlocked={isCompacting}
         placeholder={
-          model.status === "none"
-            ? "No chat model is available"
-            : context
-              ? "Ask about this result"
-              : "Ask a question"
+          !agent.available
+            ? "Agent is not available"
+            : model.status === "none"
+              ? "No chat model is available"
+              : context
+                ? "Ask about this result"
+                : "Ask a question"
         }
         attachments={attachments}
         onAttach={attach}
@@ -457,6 +488,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
             <EmptyState
               variant={variant}
               context={context}
+              hasSandbox={agentSandbox.available}
               suggestions={suggestions}
               onPick={submit}
             />
@@ -469,6 +501,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
               <EmptyState
                 variant={variant}
                 context={context}
+                hasSandbox={agentSandbox.available}
                 suggestions={suggestions}
                 onPick={submit}
               />
@@ -489,7 +522,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
           <StickToBottom.Content
             className={`${variant === "page" ? "max-w-3xl mx-auto px-4 pt-6 pb-10 space-y-7" : `${pad} pt-3 pb-6 space-y-5`}`}
           >
-            {session?.branch && <BranchOrigin />}
+            {session?.branch && <BranchOrigin hasSandbox={agentSandbox.available} />}
             {isLoadingMessages && (
               <div className="space-y-6 pt-4" aria-label="Loading messages">
                 <div className="ml-auto h-10 w-1/2 rounded-3xl bg-base-content/5 animate-pulse" />
@@ -507,7 +540,9 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                 {msg.role === "user" ? (
                   <UserMessage
                     message={msg}
-                    canEdit={!isLoadingMessages && !isCompacting && canEditMessage(idx)}
+                    canEdit={
+                      agent.available && !isLoadingMessages && !isCompacting && canEditMessage(idx)
+                    }
                     onEdit={(text) => editMessage(idx, text)}
                   />
                 ) : (
@@ -515,16 +550,16 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                     message={msg}
                     isLast={idx === lastIndex && !liveTurn}
                     // Also offers the answer's questions and approvals, which start a turn.
-                    canRetry={canRetryLast && !isCompacting}
+                    canRetry={agent.available && canRetryLast && !isCompacting}
                     onRetry={retryLast}
                     answer={replyAfter(messages, idx)}
                     onAnswer={submit}
                     onDecide={decide}
                     onOther={focusComposer}
                     onRate={(feedback) => rateAnswer(idx, feedback)}
-                    canContinue={canContinue && !isCompacting}
+                    canContinue={agent.available && canContinue && !isCompacting}
                     onContinue={continueLast}
-                    canBranch={canBranchAt(idx)}
+                    canBranch={agent.available && canBranchAt(idx)}
                     branching={idx === branchingIndex}
                     onBranch={() => branchFrom(idx)}
                     finishedHere={streamedFrom !== null && idx >= streamedFrom}
@@ -585,7 +620,7 @@ export const ChatThread = forwardRef<ChatThreadHandle, ChatThreadProps>(function
                 chatTurn={chatTurn}
                 // An explicit, ordinary message: the user's model and approvals apply.
                 onContinue={
-                  isLoadingMessages || isCompacting
+                  !agent.available || isLoadingMessages || isCompacting
                     ? undefined
                     : () => submit(`Continue agent session ${agentSessionId}.`)
                 }

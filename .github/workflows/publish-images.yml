@@ -42,6 +42,8 @@ jobs:
       should_push: ${{ steps.release.outputs.should_push }}
       channel: ${{ steps.release.outputs.channel }}
       version: ${{ steps.release.outputs.version }}
+      # The same version by PEP 440, which the root Dockerfile builds the qdash wheels with.
+      python_version: ${{ steps.release.outputs.python_version }}
       owner: ${{ steps.release.outputs.owner }}
       has_core: ${{ steps.select.outputs.has_core }}
       core_builds: ${{ steps.select.outputs.core_builds }}
@@ -146,7 +148,9 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
 
       # A publishing build pushes the platform image by digest only; the merge job tags the
-      # multi-arch index. A validation build keeps the result in the builder.
+      # multi-arch index. A validation build keeps the result in the builder. The images the
+      # root Dockerfile builds (qdash-version in the catalog) version their qdash, qdash-sdk,
+      # and qdash-plugin-sdk wheels with the run's PEP 440 version.
       - name: Build image
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -154,7 +158,9 @@ jobs:
           context: .
           file: ${{ matrix.image.dockerfile }}
           target: ${{ matrix.image.target }}
-          build-args: ${{ matrix.image.build-args }}
+          build-args: |
+            ${{ matrix.image.build-args }}
+            ${{ matrix.image.qdash-version && format('QDASH_VERSION={0}', needs.plan.outputs.python_version) || '' }}
           platforms: ${{ matrix.platform.platform }}
           push: false
           outputs: >-

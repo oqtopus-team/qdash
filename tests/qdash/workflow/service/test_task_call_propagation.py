@@ -20,7 +20,7 @@ import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.engine.runner import DistributedRun
-from qdash.workflow.service._internal import scheduling_tasks
+from qdash.workflow.service._internal.execution import parallel_tasks
 from qdash.workflow.service.results import OneQubitResult, QubitCalibData, TwoQubitResult
 from qdash.workflow.service.steps import (
     BringUp,
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
     from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
-    from qdash.workflow.service._internal.runtime import ExecutionRuntime
+    from qdash.workflow.service._internal.runtime import CalibrationRuntime
 
 
 def _one_qubit(ctx: StepContext, step_id: str) -> OneQubitResult:
@@ -143,7 +143,7 @@ def _worker_spec() -> Any:
     )
 
 
-def _session(parent: RecordingSession | None = None) -> ExecutionRuntime:
+def _session(parent: RecordingSession | None = None) -> CalibrationRuntime:
     """The step's session; with ``parent``, its in-session task calls go to ``parent``."""
     session = SimpleNamespace(
         username="alice",
@@ -161,13 +161,13 @@ def _session(parent: RecordingSession | None = None) -> ExecutionRuntime:
         session.execute_task = parent.execute_task
         session.execute_task_batch = parent.execute_task_batch
         session.distributed_task_run = parent.distributed_task_run
-    return cast("ExecutionRuntime", session)
+    return cast("CalibrationRuntime", session)
 
 
 @pytest.fixture
 def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """Run the Dask fan-out in-process with recording isolated sessions."""
-    from qdash.workflow.service._internal import strategy
+    from qdash.workflow.service._internal.execution import one_qubit_strategy
 
     log: list[tuple[str, str, str, str]] = []
     fail: set[tuple[str, str]] = set()
@@ -185,31 +185,31 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         sessions.append(session)
         yield session
 
-    monkeypatch.setattr(scheduling_tasks, "borrowed_session", borrowed)
+    monkeypatch.setattr(parallel_tasks, "borrowed_session", borrowed)
 
     def mux_parallel(*, mux_groups: list[list[str]], plan: Any, worker: Any) -> Any:
         groups.extend(mux_groups)
         results: dict[str, Any] = {}
         for group in mux_groups:
-            results.update(scheduling_tasks.calibrate_mux_qubits(group, plan, worker))
+            results.update(parallel_tasks.calibrate_mux_qubits(group, plan, worker))
         return results
 
     def qubit_parallel(*, qids: list[str], plan: Any, worker: Any) -> Any:
         groups.append(list(qids))
-        return dict(scheduling_tasks.calibrate_single_qubit(qid, plan, worker) for qid in qids)
+        return dict(parallel_tasks.calibrate_single_qubit(qid, plan, worker) for qid in qids)
 
     def coupling_parallel(*, coupling_qids: list[str], plan: Any, worker: Any) -> Any:
         groups.append(list(coupling_qids))
         return dict(
-            scheduling_tasks.execute_coupling_pair(cqid, plan, worker) for cqid in coupling_qids
+            parallel_tasks.execute_coupling_pair(cqid, plan, worker) for cqid in coupling_qids
         )
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
         mux_parallel,
     )
-    monkeypatch.setattr(strategy, "run_qubit_calibrations_parallel", qubit_parallel)
-    monkeypatch.setattr(scheduling_tasks, "run_coupling_calibrations_parallel", coupling_parallel)
+    monkeypatch.setattr(one_qubit_strategy, "run_qubit_calibrations_parallel", qubit_parallel)
+    monkeypatch.setattr(parallel_tasks, "run_coupling_calibrations_parallel", coupling_parallel)
     return SimpleNamespace(
         log=log,
         fail=fail,
@@ -222,7 +222,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 
 def _schedule(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service._internal import strategy
+    from qdash.workflow.service._internal.execution import one_qubit_strategy
 
     schedule = SimpleNamespace(
         # MUX groups (parallel_by_mux), rounds (parallel_by_round) and batch steps
@@ -244,7 +244,7 @@ def _schedule(monkeypatch: pytest.MonkeyPatch) -> None:
         generate_rounds_from_mux=lambda **_: schedule,
         generate_simultaneous_spectroscopy_batches_from_mux=lambda **_: schedule,
     )
-    monkeypatch.setattr(strategy, "OneQubitScheduler", lambda **_: scheduler)
+    monkeypatch.setattr(one_qubit_strategy, "OneQubitScheduler", lambda **_: scheduler)
 
 
 def _per_target(log: list[tuple[str, str, str, str]], qid: str) -> list[str]:
@@ -710,10 +710,7 @@ def test_check_templates_run_one_step_with_per_target_fail_fast(
         "rabi_initial",
         "CheckT1",
         "CheckT2Echo",
-        "ramsey_short",
-        "configure_long_ramsey",
-        "rabi_long_ramsey",
-        "ramsey_long",
+        "CheckAdaptiveRamsey",
     ]
     if template_name == "qubit_health_check":
         full_sequence.extend(("ConfigureEF", "CheckEFChevron"))
@@ -748,17 +745,18 @@ def test_check_templates_run_one_step_with_per_target_fail_fast(
     assert "task_parameters" not in captured["kwargs"]
     for session in recorder.sessions:
         for call_id in (
-            "ramsey_short",
-            "ramsey_long",
+            "CheckAdaptiveRamsey",
             "CheckChevron",
             "ConfigureEF",
             "CheckEFChevron",
         ):
             if call_id in session.parameters:
                 assert session.parameters[call_id] == tasks[call_id].settings()
-        if "ramsey_long" in session.parameters:
-            assert session.parameters["ramsey_long"]["run"] == {
-                "time_range": {"value": (0, 50_001, 500), "value_type": "np.arange"},
-                "detuning": {"value": 0.0002},
+        if "CheckAdaptiveRamsey" in session.parameters:
+            assert session.parameters["CheckAdaptiveRamsey"]["run"] == {
+                "coarse_time_range": {"value": (0, 10_001, 100), "value_type": "np.arange"},
+                "coarse_detuning": {"value": 0.001},
+                "fine_time_range": {"value": (0, 50_001, 500), "value_type": "np.arange"},
+                "fine_detuning": {"value": 0.0002},
                 "interval": {"value": 384 * 1024},
             }

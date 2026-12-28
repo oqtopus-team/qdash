@@ -3,7 +3,7 @@ import { GitBranch, History, Keyboard, X } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 import { LineageButton } from "@/features/provenance/ParameterLineageDialog";
 
-import { MetricInspectorFigure } from "./MetricInspectorFigure";
+import { MetricInspectorTaskDetails, metricTaskId } from "./MetricInspectorTaskDetails";
 import type { MetricValue } from "./QubitMetricsGrid";
 
 interface QubitMetricsInspectorProps {
@@ -42,11 +42,14 @@ export function QubitMetricsInspector({
   onClose,
 }: QubitMetricsInspectorProps) {
   const hasValue = metric?.value != null;
+  const taskId = metricTaskId(metric);
 
   return (
     <aside
       aria-label={`Qubit ${qid} inspector`}
-      className="flex flex-col gap-4 rounded-box border border-base-300 bg-base-100 p-4"
+      // Block flow, not a flex column: a capped flex column would shrink its overflow-hidden
+      // sections, such as the warnings, to slivers instead of scrolling.
+      className="min-w-0 space-y-4 rounded-box border border-base-300 bg-base-100 p-4 lg:max-h-[min(70vh,720px)] lg:overflow-y-auto"
     >
       <div className="flex items-start justify-between gap-2">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -75,7 +78,7 @@ export function QubitMetricsInspector({
         </p>
       </div>
 
-      <MetricInspectorFigure metric={metric} figureId={qid} />
+      <MetricInspectorTaskDetails metric={metric} figureId={qid} />
 
       <div className="flex flex-wrap gap-2">
         <button type="button" className="btn btn-sm" onClick={onOpenHistory}>
@@ -86,6 +89,11 @@ export function QubitMetricsInspector({
           <GitBranch data-icon="inline-start" aria-hidden="true" />
           Lineage
         </LineageButton>
+        {taskId && (
+          <AppLink href={`/task-results/${encodeURIComponent(taskId)}`} className="btn btn-sm">
+            Result
+          </AppLink>
+        )}
         <AppLink href={`/chip/${chipId}/qubit/${qid}`} className="btn btn-primary btn-sm">
           Details
         </AppLink>

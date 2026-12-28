@@ -23,9 +23,9 @@ from pymongo import ASCENDING
 from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.services.calibration_session.service import CalibrationSessionService
 from qdash.api.services.run_ledger import (
-    pipeline_request_hash,
     run_request_hash,
     scoped_request_hash,
+    spec_request_hash,
 )
 from qdash.api.services.run_ledger.ledger import RunLedger
 from qdash.common.utils.datetime import now
@@ -702,7 +702,7 @@ class TestStaleReservation:
             calibration_session_id="cs-1",
             chip_id=CHIP,
             username="alice",
-            kind=CalibrationChildKind.PIPELINE_RUN,
+            kind=CalibrationChildKind.RUN,
             child_id="cpr-stalled",
         )
         ledger._claim(
@@ -745,7 +745,7 @@ def _equivalent_requests() -> list[Mapping[str, Any]]:
 def test_request_hashes_ignore_the_mapping_type_and_key_order() -> None:
     requests = _equivalent_requests()
     run_hashes = {run_request_hash(RunKind.WORKFLOW, CHIP, request) for request in requests}
-    pipeline_hashes = {pipeline_request_hash(CHIP, request, "qubex") for request in requests}
+    pipeline_hashes = {spec_request_hash(CHIP, request, "qubex") for request in requests}
     assert len(run_hashes) == 1
     assert len(pipeline_hashes) == 1
 

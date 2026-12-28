@@ -9,38 +9,44 @@ import {
   lastCanvasFrame as lastFrame,
   squareChipTopology as squareTopology,
 } from "@/test/chipCanvas";
-import { executionFigureUrl } from "@/lib/utils/executionFiles";
 import { renderWithRouter } from "@/test/router";
 
 import { QubitMetricsCanvas } from "../QubitMetricsCanvas";
+import { fakeTaskResultQuery, loadingTaskResultQuery, taskResultFor } from "./taskResultQuery";
 
 const topology = vi.hoisted(() => ({ current: {} as Record<string, unknown> }));
-const useGetTaskResult = vi.hoisted(() => vi.fn());
-
-vi.mock("@/client/task/task", () => ({ useGetTaskResult }));
 
 vi.mock("@/hooks/useTopologyConfig", () => ({
   useTopologyConfig: () => topology.current,
+}));
+
+const taskQuery = vi.hoisted(() => ({ useGetTaskResult: vi.fn() }));
+
+vi.mock("@/client/task/task", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/client/task/task")>()),
+  useGetTaskResult: taskQuery.useGetTaskResult,
 }));
 
 vi.mock("../QubitMetricHistoryModal", () => ({
   QubitMetricHistoryModal: ({ qid }: { qid: string }) => <p>History of {qid}</p>,
 }));
 
+// Q12 and Q13 link to a task result; Q7's task ID is blank, and Q5 has no value.
+const TASK_IDS: Record<number, string> = { 12: "task-12", 13: "task-13", 7: "   " };
+
 function metricsFor(count: number) {
   return Object.fromEntries(
     Array.from({ length: count }, (_, qid) => [
       String(qid),
-      {
-        value: qid === 5 ? null : 20 + (qid % 50),
-        stddev: 0.5,
-        // Every qubit with a value but Q9 and Q10 (a blank ID) links the task result that
-        // produced it.
-        task_id: qid === 5 || qid === 9 ? null : qid === 10 ? "   " : `task-${qid}`,
-      },
+      { value: qid === 5 ? null : 20 + (qid % 50), stddev: 0.5, task_id: TASK_IDS[qid] },
     ]),
   );
 }
+
+const taskResults = {
+  "task-12": taskResultFor("task-12", "12"),
+  "task-13": taskResultFor("task-13", "13"),
+};
 
 const baseProps = {
   title: "T1",
@@ -67,17 +73,13 @@ let restoreCanvas: () => void;
 
 beforeEach(() => {
   restoreCanvas = installCanvasContextStub();
-  useGetTaskResult.mockImplementation((taskId: string) => ({
-    data: { data: { figure_path: [`/figures/${taskId}.png`], json_figure_path: null } },
-    isLoading: false,
-    error: null,
-  }));
+  taskQuery.useGetTaskResult.mockImplementation(fakeTaskResultQuery(taskResults));
 });
 
 afterEach(() => {
   cleanup();
   restoreCanvas();
-  vi.clearAllMocks();
+  taskQuery.useGetTaskResult.mockReset();
 });
 
 describe("QubitMetricsCanvas", () => {
@@ -198,59 +200,112 @@ describe("QubitMetricsCanvas", () => {
     expect(inspector()).toHaveAccessibleName("Qubit 7 inspector");
   });
 
-  it("shows the figure of the task result behind the inspected value", async () => {
-    renderCanvas(12);
-    jumpTo("Q12");
-
-    const panel = inspector()!;
-    expect(useGetTaskResult).toHaveBeenLastCalledWith("task-12");
-    expect(within(panel).getByRole("img", { name: "Result for QID 12" })).toHaveAttribute(
-      "src",
-      executionFigureUrl("/figures/task-12.png"),
-    );
-    expect(within(panel).getByRole("button", { name: "Expand figure" })).toBeInTheDocument();
-
-    fireEvent.keyDown(screen.getByRole("application", { name: "T1 chip canvas" }), {
-      key: "ArrowRight",
-    });
-    expect(useGetTaskResult).toHaveBeenLastCalledWith("task-13");
-    expect(within(inspector()!).getByRole("img", { name: "Result for QID 13" })).toHaveAttribute(
-      "src",
-      executionFigureUrl("/figures/task-13.png"),
-    );
-    await expectNoA11yViolations();
-  });
-
-  it("explains a missing figure without fetching a task result", async () => {
-    renderCanvas(12);
-
-    jumpTo("Q9");
-    expect(within(inspector()!).getByText("No figure for this result")).toBeInTheDocument();
-    jumpTo("Q5");
-    expect(within(inspector()!).getByText("No data for this metric")).toBeInTheDocument();
-    expect(within(inspector()!).queryByRole("img")).toBeNull();
-    expect(useGetTaskResult).not.toHaveBeenCalled();
-    await expectNoA11yViolations();
-  });
-
-  it("treats a blank task ID as no figure without fetching a task result", () => {
-    renderCanvas(12);
-
-    jumpTo("Q10");
-    expect(within(inspector()!).getByText("No figure for this result")).toBeInTheDocument();
-    expect(within(inspector()!).queryByRole("img")).toBeNull();
-    expect(useGetTaskResult).not.toHaveBeenCalled();
-  });
-
   it("keeps its screen-reader text inside the positioned canvas root", () => {
     renderCanvas(12);
     expectSrOnlyAnchoredToCanvas(screen.getByRole("application", { name: "T1 chip canvas" }));
   });
 
+  it("shows the task result behind the value with a link to it", () => {
+    renderCanvas(12);
+    jumpTo("Q12");
+
+    expect(taskQuery.useGetTaskResult).toHaveBeenLastCalledWith("task-12", {
+      query: { enabled: true },
+    });
+    const panel = within(inspector()!);
+    expect(panel.getByText("CheckT1")).toBeInTheDocument();
+    expect(panel.getByTestId("inspector-duration")).toHaveTextContent("1m 05s");
+    expect(panel.getByTestId("inspector-message")).toHaveTextContent("Fitted T1 for 12");
+    expect(panel.getByRole("img", { name: "Result for QID 12" })).toHaveAttribute(
+      "src",
+      "/api/executions/figure?path=%2Ffigures%2F12.png",
+    );
+    expect(panel.getByRole("region", { name: "Quality warnings" })).toHaveTextContent(
+      "Sweep window short for 12",
+    );
+    expect(panel.getByRole("region", { name: "Output parameters" })).toHaveTextContent(
+      /t1\s*25\.1.*± 0\.5.*us/,
+    );
+    for (const section of ["Input parameters", "Run parameters", "Artifacts"]) {
+      expect(panel.getByText(section).closest("details")).not.toHaveAttribute("open");
+    }
+    expect(panel.getByRole("link", { name: "Result" })).toHaveAttribute(
+      "href",
+      "/task-results/task-12",
+    );
+  });
+
+  it("loads the next qubit's result when the arrow keys step the selection", () => {
+    renderCanvas(12);
+    const canvas = screen.getByRole("application", { name: "T1 chip canvas" });
+    jumpTo("Q12");
+
+    fireEvent.keyDown(canvas, { key: "ArrowRight" });
+
+    expect(inspector()).toHaveAccessibleName("Qubit 13 inspector");
+    expect(taskQuery.useGetTaskResult).toHaveBeenLastCalledWith("task-13", {
+      query: { enabled: true },
+    });
+    const panel = within(inspector()!);
+    expect(panel.getByRole("img", { name: "Result for QID 13" })).toHaveAttribute(
+      "src",
+      "/api/executions/figure?path=%2Ffigures%2F13.png",
+    );
+    expect(panel.getByTestId("inspector-message")).toHaveTextContent("Fitted T1 for 13");
+    expect(panel.getByRole("link", { name: "Result" })).toHaveAttribute(
+      "href",
+      "/task-results/task-13",
+    );
+  });
+
+  it.each([
+    ["Q3", "a value without a task ID", "No figure for this result"],
+    ["Q5", "no value", "No data for this metric"],
+    ["Q7", "a blank task ID", "No figure for this result"],
+  ])("fetches nothing for %s, which has %s", (query, _case, emptyText) => {
+    renderCanvas(12);
+    jumpTo(query);
+
+    const panel = within(inspector()!);
+    expect(panel.getByRole("status")).toHaveTextContent(emptyText);
+    expect(taskQuery.useGetTaskResult).toHaveBeenLastCalledWith("", { query: { enabled: false } });
+    expect(taskQuery.useGetTaskResult).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ query: { enabled: true } }),
+    );
+    expect(panel.queryByRole("link", { name: "Result" })).toBeNull();
+  });
+
+  it("shows a loading indicator, then an error notice, for the task result", () => {
+    taskQuery.useGetTaskResult.mockImplementation(loadingTaskResultQuery);
+    renderCanvas(12);
+    jumpTo("Q12");
+
+    const panel = within(inspector()!);
+    expect(panel.getByRole("status")).toHaveTextContent("Loading task result details");
+    expect(panel.getByRole("link", { name: "Result" })).toBeInTheDocument();
+
+    taskQuery.useGetTaskResult.mockImplementation(fakeTaskResultQuery({}));
+    jumpTo("Q13");
+
+    expect(within(inspector()!).getByRole("alert")).toHaveTextContent(
+      "Task result details could not be loaded.",
+    );
+  });
+
+  it("lays the inspector out as a scrolling block, not a shrinking flex column", () => {
+    renderCanvas(12);
+    jumpTo("Q12");
+
+    const panel = inspector()!;
+    expect(panel).toHaveClass("space-y-4", "lg:max-h-[min(70vh,720px)]", "lg:overflow-y-auto");
+    expect(panel).not.toHaveClass("flex");
+  });
+
   it("has no accessibility violations with the inspector open", async () => {
     renderCanvas(12);
-    jumpTo("Q3");
-    expect(inspector()).not.toBeNull();
+    jumpTo("Q12");
+    expect(within(inspector()!).getByText("CheckT1")).toBeInTheDocument();
 
     await expectNoA11yViolations();
   });

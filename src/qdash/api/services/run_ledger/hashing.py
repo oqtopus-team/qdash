@@ -34,13 +34,13 @@ def run_request_hash(kind: RunKind, chip_id: str, request: Mapping[str, Any]) ->
     return _digest({"run_kind": kind.value, "chip_id": chip_id, "request": request})
 
 
-def pipeline_request_hash(
+def spec_request_hash(
     chip_id: str,
     spec: Mapping[str, Any],
     backend_name: str | None,
     decision_id: str | None = None,
 ) -> str:
-    """Hash of what a retry must repeat to reuse a pipeline run's idempotency key.
+    """Hash of what a retry must repeat to reuse a calibration run's idempotency key.
 
     ``decision_id`` enters the hash only when given, so a request without one hashes as it
     always did.

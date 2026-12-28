@@ -7,13 +7,13 @@
  */
 import type { CalibrationSessionStatus } from './calibrationSessionStatus';
 import type { ExecutionCalibrationSessionLinkAgentSessionId } from './executionCalibrationSessionLinkAgentSessionId';
-import type { ExecutionCalibrationSessionLinkPipelineRunId } from './executionCalibrationSessionLinkPipelineRunId';
+import type { ExecutionCalibrationSessionLinkCalibrationRunId } from './executionCalibrationSessionLinkCalibrationRunId';
 import type { ExecutionCalibrationSessionLinkVia } from './executionCalibrationSessionLinkVia';
 
 /**
  * The calibration session an execution belongs to, and the server record that says so.
  *
- * ``via`` names the record: ``pipeline_run`` when the execution is a step of a pipeline run
+ * ``via`` names the record: ``calibration_run`` when the execution is a step of a run
  * recorded in the session (matched by project, chip, and flow run), ``agent_session`` when an
  * action of an admitted agent session of the session dispatched it. Membership says what the
  * work was for; it never says that an agent ran it.
@@ -24,8 +24,8 @@ export interface ExecutionCalibrationSessionLink {
   objective: string;
   status: CalibrationSessionStatus;
   via: ExecutionCalibrationSessionLinkVia;
-  /** The pipeline run, when via is pipeline_run */
-  pipeline_run_id?: ExecutionCalibrationSessionLinkPipelineRunId;
+  /** The run, when via is calibration_run */
+  calibration_run_id?: ExecutionCalibrationSessionLinkCalibrationRunId;
   /** The agent session, when via is agent_session */
   agent_session_id?: ExecutionCalibrationSessionLinkAgentSessionId;
 }

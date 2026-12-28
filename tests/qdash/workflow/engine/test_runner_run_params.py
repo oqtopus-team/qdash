@@ -12,8 +12,8 @@ from qdash.plugin_sdk import BaseTask
 from qdash.workflow import sweep
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
-from qdash.workflow.engine.config import CalibConfig
-from qdash.workflow.engine.runner import ExecutionRunner
+from qdash.workflow.engine.config import ExecutionConfig
+from qdash.workflow.engine.runner import ExecutionRunner, _ExecutedRun
 from qdash.workflow.engine.task_parameters import (
     normalize_task_parameters,
     task_parameters_from_run_parameters,
@@ -22,7 +22,7 @@ from qdash_qubex.backend.session_options import resolve_readout_duration
 from qdash_qubex.config.constants import DEFAULT_READOUT_DURATION
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.task.context import TaskContext
+    from qdash.workflow.engine.task.context import TaskRunContext
 
 # The Qubex emulator backend routes "CheckRabi" to the qubex implementation
 TASK_NAME = "CheckRabi"
@@ -32,7 +32,7 @@ BACKEND = "qubex_emulator"
 
 
 def test_shared_readout_duration_configures_backend_session(monkeypatch: Any) -> None:
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -42,7 +42,7 @@ def test_shared_readout_duration_configures_backend_session(monkeypatch: Any) ->
         default_run_parameters={"readout_duration": 2048},
     )
     runner = ExecutionRunner(config)
-    runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
+    runner._task_context = cast("TaskRunContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=MagicMock())
     monkeypatch.setattr("qdash.workflow.backends.factory.create_backend", factory)
 
@@ -60,7 +60,7 @@ def test_missing_shared_readout_duration_uses_task_default_for_session(
     the session on the Qubex default, which differs from the task default and
     makes every task that declares readout_duration fail its session check.
     """
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -70,7 +70,7 @@ def test_missing_shared_readout_duration_uses_task_default_for_session(
         default_run_parameters={"shots": 1024},
     )
     runner = ExecutionRunner(config)
-    runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
+    runner._task_context = cast("TaskRunContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=MagicMock())
     monkeypatch.setattr("qdash.workflow.backends.factory.create_backend", factory)
 
@@ -82,7 +82,7 @@ def test_missing_shared_readout_duration_uses_task_default_for_session(
 
 
 def test_coupling_qid_configures_coupling_backend_session(monkeypatch: Any) -> None:
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["32-33"],
@@ -91,7 +91,7 @@ def test_coupling_qid_configures_coupling_backend_session(monkeypatch: Any) -> N
         backend_name="qubex_emulator",
     )
     runner = ExecutionRunner(config)
-    runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
+    runner._task_context = cast("TaskRunContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=MagicMock())
     monkeypatch.setattr("qdash.workflow.backends.factory.create_backend", factory)
 
@@ -106,7 +106,7 @@ def test_coupling_qid_configures_coupling_backend_session(monkeypatch: Any) -> N
 def test_invalid_shared_readout_duration_is_rejected_by_the_qubex_session(
     monkeypatch: Any, readout_duration: float
 ) -> None:
-    config = CalibConfig(
+    config = ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -118,7 +118,7 @@ def test_invalid_shared_readout_duration_is_rejected_by_the_qubex_session(
         },
     )
     runner = ExecutionRunner(config)
-    runner._task_context = cast("TaskContext", SimpleNamespace(id="manager-1"))
+    runner._task_context = cast("TaskRunContext", SimpleNamespace(id="manager-1"))
     factory = MagicMock(return_value=MagicMock())
     monkeypatch.setattr("qdash.workflow.backends.factory.create_backend", factory)
 
@@ -213,7 +213,7 @@ class TestDefaultRunParameterInjection:
 
     def test_shared_defaults_reach_only_tasks_that_declare_them(self):
         """A flow's shared default for another task's parameter is not recorded on this task."""
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -236,8 +236,8 @@ class TestDefaultRunParameterInjection:
         assert "drag_hpi_duration" not in task.run_parameters
 
 
-def _config(**kwargs: Any) -> CalibConfig:
-    return CalibConfig(
+def _config(**kwargs: Any) -> ExecutionConfig:
+    return ExecutionConfig(
         username="alice",
         chip_id="chip-1",
         qids=["0"],
@@ -467,7 +467,7 @@ class TestTaskCalibrationParameterUpdates:
     """Test task-level calibration parameter update policy."""
 
     def test_workflow_defaults_to_persisting_task_outputs(self) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -480,7 +480,7 @@ class TestTaskCalibrationParameterUpdates:
         assert runner._should_update_calibration_parameters(TASK_NAME, None) is True
 
     def test_call_parameters_can_disable_calibration_parameter_updates(self) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -498,7 +498,7 @@ class TestTaskCalibrationParameterUpdates:
         assert update_parameters is False
 
     def test_task_parameters_can_disable_calibration_parameter_updates(self) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -514,7 +514,7 @@ class TestTaskCalibrationParameterUpdates:
         assert runner._should_update_calibration_parameters(TASK_NAME, None) is False
 
     def test_call_parameters_override_task_parameter_policy(self) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -535,7 +535,7 @@ class TestTaskCalibrationParameterUpdates:
         assert update_parameters is True
 
     def test_call_parameters_keep_measurement_only_over_task_parameter_policy(self) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -559,7 +559,7 @@ class TestTaskCalibrationParameterUpdates:
         # Write-back is resolved per task and call only; there is no session fallback
         # that an isolated worker could fail to inherit.
         with pytest.raises(TypeError, match="persist_output_parameters"):
-            CalibConfig(
+            ExecutionConfig(
                 username="alice",
                 chip_id="chip-1",
                 qids=["0"],
@@ -570,7 +570,7 @@ class TestTaskCalibrationParameterUpdates:
             )
 
     def test_calibration_parameter_update_setting_requires_boolean(self) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -589,7 +589,7 @@ class TestTaskCalibrationParameterUpdates:
     def test_run_task_passes_task_output_persistence_to_context(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0"],
@@ -604,38 +604,36 @@ class TestTaskCalibrationParameterUpdates:
         task = SimpleNamespace(get_task_type=lambda: "qubit")
         # The runner registers the planned call on the context before running it.
         execution_context = SimpleNamespace(state=MagicMock())
-        executed_context = SimpleNamespace()
+        executed_context = cast("TaskRunContext", SimpleNamespace())
         create_task = MagicMock(return_value=task)
         ensure_task = MagicMock()
         prepare_context = MagicMock(return_value=execution_context)
         run_task = MagicMock(return_value=executed_context)
-        merge_results = MagicMock(return_value={})
+        merge_run = MagicMock(return_value={"0": {"task_id": "t"}})
         monkeypatch.setattr(runner, "_create_task_instance", create_task)
         monkeypatch.setattr(runner, "_ensure_task_in_workflow", ensure_task)
-        monkeypatch.setattr(runner, "_prepare_execution_context", prepare_context)
+        monkeypatch.setattr(runner, "_prepare_task_run_context", prepare_context)
         monkeypatch.setattr(runner, "_run_prefect_task", run_task)
-        monkeypatch.setattr(runner, "_merge_and_extract_results", merge_results)
+        monkeypatch.setattr(runner, "_merge_run", merge_run)
 
-        runner.run_task(TASK_NAME, "0")
+        assert runner.run_task(TASK_NAME, "0") == {"task_id": "t"}
 
         prepare_context.assert_called_once_with(
             ["0"],
             None,
             update_calibration_parameters=False,
         )
-        merge_results.assert_called_once_with(
-            executed_context,
+        merge_run.assert_called_once_with(
+            _ExecutedRun(executed_context, "qubit", update_calibration_parameters=False),
             TASK_NAME,
-            "qubit",
-            "0",
-            update_calibration_parameters=False,
-            invocation=None,
+            ["0"],
+            None,
         )
 
     def test_run_task_batch_passes_task_output_persistence_to_context(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        config = CalibConfig(
+        config = ExecutionConfig(
             username="alice",
             chip_id="chip-1",
             qids=["0", "1"],
@@ -647,17 +645,17 @@ class TestTaskCalibrationParameterUpdates:
         task = SimpleNamespace(get_task_type=lambda: "qubit")
         # The runner registers the planned call on the context before running it.
         execution_context = SimpleNamespace(state=MagicMock())
-        executed_context = SimpleNamespace()
+        executed_context = cast("TaskRunContext", SimpleNamespace())
         create_task = MagicMock(return_value=task)
         ensure_task = MagicMock()
         prepare_context = MagicMock(return_value=execution_context)
         run_task = MagicMock(return_value=executed_context)
-        merge_results = MagicMock(return_value={})
+        merge_run = MagicMock(return_value={})
         monkeypatch.setattr(runner, "_create_task_instance", create_task)
         monkeypatch.setattr(runner, "_ensure_task_in_workflow", ensure_task)
-        monkeypatch.setattr(runner, "_prepare_execution_context", prepare_context)
+        monkeypatch.setattr(runner, "_prepare_task_run_context", prepare_context)
         monkeypatch.setattr(runner, "_run_prefect_batch_task", run_task)
-        monkeypatch.setattr(runner, "_merge_and_extract_batch_results", merge_results)
+        monkeypatch.setattr(runner, "_merge_run", merge_run)
 
         runner.run_task_batch(
             TASK_NAME,
@@ -670,13 +668,12 @@ class TestTaskCalibrationParameterUpdates:
             None,
             update_calibration_parameters=False,
         )
-        merge_results.assert_called_once_with(
-            executed_context,
+        merge_run.assert_called_once_with(
+            _ExecutedRun(executed_context, "qubit", update_calibration_parameters=False),
             TASK_NAME,
-            "qubit",
             ["0", "1"],
-            update_calibration_parameters=False,
-            invocation=None,
+            None,
+            with_status=True,
         )
 
 

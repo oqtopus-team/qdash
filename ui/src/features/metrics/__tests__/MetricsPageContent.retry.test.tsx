@@ -4,6 +4,7 @@ import type { AxiosAdapter, InternalAxiosRequestConfig } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { METRICS_SEARCH_DEFAULTS, metricsSearchSchema } from "@/hooks/url-state";
+import { CHIP_GRID_RENDERER_STORAGE_KEY } from "@/hooks/useChipGridRenderer";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
 import { createApiError } from "@/test/apiError";
 import { renderAtRoute } from "@/test/router";
@@ -85,6 +86,8 @@ function held<T>() {
 }
 
 beforeEach(() => {
+  // The assertions read values from the grid stand-in.
+  localStorage.setItem(CHIP_GRID_RENDERER_STORAGE_KEY, "grid");
   AXIOS_INSTANCE.defaults.adapter = fakeAdapter;
   configReply = () => CONFIG;
   metricsReply = () => metrics(10);
