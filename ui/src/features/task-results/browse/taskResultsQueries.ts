@@ -3,6 +3,8 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { listTaskResults } from "@/client/task-result/task-result";
 import type { LoadedPage } from "@/features/task-results/browse/loadedResults";
 import type { TaskResultsCriteria } from "@/features/task-results/browse/taskResultsFilter";
+import type { ResultScope } from "@/lib/browse/figureRenditionCache";
+import { pinnedProjectRequest, scopedQueryKey } from "@/lib/browse/scope";
 import type { ListTaskResultsParams } from "@/schemas";
 
 /**
@@ -39,9 +41,14 @@ interface PageParam {
   cursor?: string;
 }
 
-// Below the generated list key, so invalidating "/task-results" refreshes these too. Requests
-// carry the project in a header, so the scope is part of the key.
-export const scopeRoot = (scopeKey: string) => ["/task-results", "browse", scopeKey] as const;
+/**
+ * The head of the scope's query keys, below the project's "/task-results" so that invalidating
+ * that resource refreshes these too. The scope's own key also tells sessions apart.
+ */
+export function scopeRoot({ key, projectId }: ResultScope): readonly unknown[] {
+  const root = ["/task-results", "browse", key] as const;
+  return projectId ? scopedQueryKey(projectId, root) : root;
+}
 
 export function serverFilters(criteria: TaskResultsCriteria): ServerFilters {
   return {
@@ -71,9 +78,14 @@ function pageRequest({ skip, limit, cursor }: PageParam): ListTaskResultsParams 
   return { ...start, limit, include_counts: false };
 }
 
-async function fetchPage(params: ListTaskResultsParams, signal: AbortSignal): Promise<LoadedPage> {
+async function fetchPage(
+  { projectId }: ResultScope,
+  params: ListTaskResultsParams,
+  signal: AbortSignal,
+): Promise<LoadedPage> {
   const requestedAt = Date.now();
-  const response = await listTaskResults(params, undefined, signal);
+  const request = projectId ? pinnedProjectRequest(projectId) : undefined;
+  const response = await listTaskResults(params, request, signal);
   return { ...response.data, requestedAt };
 }
 
@@ -88,11 +100,12 @@ const NO_AUTO_REFRESH = {
  * Results filtered and sorted by the server: a small first page with the counts, then larger
  * ones on demand to the end of the list.
  */
-export function serverResultsQuery(scopeKey: string, listParams: ServerListParams) {
+export function serverResultsQuery(scope: ResultScope, listParams: ServerListParams) {
   return infiniteQueryOptions({
-    queryKey: [...scopeRoot(scopeKey), "server", listParams],
+    queryKey: [...scopeRoot(scope), "server", listParams],
     queryFn: ({ pageParam, signal }) =>
       fetchPage(
+        scope,
         { ...listParams, ...pageRequest(pageParam), include_counts: pageParam.skip === 0 },
         signal,
       ),
@@ -110,10 +123,10 @@ export function serverResultsQuery(scopeKey: string, listParams: ServerListParam
 }
 
 /** Every result of the scope in chunks, up to the size the browser keeps. */
-export function indexQuery(scopeKey: string) {
+export function indexQuery(scope: ResultScope) {
   return infiniteQueryOptions({
-    queryKey: [...scopeRoot(scopeKey), "index"],
-    queryFn: ({ pageParam, signal }) => fetchPage(pageRequest(pageParam), signal),
+    queryKey: [...scopeRoot(scope), "index"],
+    queryFn: ({ pageParam, signal }) => fetchPage(scope, pageRequest(pageParam), signal),
     initialPageParam: { skip: 0, limit: INDEX_CHUNK_SIZE } as PageParam,
     // The number of results may change while the index loads, so it ends at the first short
     // chunk, not at the total counted when it began.
@@ -134,21 +147,22 @@ const POLLED = {
 } as const;
 
 /** The newest results that match `filters`. */
-export function headQuery(scopeKey: string, filters: ServerFilters) {
+export function headQuery(scope: ResultScope, filters: ServerFilters) {
   return queryOptions({
-    queryKey: [...scopeRoot(scopeKey), "head", filters],
+    queryKey: [...scopeRoot(scope), "head", filters],
     queryFn: ({ signal }) =>
-      fetchPage({ ...filters, skip: 0, limit: HEAD_SIZE, include_counts: false }, signal),
+      fetchPage(scope, { ...filters, skip: 0, limit: HEAD_SIZE, include_counts: false }, signal),
     ...POLLED,
   });
 }
 
 /** The project's running results, which tell when one older than the newest results has ended. */
-export function runningQuery(scopeKey: string) {
+export function runningQuery(scope: ResultScope) {
   return queryOptions({
-    queryKey: [...scopeRoot(scopeKey), "running"],
+    queryKey: [...scopeRoot(scope), "running"],
     queryFn: ({ signal }) =>
       fetchPage(
+        scope,
         { status: "running", skip: 0, limit: RUNNING_LIMIT, include_counts: false },
         signal,
       ),

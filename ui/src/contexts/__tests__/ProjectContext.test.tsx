@@ -6,6 +6,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { ProjectProvider, useProject } from "@/contexts/ProjectContext";
 import { getProjectId, setActiveProjectId } from "@/lib/auth/session";
+import { figurePreviewCache } from "@/lib/browse/figureRenditionLoader";
+import { scopedQueryKey } from "@/lib/browse/scope";
 import { renderWithRouter } from "@/test/router";
 
 const PROJECT_STORAGE_KEY = "qdash_current_project_id";
@@ -30,9 +32,13 @@ vi.mock("@/contexts/AuthContext", () => ({
   }),
 }));
 
-/** Projects the server lists; a test adds one to stand for a project created meanwhile. */
+/**
+ * Projects the server lists; a test adds one to stand for a project created meanwhile, or names
+ * one the user has lost access to.
+ */
 const listState = vi.hoisted(() => ({
   projects: [] as Array<{ project_id: string; name: string; role?: string }>,
+  removed: null as string | null,
 }));
 
 function listedProjects() {
@@ -40,7 +46,7 @@ function listedProjects() {
     { project_id: "project-1", name: "One", role: "owner" },
     { project_id: "project-2", name: "Two", role: "viewer" },
     ...listState.projects,
-  ];
+  ].filter((project) => project.project_id !== listState.removed);
 }
 
 vi.mock("@/client/projects/projects", () => ({
@@ -135,6 +141,8 @@ describe("ProjectProvider project switch", () => {
     authState.loading = false;
     authState.userLoading = false;
     listState.projects = [];
+    listState.removed = null;
+    figurePreviewCache.setScope(null);
     setActiveProjectId(null);
     window.localStorage.clear();
     window.history.replaceState(null, "", "/");
@@ -422,5 +430,79 @@ describe("ProjectProvider project switch", () => {
     await waitFor(() => expect(query().get("project")).toBe("project-2"));
     expect(query().get("tab")).toBe("project");
     expect(screen.getByTestId("project").textContent).toBe("project-2");
+  });
+
+  describe("browse-scoped queries", () => {
+    const resultKey = (project: string) => scopedQueryKey(project, ["/tasks/task-1/result"]);
+
+    /** Opens project 1 with a cached browse entry for each project and figures of project 1. */
+    async function openWithBrowseCache() {
+      window.history.replaceState(null, "", "/chip?project=project-1");
+      const rendered = renderProvider();
+      await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-1"));
+      for (const project of ["project-1", "project-2"]) {
+        rendered.client.setQueryData(resultKey(project), `result of ${project}`);
+      }
+      figurePreviewCache.setScope("session-of-alice", "project-1");
+      return rendered;
+    }
+
+    it("keeps them on a project switch, which resets the unscoped ones", async () => {
+      const { client } = await openWithBrowseCache();
+      client.setQueryData(["/tasks/task-1/result"], "unscoped result");
+
+      act(() => screen.getByRole("button", { name: "Switch" }).click());
+      await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-2"));
+
+      expect(client.getQueryData(["/tasks/task-1/result"])).toBeUndefined();
+      expect(client.getQueryData(resultKey("project-1"))).toBe("result of project-1");
+      expect(client.getQueryData(resultKey("project-2"))).toBe("result of project-2");
+    });
+
+    it("drops them on sign-out and aborts their requests", async () => {
+      const { client, rerender } = await openWithBrowseCache();
+      let signal: AbortSignal | undefined;
+      void client.prefetchQuery({
+        queryKey: scopedQueryKey("project-1", ["/executions/exec-1"]),
+        queryFn: (context) => {
+          signal = context.signal;
+          return new Promise<string>(() => undefined);
+        },
+      });
+
+      authState.accessToken = null;
+      authState.user = null;
+      rerender();
+
+      await waitFor(() =>
+        expect(client.getQueryCache().findAll({ queryKey: ["browse"] })).toEqual([]),
+      );
+      expect(signal?.aborted).toBe(true);
+      expect(figurePreviewCache.scope).toBeNull();
+    });
+
+    it("drops them when another user signs in", async () => {
+      const { client, rerender } = await openWithBrowseCache();
+
+      authState.user = { username: "bob", default_project_id: null };
+      rerender();
+
+      await waitFor(() =>
+        expect(client.getQueryCache().findAll({ queryKey: ["browse"] })).toEqual([]),
+      );
+      expect(figurePreviewCache.scope).toBeNull();
+    });
+
+    it("drops those of a project the user can no longer open", async () => {
+      const { client, rerender } = await openWithBrowseCache();
+
+      listState.removed = "project-1";
+      rerender();
+
+      await waitFor(() => expect(screen.getByTestId("project").textContent).toBe("project-2"));
+      expect(client.getQueryState(resultKey("project-1"))).toBeUndefined();
+      expect(client.getQueryData(resultKey("project-2"))).toBe("result of project-2");
+      expect(figurePreviewCache.scope).toBeNull();
+    });
   });
 });

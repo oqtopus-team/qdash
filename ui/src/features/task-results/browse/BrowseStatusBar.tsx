@@ -123,7 +123,7 @@ export function BrowseStatusBar({ index, criteria, onChange, onRefresh }: Browse
             type="button"
             className="btn btn-info btn-soft btn-sm shrink-0"
             onClick={onRefresh}
-            disabled={index.isRefreshing}
+            disabled={!index.canRefresh || index.isRefreshing}
           >
             Apply updates
           </button>
@@ -137,7 +137,7 @@ export function BrowseStatusBar({ index, criteria, onChange, onRefresh }: Browse
           type="button"
           className="btn btn-ghost btn-sm shrink-0"
           onClick={onRefresh}
-          disabled={index.isRefreshing}
+          disabled={!index.canRefresh || index.isRefreshing}
         >
           <RefreshCw
             data-icon="inline-start"

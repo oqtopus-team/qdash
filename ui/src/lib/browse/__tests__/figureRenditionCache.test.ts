@@ -8,7 +8,7 @@ import {
   type FigureRequest,
   figureVersion,
   resultScopeKey,
-} from "../browse/figurePreviewCache";
+} from "../figureRenditionCache";
 
 interface PendingFetch {
   request: FigureRequest;
