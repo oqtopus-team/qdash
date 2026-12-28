@@ -435,9 +435,9 @@ test("without the extension the same reasoning summary fails as observed", async
     const settled = await turn(chat.conversation, `Explain it. ${FILLER}`);
     assert.equal(settled.status, "unanswered");
     assert.match(String(settled.detail), /Compaction failed: Summarization hit the token limit/);
-    // The built-in request carries the chat's thinking level into the shared cap.
+    // The built-in request keeps the chat's thinking level and leaves the output limit to the provider.
     assert.deepEqual(chat.calls.summaryOptions, [
-      { kind: "builtin-summary", maxTokens: OUTPUT, reasoning: "medium" },
+      { kind: "builtin-summary", maxTokens: undefined, reasoning: "medium" },
     ]);
   } finally {
     await chat.harness.close(context);

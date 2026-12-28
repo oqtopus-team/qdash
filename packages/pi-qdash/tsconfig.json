@@ -4,6 +4,7 @@
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "strict": true,
+    "rootDir": "./extensions",
     "noEmit": true,
     "skipLibCheck": true,
     "resolveJsonModule": true

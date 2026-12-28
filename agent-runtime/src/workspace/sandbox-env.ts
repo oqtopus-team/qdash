@@ -89,7 +89,7 @@ export class SandboxWorkspace {
   private prepared: Promise<void> | undefined;
 
   constructor(
-    private readonly config: SandboxConfig,
+    config: SandboxConfig,
     ownerId: string,
     sessionId: string,
     private readonly log: Log = defaultLog,

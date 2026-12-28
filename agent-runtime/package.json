@@ -7,15 +7,15 @@
     "start": "bun src/server.ts",
     "test": "bun test --timeout=30000",
     "test:parallel": "bun scripts/run-tests.mjs",
-    "check": "tsgo --noEmit"
+    "check": "tsc --noEmit"
   },
   "dependencies": {
-    "@earendil-works/chord": "1.11.0",
-    "@earendil-works/pi-ai": "1.11.0",
-    "@earendil-works/pi-codemode": "1.11.0",
-    "@earendil-works/pi-coding-agent": "1.11.0",
-    "@earendil-works/pi-durable": "1.11.0",
-    "@earendil-works/pi-env": "1.11.0",
+    "@earendil-works/chord": "1.12.0",
+    "@earendil-works/pi-ai": "1.12.0",
+    "@earendil-works/pi-codemode": "1.12.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
+    "@earendil-works/pi-durable": "1.12.0",
+    "@earendil-works/pi-env": "1.12.0",
     "@earendil-works/pi-images": "0.1.1",
     "@oqtopus-team/agent-ui-spec": "workspace:*",
     "@oqtopus-team/pi-qdash": "workspace:*",
@@ -27,8 +27,7 @@
   "devDependencies": {
     "@oqtopus-team/pi-qcaleval": "workspace:*",
     "@types/node": "^22.0.0",
-    "@typescript/native-preview": "7.0.0-dev.20260707.2",
-    "typescript": "^5.8.0"
+    "typescript": "^7.1.2"
   },
   "engines": {
     "bun": ">=1.4.0"

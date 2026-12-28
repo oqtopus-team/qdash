@@ -38,7 +38,7 @@
   },
   "scripts": {
     "build": "vp pack && tsc -p tsconfig.build.json",
-    "check": "tsgo --noEmit && vp test",
+    "check": "tsc --noEmit && vp test",
     "generate": "node scripts/generate.mjs",
     "generate:check": "node scripts/generate.mjs --check",
     "prepack": "bun run build",
@@ -51,8 +51,7 @@
   "devDependencies": {
     "@types/ini": "^4.1.1",
     "@types/node": "^20.19.0",
-    "@typescript/native-preview": "7.0.0-dev.20260707.2",
-    "typescript": "^5.8.0",
-    "vite-plus": "1.10.0"
+    "typescript": "^7.1.2",
+    "vite-plus": "1.12.0"
   }
 }

@@ -1,8 +1,10 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-import ts from "typescript";
+import * as ts from "typescript/ast";
 import { describe, expect, it } from "vite-plus/test";
+
+import { parseTsx } from "@/test/parseTsx";
 
 const UI_DIR = resolve(__dirname, "../..");
 const SRC_DIR = resolve(UI_DIR, "src");
@@ -63,7 +65,7 @@ function product(parts: ClassVariant[][]): ClassVariant[] {
  * its solid variant. Values the scanner cannot read, such as props, add no classes.
  */
 function classVariants(node: ts.Node): ClassVariant[] {
-  if (ts.isStringLiteralLike(node)) return [new Set(tokensOf(node.text))];
+  if (ts.isStringLiteralLikeNode(node)) return [new Set(tokensOf(node.text))];
   if (ts.isJsxExpression(node) || ts.isParenthesizedExpression(node)) {
     return node.expression ? classVariants(node.expression) : [new Set()];
   }
@@ -106,7 +108,7 @@ function classVariants(node: ts.Node): ClassVariant[] {
  * actions inline or give the extracted component its own neutral surface.
  */
 function findSolidSurfaceButtons(file: string, source: string): ContrastViolation[] {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const sf = parseTsx(file, source);
   const violations: ContrastViolation[] = [];
   const lineOf = (node: ts.Node) => sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
 
@@ -129,7 +131,7 @@ function findSolidSurfaceButtons(file: string, source: string): ContrastViolatio
   // `surface` is the nearest solid fill above the node, or null under a neutral surface.
   const visit = (node: ts.Node, surface: { name: string; line: number } | null) => {
     if (!ts.isJsxElement(node) && !ts.isJsxSelfClosingElement(node)) {
-      ts.forEachChild(node, (child) => visit(child, surface));
+      node.forEachChild((child) => visit(child, surface));
       return;
     }
     const variants = variantsOf(node);
@@ -149,10 +151,10 @@ function findSolidSurfaceButtons(file: string, source: string): ContrastViolatio
       inner = null;
     }
     if (ts.isJsxElement(node)) {
-      ts.forEachChild(node.openingElement, (child) => visit(child, surface));
+      node.openingElement.forEachChild((child) => visit(child, surface));
       for (const child of node.children) visit(child, inner);
     } else {
-      ts.forEachChild(node, (child) => visit(child, surface));
+      node.forEachChild((child) => visit(child, surface));
     }
   };
 
