@@ -191,6 +191,28 @@ env_http_headers = { "CF-Access-Client-Id" = "CF_ACCESS_CLIENT_ID", "CF-Access-C
 
 Codex reads the variables when it connects, so its configuration holds names only.
 
+OpenCode (`opencode.json`), reading all three values from the environment:
+
+```json
+{
+  "mcp": {
+    "servers": {
+      "qdash": {
+        "type": "remote",
+        "url": "https://qdash.example.com/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:QDASH_API_TOKEN}",
+          "X-Project-Id": "<project ID>",
+          "CF-Access-Client-Id": "{env:CF_ACCESS_CLIENT_ID}",
+          "CF-Access-Client-Secret": "{env:CF_ACCESS_CLIENT_SECRET}"
+        }
+      }
+    }
+  }
+}
+```
+
 ## Run it locally over stdio
 
 The `qdash-mcp` command serves the same tools and skills over stdio, connected with a profile

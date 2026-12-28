@@ -45,6 +45,21 @@ the terminal without an MCP adapter.
 Follow [Pi CLI](/user-guide/pi-cli/) to install and configure `pi-qdash`, or copy the pre-filled
 **Pi** setup prompt from **Settings → Agent Integration**.
 
+<Collapsible title="Pi behind Cloudflare Access">
+
+Export your QDash credentials and the Cloudflare Access service token from your administrator before
+starting `pi`:
+
+```bash
+export QDASH_BASE_URL="<QDash URL>/api"
+export QDASH_API_TOKEN="your-api-token"
+export QDASH_PROJECT_ID="<project ID>"
+export QDASH_CF_ACCESS_CLIENT_ID="your-cf-access-client-id"
+export QDASH_CF_ACCESS_CLIENT_SECRET="your-cf-access-client-secret"
+```
+
+</Collapsible>
+
 ## Connect with Remote MCP
 
 Remote MCP (`/mcp`, Streamable HTTP) is the recommended way to connect MCP clients. It requires no
@@ -76,8 +91,26 @@ Claude Code connects directly to `<QDash URL>/mcp` over Streamable HTTP and expa
 }
 ```
 
-Behind Cloudflare Access, add `"CF-Access-Client-Id": "${CF_ACCESS_CLIENT_ID}"` and
-`"CF-Access-Client-Secret": "${CF_ACCESS_CLIENT_SECRET}"` to `headers`.
+<Collapsible title="Behind Cloudflare Access">
+
+```json title=".mcp.json"
+{
+  "mcpServers": {
+    "qdash": {
+      "type": "http",
+      "url": "<QDash URL>/mcp",
+      "headers": {
+        "Authorization": "Bearer ${QDASH_API_TOKEN}",
+        "X-Project-Id": "<project ID>",
+        "CF-Access-Client-Id": "${CF_ACCESS_CLIENT_ID}",
+        "CF-Access-Client-Secret": "${CF_ACCESS_CLIENT_SECRET}"
+      }
+    }
+  }
+}
+```
+
+</Collapsible>
 
 Or paste this prompt into Claude Code:
 
@@ -104,11 +137,17 @@ bearer_token_env_var = "QDASH_API_TOKEN"
 http_headers = { "X-Project-Id" = "<project ID>" }
 ```
 
-Behind Cloudflare Access, add:
+<Collapsible title="Behind Cloudflare Access">
 
-```toml
+```toml title="~/.codex/config.toml"
+[mcp_servers.qdash]
+url = "<QDash URL>/mcp"
+bearer_token_env_var = "QDASH_API_TOKEN"
+http_headers = { "X-Project-Id" = "<project ID>" }
 env_http_headers = { "CF-Access-Client-Id" = "CF_ACCESS_CLIENT_ID", "CF-Access-Client-Secret" = "CF_ACCESS_CLIENT_SECRET" }
 ```
+
+</Collapsible>
 
 Or paste this prompt into Codex:
 
@@ -148,8 +187,29 @@ authentication.
 }
 ```
 
-Behind Cloudflare Access, add `"CF-Access-Client-Id": "{env:CF_ACCESS_CLIENT_ID}"` and
-`"CF-Access-Client-Secret": "{env:CF_ACCESS_CLIENT_SECRET}"` to `headers`.
+<Collapsible title="Behind Cloudflare Access">
+
+```json title="opencode.json"
+{
+  "mcp": {
+    "servers": {
+      "qdash": {
+        "type": "remote",
+        "url": "<QDash URL>/mcp",
+        "oauth": false,
+        "headers": {
+          "Authorization": "Bearer {env:QDASH_API_TOKEN}",
+          "X-Project-Id": "<project ID>",
+          "CF-Access-Client-Id": "{env:CF_ACCESS_CLIENT_ID}",
+          "CF-Access-Client-Secret": "{env:CF_ACCESS_CLIENT_SECRET}"
+        }
+      }
+    }
+  }
+}
+```
+
+</Collapsible>
 
 Or paste this prompt into OpenCode:
 
