@@ -67,6 +67,10 @@ STARTUP_TIMEOUT_SECONDS = 300
 SHUTDOWN_TIMEOUT_SECONDS = 60
 SESSION_CLOSE_TIMEOUT_SECONDS = 60
 POLL_SECONDS = 2.0
+DEFAULT_CALIBRATION_RUNS = 3
+"""Runs of the workflow, so the demo has an execution history to browse and compare."""
+FIGURE_VARIANTS = ("thumbnail", "preview")
+"""Sizes of a figure the browsing views show; the full file is recorded as an artifact."""
 MAX_EXECUTIONS = 20
 """Newest executions recorded in detail; a server given by ``--base-url`` may hold many more."""
 MAX_PAGES = 20
@@ -618,6 +622,17 @@ def record_executions(rec: Recorder, chip_id: str, dates: list[str]) -> list[Jso
     return details
 
 
+def count_paths(value: Json) -> int:
+    """The number of files a path field names; an execution may give one path as a string."""
+    if isinstance(value, list):
+        return len(value)
+    return 1 if isinstance(value, str) and value else 0
+
+
+def add_figure_count(counts: dict[str, int], task_id: str, count: int) -> None:
+    counts[task_id] = max(counts.get(task_id, 0), count)
+
+
 def record_task_results(
     rec: Recorder, chip_id: str, qids: list[str], dates: list[str], executions: list[Json]
 ) -> list[Json]:
@@ -647,10 +662,19 @@ def record_task_results(
     for task, qid in product(task_names, qids):
         rec.try_get(f"/task-results/qubits/{qid}/history", {"chip_id": chip_id, "task": task})
 
-    # Its cells show the thumbnail of the first figure.
-    for task_id in names((item for item in latest if item.get("figure_count")), "task_id"):
-        rec.try_image(f"/task-results/{task_id}/figures/0", {"variant": "thumbnail"})
-
+    # A result whose detail is not recorded still shows its figures, so the counts the executions
+    # and the latest summaries give are kept too.
+    figure_counts: dict[str, int] = {}
+    for task in results:
+        if task.get("task_id"):
+            add_figure_count(
+                figure_counts, str(task["task_id"]), count_paths(task.get("figure_path"))
+            )
+    for item in latest:
+        if item.get("task_id"):
+            add_figure_count(
+                figure_counts, str(item["task_id"]), int(item.get("figure_count") or 0)
+            )
     details = []
     # The inspector opens the latest results, which may belong to executions not recorded above.
     for task_id in names([*results, *latest], "task_id"):
@@ -658,6 +682,7 @@ def record_task_results(
         if not detail:
             continue
         details.append(detail)
+        add_figure_count(figure_counts, task_id, count_paths(detail.get("figure_path")))
         rec.try_get(f"/task-results/{task_id}/note")
         rec.try_get("/evaluations", {"task_id": task_id}, record_as_any=True)
         for key in ("figure_path", "json_figure_path", "raw_data_path"):
@@ -667,6 +692,11 @@ def record_task_results(
             rec.try_get("/executions/artifact/metadata", {"path": path})
             if path.endswith(".nc"):
                 rec.try_get("/executions/artifact/preview", {"path": path})
+
+    # Browsing views show thumbnails, and their previews show a larger rendition.
+    for task_id, count in figure_counts.items():
+        for figure_index, variant in product(range(count), FIGURE_VARIANTS):
+            rec.try_image(f"/task-results/{task_id}/figures/{figure_index}", {"variant": variant})
     return details
 
 
@@ -884,8 +914,13 @@ def temporary_server() -> Generator[Server]:
             _stop(process)
 
 
-def run_calibration(client: httpx.Client, timeout: float) -> None:
-    """Save the emulator workflow, run it on the demo chip, and wait until it completes."""
+def run_calibration(
+    client: httpx.Client, timeout: float, runs: int = DEFAULT_CALIBRATION_RUNS
+) -> None:
+    """Save the emulator workflow and run it ``runs`` times on the demo chip, one after another.
+
+    ``timeout`` bounds the wait for all runs together.
+    """
     template = _checked(client.get(f"/flows/templates/{FLOW_NAME}"), "reading the template")
     # As `mise run dev` saves it; without the chip ID the flow would ask for the default chip.
     flow = {
@@ -904,10 +939,21 @@ def run_calibration(client: httpx.Client, timeout: float) -> None:
         },
     }
     _checked(client.post("/flows", json=flow), "saving the workflow")
+    deadline = time.monotonic() + timeout
+    for number in range(1, runs + 1):
+        if time.monotonic() > deadline:
+            msg = f"no time left to start run {number} of {runs}; all runs had {timeout:g} s"
+            raise SnapshotError(msg)
+        _run_once(client, number, runs, deadline, timeout)
+
+
+def _run_once(
+    client: httpx.Client, number: int, runs: int, deadline: float, timeout: float
+) -> None:
+    """Start one run of the saved workflow and wait until it and its session have finished."""
     run = _checked(client.post(f"/flows/{FLOW_NAME}/execute", json={}), "starting the workflow")
     execution_id = run["execution_id"]
-    logger.info("running %s as %s", FLOW_NAME, execution_id)
-    deadline = time.monotonic() + timeout
+    logger.info("running %s (%d of %d) as %s", FLOW_NAME, number, runs, execution_id)
     while True:
         execution = _checked(client.get(f"/executions/{execution_id}"), "reading the execution")
         status = execution["status"]
@@ -917,17 +963,23 @@ def run_calibration(client: httpx.Client, timeout: float) -> None:
             msg = f"execution {execution_id} {status}: {execution.get('message')}"
             raise SnapshotError(msg)
         if time.monotonic() > deadline:
-            msg = f"execution {execution_id} is still {status} after {timeout:g} s"
+            msg = f"execution {execution_id} is still {status}; all runs had {timeout:g} s"
             raise SnapshotError(msg)
         time.sleep(POLL_SECONDS)
     # QDash closes the run's automatic calibration session shortly after the run; an open one would
-    # look unfinished forever.
+    # look unfinished forever, and the next run must not start inside it.
     session_id = run.get("calibration_session_id")
-    session_deadline = time.monotonic() + SESSION_CLOSE_TIMEOUT_SECONDS
-    while session_id is not None and time.monotonic() < session_deadline:
-        session = client.get(f"/calibration-sessions/{session_id}")
-        if session.is_error or session.json().get("status") != "open":
-            break
+    if session_id is None:
+        return
+    session_deadline = min(deadline, time.monotonic() + SESSION_CLOSE_TIMEOUT_SECONDS)
+    while True:
+        response = client.get(f"/calibration-sessions/{session_id}")
+        session = _checked(response, "reading the calibration session")
+        if session.get("status") != "open":
+            return
+        if time.monotonic() > session_deadline:
+            msg = f"calibration session {session_id} of execution {execution_id} is still open"
+            raise SnapshotError(msg)
         time.sleep(POLL_SECONDS)
 
 
@@ -996,9 +1048,17 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--timeout",
         type=float,
         default=900,
-        help="seconds to wait for the calibration workflow (default: %(default)s)",
+        help="seconds to wait for all calibration runs together (default: %(default)s)",
+    )
+    parser.add_argument(
+        "--runs",
+        type=int,
+        default=DEFAULT_CALIBRATION_RUNS,
+        help="times to run the calibration workflow (default: %(default)s)",
     )
     args = parser.parse_args(argv)
+    if args.runs < 1:
+        parser.error("--runs must be at least 1")
     if args.token and not args.base_url:
         parser.error("--token needs --base-url")
     if args.allow_external_server and not args.base_url:
@@ -1032,7 +1092,7 @@ def main(argv: list[str] | None = None) -> int:
         else:
             with temporary_server() as server:
                 with server.client() as client:
-                    run_calibration(client, args.timeout)
+                    run_calibration(client, args.timeout, args.runs)
                 write_snapshot(server, output_dir)
     except (SnapshotError, httpx.HTTPError) as error:
         logger.error("error: %s", error)  # noqa: TRY400 - the message says what went wrong

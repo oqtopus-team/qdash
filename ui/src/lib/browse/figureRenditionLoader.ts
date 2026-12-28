@@ -2,7 +2,6 @@ import { getTaskResultFigure } from "@/client/task-result/task-result";
 import { FigurePreviewCache } from "@/lib/browse/figureRenditionCache";
 import { pinnedProjectRequest } from "@/lib/browse/scope";
 import { getApiErrorStatus } from "@/lib/utils/apiError";
-import { IS_DEMO_MODE } from "@/lib/demo/demoMode";
 
 /**
  * Blob requests have no timeout of their own, and one that hangs would hold one of the cache's
@@ -16,8 +15,6 @@ const FIGURE_TIMEOUT_MS = 15_000;
  */
 export const figurePreviewCache = new FigurePreviewCache({
   fetchFigure: async ({ taskId, figureIndex, variant }, signal, projectId) => {
-    // The demo snapshot records no resized figures; asking for them would only log failures.
-    if (IS_DEMO_MODE) return null;
     const request = { timeout: FIGURE_TIMEOUT_MS };
     try {
       const response = await getTaskResultFigure(

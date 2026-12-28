@@ -369,9 +369,99 @@ def test_task_results_record_latest_summaries_with_their_thumbnails(
     assert "/task-results/qubits/latest" not in requested
     assert "/task-results/qubits/latest/summary?chip_id=c&task=CheckRabi" in writer.entries
     assert "/task-results/t9/figures/0?variant=thumbnail" in writer.entries
+    assert "/task-results/t9/figures/0?variant=preview" in writer.entries
     # Only the answer without a result holds for other tasks too.
     assert "/task-results/qubits/latest/summary" not in writer.entries
     assert writer.entries["/task-results/couplings/latest/summary"]["anyQuery"] is True
+
+
+def test_task_results_record_every_figure_of_every_recorded_result(
+    script: Any, writer: Any
+) -> None:
+    """Browsing shows each figure of any result, in an older execution as well as the latest."""
+    requested: list[str] = []
+    figures = {"old": 3, "new": 1, "plain": 0}
+    latest = {"task_id": "new", "name": "CheckRabi", "figure_count": 1}
+    # A latest result whose detail is gone still shows its first figure in a chip cell.
+    orphan = {"task_id": "orphan", "name": "CheckRabi", "figure_count": 2}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api")
+        requested.append(f"{path}?{request.url.query.decode()}")
+        if path == "/task-files/settings":
+            return httpx.Response(200, json={})
+        if path == "/task-files/tasks":
+            return httpx.Response(200, json={"tasks": []})
+        if path == "/task-results":
+            return httpx.Response(200, json={"items": [], "total": 0})
+        if path == "/task-results/qubits/latest/summary":
+            return httpx.Response(200, json={"result": {"0": latest, "1": orphan}})
+        _, _, task_id, *_ = [*path.split("/"), "", ""]
+        if path == f"/tasks/{task_id}/result" and task_id in figures:
+            paths = [f"/tmp/{task_id}/{index}.png" for index in range(figures[task_id])]
+            return httpx.Response(200, json={"task_id": task_id, "figure_path": paths})
+        if path.startswith(f"/task-results/{task_id}/figures/"):
+            return httpx.Response(200, content=WEBP, headers={"content-type": "image/webp"})
+        return httpx.Response(404, json={"detail": "missing"})
+
+    client = httpx.Client(base_url="http://test/api", transport=httpx.MockTransport(answer))
+    recorder = script.Recorder(client, writer)
+    executions = [{"task": [{"task_id": "old", "name": "CheckRabi"}, {"task_id": "plain"}]}]
+    script.record_task_results(recorder, "c", ["0"], [], executions)
+
+    figure_keys = [key for key in writer.entries if "/figures/" in key]
+    assert figure_keys == [
+        *(
+            f"/task-results/old/figures/{index}?variant={variant}"
+            for index in range(3)
+            for variant in ("thumbnail", "preview")
+        ),
+        "/task-results/new/figures/0?variant=thumbnail",
+        "/task-results/new/figures/0?variant=preview",
+        "/task-results/orphan/figures/0?variant=thumbnail",
+        "/task-results/orphan/figures/0?variant=preview",
+        "/task-results/orphan/figures/1?variant=thumbnail",
+        "/task-results/orphan/figures/1?variant=preview",
+    ]
+    figure_requests = [key for key in requested if "/figures/" in key]
+    assert len(figure_requests) == len(set(figure_requests))
+
+
+def test_task_results_record_the_figures_an_execution_lists_without_their_detail(
+    script: Any, writer: Any
+) -> None:
+    """An older result keeps its figures when its detail cannot be read."""
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api")
+        if path == "/task-files/settings":
+            return httpx.Response(200, json={})
+        if path in ("/task-files/tasks", "/task-results"):
+            return httpx.Response(200, json={"tasks": [], "items": [], "total": 0})
+        if path.startswith(("/task-results/many/figures/", "/task-results/one/figures/")):
+            return httpx.Response(200, content=WEBP, headers={"content-type": "image/webp"})
+        # Every `/tasks/{task_id}/result` fails.
+        return httpx.Response(500, json={"detail": "broken"})
+
+    client = httpx.Client(base_url="http://test/api", transport=httpx.MockTransport(answer))
+    recorder = script.Recorder(client, writer)
+    tasks = [
+        {"task_id": "many", "name": "CheckRabi", "figure_path": ["/tmp/a.png", "/tmp/b.png"]},
+        # An execution may name a single figure as a string.
+        {"task_id": "one", "name": "CheckT1", "figure_path": "/tmp/c.png"},
+        {"task_id": "none", "name": "CheckT2", "figure_path": ""},
+    ]
+    details = script.record_task_results(recorder, "c", [], [], [{"task": tasks}])
+
+    assert details == []
+    assert [key for key in writer.entries if "/figures/" in key] == [
+        "/task-results/many/figures/0?variant=thumbnail",
+        "/task-results/many/figures/0?variant=preview",
+        "/task-results/many/figures/1?variant=thumbnail",
+        "/task-results/many/figures/1?variant=preview",
+        "/task-results/one/figures/0?variant=thumbnail",
+        "/task-results/one/figures/0?variant=preview",
+    ]
 
 
 def test_recorder_joins_the_pages_of_a_list_the_ui_filters(recorder: Any, writer: Any) -> None:
@@ -408,6 +498,142 @@ def test_records_the_metric_series_the_history_modals_read(script: Any, writer: 
         "/metrics/chips/c/qubits/0/series?limit=100&metric=t1&within_days=365",
         "/metrics/chips/c/couplings/0-1/series?limit=100&metric=zx90_gate_fidelity&within_days=365",
     ]
+
+
+class FakeCalibrationServer:
+    """Answers the workflow API; each execution completes on its ``reads_to_complete``-th read.
+
+    Each run's session answers ``session`` with HTTP ``session_status_code``.
+    """
+
+    def __init__(
+        self,
+        reads_to_complete: int,
+        session: str = "closed",
+        session_status_code: int = 200,
+    ) -> None:
+        self.reads_to_complete = reads_to_complete
+        self.session = session
+        self.session_status_code = session_status_code
+        self.calls: list[str] = []
+        self.reads: dict[str, int] = {}
+        self.started = 0
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api")
+        self.calls.append(f"{request.method} {path}")
+        if path == "/flows/templates/qubex_emulator_calibration":
+            body = {"description": "d", "code": "c", "function_name": "f"}
+            return httpx.Response(200, json=body)
+        if path == "/flows":
+            return httpx.Response(201, json={})
+        if path == "/flows/qubex_emulator_calibration/execute":
+            self.started += 1
+            run = {"execution_id": f"e{self.started}", "calibration_session_id": f"s{self.started}"}
+            return httpx.Response(200, json=run)
+        if path.startswith("/executions/"):
+            execution_id = path.removeprefix("/executions/")
+            self.reads[execution_id] = self.reads.get(execution_id, 0) + 1
+            done = self.reads[execution_id] >= self.reads_to_complete
+            return httpx.Response(200, json={"status": "completed" if done else "running"})
+        if path.startswith("/calibration-sessions/"):
+            return httpx.Response(self.session_status_code, json={"status": self.session})
+        return httpx.Response(404, json={"detail": "missing"})
+
+
+@pytest.fixture
+def fake_clock(script: Any, monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    now = [0.0]
+
+    def sleep(seconds: float) -> None:
+        now[0] += seconds
+
+    monkeypatch.setattr(script.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(script.time, "sleep", sleep)
+    return now
+
+
+def test_calibration_runs_one_after_another(script: Any, fake_clock: list[float]) -> None:
+    server = FakeCalibrationServer(reads_to_complete=2)
+    client = httpx.Client(base_url="http://test/api", transport=httpx.MockTransport(server))
+
+    script.run_calibration(client, timeout=900)
+
+    assert script.DEFAULT_CALIBRATION_RUNS == 3
+    assert server.calls.count("POST /flows") == 1
+    # Each run starts only after the previous one completed and closed its session.
+    assert server.calls[2:] == [
+        call
+        for number in (1, 2, 3)
+        for call in (
+            "POST /flows/qubex_emulator_calibration/execute",
+            f"GET /executions/e{number}",
+            f"GET /executions/e{number}",
+            f"GET /calibration-sessions/s{number}",
+        )
+    ]
+
+
+def test_calibration_runs_share_one_timeout(script: Any, fake_clock: list[float]) -> None:
+    # Each run needs two polls of 2 s, so the second run outlasts 5 s given to all runs.
+    server = FakeCalibrationServer(reads_to_complete=3)
+    client = httpx.Client(base_url="http://test/api", transport=httpx.MockTransport(server))
+
+    with pytest.raises(script.SnapshotError, match="execution e2 is still running"):
+        script.run_calibration(client, timeout=5, runs=3)
+    assert server.started == 2
+
+
+def test_no_run_starts_after_the_shared_timeout(script: Any, fake_clock: list[float]) -> None:
+    # The first run completes on a read after the 3 s given to all runs have passed.
+    server = FakeCalibrationServer(reads_to_complete=3)
+    client = httpx.Client(base_url="http://test/api", transport=httpx.MockTransport(server))
+
+    with pytest.raises(script.SnapshotError, match="no time left to start run 2 of 3"):
+        script.run_calibration(client, timeout=3, runs=3)
+    assert server.started == 1
+
+
+@pytest.mark.parametrize(
+    ("timeout", "closes_by"),
+    [
+        # The shared timeout ends the wait before the session's own limit.
+        (5, 5),
+        (900, 2 + 60),
+    ],
+)
+def test_a_session_that_stays_open_stops_the_runs(
+    script: Any, fake_clock: list[float], timeout: float, closes_by: float
+) -> None:
+    server = FakeCalibrationServer(reads_to_complete=2, session="open")
+    client = httpx.Client(base_url="http://test/api", transport=httpx.MockTransport(server))
+
+    with pytest.raises(script.SnapshotError, match="session s1 of execution e1 is still open"):
+        script.run_calibration(client, timeout=timeout, runs=3)
+    assert server.started == 1
+    assert closes_by < fake_clock[0] <= closes_by + script.POLL_SECONDS
+
+
+def test_a_session_that_cannot_be_read_stops_the_runs(script: Any, fake_clock: list[float]) -> None:
+    server = FakeCalibrationServer(reads_to_complete=2, session_status_code=500)
+    client = httpx.Client(base_url="http://test/api", transport=httpx.MockTransport(server))
+
+    with pytest.raises(
+        script.SnapshotError, match="reading the calibration session failed: HTTP 500"
+    ):
+        script.run_calibration(client, timeout=900, runs=3)
+    assert server.started == 1
+
+
+def test_runs_option_sets_how_often_the_workflow_runs(
+    script: Any, capsys: pytest.CaptureFixture[str]
+) -> None:
+    assert script.parse_args([]).runs == script.DEFAULT_CALIBRATION_RUNS
+    assert script.parse_args(["--runs", "5"]).runs == 5
+    for runs in ("0", "-1"):
+        with pytest.raises(SystemExit):
+            script.parse_args(["--runs", runs])
+        assert "--runs must be at least 1" in capsys.readouterr().err
 
 
 def test_replaces_only_a_directory_marked_as_a_snapshot(script: Any, tmp_path: Path) -> None:
