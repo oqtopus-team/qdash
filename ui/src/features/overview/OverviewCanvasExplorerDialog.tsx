@@ -11,7 +11,7 @@ import {
 import type { CanvasThemeColors } from "@/components/canvas/useCanvasThemeColors";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 
-import { MetricNoteSummary, type MetricNoteTooltipContent } from "./MetricNoteTooltip";
+import { MetricTooltipSummary, type MetricTooltipContent } from "./MetricTooltip";
 
 /** What an Overview canvas hands its explorer: the same drawing, items, and lookups. */
 export interface OverviewExplorerSource {
@@ -19,7 +19,7 @@ export interface OverviewExplorerSource {
   cols: number;
   draw: (frame: ChipCanvasFrame) => void;
   items: readonly ChipCanvasItem[];
-  tooltipFor: (id: string) => MetricNoteTooltipContent;
+  tooltipFor: (id: string) => MetricTooltipContent;
   describe: (id: string) => string;
   search: (query: string) => ChipCanvasJumpTarget | null;
   searchLabel: string;
@@ -33,7 +33,7 @@ interface OverviewCanvasExplorerDialogProps {
   onOpenChange: (open: boolean) => void;
   title: string;
   source: OverviewExplorerSource;
-  /** Opens the target's note editor; called after the dialog has closed. */
+  /** Opens the target's details; called after the dialog has closed. */
   onActivate?: (id: string) => void;
   /** Label of the button that activates the selected target. */
   activateLabel: string;
@@ -43,8 +43,8 @@ interface OverviewCanvasExplorerDialogProps {
 
 /**
  * Zoomable explorer of one Overview heatmap: the pan/zoom chip canvas with minimap and jump-to
- * search in a dialog. A click selects a target and shows its notes beside the canvas; Enter,
- * Space, or the panel's button activates it, which closes the dialog first so the note editor
+ * search in a dialog. A click selects a target and shows its forum topics beside the canvas; Enter,
+ * Space, or the panel's button activates it, which closes the dialog first so the dialog
  * that opens next does not stack a second focus trap on this one.
  */
 export function OverviewCanvasExplorerDialog({
@@ -145,7 +145,7 @@ function ExplorerViewport({ title, source, onCommit, activateLabel }: ExplorerVi
           {selected !== null ? (
             <>
               <div className="space-y-2">
-                <MetricNoteSummary content={source.tooltipFor(selected)} />
+                <MetricTooltipSummary content={source.tooltipFor(selected)} />
               </div>
               {onCommit && (
                 <button
@@ -159,7 +159,7 @@ function ExplorerViewport({ title, source, onCommit, activateLabel }: ExplorerVi
             </>
           ) : (
             <p className="text-base-content/60">
-              Select a target to see its value and notes.
+              Select a target to see its value and forum topics.
               {onCommit ? " Press Enter on a selected target to open it." : ""}
             </p>
           )}

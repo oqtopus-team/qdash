@@ -24,7 +24,7 @@ import {
 import { CELL_WORLD_SIZE, GAP_WORLD_SIZE } from "@/components/canvas/useChipCanvasCamera";
 import { useCanvasThemeColors } from "@/components/canvas/useCanvasThemeColors";
 
-import { MetricNoteTooltipPopover } from "./MetricNoteTooltip";
+import { MetricTooltipPopover } from "./MetricTooltip";
 import {
   OverviewCanvasExplorerDialog,
   type OverviewExplorerSource,
@@ -42,7 +42,7 @@ interface OverviewChipCanvasProps {
   maxCellSize: number;
   source: OverviewExplorerSource;
   onActivate?: (id: string) => void;
-  /** Label of the explorer's activate button, e.g. "Edit pinned summary". */
+  /** Label of the explorer's activate button, e.g. "View forum discussions". */
   activateLabel: string;
 }
 
@@ -67,7 +67,7 @@ function useElementWidth(ref: RefObject<HTMLElement | null>): number {
  * never larger than `maxCellSize` per cell. It never takes the wheel, so the page keeps
  * scrolling over it; zoom and pan live in the explorer dialog its corner button opens.
  *
- * Hover or keyboard focus shows the target's value-and-notes tooltip, a click or Enter/Space
+ * Hover or keyboard focus shows the target's value-and-topics tooltip, a click or Enter/Space
  * activates the target, and the arrow keys move the focus between targets.
  */
 export function OverviewChipCanvas({
@@ -247,7 +247,7 @@ export function OverviewChipCanvas({
           style={{ width, height }}
         />
       </div>
-      <MetricNoteTooltipPopover
+      <MetricTooltipPopover
         id={tooltipId}
         anchorRef={tooltipAnchorRef}
         content={tooltipContent}

@@ -1,13 +1,13 @@
 import { useListForumPosts } from "@/client/forum/forum";
 
-type NoteTargetType = "qubit" | "coupling";
+type ForumTargetType = "qubit" | "coupling";
 
-function targetTypeOf(targetId: string): NoteTargetType {
+function targetTypeOf(targetId: string): ForumTargetType {
   return targetId.includes("-") ? "coupling" : "qubit";
 }
 
 /** "Q0" for a qubit and "Q0 → Q1" for a coupling, with a configurable arrow. */
-export function formatNoteTarget(targetId: string, arrow = "→"): string {
+export function formatTargetLabel(targetId: string, arrow = "→"): string {
   if (targetId.includes("-")) {
     const [a, b] = targetId.split("-");
     return `Q${a} ${arrow} Q${b}`;
@@ -20,7 +20,7 @@ export function forumDraftHref(
   chipId: string,
   targetId: string,
   cooldownId: string | null | undefined,
-  targetLabel: string = formatNoteTarget(targetId),
+  targetLabel: string = formatTargetLabel(targetId),
 ): string {
   const targetType = targetTypeOf(targetId);
   const params = new URLSearchParams({
@@ -36,6 +36,21 @@ export function forumDraftHref(
   return `/forum/new?${params.toString()}`;
 }
 
+/** Link to the forum list showing every topic of the target, whatever its status. */
+export function forumTargetListHref(
+  chipId: string,
+  targetId: string,
+  cooldownId: string | null | undefined,
+): string {
+  const params = new URLSearchParams({
+    forum_status: "all",
+    forum_chip: chipId,
+    forum_target: targetId,
+  });
+  if (cooldownId) params.set("forum_cooldown", cooldownId);
+  return `/forum?${params.toString()}`;
+}
+
 function normalizeQid(value: string): string {
   const normalized = Number.parseInt(value, 10);
   return Number.isNaN(normalized) ? value : String(normalized);
@@ -43,7 +58,7 @@ function normalizeQid(value: string): string {
 
 function normalizeTargetId(
   value: string | null | undefined,
-  targetType: NoteTargetType,
+  targetType: ForumTargetType,
 ): string | null {
   const raw = value?.trim();
   if (!raw) return null;
@@ -85,7 +100,7 @@ export function matchesForumTarget(
   return contentChipId === chipId && normalizeTargetId(contentTarget, targetType) === targetId;
 }
 
-/** Forum posts linked to a qubit or coupling in the cooldown, newest first as listed. */
+/** Newest forum posts linked to a qubit or coupling in the cooldown, and how many exist. */
 export function useLinkedForumPosts(
   chipId: string,
   targetId: string,
@@ -97,10 +112,11 @@ export function useLinkedForumPosts(
       target_type: targetTypeOf(targetId),
       target_id: targetId,
       cooldown_id: cooldownId || undefined,
-      status: null,
+      status: "all",
       limit: 50,
     },
     { query: { staleTime: 30_000 } },
   );
-  return data?.data.posts.filter((post) => matchesForumTarget(post, chipId, targetId)) ?? [];
+  const posts = data?.data.posts.filter((post) => matchesForumTarget(post, chipId, targetId)) ?? [];
+  return { posts, total: data?.data.total ?? posts.length };
 }

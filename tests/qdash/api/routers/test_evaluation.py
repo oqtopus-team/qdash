@@ -19,7 +19,6 @@ from qdash.api.services.agent.evaluation import EvaluationService
 from qdash.api.services.agent.pi_chat import QDashAuth
 from qdash.api.services.agent.pi_evaluation_service import EvaluationRuntimeError
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
-from qdash.datamodel.note import NoteModel
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.agent_chat_turn import AgentChatTurnDocument
@@ -181,7 +180,6 @@ def _task_result(
         output_parameters={},
         output_parameter_names=[],
         note={},
-        user_note=NoteModel(),
         figure_path=["/figures/x.png"] if figure else [],
         json_figure_path=[],
         raw_data_path=[],

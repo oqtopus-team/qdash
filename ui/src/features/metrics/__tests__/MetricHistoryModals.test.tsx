@@ -31,7 +31,6 @@ const mocks = vi.hoisted(() => {
     qubitSeries: vi.fn(),
     couplingSeriesCalls: [] as string[],
     executionCalls: [] as string[],
-    memo: vi.fn(),
   };
 });
 
@@ -116,12 +115,6 @@ vi.mock("@/features/metrics/ParametersTable", () => ({
     <section aria-label={title}>{JSON.stringify(parameters)}</section>
   ),
 }));
-vi.mock("@/features/metrics/TaskResultMemo", () => ({
-  TaskResultMemo: () => {
-    mocks.memo();
-    return null;
-  },
-}));
 vi.mock("@/features/metrics/TaskResultExcludeButton", () => ({
   TaskResultExcludeButton: (props: {
     taskId: string;
@@ -192,12 +185,11 @@ describe("QubitMetricHistoryModal", () => {
     expect(screen.getByLabelText("Exclusion")).toHaveTextContent("task-exec-old:true:Bad fit");
   });
 
-  it("selects the newest execution and shows result notes", () => {
+  it("selects the newest execution", () => {
     render(<QubitMetricHistoryModal chipId="64Q" qid="3" metricName="t1" metricUnit="us" />);
 
     expect(screen.getByText("2 executions with t1")).not.toBeNull();
     expect(last(mocks.executionCalls)).toBe("exec-new");
-    expect(mocks.memo).toHaveBeenCalled();
     expect(screen.queryByTitle(/Switch to/)).toBeNull();
   });
 
@@ -226,12 +218,11 @@ describe("CouplingMetricHistoryModal", () => {
     );
   }
 
-  it("shows the direction toggle and no result notes", () => {
+  it("shows the direction toggle", () => {
     renderCoupling();
 
     expect(screen.getByTitle("Switch to 1-0")).not.toBeNull();
     expect(screen.getByText("2 executions with zx90_gate_fidelity")).not.toBeNull();
-    expect(mocks.memo).not.toHaveBeenCalled();
   });
 
   it("refetches the reversed direction and keeps the toggle in the empty state", () => {

@@ -22,7 +22,6 @@ import { FlowClient } from "./api/resources/flow/client/Client.js";
 import { ForumClient } from "./api/resources/forum/client/Client.js";
 import { MetricScriptClient } from "./api/resources/metricScript/client/Client.js";
 import { MetricsClient } from "./api/resources/metrics/client/Client.js";
-import { NoteClient } from "./api/resources/note/client/Client.js";
 import { NotificationClient } from "./api/resources/notification/client/Client.js";
 import { PluginsClient } from "./api/resources/plugins/client/Client.js";
 import { ProjectsClient } from "./api/resources/projects/client/Client.js";
@@ -68,7 +67,6 @@ export class QDashApiClient {
     protected _plugins: PluginsClient | undefined;
     protected _flow: FlowClient | undefined;
     protected _metrics: MetricsClient | undefined;
-    protected _note: NoteClient | undefined;
     protected _notification: NotificationClient | undefined;
     protected _cryostat: CryostatClient | undefined;
     protected _cooldown: CooldownClient | undefined;
@@ -171,10 +169,6 @@ export class QDashApiClient {
 
     public get metrics(): MetricsClient {
         return (this._metrics ??= new MetricsClient(this._options));
-    }
-
-    public get note(): NoteClient {
-        return (this._note ??= new NoteClient(this._options));
     }
 
     public get notification(): NotificationClient {

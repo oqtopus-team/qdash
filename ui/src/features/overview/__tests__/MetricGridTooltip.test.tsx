@@ -17,26 +17,25 @@ vi.mock("@/hooks/useTopologyConfig", () => ({
   }),
 }));
 
-const pinnedNote = {
-  targetId: "0",
-  content: "Drifting since the last cooldown",
-  username: "alice",
-  updatedAt: "2026-11-01T00:00:00Z",
+const forumLink = {
+  id: "post-1",
+  number: 12,
+  title: "Drifting since the last cooldown",
+  replyCount: 2,
 };
 
 describe("metric grid tooltips", () => {
   afterEach(cleanup);
 
-  it("shows the qubit value and pinned summary when a cell receives keyboard focus", () => {
+  it("shows the qubit value and linked forum topics when a cell receives keyboard focus", () => {
     render(
       <QubitMetricGrid
         metricData={{ "0": { value: 12.3456 } }}
         unit="us"
         topologyId="square"
         colors={["#000000", "#ffffff"]}
-        targetNotedQids={new Set(["0"])}
-        targetNotesByTarget={{ "0": pinnedNote }}
-        metricKey="t1"
+        forumLinkedQids={{ "0": null }}
+        forumLinksByTarget={{ "0": [forumLink] }}
         onQubitClick={vi.fn()}
       />,
     );
@@ -46,21 +45,20 @@ describe("metric grid tooltips", () => {
 
     const tooltip = screen.getByRole("tooltip");
     expect(tooltip.textContent).toContain("Q0: 12.3456 us");
-    expect(tooltip.textContent).toContain("Drifting since the last cooldown");
+    expect(tooltip.textContent).toContain("#12 Drifting since the last cooldown");
     expect(cell.getAttribute("aria-describedby")).toBe(tooltip.id);
 
     fireEvent.keyDown(cell, { key: "Escape" });
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
-  it("shows only the value header for a coupling without notes", () => {
+  it("shows only the value header for a coupling without forum topics", () => {
     render(
       <CouplingMetricGrid
         metricData={{ "0-1": { value: 0.9912 } }}
         unit="%"
         topologyId="square"
         colors={["#000000", "#ffffff"]}
-        metricKey="cz_fidelity"
         onCouplingClick={vi.fn()}
       />,
     );
@@ -77,9 +75,8 @@ describe("metric grid tooltips", () => {
         unit="us"
         topologyId="square"
         colors={["#000000", "#ffffff"]}
-        targetNotedQids={new Set(["0"])}
-        targetNotesByTarget={{ "0": pinnedNote }}
-        metricKey="t1"
+        forumLinkedQids={{ "0": null }}
+        forumLinksByTarget={{ "0": [forumLink] }}
         onQubitClick={vi.fn()}
       />,
     );
@@ -129,7 +126,6 @@ describe("metric grid tooltips", () => {
             unit="us"
             topologyId="square"
             colors={["#000000", "#ffffff"]}
-            metricKey="t1"
             onQubitClick={vi.fn()}
           />
         </div>,

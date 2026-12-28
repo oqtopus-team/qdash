@@ -12,6 +12,4 @@ export interface UpdateChipRequest {
     chip_id: string;
     topology_id?: string | null;
     activity_status?: QDashApi.UpdateChipRequestActivityStatus | null;
-    /** Free-form note text (overwrites note.content) */
-    note?: string | null;
 }

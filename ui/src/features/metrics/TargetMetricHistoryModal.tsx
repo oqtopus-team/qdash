@@ -15,7 +15,6 @@ import { useManualOverrides } from "@/hooks/useManualOverrides";
 import { LineageButton } from "@/features/provenance/ParameterLineageDialog";
 import { TaskResultEvaluations } from "@/features/evaluations/TaskResultEvaluations";
 import { TaskResultThreads } from "@/features/forum/TaskResultThreads";
-import { TaskResultMemo } from "./TaskResultMemo";
 import { TaskResultExcludeButton } from "./TaskResultExcludeButton";
 import type { CompactMetricPoint } from "@/schemas";
 import type { TaskChatContext } from "@/types/agentChat";
@@ -103,7 +102,6 @@ export function TargetMetricHistoryModal({
   const { openMiniChat } = useChatDock();
   const manualOverrides = useManualOverrides(chipId, qid);
   // The coupling modal predates result notes; only the qubit modal shows them.
-  const showsMemo = targetKind === "qubit";
 
   const history = useMemo(() => points || [], [points]);
 
@@ -478,13 +476,8 @@ export function TargetMetricHistoryModal({
         <TaskParametersTables
           task={selectedTask}
           outputOverrides={manualOverrides}
-          className={`flex flex-col gap-2 mt-2 ${showsMemo ? "" : "mb-6"}`}
+          className="flex flex-col gap-2 mt-2 mb-6"
         />
-      )}
-
-      {/* Notes (above threads) */}
-      {showsMemo && selectedTask?.task_id && (
-        <TaskResultMemo taskId={selectedTask.task_id} chipId={chipId} />
       )}
 
       {/* Forum threads about this result */}

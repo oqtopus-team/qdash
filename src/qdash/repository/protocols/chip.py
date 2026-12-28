@@ -11,7 +11,6 @@ from qdash.repository.types import (
     ChipMetricsSummaryDict,
     ChipSummaryDict,
     EntityBriefDict,
-    EntityRecordDict,
     MetricHeatmapDict,
 )
 
@@ -157,11 +156,11 @@ class ChipRepository(Protocol):
         limit: int = 50,
         offset: int = 0,
         qids: list[str] | None = None,
-    ) -> tuple[list[EntityRecordDict], int]:
+    ) -> tuple[list[EntityBriefDict], int]:
         """List qubits with pagination."""
         ...
 
-    def find_qubit(self, project_id: str, chip_id: str, qid: str) -> EntityRecordDict | None:
+    def find_qubit(self, project_id: str, chip_id: str, qid: str) -> EntityBriefDict | None:
         """Find a single qubit."""
         ...
 
@@ -171,13 +170,13 @@ class ChipRepository(Protocol):
         chip_id: str,
         limit: int = 100,
         offset: int = 0,
-    ) -> tuple[list[EntityRecordDict], int]:
+    ) -> tuple[list[EntityBriefDict], int]:
         """List couplings with pagination."""
         ...
 
     def find_coupling(
         self, project_id: str, chip_id: str, coupling_id: str
-    ) -> EntityRecordDict | None:
+    ) -> EntityBriefDict | None:
         """Find a single coupling."""
         ...
 

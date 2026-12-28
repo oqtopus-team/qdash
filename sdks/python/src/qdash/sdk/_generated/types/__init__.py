@@ -196,7 +196,6 @@ from .chip_config_result_status import ChipConfigResultStatus
 from .chip_dates_response import ChipDatesResponse
 from .chip_deletion_impact_response import ChipDeletionImpactResponse
 from .chip_metrics_response import ChipMetricsResponse
-from .chip_notes_summary_response import ChipNotesSummaryResponse
 from .chip_response import ChipResponse
 from .chip_response_activity_status import ChipResponseActivityStatus
 from .color_range import ColorRange
@@ -379,7 +378,6 @@ from .list_forum_posts_response import ListForumPostsResponse
 from .list_metric_script_templates_response import ListMetricScriptTemplatesResponse
 from .list_metric_scripts_response import ListMetricScriptsResponse
 from .list_mux_response import ListMuxResponse
-from .list_note_events_response import ListNoteEventsResponse
 from .list_notifications_response import ListNotificationsResponse
 from .list_plugin_agent_tools_response import ListPluginAgentToolsResponse
 from .list_plugins_response import ListPluginsResponse
@@ -471,11 +469,7 @@ from .mux_task_output_parameters_value_calibrated_at_database_updates_item impor
 )
 from .mux_task_output_parameters_value_calibrated_at_source import MuxTaskOutputParametersValueCalibratedAtSource
 from .next_action_response import NextActionResponse
-from .note_comment_model import NoteCommentModel
-from .note_comment_request import NoteCommentRequest
-from .note_event_response import NoteEventResponse
 from .note_model import NoteModel
-from .note_upsert_request import NoteUpsertRequest
 from .notification_response import NotificationResponse
 from .numeric_bounds import NumericBounds
 from .one_qubit_step import OneQubitStep
@@ -600,7 +594,6 @@ from .stop_agent_session_response_outcome import StopAgentSessionResponseOutcome
 from .success_response import SuccessResponse
 from .system_role import SystemRole
 from .tag import Tag
-from .target_note_entry import TargetNoteEntry
 from .task import Task
 from .task_call import TaskCall
 from .task_call_on_failure import TaskCallOnFailure
@@ -616,7 +609,6 @@ from .task_input_parameters_value_calibrated_at_source import TaskInputParameter
 from .task_invocation import TaskInvocation
 from .task_knowledge_response import TaskKnowledgeResponse
 from .task_knowledge_summary_response import TaskKnowledgeSummaryResponse
-from .task_note_entry import TaskNoteEntry
 from .task_output_parameters_value import TaskOutputParametersValue
 from .task_output_parameters_value_calibrated_at import TaskOutputParametersValueCalibratedAt
 from .task_output_parameters_value_calibrated_at_database_updates_item import (
@@ -894,7 +886,6 @@ __all__ = [
     "ChipDatesResponse",
     "ChipDeletionImpactResponse",
     "ChipMetricsResponse",
-    "ChipNotesSummaryResponse",
     "ChipResponse",
     "ChipResponseActivityStatus",
     "ColorRange",
@@ -1077,7 +1068,6 @@ __all__ = [
     "ListMetricScriptTemplatesResponse",
     "ListMetricScriptsResponse",
     "ListMuxResponse",
-    "ListNoteEventsResponse",
     "ListNotificationsResponse",
     "ListPluginAgentToolsResponse",
     "ListPluginsResponse",
@@ -1157,11 +1147,7 @@ __all__ = [
     "MuxTaskOutputParametersValueCalibratedAtDatabaseUpdatesItem",
     "MuxTaskOutputParametersValueCalibratedAtSource",
     "NextActionResponse",
-    "NoteCommentModel",
-    "NoteCommentRequest",
-    "NoteEventResponse",
     "NoteModel",
-    "NoteUpsertRequest",
     "NotificationResponse",
     "NumericBounds",
     "OneQubitStep",
@@ -1284,7 +1270,6 @@ __all__ = [
     "SuccessResponse",
     "SystemRole",
     "Tag",
-    "TargetNoteEntry",
     "Task",
     "TaskCall",
     "TaskCallOnFailure",
@@ -1300,7 +1285,6 @@ __all__ = [
     "TaskInvocation",
     "TaskKnowledgeResponse",
     "TaskKnowledgeSummaryResponse",
-    "TaskNoteEntry",
     "TaskOutputParametersValue",
     "TaskOutputParametersValueCalibratedAt",
     "TaskOutputParametersValueCalibratedAtDatabaseUpdatesItem",

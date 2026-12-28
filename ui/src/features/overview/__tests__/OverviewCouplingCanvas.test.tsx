@@ -45,7 +45,6 @@ function renderCanvas(props: Partial<Parameters<typeof OverviewCouplingCanvas>[0
       unit="%"
       topologyId="square"
       colors={["#440154", "#fde724"]}
-      metricKey="zx90"
       {...props}
     />,
   );
@@ -81,7 +80,7 @@ describe("OverviewCouplingCanvas", () => {
     expect(fireEvent.wheel(heatmap(), { deltaY: 120 })).toBe(true);
   });
 
-  it("draws note and forum markers on the annotated couplings", () => {
+  it("draws a forum marker on the linked coupling", () => {
     const { rerender } = renderCanvas();
     const plain = frame().fills;
 
@@ -92,15 +91,13 @@ describe("OverviewCouplingCanvas", () => {
         unit="%"
         topologyId="square"
         colors={["#440154", "#fde724"]}
-        metricKey="zx90"
-        targetNotedTargets={new Set(["0-1"])}
         forumLinkedTargets={{ "1-2": "bug" }}
         forumLabels={[{ id: "bug", label: "Bug", description: "", color: "#abcdef" }]}
       />,
     );
 
     const annotated = frame();
-    expect(annotated.fills).toBe(plain + 2);
+    expect(annotated.fills).toBe(plain + 1);
     expect(annotated.fillStyles).toContain("#abcdef");
   });
 
@@ -196,7 +193,6 @@ describe("OverviewCouplingCanvas", () => {
         unit="%"
         topologyId="square"
         colors={["#440154", "#fde724"]}
-        metricKey="zx90"
         reverseDirection
         onCouplingClick={onCouplingClick}
       />,

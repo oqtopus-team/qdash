@@ -288,10 +288,6 @@ export class QDashConnectionCore {
     return this.read((o) => this.api.task.getTaskResult({ task_id: taskId }, o));
   }
 
-  getTaskNote(taskId: string): Promise<QDashApi.NoteModel> {
-    return this.read((o) => this.api.note.getTaskNote({ task_id: taskId }, o));
-  }
-
   listTasks(backend?: string): Promise<QDashApi.ListTaskResponse> {
     return this.read((o) => this.api.task.listTasks(defined({ backend }), o));
   }

@@ -5,15 +5,8 @@ import { CouplingMetricHistoryModal } from "@/features/metrics/CouplingMetricHis
 import { QubitMetricHistoryModal } from "@/features/metrics/QubitMetricHistoryModal";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 
-import {
-  MetricNotePanel,
-  type NoteEntry,
-  type NoteEntryWithMetric,
-  type TargetNoteEntry,
-} from "./MetricNotePanel";
-import type { GetChipNotesSummaryParams } from "@/schemas";
-import type { MentionCandidate } from "@/components/ui/MarkdownEditor";
-import { formatNoteTarget } from "@/features/overview/targetForumLinks";
+import { LinkedForumPanel } from "./LinkedForumPanel";
+import { formatTargetLabel } from "./targetForumLinks";
 
 interface OverviewMetricModalProps {
   chipId: string;
@@ -26,24 +19,14 @@ interface OverviewMetricModalProps {
   metricScale?: number;
   startAt?: string | null;
   endAt?: string | null;
-  /** Cooldown scope identifiers for metric notes. */
+  /** Limits the linked forum topics to one cooldown. */
   cooldownId?: string | null;
-  cooldownLabel?: string | null;
-  noteScopeParams?: GetChipNotesSummaryParams;
-  /** Target-level note for this qubit/coupling, if any. */
-  targetNote?: TargetNoteEntry;
-  /** Legacy metric note for this exact (target, metric) pair, if any. */
-  legacyMetricNote?: NoteEntry;
-  /** Legacy metric notes for the same target. */
-  legacyMetricNotes?: NoteEntryWithMetric[];
-  mentionCandidates?: MentionCandidate[];
   onClose: () => void;
 }
 
 /**
  * Full-screen modal that opens from an Overview cell click. The body is split
- * between the metric-history view and an inline target-note panel so that
- * users can inspect history and edit shared qubit/coupling context.
+ * between the metric-history view and the forum topics linked to the target.
  */
 export function OverviewMetricModal({
   chipId,
@@ -55,12 +38,6 @@ export function OverviewMetricModal({
   startAt,
   endAt,
   cooldownId,
-  cooldownLabel,
-  noteScopeParams,
-  targetNote,
-  legacyMetricNote,
-  legacyMetricNotes,
-  mentionCandidates,
   onClose,
 }: OverviewMetricModalProps) {
   const isCoupling = targetId.includes("-");
@@ -75,10 +52,10 @@ export function OverviewMetricModal({
         <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-base-300 flex items-center justify-between">
           <div className="min-w-0 flex-1">
             <DialogTitle className="text-sm font-medium truncate">
-              {formatNoteTarget(targetId)} · {metricTitle}
+              {formatTargetLabel(targetId)} · {metricTitle}
             </DialogTitle>
             <DialogDescription className="text-sm text-base-content/70 mt-0.5">
-              Metric history, per-task notes, and shared target context.
+              Metric history and linked forum discussions.
             </DialogDescription>
           </div>
           <button
@@ -91,7 +68,7 @@ export function OverviewMetricModal({
           </button>
         </div>
 
-        {/* Body — history (main) + metric note (side/top panel) */}
+        {/* Body — history (main) + linked forum topics (side/top panel) */}
         <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-y-auto lg:overflow-hidden">
           <div className="w-full flex-none min-w-0 lg:flex-1 lg:min-h-0 lg:overflow-auto p-3 sm:p-6 order-2 lg:order-1">
             {isCoupling ? (
@@ -117,20 +94,8 @@ export function OverviewMetricModal({
             )}
           </div>
 
-          <div className="order-1 lg:order-2 w-full lg:w-[360px] lg:min-w-[320px] lg:max-w-[400px] border-b lg:border-b-0 border-base-300 flex-shrink-0">
-            <MetricNotePanel
-              chipId={chipId}
-              targetId={targetId}
-              metricKey={metricKey}
-              metricTitle={metricTitle}
-              cooldownId={cooldownId}
-              cooldownLabel={cooldownLabel}
-              noteScopeParams={noteScopeParams}
-              existing={targetNote}
-              legacyMetricNote={legacyMetricNote}
-              legacyMetricNotes={legacyMetricNotes}
-              mentionCandidates={mentionCandidates}
-            />
+          <div className="order-1 lg:order-2 w-full lg:w-[360px] lg:min-w-[320px] lg:max-w-[400px] border-b lg:border-b-0 lg:border-l border-base-300 bg-base-200/40 p-4 lg:overflow-auto flex-shrink-0">
+            <LinkedForumPanel chipId={chipId} targetId={targetId} cooldownId={cooldownId} />
           </div>
         </div>
 

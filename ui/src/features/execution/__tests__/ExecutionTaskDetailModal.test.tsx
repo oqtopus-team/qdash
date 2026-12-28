@@ -44,7 +44,6 @@ vi.mock("@/features/evaluations/TaskResultEvaluations", () => ({
   TaskResultEvaluations: () => null,
 }));
 vi.mock("@/features/forum/TaskResultThreads", () => ({ TaskResultThreads: () => null }));
-vi.mock("@/features/metrics/TaskResultMemo", () => ({ TaskResultMemo: () => null }));
 
 afterEach(() => {
   cleanup();

@@ -22,16 +22,6 @@ Run migrations with:
     python -m qdash.dbmodel.migration backfill-user-id          # dry-run
     python -m qdash.dbmodel.migration backfill-user-id --execute  # execute
 
-    python -m qdash.dbmodel.migration metric-notes-to-target-notes          # dry-run
-    python -m qdash.dbmodel.migration metric-notes-to-target-notes --execute  # execute
-
-    python -m qdash.dbmodel.migration metric-notes-to-latest-cooldown-target-notes          # dry-run
-    python -m qdash.dbmodel.migration metric-notes-to-latest-cooldown-target-notes --execute  # execute
-    python -m qdash.dbmodel.migration metric-notes-to-latest-cooldown-target-notes --execute --delete-source  # migrate then delete source metric notes
-
-    python -m qdash.dbmodel.migration legacy-target-notes-to-comments          # dry-run
-    python -m qdash.dbmodel.migration legacy-target-notes-to-comments --execute  # execute
-
     python -m qdash.dbmodel.migration backfill-forum-thread-numbers          # dry-run
     python -m qdash.dbmodel.migration backfill-forum-thread-numbers --execute  # execute
 
@@ -71,13 +61,6 @@ from qdash.dbmodel.migration.forum import (
     migrate_backfill_forum_thread_numbers,
     migrate_forum_status,
 )
-from qdash.dbmodel.migration.notes import (
-    MIGRATED_METRIC_NOTES_MARKER,
-    MIGRATED_METRIC_NOTES_TO_LATEST_CD_MARKER,
-    migrate_legacy_target_notes_to_comments,
-    migrate_metric_notes_to_latest_cooldown_target_notes,
-    migrate_metric_notes_to_target_notes,
-)
 from qdash.dbmodel.migration.renames import (
     AGENT_CAMPAIGN_COMMITS_COLLECTION,
     AGENT_CANDIDATE_SET_COMMITS_COLLECTION,
@@ -108,8 +91,6 @@ __all__ = [
     "BATCH_SIZE",
     "DATABASE_MIGRATIONS",
     "IMPORT_USER_FLOWS_MIGRATION_ID",
-    "MIGRATED_METRIC_NOTES_MARKER",
-    "MIGRATED_METRIC_NOTES_TO_LATEST_CD_MARKER",
     "MIGRATION_LOCK_LEASE",
     "RENAME_AGENT_CANDIDATE_SET_COMMITS_MIGRATION_ID",
     "RENAME_CALIBRATION_RUN_COLLECTIONS_MIGRATION_ID",
@@ -124,9 +105,6 @@ __all__ = [
     "migrate_fix_invalid_fidelity",
     "migrate_forum_status",
     "migrate_import_user_flows",
-    "migrate_legacy_target_notes_to_comments",
-    "migrate_metric_notes_to_latest_cooldown_target_notes",
-    "migrate_metric_notes_to_target_notes",
     "migrate_prepare_run_scope",
     "migrate_remove_best_data",
     "migrate_remove_coupling_from_qubit",

@@ -565,9 +565,8 @@ def record_chip(rec: Recorder, chip_id: str) -> tuple[list[str], list[str]]:
     for coupling_id in couplings:
         rec.get(f"{base}/couplings/{coupling_id}")
         rec.try_get(f"/calibrations/manual-edits/{coupling_id}", {"chip_id": chip_id})
-    for name in ("metrics/summary", "note", "deletion-impact"):
+    for name in ("metrics/summary", "deletion-impact"):
         rec.try_get(f"{base}/{name}")
-    rec.try_get(f"{base}/notes-summary", record_as_any=True)
 
     metrics_path = f"/metrics/chips/{chip_id}"
     for mode in ("latest", "best", "average"):
@@ -683,7 +682,6 @@ def record_task_results(
             continue
         details.append(detail)
         add_figure_count(figure_counts, task_id, count_paths(detail.get("figure_path")))
-        rec.try_get(f"/task-results/{task_id}/note")
         rec.try_get("/evaluations", {"task_id": task_id}, record_as_any=True)
         for key in ("figure_path", "json_figure_path", "raw_data_path"):
             for path in detail.get(key) or []:

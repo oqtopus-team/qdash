@@ -26,7 +26,6 @@ const baseChip: ChipResponse = {
   size: 64,
   topology_id: "square-lattice-mux-64",
   activity_status: "active",
-  note: { content: "Batch A" },
 } as ChipResponse;
 
 /** Renders the modal inside a fresh query client. */
@@ -68,18 +67,6 @@ describe("ChipManageModal settings form", () => {
       "square-lattice-mux-64",
     );
     expect((screen.getByLabelText("Activity status") as HTMLSelectElement).value).toBe("active");
-    expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Batch A");
-  });
-
-  it("associates the note with its last editor hint", () => {
-    chipData = { ...baseChip, note: { content: "Batch A", updated_by: "alice" } } as ChipResponse;
-    renderModal();
-
-    const note = screen.getByLabelText("Note");
-    expect(note.getAttribute("aria-describedby")?.split(" ")).toContain("chip-manage-note-hint");
-    expect(document.getElementById("chip-manage-note-hint")?.textContent).toContain(
-      "Last edited by alice",
-    );
   });
 
   it("submits normalized values and maps them to UpdateChipRequest", async () => {
@@ -89,13 +76,12 @@ describe("ChipManageModal settings form", () => {
     fireEvent.change(screen.getByLabelText("Activity status"), {
       target: { value: "inactive" },
     });
-    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Batch B" } });
     save();
 
     await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
     expect(updateMutateAsync).toHaveBeenCalledWith({
       chipId: "chip-1",
-      data: { topology_id: null, activity_status: "inactive", note: "Batch B" },
+      data: { topology_id: null, activity_status: "inactive" },
     });
   });
 
@@ -109,19 +95,6 @@ describe("ChipManageModal settings form", () => {
 
     await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
     expect(updateMutateAsync.mock.calls[0][0].data.topology_id).toBe("square-lattice-mux-16");
-  });
-
-  it("shows a field error for a note that is too long and does not submit", async () => {
-    renderModal();
-    const note = screen.getByLabelText("Note");
-
-    fireEvent.change(note, { target: { value: "x".repeat(5001) } });
-    save();
-
-    const error = await screen.findByText("Note must be 5000 characters or fewer");
-    expect(note.getAttribute("aria-invalid")).toBe("true");
-    expect(note.getAttribute("aria-describedby")?.split(" ")).toContain(error.id);
-    expect(updateMutateAsync).not.toHaveBeenCalled();
   });
 
   it("shows a field error for an invalid activity status and does not submit", async () => {
@@ -149,26 +122,24 @@ describe("ChipManageModal settings form", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toBe("boom");
-    expect(screen.getByLabelText("Note").getAttribute("aria-invalid")).toBe("false");
+    expect(screen.getByLabelText("Topology ID").getAttribute("aria-invalid")).toBe("false");
   });
 
   it("resets the form when the chip changes", async () => {
     const { rerender } = renderModal();
-    fireEvent.change(screen.getByLabelText("Note"), { target: { value: "Unsaved edit" } });
+    fireEvent.change(screen.getByLabelText("Topology ID"), { target: { value: "Unsaved edit" } });
 
     chipData = {
       ...baseChip,
       chip_id: "chip-2",
       topology_id: null,
       activity_status: "inactive",
-      note: { content: "Other chip" },
     } as ChipResponse;
     rerender("chip-2");
 
     await waitFor(() =>
-      expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Other chip"),
+      expect((screen.getByLabelText("Topology ID") as HTMLInputElement).value).toBe(""),
     );
-    expect((screen.getByLabelText("Topology ID") as HTMLInputElement).value).toBe("");
     expect((screen.getByLabelText("Activity status") as HTMLSelectElement).value).toBe("inactive");
   });
 
@@ -179,11 +150,13 @@ describe("ChipManageModal settings form", () => {
     save();
     expect((await screen.findByRole("alert")).textContent).toBe("boom");
 
-    chipData = { ...baseChip, chip_id: "chip-2", note: { content: "Other chip" } } as ChipResponse;
+    chipData = { ...baseChip, chip_id: "chip-2", topology_id: "other-topology" } as ChipResponse;
     rerender("chip-2");
 
     await waitFor(() =>
-      expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Other chip"),
+      expect((screen.getByLabelText("Topology ID") as HTMLInputElement).value).toBe(
+        "other-topology",
+      ),
     );
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -201,10 +174,12 @@ describe("ChipManageModal settings form", () => {
     save();
     await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
 
-    chipData = { ...baseChip, chip_id: "chip-2", note: { content: "Other chip" } } as ChipResponse;
+    chipData = { ...baseChip, chip_id: "chip-2", topology_id: "other-topology" } as ChipResponse;
     rerender("chip-2");
     await waitFor(() =>
-      expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Other chip"),
+      expect((screen.getByLabelText("Topology ID") as HTMLInputElement).value).toBe(
+        "other-topology",
+      ),
     );
 
     await act(async () => {
@@ -226,16 +201,20 @@ describe("ChipManageModal settings form", () => {
     save();
     await waitFor(() => expect(updateMutateAsync).toHaveBeenCalledTimes(1));
 
-    chipData = { ...baseChip, chip_id: "chip-2", note: { content: "Other chip" } } as ChipResponse;
+    chipData = { ...baseChip, chip_id: "chip-2", topology_id: "other-topology" } as ChipResponse;
     rerender("chip-2");
     await waitFor(() =>
-      expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Other chip"),
+      expect((screen.getByLabelText("Topology ID") as HTMLInputElement).value).toBe(
+        "other-topology",
+      ),
     );
 
     chipData = { ...baseChip };
     rerender("chip-1");
     await waitFor(() =>
-      expect((screen.getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Batch A"),
+      expect((screen.getByLabelText("Topology ID") as HTMLInputElement).value).toBe(
+        "square-lattice-mux-64",
+      ),
     );
 
     await act(async () => {

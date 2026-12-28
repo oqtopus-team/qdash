@@ -19,7 +19,6 @@ import { useManualOverrides } from "@/hooks/useManualOverrides";
 import { LineageButton } from "@/features/provenance/ParameterLineageDialog";
 import { TaskResultEvaluations } from "@/features/evaluations/TaskResultEvaluations";
 import { TaskResultThreads } from "@/features/forum/TaskResultThreads";
-import { TaskResultMemo } from "@/features/metrics/TaskResultMemo";
 import type { TaskChatContext } from "@/types/agentChat";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { LazyDockedChatPanel } from "@/features/chat/LazyDockedChatPanel";
@@ -412,10 +411,6 @@ export function TargetTaskHistoryModal({
       )}
 
       <TaskWarningsPanel warnings={selectedTask?.warnings} className="mt-2" />
-
-      {selectedTask?.task_id && (
-        <TaskResultMemo taskId={selectedTask.task_id} chipId={chipId} hideWhenEmpty />
-      )}
 
       {/* Parameters */}
       {selectedTask && (

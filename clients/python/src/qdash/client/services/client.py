@@ -89,7 +89,6 @@ from qdash.client.services.models import (
     MetricScriptResponse,
     MetricScriptUpdateRequest,
     MetricScriptValidateResponse,
-    NoteModel,
     ParameterHistoryResponse,
     ParameterVersionResponse,
     ProjectResponse,
@@ -1522,25 +1521,9 @@ class QDashClient:
                 )
             self._sleep(poll_interval_seconds)
 
-    def get_task_note(self, task_id: str) -> NoteModel:
-        response = self._request("GET", f"/task-results/{task_id}/note")
-        return self._validate_model_payload(NoteModel, response.data)
-
     def cancel_execution(self, flow_run_id: str) -> CancelExecutionResponse:
         response = self._request("POST", f"/executions/{flow_run_id}/cancel", json={})
         return self._validate_model_payload(CancelExecutionResponse, response.data)
-
-    def upsert_task_note(self, task_id: str, *, content: str) -> NoteModel:
-        response = self._request(
-            "PUT",
-            f"/task-results/{task_id}/note",
-            json={"content": content},
-        )
-        return self._validate_model_payload(NoteModel, response.data)
-
-    def delete_task_note(self, task_id: str) -> SuccessResponse:
-        response = self._request("DELETE", f"/task-results/{task_id}/note", json={})
-        return self._validate_model_payload(SuccessResponse, response.data)
 
     def set_task_result_excluded(
         self,

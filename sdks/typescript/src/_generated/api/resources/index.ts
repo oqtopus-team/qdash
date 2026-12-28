@@ -48,8 +48,6 @@ export * from "./metricScript/types/index.js";
 export * from "./metrics/client/requests/index.js";
 export * as metrics from "./metrics/index.js";
 export * from "./metrics/types/index.js";
-export * from "./note/client/requests/index.js";
-export * as note from "./note/index.js";
 export * from "./notification/client/requests/index.js";
 export * as notification from "./notification/index.js";
 export * from "./plugins/client/requests/index.js";

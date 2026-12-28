@@ -229,6 +229,26 @@ together:
   (unless `--skip-migrations` is passed). Stop old API and worker processes before upgrading and
   back up MongoDB beforehand; older releases do not read the renamed collections after rollback.
 
+#### Standalone notes removed in favor of Forum
+
+Chip notes, pinned target summaries, metric notes, and task-result notes are removed; use Forum
+topics linked to a chip, qubit, coupling, or task result instead. Cryostat and cool-down notes stay.
+
+- **API**: The `/chips/{chip_id}/note`, `/chips/{chip_id}/notes-summary`,
+  `/chips/{chip_id}/note-events`, `/note-events/*`, `/task-results/{task_id}/note`, and qubit and
+  coupling `note` and `metric-notes` endpoints are gone. Chip, qubit, and coupling responses no
+  longer carry `note` or `metric_notes`, and `PATCH /chips/{chip_id}` rejects `note` and other unknown fields
+  with HTTP 422.
+- **SDKs, `qdash-client`, and `pi-qdash`**: The note operations are removed, including
+  `QDashClient.get_task_note`, `upsert_task_note`, and `delete_task_note`, and the `task_note`
+  query kind of `pi-qdash`.
+- **Migration CLI**: `metric-notes-to-target-notes`,
+  `metric-notes-to-latest-cooldown-target-notes`, and `legacy-target-notes-to-comments` are
+  removed.
+- **Existing data**: Nothing is copied to Forum. The `chip_note`, `target_note`, `metric_note`, and
+  `note_event` collections and the note fields on stored records stay in MongoDB, unread. Copy
+  anything you still need before upgrading.
+
 #### Rolling back
 
 Database migrations of 1.13.0 (including `rename-calibration-run-collections-v1` and

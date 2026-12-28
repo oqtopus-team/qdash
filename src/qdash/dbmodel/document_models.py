@@ -22,7 +22,6 @@ from qdash.dbmodel.calibration_session import (
 )
 from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.chip_history import ChipHistoryDocument
-from qdash.dbmodel.chip_note import ChipNoteDocument
 from qdash.dbmodel.cooldown import CooldownDocument
 from qdash.dbmodel.cooldown_wiring_event import CooldownWiringEventDocument
 from qdash.dbmodel.coupling import CouplingDocument
@@ -44,9 +43,7 @@ from qdash.dbmodel.forum import (
     ForumLabelDocument,
     ForumPostDocument,
 )
-from qdash.dbmodel.metric_note import MetricNoteDocument
 from qdash.dbmodel.metric_script import MetricScriptDocument
-from qdash.dbmodel.note_event import NoteEventDocument
 from qdash.dbmodel.notification import NotificationDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_execution_counter import ProjectExecutionCounterDocument
@@ -66,7 +63,6 @@ from qdash.dbmodel.qubit_history import QubitHistoryDocument
 from qdash.dbmodel.run import RunDocument
 from qdash.dbmodel.run_launch import RunLaunchDocument
 from qdash.dbmodel.tag import TagDocument
-from qdash.dbmodel.target_note import TargetNoteDocument
 from qdash.dbmodel.task import TaskDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.dbmodel.user import UserDocument
@@ -92,7 +88,6 @@ def document_models() -> list[Any]:
         TaskResultHistoryDocument,
         QubitDocument,
         ChipDocument,
-        ChipNoteDocument,
         TaskDocument,
         CouplingDocument,
         ProjectDocument,
@@ -118,13 +113,10 @@ def document_models() -> list[Any]:
         ForumPostDocument,
         ForumCounterDocument,
         ForumLabelDocument,
-        MetricNoteDocument,
-        TargetNoteDocument,
         EvaluationRunDocument,
         ExecutionTriageDocument,
         EvaluationDocument,
         EvaluationAssetDocument,
-        NoteEventDocument,
         NotificationDocument,
         CryostatDocument,
         DashboardDocument,

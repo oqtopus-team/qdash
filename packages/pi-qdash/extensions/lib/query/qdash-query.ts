@@ -47,7 +47,6 @@ export type QDashQueryParams = {
     | "timeseries"
     | "task_results"
     | "task_result"
-    | "task_note"
     | "qubit_latest"
     | "qubit_history"
     | "coupling_latest"
@@ -129,7 +128,6 @@ const QueryAction = Type.Union([
   Type.Literal("timeseries"),
   Type.Literal("task_results"),
   Type.Literal("task_result"),
-  Type.Literal("task_note"),
   Type.Literal("qubit_latest"),
   Type.Literal("qubit_history"),
   Type.Literal("coupling_latest"),
@@ -339,8 +337,6 @@ async function dispatchQuery(params: QDashQueryParams) {
       });
     case "task_result":
       return client.getTaskResult(requireValue(params.taskId, "taskId"));
-    case "task_note":
-      return client.getTaskNote(requireValue(params.taskId, "taskId"));
     case "qubit_latest":
       return client.getLatestQubitTaskResults(
         await defaultChipId(client, params.chipId),

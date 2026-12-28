@@ -1,5 +1,4 @@
 export type { CreateChipRequest } from "./CreateChipRequest.js";
-export type { DeleteChipNoteRequest } from "./DeleteChipNoteRequest.js";
 export type { DeleteChipRequest } from "./DeleteChipRequest.js";
 export type { GetChipCouplingRequest } from "./GetChipCouplingRequest.js";
 export type { GetChipDatesRequest } from "./GetChipDatesRequest.js";
@@ -7,7 +6,6 @@ export type { GetChipDeletionImpactRequest } from "./GetChipDeletionImpactReques
 export type { GetChipMetricHeatmapRequest } from "./GetChipMetricHeatmapRequest.js";
 export type { GetChipMetricsSummaryRequest } from "./GetChipMetricsSummaryRequest.js";
 export type { GetChipMuxRequest } from "./GetChipMuxRequest.js";
-export type { GetChipNoteRequest } from "./GetChipNoteRequest.js";
 export type { GetChipQubitRequest } from "./GetChipQubitRequest.js";
 export type { GetChipRequest } from "./GetChipRequest.js";
 export type { ListChipConfigSourcesRequest } from "./ListChipConfigSourcesRequest.js";
@@ -17,4 +15,3 @@ export type { ListChipQubitsRequest } from "./ListChipQubitsRequest.js";
 export type { ReanalyzeQubitSpectroscopyRequest } from "./ReanalyzeQubitSpectroscopyRequest.js";
 export type { ReanalyzeResonatorSpectroscopyRequest } from "./ReanalyzeResonatorSpectroscopyRequest.js";
 export type { UpdateChipRequest } from "./UpdateChipRequest.js";
-export type { UpsertChipNoteRequest } from "./UpsertChipNoteRequest.js";

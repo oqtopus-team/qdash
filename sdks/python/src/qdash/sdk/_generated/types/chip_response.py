@@ -6,7 +6,6 @@ import typing
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .chip_response_activity_status import ChipResponseActivityStatus
-from .note_model import NoteModel
 
 
 class ChipResponse(UniversalBaseModel):
@@ -34,6 +33,5 @@ class ChipResponse(UniversalBaseModel):
     installed_at: typing.Optional[dt.datetime] = None
     activity_status: typing.Optional[ChipResponseActivityStatus] = None
     current_cooldown_id: typing.Optional[str] = None
-    note: typing.Optional[NoteModel] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

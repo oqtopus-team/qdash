@@ -19,7 +19,6 @@ import { CalibrationGitHubSyncNotice } from "@/features/task-results/Calibration
 import { TaskResultHistoryNavigation } from "@/features/task-results/TaskResultHistoryNavigation";
 import type { CalibrationGitHubSync } from "@/schemas";
 import { ParametersTable } from "@/features/metrics/ParametersTable";
-import { TaskResultMemo } from "@/features/metrics/TaskResultMemo";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
 import { TaskWarningsBadge, TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import { InvestigateWithAiButton } from "@/features/chat/InvestigateWithAiButton";
@@ -403,7 +402,6 @@ export function TaskResultDetailPage({ taskId }: { taskId: string }) {
         taskName={taskResult.task_name}
         qid={taskResult.qid}
       />
-      <TaskResultMemo taskId={taskId} chipId={taskResult.chip_id} />
     </div>
   );
 }

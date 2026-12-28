@@ -13,7 +13,7 @@ import type { OverviewAnnotations } from "./useOverviewAnnotations";
 const SUMMARY_TOPOLOGY_VIEWPORT_CLASS = "grow rounded-md border border-base-300 bg-base-100/60 p-3";
 const SUMMARY_TOPOLOGY_HEADER_CLASS = "flex flex-wrap items-center justify-between gap-2 min-h-8";
 
-interface OverviewTargetSummariesCardProps {
+interface OverviewForumTopicsCardProps {
   isExpanded: boolean;
   onToggleExpanded: () => void;
   isReverseCouplingDirection: boolean;
@@ -24,8 +24,8 @@ interface OverviewTargetSummariesCardProps {
   onTargetClick: (targetId: string) => void;
 }
 
-/** Collapsible card with qubit and coupling topologies of the pinned target summaries. */
-export function OverviewTargetSummariesCard({
+/** Collapsible card with qubit and coupling topologies marking the targets with forum topics. */
+export function OverviewForumTopicsCard({
   isExpanded,
   onToggleExpanded,
   isReverseCouplingDirection,
@@ -34,20 +34,18 @@ export function OverviewTargetSummariesCard({
   colors,
   annotations,
   onTargetClick,
-}: OverviewTargetSummariesCardProps) {
+}: OverviewForumTopicsCardProps) {
   const {
     forumLabels,
     forumLinkedQids,
     forumLinkedCouplings,
     forumLinksByTarget,
-    notesByTarget,
-    targetNotesByTarget,
-    targetNotedQids,
-    targetNotedCouplings,
-    noteCouplingTopologyData,
+    couplingTopologyData,
   } = annotations;
   const [renderer] = useChipGridRenderer();
   const isCanvas = renderer === "canvas";
+  const linkedQubitCount = Object.keys(forumLinkedQids).length;
+  const linkedCouplingCount = Object.keys(forumLinkedCouplings).length;
 
   const qubitProps: QubitMetricGridProps = {
     metricData: null,
@@ -56,30 +54,22 @@ export function OverviewTargetSummariesCard({
     colors,
     maxCellSize: 48,
     presentation: "summary",
-    targetNotedQids,
     forumLinkedQids,
     forumLabels,
     forumLinksByTarget,
-    notesByTarget,
-    targetNotesByTarget,
-    metricKey: "",
     onQubitClick: onTargetClick,
   };
   const couplingProps: CouplingMetricGridProps = {
-    metricData: noteCouplingTopologyData,
+    metricData: couplingTopologyData,
     unit: "",
     topologyId,
     colors,
     maxCellSize: 48,
     presentation: "summary",
     reverseDirection: isReverseCouplingDirection,
-    targetNotedTargets: targetNotedCouplings,
     forumLinkedTargets: forumLinkedCouplings,
     forumLabels,
     forumLinksByTarget,
-    notesByTarget,
-    targetNotesByTarget,
-    metricKey: "",
     onCouplingClick: onTargetClick,
   };
 
@@ -89,22 +79,21 @@ export function OverviewTargetSummariesCard({
         type="button"
         className="flex w-full items-center gap-3 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary"
         aria-expanded={isExpanded}
-        aria-controls="overview-target-summaries"
+        aria-controls="overview-forum-topics"
         onClick={onToggleExpanded}
       >
         <div className="min-w-0 flex-1">
-          <h3 className="text-sm font-medium">Target Summaries</h3>
+          <h3 className="text-sm font-medium">Forum Topics by Target</h3>
           <p className="mt-0.5 text-sm text-base-content/60">
-            Pin shared context to individual qubits and couplings.
+            Open or start the forum discussions linked to individual qubits and couplings.
           </p>
         </div>
         <div className="hidden flex-wrap justify-end gap-2 sm:flex">
           <span className="badge badge-ghost badge-sm">
-            {targetNotedQids.size} qubit {targetNotedQids.size === 1 ? "note" : "notes"}
+            {linkedQubitCount} {linkedQubitCount === 1 ? "qubit" : "qubits"}
           </span>
           <span className="badge badge-ghost badge-sm">
-            {targetNotedCouplings.size} coupling{" "}
-            {targetNotedCouplings.size === 1 ? "note" : "notes"}
+            {linkedCouplingCount} {linkedCouplingCount === 1 ? "coupling" : "couplings"}
           </span>
         </div>
         <span className="text-xs font-medium text-primary">{isExpanded ? "Hide" : "Show"}</span>
@@ -116,12 +105,12 @@ export function OverviewTargetSummariesCard({
 
       {isExpanded && (
         <div
-          id="overview-target-summaries"
+          id="overview-forum-topics"
           className="mt-5 grid grid-cols-1 items-stretch gap-6 border-t border-base-300 pt-5 xl:grid-cols-2"
         >
           <div className="flex flex-col gap-2">
             <div className={SUMMARY_TOPOLOGY_HEADER_CLASS}>
-              <h4 className="text-sm font-medium">Qubit summaries</h4>
+              <h4 className="text-sm font-medium">Qubits</h4>
             </div>
             <div className={SUMMARY_TOPOLOGY_VIEWPORT_CLASS}>
               {isCanvas ? (
@@ -134,7 +123,7 @@ export function OverviewTargetSummariesCard({
           <div className="flex flex-col gap-2">
             <div className={SUMMARY_TOPOLOGY_HEADER_CLASS}>
               <div className="flex items-center gap-2">
-                <h4 className="text-sm font-medium">Coupling summaries</h4>
+                <h4 className="text-sm font-medium">Couplings</h4>
               </div>
               <CouplingDirectionToggle
                 isReverse={isReverseCouplingDirection}

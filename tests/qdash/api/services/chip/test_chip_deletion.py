@@ -6,7 +6,6 @@ import pytest
 from starlette.exceptions import HTTPException
 
 from qdash.api.services.chip import ChipService
-from qdash.datamodel.note import NoteModel
 from qdash.repository.chip_admin import (
     ChipDeletionCounts,
     ChipEntityCounts,
@@ -20,7 +19,7 @@ def _service(admin: MagicMock) -> ChipService:
 
 def _admin(*, exists: bool = True) -> MagicMock:
     admin = MagicMock(spec=MongoChipAdminRepository)
-    admin.find_global_note.return_value = NoteModel() if exists else None
+    admin.exists.return_value = exists
     return admin
 
 

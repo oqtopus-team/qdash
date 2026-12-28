@@ -31,15 +31,13 @@ const KIND_COPY: Record<
 > = {
   qubit: {
     title: "Qubit Metrics",
-    description:
-      "Click any qubit to update its pinned summary while inspecting the selected metric.",
+    description: "Click any qubit to inspect its metric history and linked forum discussions.",
     toggleMarginClass: "mb-5",
     listSpacingClass: "space-y-8",
   },
   coupling: {
     title: "Coupling Metrics",
-    description:
-      "Click any coupling to update its pinned summary while inspecting the selected metric.",
+    description: "Click any coupling to inspect its metric history and linked forum discussions.",
     toggleMarginClass: "mb-4",
     listSpacingClass: "space-y-6",
   },
@@ -130,17 +128,7 @@ export function OverviewMetricsCard({
   const copy = KIND_COPY[kind];
   const [renderer] = useChipGridRenderer();
   const isCanvas = renderer === "canvas";
-  const {
-    forumLabels,
-    forumLinkedQids,
-    forumLinkedCouplings,
-    forumLinksByTarget,
-    notesByMetric,
-    notesByTarget,
-    targetNotesByTarget,
-    targetNotedQids,
-    targetNotedCouplings,
-  } = annotations;
+  const { forumLabels, forumLinkedQids, forumLinkedCouplings, forumLinksByTarget } = annotations;
 
   // Read by each metric's click handler, which keeps one identity so the memoized grids
   // re-render only when their own data changes.
@@ -152,13 +140,6 @@ export function OverviewMetricsCard({
   const rows = useMemo(
     () =>
       metrics.map((m) => {
-        const noted = new Set(Object.keys(notesByMetric[m.key] ?? {}));
-        const crossMetricNoted = new Set<string>();
-        Object.keys(notesByTarget).forEach((targetId) => {
-          // Coupling IDs contain "-"; keep only targets of this card's kind.
-          if (targetId.includes("-") !== (kind === "coupling")) return;
-          if (!noted.has(targetId)) crossMetricNoted.add(targetId);
-        });
         const total =
           kind === "qubit"
             ? qubitCount
@@ -167,8 +148,6 @@ export function OverviewMetricsCard({
               : 0;
         return {
           m,
-          noted,
-          crossMetricNoted,
           cov: coverageOf(metricData[m.key], total),
           colorRange: resolveMetricColorRange(
             Object.values(metricData[m.key] ?? {}).map((v) => v.value),
@@ -179,13 +158,11 @@ export function OverviewMetricsCard({
           onClick: (targetId: string) => onTargetClickRef.current(targetId, m),
         };
       }),
-    [metrics, kind, notesByMetric, notesByTarget, metricData, qubitCount, colorRangeOverrides],
+    [metrics, kind, metricData, qubitCount, colorRangeOverrides],
   );
 
   const renderGrid = (
     m: MetricConfig,
-    noted: Set<string>,
-    crossMetricNoted: Set<string>,
     onClick: (targetId: string) => void,
     colorRange?: ColorRange | null,
   ) => {
@@ -196,15 +173,9 @@ export function OverviewMetricsCard({
         unit: m.unit,
         topologyId,
         colors,
-        notedQids: noted,
-        targetNotedQids,
         forumLinkedQids,
         forumLabels,
         forumLinksByTarget,
-        crossMetricNotedQids: crossMetricNoted,
-        notesByTarget,
-        targetNotesByTarget,
-        metricKey: m.key,
         onQubitClick: onClick,
       };
       return isCanvas ? (
@@ -220,15 +191,9 @@ export function OverviewMetricsCard({
       topologyId,
       colors,
       reverseDirection: isReverseCouplingDirection,
-      notedTargets: noted,
-      targetNotedTargets: targetNotedCouplings,
       forumLinkedTargets: forumLinkedCouplings,
       forumLabels,
       forumLinksByTarget,
-      crossMetricNotedTargets: crossMetricNoted,
-      notesByTarget,
-      targetNotesByTarget,
-      metricKey: m.key,
       onCouplingClick: onClick,
     };
     return isCanvas ? (
@@ -273,7 +238,7 @@ export function OverviewMetricsCard({
         </div>
       )}
       <div className={copy.listSpacingClass}>
-        {rows.map(({ m, noted, crossMetricNoted, cov, colorRange, onClick }) => {
+        {rows.map(({ m, cov, colorRange, onClick }) => {
           if (cov.current === 0 && !showEmptyMetrics) return null;
           return (
             <div
@@ -284,11 +249,6 @@ export function OverviewMetricsCard({
               <div className="flex flex-wrap items-center gap-2">
                 <h4 className="text-sm font-medium">{m.title}</h4>
                 <span className="badge badge-outline badge-sm">{m.unit}</span>
-                {noted.size > 0 && (
-                  <span className="badge badge-warning badge-sm">
-                    {noted.size} note{noted.size > 1 ? "s" : ""}
-                  </span>
-                )}
                 <div className="ml-auto">
                   <LinearGauge
                     value={cov.pct}
@@ -299,9 +259,7 @@ export function OverviewMetricsCard({
                 </div>
               </div>
               {cov.current === 0 ? (
-                <EmptyMetricDisclosure>
-                  {renderGrid(m, noted, crossMetricNoted, onClick)}
-                </EmptyMetricDisclosure>
+                <EmptyMetricDisclosure>{renderGrid(m, onClick)}</EmptyMetricDisclosure>
               ) : (
                 <div className="space-y-3">
                   {colorRange && (
@@ -317,13 +275,7 @@ export function OverviewMetricsCard({
                   )}
                   <div className="grid grid-cols-1 items-start gap-4 xl:grid-cols-3">
                     <div className="min-w-0 xl:col-span-2">
-                      {renderGrid(
-                        m,
-                        noted,
-                        crossMetricNoted,
-                        onClick,
-                        colorRange?.effective ?? null,
-                      )}
+                      {renderGrid(m, onClick, colorRange?.effective ?? null)}
                     </div>
                     <div className="min-w-0 xl:col-span-1">
                       <OverviewCdfChart

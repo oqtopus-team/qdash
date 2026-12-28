@@ -28,8 +28,6 @@ const parameter = (value, unit = "us") => ({
   task_id: "t1",
 });
 
-const note = { content: null, created_at: null, updated_at: null };
-
 // Representative API answers, with every field the API models serialize (nulls included).
 const ANSWERS = {
   "/chips": {
@@ -43,15 +41,14 @@ const ANSWERS = {
         installed_at: "2026-01-01T00:00:00Z",
         activity_status: "active",
         current_cooldown_id: null,
-        note,
       },
     ],
     total: 1,
   },
   "/chips/64Q/qubits": {
     qubits: [
-      { qid: "6", chip_id: "64Q", status: "pending", data: { t1: parameter(31.2) }, note, metric_notes: {} },
-      { qid: "7", chip_id: "64Q", status: "pending", data: {}, note, metric_notes: {} },
+      { qid: "6", chip_id: "64Q", status: "pending", data: { t1: parameter(31.2) } },
+      { qid: "7", chip_id: "64Q", status: "pending", data: {} },
     ],
     total: 64,
     limit: 2,

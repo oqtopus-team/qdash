@@ -579,27 +579,18 @@ def test_a_legacy_target_without_a_project_is_written_by_its_writer(init_db: Any
     assert harness.history(QUBIT)[0] == {"a": {"value": 2.0}}
 
 
-def test_status_and_note_writes_of_a_stale_document_keep_newer_data(init_db: Any) -> None:
-    from qdash.datamodel.note import NoteModel
-    from qdash.repository.note import MongoNoteRepository
+def test_a_status_write_of_a_stale_document_keep_newer_data(init_db: Any) -> None:
+    from qdash.dbmodel._calib_target import save_status
 
     harness = _mongo_harness()
     harness.seed(QUBIT, {"a": {"value": 1.0}})
-    stale = MongoNoteRepository().find_target(
-        project_id=PROJECT, chip_id="chip-1", target_type="qubit", target_id="0"
-    )
-    assert stale is not None
+    stale = _stored_qubit()
 
     harness.store.apply_parameters(QUBIT, {"a": {"value": 2.0}, "b": {"value": 3.0}}, WORKFLOW)
-    stale.note = NoteModel(content="drift")
-    stale.metric_notes = {"t1": NoteModel(content="noisy")}
-    MongoNoteRepository().save_target(stale)
-    QubitDocument.update_status(qid="0", chip_id="chip-1", status="calibrated")
+    save_status(stale, "calibrated")
 
     stored = _stored_qubit()
     assert stored.data == {"a": {"value": 2.0}, "b": {"value": 3.0}}
-    assert stored.note.content == "drift"
-    assert stored.metric_notes["t1"].content == "noisy"
     assert stored.status == "calibrated"
     assert stored.username == "alice"
 

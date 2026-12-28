@@ -14,7 +14,6 @@ from qdash.api.schemas.metric_script import MAX_REVISIONS
 from qdash.api.services import metric_script_service
 from qdash.common.config.topology import load_topology
 from qdash.common.utils.datetime import now
-from qdash.datamodel.note import NoteModel
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.chip import ChipDocument
@@ -98,7 +97,6 @@ def _task_result(
         output_parameters=outputs,
         output_parameter_names=list(outputs),
         note={},
-        user_note=NoteModel(),
         figure_path=[],
         json_figure_path=[],
         raw_data_path=[],

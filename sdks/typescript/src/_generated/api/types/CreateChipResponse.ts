@@ -14,6 +14,5 @@ export interface CreateChipResponse {
     installed_at?: (string | null) | undefined;
     activity_status?: QDashApi.CreateChipResponseActivityStatus | undefined;
     current_cooldown_id?: (string | null) | undefined;
-    note?: QDashApi.NoteModel | undefined;
     config?: (QDashApi.ChipConfigResult | null) | undefined;
 }

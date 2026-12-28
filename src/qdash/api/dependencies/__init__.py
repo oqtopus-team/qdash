@@ -58,7 +58,6 @@ from qdash.api.dependencies.flow import (
 from qdash.api.dependencies.forum import (
     get_agent_feedback_forum_service,
     get_forum_service,
-    get_note_service,
     get_notification_service,
 )
 from qdash.api.dependencies.metrics import (
@@ -168,7 +167,6 @@ __all__ = [
     "get_metric_script_repository",
     "get_metric_script_service",
     "get_metrics_service",
-    "get_note_service",
     "get_notification_service",
     "get_parameter_version_repository",
     "get_project_import_service",

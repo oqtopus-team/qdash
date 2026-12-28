@@ -176,32 +176,6 @@ class NotificationService:
             return None
         return doc
 
-    def notify_note_mentions(
-        self,
-        *,
-        project_id: str,
-        note_event_id: str,
-        actor_username: str,
-        content: str,
-        target_url: str,
-        title: str,
-    ) -> None:
-        """Create mention notifications for a note event."""
-        recipients = self._mentioned_project_recipients(project_id, content, actor_username)
-        for recipient in recipients:
-            self.create_notification(
-                project_id=project_id,
-                recipient_username=recipient.username,
-                actor_username=actor_username,
-                kind="note_mention",
-                source_type="note_event",
-                source_id=note_event_id,
-                target_url=target_url,
-                title=title,
-                excerpt=content,
-                dedupe_key=f"mention:note_event:{note_event_id}:{recipient.user_id or recipient.username}",
-            )
-
     def notify_forum_event(
         self,
         *,

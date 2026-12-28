@@ -26,7 +26,6 @@ from qdash.repository.types import (
     ChipMetricsSummaryDict,
     ChipSummaryDict,
     EntityBriefDict,
-    EntityRecordDict,
     MetricHeatmapDict,
 )
 
@@ -283,7 +282,6 @@ class MongoChipRepository:
             "installed_at": doc.installed_at,
             "activity_status": doc.activity_status,
             "current_cooldown_id": doc.current_cooldown_id,
-            "note": doc.note.model_dump(mode="json"),
             "qubit_count": qubit_counts.get(doc.chip_id, 0),
             "coupling_count": coupling_counts.get(doc.chip_id, 0),
         }
@@ -291,17 +289,6 @@ class MongoChipRepository:
     @staticmethod
     def _to_entity_brief(doc: QubitDocument | CouplingDocument) -> EntityBriefDict:
         return {"qid": doc.qid, "chip_id": doc.chip_id, "status": doc.status, "data": doc.data}
-
-    @staticmethod
-    def _to_entity_record(doc: QubitDocument | CouplingDocument) -> EntityRecordDict:
-        return {
-            "qid": doc.qid,
-            "chip_id": doc.chip_id,
-            "status": doc.status,
-            "data": doc.data,
-            "note": doc.note.model_dump(mode="json"),
-            "metric_notes": {k: v.model_dump(mode="json") for k, v in doc.metric_notes.items()},
-        }
 
     def list_summary_by_project(self, project_id: str) -> list[ChipSummaryDict]:
         """List chips with summary info only (no qubit/coupling data).
@@ -363,7 +350,7 @@ class MongoChipRepository:
         limit: int = 50,
         offset: int = 0,
         qids: list[str] | None = None,
-    ) -> tuple[list[EntityRecordDict], int]:
+    ) -> tuple[list[EntityBriefDict], int]:
         """List qubits from QubitDocument collection with pagination.
 
         Parameters
@@ -381,7 +368,7 @@ class MongoChipRepository:
 
         Returns
         -------
-        tuple[list[EntityRecordDict], int]
+        tuple[list[EntityBriefDict], int]
             List of qubit dicts and total count
 
         """
@@ -391,9 +378,9 @@ class MongoChipRepository:
 
         total = QubitDocument.find(query).count()
         docs = list(QubitDocument.find(query).skip(offset).limit(limit).run())
-        return [self._to_entity_record(doc) for doc in docs], total
+        return [self._to_entity_brief(doc) for doc in docs], total
 
-    def find_qubit(self, project_id: str, chip_id: str, qid: str) -> EntityRecordDict | None:
+    def find_qubit(self, project_id: str, chip_id: str, qid: str) -> EntityBriefDict | None:
         """Find a single qubit from QubitDocument collection.
 
         Parameters
@@ -407,7 +394,7 @@ class MongoChipRepository:
 
         Returns
         -------
-        EntityRecordDict | None
+        EntityBriefDict | None
             Qubit data or None
 
         """
@@ -416,7 +403,7 @@ class MongoChipRepository:
         ).run()
         if doc is None:
             return None
-        return self._to_entity_record(doc)
+        return self._to_entity_brief(doc)
 
     def list_couplings(
         self,
@@ -424,7 +411,7 @@ class MongoChipRepository:
         chip_id: str,
         limit: int = 100,
         offset: int = 0,
-    ) -> tuple[list[EntityRecordDict], int]:
+    ) -> tuple[list[EntityBriefDict], int]:
         """List couplings from CouplingDocument collection with pagination.
 
         Parameters
@@ -440,7 +427,7 @@ class MongoChipRepository:
 
         Returns
         -------
-        tuple[list[EntityRecordDict], int]
+        tuple[list[EntityBriefDict], int]
             List of coupling dicts and total count
 
         """
@@ -448,11 +435,11 @@ class MongoChipRepository:
 
         total = CouplingDocument.find(query).count()
         docs = list(CouplingDocument.find(query).skip(offset).limit(limit).run())
-        return [self._to_entity_record(doc) for doc in docs], total
+        return [self._to_entity_brief(doc) for doc in docs], total
 
     def find_coupling(
         self, project_id: str, chip_id: str, coupling_id: str
-    ) -> EntityRecordDict | None:
+    ) -> EntityBriefDict | None:
         """Find a single coupling from CouplingDocument collection.
 
         Parameters
@@ -466,7 +453,7 @@ class MongoChipRepository:
 
         Returns
         -------
-        EntityRecordDict | None
+        EntityBriefDict | None
             Coupling data or None
 
         """
@@ -475,7 +462,7 @@ class MongoChipRepository:
         ).run()
         if doc is None:
             return None
-        return self._to_entity_record(doc)
+        return self._to_entity_brief(doc)
 
     def aggregate_metrics_summary(
         self,

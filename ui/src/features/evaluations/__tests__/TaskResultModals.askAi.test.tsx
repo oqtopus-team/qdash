@@ -90,7 +90,6 @@ vi.mock("@/features/chip/TaskArtifactDownloads", () => ({
   TaskArtifactDownloads: () => null,
 }));
 vi.mock("@/features/metrics/ParametersTable", () => ({ ParametersTable: () => null }));
-vi.mock("@/features/metrics/TaskResultMemo", () => ({ TaskResultMemo: () => null }));
 vi.mock("@/features/metrics/TaskResultExcludeButton", () => ({
   TaskResultExcludeButton: () => null,
 }));

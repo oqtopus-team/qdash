@@ -16,7 +16,7 @@ import type { MuxGroupBox } from "@/lib/utils/mux-groups";
 import type { ForumLabelDefinition } from "../forum/categories";
 import { getForumMarkerStyle } from "../forum/ForumLabelBadge";
 import type { CouplingMetricGridProps } from "./CouplingMetricGrid";
-import type { MetricNoteTooltipContent } from "./MetricNoteTooltip";
+import type { MetricTooltipContent } from "./MetricTooltip";
 import type { QubitMetricGridProps } from "./QubitMetricGrid";
 
 /** The DOM grids' default square chip when the topology gives no size. */
@@ -31,9 +31,6 @@ const NO_QIDS: string[] = [];
 
 /** Annotation markers of one target, the same ones the DOM grids show. */
 export interface OverviewCanvasMarkers {
-  /** Top-right note marker: this metric's note or a pinned summary, or a note on another metric. */
-  note: "note" | "cross" | null;
-  hasTargetNote: boolean;
   hasForumDiscussion: boolean;
   /** Fill of the forum marker; null falls back to the info color. */
   forumColor: string | null;
@@ -60,7 +57,7 @@ interface OverviewCanvasModelBase {
   muxGroups: MuxGroupBox[];
   showMux: boolean;
   summary: boolean;
-  tooltipFor: (id: string) => MetricNoteTooltipContent;
+  tooltipFor: (id: string) => MetricTooltipContent;
   /** Accessible description of a target, as the DOM grids' cell labels read. */
   describe: (id: string) => string;
   search: (query: string) => ChipCanvasJumpTarget | null;
@@ -78,22 +75,13 @@ export interface OverviewCouplingModel extends OverviewCanvasModelBase {
 }
 
 interface AnnotationSources {
-  noted?: Set<string>;
-  targetNoted?: Set<string>;
-  crossMetricNoted?: Set<string>;
   forumLinked?: Record<string, string | null>;
   forumLabels?: ForumLabelDefinition[];
 }
 
 function markersFor(id: string, sources: AnnotationSources): OverviewCanvasMarkers {
-  const hasNote = sources.noted?.has(id) ?? false;
-  const hasTargetNote = sources.targetNoted?.has(id) ?? false;
   const forumLabel = sources.forumLinked?.[id];
-  const hasCrossMetricNote =
-    !hasNote && !hasTargetNote && (sources.crossMetricNoted?.has(id) ?? false);
   return {
-    note: hasNote || hasTargetNote ? "note" : hasCrossMetricNote ? "cross" : null,
-    hasTargetNote,
     hasForumDiscussion: forumLabel !== undefined,
     forumColor:
       forumLabel === undefined
@@ -102,17 +90,9 @@ function markersFor(id: string, sources: AnnotationSources): OverviewCanvasMarke
   };
 }
 
-/** The suffix the DOM grids append to a cell's label for its notes and discussions. */
-function annotationSuffix(markers: OverviewCanvasMarkers, noted: boolean): string {
-  return (
-    (noted
-      ? " · has legacy metric note"
-      : markers.hasTargetNote
-        ? " · has pinned summary"
-        : markers.note === "cross"
-          ? " · legacy note on another metric"
-          : "") + (markers.hasForumDiscussion ? " · has linked forum discussion" : "")
-  );
+/** The suffix the DOM grids append to a cell's label for its discussions. */
+function annotationSuffix(markers: OverviewCanvasMarkers): string {
+  return markers.hasForumDiscussion ? " · has linked forum discussion" : "";
 }
 
 function resolveRange(
@@ -124,24 +104,6 @@ function resolveRange(
   return getValueExtent(Object.values(metricData).map((m) => m.value)) ?? { min: 0, max: 0 };
 }
 
-function tooltipContent(
-  id: string,
-  header: string,
-  notesByTarget: QubitMetricGridProps["notesByTarget"],
-  targetNotesByTarget: QubitMetricGridProps["targetNotesByTarget"],
-  forumLinksByTarget: QubitMetricGridProps["forumLinksByTarget"],
-  metricKey: string | undefined,
-): MetricNoteTooltipContent {
-  const allNotes = notesByTarget?.[id] ?? [];
-  return {
-    header,
-    targetNote: targetNotesByTarget?.[id],
-    current: allNotes.find((n) => n.metricKey === metricKey),
-    others: allNotes.filter((n) => n.metricKey !== metricKey),
-    forumLinks: forumLinksByTarget?.[id] ?? [],
-  };
-}
-
 /** Qubit cells, markers, and lookups of the Overview qubit canvas, laid out as `QubitMetricGrid`. */
 export function useOverviewQubitModel({
   metricData,
@@ -149,15 +111,9 @@ export function useOverviewQubitModel({
   topologyId,
   colors,
   colorRange,
-  notedQids,
-  targetNotedQids,
   forumLinkedQids,
   forumLabels,
   forumLinksByTarget,
-  crossMetricNotedQids,
-  notesByTarget,
-  targetNotesByTarget,
-  metricKey,
   presentation = "metric",
 }: QubitMetricGridProps): OverviewQubitModel {
   const layout = useChipCanvasLayout(topologyId, DEFAULT_GRID_SIZE, NO_QIDS);
@@ -167,9 +123,6 @@ export function useOverviewQubitModel({
     const { rows, cols, qidAt, cellOf, muxGroups, showMux } = layout;
     const { min, max } = resolveRange(metricData, colorRange);
     const sources: AnnotationSources = {
-      noted: notedQids,
-      targetNoted: targetNotedQids,
-      crossMetricNoted: crossMetricNotedQids,
       forumLinked: forumLinkedQids,
       forumLabels,
     };
@@ -210,20 +163,15 @@ export function useOverviewQubitModel({
       muxGroups,
       showMux,
       summary,
-      tooltipFor: (qid) =>
-        tooltipContent(
-          qid,
-          valueText(qid, "Q"),
-          notesByTarget,
-          targetNotesByTarget,
-          forumLinksByTarget,
-          metricKey,
-        ),
+      tooltipFor: (qid) => ({
+        header: valueText(qid, "Q"),
+        forumLinks: forumLinksByTarget?.[qid] ?? [],
+      }),
       describe: (qid) => {
         const cell = cellById.get(qid);
         if (!cell) return qid;
-        const base = summary ? `Q${qid}: pinned summary target` : valueText(qid, "Q");
-        return base + annotationSuffix(cell, notedQids?.has(qid) ?? false);
+        const base = summary ? `Q${qid}` : valueText(qid, "Q");
+        return base + annotationSuffix(cell);
       },
       search: (query) =>
         resolveChipCanvasSearch(query, {
@@ -243,15 +191,9 @@ export function useOverviewQubitModel({
     colors,
     unit,
     summary,
-    notedQids,
-    targetNotedQids,
-    crossMetricNotedQids,
     forumLinkedQids,
     forumLabels,
     forumLinksByTarget,
-    notesByTarget,
-    targetNotesByTarget,
-    metricKey,
   ]);
 }
 
@@ -263,15 +205,9 @@ export function useOverviewCouplingModel({
   colors,
   colorRange,
   reverseDirection = false,
-  notedTargets,
-  targetNotedTargets,
   forumLinkedTargets,
   forumLabels,
   forumLinksByTarget,
-  crossMetricNotedTargets,
-  notesByTarget,
-  targetNotesByTarget,
-  metricKey,
   presentation = "metric",
 }: CouplingMetricGridProps): OverviewCouplingModel {
   const layout = useChipCanvasLayout(topologyId, DEFAULT_GRID_SIZE, NO_QIDS);
@@ -281,9 +217,6 @@ export function useOverviewCouplingModel({
     const { rows, cols, qidAt, positionOf, cellOf, muxGroups, showMux, topologyCouplings } = layout;
     const { min, max } = resolveRange(metricData, colorRange);
     const sources: AnnotationSources = {
-      noted: notedTargets,
-      targetNoted: targetNotedTargets,
-      crossMetricNoted: crossMetricNotedTargets,
       forumLinked: forumLinkedTargets,
       forumLabels,
     };
@@ -350,21 +283,16 @@ export function useOverviewCouplingModel({
       muxGroups,
       showMux,
       summary,
-      tooltipFor: (id) =>
-        tooltipContent(
-          id,
-          valueText(id, " → "),
-          notesByTarget,
-          targetNotesByTarget,
-          forumLinksByTarget,
-          metricKey,
-        ),
+      tooltipFor: (id) => ({
+        header: valueText(id, " → "),
+        forumLinks: forumLinksByTarget?.[id] ?? [],
+      }),
       describe: (id) => {
         const badge = couplingById.get(id);
         if (!badge) return id;
         const [source, target] = id.split("-");
-        const base = summary ? `Q${source}→Q${target}: pinned summary target` : valueText(id, "→");
-        return base + annotationSuffix(badge, notedTargets?.has(id) ?? false);
+        const base = summary ? `Q${source}→Q${target}` : valueText(id, "→");
+        return base + annotationSuffix(badge);
       },
       search: (query) =>
         resolveChipCanvasSearch(query, {
@@ -381,14 +309,8 @@ export function useOverviewCouplingModel({
     unit,
     summary,
     reverseDirection,
-    notedTargets,
-    targetNotedTargets,
-    crossMetricNotedTargets,
     forumLinkedTargets,
     forumLabels,
     forumLinksByTarget,
-    notesByTarget,
-    targetNotesByTarget,
-    metricKey,
   ]);
 }
