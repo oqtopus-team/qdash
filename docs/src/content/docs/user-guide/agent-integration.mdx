@@ -21,7 +21,8 @@ OAuth 2.1.
 
 ## Prerequisites
 
-- A QDash API token from **Settings → API Token**, exported as `QDASH_API_TOKEN`. Keep tokens in
+- A QDash API token from **Settings → API Token**, exported under the name shown by your
+  client setup (the manual examples use `QDASH_API_TOKEN`). Keep tokens in
   environment variables rather than writing them into client configuration files.
 - Optional: a **Project ID** from **Settings → Project** to target a project other than your default.
 - For Remote MCP, your QDash deployment must expose `/mcp`. Native deployments
@@ -32,8 +33,8 @@ OAuth 2.1.
 If your QDash deployment is protected by Cloudflare Access (for example behind a Cloudflare
 Tunnel), interactive browser login does not work for CLI or MCP clients. Ask your QDash
 administrator for a Cloudflare Access service token (`CF-Access-Client-Id` and
-`CF-Access-Client-Secret`), then export `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET` before
-starting your client.
+`CF-Access-Client-Secret`), then export both values under the names shown in the panel before
+starting your client. The manual examples use `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
 </Aside>
 
 ## Connect with Pi (Recommended)
@@ -66,7 +67,14 @@ Remote MCP (`/mcp`, Streamable HTTP) is the recommended way to connect MCP clien
 local QDash checkout or build and always matches the tools and skills of the QDash deployment you
 connect to.
 
-Select your client below to copy a setup prompt or configuration. Replace `<QDash URL>` with your
+For each deployment, open **Settings → Agent Integration** on that instance. Check the active
+project, choose **Cloudflare Access** if required, then review the suggested **Environment name**
+under **Remote MCP**. Use a distinct name per connection, including separate projects on one host.
+Choose your client and set the listed variables in its launch environment before copying the prompt.
+For Codex, **Copy TOML** provides the same entry for manual setup. Keep existing tables intact.
+
+The examples below use the single-server name `qdash` and generic variable names. Replace
+`<QDash URL>` with your
 QDash address (for example `https://qdash.example.com`) and `<project ID>` with your project ID, or
 copy the pre-filled version from **Settings → Agent Integration**.
 
@@ -272,16 +280,26 @@ your desktop app's MCP configuration. Behind Cloudflare Access, export `QDASH_BA
 
 Each QDash instance exposes its own `/mcp` endpoint. To connect to more than one environment (for
 example production and staging), register each instance under a distinct server name with its own
-URL and token environment variable:
+URL and token environment variable. QDash suggests the name from the environment badge (`ENV`).
+For example, `Lab_02` becomes `lab-02`. If the badge has no usable name, QDash uses the host
+and any nonstandard port. If two instances suggest the same name, change one in
+**Environment name** before setting any variables.
+Existing `qdash` entries can stay in place. With Cloudflare Access, the `prod` connection also uses
+`QDASH_PROD_CF_ACCESS_CLIENT_ID` and `QDASH_PROD_CF_ACCESS_CLIENT_SECRET`.
+
+Start the client with all required sets of variables available together. A desktop app opened
+from a launcher may have a different environment from your terminal. Fully quit it and start
+its executable from the prepared shell. The terminal instructions in the panel apply only to
+that shell session.
 
 ```toml title="~/.codex/config.toml"
 [mcp_servers.qdash-prod]
 url = "https://qdash-prod.example.com/mcp"
-bearer_token_env_var = "QDASH_PROD_TOKEN"
+bearer_token_env_var = "QDASH_PROD_API_TOKEN"
 
 [mcp_servers.qdash-staging]
 url = "https://qdash-staging.example.com/mcp"
-bearer_token_env_var = "QDASH_STAGING_TOKEN"
+bearer_token_env_var = "QDASH_STAGING_API_TOKEN"
 ```
 
 The same pattern applies to Claude Code (`.mcp.json`) and OpenCode (`opencode.json`). Your MCP
@@ -293,7 +311,11 @@ registering duplicate MCP servers.
 
 ## Verify Your Connection
 
-After configuring Pi or MCP, paste this read-only prompt into your agent to confirm upstream access
+For multiple servers, use **Verify connection** in the instance's setup panel after restarting.
+Check the server name and project before running it. The prompt checks `qdash://environment`
+when available and stops on a mismatch. Skip this if setup already verified the connection.
+
+For Pi or a single MCP server, paste this read-only prompt into your agent to confirm upstream access
 and skill discovery without changing any data:
 
 ```text

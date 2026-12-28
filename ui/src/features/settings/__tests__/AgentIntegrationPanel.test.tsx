@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { RuntimeConfigProvider } from "@/contexts/RuntimeConfigContext";
 import { expectNoA11yViolations } from "@/test/a11y";
 import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 
@@ -57,6 +58,7 @@ function stubOrigin(origin: string) {
 }
 
 beforeEach(() => {
+  vi.stubEnv("VITE_ENV", "");
   mocks.project.projectId = "proj-1";
   mocks.copyText.mockResolvedValue(undefined);
   stubOrigin("https://qdash.example.com");
@@ -65,6 +67,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   resetFeatures();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   vi.clearAllMocks();
 });
@@ -88,7 +91,7 @@ describe("AgentIntegrationPanel", () => {
   it("opens the API Token tab and links to the docs", () => {
     const { onOpenApiTokenTab } = renderPanel();
 
-    fireEvent.click(screen.getByRole("button", { name: "Get QDASH_API_TOKEN" }));
+    fireEvent.click(screen.getByRole("button", { name: "Get API token" }));
     expect(onOpenApiTokenTab).toHaveBeenCalledOnce();
     expect(screen.getByRole("link", { name: "Documentation" })).toHaveAttribute(
       "href",
@@ -133,6 +136,67 @@ describe("AgentIntegrationPanel", () => {
     );
   });
 
+  it.each([
+    ["Lab_02", "lab-02"],
+    ["___", "lobster"],
+  ])("prefers a usable runtime ENV (%s) over the host", (env, expected) => {
+    stubOrigin("https://lobster-qdash.example.com");
+    render(
+      <RuntimeConfigProvider
+        value={{ env, defaultTheme: "light", apiUrl: "/api", timezone: "Asia/Tokyo" }}
+      >
+        <AgentIntegrationPanel onOpenApiTokenTab={vi.fn()} />
+      </RuntimeConfigProvider>,
+    );
+    expect(screen.getByLabelText(/Environment name/)).toHaveValue(expected);
+    expect(promptOf("Codex (CLI & App)")).toContain(`[mcp_servers.qdash-${expected}]`);
+    fireEvent.change(screen.getByLabelText(/Environment name/), {
+      target: { value: "another-lab" },
+    });
+    expect(promptOf("Codex (CLI & App)")).toContain("QDASH_ANOTHER_LAB_API_TOKEN");
+  });
+
+  it("scopes credentials, copied TOML and verification to the selected instance", async () => {
+    stubOrigin("https://lobster-qdash.qiqb.dev");
+    const { container } = renderPanel();
+    const field = screen.getByLabelText(/Environment name/);
+    expect(field).toHaveValue("lobster");
+    fireEvent.click(screen.getByRole("button", { name: "Cloudflare Access" }));
+    const setup = promptOf("Codex (CLI & App)");
+    expect(setup).toContain("[mcp_servers.qdash-lobster]");
+    expect(setup).toContain("QDASH_LOBSTER_CF_ACCESS_CLIENT_SECRET");
+    expect(setup).toContain("QDASH_LOBSTER_CF_ACCESS_CLIENT_ID");
+    expect(setup).toContain("QDASH_LOBSTER_API_TOKEN");
+    expect(setup).toContain("If any setting differs, stop");
+    fireEvent.click(screen.getByRole("button", { name: /Copy TOML/ }));
+    await waitFor(() =>
+      expect(mocks.copyText).toHaveBeenCalledWith(
+        expect.stringContaining("[mcp_servers.qdash-lobster]"),
+      ),
+    );
+    expect(setup).toContain(mocks.copyText.mock.calls[0]?.[0]);
+    fireEvent.change(field, { target: { value: "bad]name" } });
+    expect(field).toHaveAttribute("aria-invalid", "true");
+    expect(screen.queryByRole("button", { name: /Copy TOML/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /connection check/ })).toBeNull();
+    fireEvent.change(field, { target: { value: "lab-two" } });
+    const verify = screen.getByRole("region", { name: /Verification prompt for connection check/ });
+    expect(verify).toHaveTextContent("qdash-lab-two");
+    expect(verify).toHaveTextContent("qdash://environment");
+    expect(verify).toHaveTextContent("proj-1");
+    expect(promptOf("Codex (CLI & App)")).toContain("QDASH_LAB_TWO_API_TOKEN");
+    await expectNoA11yViolations(container);
+  });
+
+  it("keeps ports separate and suppresses prompts for invalid project IDs", () => {
+    stubOrigin("http://localhost:5714");
+    renderPanel();
+    expect(promptOf("Codex (CLI & App)")).toContain("qdash-localhost-5714");
+    expect(screen.getByText(/IFS= read -r -s/)).toHaveTextContent("QDASH_LOCALHOST_5714_API_TOKEN");
+    fireEvent.change(screen.getByLabelText("Project ID"), { target: { value: "invalid id" } });
+    expect(screen.queryByRole("button", { name: /Copy TOML/ })).toBeNull();
+  });
+
   it("explains an unavailable Remote MCP and keeps the prompts", async () => {
     setFeatureUnavailable("mcp", "MCP is disabled here.");
     const { container } = renderPanel();
@@ -164,7 +228,9 @@ describe("AgentIntegrationPanel", () => {
       const panel = screen.getByRole("tabpanel", { name: agent.label });
       expect(tab).toHaveAttribute("aria-controls", panel.id);
       expect(panel).toHaveTextContent(agent.configPath);
-      expect(promptOf(agent.label)).toBe(agent.buildPrompt(STANDARD));
+      expect(promptOf(agent.label)).toBe(
+        agent.buildPrompt({ ...STANDARD, environment: "qdash-example-com" }),
+      );
       await expectNoA11yViolations(container);
     }
   });
@@ -180,9 +246,11 @@ describe("AgentIntegrationPanel", () => {
     expect(toggle).toHaveAttribute("aria-pressed", "true");
     const note = screen.getByRole("note");
     expect(note).toHaveTextContent(/Ask your QDash administrator for a Cloudflare Access service/);
-    expect(note).toHaveTextContent(/CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET/);
+    expect(note).toHaveTextContent(/CF-Access-Client-Id and CF-Access-Client-Secret/);
     expect(promptOf("Pi")).toBe(buildPiPrompt(CLOUDFLARE));
-    expect(promptOf("Codex (CLI & App)")).toBe(MCP_AGENTS[0].buildPrompt(CLOUDFLARE));
+    expect(promptOf("Codex (CLI & App)")).toBe(
+      MCP_AGENTS[0].buildPrompt({ ...CLOUDFLARE, environment: "qdash-example-com" }),
+    );
     await expectNoA11yViolations(container);
   });
 
@@ -202,7 +270,9 @@ describe("AgentIntegrationPanel", () => {
         screen.getByRole("button", { name: "Copy prompt for Codex (CLI & App)" }),
       ).toHaveTextContent("Copied!"),
     );
-    expect(mocks.copyText).toHaveBeenCalledWith(MCP_AGENTS[0].buildPrompt(STANDARD));
+    expect(mocks.copyText).toHaveBeenCalledWith(
+      MCP_AGENTS[0].buildPrompt({ ...STANDARD, environment: "qdash-example-com" }),
+    );
     expect(screen.getByRole("button", { name: "Copy prompt for Pi" })).toHaveTextContent(
       "Copy prompt",
     );
@@ -215,7 +285,7 @@ describe("AgentIntegrationPanel", () => {
 
   it("offers a read-only verification prompt", async () => {
     const { container } = renderPanel();
-    const prompt = buildVerifyPrompt();
+    const prompt = buildVerifyPrompt({ ...STANDARD, environment: "qdash-example-com" });
     expect(
       screen.getByRole("region", { name: "Verification prompt for connection check" }).textContent,
     ).toBe(prompt);
@@ -264,6 +334,19 @@ describe("agent setup prompts", () => {
       expect(cloudflare).toMatch(/service token from my QDash administrator/);
     },
   );
+
+  it.each(MCP_AGENTS)("$id keeps two deployments separate", ({ buildPrompt }) => {
+    for (const environment of ["lobster", "crab"]) {
+      const prompt = buildPrompt({
+        ...CLOUDFLARE,
+        environment,
+        mcpUrl: `https://${environment}-qdash.example.com/mcp`,
+      });
+      expect(prompt).toContain(`"qdash-${environment}"`);
+      expect(prompt).toContain(`QDASH_${environment.toUpperCase()}_API_TOKEN`);
+      expect(prompt).not.toMatch(/\bCF_ACCESS_CLIENT_(ID|SECRET)\b/);
+    }
+  });
 
   it.each(MCP_AGENTS)("$id points to the QDash skill", ({ buildPrompt }) => {
     expect(buildPrompt(STANDARD)).toContain("qdash://skills/qdash");

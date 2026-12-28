@@ -1,9 +1,11 @@
+import { codexToml, mcpInstance } from "./mcpInstance";
+
 /** Setup prompts that a user pastes into an external AI agent to connect it to QDash. */
 
 export type ConnectionMode = "standard" | "cloudflare";
 
 export interface AgentConnection {
-  /** The QDash API, such as `https://qdash.example.com/api`. */
+  environment?: string;
   apiUrl: string;
   /** The Remote MCP endpoint, such as `https://qdash.example.com/mcp`. */
   mcpUrl: string;
@@ -65,16 +67,18 @@ function paragraphs(...parts: (string | false)[]): string {
 }
 
 /** What is being connected, and the variables that hold its secrets. */
-function connectionSection({ projectId, mode }: AgentConnection, endpoint: string): string {
+function connectionSection(connection: AgentConnection, endpoint: string): string {
+  const { projectId, mode } = connection;
+  const { token, clientId, secret } = mcpInstance(connection);
   return [
     endpoint,
     projectId ? `Project ID: ${projectId}` : "Project: my default project (send no project ID)",
     "",
     "Environment variables that I set myself:",
-    "- QDASH_API_TOKEN: my QDash API token, from QDash Settings > API Token",
+    `- ${token}: my QDash API token, from QDash Settings > API Token`,
     ...(mode === "cloudflare"
       ? [
-          "- CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET: a Cloudflare Access service token from my QDash administrator (interactive Access login does not work for this client)",
+          `- ${clientId} and ${secret}: a Cloudflare Access service token from my QDash administrator (interactive Access login does not work for this client)`,
         ]
       : []),
   ].join("\n");
@@ -87,37 +91,58 @@ const SECRET_RULES = [
   "- Keep every existing entry of the files you edit.",
 ].join("\n");
 
-const MCP_VERIFY = [
-  "When the server is configured, reload it (tell me if I need to restart this client), then:",
-  "1. Read the MCP resource qdash://skills/qdash for QDash workflow guidance.",
-  "2. Verify the connection with a single read-only qdash_list_chips call. Make no writes.",
-].join("\n");
+function mcpRules(connection: AgentConnection) {
+  return paragraphs(
+    SECRET_RULES,
+    `Check for an existing "${mcpInstance(connection).name}" entry before editing. Reuse an identical configuration. Check for credential variable names already used by another instance and stop on a conflict. If any setting differs, stop and ask me to choose another environment name in QDash. Never replace another connection or its credentials.`,
+  );
+}
+
+function verifyMcp(connection: AgentConnection) {
+  const { name } = mcpInstance(connection);
+  return [
+    `Use only MCP server "${name}" for the QDash instance at ${new URL(connection.mcpUrl).origin} (${connection.projectId ? "project " + connection.projectId : "default project"}). Never fall back to another server.`,
+    "Read qdash://skills/qdash for workflow guidance. Check qdash://environment when available. Compare webUrl and projectId when reported with the requested origin and explicit project. Stop on mismatch and report any unconfirmed fields.",
+    "Make a single read-only qdash_list_chips call. Report the server name and chip IDs. Make no writes.",
+  ].join("\n");
+}
+
+function reloadMcp(connection: AgentConnection) {
+  return paragraphs(
+    "Reload MCP after setup. If a restart is required, tell me to restart and use the verification prompt.",
+    verifyMcp(connection),
+  );
+}
 
 /** The Remote MCP headers, with each secret written by `env` as a reference to its variable. */
 function headerReferences(
-  { projectId, mode }: AgentConnection,
+  connection: AgentConnection,
   env: (name: string) => string,
 ): Record<string, string> {
+  const { projectId, mode } = connection;
+  const { token, clientId, secret } = mcpInstance(connection);
   return {
-    Authorization: `Bearer ${env("QDASH_API_TOKEN")}`,
+    Authorization: `Bearer ${env(token)}`,
     ...(projectId ? { "X-Project-Id": projectId } : {}),
     ...(mode === "cloudflare"
       ? {
-          "CF-Access-Client-Id": env("CF_ACCESS_CLIENT_ID"),
-          "CF-Access-Client-Secret": env("CF_ACCESS_CLIENT_SECRET"),
+          "CF-Access-Client-Id": env(clientId),
+          "CF-Access-Client-Secret": env(secret),
         }
       : {}),
   };
 }
 
 /** A `config.toml` profile, shared by Pi, the SDKs, and the local MCP server. */
-function profileToml({ apiUrl, projectId }: AgentConnection): string {
+function profileToml(connection: AgentConnection): string {
+  const { apiUrl, projectId } = connection;
+  const { name, token } = mcpInstance(connection);
   return fenced(
     "toml",
     [
-      `[${PROFILE}]`,
+      `[${name}]`,
       `base_url = ${JSON.stringify(apiUrl)}`,
-      'api_token_env = "QDASH_API_TOKEN"',
+      `api_token_env = "${token}"`,
       ...(projectId ? [`project_id = ${JSON.stringify(projectId)}`] : []),
     ].join("\n"),
   );
@@ -163,24 +188,22 @@ export function buildPiPrompt(connection: AgentConnection): string {
   );
 }
 
-/** Prompt that checks a finished setup, in Pi or in an MCP client, with reads only. */
-export function buildVerifyPrompt(): string {
-  return [
-    "Check that this agent is connected to QDash. Only read: make no writes, change no configuration, and print no tokens or secrets.",
-    "",
-    "1. Check that the QDash skills are available. In Pi, confirm that the qdash skill is loaded. In an MCP client, read the resource qdash://skills/qdash.",
-    "2. Make a single read-only qdash_list_chips call.",
-    "3. Report whether each step worked and which chips you found. If a step failed, show the error and suggest a fix, but do not apply it.",
-  ].join("\n");
+export function buildVerifyPrompt(connection: AgentConnection): string {
+  return paragraphs(
+    "Only read: make no writes, change no configuration, and print no tokens or secrets.",
+    verifyMcp(connection),
+    "If a step fails, suggest a fix without applying it.",
+  );
 }
 
 /** The steps that run `qdash-mcp` over stdio from the desktop client's `configPath`. */
 function stdioSteps(connection: AgentConnection, configPath: string): string {
   const { apiUrl, projectId, mode } = connection;
+  const { name, token, clientId, secret } = mcpInstance(connection);
   const viaProfile = mode === "standard";
   const command = viaProfile
-    ? `exec bun '${STDIO_CLI}' --profile ${PROFILE}`
-    : `export QDASH_CF_ACCESS_CLIENT_ID="$CF_ACCESS_CLIENT_ID" QDASH_CF_ACCESS_CLIENT_SECRET="$CF_ACCESS_CLIENT_SECRET"; exec bun '${STDIO_CLI}' --use-env`;
+    ? `exec bun '${STDIO_CLI}' --profile ${name}`
+    : `export QDASH_API_TOKEN="$${token}" QDASH_CF_ACCESS_CLIENT_ID="$${clientId}" QDASH_CF_ACCESS_CLIENT_SECRET="$${secret}"; exec bun '${STDIO_CLI}' --use-env`;
   const server = {
     command: "/bin/zsh",
     args: ["-lc", command],
@@ -191,9 +214,9 @@ function stdioSteps(connection: AgentConnection, configPath: string): string {
   return paragraphs(
     "1. Find my checkout of https://github.com/oqtopus-team/qdash (ask me where it is, or whether to clone it) and run `bun install`, then `bun run build:sdk`, at its root. Bun is required.",
     viaProfile
-      ? `2. Add this profile to ~/.config/qdash/config.toml:\n\n${profileToml(connection)}`
+      ? `2. Add this profile (stop if a different profile already uses this name) to ~/.config/qdash/config.toml:\n\n${profileToml(connection)}`
       : "2. Do not use a ~/.config/qdash/config.toml profile: it cannot refer to a variable for the Cloudflare Access secret. The entry below connects through environment variables instead.",
-    `3. Add this server to ${configPath}, with the real checkout path:\n\n${json({ mcpServers: { qdash: server } })}`,
+    `3. Add this server to ${configPath}, with the real checkout path:\n\n${json({ mcpServers: { [name]: server } })}`,
     "A desktop app does not inherit variables exported in a terminal, so the entry starts the server through a login shell. Check that a login shell (`zsh -lc`) sees bun and the variables above without printing their values. On another OS or shell, adapt the command the same way; do not copy secret values into the env block.",
   );
 }
@@ -207,25 +230,15 @@ export const MCP_AGENTS = [
     configPath: "~/.codex/config.toml",
     note: "The CLI and the app share this file, which names the environment variables to read.",
     buildPrompt: (connection) => {
-      const { mcpUrl, projectId, mode } = connection;
-      const toml = [
-        "[mcp_servers.qdash]",
-        `url = ${JSON.stringify(mcpUrl)}`,
-        'bearer_token_env_var = "QDASH_API_TOKEN"',
-        ...(projectId ? [`http_headers = { "X-Project-Id" = ${JSON.stringify(projectId)} }`] : []),
-        ...(mode === "cloudflare"
-          ? [
-              'env_http_headers = { "CF-Access-Client-Id" = "CF_ACCESS_CLIENT_ID", "CF-Access-Client-Secret" = "CF_ACCESS_CLIENT_SECRET" }',
-            ]
-          : []),
-      ].join("\n");
+      const { mcpUrl } = connection;
+      const toml = codexToml(connection);
       return paragraphs(
-        'Add the QDash Remote MCP server to Codex as "qdash".',
+        `Add the QDash Remote MCP server to Codex as "${mcpInstance(connection).name}".`,
         connectionSection(connection, `MCP endpoint (Streamable HTTP): ${mcpUrl}`),
-        SECRET_RULES,
+        mcpRules(connection),
         `Merge this table into ~/.codex/config.toml:\n\n${fenced("toml", toml)}`,
         "The Codex app may not see variables exported only in a terminal. If I use the app, help me make them available to it without storing their values in config.toml.",
-        MCP_VERIFY,
+        reloadMcp(connection),
       );
     },
   },
@@ -237,20 +250,20 @@ export const MCP_AGENTS = [
     note: "Claude Code expands environment variables in the headers when it connects, so the file holds only their names.",
     buildPrompt: (connection) =>
       paragraphs(
-        'Add the QDash Remote MCP server to Claude Code as "qdash".',
+        `Add the QDash Remote MCP server to Claude Code as "${mcpInstance(connection).name}".`,
         connectionSection(connection, `MCP endpoint (Streamable HTTP): ${connection.mcpUrl}`),
-        SECRET_RULES,
+        mcpRules(connection),
         `Merge this entry into the project's .mcp.json:\n\n${json({
           mcpServers: {
-            qdash: {
+            [mcpInstance(connection).name]: {
               type: "http",
               url: connection.mcpUrl,
               headers: headerReferences(connection, (name) => `\${${name}}`),
             },
           },
         })}`,
-        "If you use `claude mcp add --transport http --scope project` instead, put each --header in single quotes so the shell does not replace ${QDASH_API_TOKEN} with its value.",
-        MCP_VERIFY,
+        "If you use `claude mcp add --transport http --scope project` instead, put each --header in single quotes so the shell does not expand the token reference.",
+        reloadMcp(connection),
       ),
   },
   {
@@ -267,14 +280,14 @@ export const MCP_AGENTS = [
         headers: headerReferences(connection, (name) => `{env:${name}}`),
       };
       return paragraphs(
-        'Add the QDash Remote MCP server to OpenCode as "qdash".',
+        `Add the QDash Remote MCP server to OpenCode as "${mcpInstance(connection).name}".`,
         connectionSection(connection, `MCP endpoint (Streamable HTTP): ${connection.mcpUrl}`),
-        SECRET_RULES,
+        mcpRules(connection),
         `Merge this entry into the project's opencode.json (or opencode.jsonc):\n\n${json({
-          mcp: { servers: { qdash: server } },
+          mcp: { servers: { [mcpInstance(connection).name]: server } },
         })}`,
-        'This is the OpenCode V2 layout. Check the installed version first: V1 has no "servers" level, so there the "qdash" entry goes directly under "mcp".',
-        MCP_VERIFY,
+        'This is the OpenCode V2 layout. Check the installed version first: V1 has no "servers" level, so there the server entry goes directly under "mcp".',
+        reloadMcp(connection),
       );
     },
   },
@@ -288,16 +301,16 @@ export const MCP_AGENTS = [
       const { mcpUrl, mode } = connection;
       const configPath = "~/.gemini/config/mcp_config.json";
       return paragraphs(
-        'Add the QDash MCP server to Antigravity as "qdash".',
+        `Add the QDash MCP server to Antigravity as "${mcpInstance(connection).name}".`,
         connectionSection(connection, `MCP endpoint (Streamable HTTP): ${mcpUrl}`),
-        SECRET_RULES,
+        mcpRules(connection),
         mode === "standard"
-          ? `Remote option: only if this Antigravity version documents environment variables in MCP headers, add a "qdash" server to ${configPath} with "serverUrl" set to the endpoint above, and an Authorization header (Bearer, from QDASH_API_TOKEN)${
+          ? `Remote option: only if this Antigravity version documents environment variables in MCP headers, add the named server to ${configPath} with "serverUrl" set to the endpoint above, and an Authorization header (Bearer, from ${mcpInstance(connection).token})${
               connection.projectId ? " and an X-Project-Id header" : ""
             } under "headers". Otherwise the token would have to be stored in the file, so use the local stdio server instead:`
           : "Behind Cloudflare Access, use the local stdio server instead of the endpoint, so that no secret has to be stored in the MCP configuration:",
         stdioSteps(connection, configPath),
-        MCP_VERIFY,
+        reloadMcp(connection),
       );
     },
   },
@@ -309,14 +322,14 @@ export const MCP_AGENTS = [
     note: "For desktop apps that cannot read HTTP headers from environment variables. The server runs on your machine and needs Bun and a QDash checkout.",
     buildPrompt: (connection) =>
       paragraphs(
-        'Add the local QDash MCP server (qdash-mcp, over stdio) to Claude Desktop as "qdash".',
+        `Add the local QDash MCP server (qdash-mcp, over stdio) to Claude Desktop as "${mcpInstance(connection).name}".`,
         connectionSection(connection, `QDash API URL: ${connection.apiUrl}`),
-        SECRET_RULES,
+        mcpRules(connection),
         stdioSteps(
           connection,
           "claude_desktop_config.json (on macOS, ~/Library/Application Support/Claude/claude_desktop_config.json)",
         ),
-        MCP_VERIFY,
+        reloadMcp(connection),
       ),
   },
 ] as const satisfies readonly McpAgent[];
