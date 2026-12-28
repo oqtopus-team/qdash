@@ -9,6 +9,7 @@ import type { ForumTargetContext } from "./forumTargets";
 export const PAGE_SIZE = 30;
 
 export type CategoryFilter = "all" | NonNullable<ListForumPostsParams["category"]>;
+export type SourceFilter = "all" | NonNullable<ListForumPostsParams["source"]>;
 export type StatusFilter = "open" | "investigating" | "identified" | "resolved" | "all";
 
 function parseForumPage(value: string | null): number {
@@ -38,6 +39,10 @@ function parseForumTarget(
   return { chipId, targetId, targetType: targetId.includes("-") ? "coupling" : "qubit" };
 }
 
+function parseForumSource(value: string | null): SourceFilter {
+  return value === "agent_feedback" ? value : "all";
+}
+
 /** Forum list filters and pagination, mirrored into the `forum_*` URL query parameters. */
 export function useForumListState() {
   const navigate = useNavigate();
@@ -56,6 +61,9 @@ export function useForumListState() {
   );
   const [targetFilter, setTargetFilter] = useState(() =>
     parseForumTarget(searchParams.get("forum_chip"), searchParams.get("forum_target")),
+  );
+  const [sourceFilter, setSourceFilter] = useState<SourceFilter>(() =>
+    parseForumSource(searchParams.get("forum_source")),
   );
   const [searchQuery, setSearchQuery] = useState(() => searchParams.get("forum_q") ?? "");
   const [skip, setSkip] = useState(
@@ -88,6 +96,7 @@ export function useForumListState() {
     chip_id: targetFilter?.chipId,
     target_type: targetFilter?.targetType,
     target_id: targetFilter?.targetId,
+    source: sourceFilter === "all" ? undefined : sourceFilter,
     q: searchQuery.trim() || undefined,
   };
 
@@ -98,6 +107,7 @@ export function useForumListState() {
       cooldownFilter?: string;
       status?: StatusFilter;
       targetFilter?: null;
+      sourceFilter?: SourceFilter;
       searchQuery?: string;
       skip?: number;
     } = {},
@@ -107,6 +117,7 @@ export function useForumListState() {
     const nextCooldownFilter = nextState.cooldownFilter ?? cooldownFilter;
     const nextStatus = nextState.status ?? status;
     const nextTargetFilter = nextState.targetFilter === null ? null : targetFilter;
+    const nextSourceFilter = nextState.sourceFilter ?? sourceFilter;
     const nextSearchQuery = nextState.searchQuery ?? searchQuery;
     const nextSkip = nextState.skip ?? skip;
     const next = new URLSearchParams();
@@ -120,6 +131,7 @@ export function useForumListState() {
       next.set("forum_chip", nextTargetFilter.chipId);
       next.set("forum_target", nextTargetFilter.targetId);
     }
+    if (nextSourceFilter !== "all") next.set("forum_source", nextSourceFilter);
     if (nextSearchQuery.trim()) next.set("forum_q", nextSearchQuery.trim());
     return next.toString();
   };
@@ -130,6 +142,7 @@ export function useForumListState() {
     cooldownFilter?: string;
     status?: StatusFilter;
     targetFilter?: null;
+    sourceFilter?: SourceFilter;
     searchQuery?: string;
     skip?: number;
   }) => {
@@ -141,6 +154,7 @@ export function useForumListState() {
     next.delete("forum_status");
     next.delete("forum_chip");
     next.delete("forum_target");
+    next.delete("forum_source");
     next.delete("forum_q");
     const listQuery = buildListQuery(nextState);
     new URLSearchParams(listQuery).forEach((value, key) => next.set(key, value));
@@ -184,6 +198,12 @@ export function useForumListState() {
     replaceListQuery({ targetFilter: null, skip: 0 });
   };
 
+  const setSourceFilterValue = (nextSource: SourceFilter) => {
+    setSourceFilter(nextSource);
+    setSkip(0);
+    replaceListQuery({ sourceFilter: nextSource, skip: 0 });
+  };
+
   const setSearchFilter = (nextSearchQuery: string) => {
     setSearchQuery(nextSearchQuery);
     setSkip(0);
@@ -195,6 +215,7 @@ export function useForumListState() {
     setLabelFilter("all");
     setCooldownFilter("all");
     setTargetFilter(null);
+    setSourceFilter("all");
     setSearchQuery("");
     setSkip(0);
     replaceListQuery({
@@ -202,6 +223,7 @@ export function useForumListState() {
       labelFilter: "all",
       cooldownFilter: "all",
       targetFilter: null,
+      sourceFilter: "all",
       searchQuery: "",
       skip: 0,
     });
@@ -212,6 +234,7 @@ export function useForumListState() {
     labelFilter !== "all" ||
     cooldownFilter !== "all" ||
     !!targetFilter ||
+    sourceFilter !== "all" ||
     !!searchQuery.trim();
 
   const setPageSkip = (nextSkip: number) => {
@@ -226,6 +249,7 @@ export function useForumListState() {
     cooldownFilter,
     status,
     targetFilter,
+    sourceFilter,
     searchQuery,
     skip,
     params,
@@ -236,6 +260,7 @@ export function useForumListState() {
     setLabelFilterValue,
     setCooldownFilterValue,
     clearTargetFilter,
+    setSourceFilterValue,
     setSearchFilter,
     clearFilters,
     setPageSkip,

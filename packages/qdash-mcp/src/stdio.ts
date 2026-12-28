@@ -32,6 +32,7 @@ import { codeModeByEnv, type CodeModeOptions } from "./code-mode.ts";
 import { feedbackByEnv } from "./feedback.ts";
 import { createQDashMcpServer } from "./mcp-server.ts";
 import { loadSkillResources, type SkillResources } from "./resources.ts";
+import { telemetryByEnv } from "./telemetry.ts";
 import { remoteToolCatalog } from "./tools.ts";
 import { readOnlyByEnv } from "./write-mode.ts";
 
@@ -61,6 +62,8 @@ qdash-mcp serve runs the Streamable HTTP server instead; see qdash-mcp serve --h
 
 QDASH_MCP_FEEDBACK=0 or false leaves out qdash_give_feedback, which reports problems with QDash
 itself as Forum threads and is the only write --read-only keeps.
+
+QDASH_MCP_TELEMETRY=0 or false logs no JSON line per tool call to standard error.
 
 Without options, QDASH_BASE_URL in the environment selects the environment; otherwise the
 default config file and profile are used.
@@ -187,6 +190,8 @@ export function createQDashStdioServer(
     /** Skills already indexed; wins over `skillsDir`. */
     skills?: SkillResources;
     log?: (message: string) => void;
+    /** Where the JSON line of each tool call goes, unscrubbed as it needs to be (default `log`). */
+    logEvent?: (line: string) => void;
     /** Replaces secrets in responses and logs; defaults to removing `local.secrets`. */
     scrub?: (text: string) => string;
     /** Offer writes, each reviewed write approved through elicitation (default true). */
@@ -195,6 +200,8 @@ export function createQDashStdioServer(
     enableCodeMode?: boolean;
     /** Offer `qdash_give_feedback` (default true), read-only as well. */
     enableFeedback?: boolean;
+    /** Log a JSON line per tool call and add recent calls to feedback (default true). */
+    enableTelemetry?: boolean;
     /** Code Mode's limits and sandbox loader; read only with `enableCodeMode`. */
     codeMode?: CodeModeOptions;
     /** How often a wait reports that it still waits (default 15 s). */
@@ -216,6 +223,8 @@ export function createQDashStdioServer(
     scrub,
     ...(local.webUrl ? { webUrl: local.webUrl } : {}),
     log: (message) => log(scrub(message)),
+    logEvent: options.logEvent ?? log,
+    enableTelemetry: options.enableTelemetry !== false,
     ...(options.waitProgressMs ? { waitProgressMs: options.waitProgressMs } : {}),
     ...(options.approvalTimeoutMs ? { approvalTimeoutMs: options.approvalTimeoutMs } : {}),
   });
@@ -270,9 +279,11 @@ export async function runStdio(argv: readonly string[], io: StdioIo): Promise<nu
   const server = createQDashStdioServer(local, {
     scrub: (text) => diagnostics.scrub(text),
     log: (message) => diagnostics.write(`${message}\n`),
+    logEvent: (line) => diagnostics.writeEvent(line),
     enableWrites,
     enableCodeMode,
     enableFeedback: feedbackByEnv(io.env),
+    enableTelemetry: telemetryByEnv(io.env),
     ...io.assets,
   });
   const transport = new StdioServerTransport(io.stdin, io.stdout);

@@ -7,6 +7,7 @@ from .types import (
     AgentFeedbackPolicyUpdateMode,
     ForumPostCreateStatus,
     ForumPostUpdateStatus,
+    ListForumPostsRequestSource,
 )
 
 __all__ = [
@@ -14,4 +15,5 @@ __all__ = [
     "AgentFeedbackPolicyUpdateMode",
     "ForumPostCreateStatus",
     "ForumPostUpdateStatus",
+    "ListForumPostsRequestSource",
 ]

@@ -59,10 +59,16 @@ import {
   executionAnswer,
   MIN_OUTPUT_BYTES,
   scrubValue,
-  withFiniteResultCheck,
+  wrappedScript,
   type CodeModeCallRecord,
   type LimitBreach,
 } from "./code-mode-answer.ts";
+import {
+  dataTruncated,
+  errorCodeOf,
+  type ToolCallErrorCode,
+  type ToolCallObserver,
+} from "./telemetry.ts";
 
 export type { CodeModeCallRecord } from "./code-mode-answer.ts";
 
@@ -141,6 +147,8 @@ export interface CodeModeCallOptions {
    */
   signal?: AbortSignal;
   scrub(text: string): string;
+  /** Told why the call failed, whether its answer left data out, and how each script call ended. */
+  observer?: ToolCallObserver;
   /**
    * Receives, scrubbed, a short note as each tool call of a `qdash_execute` script starts and
    * ends: the tool's name, its place among the script's calls, and its status and duration,
@@ -255,6 +263,14 @@ async function untilAborted<T>(
   } finally {
     if (onAbort) signal.removeEventListener("abort", onAbort);
   }
+}
+
+/** The category of a script's own failure, from the kind the sandbox gives it. */
+function executionErrorCode(error: { kind: string }): ToolCallErrorCode {
+  if (error.kind === "timeout") return "timeout";
+  if (error.kind === "aborted") return "cancelled";
+  if (error.kind === "sandbox") return "internal_error";
+  return "script_error";
 }
 
 const ISOLATION_UNAVAILABLE =
@@ -422,9 +438,13 @@ export function createCodeMode(
   }
 
   /** The answer of `qdash_search`, which echoes the caller's query and names: scrubbed. */
-  function search(args: unknown, scrub: (text: string) => string): CallToolResult {
+  function search(
+    args: unknown,
+    { scrub, observer }: Pick<CodeModeCallOptions, "scrub" | "observer">,
+  ): CallToolResult {
     const parsed = searchValidator.parse(structuredClone(args ?? {}));
     if (!parsed.ok) {
+      observer?.failed("validation_error");
       return errorResult(
         scrub(
           `Invalid arguments for ${CODE_MODE_SEARCH_TOOL}:\n${argumentProblems(parsed.errors)}`,
@@ -499,10 +519,15 @@ export function createCodeMode(
   }
 
   async function execute(args: unknown, call: CodeModeCallOptions): Promise<CallToolResult> {
-    const scrub = call.scrub;
+    const { scrub, observer } = call;
+    const failure = (code: ToolCallErrorCode, text: string): CallToolResult => {
+      observer?.failed(code);
+      return errorResult(text);
+    };
     const parsed = executeValidator.parse(structuredClone(args ?? {}));
     if (!parsed.ok) {
-      return errorResult(
+      return failure(
+        "validation_error",
         scrub(
           `Invalid arguments for ${CODE_MODE_EXECUTE_TOOL}:\n${argumentProblems(parsed.errors)}`,
         ),
@@ -514,34 +539,48 @@ export function createCodeMode(
     };
     const codeBytes = Buffer.byteLength(source, "utf8");
     if (codeBytes > limits.maxCodeBytes) {
-      return errorResult(
+      return failure(
+        "code_mode_limit",
         `qdash_execute refused the script: it is ${codeBytes} bytes, more than the ${limits.maxCodeBytes}-byte limit. Nothing was run.`,
       );
     }
     const prepared = prepareSource(source, requested);
     if (!prepared.ok) {
-      return errorResult(
+      return failure(
+        "validation_error",
         scrub(`qdash_execute refused the script: ${prepared.message} Nothing was run.`),
       );
     }
     const { code, timeoutMs } = prepared;
     if (call.signal?.aborted) {
-      return errorResult("qdash_execute was cancelled before the script started. Nothing was run.");
+      return failure(
+        "cancelled",
+        "qdash_execute was cancelled before the script started. Nothing was run.",
+      );
     }
 
     const records: CodeModeCallRecord[] = [];
     let callCount = 0;
     let inputBytes = 0;
     let breach: LimitBreach | undefined;
-    const answer = (result: CodemodeResult): CallToolResult =>
-      executionAnswer(result, records, {
+    // The message of a failure caused by a full heap; a script cannot guess it.
+    const memoryMark = randomUUID();
+    const answer = (result: CodemodeResult): CallToolResult => {
+      const outOfMemory = !result.ok && result.error.message === memoryMark;
+      const answered = executionAnswer(result, records, {
         callCount,
         inputBytes,
         breach,
+        outOfMemory,
         scrub,
         limit: limits.maxOutputBytes,
         isolationUnavailable: ISOLATION_UNAVAILABLE,
       });
+      if (breach || outOfMemory) observer?.failed("code_mode_limit");
+      else if (!result.ok) observer?.failed(executionErrorCode(result.error));
+      else if (answered.isError) observer?.failed("code_mode_limit");
+      return answered;
+    };
 
     let wasm: CodemodeWasmModule;
     try {
@@ -559,7 +598,7 @@ export function createCodeMode(
       }
       wasm = loaded.value;
     } catch (error) {
-      return errorResult(`${ISOLATION_UNAVAILABLE} (${scrub(errorText(error))})`);
+      return failure("internal_error", `${ISOLATION_UNAVAILABLE} (${scrub(errorText(error))})`);
     }
 
     const onProgress = call.onProgress;
@@ -577,6 +616,8 @@ export function createCodeMode(
         `${record.name}: call ${position}/${limits.maxToolCalls} ${record.status} in ${record.durationMs} ms`,
       );
     };
+    /** Reports each script call still running, for one the script did not wait for. */
+    const unfinished = new Set<() => void>();
     const scope = { connect: call.connect, ...(call.webUrl ? { webUrl: call.webUrl } : {}) };
 
     const sandboxTools: CodemodeTool[] = [...scriptTools].map(([name, tool]) => ({
@@ -590,24 +631,55 @@ export function createCodeMode(
         records.push(record);
         callCount += 1;
         const position = callCount;
-        const fail = (status: CodeModeCallRecord["status"], message: string): Error => {
+        /** Report how the call ended, once; `bytes` counts data a limit kept from the script too. */
+        const observe = (
+          errorCode: ToolCallErrorCode | undefined,
+          bytes = 0,
+          truncated: boolean | null = null,
+        ): void => {
+          if (!unfinished.delete(cancelled)) return;
+          observer?.nested({
+            tool: name,
+            ...(errorCode ? { errorCode } : {}),
+            durationMs: Date.now() - started,
+            responseBytes: bytes,
+            truncated,
+          });
+        };
+        const cancelled = () => observe("cancelled");
+        unfinished.add(cancelled);
+        const fail = (
+          status: CodeModeCallRecord["status"],
+          message: string,
+          code: ToolCallErrorCode,
+          bytes = 0,
+        ): Error => {
           record.status = status;
           record.error = scrub(message);
           record.durationMs = Date.now() - started;
           reportEnd(record, position);
+          observe(code, bytes);
           return new Error(record.error);
         };
         if (callCount > limits.maxToolCalls) {
           const message = `${name} was not called: the script reached the limit of ${limits.maxToolCalls} tool calls.`;
           breach ??= { kind: "call_limit", message };
-          throw fail("refused", message);
+          throw fail("refused", message, "code_mode_limit");
         }
-        if (breach) throw fail("refused", `${name} was not called: ${breach.message}`);
+        if (breach) {
+          throw fail("refused", `${name} was not called: ${breach.message}`, "code_mode_limit");
+        }
         const remote = remoteArguments(rawArgs);
-        if (!remote) throw fail("error", `Arguments of ${name} must be a JSON object.`);
+        if (!remote) {
+          throw fail("error", `Arguments of ${name} must be a JSON object.`, "validation_error");
+        }
         const valid = tool.validator.parse(structuredClone(remote));
         if (!valid.ok) {
-          throw fail("error", `Invalid arguments for ${name}:\n${argumentProblems(valid.errors)}`);
+          throw fail(
+            "error",
+            `Invalid arguments for ${name}:\n${argumentProblems(valid.errors)}`,
+            "validation_error",
+          );
         }
         // Coercion may add defaults; the connection arguments stay out whatever the schema says.
         const params = remoteArguments(valid.value) ?? {};
@@ -634,7 +706,7 @@ export function createCodeMode(
           data = scrubValue(scriptDataOf(result), scrub);
         } catch (error) {
           const status = signal.aborted ? "cancelled" : "error";
-          throw fail(status, `${name} failed: ${errorText(error)}`);
+          throw fail(status, `${name} failed: ${errorText(error)}`, errorCodeOf(error, signal));
         }
         const bytes = jsonByteLength(data);
         record.bytes = bytes;
@@ -642,17 +714,18 @@ export function createCodeMode(
           record.bytes = 0;
           const message = `${name} returned ${bytes} bytes of data, more than the ${limits.maxCallResultBytes} bytes a script may receive from one call. Narrow the request (a chip, qubit, task, time range, or limit) or split it into several calls.`;
           breach ??= { kind: "call_result_limit", message };
-          throw fail("refused", message);
+          throw fail("refused", message, "code_mode_limit", bytes);
         }
         if (inputBytes + bytes > limits.maxTotalInputBytes) {
           record.bytes = 0;
           const message = `${name} returned ${bytes} bytes of data, which would bring the script's tool results to ${inputBytes + bytes} bytes, more than the ${limits.maxTotalInputBytes}-byte total limit.`;
           breach ??= { kind: "input_limit", message };
-          throw fail("refused", message);
+          throw fail("refused", message, "code_mode_limit", bytes);
         }
         inputBytes += bytes;
         record.durationMs = Date.now() - started;
         reportEnd(record, position);
+        observe(undefined, bytes, dataTruncated(data));
         return data;
       },
     }));
@@ -669,14 +742,16 @@ export function createCodeMode(
     let result: CodemodeResult;
     try {
       result = await sandbox.execute(
-        withFiniteResultCheck(code),
+        wrappedScript(code, memoryMark),
         call.signal ? { signal: call.signal } : {},
       );
     } finally {
       await sandbox.close();
+      for (const cancelled of [...unfinished]) cancelled();
     }
     if (admission.refused) {
-      return errorResult(
+      return failure(
+        "code_mode_limit",
         `qdash_execute refused the script: ${limits.maxConcurrentExecutions} Code Mode scripts are already running on this server. Nothing was run; try again shortly or call the tools directly.`,
       );
     }
@@ -696,10 +771,15 @@ export function createCodeMode(
     limits,
     has: (name) => name === CODE_MODE_SEARCH_TOOL || name === CODE_MODE_EXECUTE_TOOL,
     async call(name, args, call) {
-      if (name === CODE_MODE_SEARCH_TOOL) return search(args, call.scrub);
+      if (name === CODE_MODE_SEARCH_TOOL) return search(args, call);
       // Every answer of qdash_execute, refusals and errors included, passes this last gate.
       if (name === CODE_MODE_EXECUTE_TOOL) {
-        return boundedResult(await execute(args, call), limits.maxOutputBytes, call.scrub);
+        const answer = await execute(args, call);
+        const bounded = boundedResult(answer, limits.maxOutputBytes, call.scrub);
+        if (bounded.isError && !answer.isError) call.observer?.failed("code_mode_limit");
+        // An answer is whole or an error, never cut.
+        if (!bounded.isError) call.observer?.truncated(false);
+        return bounded;
       }
       return errorResult(call.scrub(`${name} is not a Code Mode tool.`));
     },

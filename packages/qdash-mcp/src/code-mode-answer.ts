@@ -45,6 +45,8 @@ export function scrubValue(value: unknown, scrub: (text: string) => string): unk
  * number (JSON would turn it into `null`, which reads as a missing measurement), and returns
  * the parsed snapshot. `toJSON()` and getters run exactly once, here, and boxed numbers are
  * checked, so nothing can turn non-finite between this check and the sandbox's serialization.
+ * The snapshot is serialized once more, as the sandbox does next: a value too large for the heap
+ * then fails here, where the failure is recognized as such.
  */
 const FINITE_CHECK = `(value) => {
   const paths = new Map();
@@ -73,15 +75,32 @@ const FINITE_CHECK = `(value) => {
     if (item !== null && typeof item === "object") paths.set(item, path);
     return item;
   });
-  return serialized === undefined ? undefined : JSON.parse(serialized);
+  if (serialized === undefined) return undefined;
+  const snapshot = JSON.parse(serialized);
+  JSON.stringify(snapshot);
+  return snapshot;
+}`;
+
+/**
+ * Runs inside the VM on what the script or the check of its value threw: replaces QuickJS's own
+ * out-of-memory error with `mark`, which the script cannot know. The error's class tells it from
+ * another error with the same text; the sandbox reports both as the kind `script`. A script that
+ * builds an `InternalError` with that text itself cannot be told apart. Throwing a constant
+ * allocates nothing, so it works with a full heap.
+ */
+const markMemoryLimit = (mark: string) => `(error) => {
+  const full = typeof error === "object" && error !== null &&
+    Object.getPrototypeOf(error) === InternalError.prototype && error.message === "out of memory";
+  throw full ? ${JSON.stringify(mark)} : error;
 }`;
 
 /**
  * `code`, the body of an async function, wrapped so its return value is checked for
- * non-finite numbers inside the VM. The script starts on line 1, so its line numbers hold.
+ * non-finite numbers inside the VM, and so it fails with the message `memoryMark` exactly when
+ * the VM ran out of memory. The script starts on line 1, so its line numbers hold.
  */
-export function withFiniteResultCheck(code: string): string {
-  return `return (async () => {${code}\n})().then(${FINITE_CHECK});`;
+export function wrappedScript(code: string, memoryMark: string): string {
+  return `return (async () => {${code}\n})().then(${FINITE_CHECK}).catch(${markMemoryLimit(memoryMark)});`;
 }
 
 function utf8Bytes(text: string): number {
@@ -138,6 +157,8 @@ export function executionAnswer(
     callCount: number;
     inputBytes: number;
     breach: LimitBreach | undefined;
+    /** Whether the script failed because its VM ran out of memory. */
+    outOfMemory: boolean;
     scrub: (text: string) => string;
     limit: number;
     isolationUnavailable: string;
@@ -154,6 +175,8 @@ export function executionAnswer(
   let error: { kind: string; message: string } | undefined;
   if (state.breach) {
     error = { kind: state.breach.kind, message: scrub(state.breach.message) };
+  } else if (state.outOfMemory) {
+    error = { kind: "memory_limit", message: "InternalError: out of memory" };
   } else if (!result.ok) {
     error = describeFailure(result.error, scrub, state.isolationUnavailable);
   }
@@ -223,8 +246,7 @@ function describeFailure(
       return { kind: "sandbox", message: `${isolationUnavailable} (${message})` };
     default: {
       const name = error.name ? `${scrub(error.name)}: ` : "";
-      const kind = /out of memory/i.test(message) ? "memory_limit" : "script";
-      return { kind, message: `${name}${message}` };
+      return { kind: "script", message: `${name}${message}` };
     }
   }
 }

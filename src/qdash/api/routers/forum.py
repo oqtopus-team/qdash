@@ -230,6 +230,7 @@ def list_forum_posts(
         task_id=filters.task_id,
         number=filters.number,
         status=filters.status,
+        source=filters.source,
         q=filters.q,
     )
 
@@ -330,7 +331,11 @@ def create_agent_feedback(
     service: AgentFeedbackForumServiceDep,
     credentials: BearerCredentialsDep,
 ) -> AgentFeedbackResponse:
-    """Open a forum thread, authored by QDash, for product feedback an agent reports."""
+    """Record product feedback an agent reports as a forum thread authored by QDash.
+
+    A report of a problem that already has an unresolved thread is added to that thread instead
+    (`deduplicated`), without another notification.
+    """
     return service.create(
         project_id=ctx.project_id,
         user_id=ctx.user.user_id,

@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 import { AppLink } from "@/components/ui/AppLink";
-import { AlertCircle, Plus, RotateCcw, Settings, Tag, XCircle } from "lucide-react";
+import { AlertCircle, Bot, Plus, RotateCcw, Settings, Tag, XCircle } from "lucide-react";
 
 import { useListCooldowns } from "@/client/cooldown/cooldown";
 import { useListForumCategories, useListForumPosts } from "@/client/forum/forum";
@@ -40,6 +40,7 @@ export function ForumPageContent() {
     targetFilter,
     clearTargetFilter,
     status,
+    sourceFilter,
     searchQuery,
     skip,
     params,
@@ -49,10 +50,12 @@ export function ForumPageContent() {
     setStatusFilter,
     setLabelFilterValue,
     setCooldownFilterValue,
+    setSourceFilterValue,
     setSearchFilter,
     clearFilters,
     setPageSkip,
   } = useForumListState();
+  const showsAgentFeedback = sourceFilter === "agent_feedback";
   const [showCategoryManager, setShowCategoryManager] = useState(false);
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [selectedPostId, setSelectedPostId] = useState<string | null>(null);
@@ -224,6 +227,17 @@ export function ForumPageContent() {
               </button>
             </PageFiltersBar.Item>
           )}
+          <PageFiltersBar.Item>
+            <button
+              type="button"
+              aria-pressed={showsAgentFeedback}
+              className={`btn btn-sm w-full sm:w-auto ${showsAgentFeedback ? "btn-neutral" : "btn-outline"}`}
+              onClick={() => setSourceFilterValue(showsAgentFeedback ? "all" : "agent_feedback")}
+            >
+              <Bot data-icon="inline-start" aria-hidden="true" />
+              Agent feedback
+            </button>
+          </PageFiltersBar.Item>
         </PageFiltersBar.Group>
         {hasListFilters && (
           <PageFiltersBar.Group position="end">

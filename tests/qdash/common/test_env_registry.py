@@ -37,6 +37,12 @@ def test_the_feedback_switch_is_on_by_default_wherever_it_is_read() -> None:
     assert set(spec.owners) == {"mcp", "agent-runtime", "api"}
 
 
+def test_the_telemetry_switch_is_on_by_default_for_the_mcp_servers() -> None:
+    spec = ENV_VARS["QDASH_MCP_TELEMETRY"]
+    assert (spec.default, spec.kind, spec.secret) == ("1", "bool", False)
+    assert set(spec.owners) == {"mcp", "agent-runtime"}
+
+
 @pytest.mark.parametrize(
     "name",
     [

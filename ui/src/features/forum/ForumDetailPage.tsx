@@ -416,6 +416,8 @@ export function ForumDetailPage({ postId }: { postId: string }) {
                     key={reply.id}
                     post={reply}
                     currentUsername={currentUsername}
+                    currentUserId={user?.user_id}
+                    isOwner={isOwner}
                     onEdit={() => handleStartEditReply(reply)}
                     onDelete={() => setReplyToDeleteId(reply.id)}
                     editing={editingReplyId === reply.id}

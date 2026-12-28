@@ -13663,6 +13663,25 @@
             "description": "Filter by workflow status. Default open; 'all' lists every status."
           },
           {
+            "name": "source",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "const": "agent_feedback",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only threads opened by this source: agent_feedback for agents' reports",
+              "title": "Source"
+            },
+            "description": "Only threads opened by this source: agent_feedback for agents' reports"
+          },
+          {
             "name": "q",
             "in": "query",
             "required": false,
@@ -13919,7 +13938,7 @@
           "forum"
         ],
         "summary": "Record agent feedback as a forum thread",
-        "description": "Open a forum thread, authored by QDash, for product feedback an agent reports.",
+        "description": "Record product feedback an agent reports as a forum thread authored by QDash.\n\nA report of a problem that already has an unresolved thread is added to that thread instead\n(`deduplicated`), without another notification.",
         "operationId": "createAgentFeedback",
         "security": [
           {
@@ -24582,6 +24601,17 @@
             "title": "Environment",
             "description": "Host that ran the tool, such as qdash-mcp or pi"
           },
+          "session_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentFeedbackSessionContext"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Recent tool calls of the reporting session; None when there is no session"
+          },
           "approved_by_user": {
             "type": "boolean",
             "title": "Approved By User",
@@ -24702,6 +24732,12 @@
             "format": "date-time",
             "title": "Created At",
             "description": "When the thread was created"
+          },
+          "deduplicated": {
+            "type": "boolean",
+            "title": "Deduplicated",
+            "description": "Whether the report was added to a thread already open for the same problem",
+            "default": false
           }
         },
         "type": "object",
@@ -24714,7 +24750,28 @@
           "created_at"
         ],
         "title": "AgentFeedbackResponse",
-        "description": "The forum thread that records an agent's feedback."
+        "description": "The forum thread that records an agent's feedback, new or already open."
+      },
+      "AgentFeedbackSessionContext": {
+        "properties": {
+          "recent_calls": {
+            "items": {
+              "$ref": "#/components/schemas/AgentFeedbackToolCall"
+            },
+            "type": "array",
+            "maxItems": 12,
+            "minItems": 1,
+            "title": "Recent Calls",
+            "description": "The session's latest tool calls before the report, oldest first"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "recent_calls"
+        ],
+        "title": "AgentFeedbackSessionContext",
+        "description": "What the MCP server knows about the session a report comes from."
       },
       "AgentFeedbackSummary": {
         "properties": {
@@ -24797,6 +24854,106 @@
         ],
         "title": "AgentFeedbackSummary",
         "description": "The agent feedback a forum thread was opened for."
+      },
+      "AgentFeedbackToolCall": {
+        "properties": {
+          "tool": {
+            "type": "string",
+            "pattern": "^(?:qdash_[a-z][a-z0-9_]{0,57}|\\(refused\\))$",
+            "title": "Tool",
+            "description": "Name of the QDash tool, or (refused) for a name the server does not offer"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "mcp",
+              "code_mode"
+            ],
+            "title": "Source",
+            "description": "mcp for a call of the client, code_mode for one of a qdash_execute script"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "ok",
+              "error"
+            ],
+            "title": "Outcome",
+            "description": "Whether the call succeeded"
+          },
+          "error_code": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "unknown_tool",
+                  "validation_error",
+                  "unauthorized",
+                  "forbidden",
+                  "not_found",
+                  "rate_limited",
+                  "timeout",
+                  "cancelled",
+                  "not_approved",
+                  "code_mode_limit",
+                  "script_error",
+                  "upstream_error",
+                  "internal_error"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Code",
+            "description": "Category of the failure: required for error, None for ok"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Duration Ms",
+            "description": "How long the call took, in milliseconds"
+          },
+          "response_bytes": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Response Bytes",
+            "description": "UTF-8 size of the serialized result"
+          },
+          "truncated": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Truncated",
+            "description": "Whether the result left data out; None when unknown"
+          },
+          "retry_count": {
+            "type": "integer",
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Retry Count",
+            "description": "Failed calls of the same tool in a row right before this one",
+            "default": 0
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "tool",
+          "source",
+          "outcome",
+          "duration_ms",
+          "response_bytes"
+        ],
+        "title": "AgentFeedbackToolCall",
+        "description": "One earlier tool call of the reporting session: never its arguments, result, or error text."
       },
       "AgentForumThreadStatus": {
         "type": "string",

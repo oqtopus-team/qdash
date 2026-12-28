@@ -277,7 +277,8 @@ Antigravity (`~/.gemini/config/mcp_config.json`):
 }
 ```
 
-Standard output carries only MCP messages. Usage, errors, a one-line log per tool call, and
+Standard output carries only MCP messages. Usage, errors, the log lines of each tool call (see
+[Telemetry](#telemetry)), and
 anything printed with `console` go to standard error. There, and in tool results and refusals,
 these values are replaced by `[redacted]`: the profile's token, Cloudflare Access secret, and
 password; the bearer token a username/password sign-in obtains; and the values of
@@ -295,7 +296,8 @@ QDASH_BASE_URL=http://127.0.0.1:5714/api qdash-mcp serve [--host 127.0.0.1] [--p
 ```
 
 `QDASH_MCP_HOST` and `QDASH_MCP_PORT` replace the defaults, `QDASH_WEB_URL` is the web UI address
-for links, and `QDASH_MCP_READ_ONLY`, `QDASH_MCP_CODE_MODE`, and `QDASH_MCP_FEEDBACK` work as below. The server holds no
+for links, and `QDASH_MCP_READ_ONLY`, `QDASH_MCP_CODE_MODE`, `QDASH_MCP_FEEDBACK`, and
+`QDASH_MCP_TELEMETRY` work as below. The server holds no
 credential: every request carries its caller's QDash token.
 
 `ENV`, the deployment's environment name (such as `staging`), tells an agent connected to several
@@ -441,7 +443,7 @@ thread in the project's Forum. Two switches control it:
 
 | Mode | `tools/list` | A call |
 | --- | --- | --- |
-| `off` | Leaves the tool out | Refused |
+| `off` | Leaves the tool out | Answers that nothing was recorded |
 | `ask` (default) | Lists the tool | Shows the redacted report in an elicitation form and posts it once the user approves. Without form elicitation, returns the report as a draft to post by hand |
 | `auto` | Lists the tool | Posts the report without asking, also for clients without elicitation |
 
@@ -451,10 +453,67 @@ there, and keep their per-call approval otherwise. The read-only remote endpoint
 it cannot ask: `ask` returns a draft there, and `auto` posts.
 
 The server scrubs the caller's secrets from a report and adds the client's name, when it knows it,
-and its own version. One session sends at most 3 reports; drafts and declined reports do not count.
+and its own version. With [telemetry](#telemetry) on, it also adds the session's latest calls, up to
+12 without the feedback calls: the `tool`, `outcome`, `error_code`, `duration_ms`, `response_bytes`,
+and `truncated` of a log line, whether a script made the call (`source`), and how many failed calls
+of the same tool came right before it (`retry_count`, always 0 for `(refused)`, whose names are not
+kept). The approval form lists them. The read-only
+remote endpoint builds a server per request, so its reports carry no calls.
+
+QDash adds a report of a problem that already has an unresolved thread in the project to that
+thread, and the answer says how often the problem was reported. One session sends at most 3 reports; drafts and declined reports do not count.
 QDash accepts at most 10 per hour and 30 per day from a user in a project. A declined report, a
-reached limit, or a QDash that fails or does not answer returns a message telling the agent to
+reached limit, a report QDash does not allow (403), or a QDash that fails or does not answer returns a message telling the agent to
 continue its task, not an error.
+
+## Telemetry
+
+The server logs one JSON line per tool call, next to its plain
+`[qdash-mcp] tools/call <tool> <outcome> <duration>` line, whether or not the agent ever reports
+feedback. The stdio server logs to standard error; `qdash-mcp serve` and the Agent Runtime log with
+their other messages.
+
+```json
+{"event":"mcp.tool_call","timestamp":"2026-01-01T00:00:00.000Z","mcp_version":"1.13.0","client_name":"claude-code","tool":"qdash_list_task_results","outcome":"ok","duration_ms":120,"response_bytes":18342,"truncated":true}
+```
+
+| Field | Value |
+| --- | --- |
+| `event` | `mcp.tool_call` for a call of the client, one MCP round trip; `mcp.code_mode_nested_call` for a call a `qdash_execute` script made |
+| `timestamp` | When the call ended, in UTC |
+| `mcp_version` | Version of this server; `dev` from a checkout |
+| `client_name` | Name the client gave in `initialize`, without secrets and token-like parts; left out when unknown |
+| `tool` | One of the server's tools, or `(refused)` for any other name |
+| `outcome` | `ok` or `error`; also `error` for feedback that was not recorded, although the agent gets no error |
+| `error_code` | Category of the failure; left out for `ok` |
+| `duration_ms` | Time until the call ended, including the wait for an approval |
+| `response_bytes` | UTF-8 size of the result content as JSON, 0 without one. For a script's call, of the data QDash returned, also when a [limit](#limits) kept it from the script and the `calls` of the answer say 0 `bytes` |
+| `truncated` | `true` when the result left data out (cut text, or a page with more after it), `false` when it says it did not, `null` when unknown and for a failed call |
+
+Count `mcp.tool_call` and `mcp.code_mode_nested_call` separately: a script's calls happen within the
+round trip of its `qdash_execute`, which is an `mcp.tool_call` of its own.
+
+| `error_code` | Meaning |
+| --- | --- |
+| `unknown_tool` | The server does not offer the tool |
+| `validation_error` | Invalid arguments, a malformed `tools/call`, one that asks for a task, which this server does not support, or a 400 or 422 from QDash |
+| `unauthorized`, `forbidden`, `not_found`, `rate_limited` | A 401, 403, 404, or 429 from QDash; `forbidden` also for feedback the user turned off, `rate_limited` for feedback past the session's limit |
+| `timeout`, `cancelled` | The call or its script ran out of time, or was cancelled |
+| `not_approved` | A reviewed write or feedback the user did not approve, or the client could not ask about |
+| `code_mode_limit` | A [limit](#limits) of Code Mode |
+| `script_error` | The script itself failed |
+| `upstream_error` | Any other failed answer of QDash, or none |
+| `internal_error` | Anything else |
+
+A message the transport rejects before it is a request, such as invalid JSON or a `_meta` that breaks
+the JSON-RPC schema (`-32700`), is no tool call and has no line.
+
+A line never holds arguments, results, scripts, credentials, or error text. The read-only remote
+endpoint is stateless, so its lines never name the client.
+
+`QDASH_MCP_TELEMETRY=0` (or `false`, any case) in the environment of the stdio server,
+`qdash-mcp serve`, or the Agent Runtime turns telemetry off: no JSON lines, and no session calls in
+feedback. The plain line stays. In code, pass `enableTelemetry: false`.
 
 ## Code Mode
 
@@ -524,7 +583,7 @@ turned into empty data. Override any limit with the `codeMode` option.
 | --- | --- | --- |
 | `maxCodeBytes` | 32 KiB | The script is refused before it runs |
 | `defaultTimeoutMs` / `maxTimeoutMs` | 30 s / 60 s | `timeout`; a larger `timeoutMs` is refused, not shortened |
-| `memoryLimitBytes` | 64 MiB | `memory_limit` (`out of memory` in the VM) |
+| `memoryLimitBytes` | 64 MiB | `memory_limit` (`InternalError: out of memory` in the VM, also while the returned value is serialized). Best effort: a script that itself throws `new InternalError("out of memory")` is reported the same way; any other error with that text is `script` |
 | `maxToolCalls` | 50 | `call_limit`, even when the script catches the refusal |
 | `maxCallResultBytes` | 512 KiB | `call_result_limit`, even when the script catches the refusal; narrow the request |
 | `maxTotalInputBytes` | 4 MiB | `input_limit`, even when the script catches the refusal |
@@ -629,7 +688,8 @@ set, schemas, and output scrubbing, but connects as the profile it was started w
 - **Isolation.** Each session (each request, read-only) gets its own MCP server instance, and
   its tools run in a pi-qdash connection scope (`AsyncLocalStorage`): concurrent sessions and
   requests never share a token, project, or QDash context.
-- **No secrets in output.** Tokens are never logged; logs name only the tool and outcome.
+- **No secrets in output.** Tokens are never logged; logs hold only facts about a call
+  ([Telemetry](#telemetry)).
   Tool output keeps pi-qdash's redaction, and any text that quotes the caller's token,
   including a refusal that echoes a requested tool name, has it replaced.
 - **Stateless transport when read-only.** The server issues no session ID. `POST /mcp`

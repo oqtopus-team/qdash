@@ -129,7 +129,8 @@ def mcp_env(
 ) -> dict[str, str]:
     """The environment of ``qdash-mcp``, on top of the children's environment ``base_env``.
 
-    ``QDASH_MCP_READ_ONLY``, ``QDASH_MCP_CODE_MODE``, and ``QDASH_MCP_FEEDBACK`` pass through.
+    ``QDASH_MCP_READ_ONLY``, ``QDASH_MCP_CODE_MODE``, ``QDASH_MCP_FEEDBACK``, and
+    ``QDASH_MCP_TELEMETRY`` pass through.
     ``QDASH_BASE_URL`` always names this instance's API: an inherited one would send its users'
     tokens elsewhere.
     """

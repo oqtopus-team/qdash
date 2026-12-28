@@ -11,7 +11,7 @@ from .agent_feedback_response_status import AgentFeedbackResponseStatus
 
 class AgentFeedbackResponse(UniversalBaseModel):
     """
-    The forum thread that records an agent's feedback.
+    The forum thread that records an agent's feedback, new or already open.
     """
 
     post_id: str = pydantic.Field()
@@ -42,6 +42,11 @@ class AgentFeedbackResponse(UniversalBaseModel):
     created_at: dt.datetime = pydantic.Field()
     """
     When the thread was created
+    """
+
+    deduplicated: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Whether the report was added to a thread already open for the same problem
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

@@ -1,11 +1,25 @@
 """Schema definitions for forum discussions."""
 
 from datetime import datetime
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Literal, Self
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    StringConstraints,
+    model_validator,
+)
 
-from qdash.datamodel.agent_feedback import AgentFeedbackCategory, AgentFeedbackMode
+from qdash.datamodel.agent_feedback import (
+    AgentFeedbackCategory,
+    AgentFeedbackMode,
+    AgentToolCallErrorCode,
+    AgentToolCallOutcome,
+    AgentToolCallSource,
+)
 
 FORUM_CATEGORY_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 FORUM_CATEGORY_COLOR_PATTERN = (
@@ -240,6 +254,62 @@ AgentFeedbackToolName = Annotated[
 ]
 
 
+AGENT_TOOL_NAME_PATTERN = r"^(?:qdash_[a-z][a-z0-9_]{0,57}|\(refused\))$"
+MAX_SESSION_TOOL_CALLS = 12
+AgentToolCallCount = Annotated[StrictInt, Field(ge=0, le=2_147_483_647)]
+
+
+class AgentFeedbackToolCall(BaseModel):
+    """One earlier tool call of the reporting session: never its arguments, result, or error text."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    tool: str = Field(
+        ...,
+        pattern=AGENT_TOOL_NAME_PATTERN,
+        description="Name of the QDash tool, or (refused) for a name the server does not offer",
+    )
+    source: AgentToolCallSource = Field(
+        ..., description="mcp for a call of the client, code_mode for one of a qdash_execute script"
+    )
+    outcome: AgentToolCallOutcome = Field(..., description="Whether the call succeeded")
+    error_code: AgentToolCallErrorCode | None = Field(
+        default=None,
+        description="Category of the failure: required for error, None for ok",
+    )
+    duration_ms: AgentToolCallCount = Field(
+        ..., description="How long the call took, in milliseconds"
+    )
+    response_bytes: AgentToolCallCount = Field(
+        ..., description="UTF-8 size of the serialized result"
+    )
+    truncated: StrictBool | None = Field(
+        default=None, description="Whether the result left data out; None when unknown"
+    )
+    retry_count: AgentToolCallCount = Field(
+        default=0, description="Failed calls of the same tool in a row right before this one"
+    )
+
+    @model_validator(mode="after")
+    def _error_code_matches_outcome(self) -> Self:
+        if (self.outcome == "error") != (self.error_code is not None):
+            raise ValueError("error_code must be given for the outcome error, and only for it")
+        return self
+
+
+class AgentFeedbackSessionContext(BaseModel):
+    """What the MCP server knows about the session a report comes from."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    recent_calls: list[AgentFeedbackToolCall] = Field(
+        ...,
+        min_length=1,
+        max_length=MAX_SESSION_TOOL_CALLS,
+        description="The session's latest tool calls before the report, oldest first",
+    )
+
+
 class AgentFeedbackCreate(BaseModel):
     """Product feedback about QDash, or its agent tools, that an agent reports."""
 
@@ -264,6 +334,10 @@ class AgentFeedbackCreate(BaseModel):
     )
     environment: str | None = Field(
         default=None, max_length=128, description="Host that ran the tool, such as qdash-mcp or pi"
+    )
+    session_context: AgentFeedbackSessionContext | None = Field(
+        default=None,
+        description="Recent tool calls of the reporting session; None when there is no session",
     )
     approved_by_user: bool = Field(
         default=False,
@@ -318,7 +392,7 @@ class AgentFeedbackSummary(BaseModel):
 
 
 class AgentFeedbackResponse(BaseModel):
-    """The forum thread that records an agent's feedback."""
+    """The forum thread that records an agent's feedback, new or already open."""
 
     post_id: str = Field(..., description="Forum post document ID of the thread")
     category: AgentFeedbackCategory = Field(..., description="Kind of feedback")
@@ -326,6 +400,10 @@ class AgentFeedbackResponse(BaseModel):
     occurrence_count: int = Field(..., description="Reports the thread stands for")
     status: ForumThreadStatus = Field(..., description="Thread workflow status")
     created_at: datetime = Field(..., description="When the thread was created")
+    deduplicated: bool = Field(
+        default=False,
+        description="Whether the report was added to a thread already open for the same problem",
+    )
 
 
 class ForumPostResponse(BaseModel):
@@ -436,6 +514,10 @@ class ForumPostFilterParams(BaseModel):
         default="open",
         pattern=r"^(open|investigating|identified|resolved|all)$",
         description="Filter by workflow status. Default open; 'all' lists every status.",
+    )
+    source: Literal["agent_feedback"] | None = Field(
+        default=None,
+        description="Only threads opened by this source: agent_feedback for agents' reports",
     )
     q: str | None = Field(
         default=None,

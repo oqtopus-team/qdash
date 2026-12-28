@@ -45,7 +45,7 @@ def task_result_summaries(
     }
 
 
-def _utc(value: datetime) -> datetime:
+def as_utc(value: datetime) -> datetime:
     """*value* with its offset: MongoDB returns naive UTC, which a browser reads as local time."""
     return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
 
@@ -58,8 +58,8 @@ def agent_feedback_summary(feedback: AgentFeedbackRecord | None) -> AgentFeedbac
         category=feedback.category,
         fingerprint=feedback.fingerprint,
         occurrence_count=feedback.occurrence_count,
-        first_reported_at=_utc(feedback.first_reported_at),
-        last_reported_at=_utc(feedback.last_reported_at),
+        first_reported_at=as_utc(feedback.first_reported_at),
+        last_reported_at=as_utc(feedback.last_reported_at),
         related_tools=list(feedback.related_tools),
         linked_issue_url=feedback.linked_issue_url,
         resolved_in_version=feedback.resolved_in_version,

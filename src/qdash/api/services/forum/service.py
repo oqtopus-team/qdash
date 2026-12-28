@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from starlette.exceptions import HTTPException
 
-from qdash.api.lib.errors import PermissionDeniedError
+from qdash.api.lib.errors import ConflictError, PermissionDeniedError
 from qdash.api.schemas.forum import (
     ForumCategoryResponse,
     ForumLabelResponse,
@@ -17,6 +17,7 @@ from qdash.api.schemas.forum import (
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.forum import ai_reply, media, taxonomy
+from qdash.api.services.forum.agent_threads import AGENT_THREAD_AUTHOR
 from qdash.api.services.forum.normalization import (
     dedupe_forum_label_keys,
     ensure_project_assignee,
@@ -37,7 +38,11 @@ from qdash.api.services.forum.queries import (
 from qdash.api.services.forum.responses import post_to_response, task_result_summaries
 from qdash.api.services.forum.taxonomy import defined_label_keys, normalize_forum_labels
 from qdash.datamodel.project import ProjectRole
-from qdash.repository.forum import ForumPostRecord, MongoForumPostRepository
+from qdash.repository.forum import (
+    AgentFeedbackThreadExistsError,
+    ForumPostRecord,
+    MongoForumPostRepository,
+)
 from qdash.repository.user import MongoUserRepository
 
 if TYPE_CHECKING:
@@ -50,6 +55,19 @@ if TYPE_CHECKING:
 
 def _user_id_for_username(username: str) -> str | None:
     return MongoUserRepository().user_id_for_username(username)
+
+
+def _is_feedback_text(doc: ForumPostRecord) -> bool:
+    """Whether *doc* is a thread or reply QDash wrote for an agent's report.
+
+    Such a reply is the only one that speaks as QDash and still names a user, its reporter.
+    """
+    return doc.agent_feedback is not None or (
+        doc.parent_id is not None
+        and doc.username == AGENT_THREAD_AUTHOR
+        and not doc.is_ai_reply
+        and doc.user_id is not None
+    )
 
 
 def _is_author(doc: ForumPostRecord, *, user_id: str | None) -> bool:
@@ -204,9 +222,13 @@ class ForumService:
         task_id: str | None = None,
         number: int | None = None,
         status: str | None = "open",
+        source: Literal["agent_feedback"] | None = None,
         q: str | None = None,
     ) -> ListForumPostsResponse:
-        """List root forum threads with reply counts; ``status`` "all" or None lists every status."""
+        """List root forum threads with reply counts; ``status`` "all" or None lists every status.
+
+        ``source`` "agent_feedback" lists only the threads QDash opened for agents' reports.
+        """
         query: dict[str, object] = {
             "project_id": project_id,
             "parent_id": None,
@@ -236,6 +258,8 @@ class ForumService:
             query["number"] = number
         if status is not None:
             query["status"] = normalize_forum_status(status.strip().lower())
+        if source == "agent_feedback":
+            query["agent_feedback"] = {"$ne": None}
         if q is not None and q.strip():
             query["$or"] = search_clauses(q)
 
@@ -262,7 +286,10 @@ class ForumService:
     def get_post(self, *, project_id: str, post_id: str) -> ForumPostResponse:
         """Get a forum post by ID."""
         doc = find_live_post(project_id, post_id)
-        if doc is None:
+        # A reply goes with its thread, also one written while the thread was being deleted.
+        if doc is None or (
+            doc.parent_id is not None and find_live_thread(project_id, doc.parent_id) is None
+        ):
             raise HTTPException(status_code=404, detail="Forum post not found")
 
         reply_count = 0
@@ -454,10 +481,10 @@ class ForumService:
                     "project editors can edit thread metadata"
                 ),
             )
-        if doc.agent_feedback is not None and (
+        if _is_feedback_text(doc) and (
             content_changed or content_blocks_changed or (title is not None and title != doc.title)
         ):
-            # The thread speaks as QDash, and its text was redacted and freed of mentions.
+            # It speaks as QDash, and its text was redacted and freed of mentions.
             raise PermissionDeniedError(
                 "The text of an agent feedback thread cannot be edited; reply to it, or delete it"
             )
@@ -492,7 +519,7 @@ class ForumService:
         if content_blocks is not None:
             doc.content_blocks = content_blocks
         doc.system_info.update_time()
-        self._posts.save(doc)
+        self._save(doc)
 
         self._notifier.post_updated(doc=doc, actor_username=username)
         if status_changed:
@@ -501,6 +528,16 @@ class ForumService:
             )
 
         return post_to_response(doc)
+
+    def _save(self, doc: ForumPostRecord) -> None:
+        """Store *doc*; refuse a second unresolved thread for the same agent feedback."""
+        try:
+            self._posts.save(doc)
+        except AgentFeedbackThreadExistsError as err:
+            raise ConflictError(
+                "Another unresolved thread already collects the reports of this problem; "
+                "resolve or delete it first"
+            ) from err
 
     def delete_post(
         self,
@@ -522,7 +559,7 @@ class ForumService:
 
         doc.is_deleted = True
         doc.system_info.update_time()
-        self._posts.save(doc)
+        self._save(doc)
         if doc.parent_id is None:
             self._posts.archive_live_replies(project_id, post_id)
         return SuccessResponse(message="Forum post archived")
@@ -593,7 +630,7 @@ class ForumService:
 
         doc.status = status
         doc.system_info.update_time()
-        self._posts.save(doc)
+        self._save(doc)
         self._notifier.status_changed(
             doc=doc, actor_username=username, background_tasks=background_tasks
         )

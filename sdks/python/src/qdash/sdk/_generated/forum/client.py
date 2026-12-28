@@ -7,6 +7,7 @@ from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
 from ..types.agent_feedback_policy_response import AgentFeedbackPolicyResponse
 from ..types.agent_feedback_response import AgentFeedbackResponse
+from ..types.agent_feedback_session_context import AgentFeedbackSessionContext
 from ..types.forum_category_response import ForumCategoryResponse
 from ..types.forum_image_upload_response import ForumImageUploadResponse
 from ..types.forum_label_response import ForumLabelResponse
@@ -20,6 +21,7 @@ from .types.agent_feedback_create_category import AgentFeedbackCreateCategory
 from .types.agent_feedback_policy_update_mode import AgentFeedbackPolicyUpdateMode
 from .types.forum_post_create_status import ForumPostCreateStatus
 from .types.forum_post_update_status import ForumPostUpdateStatus
+from .types.list_forum_posts_request_source import ListForumPostsRequestSource
 
 # this is used as the default value for optional parameters
 OMIT = typing.cast(typing.Any, ...)
@@ -421,6 +423,7 @@ class ForumClient:
         task_id: typing.Optional[str] = None,
         number: typing.Optional[int] = None,
         status: typing.Optional[str] = None,
+        source: typing.Optional[ListForumPostsRequestSource] = None,
         q: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ListForumPostsResponse:
@@ -462,6 +465,9 @@ class ForumClient:
         status : typing.Optional[str]
             Filter by workflow status. Default open; 'all' lists every status.
 
+        source : typing.Optional[ListForumPostsRequestSource]
+            Only threads opened by this source: agent_feedback for agents' reports
+
         q : typing.Optional[str]
             Search title, content, number, target, assignee, or status
 
@@ -496,6 +502,7 @@ class ForumClient:
             task_id=task_id,
             number=number,
             status=status,
+            source=source,
             q=q,
             request_options=request_options,
         )
@@ -681,11 +688,15 @@ class ForumClient:
         client_name: typing.Optional[str] = OMIT,
         mcp_version: typing.Optional[str] = OMIT,
         environment: typing.Optional[str] = OMIT,
+        session_context: typing.Optional[AgentFeedbackSessionContext] = OMIT,
         approved_by_user: typing.Optional[bool] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AgentFeedbackResponse:
         """
-        Open a forum thread, authored by QDash, for product feedback an agent reports.
+        Record product feedback an agent reports as a forum thread authored by QDash.
+
+        A report of a problem that already has an unresolved thread is added to that thread instead
+        (`deduplicated`), without another notification.
 
         Parameters
         ----------
@@ -712,6 +723,9 @@ class ForumClient:
 
         environment : typing.Optional[str]
             Host that ran the tool, such as qdash-mcp or pi
+
+        session_context : typing.Optional[AgentFeedbackSessionContext]
+            Recent tool calls of the reporting session; None when there is no session
 
         approved_by_user : typing.Optional[bool]
             Whether the user explicitly approved this specific report (required when their mode is 'ask')
@@ -748,6 +762,7 @@ class ForumClient:
             client_name=client_name,
             mcp_version=mcp_version,
             environment=environment,
+            session_context=session_context,
             approved_by_user=approved_by_user,
             request_options=request_options,
         )
@@ -1528,6 +1543,7 @@ class AsyncForumClient:
         task_id: typing.Optional[str] = None,
         number: typing.Optional[int] = None,
         status: typing.Optional[str] = None,
+        source: typing.Optional[ListForumPostsRequestSource] = None,
         q: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ListForumPostsResponse:
@@ -1568,6 +1584,9 @@ class AsyncForumClient:
 
         status : typing.Optional[str]
             Filter by workflow status. Default open; 'all' lists every status.
+
+        source : typing.Optional[ListForumPostsRequestSource]
+            Only threads opened by this source: agent_feedback for agents' reports
 
         q : typing.Optional[str]
             Search title, content, number, target, assignee, or status
@@ -1611,6 +1630,7 @@ class AsyncForumClient:
             task_id=task_id,
             number=number,
             status=status,
+            source=source,
             q=q,
             request_options=request_options,
         )
@@ -1820,11 +1840,15 @@ class AsyncForumClient:
         client_name: typing.Optional[str] = OMIT,
         mcp_version: typing.Optional[str] = OMIT,
         environment: typing.Optional[str] = OMIT,
+        session_context: typing.Optional[AgentFeedbackSessionContext] = OMIT,
         approved_by_user: typing.Optional[bool] = OMIT,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AgentFeedbackResponse:
         """
-        Open a forum thread, authored by QDash, for product feedback an agent reports.
+        Record product feedback an agent reports as a forum thread authored by QDash.
+
+        A report of a problem that already has an unresolved thread is added to that thread instead
+        (`deduplicated`), without another notification.
 
         Parameters
         ----------
@@ -1851,6 +1875,9 @@ class AsyncForumClient:
 
         environment : typing.Optional[str]
             Host that ran the tool, such as qdash-mcp or pi
+
+        session_context : typing.Optional[AgentFeedbackSessionContext]
+            Recent tool calls of the reporting session; None when there is no session
 
         approved_by_user : typing.Optional[bool]
             Whether the user explicitly approved this specific report (required when their mode is 'ask')
@@ -1895,6 +1922,7 @@ class AsyncForumClient:
             client_name=client_name,
             mcp_version=mcp_version,
             environment=environment,
+            session_context=session_context,
             approved_by_user=approved_by_user,
             request_options=request_options,
         )

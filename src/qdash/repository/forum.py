@@ -1,7 +1,7 @@
 """Forum post repository: threads, replies, thread numbers, and reply counts."""
 
 import time
-from typing import Any, TypeAlias
+from typing import Any, TypeAlias, cast
 
 from bson import ObjectId
 from pymongo import ReturnDocument
@@ -18,6 +18,7 @@ from qdash.dbmodel.forum import (
 __all__ = [
     "FORUM_THREAD_STATUSES",
     "AgentFeedbackRecord",
+    "AgentFeedbackThreadExistsError",
     "ForumPostRecord",
     "MongoForumPostRepository",
 ]
@@ -27,6 +28,30 @@ __all__ = [
 # the persistence model.
 ForumPostRecord: TypeAlias = ForumPostDocument
 AgentFeedbackRecord: TypeAlias = AgentFeedbackMetadata
+
+
+class AgentFeedbackThreadExistsError(Exception):
+    """Another unresolved thread already collects the reports of the same problem."""
+
+
+# Tries to add a report to a thread that other reports are being added to at the same time.
+_MAX_OCCURRENCE_ATTEMPTS = 50
+
+
+def _merged(known: list[str], new: list[str], limit: int) -> list[str]:
+    """*known* followed by the values of *new* it lacks, up to *limit* in all."""
+    return list(dict.fromkeys([*known, *new]))[: max(limit, len(known))]
+
+
+def _unresolved_threads_query(project_id: str, fingerprint: str) -> dict[str, Any]:
+    """The threads that may collect agent reports of *fingerprint*."""
+    return {
+        "project_id": project_id,
+        "parent_id": None,
+        "agent_feedback.fingerprint": fingerprint,
+        "status": {"$ne": "resolved"},
+        "is_deleted": {"$ne": True},
+    }
 
 
 def _live_replies_query(project_id: str, root_id: str) -> dict[str, Any]:
@@ -133,9 +158,122 @@ class MongoForumPostRepository:
             return existing
         return post
 
+    def add_agent_feedback_occurrence(
+        self, project_id: str, report: AgentFeedbackMetadata, *, max_values: int
+    ) -> ForumPostDocument | None:
+        """Count *report* on the unresolved thread of its fingerprint, and return that thread.
+
+        ``None`` when the project has no such thread. The count, the time, and the merged lists,
+        each of at most *max_values*, change in one update, which applies only while the thread
+        is still unresolved and as it was read; otherwise it is read again. The time never moves
+        back when a report arrives late.
+        """
+        unresolved = _unresolved_threads_query(project_id, report.fingerprint)
+        for _ in range(_MAX_OCCURRENCE_ATTEMPTS):
+            thread = self._collecting_thread(unresolved, report.fingerprint)
+            if thread is None or thread.agent_feedback is None:
+                return None
+            known = thread.agent_feedback
+            merged = {
+                f"agent_feedback.{field}": _merged(
+                    getattr(known, field), getattr(report, field), max_values
+                )
+                for field in (
+                    "reported_by_usernames",
+                    "mcp_versions",
+                    "client_names",
+                    "related_tools",
+                )
+            }
+            try:
+                stored = ForumPostDocument.get_collection().find_one_and_update(
+                    {
+                        **unresolved,
+                        "_id": thread.id,
+                        "agent_feedback.occurrence_count": known.occurrence_count,
+                    },
+                    {
+                        "$inc": {"agent_feedback.occurrence_count": 1},
+                        "$max": {"agent_feedback.last_reported_at": report.last_reported_at},
+                        "$set": {"agent_feedback_key": report.fingerprint, **merged},
+                    },
+                    return_document=ReturnDocument.AFTER,
+                )
+            except DuplicateKeyError:
+                # A thread from before the key lost the claim to one opened meanwhile.
+                continue
+            if stored is not None:
+                return cast("ForumPostDocument", ForumPostDocument.model_validate(stored))
+        raise RuntimeError("Failed to add the report to its agent feedback thread")
+
+    @staticmethod
+    def _collecting_thread(
+        unresolved: dict[str, Any], fingerprint: str
+    ) -> ForumPostDocument | None:
+        """The *unresolved* thread holding the key, else the oldest one stored before the key."""
+        holder = ForumPostDocument.find_one({**unresolved, "agent_feedback_key": fingerprint}).run()
+        if holder is not None:
+            return holder
+        older = ForumPostDocument.find(unresolved).sort("system_info.created_at").limit(1).to_list()
+        return older[0] if older else None
+
+    def insert_agent_feedback_thread(self, post: ForumPostDocument) -> bool:
+        """Insert the thread of a new agent report; False when the problem has one by now.
+
+        The unique ``agent_feedback_key`` decides between concurrent first reports.
+        """
+        if post.agent_feedback is None:
+            raise ValueError("The post is not an agent feedback thread")
+        post.agent_feedback_key = post.agent_feedback.fingerprint
+        try:
+            self.insert(post)
+        except DuplicateKeyError:
+            return False
+        return True
+
     def save(self, post: ForumPostDocument) -> None:
-        """Replace a stored post with *post*."""
-        post.save()
+        """Replace a stored post with *post*.
+
+        The agent feedback of a stored thread is left as it is: a report counted since *post*
+        was read must not be undone. Its key follows the status in the same update. Raises
+        :class:`AgentFeedbackThreadExistsError` when reopening it would leave two unresolved
+        threads for one problem.
+        """
+        if post.agent_feedback is None or post.id is None:
+            post.save()
+            return
+        row = post.to_bson(include_id=False)
+        del row["agent_feedback"], row["agent_feedback_key"]
+        if post.status == "resolved" or post.is_deleted:
+            post.set({**row, "agent_feedback_key": None})
+            return
+        fingerprint = post.agent_feedback.fingerprint
+        unresolved = _unresolved_threads_query(post.project_id, fingerprint)
+        stored = ForumPostDocument.get_collection().find_one_and_update(
+            {**unresolved, "_id": post.id}, {"$set": row}, return_document=ReturnDocument.AFTER
+        )
+        if stored is not None:
+            # It was unresolved already, so it keeps the key it has, or has none from before.
+            current = ForumPostDocument.model_validate(stored)
+            for field in ForumPostDocument.model_fields:
+                setattr(post, field, getattr(current, field))
+            return
+        self._give_key_to_older_thread(unresolved, fingerprint)
+        try:
+            post.set({**row, "agent_feedback_key": fingerprint})
+        except DuplicateKeyError as err:
+            raise AgentFeedbackThreadExistsError from err
+
+    @staticmethod
+    def _give_key_to_older_thread(unresolved: dict[str, Any], fingerprint: str) -> None:
+        """Let an *unresolved* thread stored before the key hold it, unless another one does."""
+        try:
+            ForumPostDocument.get_collection().update_one(
+                {**unresolved, "agent_feedback_key": None},
+                {"$set": {"agent_feedback_key": fingerprint}},
+            )
+        except DuplicateKeyError:
+            return
 
     def archive_live_replies(self, project_id: str, root_id: str) -> None:
         """Mark every undeleted reply of *root_id* deleted, stamping each one's update time."""

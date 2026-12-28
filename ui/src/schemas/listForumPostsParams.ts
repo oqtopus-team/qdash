@@ -55,6 +55,10 @@ number?: number | null;
  */
 status?: string | null;
 /**
+ * Only threads opened by this source: agent_feedback for agents' reports
+ */
+source?: 'agent_feedback' | null;
+/**
  * Search title, content, number, target, assignee, or status
  */
 q?: string | null;

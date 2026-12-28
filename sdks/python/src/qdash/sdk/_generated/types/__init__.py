@@ -60,8 +60,13 @@ from .agent_feedback_policy_response_user_mode import AgentFeedbackPolicyRespons
 from .agent_feedback_response import AgentFeedbackResponse
 from .agent_feedback_response_category import AgentFeedbackResponseCategory
 from .agent_feedback_response_status import AgentFeedbackResponseStatus
+from .agent_feedback_session_context import AgentFeedbackSessionContext
 from .agent_feedback_summary import AgentFeedbackSummary
 from .agent_feedback_summary_category import AgentFeedbackSummaryCategory
+from .agent_feedback_tool_call import AgentFeedbackToolCall
+from .agent_feedback_tool_call_error_code import AgentFeedbackToolCallErrorCode
+from .agent_feedback_tool_call_outcome import AgentFeedbackToolCallOutcome
+from .agent_feedback_tool_call_source import AgentFeedbackToolCallSource
 from .agent_forum_thread_status import AgentForumThreadStatus
 from .agent_intervention_attempt import AgentInterventionAttempt
 from .agent_intervention_decision import AgentInterventionDecision
@@ -752,8 +757,13 @@ __all__ = [
     "AgentFeedbackResponse",
     "AgentFeedbackResponseCategory",
     "AgentFeedbackResponseStatus",
+    "AgentFeedbackSessionContext",
     "AgentFeedbackSummary",
     "AgentFeedbackSummaryCategory",
+    "AgentFeedbackToolCall",
+    "AgentFeedbackToolCallErrorCode",
+    "AgentFeedbackToolCallOutcome",
+    "AgentFeedbackToolCallSource",
     "AgentForumThreadStatus",
     "AgentInterventionAttempt",
     "AgentInterventionDecision",

@@ -262,8 +262,16 @@ script rewrote `.env`, restore the backup file it printed (`.env.bak` or a times
 - Agents connected through MCP or pi can report problems with QDash itself with
   `qdash_give_feedback`, which opens a thread in the project's Forum. Each member chooses in
   **Settings → Agent Integration** whether their own agents post after asking (the default), post
-  without asking, or not at all, and `QDASH_MCP_FEEDBACK=0` turns it off for the deployment. See
+  without asking, or not at all, and `QDASH_MCP_FEEDBACK=0` turns it off for the deployment. A
+  repeated report joins the unresolved thread of the same problem, which counts it, instead of opening
+  another; the Forum list has an **Agent feedback** filter and shows the count as a badge such as
+  **×3**. See
   [Agent feedback](https://oqtopus-team.github.io/qdash/user-guide/agent-integration/#agent-feedback).
+- The MCP server logs one JSON line per tool call with its outcome, error category, duration,
+  response size, and whether data was left out, never its arguments or results. Calls of a Code Mode
+  script are separate events. A feedback report from an MCP session carries the same facts about its
+  latest calls. `QDASH_MCP_TELEMETRY=0` turns both off. See
+  [Tool call telemetry](https://oqtopus-team.github.io/qdash/user-guide/agent-integration/#tool-call-telemetry).
 - Releases after v1.12 attach `qdash-deploy_X.Y.Z.tar.gz` and its checksums to the GitHub Release: the
   Compose files, an `.env.example` that pins `QDASH_VERSION` to the release, and the Quantum Machines,
   Qibocal, and Tergite overlays. The host needs only Docker with Compose. To update, extract the new

@@ -42,6 +42,12 @@ import { argumentProblems, remoteArguments, remoteInputSchema } from "./argument
 import { scrubValue } from "./code-mode-answer.ts";
 import { createCodeMode, type CodeModeOptions } from "./code-mode.ts";
 import type { FeedbackSession } from "./feedback.ts";
+import {
+  errorCodeOf,
+  resultTruncated,
+  safeClientName,
+  type ToolCallObserver,
+} from "./telemetry.ts";
 
 /** The host name pi-qdash reports for calls of this server (`qdash_current_time` names it). */
 export const REMOTE_HOST_NAME = "qdash-mcp";
@@ -66,7 +72,7 @@ export const REMOTE_TOOL_ANNOTATIONS: Readonly<Record<RemoteToolKind, ToolAnnota
     idempotentHint: false,
     openWorldHint: false,
   },
-  // Opens a Forum thread about QDash itself; a repeat opens another.
+  // Opens a Forum thread about QDash itself; a repeat counts once more on that thread.
   feedback: {
     readOnlyHint: false,
     destructiveHint: false,
@@ -126,6 +132,8 @@ export interface RemoteCallOptions {
   approve?: WriteApprover;
   /** The server instance's feedback limit and client; without it feedback is not limited here. */
   feedback?: FeedbackSession;
+  /** Told why the call failed, whether its result left data out, and which calls a script made. */
+  observer?: ToolCallObserver;
   /**
    * Receives what a running call reports, already scrubbed: a tool's partial results, and for
    * a wait, that it still waits. Set only when the client asked for progress.
@@ -286,9 +294,19 @@ async function withProgress<T>(
 
 /** What a feedback call gets from this server: its source, its limit, and a way to ask the user. */
 function feedbackHost(toolName: string, options: RemoteCallOptions): FeedbackHost {
-  const { approve, feedback, scrub } = options;
+  const { approve, feedback, observer, scrub, signal } = options;
+  const source = feedback?.source();
+  const clientName = safeClientName(source?.clientName, scrub);
+  const sessionContext = feedback?.sessionContext();
   return {
-    ...(scrubValue(feedback?.source() ?? {}, scrub) as ReturnType<FeedbackSession["source"]>),
+    ...(clientName ? { clientName } : {}),
+    ...(source?.mcpVersion ? { mcpVersion: source.mcpVersion } : {}),
+    // The agent goes on with its task and sees no error; telemetry still tells why.
+    onNotRecorded: (reason) => {
+      if (signal?.aborted) observer?.failed("cancelled");
+      else observer?.failed(typeof reason === "string" ? reason : errorCodeOf(reason.error));
+    },
+    ...(sessionContext ? { sessionContext } : {}),
     ...(feedback
       ? {
           limitReached: feedback.limitReached,
@@ -364,13 +382,19 @@ export function remoteToolCatalog(
       // policy is asked again at call time. The name is the caller's text: it is scrubbed like
       // any other text the result carries.
       const kind = remoteToolKind(name, policy);
+      const { observer } = options;
       if (!tool || kind !== tool.kind) {
+        observer?.failed("unknown_tool");
         return errorResult(options.scrub(remoteRefusalMessage(name, policy)));
       }
       const remote = remoteArguments(args);
-      if (!remote) return errorResult(options.scrub(`Arguments of ${name} must be a JSON object.`));
+      if (!remote) {
+        observer?.failed("validation_error");
+        return errorResult(options.scrub(`Arguments of ${name} must be a JSON object.`));
+      }
       const parsed = tool.validator.parse(structuredClone(remote));
       if (!parsed.ok) {
+        observer?.failed("validation_error");
         return errorResult(
           options.scrub(`Invalid arguments for ${name}:\n${argumentProblems(parsed.errors)}`),
         );
@@ -396,7 +420,10 @@ export function remoteToolCatalog(
               ...(options.signal ? { signal: options.signal } : {}),
             }),
           );
-          if (!reviewed.ok) return errorResult(options.scrub(reviewed.message));
+          if (!reviewed.ok) {
+            observer?.failed(options.signal?.aborted ? "cancelled" : reviewed.code);
+            return errorResult(options.scrub(reviewed.message));
+          }
           params = reviewed.params;
           hostWriteApproval = reviewed.approval;
         }
@@ -411,8 +438,10 @@ export function remoteToolCatalog(
             }),
           ),
         );
+        observer?.truncated(resultTruncated(result));
         return toCallToolResult(result, options.scrub);
       } catch (error) {
+        observer?.failed(errorCodeOf(error, options.signal));
         return errorResult(options.scrub(`${name} failed: ${errorText(error)}`));
       }
     },

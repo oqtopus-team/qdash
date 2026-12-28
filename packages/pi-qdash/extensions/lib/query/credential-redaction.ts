@@ -139,8 +139,29 @@ const PATTERNS: ReadonlyArray<readonly [RegExp, (match: string, ...groups: strin
   ],
 ];
 
-// Provider API keys that carry no name before them, such as sk-... or sk-proj-....
-const BARE_KEY_PATTERN = /\bsk-[A-Za-z0-9_-]{16,}/g;
+// Vendor tokens that carry no name before them, known by their prefix, also inside a longer
+// identifier or right after a letter, and up to their last segment. Three prefixes also end ordinary
+// words: after a letter, sk- needs a long key mixing cases and digits (task-<hex ID> has none),
+// sk_test_ never counts, and hf_ needs a long first segment, a segment mixing letters and digits, or
+// hyphens and capitals (chf_sweep_result_01 has none).
+const BARE_KEY_PATTERN = new RegExp(
+  [
+    String.raw`(?<![A-Za-z0-9])(?:sk-[A-Za-z0-9_-]{16,}|[rs]k_test_[A-Za-z0-9]{16,}[A-Za-z0-9_-]*)`,
+    String.raw`sk-(?:proj|ant|svcacct|or-v1)-[A-Za-z0-9_-]{16,}`,
+    String.raw`sk-(?=[a-z0-9]*[A-Z])(?=[A-Z0-9]*[a-z])(?=[A-Za-z]*[0-9])[A-Za-z0-9]{32,}`,
+    String.raw`[rs]k_live_[A-Za-z0-9]{16,}[A-Za-z0-9_-]*`,
+    String.raw`hf_[A-Za-z0-9]{20,}[A-Za-z0-9_-]*`,
+    String.raw`hf_(?=(?:[A-Za-z0-9]+[_-])*(?=[A-Za-z]*[0-9])(?=[0-9]*[A-Za-z])[A-Za-z0-9]{8}|[A-Za-z0-9_]*-[A-Za-z0-9_-]*[A-Z]|[a-z0-9_]*[A-Z][A-Za-z0-9_]*-)[A-Za-z0-9_-]{20,}`,
+    String.raw`gh[pousr]_[A-Za-z0-9]{20,}[A-Za-z0-9_-]*`,
+    String.raw`github_pat_[A-Za-z0-9_]{20,}`,
+    String.raw`glpat-[A-Za-z0-9_-]{16,}`,
+    String.raw`AIza[A-Za-z0-9_-]{20,}`,
+    String.raw`npm_[A-Za-z0-9]{20,}[A-Za-z0-9_-]*`,
+    String.raw`xox[a-z]-[A-Za-z0-9-]{10,}`,
+    String.raw`(?:AKIA|ASIA)[A-Z0-9]{16}`,
+  ].join("|"),
+  "g",
+);
 
 /** `text` with credentials written inside it replaced by `[redacted]`. */
 export function redactCredentialText(text: string): string {

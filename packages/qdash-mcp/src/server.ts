@@ -10,8 +10,8 @@
  * Read-only (`enableWrites: false`), the endpoint is stateless: each POST is answered by its
  * own MCP server instance, so no state, token, or project is shared between requests, and GET
  * and DELETE are answered 405, as the transport specification allows. Feedback is then limited
- * by QDash alone: an instance answers one request, so it never reaches its own limit, and it does
- * not know the client's name.
+ * by QDash alone: an instance answers one request, so it never reaches its own limit, knows neither
+ * the client's name nor its earlier calls, and adds none of them to a report or a log line.
  */
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -65,6 +65,8 @@ export interface QDashMcpOptions extends QDashUpstream {
   readonly maxRequestBodyBytes?: number;
   /** Where request outcomes are logged; never with a token, header, or argument. */
   readonly log?: (message: string) => void;
+  /** Where the JSON line of each tool call goes (default `log`). */
+  readonly logEvent?: (line: string) => void;
   /**
    * Offer writes, each reviewed write approved by its user through elicitation, over
    * sessions (default true). False serves the read-only tools, stateless.
@@ -78,6 +80,8 @@ export interface QDashMcpOptions extends QDashUpstream {
   readonly enableCodeMode?: boolean;
   /** Offer `qdash_give_feedback` (default true), read-only as well (feedback.ts). */
   readonly enableFeedback?: boolean;
+  /** Log a JSON line per tool call (default true); telemetry.ts says what it holds. */
+  readonly enableTelemetry?: boolean;
   /** Code Mode's limits and sandbox loader (code-mode.ts); read only with `enableCodeMode`. */
   readonly codeMode?: CodeModeOptions;
   /** Most sessions open at once with writes enabled (default 64). */
@@ -203,6 +207,9 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       ...(environment ? { environment } : {}),
       ...(caller.projectId ? { projectId: caller.projectId } : {}),
       log,
+      ...(options.logEvent ? { logEvent: options.logEvent } : {}),
+      enableTelemetry: options.enableTelemetry !== false,
+      session: enableWrites,
       ...(options.waitProgressMs ? { waitProgressMs: options.waitProgressMs } : {}),
       ...(options.approvalTimeoutMs ? { approvalTimeoutMs: options.approvalTimeoutMs } : {}),
     });

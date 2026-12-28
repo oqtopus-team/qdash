@@ -34,14 +34,12 @@ const API_KEYS = [
   String.raw`(${API_KEY}\s*[:=]\s*)${ITEM}(?:${COMMA}${ITEM})*`,
   String.raw`(${API_KEY}s\s*[:=]\s*)${ITEM}(?:(?:${COMMA}|${CONJUNCTION})${ITEM})*`,
 ].map((pattern) => new RegExp(pattern, "gi"));
+// QDash keys and JSON Web Tokens; `redactCredentialText` replaces the tokens of other vendors.
 // QDash's own tools are named `qdash_...` too, in lower case without digits, so a QDash key must
 // hold a digit or an upper-case letter.
 const BARE_TOKEN = new RegExp(
   [
-    String.raw`\b(?:qdash_(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{16,}`,
-    String.raw`gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}`,
-    String.raw`xox[a-z]-[A-Za-z0-9-]{10,}`,
-    String.raw`(?:AKIA|ASIA)[A-Z0-9]{16}`,
+    String.raw`(?:qdash_(?=[A-Za-z0-9_-]*[A-Z0-9])[A-Za-z0-9_-]{16,}`,
     String.raw`eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*)`,
   ].join("|"),
   "g",

@@ -630,6 +630,7 @@ export class ForumClient {
             task_id: taskId,
             number: number_,
             status,
+            source,
             q,
         } = request;
         const _queryParams: Record<string, unknown> = {
@@ -644,6 +645,7 @@ export class ForumClient {
             task_id: taskId,
             number: number_,
             status,
+            source: source !== undefined ? source : undefined,
             q,
         };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
@@ -904,7 +906,10 @@ export class ForumClient {
     }
 
     /**
-     * Open a forum thread, authored by QDash, for product feedback an agent reports.
+     * Record product feedback an agent reports as a forum thread authored by QDash.
+     *
+     * A report of a problem that already has an unresolved thread is added to that thread instead
+     * (`deduplicated`), without another notification.
      *
      * @param {QDashApi.AgentFeedbackCreate} request
      * @param {ForumClient.RequestOptions} requestOptions - Request-specific configuration.
