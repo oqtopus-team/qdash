@@ -70,7 +70,7 @@ function setup() {
     <QueryClientProvider client={client}>
       <TaskResultsPageContent />
     </QueryClientProvider>,
-    { url: "/task-results" },
+    { url: "/task-results?view=classic" },
   );
   return { client, setUrl };
 }
@@ -140,7 +140,7 @@ describe("TaskResultsPageContent failures", () => {
     expect(await screen.findByText(/Could not refresh task results/)).toBeInTheDocument();
 
     // A new filter is its own query: its first-load error shows, not the old rows or warning.
-    await setUrl("/task-results?status=completed");
+    await setUrl("/task-results?view=classic&status=completed");
     expect(await screen.findByText("Could not load task results")).toBeInTheDocument();
     expect(screen.queryByText("CheckRabi")).not.toBeInTheDocument();
     expect(screen.queryByText(/Could not refresh task results/)).not.toBeInTheDocument();

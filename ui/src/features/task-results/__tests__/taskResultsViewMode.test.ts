@@ -12,11 +12,17 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("with storage", () => {
   it("remembers the selected view for a URL that names none", () => {
-    expect(readTaskResultsViewMode(new URLSearchParams())).toBe("classic");
-    selectTaskResultsViewMode(new URLSearchParams(), "compact");
     expect(readTaskResultsViewMode(new URLSearchParams())).toBe("compact");
-    expect(readTaskResultsViewMode(new URLSearchParams("view=classic"))).toBe("classic");
+    selectTaskResultsViewMode(new URLSearchParams(), "classic");
+    expect(readTaskResultsViewMode(new URLSearchParams())).toBe("classic");
+    expect(readTaskResultsViewMode(new URLSearchParams("view=compact"))).toBe("compact");
   });
+});
+
+it("reads compact where there is no window", () => {
+  vi.stubGlobal("window", undefined);
+  expect(readTaskResultsViewMode(new URLSearchParams())).toBe("compact");
+  expect(readTaskResultsViewMode(new URLSearchParams("view=classic"))).toBe("classic");
 });
 
 describe("when the browser denies storage", () => {
@@ -29,10 +35,10 @@ describe("when the browser denies storage", () => {
     vi.stubGlobal("localStorage", { getItem, setItem });
   });
 
-  it("reads Classic, or the view the URL names", () => {
-    expect(readTaskResultsViewMode(new URLSearchParams())).toBe("classic");
+  it("reads compact, or the view the URL names", () => {
+    expect(readTaskResultsViewMode(new URLSearchParams())).toBe("compact");
     expect(getItem).toHaveBeenCalledOnce();
-    expect(readTaskResultsViewMode(new URLSearchParams("view=compact"))).toBe("compact");
+    expect(readTaskResultsViewMode(new URLSearchParams("view=classic"))).toBe("classic");
   });
 
   it("still returns the query string of the selected view", () => {

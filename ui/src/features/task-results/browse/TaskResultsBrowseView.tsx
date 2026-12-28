@@ -70,7 +70,7 @@ export function TaskResultsBrowseView({ selectedTaskId, onSelect }: TaskResultsB
   const loadsOnScroll = canLoadMore && !index.isLoadingMore && !index.refinesText;
 
   return (
-    <section aria-label="Compact preview">
+    <section aria-label="Compact preview" className="flex min-h-0 flex-1 flex-col">
       <BrowseFilterBar live={live} hasFilters={hasFilters} />
       <BrowseStatusBar
         index={index}
@@ -81,7 +81,7 @@ export function TaskResultsBrowseView({ selectedTaskId, onSelect }: TaskResultsB
 
       {index.isRefreshError && (
         <RefreshErrorAlert
-          className="mb-3"
+          className="mb-2"
           message="Could not refresh task results. This list may be out of date or incomplete."
           onRetry={index.retry}
           retrying={index.isRefreshing || index.isLoadingMore}

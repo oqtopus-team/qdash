@@ -91,17 +91,23 @@ export function FilterField({
   label,
   clearLabel,
   onClear,
+  compact = false,
   children,
 }: {
   id: string;
   label: string;
   clearLabel: string;
   onClear?: () => void;
+  /** Match the height of `input-sm` fields */
+  compact?: boolean;
   children: ReactNode;
 }) {
   return (
     <div className="min-w-0">
-      <label htmlFor={id} className="mb-1 block text-xs font-medium text-base-content/60">
+      <label
+        htmlFor={id}
+        className={`block text-xs font-medium text-base-content/60 ${compact ? "mb-0.5" : "mb-1"}`}
+      >
         {label}
       </label>
       <div className="flex items-center gap-1">
@@ -109,7 +115,7 @@ export function FilterField({
         {onClear && (
           <button
             type="button"
-            className="btn btn-ghost btn-square"
+            className={`btn btn-ghost btn-square ${compact ? "btn-sm" : ""}`}
             onClick={onClear}
             aria-label={clearLabel}
             title={clearLabel}
