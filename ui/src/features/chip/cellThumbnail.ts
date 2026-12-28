@@ -31,10 +31,15 @@ function wait(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /**
- * Load the thumbnail of a task result's first figure. All chip cells share one queue. It rejects
- * when `signal` aborts, when the API has no such figure, or once the retries are used up.
+ * Load the thumbnail of a task result's first figure, or its larger preview for a cell too big
+ * for a thumbnail. All chip cells share one queue. It rejects when `signal` aborts, when the API
+ * has no such figure, or once the retries are used up.
  */
-export async function loadCellThumbnail(taskId: string, signal: AbortSignal): Promise<Blob> {
+export async function loadCellThumbnail(
+  taskId: string,
+  signal: AbortSignal,
+  variant: "thumbnail" | "preview" = "thumbnail",
+): Promise<Blob> {
   for (let attempt = 0; ; attempt += 1) {
     try {
       const response = await enqueue(
@@ -42,7 +47,7 @@ export async function loadCellThumbnail(taskId: string, signal: AbortSignal): Pr
           getTaskResultFigure(
             taskId,
             0,
-            { variant: "thumbnail" },
+            { variant },
             { timeout: THUMBNAIL_TIMEOUT_MS },
             requestSignal,
           ),

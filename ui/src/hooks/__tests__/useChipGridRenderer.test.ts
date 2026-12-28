@@ -26,6 +26,20 @@ describe("useChipGridRenderer", () => {
     localStorage.clear();
   });
 
+  it("defaults to Canvas and uses Grid only when storage holds it", () => {
+    const { result, rerender } = renderHook(() => useChipGridRenderer());
+    expect(result.current[0]).toBe("canvas");
+
+    localStorage.setItem(LEGACY_QUBIT_RENDERER_STORAGE_KEY, "grid");
+    rerender();
+    expect(result.current[0]).toBe("grid");
+
+    // The shared key wins, and an unknown value means the default.
+    localStorage.setItem(CHIP_GRID_RENDERER_STORAGE_KEY, "unknown");
+    rerender();
+    expect(result.current[0]).toBe("canvas");
+  });
+
   it("switches back to Grid from a legacy Canvas choice when storage refuses every write", () => {
     localStorage.setItem(LEGACY_QUBIT_RENDERER_STORAGE_KEY, "canvas");
     vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
@@ -77,14 +91,14 @@ describe("useChipGridRenderer", () => {
       throw quotaError();
     });
     const { result } = renderHook(() => useChipGridRenderer());
-    act(() => result.current[1]("canvas"));
-    expect(result.current[0]).toBe("canvas");
+    act(() => result.current[1]("grid"));
+    expect(result.current[0]).toBe("grid");
 
     setItem.mockRestore();
-    localStorage.setItem(CHIP_GRID_RENDERER_STORAGE_KEY, "grid");
+    localStorage.setItem(CHIP_GRID_RENDERER_STORAGE_KEY, "canvas");
     act(() => {
       window.dispatchEvent(new StorageEvent("storage", { key: CHIP_GRID_RENDERER_STORAGE_KEY }));
     });
-    expect(result.current[0]).toBe("grid");
+    expect(result.current[0]).toBe("canvas");
   });
 });

@@ -37,6 +37,22 @@ describe("loadCellThumbnail", () => {
     );
   });
 
+  it("asks for the preview through the same queue as the thumbnails", async () => {
+    getTaskResultFigure.mockReturnValue(new Promise(() => undefined));
+    const controller = new AbortController();
+    const loads = [
+      loadCellThumbnail("t0", controller.signal, "preview"),
+      ...Array.from({ length: MAX_CONCURRENT_THUMBNAILS }, (_, qid) =>
+        loadCellThumbnail(`t${qid}`, controller.signal),
+      ),
+    ];
+
+    expect(getTaskResultFigure).toHaveBeenCalledTimes(MAX_CONCURRENT_THUMBNAILS);
+    expect(getTaskResultFigure.mock.calls[0][2]).toEqual({ variant: "preview" });
+    controller.abort();
+    await Promise.allSettled(loads);
+  });
+
   it("asks for a 144-qubit chip a few thumbnails at a time and stops when aborted", async () => {
     getTaskResultFigure.mockReturnValue(new Promise(() => undefined));
     const controller = new AbortController();

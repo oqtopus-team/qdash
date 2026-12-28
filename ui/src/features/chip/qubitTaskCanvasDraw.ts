@@ -75,12 +75,13 @@ function drawQubits(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
       const unavailable = qid !== undefined && state.isDownloadMode && !state.canBeDownloaded(qid);
       const status = taskStatusColors(task.status, colors);
       ctx.globalAlpha = unavailable ? 0.35 : 1;
-      const figure = loadedTaskFigure(task, cellPx, state.figures);
+      const figure = loadedTaskFigure(ctx, task, cellPx, cellPx, state.figures);
 
       if (figure && qid !== undefined) {
         // Overlays stop growing past readable sizes so a zoomed-in figure stays unobstructed.
         const inset = Math.min(cellPx * 0.04, 4);
-        drawFigureCard(ctx, figure, { x, y, width: cellPx, height: cellPx, radius }, colors);
+        const card = { x, y, width: cellPx, height: cellPx, radius };
+        drawFigureCard(ctx, figure, card, colors, state.figures);
         if (lod !== "overview") {
           drawFigureLabel(ctx, qid, x + inset, y + inset, Math.min(cellPx * 0.15, 12), colors);
         }

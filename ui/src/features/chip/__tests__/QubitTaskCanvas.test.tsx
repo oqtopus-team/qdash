@@ -185,6 +185,29 @@ describe("QubitTaskCanvas", () => {
     expect(lastCanvasFrame().fills).toBeGreaterThanOrEqual(1024);
   });
 
+  it("loads only the figures on screen when zoomed in on a 1024-qubit chip", () => {
+    chipSize.current = 32;
+    taskResults.current = results(1024);
+    renderCanvas();
+    expect(figureImages()).toHaveLength(0);
+
+    jumpTo("Q0");
+    const first = figureImages().length;
+    expect(first).toBeGreaterThan(0);
+    expect(first).toBeLessThan(150);
+    loadAllFigures();
+    expect(lastCanvasFrame().images).toHaveLength(first);
+
+    // The opposite corner loads its own cells and draws none of the first ones.
+    jumpTo("Q1023");
+    loadAllFigures();
+    const { images } = lastCanvasFrame();
+    expect(images).toContain(executionFigureUrl("/figures/1023.png"));
+    expect(images).not.toContain(executionFigureUrl("/figures/0.png"));
+    expect(images).toHaveLength(figureImages().length - first);
+    expect(figureImages().length).toBeLessThan(512);
+  });
+
   it("shows the selected qubit's live figure and steps it with the arrow keys", () => {
     renderCanvas();
 

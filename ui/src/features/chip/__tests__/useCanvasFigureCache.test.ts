@@ -6,7 +6,9 @@ import { executionFigureUrl } from "@/lib/utils/executionFiles";
 import {
   figureImages,
   flushFrames,
+  installCanvasContextStub,
   installFigureImageStub,
+  loadedImageElement,
   pendingFrameCount,
 } from "@/test/chipCanvas";
 import { deferred } from "@/test/deferred";
@@ -26,12 +28,21 @@ beforeEach(() => {
 
 afterEach(() => restoreImages());
 
-/** Request figures as one drawn frame would; a string is the path of a stored one. */
-function drawFrame(cache: CanvasFigureCache, figures: readonly (string | CellFigure)[]) {
+/**
+ * Request figures as one drawn frame would, on square cards of `cardPx` device pixels; a string
+ * is the path of a stored one.
+ */
+function drawFrame(
+  cache: CanvasFigureCache,
+  figures: readonly (string | CellFigure)[],
+  cardPx = 100,
+) {
   cache.beginFrame();
   const images = figures.map((figure) =>
     cache.getImage(
       typeof figure === "string" ? { kind: "file", key: figure, path: figure } : figure,
+      cardPx,
+      cardPx,
     ),
   );
   cache.endFrame();
@@ -133,6 +144,45 @@ describe("useCanvasFigureCache", () => {
   });
 });
 
+describe("useCanvasFigureCache downscaled copies", () => {
+  let restoreCanvas: () => void;
+
+  beforeEach(() => {
+    restoreCanvas = installCanvasContextStub();
+    vi.stubGlobal("Image", function Image() {
+      return loadedImageElement(1400, 1000);
+    });
+  });
+
+  afterEach(() => restoreCanvas());
+
+  /** Draw a loaded figure 100 device pixels wide and return the copy that was drawn. */
+  function drawScaled(cache: CanvasFigureCache, path: string) {
+    const figure: CellFigure = { kind: "file", key: path, path };
+    cache.beginFrame();
+    // The first request starts the load, which the stub has already finished.
+    cache.getImage(figure, 100, 100);
+    const source = cache.getScaledSource(cache.getImage(figure, 100, 100)!, 100, 71);
+    cache.endFrame();
+    expect(source).toBeInstanceOf(HTMLCanvasElement);
+    return source as HTMLCanvasElement;
+  }
+
+  it("reuses a copy across frames and frees it on eviction and unmount", () => {
+    const { result, unmount } = renderHook(() => useCanvasFigureCache(1));
+    const first = drawScaled(result.current, "/fig/a.png");
+    expect(first.width).toBe(175);
+    expect(drawScaled(result.current, "/fig/a.png")).toBe(first);
+
+    const second = drawScaled(result.current, "/fig/b.png");
+    expect([first.width, first.height]).toEqual([0, 0]);
+    expect(second.width).toBe(175);
+
+    unmount();
+    expect([second.width, second.height]).toEqual([0, 0]);
+  });
+});
+
 describe("useCanvasFigureCache thumbnails", () => {
   const thumbnail = (taskId: string): CellFigure => ({ kind: "thumbnail", key: taskId, taskId });
   const [a, b, c] = ["a", "b", "c"].map(thumbnail);
@@ -142,15 +192,18 @@ describe("useCanvasFigureCache thumbnails", () => {
 
   beforeEach(() => {
     answers = new Map();
-    loadCellThumbnail.mockReset().mockImplementation((taskId: string, signal: AbortSignal) => {
-      const { promise, resolve, reject } = deferred<Blob>();
-      const finish = async () => {
-        resolve(new Blob([taskId]));
-        await promise;
-      };
-      answers.set(taskId, { signal, finish, fail: () => reject(new Error("down")) });
-      return promise;
-    });
+    loadCellThumbnail
+      .mockReset()
+      .mockImplementation((taskId: string, signal: AbortSignal, variant: string) => {
+        const { promise, resolve, reject } = deferred<Blob>();
+        const finish = async () => {
+          resolve(new Blob([taskId]));
+          await promise;
+        };
+        const id = variant === "preview" ? `${taskId}:preview` : taskId;
+        answers.set(id, { signal, finish, fail: () => reject(new Error("down")) });
+        return promise;
+      });
     revokeObjectURL.mockReset();
     vi.spyOn(URL, "createObjectURL").mockImplementation(
       () => `blob:${vi.mocked(URL.createObjectURL).mock.calls.length}`,
@@ -160,14 +213,90 @@ describe("useCanvasFigureCache thumbnails", () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  /** Finish the request and the decoding of a thumbnail, then the redraw. */
-  async function load(taskId: string) {
-    await answers.get(taskId)!.finish();
+  /** Finish the request and the decoding of a figure, by default a thumbnail, then the redraw. */
+  async function load(id: string, width = 192, height = 144) {
+    await answers.get(id)!.finish();
     figureImages().forEach((image) => {
-      if (image.src && !image.complete) image.load();
+      if (image.src && !image.complete) image.load(width, height);
     });
     flushFrames();
   }
+
+  it("keeps the thumbnail on cards it fills and until the preview of a larger one loads", async () => {
+    const { result, unmount } = renderHook(() => useCanvasFigureCache());
+    drawFrame(result.current, [a], 400);
+    // The preview waits for the thumbnail, which shows sooner.
+    expect([...answers.keys()]).toEqual(["a"]);
+    await load("a");
+    const [small] = figureImages();
+
+    expect(drawFrame(result.current, [a], 192)).toEqual([small]);
+    expect([...answers.keys()]).toEqual(["a"]);
+
+    expect(drawFrame(result.current, [a], 193)).toEqual([small]);
+    expect([...answers.keys()]).toEqual(["a", "a:preview"]);
+    await load("a:preview", 840, 630);
+    const large = figureImages()[1];
+    expect(result.current.revision).toBe(2);
+    expect(drawFrame(result.current, [a], 400)[0]).toBe(large);
+
+    // Zooming out returns to the thumbnail, and zooming in again asks for nothing.
+    expect(drawFrame(result.current, [a], 100)[0]).toBe(small);
+    expect(drawFrame(result.current, [a], 400)[0]).toBe(large);
+    expect(loadCellThumbnail).toHaveBeenCalledTimes(2);
+
+    unmount();
+    expect(revokeObjectURL.mock.calls).toEqual([["blob:1"], ["blob:2"]]);
+  });
+
+  it("keeps drawing the thumbnail when its preview fails", async () => {
+    const { result } = renderHook(() => useCanvasFigureCache());
+    drawFrame(result.current, [a]);
+    await load("a");
+    drawFrame(result.current, [a], 400);
+    answers.get("a:preview")!.fail();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(drawFrame(result.current, [a], 400)).toEqual([figureImages()[0]]);
+    expect(loadCellThumbnail).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops the request of a preview that is off screen or no longer needed", async () => {
+    const { result } = renderHook(() => useCanvasFigureCache());
+    drawFrame(result.current, [a, b]);
+    await load("a");
+    await load("b");
+    drawFrame(result.current, [a, b], 400);
+    const [previewA, previewB] = ["a:preview", "b:preview"].map((id) => answers.get(id)!.signal);
+
+    drawFrame(result.current, [a], 400);
+    expect([previewA.aborted, previewB.aborted]).toEqual([false, true]);
+    drawFrame(result.current, [a]);
+    expect(previewA.aborted).toBe(true);
+  });
+
+  it("limits previews to a quarter of the cache, evicting only those off screen", async () => {
+    const { result } = renderHook(() => useCanvasFigureCache(4));
+    drawFrame(result.current, [a, b]);
+    await load("a");
+    await load("b");
+
+    const [smallA, smallB] = figureImages();
+    drawFrame(result.current, [a, b], 400);
+    await load("a:preview", 840, 630);
+    const largeA = figureImages()[2];
+    // The card without a preview keeps its thumbnail instead of taking the other's slot.
+    const drawn = drawFrame(result.current, [a, b], 400);
+    expect(drawn[0]).toBe(largeA);
+    expect(drawn[1]).toBe(smallB);
+    expect(answers.has("b:preview")).toBe(false);
+
+    drawFrame(result.current, [b], 400);
+    expect(answers.has("b:preview")).toBe(true);
+    expect(largeA.src).toBe("");
+    expect(drawFrame(result.current, [a])[0]).toBe(smallA);
+  });
 
   it("draws a thumbnail from an object URL and revokes it on unmount", async () => {
     const { result, unmount } = renderHook(() => useCanvasFigureCache());

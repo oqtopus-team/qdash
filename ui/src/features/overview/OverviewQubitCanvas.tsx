@@ -15,7 +15,7 @@ interface OverviewQubitCanvasProps extends QubitMetricGridProps {
 }
 
 /**
- * Canvas (Beta) counterpart of `QubitMetricGrid`: the same props, drawn on one high-DPI canvas
+ * Canvas counterpart of `QubitMetricGrid`: the same props, drawn on one high-DPI canvas
  * so a large chip stays light, with a zoomable explorer for close inspection.
  */
 export const OverviewQubitCanvas = memo(function OverviewQubitCanvas({

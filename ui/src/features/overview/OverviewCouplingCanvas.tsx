@@ -15,7 +15,7 @@ interface OverviewCouplingCanvasProps extends CouplingMetricGridProps {
 }
 
 /**
- * Canvas (Beta) counterpart of `CouplingMetricGrid`: the same props, with each coupling drawn
+ * Canvas counterpart of `CouplingMetricGrid`: the same props, with each coupling drawn
  * between its qubits on one high-DPI canvas, and a zoomable explorer for close inspection.
  */
 export const OverviewCouplingCanvas = memo(function OverviewCouplingCanvas({
