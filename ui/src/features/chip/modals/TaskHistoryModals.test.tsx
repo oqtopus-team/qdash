@@ -62,7 +62,6 @@ vi.mock("@/features/evaluations/TaskResultEvaluations", () => ({
     ) : null,
 }));
 vi.mock("@/features/forum/TaskResultThreads", () => ({ TaskResultThreads: () => null }));
-vi.mock("@/features/metrics/TaskResultMemo", () => ({ TaskResultMemo: () => null }));
 vi.mock("@/features/chat/DockedChatPanel", () => ({
   DockedChatPanel: ({ onClose }: { onClose: () => void }) => (
     <aside aria-label="Agent">

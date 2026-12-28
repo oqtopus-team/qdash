@@ -3,16 +3,16 @@ import { describe, expect, it, vi } from "vite-plus/test";
 vi.mock("@/client/forum/forum", () => ({ useListForumPosts: vi.fn() }));
 
 import {
-  formatNoteTarget,
+  formatTargetLabel,
   forumDraftHref,
   matchesForumTarget,
 } from "@/features/overview/targetForumLinks";
 
-describe("formatNoteTarget", () => {
+describe("formatTargetLabel", () => {
   it("labels qubits and couplings, with the arrow the caller uses", () => {
-    expect(formatNoteTarget("3")).toBe("Q3");
-    expect(formatNoteTarget("0-1")).toBe("Q0 → Q1");
-    expect(formatNoteTarget("0-1", "->")).toBe("Q0 -> Q1");
+    expect(formatTargetLabel("3")).toBe("Q3");
+    expect(formatTargetLabel("0-1")).toBe("Q0 → Q1");
+    expect(formatTargetLabel("0-1", "->")).toBe("Q0 -> Q1");
   });
 });
 

@@ -1,7 +1,6 @@
 """Tests for chip router endpoints."""
 
 import logging
-from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -12,8 +11,6 @@ from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole
 from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.chip_note import ChipNoteDocument
-from qdash.dbmodel.cooldown import CooldownDocument
 from qdash.dbmodel.coupling import CouplingDocument
 from qdash.dbmodel.project import ProjectDocument
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
@@ -236,125 +233,27 @@ class TestChipRouter:
         assert data["chip_id"] == "test_chip_status"
         assert data["activity_status"] == "inactive"
 
-    def test_chip_note_is_scoped_by_cooldown(self, test_client, test_project, auth_headers):
-        chip = ChipDocument(
-            chip_id="test_chip_note_scope",
-            username="test_user",
-            project_id="test_project",
-            size=64,
-            system_info=SystemInfoModel(),
-        )
-        chip.insert()
-        CooldownDocument(
-            project_id="test_project",
-            cooldown_id="cd-a",
-            cryo_id="cryo-1",
-            started_at=datetime(2026, 1, 1, tzinfo=UTC),
-            ended_at=datetime(2026, 1, 15, tzinfo=UTC),
-            chip_ids=["test_chip_note_scope"],
-        ).insert()
-        CooldownDocument(
-            project_id="test_project",
-            cooldown_id="cd-b",
-            cryo_id="cryo-1",
-            started_at=datetime(2026, 2, 1, tzinfo=UTC),
-            ended_at=None,
-            chip_ids=["test_chip_note_scope"],
-        ).insert()
-
-        first = test_client.put(
-            "/chips/test_chip_note_scope/note",
-            headers=auth_headers,
-            params={"cooldown_id": "cd-a"},
-            json={"content": "first cooldown note"},
-        )
-        second = test_client.put(
-            "/chips/test_chip_note_scope/note",
-            headers=auth_headers,
-            params={"cooldown_id": "cd-b"},
-            json={"content": "second cooldown note"},
-        )
-
-        assert first.status_code == 200
-        assert second.status_code == 200
-        assert first.json()["content"] == "first cooldown note"
-        assert second.json()["content"] == "second cooldown note"
-
-        cd_a = test_client.get(
-            "/chips/test_chip_note_scope/note",
-            headers=auth_headers,
-            params={"cooldown_id": "cd-a"},
-        )
-        cd_b = test_client.get(
-            "/chips/test_chip_note_scope/note",
-            headers=auth_headers,
-            params={"cooldown_id": "cd-b"},
-        )
-
-        assert cd_a.status_code == 200
-        assert cd_a.json()["content"] == "first cooldown note"
-        assert cd_b.status_code == 200
-        assert cd_b.json()["content"] == "second cooldown note"
-        assert ChipNoteDocument.find({"project_id": "test_project"}).count() == 2
-
-        reloaded_chip = ChipDocument.find_one(
-            {"project_id": "test_project", "chip_id": "test_chip_note_scope"}
-        ).run()
-        assert reloaded_chip is not None
-        assert reloaded_chip.note.content == ""
-
-        deleted = test_client.delete(
-            "/chips/test_chip_note_scope/note",
-            headers=auth_headers,
-            params={"cooldown_id": "cd-a"},
-        )
-        assert deleted.status_code == 200
-        cleared = test_client.get(
-            "/chips/test_chip_note_scope/note",
-            headers=auth_headers,
-            params={"cooldown_id": "cd-a"},
-        )
-        assert cleared.status_code == 200
-        assert cleared.json()["content"] == ""
-        assert ChipNoteDocument.find({"project_id": "test_project"}).count() == 1
-
-    def test_scoped_chip_note_upsert_updates_existing_scope_row(
+    def test_update_chip_rejects_the_removed_note_field(
         self, test_client, test_project, auth_headers
     ):
         ChipDocument(
-            chip_id="test_chip_note_update",
+            chip_id="test_chip_legacy_note",
             username="test_user",
             project_id="test_project",
             size=64,
             system_info=SystemInfoModel(),
         ).insert()
-        CooldownDocument(
-            project_id="test_project",
-            cooldown_id="cd-u",
-            cryo_id="cryo-1",
-            started_at=datetime(2026, 1, 1, tzinfo=UTC),
-            ended_at=datetime(2026, 1, 15, tzinfo=UTC),
-            chip_ids=["test_chip_note_update"],
-        ).insert()
+        stored = ChipDocument.get_collection().find_one({"chip_id": "test_chip_legacy_note"})
 
-        for content in ("draft", "final"):
-            response = test_client.put(
-                "/chips/test_chip_note_update/note",
-                headers=auth_headers,
-                params={"cooldown_id": "cd-u"},
-                json={"content": content},
-            )
-            assert response.status_code == 200
+        response = test_client.patch(
+            "/chips/test_chip_legacy_note",
+            headers=auth_headers,
+            json={"note": "Batch A"},
+        )
 
-        notes = list(ChipNoteDocument.find({"chip_id": "test_chip_note_update"}).run())
-        assert len(notes) == 1
-        note = notes[0]
-        assert note.note.content == "final"
-        assert (note.scope_type, note.scope_key, note.cooldown_id, note.scope_source) == (
-            "cooldown",
-            "cooldown:cd-u",
-            "cd-u",
-            "explicit_cooldown",
+        assert response.status_code == 422
+        assert (
+            ChipDocument.get_collection().find_one({"chip_id": "test_chip_legacy_note"}) == stored
         )
 
     def test_update_chip_topology_creates_missing_target_skeletons(

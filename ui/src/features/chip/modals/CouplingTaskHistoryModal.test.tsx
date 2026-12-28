@@ -71,9 +71,6 @@ vi.mock("@/features/evaluations/TaskResultEvaluations", () => ({
 vi.mock("@/features/forum/TaskResultThreads", () => ({
   TaskResultThreads: () => null,
 }));
-vi.mock("@/features/metrics/TaskResultMemo", () => ({
-  TaskResultMemo: () => null,
-}));
 
 // The modal renders the details column twice (mobile tab and desktop column); scope to one.
 function desktopDetails() {

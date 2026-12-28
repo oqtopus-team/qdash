@@ -27,7 +27,6 @@ from .flow.client import AsyncFlowClient, FlowClient
 from .forum.client import AsyncForumClient, ForumClient
 from .metric_script.client import AsyncMetricScriptClient, MetricScriptClient
 from .metrics.client import AsyncMetricsClient, MetricsClient
-from .note.client import AsyncNoteClient, NoteClient
 from .notification.client import AsyncNotificationClient, NotificationClient
 from .plugins.client import AsyncPluginsClient, PluginsClient
 from .projects.client import AsyncProjectsClient, ProjectsClient
@@ -142,7 +141,6 @@ class QDashApi:
         self.plugins = PluginsClient(client_wrapper=self._client_wrapper)
         self.flow = FlowClient(client_wrapper=self._client_wrapper)
         self.metrics = MetricsClient(client_wrapper=self._client_wrapper)
-        self.note = NoteClient(client_wrapper=self._client_wrapper)
         self.notification = NotificationClient(client_wrapper=self._client_wrapper)
         self.cryostat = CryostatClient(client_wrapper=self._client_wrapper)
         self.cooldown = CooldownClient(client_wrapper=self._client_wrapper)
@@ -278,7 +276,6 @@ class AsyncQDashApi:
         self.plugins = AsyncPluginsClient(client_wrapper=self._client_wrapper)
         self.flow = AsyncFlowClient(client_wrapper=self._client_wrapper)
         self.metrics = AsyncMetricsClient(client_wrapper=self._client_wrapper)
-        self.note = AsyncNoteClient(client_wrapper=self._client_wrapper)
         self.notification = AsyncNotificationClient(client_wrapper=self._client_wrapper)
         self.cryostat = AsyncCryostatClient(client_wrapper=self._client_wrapper)
         self.cooldown = AsyncCooldownClient(client_wrapper=self._client_wrapper)

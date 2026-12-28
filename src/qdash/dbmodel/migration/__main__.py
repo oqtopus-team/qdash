@@ -10,9 +10,6 @@ from qdash.dbmodel.migration import (
     migrate_fix_invalid_fidelity,
     migrate_forum_status,
     migrate_import_user_flows,
-    migrate_legacy_target_notes_to_comments,
-    migrate_metric_notes_to_latest_cooldown_target_notes,
-    migrate_metric_notes_to_target_notes,
     migrate_prepare_run_scope,
     migrate_remove_best_data,
     migrate_remove_coupling_from_qubit,
@@ -132,44 +129,6 @@ def main() -> None:
         help="Backfill user.user_id and denormalized relationship user_id fields",
     )
     backfill_user_id_parser.add_argument(
-        "--execute",
-        action="store_true",
-        help="Actually execute the migration (default is dry-run)",
-    )
-
-    metric_notes_parser = subparsers.add_parser(
-        "metric-notes-to-target-notes",
-        help="Append existing per-metric dashboard notes to target-level pinned summaries",
-    )
-    metric_notes_parser.add_argument(
-        "--execute",
-        action="store_true",
-        help="Actually execute the migration (default is dry-run)",
-    )
-
-    latest_cd_metric_notes_parser = subparsers.add_parser(
-        "metric-notes-to-latest-cooldown-target-notes",
-        help=(
-            "Append existing per-metric dashboard notes to each target's latest "
-            "cool-down pinned summary"
-        ),
-    )
-    latest_cd_metric_notes_parser.add_argument(
-        "--execute",
-        action="store_true",
-        help="Actually execute the migration (default is dry-run)",
-    )
-    latest_cd_metric_notes_parser.add_argument(
-        "--delete-source",
-        action="store_true",
-        help="Delete MetricNoteDocument rows after successfully migrating them",
-    )
-
-    legacy_target_notes_parser = subparsers.add_parser(
-        "legacy-target-notes-to-comments",
-        help="Move legacy target summaries into author-tracked note entries",
-    )
-    legacy_target_notes_parser.add_argument(
         "--execute",
         action="store_true",
         help="Actually execute the migration (default is dry-run)",
@@ -299,27 +258,6 @@ def main() -> None:
 
         initialize()
         stats = migrate_backfill_user_id(dry_run=not args.execute)
-        logger.info("Migration complete: %s", stats)
-    elif args.command == "metric-notes-to-target-notes":
-        from qdash.dbmodel.initialize import initialize
-
-        initialize()
-        stats = migrate_metric_notes_to_target_notes(dry_run=not args.execute)
-        logger.info("Migration complete: %s", stats)
-    elif args.command == "metric-notes-to-latest-cooldown-target-notes":
-        from qdash.dbmodel.initialize import initialize
-
-        initialize()
-        stats = migrate_metric_notes_to_latest_cooldown_target_notes(
-            dry_run=not args.execute,
-            delete_source=args.delete_source,
-        )
-        logger.info("Migration complete: %s", stats)
-    elif args.command == "legacy-target-notes-to-comments":
-        from qdash.dbmodel.initialize import initialize
-
-        initialize()
-        stats = migrate_legacy_target_notes_to_comments(dry_run=not args.execute)
         logger.info("Migration complete: %s", stats)
     elif args.command == "backfill-forum-thread-numbers":
         from qdash.dbmodel.initialize import initialize

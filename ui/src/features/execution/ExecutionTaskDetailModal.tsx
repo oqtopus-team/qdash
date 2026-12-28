@@ -16,7 +16,6 @@ import {
 import { LineageButton } from "@/features/provenance/ParameterLineageDialog";
 import { TaskResultEvaluations } from "@/features/evaluations/TaskResultEvaluations";
 import { TaskResultThreads } from "@/features/forum/TaskResultThreads";
-import { TaskResultMemo } from "@/features/metrics/TaskResultMemo";
 import { InvestigateWithAiButton } from "@/features/chat/InvestigateWithAiButton";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
@@ -339,10 +338,6 @@ export function ExecutionTaskDetailModal({
           executionStatus={executionStatus}
           flagged={selectedTask.status === "failed" || (selectedTask.warnings?.length ?? 0) > 0}
         />
-      )}
-
-      {selectedTask?.task_id && (
-        <TaskResultMemo taskId={selectedTask.task_id} chipId={chipId} hideWhenEmpty />
       )}
 
       {selectedTask && (

@@ -1526,7 +1526,6 @@ def test_upload_forum_image_rejects_unsupported_content_type(test_client, init_d
 def _create_task_result(task_id: str, qid: str = "12", chip_id: str = "chip-1") -> None:
     from datetime import UTC, datetime
 
-    from qdash.datamodel.note import NoteModel
     from qdash.datamodel.system_info import SystemInfoModel
     from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
@@ -1542,7 +1541,6 @@ def _create_task_result(task_id: str, qid: str = "12", chip_id: str = "chip-1") 
         output_parameters={},
         output_parameter_names=[],
         note={},
-        user_note=NoteModel(),
         figure_path=[],
         json_figure_path=[],
         raw_data_path=[],

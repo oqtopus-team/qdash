@@ -1,6 +1,6 @@
 import { memo, useMemo, useRef } from "react";
 
-import { MessageSquare, StickyNote } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 
 import { useTopologyConfig } from "@/hooks/useTopologyConfig";
 import type { ForumLabelDefinition } from "../forum/categories";
@@ -8,12 +8,11 @@ import { getForumMarkerStyle } from "../forum/ForumLabelBadge";
 import { type ColorRange, getValueExtent, pickColor } from "@/lib/utils/color-scale";
 import { getQubitGridPosition } from "@/lib/utils/grid-position";
 
-import type { NoteEntryWithMetric, TargetNoteEntry } from "./MetricNotePanel";
 import {
-  MetricNoteTooltipLayer,
+  MetricTooltipLayer,
   type ForumLinkEntry,
-  type MetricNoteTooltipContent,
-} from "./MetricNoteTooltip";
+  type MetricTooltipContent,
+} from "./MetricTooltip";
 
 interface MetricValue {
   value: number | null;
@@ -34,20 +33,13 @@ export interface CouplingMetricGridProps {
   maxCellSize?: number;
   /** Render the reverse direction of each topology coupling. */
   reverseDirection?: boolean;
-  notedTargets?: Set<string>;
-  targetNotedTargets?: Set<string>;
   /** Linked forum discussion label keyed by coupling ID. */
   forumLinkedTargets?: Record<string, string | null>;
   /** Forum label definitions used to resolve marker colors. */
   forumLabels?: ForumLabelDefinition[];
   /** Linked forum discussion details keyed by coupling ID. */
   forumLinksByTarget?: Record<string, ForumLinkEntry[]>;
-  crossMetricNotedTargets?: Set<string>;
-  notesByTarget?: Record<string, NoteEntryWithMetric[]>;
-  /** Target-level notes keyed by qubit/coupling ID. */
-  targetNotesByTarget?: Record<string, TargetNoteEntry>;
-  metricKey?: string;
-  /** Presentation optimized for metric heatmaps or note summary topology. */
+  /** Presentation optimized for metric heatmaps or the forum topic topology. */
   presentation?: "metric" | "summary";
   onCouplingClick?: (couplingId: string) => void;
 }
@@ -68,15 +60,9 @@ export const CouplingMetricGrid = memo(function CouplingMetricGrid({
   colorRange,
   maxCellSize = 60,
   reverseDirection = false,
-  notedTargets,
-  targetNotedTargets,
   forumLinkedTargets,
   forumLabels,
   forumLinksByTarget,
-  crossMetricNotedTargets,
-  notesByTarget,
-  targetNotesByTarget,
-  metricKey,
   presentation = "metric",
   onCouplingClick,
 }: CouplingMetricGridProps) {
@@ -166,18 +152,14 @@ export const CouplingMetricGrid = memo(function CouplingMetricGrid({
   const height = gridRows * cellSize + (gridRows - 1) * gap;
 
   const gridRef = useRef<HTMLDivElement>(null);
-  const tooltipFor = (couplingId: string): MetricNoteTooltipContent => {
+  const tooltipFor = (couplingId: string): MetricTooltipContent => {
     const value = metricData?.[couplingId]?.value ?? null;
-    const allNotes = notesByTarget?.[couplingId] ?? [];
     const [sourceQid, targetQid] = couplingId.split("-");
     return {
       header:
         value !== null
           ? `Q${sourceQid} → Q${targetQid}: ${value.toFixed(4)} ${unit}`
           : `Q${sourceQid} → Q${targetQid}: No data`,
-      targetNote: targetNotesByTarget?.[couplingId],
-      current: allNotes.find((n) => n.metricKey === metricKey),
-      others: allNotes.filter((n) => n.metricKey !== metricKey),
       forumLinks: forumLinksByTarget?.[couplingId] ?? [],
     };
   };
@@ -244,35 +226,26 @@ export const CouplingMetricGrid = memo(function CouplingMetricGrid({
           const dx = pos2.col - pos1.col;
           const dy = pos2.row - pos1.row;
           const arrowAngle = (Math.atan2(dy, dx) * 180) / Math.PI;
-          const hasNote = notedTargets?.has(couplingId) ?? false;
-          const hasTargetNote = targetNotedTargets?.has(couplingId) ?? false;
           const forumLabel = forumLinkedTargets?.[couplingId];
           const hasForumDiscussion = forumLabel !== undefined;
           const forumMarkerStyle = getForumMarkerStyle(forumLabel, forumLabels);
-          const hasCrossMetricNote =
-            !hasNote && !hasTargetNote && (crossMetricNotedTargets?.has(couplingId) ?? false);
           const Tag = onCouplingClick ? "button" : "div";
           const handleClick = () => onCouplingClick?.(couplingId);
-          const summaryChipClass = hasTargetNote
-            ? "bg-warning border-warning shadow-sm opacity-95"
-            : hasForumDiscussion
-              ? "bg-info border-info shadow-sm opacity-95"
-              : "bg-base-content/25 border-base-content/20 opacity-70 hover:opacity-100";
+          const summaryChipClass = hasForumDiscussion
+            ? "bg-info border-info shadow-sm opacity-95"
+            : "bg-base-content/25 border-base-content/20 opacity-70 hover:opacity-100";
           const titleText =
             (isSummaryPresentation
-              ? `Q${qid1}→Q${qid2}: pinned summary target`
+              ? `Q${qid1}→Q${qid2}`
               : value !== null
                 ? `Q${qid1}→Q${qid2}: ${value.toFixed(4)} ${unit}`
                 : `Q${qid1}→Q${qid2}: No data`) +
-            (hasNote
-              ? " · has legacy metric note"
-              : hasTargetNote
-                ? " · has pinned summary"
-                : hasCrossMetricNote
-                  ? " · legacy note on another metric"
-                  : "") +
             (hasForumDiscussion ? " · has linked forum discussion" : "") +
-            (onCouplingClick ? " (click to edit pinned summary)" : "");
+            (onCouplingClick
+              ? isSummaryPresentation
+                ? " (click to view forum discussions)"
+                : " (click to inspect metric)"
+              : "");
           return (
             <Tag
               key={couplingId}
@@ -333,26 +306,6 @@ export const CouplingMetricGrid = memo(function CouplingMetricGrid({
                   />
                 </svg>
               )}
-              {(hasNote || hasTargetNote) && (
-                <span
-                  className={`absolute rounded-full bg-warning text-warning-content p-0.5 shadow ${
-                    isSummaryPresentation ? "-top-2 -right-2" : "-top-1 -right-1"
-                  }`}
-                  title={hasNote ? "Has legacy metric note" : "Has pinned summary"}
-                >
-                  <StickyNote className="h-2.5 w-2.5" />
-                </span>
-              )}
-              {hasCrossMetricNote && (
-                <span
-                  className={`absolute rounded-full bg-base-100/90 text-base-content/60 p-0.5 shadow border border-base-300 ${
-                    isSummaryPresentation ? "-top-2 -right-2" : "-top-1 -right-1"
-                  }`}
-                  title="Legacy note exists on another metric"
-                >
-                  <StickyNote className="h-2.5 w-2.5" />
-                </span>
-              )}
               {hasForumDiscussion && (
                 <span
                   className={`absolute rounded-full p-0.5 shadow ${
@@ -367,7 +320,7 @@ export const CouplingMetricGrid = memo(function CouplingMetricGrid({
             </Tag>
           );
         })}
-        <MetricNoteTooltipLayer containerRef={gridRef} getContent={tooltipFor} />
+        <MetricTooltipLayer containerRef={gridRef} getContent={tooltipFor} />
       </div>
     </div>
   );

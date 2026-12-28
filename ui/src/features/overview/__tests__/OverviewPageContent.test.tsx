@@ -16,7 +16,6 @@ const mockForumPosts = vi.hoisted(() => vi.fn<() => unknown[]>(() => []));
 const mockCurrentCooldownId = vi.hoisted(() => vi.fn<() => string | null>(() => null));
 const mockCooldowns = vi.hoisted(() => vi.fn<() => unknown[]>(() => []));
 const mockListForumPosts = vi.hoisted(() => vi.fn());
-const mockGetChipNotesSummary = vi.hoisted(() => vi.fn());
 type MockMetricValue = { value: number | null; stddev: number | null };
 const mockQubitMetricValues = vi.hoisted(() =>
   vi.fn<() => Record<string, Record<string, MockMetricValue>>>(() => ({
@@ -45,7 +44,6 @@ vi.mock("@/client/chip/chip", () => ({
         size: 1,
         topology_id: "test-topology",
         current_cooldown_id: mockCurrentCooldownId(),
-        note: null,
       },
     },
   }),
@@ -86,37 +84,6 @@ vi.mock("@/client/metrics/metrics", () => ({
     },
     isLoading: false,
     isError: false,
-  }),
-}));
-
-vi.mock("@/client/note/note", () => ({
-  useGetChipNotesSummary: (chipId: unknown, params: unknown, options: unknown) => {
-    mockGetChipNotesSummary(chipId, params, options);
-    return {
-      data: {
-        data: {
-          qubits: [],
-          couplings: [],
-          task_notes: [],
-        },
-      },
-    };
-  },
-}));
-
-vi.mock("@/client/projects/projects", () => ({
-  useListProjectMembers: () => ({
-    data: {
-      data: {
-        members: [],
-      },
-    },
-  }),
-}));
-
-vi.mock("@/contexts/AuthContext", () => ({
-  useAuth: () => ({
-    user: { username: "tester" },
   }),
 }));
 
@@ -240,19 +207,34 @@ vi.mock("@/features/overview/OverviewSummaryTable", () => ({
   OverviewSummaryTable: () => <div>SummaryTable</div>,
 }));
 
-vi.mock("@/features/overview/OverviewChipNoteCard", () => ({
-  OverviewChipNoteCard: () => <div data-testid="chip-note-card" />,
-}));
-
-vi.mock("@/features/overview/OverviewTargetNoteModal", () => ({
-  OverviewTargetNoteModal: ({ targetId }: { targetId: string }) => (
-    <div data-testid="target-note-modal">{targetId}</div>
+vi.mock("@/features/overview/OverviewTargetForumDialog", () => ({
+  OverviewTargetForumDialog: ({
+    targetId,
+    cooldownId,
+  }: {
+    targetId: string;
+    cooldownId?: string | null;
+  }) => (
+    <div data-testid="target-forum-dialog" data-cooldown-id={String(cooldownId)}>
+      {targetId}
+    </div>
   ),
 }));
 
 vi.mock("@/features/overview/OverviewMetricModal", () => ({
-  OverviewMetricModal: ({ targetId, metricKey }: { targetId: string; metricKey: string }) => (
-    <div data-testid="metric-note-modal">{`${targetId}:${metricKey}`}</div>
+  OverviewMetricModal: ({
+    targetId,
+    metricKey,
+    cooldownId,
+  }: {
+    targetId: string;
+    metricKey: string;
+    cooldownId?: string | null;
+  }) => (
+    <div
+      data-testid="metric-modal"
+      data-cooldown-id={String(cooldownId)}
+    >{`${targetId}:${metricKey}`}</div>
   ),
 }));
 
@@ -359,7 +341,7 @@ describe("OverviewPageContent", () => {
         expect.objectContaining({
           chip_id: "chip-1",
           cooldown_id: "cd-active",
-          status: null,
+          status: "all",
           limit: 200,
         }),
         expect.anything(),
@@ -430,22 +412,55 @@ describe("OverviewPageContent", () => {
     render(<OverviewPageContent />);
 
     await waitFor(() => {
-      expect(mockGetChipNotesSummary).toHaveBeenCalled();
+      expect(mockListForumPosts).toHaveBeenCalled();
     });
 
     expect(screen.getByText("CooldownSelector").getAttribute("data-selected-cooldown-id")).toBe(
       "null",
     );
-    expect(mockGetChipNotesSummary).toHaveBeenLastCalledWith(
-      "chip-1",
-      expect.objectContaining({
-        start_at: "2026-06-01T00:00:00Z",
-        end_at: "2026-06-08T00:00:00Z",
-      }),
-      expect.anything(),
-    );
     expect(mockSetStartDate).not.toHaveBeenCalled();
     expect(mockSetEndDate).not.toHaveBeenCalled();
+  });
+
+  it("gives the dialogs the active cool-down of the markers when the URL sets another range", () => {
+    mockHasUrlRange.mockReturnValue(true);
+    mockCurrentCooldownId.mockReturnValue("cd-active");
+    mockCooldowns.mockReturnValue([
+      { cooldown_id: "cd-active", started_at: "2026-05-01T00:00:00Z", ended_at: null },
+    ]);
+
+    render(<OverviewPageContent />);
+    expect(screen.getByText("CooldownSelector").getAttribute("data-selected-cooldown-id")).toBe(
+      "null",
+    );
+    expect(mockListForumPosts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ cooldown_id: "cd-active" }),
+      expect.anything(),
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: /Forum Topics by Target/ }));
+    fireEvent.click(screen.getAllByRole("button", { name: "Open qubit" })[0]);
+    expect(screen.getByTestId("target-forum-dialog").dataset.cooldownId).toBe("cd-active");
+
+    fireEvent.click(screen.getByRole("button", { name: /1 qubit metric without data/ }));
+    const qubitButtons = screen.getAllByRole("button", { name: "Open qubit" });
+    fireEvent.click(qubitButtons[qubitButtons.length - 1]);
+    expect(screen.getByTestId("metric-modal").dataset.cooldownId).toBe("cd-active");
+  });
+
+  it("marks targets whose topics are no longer open", () => {
+    mockForumPosts.mockReturnValue([
+      { id: "f-0", target_type: "qubit", target_id: "0", labels: ["review"], status: "resolved" },
+    ]);
+
+    render(<OverviewPageContent />);
+    fireEvent.click(screen.getByRole("button", { name: /Forum Topics by Target/ }));
+
+    expect(mockListForumPosts).toHaveBeenLastCalledWith(
+      expect.objectContaining({ status: "all" }),
+      expect.anything(),
+    );
+    expect(screen.getAllByTestId("qubit-forum-label")[0].textContent).toBe("review");
   });
 
   it("maps forum labels to overview marker labels", () => {
@@ -471,7 +486,7 @@ describe("OverviewPageContent", () => {
     ]);
 
     render(<OverviewPageContent />);
-    fireEvent.click(screen.getByRole("button", { name: /Target Summaries/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Forum Topics by Target/ }));
 
     expect(screen.getAllByTestId("qubit-forum-label").map((item) => item.textContent)).toContain(
       "anomaly",
@@ -488,7 +503,7 @@ describe("OverviewPageContent", () => {
     ]);
 
     render(<OverviewPageContent />);
-    fireEvent.click(screen.getByRole("button", { name: /Target Summaries/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Forum Topics by Target/ }));
 
     expect(screen.getAllByTestId("qubit-forum-label").map((item) => item.textContent)).toContain(
       "review",
@@ -502,7 +517,7 @@ describe("OverviewPageContent", () => {
     ]);
 
     render(<OverviewPageContent />);
-    fireEvent.click(screen.getByRole("button", { name: /Target Summaries/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Forum Topics by Target/ }));
 
     expect(screen.getAllByTestId("qubit-forum-label").map((item) => item.textContent)).toContain(
       "null",
@@ -512,24 +527,24 @@ describe("OverviewPageContent", () => {
     );
   });
 
-  it("opens the pinned summary modal from the empty qubit topology", () => {
+  it("opens the forum topics dialog from the empty qubit topology", () => {
     render(<OverviewPageContent />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Target Summaries/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Forum Topics by Target/ }));
     fireEvent.click(screen.getAllByRole("button", { name: "Open qubit" })[0]);
 
-    expect(screen.getByTestId("target-note-modal").textContent).toContain("0");
-    expect(screen.queryByTestId("metric-note-modal")).toBeNull();
+    expect(screen.getByTestId("target-forum-dialog").textContent).toContain("0");
+    expect(screen.queryByTestId("metric-modal")).toBeNull();
   });
 
-  it("opens the pinned summary modal from the empty coupling topology", () => {
+  it("opens the forum topics dialog from the empty coupling topology", () => {
     render(<OverviewPageContent />);
 
-    fireEvent.click(screen.getByRole("button", { name: /Target Summaries/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Forum Topics by Target/ }));
     fireEvent.click(screen.getAllByRole("button", { name: "Open coupling" })[0]);
 
-    expect(screen.getByTestId("target-note-modal").textContent).toContain("0-1");
-    expect(screen.queryByTestId("metric-note-modal")).toBeNull();
+    expect(screen.getByTestId("target-forum-dialog").textContent).toContain("0-1");
+    expect(screen.queryByTestId("metric-modal")).toBeNull();
   });
 
   it("opens the metric history modal for a qubit metric even when the metric value is missing", () => {
@@ -539,8 +554,8 @@ describe("OverviewPageContent", () => {
     fireEvent.click(screen.getAllByText("Show topology")[0]);
     fireEvent.click(screen.getByRole("button", { name: "Open qubit" }));
 
-    expect(screen.getByTestId("metric-note-modal").textContent).toContain("0:t1");
-    expect(screen.queryByTestId("target-note-modal")).toBeNull();
+    expect(screen.getByTestId("metric-modal").textContent).toContain("0:t1");
+    expect(screen.queryByTestId("target-forum-dialog")).toBeNull();
   });
 
   it("opens the metric history modal for a coupling metric even when the metric value is missing", () => {
@@ -551,8 +566,8 @@ describe("OverviewPageContent", () => {
     const couplingButtons = screen.getAllByRole("button", { name: "Open coupling" });
     fireEvent.click(couplingButtons[couplingButtons.length - 1]);
 
-    expect(screen.getByTestId("metric-note-modal").textContent).toContain("0-1:zx90_gate_fidelity");
-    expect(screen.queryByTestId("target-note-modal")).toBeNull();
+    expect(screen.getByTestId("metric-modal").textContent).toContain("0-1:zx90_gate_fidelity");
+    expect(screen.queryByTestId("target-forum-dialog")).toBeNull();
   });
 
   it("summarizes metric availability before expanding the full table", () => {
@@ -604,7 +619,7 @@ describe("OverviewPageContent", () => {
     expect(container.querySelector("#overview-qubit-metric-t1")).toBeNull();
 
     fireEvent.click(metric.getByRole("button", { name: "Open qubit" }));
-    expect(screen.getByTestId("metric-note-modal").textContent).toBe("0:readout_amplitude");
+    expect(screen.getByTestId("metric-modal").textContent).toBe("0:readout_amplitude");
   });
 
   describe("chip renderer", () => {
@@ -615,7 +630,7 @@ describe("OverviewPageContent", () => {
 
     it("switches the summary and metric topologies to Canvas and keeps their clicks", async () => {
       render(<OverviewPageContent />);
-      fireEvent.click(screen.getByRole("button", { name: /Target Summaries/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Forum Topics by Target/ }));
       expect(rendererTab("Grid").getAttribute("aria-selected")).toBe("true");
       await expectNoA11yViolations();
       expect(screen.getAllByRole("button", { name: "Open qubit" }).length).toBeGreaterThan(0);
@@ -629,18 +644,18 @@ describe("OverviewPageContent", () => {
       await expectNoA11yViolations();
 
       fireEvent.click(screen.getByRole("button", { name: "Canvas qubit summary" }));
-      expect(screen.getByTestId("target-note-modal").textContent).toContain("0");
+      expect(screen.getByTestId("target-forum-dialog").textContent).toContain("0");
 
       fireEvent.click(screen.getByRole("button", { name: /1 qubit metric without data/ }));
       fireEvent.click(screen.getAllByText("Show topology")[0]);
       fireEvent.click(screen.getByRole("button", { name: "Canvas qubit metric" }));
-      expect(screen.getByTestId("metric-note-modal").textContent).toContain("0:t1");
+      expect(screen.getByTestId("metric-modal").textContent).toContain("0:t1");
     });
 
     it("starts with Canvas when nothing is stored and switches to the grids", () => {
       localStorage.clear();
       render(<OverviewPageContent />);
-      fireEvent.click(screen.getByRole("button", { name: /Target Summaries/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Forum Topics by Target/ }));
       expect(rendererTab("Canvas").getAttribute("aria-selected")).toBe("true");
       expect(screen.getByRole("button", { name: "Canvas qubit summary" })).toBeTruthy();
 

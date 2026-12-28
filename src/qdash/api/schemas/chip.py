@@ -3,11 +3,10 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from qdash.common.utils.chip_id import validate_chip_id
 from qdash.datamodel.field_types import ElapsedTime
-from qdash.datamodel.note import NoteModel
 from qdash.datamodel.task import TaskResultInputParameter, TaskResultOutputParameter
 from qdash.plugin_sdk import TaskWarning
 
@@ -37,7 +36,6 @@ class ChipResponse(BaseModel):
     installed_at: datetime | None = None
     activity_status: Literal["active", "inactive"] = "active"
     current_cooldown_id: str | None = None
-    note: NoteModel = Field(default_factory=NoteModel)
 
 
 class ChipConfigOptions(BaseModel):
@@ -198,15 +196,14 @@ class ListConfigSourcesResponse(BaseModel):
 
 
 class UpdateChipRequest(BaseModel):
-    """Body for updating chip metadata. All fields optional."""
+    """Body for updating chip metadata. All fields optional; an unknown field is rejected."""
+
+    # Clients of earlier releases may still send the removed ``note``; saving nothing must not
+    # look like success.
+    model_config = ConfigDict(extra="forbid")
 
     topology_id: str | None = None
     activity_status: Literal["active", "inactive"] | None = None
-    note: str | None = Field(
-        default=None,
-        max_length=5000,
-        description="Free-form note text (overwrites note.content)",
-    )
 
 
 class ChipDeletionImpactResponse(BaseModel):
@@ -306,8 +303,6 @@ class QubitResponse(BaseModel):
     chip_id: str
     status: str = "pending"
     data: dict[str, Any] = {}
-    note: NoteModel = Field(default_factory=NoteModel)
-    metric_notes: dict[str, NoteModel] = Field(default_factory=dict)
 
 
 class ListQubitsResponse(BaseModel):
@@ -326,8 +321,6 @@ class CouplingResponse(BaseModel):
     chip_id: str
     status: str = "pending"
     data: dict[str, Any] = {}
-    note: NoteModel = Field(default_factory=NoteModel)
-    metric_notes: dict[str, NoteModel] = Field(default_factory=dict)
 
 
 class ListCouplingsResponse(BaseModel):

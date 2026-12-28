@@ -3,7 +3,6 @@ from typing import Annotated, Any, ClassVar
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
-from qdash.datamodel.note import NoteModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel._calib_target import save_status
 from qdash.dbmodel.odm import Document
@@ -30,17 +29,6 @@ class QubitDocument(Document):
     status: str = Field("pending", description="The status of the qubit")
     chip_id: Annotated[str, Field(description="The chip ID")]
     data: Annotated[dict[str, Any], Field(description="The data of the qubit")]
-    note: Annotated[
-        NoteModel,
-        Field(default_factory=NoteModel, description="Free-form user note attached to this qubit"),
-    ]
-    metric_notes: Annotated[
-        dict[str, NoteModel],
-        Field(
-            default_factory=dict,
-            description="Per-metric notes keyed by metric_key (e.g. 't1', 't2_echo')",
-        ),
-    ]
     data_revision: Annotated[
         int,
         Field(

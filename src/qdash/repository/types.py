@@ -18,7 +18,6 @@ __all__ = [
     "ChipMetricsSummaryDict",
     "ChipSummaryDict",
     "EntityBriefDict",
-    "EntityRecordDict",
     "MetricAggregateResult",
     "MetricAggregates",
     "MetricHeatmapDict",
@@ -35,7 +34,6 @@ class ChipSummaryDict(TypedDict):
     installed_at: datetime
     activity_status: Literal["active", "inactive"]
     current_cooldown_id: str | None
-    note: dict[str, Any]
     qubit_count: int
     coupling_count: int
 
@@ -47,13 +45,6 @@ class EntityBriefDict(TypedDict):
     chip_id: str
     status: str
     data: dict[str, Any]
-
-
-class EntityRecordDict(EntityBriefDict):
-    """A qubit or coupling with its calibration data and user notes."""
-
-    note: dict[str, Any]
-    metric_notes: dict[str, dict[str, Any]]
 
 
 class ChipMetricsSummaryDict(TypedDict):

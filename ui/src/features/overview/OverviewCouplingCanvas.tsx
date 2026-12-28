@@ -26,7 +26,7 @@ export const OverviewCouplingCanvas = memo(function OverviewCouplingCanvas({
 }: OverviewCouplingCanvasProps) {
   const model = useOverviewCouplingModel(gridProps);
   const summary = gridProps.presentation === "summary";
-  const name = title ?? (summary ? "Coupling summaries" : "Coupling metric");
+  const name = title ?? (summary ? "Coupling forum topics" : "Coupling metric");
 
   const draw = useCallback(
     (frame: ChipCanvasFrame) => drawOverviewCouplingFrame(frame, model),
@@ -49,11 +49,7 @@ export const OverviewCouplingCanvas = memo(function OverviewCouplingCanvas({
         const badge = model.couplingById.get(id);
         if (!badge) return null;
         if (summary) {
-          return badge.hasTargetNote
-            ? colors.warning
-            : badge.hasForumDiscussion
-              ? colors.info
-              : null;
+          return badge.hasForumDiscussion ? colors.info : null;
         }
         return badge.fill ?? colors.base300;
       },
@@ -68,7 +64,7 @@ export const OverviewCouplingCanvas = memo(function OverviewCouplingCanvas({
       maxCellSize={maxCellSize}
       source={source}
       onActivate={onCouplingClick}
-      activateLabel={summary ? "Edit pinned summary" : "Inspect metric & notes"}
+      activateLabel={summary ? "View forum discussions" : "Inspect metric"}
     />
   );
 });

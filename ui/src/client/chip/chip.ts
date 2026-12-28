@@ -31,9 +31,7 @@ import type {
   CouplingResponse,
   CreateChipRequest,
   CreateChipResponse,
-  DeleteChipNoteParams,
   DeleteChipParams,
-  GetChipNoteParams,
   HTTPValidationError,
   ListChipConfigSourcesParams,
   ListChipCouplingsParams,
@@ -46,16 +44,13 @@ import type {
   MetricHeatmapResponse,
   MetricsSummaryResponse,
   MuxDetailResponse,
-  NoteModel,
-  NoteUpsertRequest,
   OperationErrorDetail,
   QubitResponse,
   ReanalyzeQubitSpectroscopyRequest,
   ReanalyzeResonatorSpectroscopyRequest,
   ReanalyzeResponse,
   SuccessResponse,
-  UpdateChipRequest,
-  UpsertChipNoteParams
+  UpdateChipRequest
 } from '../../schemas';
 
 import { customInstance } from '../../lib/api/custom-instance';
@@ -372,7 +367,7 @@ export function useListChipConfigSources<TData = Awaited<ReturnType<typeof listC
 
 
 /**
- * @summary Update chip metadata (topology_id, note)
+ * @summary Update chip metadata (topology_id, activity_status)
  */
 export const updateChip = (
     chipId: string,
@@ -424,7 +419,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type UpdateChipMutationError = HTTPValidationError
 
     /**
- * @summary Update chip metadata (topology_id, note)
+ * @summary Update chip metadata (topology_id, activity_status)
  */
 export const useUpdateChip = <TError = HTTPValidationError,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateChip>>, TError,{chipId: string;data: UpdateChipRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
@@ -1033,237 +1028,6 @@ export function useListChipMuxes<TData = Awaited<ReturnType<typeof listChipMuxes
 
 
 /**
- * @summary Get chip note
- */
-export const getChipNote = (
-    chipId: string,
-    params?: GetChipNoteParams,
- options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
-) => {
-
-
-      return customInstance<NoteModel>(
-      {url: `/chips/${chipId}/note`, method: 'GET',
-        params, signal
-    },
-      options);
-    }
-
-
-
-
-export const getGetChipNoteQueryKey = (chipId: string,
-    params?: GetChipNoteParams,) => {
-    return [
-    `/chips/${chipId}/note`, ...(params ? [params] : [])
-    ] as const;
-    }
-
-
-export const getGetChipNoteQueryOptions = <TData = Awaited<ReturnType<typeof getChipNote>>, TError = HTTPValidationError>(chipId: string,
-    params?: GetChipNoteParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChipNote>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
-) => {
-
-const {query: queryOptions, request: requestOptions} = options ?? {};
-
-  const queryKey =  queryOptions?.queryKey ?? getGetChipNoteQueryKey(chipId,params);
-
-
-
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getChipNote>>> = ({ signal }) => getChipNote(chipId,params, requestOptions, signal);
-
-
-
-
-
-   return  { queryKey, queryFn, enabled: chipId !== null && chipId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getChipNote>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
-}
-
-export type GetChipNoteQueryResult = NonNullable<Awaited<ReturnType<typeof getChipNote>>>
-export type GetChipNoteQueryError = HTTPValidationError
-
-
-export function useGetChipNote<TData = Awaited<ReturnType<typeof getChipNote>>, TError = HTTPValidationError>(
- chipId: string,
-    params: undefined |  GetChipNoteParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChipNote>>, TError, TData>> & Pick<
-        DefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getChipNote>>,
-          TError,
-          Awaited<ReturnType<typeof getChipNote>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customInstance>}
- , queryClient?: QueryClient
-  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetChipNote<TData = Awaited<ReturnType<typeof getChipNote>>, TError = HTTPValidationError>(
- chipId: string,
-    params?: GetChipNoteParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChipNote>>, TError, TData>> & Pick<
-        UndefinedInitialDataOptions<
-          Awaited<ReturnType<typeof getChipNote>>,
-          TError,
-          Awaited<ReturnType<typeof getChipNote>>
-        > , 'initialData'
-      >, request?: SecondParameter<typeof customInstance>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-export function useGetChipNote<TData = Awaited<ReturnType<typeof getChipNote>>, TError = HTTPValidationError>(
- chipId: string,
-    params?: GetChipNoteParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChipNote>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
- , queryClient?: QueryClient
-  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
-/**
- * @summary Get chip note
- */
-
-export function useGetChipNote<TData = Awaited<ReturnType<typeof getChipNote>>, TError = HTTPValidationError>(
- chipId: string,
-    params?: GetChipNoteParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getChipNote>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
- , queryClient?: QueryClient
- ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
-
-  const queryOptions = getGetChipNoteQueryOptions(chipId,params,options)
-
-  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
-
-  return withQueryKey(query, queryOptions.queryKey);
-}
-
-
-
-
-
-
-/**
- * @summary Upsert chip note
- */
-export const upsertChipNote = (
-    chipId: string,
-    noteUpsertRequest: NoteUpsertRequest,
-    params?: UpsertChipNoteParams,
- options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
-) => {
-
-
-      return customInstance<NoteModel>(
-      {url: `/chips/${chipId}/note`, method: 'PUT',
-      headers: {'Content-Type': 'application/json', },
-      data: noteUpsertRequest,
-        params, signal
-    },
-      options);
-    }
-
-
-
-
-export const getUpsertChipNoteMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof upsertChipNote>>, TError,{chipId: string;data: NoteUpsertRequest;params?: UpsertChipNoteParams}, TContext>, request?: SecondParameter<typeof customInstance>}
-): UseMutationOptions<Awaited<ReturnType<typeof upsertChipNote>>, TError,{chipId: string;data: NoteUpsertRequest;params?: UpsertChipNoteParams}, TContext> => {
-
-const mutationKey = ['upsertChipNote'];
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof upsertChipNote>>, {chipId: string;data: NoteUpsertRequest;params?: UpsertChipNoteParams}> = (props) => {
-          const {chipId,data,params} = props ?? {};
-
-          return  upsertChipNote(chipId,data,params,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type UpsertChipNoteMutationResult = NonNullable<Awaited<ReturnType<typeof upsertChipNote>>>
-    export type UpsertChipNoteMutationBody = NoteUpsertRequest
-    export type UpsertChipNoteMutationError = HTTPValidationError
-
-    /**
- * @summary Upsert chip note
- */
-export const useUpsertChipNote = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof upsertChipNote>>, TError,{chipId: string;data: NoteUpsertRequest;params?: UpsertChipNoteParams}, TContext>, request?: SecondParameter<typeof customInstance>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof upsertChipNote>>,
-        TError,
-        {chipId: string;data: NoteUpsertRequest;params?: UpsertChipNoteParams},
-        TContext
-      > => {
-      return useMutation(getUpsertChipNoteMutationOptions(options), queryClient);
-    }
-    /**
- * @summary Clear chip note
- */
-export const deleteChipNote = (
-    chipId: string,
-    params?: DeleteChipNoteParams,
- options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
-) => {
-
-
-      return customInstance<SuccessResponse>(
-      {url: `/chips/${chipId}/note`, method: 'DELETE',
-        params, signal
-    },
-      options);
-    }
-
-
-
-
-export const getDeleteChipNoteMutationOptions = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteChipNote>>, TError,{chipId: string;params?: DeleteChipNoteParams}, TContext>, request?: SecondParameter<typeof customInstance>}
-): UseMutationOptions<Awaited<ReturnType<typeof deleteChipNote>>, TError,{chipId: string;params?: DeleteChipNoteParams}, TContext> => {
-
-const mutationKey = ['deleteChipNote'];
-const {mutation: mutationOptions, request: requestOptions} = options ?
-      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
-      options
-      : {...options, mutation: {...options.mutation, mutationKey}}
-      : {mutation: { mutationKey, }, request: undefined};
-
-
-
-
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteChipNote>>, {chipId: string;params?: DeleteChipNoteParams}> = (props) => {
-          const {chipId,params} = props ?? {};
-
-          return  deleteChipNote(chipId,params,requestOptions)
-        }
-
-
-
-
-
-
-  return  { mutationFn, ...mutationOptions }}
-
-    export type DeleteChipNoteMutationResult = NonNullable<Awaited<ReturnType<typeof deleteChipNote>>>
-
-    export type DeleteChipNoteMutationError = HTTPValidationError
-
-    /**
- * @summary Clear chip note
- */
-export const useDeleteChipNote = <TError = HTTPValidationError,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteChipNote>>, TError,{chipId: string;params?: DeleteChipNoteParams}, TContext>, request?: SecondParameter<typeof customInstance>}
- , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof deleteChipNote>>,
-        TError,
-        {chipId: string;params?: DeleteChipNoteParams},
-        TContext
-      > => {
-      return useMutation(getDeleteChipNoteMutationOptions(options), queryClient);
-    }
-    /**
  * List qubits for a chip with pagination.
  *
  * Retrieves qubit data from the separate QubitDocument collection.

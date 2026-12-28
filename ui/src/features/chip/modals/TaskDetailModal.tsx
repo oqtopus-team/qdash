@@ -7,7 +7,6 @@ import type { Task } from "@/schemas";
 import { useGetTaskResult } from "@/client/task/task";
 import { InteractiveFigureContent } from "@/components/charts/InteractiveFigureContent";
 import { TaskFigure } from "@/components/charts/TaskFigure";
-import { TaskResultMemo } from "@/features/metrics/TaskResultMemo";
 import { CalibrationUpdateStatusBadge } from "@/features/metrics/ParametersTable";
 import {
   TaskArtifactDownloads,
@@ -200,7 +199,6 @@ export function TaskDetailModal({
   };
 
   const precision = variant === "detailed" ? 6 : 4;
-  const noteTaskId = task.task_id || taskId;
 
   const modalTitle =
     variant === "detailed" && taskName ? `Task Details - ${taskName}` : `Result for QID ${qid}`;
@@ -480,8 +478,6 @@ export function TaskDetailModal({
                   )}
                 </div>
               )}
-
-              {noteTaskId && <TaskResultMemo taskId={noteTaskId} chipId={chipId} hideWhenEmpty />}
 
               {/* Parameters Tables (detailed variant only) */}
               {variant === "detailed" && (

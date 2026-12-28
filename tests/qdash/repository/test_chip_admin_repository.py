@@ -1,12 +1,10 @@
-"""Tests for the repository that edits chip metadata and notes and deletes chips."""
+"""Tests for the repository that edits chip metadata and deletes chips."""
 
 from datetime import UTC, datetime
 from typing import Any
 
-from qdash.datamodel.note import NoteModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.chip_note import ChipNoteDocument
 from qdash.dbmodel.cooldown import CooldownDocument
 from qdash.dbmodel.coupling import CouplingDocument
 from qdash.dbmodel.qubit import QubitDocument
@@ -19,14 +17,6 @@ from qdash.repository.chip_admin import (
 
 PROJECT_ID = "project-1"
 CHIP_ID = "chip-1"
-SCOPE: dict[str, Any] = {
-    "scope_type": "cooldown",
-    "scope_key": "cooldown:cd-1",
-    "cooldown_id": "cd-1",
-    "scope_started_at": datetime(2026, 1, 1, tzinfo=UTC),
-    "scope_ended_at": None,
-    "scope_source": "explicit",
-}
 
 
 def _insert_chip(chip_id: str = CHIP_ID) -> None:
@@ -68,49 +58,34 @@ def _stored_chip() -> ChipDocument:
 def test_update_chip_sets_only_the_given_fields(init_db: Any) -> None:
     _insert_chip()
     repo = MongoChipAdminRepository()
-    note = NoteModel(content="cold", updated_by="alice")
 
     assert repo.update_chip(PROJECT_ID, CHIP_ID, activity_status="inactive")
-    assert repo.update_chip(PROJECT_ID, CHIP_ID, note=note)
+    assert repo.update_chip(PROJECT_ID, CHIP_ID, topology_id="linear-2")
 
     stored = _stored_chip()
-    assert (stored.activity_status, stored.topology_id, stored.note.content) == (
-        "inactive",
-        None,
-        "cold",
-    )
+    assert (stored.activity_status, stored.topology_id) == ("inactive", "linear-2")
     assert stored.system_info.updated_at is not None
-    assert repo.find_global_note(PROJECT_ID, CHIP_ID) == stored.note
+    assert repo.exists(PROJECT_ID, CHIP_ID)
 
 
-def test_missing_chip_reads_as_none_and_is_not_updated(init_db: Any) -> None:
+def test_update_chip_reads_and_keeps_a_note_stored_by_an_earlier_release(init_db: Any) -> None:
+    _insert_chip()
+    legacy = {"content": "cold", "updated_by": "alice", "updated_at": None}
+    ChipDocument.get_collection().update_one({"chip_id": CHIP_ID}, {"$set": {"note": legacy}})
+
+    assert MongoChipAdminRepository().update_chip(PROJECT_ID, CHIP_ID, activity_status="inactive")
+
+    stored = ChipDocument.get_collection().find_one({"chip_id": CHIP_ID})
+    assert stored is not None
+    assert (stored["activity_status"], stored["note"]) == ("inactive", legacy)
+
+
+def test_missing_chip_does_not_exist_and_is_not_updated(init_db: Any) -> None:
     repo = MongoChipAdminRepository()
 
-    assert repo.find_global_note(PROJECT_ID, CHIP_ID) is None
+    assert not repo.exists(PROJECT_ID, CHIP_ID)
     assert not repo.update_chip(PROJECT_ID, CHIP_ID, topology_id="linear-2")
     assert ChipDocument.find({}).count() == 0
-
-
-def test_scoped_note_is_inserted_then_replaced_then_deleted(init_db: Any) -> None:
-    repo = MongoChipAdminRepository()
-    key = SCOPE["scope_key"]
-
-    repo.save_scoped_note(PROJECT_ID, CHIP_ID, NoteModel(content="first"), **SCOPE)
-    inferred: dict[str, Any] = {**SCOPE, "scope_source": "inferred"}
-    repo.save_scoped_note(PROJECT_ID, CHIP_ID, NoteModel(content="second"), **inferred)
-
-    rows = ChipNoteDocument.find({"project_id": PROJECT_ID, "chip_id": CHIP_ID}).to_list()
-    assert [(row.note.content, row.scope_source) for row in rows] == [("second", "inferred")]
-    assert rows[0].system_info.updated_at is not None
-    found = repo.find_scoped_note(PROJECT_ID, CHIP_ID, key)
-    assert found is not None
-    assert found.content == "second"
-    assert repo.find_scoped_note(PROJECT_ID, CHIP_ID, "time_range:other") is None
-
-    repo.delete_scoped_note(PROJECT_ID, CHIP_ID, key)
-    repo.delete_scoped_note(PROJECT_ID, CHIP_ID, key)
-
-    assert repo.find_scoped_note(PROJECT_ID, CHIP_ID, key) is None
 
 
 def test_counts_cover_every_row_that_references_the_chip(init_db: Any) -> None:

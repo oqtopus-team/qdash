@@ -94,13 +94,6 @@ _COMPARED_INDEX_OPTIONS = ("unique", "sparse", "partialFilterExpression", "expir
 # direction) only the last declared one is created. Two of the dropped indexes are unique.
 _SHADOWED_INDEXES: dict[str, list[tuple[str, int]]] = {
     "ChipHistoryDocument": [("project_id", 1), ("chip_id", 1), ("recorded_date", 1)],
-    "TargetNoteDocument": [
-        ("project_id", 1),
-        ("chip_id", 1),
-        ("target_type", 1),
-        ("target_id", 1),
-        ("scope_key", 1),
-    ],
     "ParameterVersionDocument": [
         ("project_id", 1),
         ("chip_id", 1),

@@ -11,8 +11,8 @@ vi.mock("@/features/metrics/CouplingMetricHistoryModal", () => ({
   CouplingMetricHistoryModal: () => <div data-testid="coupling-history" />,
 }));
 
-vi.mock("../MetricNotePanel", () => ({
-  MetricNotePanel: () => <div data-testid="note-panel" />,
+vi.mock("../LinkedForumPanel", () => ({
+  LinkedForumPanel: () => <div data-testid="forum-panel" />,
 }));
 
 afterEach(() => {
@@ -43,7 +43,7 @@ describe("OverviewMetricModal", () => {
   it("scrolls the body as a single column on mobile", () => {
     renderModal();
 
-    const body = screen.getByTestId("note-panel").parentElement?.parentElement;
+    const body = screen.getByTestId("forum-panel").parentElement?.parentElement;
 
     expect(body).not.toBeNull();
     expect(body?.className).toContain("overflow-y-auto");

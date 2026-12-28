@@ -10,7 +10,6 @@ import type { CreateChipResponseConfig } from './createChipResponseConfig';
 import type { CreateChipResponseCurrentCooldownId } from './createChipResponseCurrentCooldownId';
 import type { CreateChipResponseInstalledAt } from './createChipResponseInstalledAt';
 import type { CreateChipResponseTopologyId } from './createChipResponseTopologyId';
-import type { NoteModel } from './noteModel';
 
 /**
  * A created chip plus what happened to its configuration directory.
@@ -24,6 +23,5 @@ export interface CreateChipResponse {
   installed_at?: CreateChipResponseInstalledAt;
   activity_status?: CreateChipResponseActivityStatus;
   current_cooldown_id?: CreateChipResponseCurrentCooldownId;
-  note?: NoteModel;
   config?: CreateChipResponseConfig;
 }

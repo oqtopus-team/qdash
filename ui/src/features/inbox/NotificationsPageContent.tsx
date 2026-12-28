@@ -217,7 +217,7 @@ export function NotificationsPageContent() {
               ) : (
                 <EmptyState
                   title="Inbox is empty"
-                  description="Mentions in forum threads and notes, replies, and system messages will appear here."
+                  description="Mentions in forum threads, replies, and system messages will appear here."
                   emoji="empty"
                   size="md"
                 />

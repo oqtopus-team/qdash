@@ -27,11 +27,11 @@ const center = (qid: number) => ({
 });
 
 const FORUM_COLOR = "#123456";
-const pinnedNote = {
-  targetId: "0",
-  content: "Drifting since the last cooldown",
-  username: "alice",
-  updatedAt: "2026-11-01T00:00:00Z",
+const forumLink = {
+  id: "post-1",
+  number: 12,
+  title: "Drifting since the last cooldown",
+  replyCount: 2,
 };
 
 // Every qubit but Q143 has a value.
@@ -47,7 +47,6 @@ function renderCanvas(props: Partial<Parameters<typeof OverviewQubitCanvas>[0]> 
       unit="us"
       topologyId="square"
       colors={["#440154", "#fde724"]}
-      metricKey="t1"
       {...props}
     />,
   );
@@ -85,7 +84,7 @@ describe("OverviewQubitCanvas", () => {
     expect(fireEvent.wheel(heatmap(), { deltaY: 120 })).toBe(true);
   });
 
-  it("draws note, cross-metric note, and forum markers", () => {
+  it("draws a forum marker", () => {
     const { rerender } = renderCanvas();
     const plain = frame().fills;
 
@@ -96,23 +95,20 @@ describe("OverviewQubitCanvas", () => {
         unit="us"
         topologyId="square"
         colors={["#440154", "#fde724"]}
-        metricKey="t1"
-        notedQids={new Set(["5"])}
-        crossMetricNotedQids={new Set(["6"])}
         forumLinkedQids={{ "7": "bug" }}
         forumLabels={[{ id: "bug", label: "Bug", description: "", color: FORUM_COLOR }]}
       />,
     );
 
     const annotated = frame();
-    expect(annotated.fills).toBe(plain + 3);
+    expect(annotated.fills).toBe(plain + 1);
     expect(annotated.fillStyles).toContain(FORUM_COLOR);
   });
 
-  it("shows the shared value-and-notes tooltip for the hovered qubit", () => {
+  it("shows the shared value-and-topics tooltip for the hovered qubit", () => {
     renderCanvas({
-      targetNotedQids: new Set(["0"]),
-      targetNotesByTarget: { "0": pinnedNote },
+      forumLinkedQids: { "0": null },
+      forumLinksByTarget: { "0": [forumLink] },
     });
 
     fireEvent.pointerMove(heatmap(), center(0));
@@ -181,7 +177,7 @@ describe("OverviewQubitCanvas", () => {
     );
     expect(onQubitClick).not.toHaveBeenCalled();
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Inspect metric & notes" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Inspect metric" }));
     await waitFor(() => expect(onQubitClick).toHaveBeenCalledWith("20"));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(document.activeElement).toBe(explore);
@@ -224,17 +220,19 @@ describe("OverviewQubitCanvas", () => {
       metricData: null,
       presentation: "summary",
       maxCellSize: 48,
-      targetNotedQids: new Set(["3"]),
+      forumLinkedQids: { "3": null },
       title: undefined,
       onQubitClick: vi.fn(),
     });
 
-    expect(screen.getByRole("application", { name: "Qubit summaries qubit heatmap" })).toBeTruthy();
+    expect(
+      screen.getByRole("application", { name: "Qubit forum topics qubit heatmap" }),
+    ).toBeTruthy();
     expect(lastCanvasFrame("overview-chip-canvas").texts).toContain("Q143");
 
-    fireEvent.click(screen.getByRole("button", { name: "Explore Qubit summaries" }));
+    fireEvent.click(screen.getByRole("button", { name: "Explore Qubit forum topics" }));
     canvasJumpTo("Jump to qubit or MUX", "Q3");
-    expect(screen.getByRole("button", { name: "Edit pinned summary" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View forum discussions" })).toBeTruthy();
   });
 
   it("keeps its screen-reader text inside the positioned heatmap and explorer roots", () => {

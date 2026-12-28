@@ -5,9 +5,8 @@ abstracting away the repository layer from the routers.
 """
 
 import logging
-from datetime import datetime
 from functools import lru_cache
-from typing import Any, Literal
+from typing import Any
 
 from starlette.exceptions import HTTPException
 
@@ -24,7 +23,6 @@ from qdash.api.schemas.chip import (
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.chip.initializer import ChipInitializer
-from qdash.api.services.note.scope import resolve_metric_note_scope, scope_fields
 from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
 from qdash.api.services.task_file_service import TaskFileService
 from qdash.common.config.metrics import (
@@ -34,9 +32,7 @@ from qdash.common.config.metrics import (
 )
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError, resolve_topology_mux_mapping
 from qdash.common.units.metrics import resolve_metric_storage_unit
-from qdash.common.utils.datetime import now
 from qdash.datamodel.chip import ChipModel
-from qdash.datamodel.note import NoteModel
 from qdash.repository.chip_admin import MongoChipAdminRepository
 from qdash.repository.protocols import (
     ChipRepository,
@@ -97,7 +93,7 @@ class ChipService:
     task_result_repository : TaskResultHistoryRepository
         Repository for task result history access
     chip_admin_repository : MongoChipAdminRepository | None
-        Repository for chip metadata, note and deletion writes; the MongoDB repository
+        Repository for chip metadata and deletion writes; the MongoDB repository
         when omitted
 
     Example
@@ -325,7 +321,6 @@ class ChipService:
         project_id: str,
         chip_id: str,
         body: UpdateChipRequest,
-        username: str,
     ) -> ChipResponse:
         chip = self._chip_repo.find_by_id(project_id, chip_id)
         if chip is None:
@@ -340,129 +335,26 @@ class ChipService:
                 )
             except ValueError as e:
                 raise HTTPException(status_code=400, detail=str(e)) from e
-        note = (
-            NoteModel(content=body.note, updated_by=username, updated_at=now())
-            if body.note is not None
-            else None
-        )
-        self._update_chip(
+        if not self._admin_repo.update_chip(
             project_id,
             chip_id,
             topology_id=body.topology_id,
             activity_status=body.activity_status,
-            note=note,
-        )
+        ):
+            raise HTTPException(status_code=404, detail="Chip not found")
         result = self.get_chip_summary(project_id, chip_id)
         if result is None:  # pragma: no cover - we just saved it
             raise HTTPException(status_code=500, detail="Failed to reload chip")
         return result
 
-    def _update_chip(
-        self,
-        project_id: str,
-        chip_id: str,
-        *,
-        topology_id: str | None = None,
-        activity_status: Literal["active", "inactive"] | None = None,
-        note: NoteModel | None = None,
-    ) -> None:
-        """Write the given chip fields, or raise 404 when the chip was deleted meanwhile."""
-        if not self._admin_repo.update_chip(
-            project_id,
-            chip_id,
-            topology_id=topology_id,
-            activity_status=activity_status,
-            note=note,
-        ):
-            raise HTTPException(status_code=404, detail="Chip not found")
-
-    # ---------- chip note edit ----------
-
-    def _global_note_or_404(self, project_id: str, chip_id: str) -> NoteModel:
-        """The chip's global note; raise 404 when the project has no such chip."""
-        note = self._admin_repo.find_global_note(project_id, chip_id)
-        if note is None:
-            raise HTTPException(status_code=404, detail="Chip not found")
-        return note
-
-    def get_chip_note(
-        self,
-        *,
-        project_id: str,
-        chip_id: str,
-        cooldown_id: str | None = None,
-        start_at: datetime | None = None,
-        end_at: datetime | None = None,
-    ) -> NoteModel:
-        global_note = self._global_note_or_404(project_id, chip_id)
-        scope = resolve_metric_note_scope(
-            project_id=project_id,
-            chip_id=chip_id,
-            cooldown_id=cooldown_id,
-            start_at=start_at,
-            end_at=end_at,
-        )
-        if scope.scope_type == "global":
-            return global_note
-
-        scoped_note = self._admin_repo.find_scoped_note(project_id, chip_id, scope.scope_key)
-        return NoteModel() if scoped_note is None else scoped_note
-
-    def upsert_chip_note(
-        self,
-        *,
-        project_id: str,
-        chip_id: str,
-        content: str,
-        username: str,
-        cooldown_id: str | None = None,
-        start_at: datetime | None = None,
-        end_at: datetime | None = None,
-    ) -> NoteModel:
-        self._global_note_or_404(project_id, chip_id)
-        scope = resolve_metric_note_scope(
-            project_id=project_id,
-            chip_id=chip_id,
-            cooldown_id=cooldown_id,
-            start_at=start_at,
-            end_at=end_at,
-        )
-        note = NoteModel(content=content, updated_by=username, updated_at=now())
-        if scope.scope_type == "global":
-            self._update_chip(project_id, chip_id, note=note)
-            return note
-
-        self._admin_repo.save_scoped_note(project_id, chip_id, note, **scope_fields(scope))
-        return note
-
-    def delete_chip_note(
-        self,
-        *,
-        project_id: str,
-        chip_id: str,
-        cooldown_id: str | None = None,
-        start_at: datetime | None = None,
-        end_at: datetime | None = None,
-    ) -> SuccessResponse:
-        self._global_note_or_404(project_id, chip_id)
-        scope = resolve_metric_note_scope(
-            project_id=project_id,
-            chip_id=chip_id,
-            cooldown_id=cooldown_id,
-            start_at=start_at,
-            end_at=end_at,
-        )
-        if scope.scope_type == "global":
-            self._update_chip(project_id, chip_id, note=NoteModel())
-            return SuccessResponse(message="Chip note cleared")
-
-        self._admin_repo.delete_scoped_note(project_id, chip_id, scope.scope_key)
-        return SuccessResponse(message="Chip note cleared")
-
     # ---------- chip deletion ----------
 
+    def _ensure_chip_exists(self, project_id: str, chip_id: str) -> None:
+        if not self._admin_repo.exists(project_id, chip_id):
+            raise HTTPException(status_code=404, detail="Chip not found")
+
     def get_deletion_impact(self, *, project_id: str, chip_id: str) -> ChipDeletionImpactResponse:
-        self._global_note_or_404(project_id, chip_id)
+        self._ensure_chip_exists(project_id, chip_id)
         counts = self._admin_repo.count_deletion_impact(project_id, chip_id)
         return ChipDeletionImpactResponse(
             chip_id=chip_id,
@@ -476,7 +368,7 @@ class ChipService:
         )
 
     def delete_chip(self, *, project_id: str, chip_id: str, force: bool) -> SuccessResponse:
-        self._global_note_or_404(project_id, chip_id)
+        self._ensure_chip_exists(project_id, chip_id)
         counts = self._admin_repo.count_entities(project_id, chip_id)
 
         if not force and (counts.qubits > 0 or counts.couplings > 0):

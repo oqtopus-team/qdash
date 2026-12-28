@@ -9,7 +9,6 @@ import pytest
 
 from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
 from qdash.api.services.task_result_service import TaskResultService
-from qdash.datamodel.note import NoteModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.repository.task_result_record import MongoTaskResultRecordRepository
 
@@ -112,7 +111,6 @@ def _doc(task_id: str, qid: str, end_at: datetime) -> _TaskResultDoc:
         # Results recorded before task calls have no invocation.
         invocation=None,
         warnings=[],
-        user_note=NoteModel(),
         # Results recorded before backends were stored name none.
         backend=None,
     )
@@ -308,7 +306,6 @@ def test_list_task_results_reads_only_the_list_fields(init_db: Any) -> None:
         "output_parameter_names",
         "run_parameters",
         "note",
-        "user_note",
         "json_figure_path",
         "raw_data_path",
         "system_info",

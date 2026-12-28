@@ -63,7 +63,6 @@ import type {
   ChipDatesResponse,
   ChipDeletionImpactResponse,
   ChipMetricsResponse,
-  ChipNotesSummaryResponse,
   ChipResponse,
   ClaimAgentResumeRequest,
   CloseCalibrationSessionRequest,
@@ -86,10 +85,8 @@ import type {
   CreateCalibrationSessionRequest,
   CreateChipRequest,
   CreateChipResponse,
-  CreateCouplingNoteCommentParams,
   CreateEvaluationRunRequest,
   CreateEvaluationRunResponse,
-  CreateQubitNoteCommentParams,
   CryostatCreateRequest,
   CryostatResponse,
   CryostatUpdateRequest,
@@ -104,14 +101,7 @@ import type {
   DefaultProjectUpdate,
   DegradationTrendsResponse,
   DeleteAgentChatSessionResponse,
-  DeleteChipNoteParams,
   DeleteChipParams,
-  DeleteCouplingMetricNoteParams,
-  DeleteCouplingNoteCommentParams,
-  DeleteCouplingNoteParams,
-  DeleteQubitMetricNoteParams,
-  DeleteQubitNoteCommentParams,
-  DeleteQubitNoteParams,
   DeleteScheduleResponse,
   Device,
   DeviceTopologyRequest,
@@ -166,8 +156,6 @@ import type {
   GetCalibrationCatalogParams,
   GetCalibrationSessionAuditParams,
   GetChipMetricsParams,
-  GetChipNoteParams,
-  GetChipNotesSummaryParams,
   GetCouplingMetricHistoryParams,
   GetCouplingMetricSeriesParams,
   GetCouplingTaskHistoryParams,
@@ -231,7 +219,6 @@ import type {
   ListCalibrationSessionsResponse,
   ListChipConfigSourcesParams,
   ListChipCouplingsParams,
-  ListChipNoteEventsParams,
   ListChipQubitsParams,
   ListChipsResponse,
   ListConfigSourcesResponse,
@@ -266,7 +253,6 @@ import type {
   ListMetricScriptTemplatesResponse,
   ListMetricScriptsResponse,
   ListMuxResponse,
-  ListNoteEventsResponse,
   ListNotificationsParams,
   ListNotificationsResponse,
   ListPluginAgentToolsResponse,
@@ -275,7 +261,6 @@ import type {
   ListQubitsResponse,
   ListSourceRootsResponse,
   ListTagResponse,
-  ListTargetNoteEventsParams,
   ListTaskFileBackendsResponse,
   ListTaskInfoParams,
   ListTaskInfoResponse,
@@ -309,10 +294,6 @@ import type {
   MoveFlowRequest,
   MoveFlowResponse,
   MuxDetailResponse,
-  NoteCommentModel,
-  NoteCommentRequest,
-  NoteModel,
-  NoteUpsertRequest,
   NotificationResponse,
   ParameterHistoryResponse,
   ParameterVersionResponse,
@@ -361,7 +342,6 @@ import type {
   ScheduleFlowRequest,
   ScheduleFlowResponse,
   SearchAgentSourceParams,
-  SearchNoteEventsParams,
   SearchSourceResponse,
   SeedCompareResponse,
   SeedImportRequest,
@@ -389,16 +369,9 @@ import type {
   UnreadNotificationCountResponse,
   UpdateAgentChatSessionRequest,
   UpdateChipRequest,
-  UpdateCouplingNoteCommentParams,
-  UpdateQubitNoteCommentParams,
   UpdateScheduleRequest,
   UpdateScheduleResponse,
   UpdateUserRequest,
-  UpsertChipNoteParams,
-  UpsertCouplingMetricNoteParams,
-  UpsertCouplingNoteParams,
-  UpsertQubitMetricNoteParams,
-  UpsertQubitNoteParams,
   User,
   UserAvatarResponse,
   UserAvatarSpecList,
@@ -2830,7 +2803,7 @@ const listChipConfigSources = (
     }
 
 /**
- * @summary Update chip metadata (topology_id, note)
+ * @summary Update chip metadata (topology_id, activity_status)
  */
 const updateChip = (
     chipId: string,
@@ -2980,51 +2953,6 @@ const listChipMuxes = (
  options?: SecondParameter<typeof qdashRequest<ListMuxResponse>>,) => {
       return qdashRequest<ListMuxResponse>(
       {url: `/chips/${chipId}/muxes`, method: 'GET'
-    },
-      options);
-    }
-
-/**
- * @summary Get chip note
- */
-const getChipNote = (
-    chipId: string,
-    params?: GetChipNoteParams,
- options?: SecondParameter<typeof qdashRequest<NoteModel>>,) => {
-      return qdashRequest<NoteModel>(
-      {url: `/chips/${chipId}/note`, method: 'GET',
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Upsert chip note
- */
-const upsertChipNote = (
-    chipId: string,
-    noteUpsertRequest: NoteUpsertRequest,
-    params?: UpsertChipNoteParams,
- options?: SecondParameter<typeof qdashRequest<NoteModel>>,) => {
-      return qdashRequest<NoteModel>(
-      {url: `/chips/${chipId}/note`, method: 'PUT',
-      headers: {'Content-Type': 'application/json', },
-      data: noteUpsertRequest,
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Clear chip note
- */
-const deleteChipNote = (
-    chipId: string,
-    params?: DeleteChipNoteParams,
- options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
-      return qdashRequest<SuccessResponse>(
-      {url: `/chips/${chipId}/note`, method: 'DELETE',
-        params
     },
       options);
     }
@@ -5110,341 +5038,6 @@ const downloadMetricsPdf = (
     }
 
 /**
- * @summary Upsert the general note for a qubit
- */
-const upsertQubitNote = (
-    chipId: string,
-    qid: string,
-    noteUpsertRequest: NoteUpsertRequest,
-    params?: UpsertQubitNoteParams,
- options?: SecondParameter<typeof qdashRequest<NoteModel>>,) => {
-      return qdashRequest<NoteModel>(
-      {url: `/chips/${chipId}/qubits/${qid}/note`, method: 'PUT',
-      headers: {'Content-Type': 'application/json', },
-      data: noteUpsertRequest,
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Clear the general note for a qubit
- */
-const deleteQubitNote = (
-    chipId: string,
-    qid: string,
-    params?: DeleteQubitNoteParams,
- options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
-      return qdashRequest<SuccessResponse>(
-      {url: `/chips/${chipId}/qubits/${qid}/note`, method: 'DELETE',
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Create a target summary note entry for a qubit
- */
-const createQubitNoteComment = (
-    chipId: string,
-    qid: string,
-    noteCommentRequest: NoteCommentRequest,
-    params?: CreateQubitNoteCommentParams,
- options?: SecondParameter<typeof qdashRequest<NoteCommentModel>>,) => {
-      return qdashRequest<NoteCommentModel>(
-      {url: `/chips/${chipId}/qubits/${qid}/note/comments`, method: 'POST',
-      headers: {'Content-Type': 'application/json', },
-      data: noteCommentRequest,
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Update a target summary note entry for a qubit
- */
-const updateQubitNoteComment = (
-    chipId: string,
-    qid: string,
-    commentId: string,
-    noteCommentRequest: NoteCommentRequest,
-    params?: UpdateQubitNoteCommentParams,
- options?: SecondParameter<typeof qdashRequest<NoteCommentModel>>,) => {
-      return qdashRequest<NoteCommentModel>(
-      {url: `/chips/${chipId}/qubits/${qid}/note/comments/${commentId}`, method: 'PUT',
-      headers: {'Content-Type': 'application/json', },
-      data: noteCommentRequest,
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Delete a target summary note entry for a qubit
- */
-const deleteQubitNoteComment = (
-    chipId: string,
-    qid: string,
-    commentId: string,
-    params?: DeleteQubitNoteCommentParams,
- options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
-      return qdashRequest<SuccessResponse>(
-      {url: `/chips/${chipId}/qubits/${qid}/note/comments/${commentId}`, method: 'DELETE',
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Upsert a per-metric note for a qubit
- */
-const upsertQubitMetricNote = (
-    chipId: string,
-    qid: string,
-    metricKey: string,
-    noteUpsertRequest: NoteUpsertRequest,
-    params?: UpsertQubitMetricNoteParams,
- options?: SecondParameter<typeof qdashRequest<NoteModel>>,) => {
-      return qdashRequest<NoteModel>(
-      {url: `/chips/${chipId}/qubits/${qid}/metric-notes/${metricKey}`, method: 'PUT',
-      headers: {'Content-Type': 'application/json', },
-      data: noteUpsertRequest,
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Delete a per-metric note for a qubit
- */
-const deleteQubitMetricNote = (
-    chipId: string,
-    qid: string,
-    metricKey: string,
-    params?: DeleteQubitMetricNoteParams,
- options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
-      return qdashRequest<SuccessResponse>(
-      {url: `/chips/${chipId}/qubits/${qid}/metric-notes/${metricKey}`, method: 'DELETE',
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Upsert the general note for a coupling
- */
-const upsertCouplingNote = (
-    chipId: string,
-    couplingId: string,
-    noteUpsertRequest: NoteUpsertRequest,
-    params?: UpsertCouplingNoteParams,
- options?: SecondParameter<typeof qdashRequest<NoteModel>>,) => {
-      return qdashRequest<NoteModel>(
-      {url: `/chips/${chipId}/couplings/${couplingId}/note`, method: 'PUT',
-      headers: {'Content-Type': 'application/json', },
-      data: noteUpsertRequest,
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Clear the general note for a coupling
- */
-const deleteCouplingNote = (
-    chipId: string,
-    couplingId: string,
-    params?: DeleteCouplingNoteParams,
- options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
-      return qdashRequest<SuccessResponse>(
-      {url: `/chips/${chipId}/couplings/${couplingId}/note`, method: 'DELETE',
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Create a target summary note entry for a coupling
- */
-const createCouplingNoteComment = (
-    chipId: string,
-    couplingId: string,
-    noteCommentRequest: NoteCommentRequest,
-    params?: CreateCouplingNoteCommentParams,
- options?: SecondParameter<typeof qdashRequest<NoteCommentModel>>,) => {
-      return qdashRequest<NoteCommentModel>(
-      {url: `/chips/${chipId}/couplings/${couplingId}/note/comments`, method: 'POST',
-      headers: {'Content-Type': 'application/json', },
-      data: noteCommentRequest,
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Update a target summary note entry for a coupling
- */
-const updateCouplingNoteComment = (
-    chipId: string,
-    couplingId: string,
-    commentId: string,
-    noteCommentRequest: NoteCommentRequest,
-    params?: UpdateCouplingNoteCommentParams,
- options?: SecondParameter<typeof qdashRequest<NoteCommentModel>>,) => {
-      return qdashRequest<NoteCommentModel>(
-      {url: `/chips/${chipId}/couplings/${couplingId}/note/comments/${commentId}`, method: 'PUT',
-      headers: {'Content-Type': 'application/json', },
-      data: noteCommentRequest,
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Delete a target summary note entry for a coupling
- */
-const deleteCouplingNoteComment = (
-    chipId: string,
-    couplingId: string,
-    commentId: string,
-    params?: DeleteCouplingNoteCommentParams,
- options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
-      return qdashRequest<SuccessResponse>(
-      {url: `/chips/${chipId}/couplings/${couplingId}/note/comments/${commentId}`, method: 'DELETE',
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Upsert a per-metric note for a coupling
- */
-const upsertCouplingMetricNote = (
-    chipId: string,
-    couplingId: string,
-    metricKey: string,
-    noteUpsertRequest: NoteUpsertRequest,
-    params?: UpsertCouplingMetricNoteParams,
- options?: SecondParameter<typeof qdashRequest<NoteModel>>,) => {
-      return qdashRequest<NoteModel>(
-      {url: `/chips/${chipId}/couplings/${couplingId}/metric-notes/${metricKey}`, method: 'PUT',
-      headers: {'Content-Type': 'application/json', },
-      data: noteUpsertRequest,
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Delete a per-metric note for a coupling
- */
-const deleteCouplingMetricNote = (
-    chipId: string,
-    couplingId: string,
-    metricKey: string,
-    params?: DeleteCouplingMetricNoteParams,
- options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
-      return qdashRequest<SuccessResponse>(
-      {url: `/chips/${chipId}/couplings/${couplingId}/metric-notes/${metricKey}`, method: 'DELETE',
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Get the user note for a task result
- */
-const getTaskNote = (
-    taskId: string,
- options?: SecondParameter<typeof qdashRequest<NoteModel>>,) => {
-      return qdashRequest<NoteModel>(
-      {url: `/task-results/${taskId}/note`, method: 'GET'
-    },
-      options);
-    }
-
-/**
- * @summary Upsert the user note for a task result
- */
-const upsertTaskNote = (
-    taskId: string,
-    noteUpsertRequest: NoteUpsertRequest,
- options?: SecondParameter<typeof qdashRequest<NoteModel>>,) => {
-      return qdashRequest<NoteModel>(
-      {url: `/task-results/${taskId}/note`, method: 'PUT',
-      headers: {'Content-Type': 'application/json', },
-      data: noteUpsertRequest
-    },
-      options);
-    }
-
-/**
- * @summary Clear the user note for a task result
- */
-const deleteTaskNote = (
-    taskId: string,
- options?: SecondParameter<typeof qdashRequest<SuccessResponse>>,) => {
-      return qdashRequest<SuccessResponse>(
-      {url: `/task-results/${taskId}/note`, method: 'DELETE'
-    },
-      options);
-    }
-
-/**
- * @summary List all notes (qubit / coupling / task-result) on a chip
- */
-const getChipNotesSummary = (
-    chipId: string,
-    params?: GetChipNotesSummaryParams,
- options?: SecondParameter<typeof qdashRequest<ChipNotesSummaryResponse>>,) => {
-      return qdashRequest<ChipNotesSummaryResponse>(
-      {url: `/chips/${chipId}/notes-summary`, method: 'GET',
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Chip-scoped note edit timeline
- */
-const listChipNoteEvents = (
-    chipId: string,
-    params?: ListChipNoteEventsParams,
- options?: SecondParameter<typeof qdashRequest<ListNoteEventsResponse>>,) => {
-      return qdashRequest<ListNoteEventsResponse>(
-      {url: `/chips/${chipId}/note-events`, method: 'GET',
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Per-target note edit timeline
- */
-const listTargetNoteEvents = (
-    params: ListTargetNoteEventsParams,
- options?: SecondParameter<typeof qdashRequest<ListNoteEventsResponse>>,) => {
-      return qdashRequest<ListNoteEventsResponse>(
-      {url: `/note-events/by-target`, method: 'GET',
-        params
-    },
-      options);
-    }
-
-/**
- * @summary Full-text search across note contents
- */
-const searchNoteEvents = (
-    params: SearchNoteEventsParams,
- options?: SecondParameter<typeof qdashRequest<ListNoteEventsResponse>>,) => {
-      return qdashRequest<ListNoteEventsResponse>(
-      {url: `/note-events/search`, method: 'GET',
-        params
-    },
-      options);
-    }
-
-/**
  * List notifications addressed to the current user.
  * @summary List current user's notifications
  */
@@ -6673,7 +6266,7 @@ const gitPushConfig = (
       options);
     }
 
-return {login,registerUser,getCurrentUser,updateCurrentUserProfile,setCurrentUserDefaultProject,logout,changePassword,resetPassword,reloadConfigCaches,listAllUsers,getUserDetails,updateUserSettings,deleteUser,bulkImportUsers,listAllProjects,adminDeleteProject,listProjectMembersAdmin,addProjectMemberAdmin,removeProjectMemberAdmin,createProjectForUser,listAdminExecutionLocks,reconcileAdminExecutionLock,forceReleaseAdminExecutionLock,listProjects,createProject,getProject,updateProject,deleteProject,listProjectMembers,inviteProjectMember,updateProjectMember,removeProjectMember,transferProjectOwnership,getFigureByPath,downloadArtifactByPath,downloadArtifactsAsArchive,getArtifactMetadata,previewArtifactByPath,getExecutionLockStatus,checkExecutionAvailability,listExecutions,listExecutionGroups,getAgentSessionGraph,getExecutionActivity,getExecution,triageExecution,getExecutionTriage,cancelExecution,createAgentSession,listAgentSessions,getAgentSession,evaluateAgentCandidateGate,submitAgentAction,listAgentActions,stopAgentSession,listAgentActionCandidates,commitAgentActionCandidate,commitAgentCandidateSet,getAgentCandidateSetCommit,getAgentCandidateCommit,applyAgentCandidateCommit,getAgentAction,executeAgentAction,createAgentIntervention,listAgentInterventions,getAgentIntervention,respondAgentIntervention,claimAgentInterventionResume,recordAgentResumeOutcome,recordAgentDecision,listAgentDecisions,getAgentSessionAudit,exportAgentSessionAudit,retryCalibrationGitHubSync,getCalibrationNote,importSeedParameters,getAvailableSeedParameters,compareSeedValues,updateCalibrationParameters,deleteCalibrationParameter,getManualEdits,getCalibrationCatalog,validateCalibrationSpec,executeCalibrationSpec,createCalibrationPlan,getCalibrationPlan,executeCalibrationPlan,createCalibrationSession,listCalibrationSessions,getCalibrationSession,getCalibrationSessionRun,triageCalibrationSessionRun,closeCalibrationSession,recordCalibrationDecision,listCalibrationDecisions,getCalibrationSessionAudit,exportCalibrationSessionAudit,getAgentConfig,listAgentChatSessions,createAgentChatSession,getAgentChatSession,updateAgentChatSession,deleteAgentChatSession,branchAgentChatSession,getAgentChatContext,compactAgentChatContext,handoffAgentChatSession,getAgentChatShareStatus,publishAgentChatShare,getAgentChatShare,revokeAgentChatShare,listAgentSourceRoots,searchAgentSource,getAgentSourceFile,getAgentPreferences,updateAgentPreferences,getAgentSystemPrompt,listAgentSkills,getSettings,previewProjectImport,applyProjectImport,exportProjectCalibration,previewProjectArchiveImport,repreviewProjectArchiveImport,applyProjectArchiveImport,listProjectImports,getProjectImport,listChips,createChip,listChipConfigSources,updateChip,deleteChip,getChip,getChipDeletionImpact,getChipDates,getChipMux,listChipMuxes,getChipNote,upsertChipNote,deleteChipNote,listChipQubits,getChipQubit,reanalyzeResonatorSpectroscopy,reanalyzeQubitSpectroscopy,listChipCouplings,getChipCoupling,getChipMetricsSummary,getChipMetricHeatmap,listTasks,quickRunTask,getTaskResult,listTaskKnowledge,getTaskKnowledgeMarkdown,downloadTaskKnowledgeArchive,getTaskEvaluationPrompts,getTaskKnowledge,getTaskFileSettings,listTaskFileBackends,getBackendConfig,listTaskInfo,listTaskResults,getLatestQubitTaskResults,getLatestQubitTaskResultSummaries,getHistoricalQubitTaskResults,getQubitTaskHistory,getLatestCouplingTaskResults,getLatestCouplingTaskResultSummaries,getHistoricalCouplingTaskResults,getCouplingTaskHistory,getTimeseriesTaskResults,reExecuteTaskResult,setTaskResultExcluded,getTaskResultFigure,downloadFiguresAsZip,createEvaluationRun,listEvaluationRuns,getEvaluationRun,retryEvaluationRun,cancelEvaluationRun,listExecutionTriages,getExecutionDiagnosis,getExecutionDiagnosisBundle,listEvaluations,setEvaluationVerdict,getEvaluationFigure,createKnowledgeDraft,getKnowledgeDraft,getKnowledgeDraftKnowledge,downloadKnowledgeDraftArchive,listForumCategories,createForumCategory,updateForumCategory,deleteForumCategory,listForumLabels,createForumLabel,updateForumLabel,deleteForumLabel,listForumPosts,createForumPost,getAgentFeedbackPolicy,updateAgentFeedbackPolicy,createAgentFeedback,getForumPost,updateForumPost,deleteForumPost,getForumPostReplies,uploadForumImage,closeForumPost,reopenForumPost,listTags,getDeviceTopology,getDeviceTopologyPlot,listBackends,listPlugins,listPluginAgentTools,invokePluginAgentTool,saveFlow,listFlows,formatFlowSource,listFlowTemplates,getFlowTemplate,listFlowHelperFiles,getFlowHelperFile,listAllFlowSchedules,deleteFlowSchedule,updateFlowSchedule,getFlow,deleteFlow,getFlowExecutionPlan,executeFlow,moveFlow,archiveFlow,scheduleFlow,listFlowSchedules,getMetricsConfig,getChipMetrics,getQubitMetricHistory,getCouplingMetricHistory,getQubitMetricSeries,getCouplingMetricSeries,downloadMetricsPdf,upsertQubitNote,deleteQubitNote,createQubitNoteComment,updateQubitNoteComment,deleteQubitNoteComment,upsertQubitMetricNote,deleteQubitMetricNote,upsertCouplingNote,deleteCouplingNote,createCouplingNoteComment,updateCouplingNoteComment,deleteCouplingNoteComment,upsertCouplingMetricNote,deleteCouplingMetricNote,getTaskNote,upsertTaskNote,deleteTaskNote,getChipNotesSummary,listChipNoteEvents,listTargetNoteEvents,searchNoteEvents,listNotifications,getUnreadNotificationCount,markNotificationRead,markAllNotificationsRead,listCryostats,createCryostat,getCryostat,updateCryostat,deleteCryostat,listCooldowns,createCooldown,getCooldown,updateCooldown,deleteCooldown,assignChipToCooldown,unassignChipFromCooldown,createCooldownWiringCheckpoint,listCooldownWiringEvents,listDashboards,createDashboard,listDashboardTemplates,previewDashboardTemplate,validateDashboardBundle,applyDashboardBundle,exportDashboardBundle,getDashboard,updateDashboard,deleteDashboard,duplicateDashboard,listMetricScripts,createMetricScript,listMetricScriptTemplates,getMetricScriptCatalog,validateMetricScript,formatMetricScriptSource,evaluateMetricScriptDraft,getMetricScript,updateMetricScript,deleteMetricScript,copyMetricScript,evaluateMetricScript,listTopologies,getTopologyById,getConfigAll,getProvenanceEntity,getProvenanceLineage,getProvenanceActivityLineage,getProvenanceImpact,compareExecutions,getParameterHistory,getProvenanceStats,getRecentExecutions,getRecentChanges,getDegradationTrends,getRecalibrationRecommendations,getCurrentUserAvatar,updateCurrentUserAvatar,listUserAvatars,downloadFile,downloadZipFile,getFileTree,getFileContent,saveFileContent,getFileImage,validateFileContent,getGitStatus,gitPullConfig,gitPushConfig}};
+return {login,registerUser,getCurrentUser,updateCurrentUserProfile,setCurrentUserDefaultProject,logout,changePassword,resetPassword,reloadConfigCaches,listAllUsers,getUserDetails,updateUserSettings,deleteUser,bulkImportUsers,listAllProjects,adminDeleteProject,listProjectMembersAdmin,addProjectMemberAdmin,removeProjectMemberAdmin,createProjectForUser,listAdminExecutionLocks,reconcileAdminExecutionLock,forceReleaseAdminExecutionLock,listProjects,createProject,getProject,updateProject,deleteProject,listProjectMembers,inviteProjectMember,updateProjectMember,removeProjectMember,transferProjectOwnership,getFigureByPath,downloadArtifactByPath,downloadArtifactsAsArchive,getArtifactMetadata,previewArtifactByPath,getExecutionLockStatus,checkExecutionAvailability,listExecutions,listExecutionGroups,getAgentSessionGraph,getExecutionActivity,getExecution,triageExecution,getExecutionTriage,cancelExecution,createAgentSession,listAgentSessions,getAgentSession,evaluateAgentCandidateGate,submitAgentAction,listAgentActions,stopAgentSession,listAgentActionCandidates,commitAgentActionCandidate,commitAgentCandidateSet,getAgentCandidateSetCommit,getAgentCandidateCommit,applyAgentCandidateCommit,getAgentAction,executeAgentAction,createAgentIntervention,listAgentInterventions,getAgentIntervention,respondAgentIntervention,claimAgentInterventionResume,recordAgentResumeOutcome,recordAgentDecision,listAgentDecisions,getAgentSessionAudit,exportAgentSessionAudit,retryCalibrationGitHubSync,getCalibrationNote,importSeedParameters,getAvailableSeedParameters,compareSeedValues,updateCalibrationParameters,deleteCalibrationParameter,getManualEdits,getCalibrationCatalog,validateCalibrationSpec,executeCalibrationSpec,createCalibrationPlan,getCalibrationPlan,executeCalibrationPlan,createCalibrationSession,listCalibrationSessions,getCalibrationSession,getCalibrationSessionRun,triageCalibrationSessionRun,closeCalibrationSession,recordCalibrationDecision,listCalibrationDecisions,getCalibrationSessionAudit,exportCalibrationSessionAudit,getAgentConfig,listAgentChatSessions,createAgentChatSession,getAgentChatSession,updateAgentChatSession,deleteAgentChatSession,branchAgentChatSession,getAgentChatContext,compactAgentChatContext,handoffAgentChatSession,getAgentChatShareStatus,publishAgentChatShare,getAgentChatShare,revokeAgentChatShare,listAgentSourceRoots,searchAgentSource,getAgentSourceFile,getAgentPreferences,updateAgentPreferences,getAgentSystemPrompt,listAgentSkills,getSettings,previewProjectImport,applyProjectImport,exportProjectCalibration,previewProjectArchiveImport,repreviewProjectArchiveImport,applyProjectArchiveImport,listProjectImports,getProjectImport,listChips,createChip,listChipConfigSources,updateChip,deleteChip,getChip,getChipDeletionImpact,getChipDates,getChipMux,listChipMuxes,listChipQubits,getChipQubit,reanalyzeResonatorSpectroscopy,reanalyzeQubitSpectroscopy,listChipCouplings,getChipCoupling,getChipMetricsSummary,getChipMetricHeatmap,listTasks,quickRunTask,getTaskResult,listTaskKnowledge,getTaskKnowledgeMarkdown,downloadTaskKnowledgeArchive,getTaskEvaluationPrompts,getTaskKnowledge,getTaskFileSettings,listTaskFileBackends,getBackendConfig,listTaskInfo,listTaskResults,getLatestQubitTaskResults,getLatestQubitTaskResultSummaries,getHistoricalQubitTaskResults,getQubitTaskHistory,getLatestCouplingTaskResults,getLatestCouplingTaskResultSummaries,getHistoricalCouplingTaskResults,getCouplingTaskHistory,getTimeseriesTaskResults,reExecuteTaskResult,setTaskResultExcluded,getTaskResultFigure,downloadFiguresAsZip,createEvaluationRun,listEvaluationRuns,getEvaluationRun,retryEvaluationRun,cancelEvaluationRun,listExecutionTriages,getExecutionDiagnosis,getExecutionDiagnosisBundle,listEvaluations,setEvaluationVerdict,getEvaluationFigure,createKnowledgeDraft,getKnowledgeDraft,getKnowledgeDraftKnowledge,downloadKnowledgeDraftArchive,listForumCategories,createForumCategory,updateForumCategory,deleteForumCategory,listForumLabels,createForumLabel,updateForumLabel,deleteForumLabel,listForumPosts,createForumPost,getAgentFeedbackPolicy,updateAgentFeedbackPolicy,createAgentFeedback,getForumPost,updateForumPost,deleteForumPost,getForumPostReplies,uploadForumImage,closeForumPost,reopenForumPost,listTags,getDeviceTopology,getDeviceTopologyPlot,listBackends,listPlugins,listPluginAgentTools,invokePluginAgentTool,saveFlow,listFlows,formatFlowSource,listFlowTemplates,getFlowTemplate,listFlowHelperFiles,getFlowHelperFile,listAllFlowSchedules,deleteFlowSchedule,updateFlowSchedule,getFlow,deleteFlow,getFlowExecutionPlan,executeFlow,moveFlow,archiveFlow,scheduleFlow,listFlowSchedules,getMetricsConfig,getChipMetrics,getQubitMetricHistory,getCouplingMetricHistory,getQubitMetricSeries,getCouplingMetricSeries,downloadMetricsPdf,listNotifications,getUnreadNotificationCount,markNotificationRead,markAllNotificationsRead,listCryostats,createCryostat,getCryostat,updateCryostat,deleteCryostat,listCooldowns,createCooldown,getCooldown,updateCooldown,deleteCooldown,assignChipToCooldown,unassignChipFromCooldown,createCooldownWiringCheckpoint,listCooldownWiringEvents,listDashboards,createDashboard,listDashboardTemplates,previewDashboardTemplate,validateDashboardBundle,applyDashboardBundle,exportDashboardBundle,getDashboard,updateDashboard,deleteDashboard,duplicateDashboard,listMetricScripts,createMetricScript,listMetricScriptTemplates,getMetricScriptCatalog,validateMetricScript,formatMetricScriptSource,evaluateMetricScriptDraft,getMetricScript,updateMetricScript,deleteMetricScript,copyMetricScript,evaluateMetricScript,listTopologies,getTopologyById,getConfigAll,getProvenanceEntity,getProvenanceLineage,getProvenanceActivityLineage,getProvenanceImpact,compareExecutions,getParameterHistory,getProvenanceStats,getRecentExecutions,getRecentChanges,getDegradationTrends,getRecalibrationRecommendations,getCurrentUserAvatar,updateCurrentUserAvatar,listUserAvatars,downloadFile,downloadZipFile,getFileTree,getFileContent,saveFileContent,getFileImage,validateFileContent,getGitStatus,gitPullConfig,gitPushConfig}};
 export type LoginResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['login']>>>
 export type RegisterUserResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['registerUser']>>>
 export type GetCurrentUserResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCurrentUser']>>>
@@ -6811,9 +6404,6 @@ export type GetChipDeletionImpactResult = NonNullable<Awaited<ReturnType<ReturnT
 export type GetChipDatesResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getChipDates']>>>
 export type GetChipMuxResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getChipMux']>>>
 export type ListChipMuxesResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listChipMuxes']>>>
-export type GetChipNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getChipNote']>>>
-export type UpsertChipNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['upsertChipNote']>>>
-export type DeleteChipNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['deleteChipNote']>>>
 export type ListChipQubitsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listChipQubits']>>>
 export type GetChipQubitResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getChipQubit']>>>
 export type ReanalyzeResonatorSpectroscopyResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['reanalyzeResonatorSpectroscopy']>>>
@@ -6915,27 +6505,6 @@ export type GetCouplingMetricHistoryResult = NonNullable<Awaited<ReturnType<Retu
 export type GetQubitMetricSeriesResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getQubitMetricSeries']>>>
 export type GetCouplingMetricSeriesResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getCouplingMetricSeries']>>>
 export type DownloadMetricsPdfResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['downloadMetricsPdf']>>>
-export type UpsertQubitNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['upsertQubitNote']>>>
-export type DeleteQubitNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['deleteQubitNote']>>>
-export type CreateQubitNoteCommentResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['createQubitNoteComment']>>>
-export type UpdateQubitNoteCommentResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['updateQubitNoteComment']>>>
-export type DeleteQubitNoteCommentResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['deleteQubitNoteComment']>>>
-export type UpsertQubitMetricNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['upsertQubitMetricNote']>>>
-export type DeleteQubitMetricNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['deleteQubitMetricNote']>>>
-export type UpsertCouplingNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['upsertCouplingNote']>>>
-export type DeleteCouplingNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['deleteCouplingNote']>>>
-export type CreateCouplingNoteCommentResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['createCouplingNoteComment']>>>
-export type UpdateCouplingNoteCommentResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['updateCouplingNoteComment']>>>
-export type DeleteCouplingNoteCommentResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['deleteCouplingNoteComment']>>>
-export type UpsertCouplingMetricNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['upsertCouplingMetricNote']>>>
-export type DeleteCouplingMetricNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['deleteCouplingMetricNote']>>>
-export type GetTaskNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getTaskNote']>>>
-export type UpsertTaskNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['upsertTaskNote']>>>
-export type DeleteTaskNoteResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['deleteTaskNote']>>>
-export type GetChipNotesSummaryResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getChipNotesSummary']>>>
-export type ListChipNoteEventsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listChipNoteEvents']>>>
-export type ListTargetNoteEventsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listTargetNoteEvents']>>>
-export type SearchNoteEventsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['searchNoteEvents']>>>
 export type ListNotificationsResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['listNotifications']>>>
 export type GetUnreadNotificationCountResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['getUnreadNotificationCount']>>>
 export type MarkNotificationReadResult = NonNullable<Awaited<ReturnType<ReturnType<typeof getQDashAPI>['markNotificationRead']>>>

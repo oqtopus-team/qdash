@@ -31,9 +31,6 @@ interface ChipManageModalProps {
   onDeleted?: () => void;
 }
 
-/** Maximum note length accepted by `UpdateChipRequest`. */
-const NOTE_MAX_LENGTH = 5000;
-
 /** Zod schema for the chip settings form; output matches `UpdateChipRequest`. */
 const chipSettingsSchema = z.object({
   topologyId: z
@@ -43,7 +40,6 @@ const chipSettingsSchema = z.object({
   activityStatus: z.enum(UpdateChipRequestActivityStatus, {
     error: "Select an activity status",
   }),
-  note: z.string().max(NOTE_MAX_LENGTH, `Note must be ${NOTE_MAX_LENGTH} characters or fewer`),
 });
 
 type ChipSettingsFormInput = z.input<typeof chipSettingsSchema>;
@@ -54,7 +50,6 @@ function toFormValues(chip: ChipResponse | undefined): ChipSettingsFormInput {
   return {
     topologyId: chip?.topology_id ?? "",
     activityStatus: chip?.activity_status ?? "active",
-    note: chip?.note?.content ?? "",
   };
 }
 
@@ -110,7 +105,6 @@ export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalP
     const body: UpdateChipRequest = {
       topology_id: data.topologyId,
       activity_status: data.activityStatus,
-      note: data.note,
     };
     try {
       await updateChip.mutateAsync({ chipId, data: body });
@@ -233,36 +227,6 @@ export function ChipManageModal({ chipId, onClose, onDeleted }: ChipManageModalP
                 >
                   Inactive chips remain available but are de-emphasized in chip selection.
                 </p>
-              </Field>
-              <Field label="Note" htmlFor="chip-manage-note">
-                <textarea
-                  id="chip-manage-note"
-                  className={`textarea textarea-bordered w-full text-sm ${errors.note ? "textarea-error" : ""}`}
-                  rows={3}
-                  placeholder="Serial number, fabrication batch, design doc link…"
-                  aria-invalid={Boolean(errors.note)}
-                  aria-describedby={
-                    [
-                      chip.note?.updated_by && "chip-manage-note-hint",
-                      errors.note && "chip-manage-note-error",
-                    ]
-                      .filter(Boolean)
-                      .join(" ") || undefined
-                  }
-                  {...register("note")}
-                />
-                <FieldError id="chip-manage-note-error" message={errors.note?.message} />
-                {chip.note?.updated_by && (
-                  <p id="chip-manage-note-hint" className="text-xs text-base-content/50 mt-1">
-                    Last edited by {chip.note.updated_by}
-                    {chip.note.updated_at && (
-                      <>
-                        {" · "}
-                        {formatDateTime(chip.note.updated_at)}
-                      </>
-                    )}
-                  </p>
-                )}
               </Field>
               {serverError && (
                 <div className="alert alert-error py-2" role="alert">

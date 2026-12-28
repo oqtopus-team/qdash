@@ -9,7 +9,6 @@ import type { ChipResponseActivityStatus } from './chipResponseActivityStatus';
 import type { ChipResponseCurrentCooldownId } from './chipResponseCurrentCooldownId';
 import type { ChipResponseInstalledAt } from './chipResponseInstalledAt';
 import type { ChipResponseTopologyId } from './chipResponseTopologyId';
-import type { NoteModel } from './noteModel';
 
 /**
  * Chip response model.
@@ -35,5 +34,4 @@ export interface ChipResponse {
   installed_at?: ChipResponseInstalledAt;
   activity_status?: ChipResponseActivityStatus;
   current_cooldown_id?: ChipResponseCurrentCooldownId;
-  note?: NoteModel;
 }

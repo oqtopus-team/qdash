@@ -26,7 +26,7 @@ export const OverviewQubitCanvas = memo(function OverviewQubitCanvas({
 }: OverviewQubitCanvasProps) {
   const model = useOverviewQubitModel(gridProps);
   const summary = gridProps.presentation === "summary";
-  const name = title ?? (summary ? "Qubit summaries" : "Qubit metric");
+  const name = title ?? (summary ? "Qubit forum topics" : "Qubit metric");
 
   const draw = useCallback(
     (frame: ChipCanvasFrame) => drawOverviewQubitFrame(frame, model),
@@ -47,11 +47,7 @@ export const OverviewQubitCanvas = memo(function OverviewQubitCanvas({
         const cell = model.cells[row * model.cols + col];
         if (!cell) return null;
         if (summary) {
-          return cell.hasTargetNote
-            ? colors.warning
-            : cell.hasForumDiscussion
-              ? colors.info
-              : colors.base300;
+          return cell.hasForumDiscussion ? colors.info : colors.base300;
         }
         return cell.fill ?? colors.base300;
       },
@@ -66,7 +62,7 @@ export const OverviewQubitCanvas = memo(function OverviewQubitCanvas({
       maxCellSize={maxCellSize}
       source={source}
       onActivate={onQubitClick}
-      activateLabel={summary ? "Edit pinned summary" : "Inspect metric & notes"}
+      activateLabel={summary ? "View forum discussions" : "Inspect metric"}
     />
   );
 });

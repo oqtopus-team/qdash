@@ -6,10 +6,7 @@ cool-down (e.g. swaps a MUX line, adds an attenuator) they record a
 **checkpoint** — one row in this collection — capturing a comment, the actor,
 and a snapshot of the wiring markdown at that moment.
 
-Modelled on ``NoteEventDocument`` but kept in its own collection because:
-- target is a cool-down (not a chip-level entity)
-- we store a snapshot string, not just text content
-- we want a dedicated index keyed on ``cooldown_id``
+Each row stores a snapshot string and is indexed by ``cooldown_id``.
 """
 
 from datetime import datetime

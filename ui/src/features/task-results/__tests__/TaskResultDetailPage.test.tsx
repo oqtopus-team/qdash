@@ -31,7 +31,6 @@ vi.mock("@/features/evaluations/TaskResultEvaluations", () => ({
   TaskResultEvaluations: () => null,
 }));
 vi.mock("@/features/forum/TaskResultThreads", () => ({ TaskResultThreads: () => null }));
-vi.mock("@/features/metrics/TaskResultMemo", () => ({ TaskResultMemo: () => null }));
 vi.mock("@/features/metrics/ParametersTable", () => ({ ParametersTable: () => null }));
 vi.mock("@/features/chat/InvestigateWithAiButton", () => ({
   InvestigateWithAiButton: () => null,

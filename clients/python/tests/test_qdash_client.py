@@ -29,7 +29,6 @@ from qdash.client import (
     ListQubitsResponse,
     ListTaskKnowledgeResponse,
     ListTaskResponse,
-    NoteModel,
     QDashClient,
     QDashConfig,
     QDashConfigError,
@@ -910,15 +909,6 @@ def test_task_file_and_flow_read_helpers_return_models() -> None:
                 return httpx.Response(200, json=knowledge_payload)
             case "/tasks/t1/knowledge/markdown":
                 return httpx.Response(200, text="# T1")
-            case "/task-results/task-1/note":
-                return httpx.Response(
-                    200,
-                    json={
-                        "content": "reviewed",
-                        "updated_by": "operator",
-                        "updated_at": "2026-01-01T00:00:00Z",
-                    },
-                )
             case _:
                 return httpx.Response(404, json={"detail": "missing"})
 
@@ -942,7 +932,6 @@ def test_task_file_and_flow_read_helpers_return_models() -> None:
         assert isinstance(client.list_task_knowledge(), ListTaskKnowledgeResponse)
         assert isinstance(client.get_task_knowledge("t1"), TaskKnowledgeResponse)
         assert client.get_task_knowledge_markdown("t1") == "# T1"
-        assert isinstance(client.get_task_note("task-1"), NoteModel)
     finally:
         client.close()
 
@@ -1120,16 +1109,6 @@ def test_task_result_and_issue_write_helpers_return_models() -> None:
 
     def handler(request: httpx.Request) -> httpx.Response:
         match (request.method, request.url.path):
-            case ("PUT", "/task-results/task-1/note"):
-                assert request_json(request) == {"content": "reviewed"}
-                return httpx.Response(
-                    200,
-                    json={
-                        "content": "reviewed",
-                        "updated_by": "operator",
-                        "updated_at": "2026-01-01T00:00:00Z",
-                    },
-                )
             case ("POST", "/task-results/task-1/exclude"):
                 assert request_json(request) == {"excluded": True, "reason": "bad fit"}
                 return httpx.Response(
@@ -1174,7 +1153,6 @@ def test_task_result_and_issue_write_helpers_return_models() -> None:
 
     client = _build_client(httpx.MockTransport(handler), api_token="api-token")
     try:
-        assert client.upsert_task_note("task-1", content="reviewed").content == "reviewed"
         assert isinstance(
             client.set_task_result_excluded("task-1", excluded=True, reason="bad fit"),
             TaskResultExcludeResponse,

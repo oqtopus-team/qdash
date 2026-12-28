@@ -2274,6 +2274,35 @@ class ActivityStatus(StrEnum):
     inactive = "inactive"
 
 
+class ChipResponse(BaseModel):
+    """
+    Chip response model.
+
+    Qubit and coupling data are stored in separate collections for scalability
+    and should be fetched via dedicated endpoints (/chips/{chip_id}/qubits, etc.).
+
+    Attributes
+    ----------
+        chip_id (str): The ID of the chip.
+        size (int): The size of the chip.
+        topology_id (str | None): Topology template ID.
+        qubit_count (int): Number of qubits in the chip.
+        coupling_count (int): Number of couplings in the chip.
+        installed_at (datetime | None): Installation timestamp.
+    """
+
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    size: Annotated[int, Field(title="Size")] = 64
+    topology_id: Annotated[str | None, Field(title="Topology Id")] = None
+    qubit_count: Annotated[int, Field(title="Qubit Count")] = 0
+    coupling_count: Annotated[int, Field(title="Coupling Count")] = 0
+    installed_at: Annotated[AwareDatetime | None, Field(title="Installed At")] = None
+    activity_status: Annotated[ActivityStatus, Field(title="Activity Status")] = (
+        ActivityStatus.active
+    )
+    current_cooldown_id: Annotated[str | None, Field(title="Current Cooldown Id")] = None
+
+
 class ClaimAgentResumeRequest(BaseModel):
     """
     A runner claims an authorized resume; one claim key owns the resumed run.
@@ -2523,6 +2552,17 @@ class CouplingGateDuration(BaseModel):
     rzx90: Annotated[int, Field(title="Rzx90")]
 
 
+class CouplingResponse(BaseModel):
+    """
+    Response model for a single coupling.
+    """
+
+    qid: Annotated[str, Field(title="Qid")]
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    status: Annotated[str, Field(title="Status")] = "pending"
+    data: Annotated[dict[str, Any], Field(title="Data")] = {}
+
+
 class CreateAgentChatBranchRequest(BaseModel):
     """
     Body for POST /agent/chat/sessions/{session_id}/branches.
@@ -2622,6 +2662,24 @@ class CreateChipRequest(BaseModel):
     """
     Configuration directory to create; defaults to creating one
     """
+
+
+class CreateChipResponse(BaseModel):
+    """
+    A created chip plus what happened to its configuration directory.
+    """
+
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    size: Annotated[int, Field(title="Size")] = 64
+    topology_id: Annotated[str | None, Field(title="Topology Id")] = None
+    qubit_count: Annotated[int, Field(title="Qubit Count")] = 0
+    coupling_count: Annotated[int, Field(title="Coupling Count")] = 0
+    installed_at: Annotated[AwareDatetime | None, Field(title="Installed At")] = None
+    activity_status: Annotated[ActivityStatus, Field(title="Activity Status")] = (
+        ActivityStatus.active
+    )
+    current_cooldown_id: Annotated[str | None, Field(title="Current Cooldown Id")] = None
+    config: ChipConfigResult | None = None
 
 
 class Trigger(StrEnum):
@@ -4771,6 +4829,15 @@ class ListBackendsResponse(BaseModel):
     """
 
 
+class ListChipsResponse(BaseModel):
+    """
+    Response model for listing chips.
+    """
+
+    chips: Annotated[list[ChipResponse], Field(title="Chips")]
+    total: Annotated[int, Field(title="Total")]
+
+
 class ListConfigSourcesResponse(BaseModel):
     """
     Systems available as wiring sources for a new chip.
@@ -4803,6 +4870,17 @@ class ListConfigSourcesResponse(BaseModel):
 
 class ListCooldownWiringEventsResponse(BaseModel):
     events: Annotated[list[CooldownWiringEventResponse], Field(title="Events")]
+
+
+class ListCouplingsResponse(BaseModel):
+    """
+    Response model for listing couplings with pagination.
+    """
+
+    couplings: Annotated[list[CouplingResponse], Field(title="Couplings")]
+    total: Annotated[int, Field(title="Total")]
+    limit: Annotated[int, Field(title="Limit")]
+    offset: Annotated[int, Field(title="Offset")]
 
 
 class ListDashboardTemplatesResponse(BaseModel):
@@ -5502,72 +5580,6 @@ class NextActionResponse(BaseModel):
     note: Annotated[str, Field(title="Note")] = ""
 
 
-class NoteCommentModel(BaseModel):
-    """
-    One user-authored comment on a target summary note.
-    """
-
-    comment_id: Annotated[str | None, Field(title="Comment Id")] = None
-    """
-    Stable comment identifier
-    """
-    content: Annotated[str, Field(title="Content")] = ""
-    """
-    Free-form comment text
-    """
-    created_by: Annotated[str, Field(title="Created By")] = ""
-    """
-    Username of the original author
-    """
-    created_at: Annotated[AwareDatetime | None, Field(title="Created At")] = None
-    """
-    Creation timestamp
-    """
-    updated_by: Annotated[str, Field(title="Updated By")] = ""
-    """
-    Username of the last editor
-    """
-    updated_at: Annotated[AwareDatetime | None, Field(title="Updated At")] = None
-    """
-    Timestamp of the last edit; None until edited
-    """
-
-
-class NoteCommentRequest(BaseModel):
-    """
-    Body for creating or updating a note comment.
-    """
-
-    content: Annotated[str, Field(max_length=5000, title="Content")]
-    """
-    Comment text content
-    """
-
-
-class NoteEventResponse(BaseModel):
-    """
-    One row of the note audit log.
-    """
-
-    project_id: Annotated[str, Field(title="Project Id")]
-    chip_id: Annotated[str, Field(title="Chip Id")]
-    scope: Annotated[str, Field(title="Scope")]
-    """
-    qubit | qubit_metric | coupling | coupling_metric | task_result
-    """
-    target_id: Annotated[str, Field(title="Target Id")]
-    metric_key: Annotated[str, Field(title="Metric Key")] = ""
-    action: Annotated[str, Field(title="Action")]
-    """
-    upsert | delete
-    """
-    actor_user_id: Annotated[str | None, Field(title="Actor User Id")] = None
-    actor: Annotated[str, Field(title="Actor")]
-    content: Annotated[str, Field(title="Content")] = ""
-    extra: Annotated[dict[str, str] | None, Field(title="Extra")] = None
-    created_at: Annotated[AwareDatetime, Field(title="Created At")]
-
-
 class NoteModel(BaseModel):
     """
     A free-form note with author and timestamp metadata.
@@ -5587,17 +5599,6 @@ class NoteModel(BaseModel):
     updated_at: Annotated[AwareDatetime | None, Field(title="Updated At")] = None
     """
     Timestamp of the last edit; None if never edited
-    """
-
-
-class NoteUpsertRequest(BaseModel):
-    """
-    Body for upserting a note.
-    """
-
-    content: Annotated[str, Field(max_length=5000, title="Content")]
-    """
-    Note text content
     """
 
 
@@ -6752,8 +6753,6 @@ class QubitResponse(BaseModel):
     chip_id: Annotated[str, Field(title="Chip Id")]
     status: Annotated[str, Field(title="Status")] = "pending"
     data: Annotated[dict[str, Any], Field(title="Data")] = {}
-    note: NoteModel | None = None
-    metric_notes: Annotated[dict[str, NoteModel] | None, Field(title="Metric Notes")] = None
 
 
 class QuickRunTaskRequest(BaseModel):
@@ -7908,17 +7907,6 @@ class Tag(BaseModel):
     name: Annotated[str, Field(title="Name")]
 
 
-class TargetNoteEntry(BaseModel):
-    """
-    Per-target row for the dashboard summary (qubit or coupling).
-    """
-
-    target_id: Annotated[str, Field(title="Target Id")]
-    note: NoteModel | None = None
-    comments: Annotated[list[NoteCommentModel] | None, Field(title="Comments")] = None
-    metric_notes: Annotated[dict[str, NoteModel] | None, Field(title="Metric Notes")] = None
-
-
 class Source9Enum(StrEnum):
     database = "database"
 
@@ -8175,16 +8163,6 @@ class TaskKnowledgeSummaryResponse(BaseModel):
     summary: Annotated[str, Field(title="Summary")]
     example_count: Annotated[int, Field(title="Example Count")] = 0
     figure_count: Annotated[int, Field(title="Figure Count")] = 0
-
-
-class TaskNoteEntry(BaseModel):
-    """
-    Task-result note row for the dashboard summary.
-    """
-
-    task_id: Annotated[str, Field(title="Task Id")]
-    qid: Annotated[str, Field(title="Qid")]
-    note: NoteModel
 
 
 class TaskReferenceResponse(BaseModel):
@@ -8704,24 +8682,16 @@ class UnreadNotificationCountResponse(BaseModel):
     unread_count: Annotated[int, Field(ge=0, title="Unread Count")]
 
 
-class Note1(RootModel[str]):
-    root: Annotated[str, Field(max_length=5000, title="Note")]
-    """
-    Free-form note text (overwrites note.content)
-    """
-
-
 class UpdateChipRequest(BaseModel):
     """
-    Body for updating chip metadata. All fields optional.
+    Body for updating chip metadata. All fields optional; an unknown field is rejected.
     """
 
+    model_config = ConfigDict(
+        extra="forbid",
+    )
     topology_id: Annotated[str | None, Field(title="Topology Id")] = None
     activity_status: Annotated[ActivityStatus | None, Field(title="Activity Status")] = None
-    note: Annotated[Note1 | None, Field(title="Note")] = None
-    """
-    Free-form note text (overwrites note.content)
-    """
 
 
 class UpdateScheduleRequest(BaseModel):
@@ -10527,47 +10497,6 @@ class ChipMetricsResponse(BaseModel):
     coupling_metrics: Annotated[dict[str, dict[str, MetricValue]], Field(title="Coupling Metrics")]
 
 
-class ChipNotesSummaryResponse(BaseModel):
-    """
-    All notes for a chip in one fetch — drives the dashboard summary view.
-    """
-
-    chip_id: Annotated[str, Field(title="Chip Id")]
-    qubits: Annotated[list[TargetNoteEntry], Field(title="Qubits")]
-    couplings: Annotated[list[TargetNoteEntry], Field(title="Couplings")]
-    task_notes: Annotated[list[TaskNoteEntry], Field(title="Task Notes")]
-
-
-class ChipResponse(BaseModel):
-    """
-    Chip response model.
-
-    Qubit and coupling data are stored in separate collections for scalability
-    and should be fetched via dedicated endpoints (/chips/{chip_id}/qubits, etc.).
-
-    Attributes
-    ----------
-        chip_id (str): The ID of the chip.
-        size (int): The size of the chip.
-        topology_id (str | None): Topology template ID.
-        qubit_count (int): Number of qubits in the chip.
-        coupling_count (int): Number of couplings in the chip.
-        installed_at (datetime | None): Installation timestamp.
-    """
-
-    chip_id: Annotated[str, Field(title="Chip Id")]
-    size: Annotated[int, Field(title="Size")] = 64
-    topology_id: Annotated[str | None, Field(title="Topology Id")] = None
-    qubit_count: Annotated[int, Field(title="Qubit Count")] = 0
-    coupling_count: Annotated[int, Field(title="Coupling Count")] = 0
-    installed_at: Annotated[AwareDatetime | None, Field(title="Installed At")] = None
-    activity_status: Annotated[ActivityStatus, Field(title="Activity Status")] = (
-        ActivityStatus.active
-    )
-    current_cooldown_id: Annotated[str | None, Field(title="Current Cooldown Id")] = None
-    note: NoteModel | None = None
-
-
 class Condition(BaseModel):
     """
     Condition for filtering device topology.
@@ -10611,19 +10540,6 @@ class Coupling(BaseModel):
     target: Annotated[int, Field(title="Target")]
     fidelity: Annotated[float, Field(title="Fidelity")]
     gate_duration: CouplingGateDuration
-
-
-class CouplingResponse(BaseModel):
-    """
-    Response model for a single coupling.
-    """
-
-    qid: Annotated[str, Field(title="Qid")]
-    chip_id: Annotated[str, Field(title="Chip Id")]
-    status: Annotated[str, Field(title="Status")] = "pending"
-    data: Annotated[dict[str, Any], Field(title="Data")] = {}
-    note: NoteModel | None = None
-    metric_notes: Annotated[dict[str, NoteModel] | None, Field(title="Metric Notes")] = None
 
 
 class CreateAgentChatSessionRequest(BaseModel):
@@ -10697,25 +10613,6 @@ class CreateAgentSessionRequest(BaseModel):
     """
     Create the session in this calibration session, which must be open, on the same chip, and created by the signed-in user. It groups the session with the objective's other work and grants nothing beyond the policy. Without it, the session joins an automatic calibration session created for it.
     """
-
-
-class CreateChipResponse(BaseModel):
-    """
-    A created chip plus what happened to its configuration directory.
-    """
-
-    chip_id: Annotated[str, Field(title="Chip Id")]
-    size: Annotated[int, Field(title="Size")] = 64
-    topology_id: Annotated[str | None, Field(title="Topology Id")] = None
-    qubit_count: Annotated[int, Field(title="Qubit Count")] = 0
-    coupling_count: Annotated[int, Field(title="Coupling Count")] = 0
-    installed_at: Annotated[AwareDatetime | None, Field(title="Installed At")] = None
-    activity_status: Annotated[ActivityStatus, Field(title="Activity Status")] = (
-        ActivityStatus.active
-    )
-    current_cooldown_id: Annotated[str | None, Field(title="Current Cooldown Id")] = None
-    note: NoteModel | None = None
-    config: ChipConfigResult | None = None
 
 
 class CreateEvaluationRunRequest(BaseModel):
@@ -11790,28 +11687,8 @@ class ListCalibrationSessionsResponse(BaseModel):
     """
 
 
-class ListChipsResponse(BaseModel):
-    """
-    Response model for listing chips.
-    """
-
-    chips: Annotated[list[ChipResponse], Field(title="Chips")]
-    total: Annotated[int, Field(title="Total")]
-
-
 class ListCooldownsResponse(BaseModel):
     cooldowns: Annotated[list[CooldownResponse], Field(title="Cooldowns")]
-
-
-class ListCouplingsResponse(BaseModel):
-    """
-    Response model for listing couplings with pagination.
-    """
-
-    couplings: Annotated[list[CouplingResponse], Field(title="Couplings")]
-    total: Annotated[int, Field(title="Total")]
-    limit: Annotated[int, Field(title="Limit")]
-    offset: Annotated[int, Field(title="Offset")]
 
 
 class ListCryostatsResponse(BaseModel):
@@ -11916,18 +11793,6 @@ class ListMetricScriptTemplatesResponse(BaseModel):
     """
 
     templates: Annotated[list[MetricScriptTemplateResponse], Field(title="Templates")]
-
-
-class ListNoteEventsResponse(BaseModel):
-    """
-    Paginated note-event feed.
-    """
-
-    events: Annotated[list[NoteEventResponse], Field(title="Events")]
-    total: Annotated[int, Field(title="Total")] = 0
-    """
-    0 if the caller didn't request a count (search/list endpoints return paginated rows without a separate count by default).
-    """
 
 
 class ListNotificationsResponse(BaseModel):

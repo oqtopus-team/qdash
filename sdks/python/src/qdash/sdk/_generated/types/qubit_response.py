@@ -4,7 +4,6 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
-from .note_model import NoteModel
 
 
 class QubitResponse(UniversalBaseModel):
@@ -16,7 +15,5 @@ class QubitResponse(UniversalBaseModel):
     chip_id: str
     status: typing.Optional[str] = None
     data: typing.Optional[typing.Dict[str, typing.Any]] = None
-    note: typing.Optional[NoteModel] = None
-    metric_notes: typing.Optional[typing.Dict[str, NoteModel]] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

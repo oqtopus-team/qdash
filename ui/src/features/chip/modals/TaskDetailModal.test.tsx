@@ -23,7 +23,6 @@ vi.mock("@/components/charts/TaskFigure", () => ({ TaskFigure: () => null }));
 vi.mock("@/components/charts/InteractiveFigureContent", () => ({
   InteractiveFigureContent: () => null,
 }));
-vi.mock("@/features/metrics/TaskResultMemo", () => ({ TaskResultMemo: () => null }));
 vi.mock("@/features/qubit/ReanalysisPanel", () => ({
   ReanalysisPanel: ({ taskName, sourceTaskId }: { taskName: string; sourceTaskId?: string }) => (
     <div data-testid="reanalysis-panel">{`${taskName}/${sourceTaskId}`}</div>

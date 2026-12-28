@@ -5,8 +5,6 @@ import { ChevronDown } from "lucide-react";
 import { useListChips, useGetChip } from "@/client/chip/chip";
 import { useListCooldowns } from "@/client/cooldown/cooldown";
 import { useGetChipMetrics } from "@/client/metrics/metrics";
-import { useListProjectMembers } from "@/client/projects/projects";
-import type { GetChipNotesSummaryParams } from "@/schemas";
 import { ChipRendererSwitch } from "@/components/canvas/ChipRendererSwitch";
 import { Card } from "@/components/ui/Card";
 import { EmptyState } from "@/components/ui/EmptyState";
@@ -16,10 +14,7 @@ import { PageHeader } from "@/components/ui/PageHeader";
 import { QuantumLoader } from "@/components/ui/QuantumLoader";
 import { RefreshErrorAlert } from "@/components/ui/RefreshErrorAlert";
 import { MetricsPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
-import type { MentionCandidate } from "@/components/ui/MarkdownEditor";
-import { useAuth } from "@/contexts/AuthContext";
 import { useChipGridRenderer } from "@/hooks/useChipGridRenderer";
-import { useProject } from "@/contexts/ProjectContext";
 import { useMetricsConfig, type MetricConfig } from "@/hooks/useMetricsConfig";
 import { useMetricsQueryParams } from "@/hooks/useMetricsQueryParams";
 import { useOverviewUrlState } from "@/hooks/url-state";
@@ -33,23 +28,20 @@ import { dateToDateTimeLocal } from "@/lib/utils/datetime";
 import { chipTopologyId } from "@/hooks/useTopologyConfig";
 
 import { OverviewSummaryTable } from "./OverviewSummaryTable";
-import { OverviewTargetNoteModal } from "./OverviewTargetNoteModal";
-import { OverviewChipNoteCard } from "./OverviewChipNoteCard";
+import { OverviewTargetForumDialog } from "./OverviewTargetForumDialog";
 import { OverviewDataScopeSection } from "./OverviewDataScopeSection";
 import { OverviewMetricModal } from "./OverviewMetricModal";
 import { OverviewMetricsCard } from "./OverviewMetricsCard";
-import { OverviewTargetSummariesCard } from "./OverviewTargetSummariesCard";
+import { OverviewForumTopicsCard } from "./OverviewForumTopicsCard";
 import { coverageOf, scaleData, type MetricMap, type MetricValueLike } from "./overviewMetricData";
 import { useOverviewAnnotations } from "./useOverviewAnnotations";
 
 const FALLBACK_COLORS = ["#440154", "#31688e", "#35b779", "#fde724"];
 
 /**
- * Chip overview page summarizing qubit/coupling metrics, notes, and forum activity for a cooldown
+ * Chip overview page summarizing qubit/coupling metrics and forum activity for a cooldown
  */
 export function OverviewPageContent() {
-  const { user } = useAuth();
-  const { projectId } = useProject();
   const {
     selectedChip,
     selectionMode,
@@ -82,9 +74,6 @@ export function OverviewPageContent() {
     { chip_id: selectedChip || undefined },
     { query: { enabled: !!selectedChip, staleTime: 30_000 } },
   );
-  const { data: membersResponse } = useListProjectMembers(projectId ?? "", {
-    query: { enabled: !!projectId },
-  });
 
   // Empty until the chip is known, so the default topology is not fetched first.
   const topologyId = chipTopologyId(chipData?.data);
@@ -97,25 +86,6 @@ export function OverviewPageContent() {
   const [selectedCooldownId, setSelectedCooldownId] = useState<string | null>(null);
   const [hasInitializedCooldownSelection, setHasInitializedCooldownSelection] = useState(false);
   const forumCooldownId = selectedCooldownId ?? activeCooldown?.cooldown_id ?? null;
-
-  const mentionCandidates: MentionCandidate[] = useMemo(
-    () => [
-      { id: "qdash", label: "QDash" },
-      {
-        id: "project",
-        label: "Project",
-        secondaryLabel: "Notify all project members",
-      },
-      ...(membersResponse?.data.members
-        ?.filter((member) => member.username !== user?.username)
-        .map((member) => ({
-          id: member.username,
-          label: member.display_name || member.username,
-          secondaryLabel: member.organization ?? undefined,
-        })) ?? []),
-    ],
-    [membersResponse?.data.members, user?.username],
-  );
 
   // Default chip
   useEffect(() => {
@@ -170,17 +140,6 @@ export function OverviewPageContent() {
     endDate,
     selectedChip,
   });
-
-  const noteScopeParams = useMemo<GetChipNotesSummaryParams>(
-    () =>
-      selectedCooldownId
-        ? { cooldown_id: selectedCooldownId }
-        : {
-            start_at: queryParams.start_at,
-            end_at: queryParams.end_at,
-          },
-    [queryParams.end_at, queryParams.start_at, selectedCooldownId],
-  );
 
   // The query key carries the chip, value selection and time range, so another scope never shows
   // this data. A failed background refetch keeps the last data of the same scope on screen.
@@ -241,40 +200,23 @@ export function OverviewPageContent() {
   const annotations = useOverviewAnnotations({
     selectedChip,
     forumCooldownId,
-    noteScopeParams,
-    qubitMetrics,
-    couplingMetrics,
     couplingMetricData,
   });
-  const { notesByMetric, notesByTarget, targetNotesByTarget } = annotations;
 
-  const [editingNote, setEditingNote] = useState<{
+  const [inspectedMetric, setInspectedMetric] = useState<{
     targetId: string;
     metric: MetricConfig;
   } | null>(null);
-  const [editingTargetNote, setEditingTargetNote] = useState<string | null>(null);
+  const [forumTargetId, setForumTargetId] = useState<string | null>(null);
   const [couplingDirection, setCouplingDirection] = useState<"forward" | "reverse">("forward");
-  const [showTargetSummaries, setShowTargetSummaries] = useState(false);
+  const [showForumTopics, setShowForumTopics] = useState(false);
   const [showEmptyQubitMetrics, setShowEmptyQubitMetrics] = useState(false);
   const [showEmptyCouplingMetrics, setShowEmptyCouplingMetrics] = useState(false);
   const isReverseCouplingDirection = couplingDirection === "reverse";
   const toggleCouplingDirection = () =>
     setCouplingDirection(isReverseCouplingDirection ? "forward" : "reverse");
-  const openMetricNote = (targetId: string, metric: MetricConfig) =>
-    setEditingNote({ targetId, metric });
-
-  const editingLegacyMetricNote =
-    editingNote && notesByMetric[editingNote.metric.key]?.[editingNote.targetId]
-      ? notesByMetric[editingNote.metric.key][editingNote.targetId]
-      : undefined;
-
-  const editingLegacyMetricNotes = editingNote
-    ? (notesByTarget[editingNote.targetId] ?? []).filter(
-        (n) => n.metricKey !== editingNote.metric.key,
-      )
-    : [];
-
-  const editingTargetExisting = editingNote ? targetNotesByTarget[editingNote.targetId] : undefined;
+  const openMetric = (targetId: string, metric: MetricConfig) =>
+    setInspectedMetric({ targetId, metric });
 
   // Summary table rows
   const summaryRows = useMemo(() => {
@@ -410,17 +352,15 @@ export function OverviewPageContent() {
                 retrying={isFetching}
               />
             )}
-            <OverviewChipNoteCard chipId={selectedChip} noteScopeParams={noteScopeParams} />
-
-            <OverviewTargetSummariesCard
-              isExpanded={showTargetSummaries}
-              onToggleExpanded={() => setShowTargetSummaries((visible) => !visible)}
+            <OverviewForumTopicsCard
+              isExpanded={showForumTopics}
+              onToggleExpanded={() => setShowForumTopics((visible) => !visible)}
               isReverseCouplingDirection={isReverseCouplingDirection}
               onToggleCouplingDirection={toggleCouplingDirection}
               topologyId={topologyId}
               colors={colors}
               annotations={annotations}
-              onTargetClick={setEditingTargetNote}
+              onTargetClick={setForumTargetId}
             />
 
             {/* Summary table — collapsed by default */}
@@ -472,7 +412,7 @@ export function OverviewPageContent() {
                 colorRangeOverrides={colorRangeOverrides}
                 onColorRangeChange={updateColorRange}
                 annotations={annotations}
-                onTargetClick={openMetricNote}
+                onTargetClick={openMetric}
               />
             )}
 
@@ -492,45 +432,34 @@ export function OverviewPageContent() {
                 colorRangeOverrides={colorRangeOverrides}
                 onColorRangeChange={updateColorRange}
                 annotations={annotations}
-                onTargetClick={openMetricNote}
+                onTargetClick={openMetric}
               />
             )}
           </>
         )}
       </div>
 
-      {editingNote && selectedChip && (
+      {inspectedMetric && selectedChip && (
         <OverviewMetricModal
           chipId={selectedChip}
-          targetId={editingNote.targetId}
-          metricKey={editingNote.metric.key}
-          metricTitle={editingNote.metric.title}
-          metricUnit={editingNote.metric.unit}
-          metricScale={editingNote.metric.scale}
+          targetId={inspectedMetric.targetId}
+          metricKey={inspectedMetric.metric.key}
+          metricTitle={inspectedMetric.metric.title}
+          metricUnit={inspectedMetric.metric.unit}
+          metricScale={inspectedMetric.metric.scale}
           startAt={queryParams.start_at}
           endAt={queryParams.end_at}
-          cooldownId={selectedCooldownId}
-          cooldownLabel={selectedCooldownId}
-          noteScopeParams={noteScopeParams}
-          targetNote={editingTargetExisting}
-          legacyMetricNote={editingLegacyMetricNote}
-          legacyMetricNotes={editingLegacyMetricNotes}
-          mentionCandidates={mentionCandidates}
-          onClose={() => setEditingNote(null)}
+          cooldownId={forumCooldownId}
+          onClose={() => setInspectedMetric(null)}
         />
       )}
 
-      {editingTargetNote && selectedChip && (
-        <OverviewTargetNoteModal
+      {forumTargetId && selectedChip && (
+        <OverviewTargetForumDialog
           chipId={selectedChip}
-          targetId={editingTargetNote}
-          cooldownId={selectedCooldownId}
-          noteScopeParams={noteScopeParams}
-          existing={targetNotesByTarget[editingTargetNote]}
-          mentionCandidates={mentionCandidates}
-          currentUsername={user?.username ?? null}
-          currentSystemRole={user?.system_role ?? null}
-          onClose={() => setEditingTargetNote(null)}
+          targetId={forumTargetId}
+          cooldownId={forumCooldownId}
+          onClose={() => setForumTargetId(null)}
         />
       )}
     </PageContainer>

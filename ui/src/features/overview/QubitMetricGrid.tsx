@@ -1,6 +1,6 @@
 import { memo, useMemo, useRef } from "react";
 
-import { MessageSquare, StickyNote } from "lucide-react";
+import { MessageSquare } from "lucide-react";
 
 import { useTopologyConfig } from "@/hooks/useTopologyConfig";
 import type { ForumLabelDefinition } from "../forum/categories";
@@ -8,12 +8,11 @@ import { getForumMarkerStyle } from "../forum/ForumLabelBadge";
 import { type ColorRange, getValueExtent, pickColor } from "@/lib/utils/color-scale";
 import { getQubitGridPosition, type TopologyLayoutParams } from "@/lib/utils/grid-position";
 
-import type { NoteEntryWithMetric, TargetNoteEntry } from "./MetricNotePanel";
 import {
-  MetricNoteTooltipLayer,
+  MetricTooltipLayer,
   type ForumLinkEntry,
-  type MetricNoteTooltipContent,
-} from "./MetricNoteTooltip";
+  type MetricTooltipContent,
+} from "./MetricTooltip";
 
 interface MetricValue {
   value: number | null;
@@ -32,29 +31,13 @@ export interface QubitMetricGridProps {
   colorRange?: ColorRange | null;
   /** Maximum cell side length in px. Cells shrink to fit narrower containers. */
   maxCellSize?: number;
-  /** Set of qubit IDs that have a note for the metric this grid represents. */
-  notedQids?: Set<string>;
-  /** Set of qubit IDs that have a target-level note. */
-  targetNotedQids?: Set<string>;
   /** Linked forum discussion label keyed by qubit ID. */
   forumLinkedQids?: Record<string, string | null>;
   /** Forum label definitions used to resolve marker colors. */
   forumLabels?: ForumLabelDefinition[];
   /** Linked forum discussion details keyed by qubit ID. */
   forumLinksByTarget?: Record<string, ForumLinkEntry[]>;
-  /**
-   * Set of qubit IDs that have notes on OTHER metrics (not this one). Used to
-   * render a subtle indicator so users know to click to read the cross-metric
-   * context.
-   */
-  crossMetricNotedQids?: Set<string>;
-  /** All notes for each qubit (across metrics), keyed by qubit ID. */
-  notesByTarget?: Record<string, NoteEntryWithMetric[]>;
-  /** Target-level notes keyed by qubit/coupling ID. */
-  targetNotesByTarget?: Record<string, TargetNoteEntry>;
-  /** The metric_key this grid renders, used to split current vs. other notes. */
-  metricKey?: string;
-  /** Presentation optimized for metric heatmaps or note summary topology. */
+  /** Presentation optimized for metric heatmaps or the forum topic topology. */
   presentation?: "metric" | "summary";
   /** Click handler when a qubit cell is clicked. */
   onQubitClick?: (qid: string) => void;
@@ -63,7 +46,7 @@ export interface QubitMetricGridProps {
 /**
  * Read-only, fixed-size qubit heatmap for the Overview page and dashboard panels.
  * Skips zoom/pan/region controls so multiple instances can be stacked on a single page. Cells are
- * clickable and show a note indicator when a note exists.
+ * clickable and show a marker when a forum topic is linked.
  */
 export const QubitMetricGrid = memo(function QubitMetricGrid({
   metricData,
@@ -72,15 +55,9 @@ export const QubitMetricGrid = memo(function QubitMetricGrid({
   colors,
   colorRange,
   maxCellSize = 60,
-  notedQids,
-  targetNotedQids,
   forumLinkedQids,
   forumLabels,
   forumLinksByTarget,
-  crossMetricNotedQids,
-  notesByTarget,
-  targetNotesByTarget,
-  metricKey,
   presentation = "metric",
   onQubitClick,
 }: QubitMetricGridProps) {
@@ -155,14 +132,10 @@ export const QubitMetricGrid = memo(function QubitMetricGrid({
   }, [gridRows, gridCols, cellMap]);
 
   const gridRef = useRef<HTMLDivElement>(null);
-  const tooltipFor = (qid: string): MetricNoteTooltipContent => {
+  const tooltipFor = (qid: string): MetricTooltipContent => {
     const value = metricData?.[qid]?.value ?? null;
-    const allNotes = notesByTarget?.[qid] ?? [];
     return {
       header: value !== null ? `Q${qid}: ${value.toFixed(4)} ${unit}` : `Q${qid}: No data`,
-      targetNote: targetNotesByTarget?.[qid],
-      current: allNotes.find((n) => n.metricKey === metricKey),
-      others: allNotes.filter((n) => n.metricKey !== metricKey),
       forumLinks: forumLinksByTarget?.[qid] ?? [],
     };
   };
@@ -192,34 +165,25 @@ export const QubitMetricGrid = memo(function QubitMetricGrid({
         const metric = metricData?.[qid];
         const value = metric?.value ?? null;
         const bg = value !== null ? pickColor(value, rangeMin, rangeMax, colors) : null;
-        const hasNote = notedQids?.has(qid) ?? false;
-        const hasTargetNote = targetNotedQids?.has(qid) ?? false;
         const forumLabel = forumLinkedQids?.[qid];
         const hasForumDiscussion = forumLabel !== undefined;
         const forumMarkerStyle = getForumMarkerStyle(forumLabel, forumLabels);
-        const hasCrossMetricNote =
-          !hasNote && !hasTargetNote && (crossMetricNotedQids?.has(qid) ?? false);
         const handleClick = () => onQubitClick?.(qid);
-        const summaryTileClass = hasTargetNote
-          ? "bg-warning/10 border-warning/50 text-base-content"
-          : hasForumDiscussion
-            ? "bg-info/10 border-info/40 text-base-content"
-            : "bg-base-100 border-base-300 text-base-content";
+        const summaryTileClass = hasForumDiscussion
+          ? "bg-info/10 border-info/40 text-base-content"
+          : "bg-base-100 border-base-300 text-base-content";
         const titleText =
           (isSummaryPresentation
-            ? `Q${qid}: pinned summary target`
+            ? `Q${qid}`
             : value !== null
               ? `${qid}: ${value.toFixed(4)} ${unit}`
               : `${qid}: No data`) +
-          (hasNote
-            ? " · has legacy metric note"
-            : hasTargetNote
-              ? " · has pinned summary"
-              : hasCrossMetricNote
-                ? " · legacy note on another metric"
-                : "") +
           (hasForumDiscussion ? " · has linked forum discussion" : "") +
-          (onQubitClick ? " (click to edit pinned summary)" : "");
+          (onQubitClick
+            ? isSummaryPresentation
+              ? " (click to view forum discussions)"
+              : " (click to inspect metric)"
+            : "");
         const Tag = onQubitClick ? "button" : "div";
         return (
           <Tag
@@ -245,22 +209,6 @@ export const QubitMetricGrid = memo(function QubitMetricGrid({
             >
               {isSummaryPresentation ? `Q${qid}` : qid}
             </span>
-            {(hasNote || hasTargetNote) && (
-              <span
-                className="absolute top-1 right-1 rounded-full bg-warning/90 text-warning-content p-0.5 shadow"
-                title={hasNote ? "Has legacy metric note" : "Has pinned summary"}
-              >
-                <StickyNote className="h-3 w-3" />
-              </span>
-            )}
-            {hasCrossMetricNote && (
-              <span
-                className="absolute top-1 right-1 rounded-full bg-base-100/80 text-base-content/60 p-0.5 shadow border border-base-300"
-                title="Legacy note exists on another metric"
-              >
-                <StickyNote className="h-3 w-3" />
-              </span>
-            )}
             {hasForumDiscussion && (
               <span
                 className="absolute bottom-1 right-1 rounded-full p-0.5 shadow"
@@ -281,7 +229,7 @@ export const QubitMetricGrid = memo(function QubitMetricGrid({
           </Tag>
         );
       })}
-      <MetricNoteTooltipLayer containerRef={gridRef} getContent={tooltipFor} />
+      <MetricTooltipLayer containerRef={gridRef} getContent={tooltipFor} />
     </div>
   );
 });

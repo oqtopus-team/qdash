@@ -16,7 +16,7 @@ const urlState = vi.hoisted(() => ({ chip: "chip-1" }));
 
 vi.mock("@/client/chip/chip", () => ({
   useListChips: () => ({ data: { data: { chips: [{ chip_id: "chip-1" }] } }, isLoading: false }),
-  useGetChip: () => ({ data: { data: { chip_id: urlState.chip, size: 1, note: null } } }),
+  useGetChip: () => ({ data: { data: { chip_id: urlState.chip, size: 1 } } }),
 }));
 vi.mock("@/client/cooldown/cooldown", () => ({
   useListCooldowns: () => ({ data: { data: { cooldowns: [] } } }),
@@ -25,9 +25,6 @@ vi.mock("@/client/forum/forum", () => ({
   getListForumLabelsQueryKey: () => ["/forum/labels"],
   useListForumPosts: () => ({ data: { data: { posts: [], total: 0, skip: 0, limit: 200 } } }),
   useListForumLabels: () => ({ data: { data: { labels: [] } }, isLoading: false, isError: false }),
-}));
-vi.mock("@/client/note/note", () => ({
-  useGetChipNotesSummary: () => ({ data: { data: { qubits: [], couplings: [], task_notes: [] } } }),
 }));
 vi.mock("@/client/projects/projects", () => ({
   useListProjectMembers: () => ({ data: { data: { members: [] } } }),
@@ -66,8 +63,7 @@ vi.mock("@/components/ui/Skeleton/PageSkeletons", () => ({
 }));
 vi.mock("../OverviewCdfChart", () => ({ OverviewCdfChart: () => null }));
 vi.mock("../OverviewSummaryTable", () => ({ OverviewSummaryTable: () => null }));
-vi.mock("../OverviewChipNoteCard", () => ({ OverviewChipNoteCard: () => null }));
-vi.mock("../OverviewTargetNoteModal", () => ({ OverviewTargetNoteModal: () => null }));
+vi.mock("../OverviewTargetForumDialog", () => ({ OverviewTargetForumDialog: () => null }));
 vi.mock("../OverviewMetricModal", () => ({ OverviewMetricModal: () => null }));
 vi.mock("../CouplingMetricGrid", () => ({ CouplingMetricGrid: () => null }));
 vi.mock("../QubitMetricGrid", () => ({

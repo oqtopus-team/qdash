@@ -27,6 +27,7 @@ import {
   type CategoryFilter,
   type StatusFilter,
 } from "./useForumListState";
+import { formatTargetLabel } from "./forumTargets";
 
 /** Forum page listing threads with filters, category and label management, and thread creation. */
 export function ForumPageContent() {
@@ -36,6 +37,8 @@ export function ForumPageContent() {
     category,
     labelFilter,
     cooldownFilter,
+    targetFilter,
+    clearTargetFilter,
     status,
     sourceFilter,
     searchQuery,
@@ -210,6 +213,20 @@ export function ForumPageContent() {
               ))}
             </select>
           </PageFiltersBar.Item>
+          {targetFilter && (
+            <PageFiltersBar.Item label="Target">
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                aria-label={`Clear target filter ${targetFilter.chipId} · ${formatTargetLabel(targetFilter.targetType, targetFilter.targetId)}`}
+                onClick={clearTargetFilter}
+              >
+                {targetFilter.chipId} ·{" "}
+                {formatTargetLabel(targetFilter.targetType, targetFilter.targetId)}
+                <XCircle data-icon="inline-end" />
+              </button>
+            </PageFiltersBar.Item>
+          )}
           <PageFiltersBar.Item>
             <button
               type="button"

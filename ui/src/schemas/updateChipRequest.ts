@@ -6,15 +6,12 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { UpdateChipRequestActivityStatus } from './updateChipRequestActivityStatus';
-import type { UpdateChipRequestNote } from './updateChipRequestNote';
 import type { UpdateChipRequestTopologyId } from './updateChipRequestTopologyId';
 
 /**
- * Body for updating chip metadata. All fields optional.
+ * Body for updating chip metadata. All fields optional; an unknown field is rejected.
  */
 export interface UpdateChipRequest {
   topology_id?: UpdateChipRequestTopologyId;
   activity_status?: UpdateChipRequestActivityStatus;
-  /** Free-form note text (overwrites note.content) */
-  note?: UpdateChipRequestNote;
 }
