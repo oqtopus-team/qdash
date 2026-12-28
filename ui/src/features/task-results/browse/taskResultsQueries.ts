@@ -1,7 +1,7 @@
-import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
+import { infiniteQueryOptions, queryOptions, skipToken } from "@tanstack/react-query";
 
 import { listTaskResults } from "@/client/task-result/task-result";
-import type { LoadedPage } from "@/features/task-results/browse/loadedResults";
+import type { LoadedPage, ResultSnapshot } from "@/features/task-results/browse/loadedResults";
 import type { TaskResultsCriteria } from "@/features/task-results/browse/taskResultsFilter";
 import type { ResultScope } from "@/lib/browse/figureRenditionCache";
 import { pinnedProjectRequest, scopedQueryKey } from "@/lib/browse/scope";
@@ -89,7 +89,7 @@ async function fetchPage(
   return { ...response.data, requestedAt };
 }
 
-// The view offers new results and refreshes on request, so nothing reloads the list on its own.
+// The view merges or offers new results and refreshes when needed, so no query reloads the list.
 const NO_AUTO_REFRESH = {
   staleTime: Number.POSITIVE_INFINITY,
   refetchOnWindowFocus: false,
@@ -167,6 +167,24 @@ export function runningQuery(scope: ResultScope) {
         signal,
       ),
     ...POLLED,
+  });
+}
+
+/**
+ * The list polled results are merged into: the browser's own, or one from the server. "project"
+ * holds the results its total does not count yet, whichever list they were seen in.
+ */
+export type LiveList = "local" | "project" | ServerListParams;
+
+/**
+ * The polled results merged into a list since it was loaded. They are written to the cache, not
+ * requested, so they live as long as the list beside them and never reach another scope.
+ */
+export function liveResultsQuery(scope: ResultScope, list: LiveList) {
+  return queryOptions<{ snapshots: ResultSnapshot[]; mergedAt: number }>({
+    queryKey: [...scopeRoot(scope), "live", list],
+    queryFn: skipToken,
+    staleTime: Number.POSITIVE_INFINITY,
   });
 }
 

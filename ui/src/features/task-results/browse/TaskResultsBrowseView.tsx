@@ -1,5 +1,5 @@
 import { XCircle } from "lucide-react";
-import { useCallback, useRef } from "react";
+import { useCallback, useRef, useState } from "react";
 
 import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorCard } from "@/components/ui/ErrorCard";
@@ -11,6 +11,7 @@ import { BROWSE_ROW_HEIGHT, BrowseTable } from "@/features/task-results/browse/B
 import { figurePreviewCache } from "@/lib/browse/figureRenditionLoader";
 import { DEFAULT_CRITERIA } from "@/features/task-results/browse/taskResultsFilter";
 import { INDEX_CHUNK_SIZE } from "@/features/task-results/browse/taskResultsQueries";
+import { useAutoUpdate } from "@/features/task-results/browse/useAutoUpdate";
 import { useBrowsePosition } from "@/features/task-results/browse/useBrowsePosition";
 import {
   useFigureCacheScope,
@@ -37,7 +38,10 @@ export function TaskResultsBrowseView({ selectedTaskId, onSelect }: TaskResultsB
   const scopeKey = scope.key;
   const live = useLiveCriteria();
   const { criteria } = live;
-  const index = useTaskResultsIndex(criteria, scope);
+  const [autoUpdate, setAutoUpdate] = useAutoUpdate();
+  // Rows added above would move the enlarged figure's thumbnail away from the pointer.
+  const [isPreviewOpen, setIsPreviewOpen] = useState(false);
+  const index = useTaskResultsIndex(criteria, scope, autoUpdate && !isPreviewOpen);
   const { items, loadMore } = index;
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
@@ -77,6 +81,8 @@ export function TaskResultsBrowseView({ selectedTaskId, onSelect }: TaskResultsB
         criteria={criteria}
         onChange={live.update}
         onRefresh={refresh}
+        autoUpdate={autoUpdate}
+        onAutoUpdateChange={setAutoUpdate}
       />
 
       {index.isRefreshError && (
@@ -110,6 +116,7 @@ export function TaskResultsBrowseView({ selectedTaskId, onSelect }: TaskResultsB
             onSelect={onSelect}
             onScroll={onScroll}
             onEndInView={loadsOnScroll ? loadMore : undefined}
+            onPreviewOpenChange={setIsPreviewOpen}
           />
           {index.source === "server" && !index.exhaustive && (
             <div className="mt-2 flex min-h-8 items-center gap-3 text-xs text-base-content/70">

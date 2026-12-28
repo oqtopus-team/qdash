@@ -97,6 +97,18 @@ export const appHotkeys = defineAppHotkeys({
     meta: { name: "Preview result", group: "Task Results" },
     options: { requireReset: true },
   },
+  "taskResults.previewFigure": {
+    hotkey: "Space",
+    meta: { name: "Enlarge or close figure", group: "Task Results" },
+  },
+  "taskResults.nextFigure": {
+    hotkey: { default: "L", alternates: ["ArrowRight"] },
+    meta: { name: "Next enlarged figure", group: "Task Results" },
+  },
+  "taskResults.previousFigure": {
+    hotkey: { default: "H", alternates: ["ArrowLeft"] },
+    meta: { name: "Previous enlarged figure", group: "Task Results" },
+  },
   "workflow.commandPalette": {
     hotkey: "Mod+Shift+P",
     meta: { name: "Open editor command palette", group: "Workflow editor" },

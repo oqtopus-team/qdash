@@ -63,6 +63,7 @@ function Page({ items = allItems }: { items?: TaskResultListItem[] }) {
             setSelected(taskId);
           }}
           onScroll={() => undefined}
+          onPreviewOpenChange={() => undefined}
         />
       </section>
       {selected && (
@@ -75,14 +76,14 @@ function Page({ items = allItems }: { items?: TaskResultListItem[] }) {
   );
 }
 
-function setup() {
+function setup(items = allItems) {
   const client = new QueryClient();
   const wrapper = ({ children }: { children: ReactNode }) => (
     <HotkeysProvider appHotkeys={appHotkeys}>
       <QueryClientProvider client={client}>{children}</QueryClientProvider>
     </HotkeysProvider>
   );
-  return renderWithRouter(<Page />, { url: "/task-results", wrapper });
+  return renderWithRouter(<Page items={items} />, { url: "/task-results", wrapper });
 }
 
 /** Press and release a key where the focus is; false when its default action was prevented. */
@@ -314,6 +315,226 @@ describe("keys that belong to something else", () => {
     screen.getByRole("button", { name: "Status" }).focus();
     expect(press("Enter")).toBe(true);
     expect(onSelect).not.toHaveBeenCalled();
+  });
+});
+
+describe("the enlarged figure", () => {
+  /** Rows 0, 2 and 99 have several figures, row 3 has one, and the others none. */
+  const counts: Record<number, number> = { 0: 3, 2: 2, 3: 1, 99: 2 };
+  const items = allItems.map((item, index) => ({ ...item, figure_count: counts[index] ?? 0 }));
+  const figure = () => screen.queryByTestId("figure-hover-preview");
+  const shown = () => /\d \/ \d$/.exec(figure()?.textContent ?? "")?.[0];
+  const thumbnails = (index: number) =>
+    screen.getAllByRole("button", {
+      name: new RegExp(`^Figure \\d+ of \\d+, CheckRabi for ${index}$`),
+    });
+
+  it("opens and closes with Space for the active row", () => {
+    setup(items);
+    press("j");
+    expect(press(" ")).toBe(false);
+    expect(shown()).toBe("1 / 3");
+    expect(press(" ")).toBe(false);
+    expect(figure()).toBeNull();
+    expect(active()).toBe("task-0");
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("starts at the first row in view without a cursor", () => {
+    setup(items);
+    press(" ");
+    expect(active()).toBe("task-0");
+    expect(shown()).toBe("1 / 3");
+  });
+
+  it("does not open for a row without figures, nor scroll the page", () => {
+    setup(items);
+    times(2, () => press("j"));
+    expect(press(" ")).toBe(false);
+    expect(figure()).toBeNull();
+  });
+
+  it("ignores a held key except to keep the page from scrolling", () => {
+    setup(items);
+    press("j");
+    fireEvent.keyDown(document.body, { key: " " });
+    expect(fireEvent.keyDown(document.body, { key: " ", repeat: true })).toBe(false);
+    expect(shown()).toBe("1 / 3");
+  });
+
+  it("follows the cursor and closes on a row without figures", () => {
+    setup(items);
+    times(3, () => press("j"));
+    press(" ");
+    press("l");
+    expect(shown()).toBe("2 / 2");
+    press("ArrowDown");
+    expect(active()).toBe("task-3");
+    expect(shown()).toBe("1 / 1");
+    press("k");
+    expect(shown()).toBe("1 / 2");
+    press("k");
+    expect(active()).toBe("task-1");
+    expect(figure()).toBeNull();
+    press("k");
+    expect(figure()).toBeNull();
+  });
+
+  it("follows a jump to a row that is not rendered yet", () => {
+    setup(items);
+    press("j");
+    press(" ");
+    press("G", { shiftKey: true });
+    expect(active()).toBe("task-99");
+    expect(shown()).toBe("1 / 2");
+  });
+
+  it.each([
+    ["l", "h"],
+    ["ArrowRight", "ArrowLeft"],
+  ])("steps through the figures with %s and %s, within the row", (next, previous) => {
+    setup(items);
+    press("j");
+    press(" ");
+    expect(press(next)).toBe(false);
+    expect(shown()).toBe("2 / 3");
+    times(3, () => press(next));
+    expect(shown()).toBe("3 / 3");
+    press("j");
+    press("k");
+    press(" ");
+    press(next);
+    expect(press(previous)).toBe(false);
+    times(2, () => press(previous));
+    expect(shown()).toBe("1 / 3");
+  });
+
+  it("leaves the arrows to the table without other figures to show", () => {
+    setup(items);
+    times(4, () => press("j"));
+    for (const key of ["ArrowLeft", "ArrowRight"]) expect(press(key)).toBe(true);
+    press(" ");
+    expect(shown()).toBe("1 / 1");
+    for (const key of ["ArrowLeft", "ArrowRight"]) expect(press(key)).toBe(true);
+  });
+
+  it("keeps g h for navigation", () => {
+    const { navigate } = setup(items);
+    press("j");
+    press(" ");
+    press("l");
+    press("g");
+    press("h");
+    expect(navigate).toHaveBeenCalledWith(expect.objectContaining({ href: "/home" }));
+    expect(shown()).toBe("2 / 3");
+  });
+
+  it("steps from a figure under the pointer, which the cursor dismisses", () => {
+    setup(items);
+    fireEvent.mouseEnter(thumbnails(0)[0]);
+    press("l");
+    expect(shown()).toBe("2 / 3");
+    press("j");
+    expect(figure()).toBeNull();
+  });
+
+  it("is not taken over by rows that pass under the pointer", () => {
+    setup(items);
+    press("j");
+    press(" ");
+    fireEvent.mouseEnter(thumbnails(2)[1]);
+    fireEvent.mouseLeave(thumbnails(2)[1]);
+    fireEvent.mouseLeave(thumbnails(0)[0]);
+    expect(shown()).toBe("1 / 3");
+  });
+
+  it("closes when its row is scrolled away, and Space brings the row back", () => {
+    setup(items);
+    press("j");
+    press(" ");
+    scroller().scrollTop = 30 * ROW;
+    fireEvent.scroll(scroller());
+    expect(figure()).toBeNull();
+    press(" ");
+    expect(scroller().scrollTop).toBe(0);
+    expect(shown()).toBe("1 / 3");
+  });
+
+  it("closes once the bottom edge hides its row, the header's height included", () => {
+    setup(items);
+    const header = document.querySelector("thead");
+    if (!header) throw new Error("The table has no header");
+    vi.spyOn(header, "offsetHeight", "get").mockReturnValue(36);
+    press("G", { shiftKey: true });
+    press(" ");
+    const scrollTo = (scrollTop: number) => {
+      scroller().scrollTop = scrollTop;
+      fireEvent.scroll(scroller());
+    };
+    const lastTop = 99 * ROW;
+    scrollTo(lastTop - (VIEWPORT - 36) + 1);
+    expect(shown()).toBe("1 / 2");
+    scrollTo(lastTop - (VIEWPORT - 36));
+    expect(figure()).toBeNull();
+  });
+
+  it.each(["Enter", "o"])("gives way to the preview with %s", (key) => {
+    setup(items);
+    press("j");
+    press(" ");
+    press(key);
+    expect(figure()).toBeNull();
+    expect(preview()).toHaveTextContent("task-0");
+  });
+
+  it("closes with Escape before the preview and the cursor", () => {
+    setup(items);
+    press("j");
+    press("o");
+    press(" ");
+    press("Escape");
+    expect(figure()).toBeNull();
+    expect(preview()).toHaveTextContent("task-0");
+    press("Escape");
+    expect(preview()).toBeNull();
+    expect(active()).toBe("task-0");
+    press("Escape");
+    expect(active()).toBeNull();
+  });
+
+  it("leaves Space to a focused control and to the preview", () => {
+    setup(items);
+    press("j");
+    press("o");
+    const controls = [
+      screen.getByLabelText("Filter"),
+      screen.getByRole("button", { name: "Status" }),
+      screen.getByRole("link", { name: "Open full page of CheckRabi for 0" }),
+      screen.getByRole("button", { name: "In preview" }),
+    ];
+    const region = screen.getByRole("complementary", { name: "Preview" });
+    region.tabIndex = -1;
+    for (const element of [...controls, region]) {
+      element.focus();
+      expect(element).toHaveFocus();
+      expect(press(" ")).toBe(true);
+    }
+    expect(figure()).toBeNull();
+    press("j");
+    press("k");
+    expect(press(" ")).toBe(false);
+    expect(shown()).toBe("1 / 3");
+  });
+
+  it("has no accessibility violations", async () => {
+    setup(items);
+    press("j");
+    press(" ");
+    expect(figure()).toBeInTheDocument();
+    vi.useRealTimers();
+    await act(async () => {
+      await expectNoA11yViolations();
+    });
   });
 });
 

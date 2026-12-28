@@ -4,9 +4,12 @@ import type { TaskResultListItem } from "@/schemas";
 
 import {
   changedRunningResults,
-  countPendingUpdates,
+  addLiveSnapshot,
+  countPendingUpdates as countUpdates,
   type LoadedPage,
   mergeFreshest,
+  pendingResults,
+  type PendingResultsInput,
   runningResults,
 } from "../browse/loadedResults";
 
@@ -33,6 +36,7 @@ const page = (requestedAt: number, ...items: TaskResultListItem[]): LoadedPage =
 });
 
 const NONE = mergeFreshest([]);
+const countPendingUpdates = (input: PendingResultsInput) => countUpdates(pendingResults(input));
 
 describe("mergeFreshest", () => {
   it.each([
@@ -48,6 +52,14 @@ describe("mergeFreshest", () => {
     const merged = mergeFreshest([page(1, result("a")), page(1, result("a", { figure_count: 2 }))]);
     expect(merged.get("a")?.item.figure_count).toBe(2);
   });
+});
+
+it("addLiveSnapshot replaces the copies the added snapshot has", () => {
+  const first = { items: [result("a"), result("b")], requestedAt: 1 };
+  const second = { items: [result("a", { figure_count: 1 })], requestedAt: 2 };
+  const third = { items: [result("b", { status: "failed" })], requestedAt: 3 };
+  const snapshots = addLiveSnapshot(addLiveSnapshot([first], second), third);
+  expect(snapshots).toEqual([second, third]);
 });
 
 describe("countPendingUpdates", () => {
