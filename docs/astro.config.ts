@@ -220,6 +220,7 @@ const nimbusConfig = defineNimbusConfig({
               { label: "Operations", link: "/user-guide/operations/" },
               { label: "Device Gateway Export", link: "/user-guide/device-gateway-export/" },
               { label: "System Updates", link: "/user-guide/system-updates/" },
+              { label: "Upgrade to v1.13", link: "/user-guide/upgrade-v1-13/" },
               { label: "Upgrade MongoDB", link: "/user-guide/mongodb-upgrade/" },
             ],
           },

@@ -1,7 +1,7 @@
 import { useMemo } from "react";
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { ArrowLeft, RefreshCw, ExternalLink, CheckCircle, UserRound, Pencil } from "lucide-react";
-import { useGetTaskResult } from "@/client/task/task";
+import { useBrowseTaskResult } from "@/hooks/useBrowseQueries";
 import { useDefaultBackendTaskInfo } from "@/hooks/useDefaultBackendTaskInfo";
 import { TaskLineageSection } from "@/features/provenance/TaskLineageSection";
 import { FigureStrip } from "@/components/charts/FigureStrip";
@@ -55,15 +55,11 @@ export function TaskResultDetailPage({ taskId }: { taskId: string }) {
   const router = useRouter();
   const navigate = useNavigate();
   // Task result
-  const { data: taskResultResponse, isLoading: taskResultLoading } = useGetTaskResult(taskId, {
-    query: {
-      enabled: !!taskId,
-      refetchInterval: (query) => {
-        const status = query.state.data?.data.status;
-        return status === "running" || status === "scheduled" || status === "pending"
-          ? 2000
-          : false;
-      },
+  const { data: taskResultResponse, isLoading: taskResultLoading } = useBrowseTaskResult(taskId, {
+    enabled: !!taskId,
+    refetchInterval: (query) => {
+      const status = query.state.data?.data.status;
+      return status === "running" || status === "scheduled" || status === "pending" ? 2000 : false;
     },
   });
   const taskResult = taskResultResponse?.data;

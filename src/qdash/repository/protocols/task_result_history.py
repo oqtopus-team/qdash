@@ -2,12 +2,15 @@
 
 from collections.abc import Mapping, Sequence
 from datetime import datetime
-from typing import Any, Literal, Protocol, TypeVar, runtime_checkable
+from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, runtime_checkable
 
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.task import BaseTaskResultModel
 from qdash.plugin_sdk import Unit
 from qdash.repository.types import MetricAggregates
+
+if TYPE_CHECKING:
+    from qdash.repository.task_result_history import MetricSeriesRow, TaskResultSummaryRow
 
 ProjectionT = TypeVar("ProjectionT")
 
@@ -82,6 +85,31 @@ class TaskResultHistoryRepository(Protocol):
 
         Selects as ``find_latest_by_chip_and_qids`` does.
         """
+        ...
+
+    def find_latest_summary_by_chip_and_qids(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        qids: list[str],
+        task_names: list[str],
+    ) -> "list[TaskResultSummaryRow]":
+        """The latest result of each (qid, task name) pair, with only the summary fields.
+
+        Selects as ``find_latest_by_chip_and_qids`` does and counts the figures.
+        """
+        ...
+
+    def find_metric_series(
+        self,
+        query: dict[str, Any],
+        *,
+        metric: str,
+        sort: list[tuple[str, Any]],
+        limit: int | None = None,
+    ) -> "list[MetricSeriesRow]":
+        """Find task results as ``find`` does, reading only ``metric`` of their outputs."""
         ...
 
     def find(

@@ -5,6 +5,14 @@ import type { ParameterKey, TagKey, TimeSeriesDataPoint, TimeRangeState } from "
 
 import { useListTags } from "@/client/tag/tag";
 import { useGetTimeseriesTaskResults } from "@/client/task-result/task-result";
+import { readTimeSeriesPoint } from "@/components/charts/timeSeries";
+import {
+  plotPoints,
+  summarizeUnitMismatch,
+  tableFields,
+  toDisplayPoint,
+  withMeasuredUnit,
+} from "@/features/analysis/TimeSeriesView/displayPoint";
 import { useMetricsConfig } from "@/hooks/useMetricsConfig";
 import { formatDateTime } from "@/lib/utils/datetime";
 
@@ -46,103 +54,49 @@ export function useQubitTimeseries(options: UseQubitTimeseriesOptions) {
     },
   );
 
-  // Process table data with performance optimization
-  const tableData = useMemo((): TimeSeriesDataPoint[] => {
-    if (!timeseriesResponse?.data?.data) return [];
+  const { qubitMetrics, isLoading: isLoadingConfig } = useMetricsConfig();
+  const metricConfig = qubitMetrics.find((metric) => metric.key === parameter);
 
-    const qubitData = timeseriesResponse.data.data[qubitId];
-    if (!Array.isArray(qubitData)) return [];
-
-    return qubitData
-      .map((point: ParameterModel) => ({
-        time: formatDateTime(point.calibrated_at),
-        value: point.value || 0,
-        error: point.error ?? undefined,
-        unit: point.unit || "a.u.",
-      }))
-      .sort((a, b) => a.time.localeCompare(b.time));
-  }, [timeseriesResponse?.data?.data, qubitId]);
-
-  // Process plot data
-  const plotData = useMemo(() => {
-    if (!timeseriesResponse?.data?.data) return [];
-
-    try {
-      const qubitData = timeseriesResponse.data.data[qubitId];
-      if (!Array.isArray(qubitData)) return [];
-
-      const x = qubitData.map(
-        (point: ParameterModel) =>
-          formatDateTime(point.calibrated_at, "yyyy-MM-dd'T'HH:mm:ss") || "",
-      );
-      const y = qubitData.map((point: ParameterModel) => {
-        const value = point.value;
-        if (typeof value === "number") return value;
-        if (typeof value === "string") {
-          const parsed = Number(value);
-          return isNaN(parsed) ? 0 : parsed;
-        }
-        return 0;
-      });
-      const errorArray = qubitData.map((point: ParameterModel) => point.error || 0);
-
-      return [
-        {
-          x,
-          y,
-          error_y: {
-            type: "data" as const,
-            array: errorArray as Plotly.Datum[],
-            visible: errorArray.some((e) => e > 0),
-          },
-          type: "scatter" as const,
-          mode: "lines+markers" as const,
-          name: `Qubit ${qubitId}`,
-          line: {
-            shape: "linear" as const,
-            width: 2,
-            color: "#3b82f6",
-          },
-          marker: {
-            size: 8,
-            symbol: "circle",
-            color: "#3b82f6",
-          },
-          hovertemplate:
-            "Time: %{x}<br>" +
-            "Value: %{y:.8f}" +
-            (errorArray.some((e) => e > 0) ? "<br>Error: ±%{error_y.array:.8f}" : "") +
-            "<br>Qubit: " +
-            qubitId +
-            "<extra></extra>",
-        },
-      ];
-    } catch (error) {
-      console.error("Error processing plot data:", error);
-      return [];
-    }
-  }, [timeseriesResponse?.data?.data, qubitId]);
-
-  // Extract metadata for layout
-  const metadata = useMemo(() => {
+  // Points and their display unit, by the same rules as the Analysis time series.
+  const { records, config } = useMemo(() => {
     const qubitData = timeseriesResponse?.data?.data?.[qubitId];
-    if (!Array.isArray(qubitData) || qubitData.length === 0) {
-      return { unit: "Value", description: "" };
-    }
+    const raw: ParameterModel[] = Array.isArray(qubitData) ? qubitData : [];
+    if (metricConfig) return { records: raw, config: metricConfig };
+    const measured = withMeasuredUnit(raw);
+    return { records: measured.points, config: measured.config };
+  }, [timeseriesResponse?.data?.data, qubitId, metricConfig]);
 
-    const firstPoint = qubitData[0] as ParameterModel;
-    return {
-      unit: firstPoint.unit || "a.u.",
-      description: firstPoint.description || "",
-    };
-  }, [timeseriesResponse?.data?.data, qubitId]);
+  const tableData = useMemo(
+    (): TimeSeriesDataPoint[] =>
+      records
+        .map((point) => ({
+          time: formatDateTime(point.calibrated_at),
+          ...tableFields(toDisplayPoint(point, config)),
+        }))
+        .sort((a, b) => a.time.localeCompare(b.time)),
+    [records, config],
+  );
+
+  const points = useMemo(() => plotPoints(records, config), [records, config]);
+
+  const metadata = useMemo(() => {
+    const plotted = records.find((point) => plotPoints([point], config).length > 0);
+    return { unit: config?.unit ?? "a.u.", description: plotted?.description || "" };
+  }, [records, config]);
+
+  // A record without a value is missing from the chart for that reason, whatever its unit.
+  const unitMismatch = useMemo(() => {
+    const measured = records.filter((point) => readTimeSeriesPoint(point) !== null);
+    return summarizeUnitMismatch([[{ [qubitId]: measured }, config]]);
+  }, [records, config, qubitId]);
 
   return {
     data: timeseriesResponse,
     tableData,
-    plotData,
+    points,
     metadata,
-    isLoading,
+    unitMismatch,
+    isLoading: isLoading || isLoadingConfig,
     error,
     refetch,
   };

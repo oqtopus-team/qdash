@@ -1,6 +1,7 @@
 """Tests for runtime path resolution helpers."""
 
 import logging
+import os
 import shutil
 from pathlib import Path
 
@@ -19,6 +20,7 @@ from qdash.common.config.path_resolver import (
     resolve_workflow_path,
     to_portable_calib_data_path,
 )
+from qdash.common.config.paths import resolve_figure_preview_cache_dir
 
 
 def test_execution_calib_data_dir_returns_expected_path(
@@ -513,3 +515,160 @@ def test_custom_task_directories_are_kept(
     clean_task_env.setenv("CALIB_TASKS_PATH", str(configured))
 
     assert resolve_custom_calibtasks_path() == configured.resolve()
+
+
+@pytest.mark.parametrize(
+    ("configured", "expected"),
+    [
+        ("", "calib/.figure-preview-cache"),
+        ("cache", "calib/cache"),
+        ("{tmp}/ssd", "ssd"),
+        ("off", None),
+        (" None ", None),
+        ("0", None),
+    ],
+)
+def test_the_figure_preview_cache_dir(
+    tmp_path: Path, configured: str, expected: str | None
+) -> None:
+    environ = {
+        "CALIB_DATA_PATH": str(tmp_path / "calib"),
+        "QDASH_FIGURE_PREVIEW_CACHE_DIR": configured.format(tmp=tmp_path),
+    }
+
+    assert resolve_figure_preview_cache_dir(environ) == (
+        None if expected is None else tmp_path.resolve() / expected
+    )
+
+
+@pytest.mark.parametrize("configured", ["", "off", "projects", "."])
+def test_the_figure_preview_cache_is_not_served(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: str
+) -> None:
+    """The default directory is always refused, a configured one without hiding other files."""
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
+    monkeypatch.setenv("QDASH_FIGURE_PREVIEW_CACHE_DIR", configured)
+    name = f"{'a' * 64}.webp"
+    refused = [f".figure-preview-cache/aa/{name}"]
+    if configured not in {"", "off"}:
+        refused.append(f"{configured}/aa/{name}")
+    for path in (FIGURE, *refused):
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_bytes(b"x")
+
+    assert resolve_served_calib_data_path(FIGURE) == tmp_path.resolve() / FIGURE
+    for path in refused:
+        for form in (path, tmp_path / path):
+            with pytest.raises(PathOutsideCalibData):
+                resolve_served_calib_data_path(form)
+
+
+@pytest.fixture
+def custom_cache_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """An entry of a preview cache configured inside the calibration data tree."""
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
+    monkeypatch.setenv("QDASH_FIGURE_PREVIEW_CACHE_DIR", "previews")
+    file = tmp_path / "previews" / "aa" / f"{'a' * 64}.webp"
+    file.parent.mkdir(parents=True)
+    file.write_bytes(b"x")
+    return file
+
+
+@pytest.mark.parametrize("directory", ["PREVIEWS/aa", "Previews/AA"])
+def test_another_letter_case_does_not_serve_the_figure_preview_cache(
+    tmp_path: Path, custom_cache_file: Path, directory: str
+) -> None:
+    path = f"{directory}/{custom_cache_file.name}"
+    if not (tmp_path / path).exists():
+        pytest.skip("the filesystem is case-sensitive")
+
+    for form in (path, tmp_path / path):
+        with pytest.raises(PathOutsideCalibData):
+            resolve_served_calib_data_path(form)
+
+
+def test_a_cache_directory_that_does_not_exist_is_compared_by_name(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
+    monkeypatch.setenv("QDASH_FIGURE_PREVIEW_CACHE_DIR", "previews")
+    monkeypatch.setattr(os.path, "normcase", lambda path: os.fspath(path).lower())
+
+    with pytest.raises(PathOutsideCalibData):
+        resolve_served_calib_data_path(f"PREVIEWS/aa/{'a' * 64}.webp")
+
+
+def test_a_link_does_not_serve_the_figure_preview_cache(
+    tmp_path: Path, custom_cache_file: Path
+) -> None:
+    """Neither a link to the cache or a shard, nor a shard that links to another directory."""
+    cache_dir, name = custom_cache_file.parent.parent, custom_cache_file.name
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / name).write_bytes(b"x")
+    links = {
+        tmp_path / "cache-link": cache_dir,
+        tmp_path / "shard-link": custom_cache_file.parent,
+        cache_dir / "bb": outside,
+    }
+    for link, target in links.items():
+        link.symlink_to(target, target_is_directory=True)
+    (tmp_path / "file-link.webp").symlink_to(custom_cache_file)
+
+    for path in (
+        f"cache-link/aa/{name}",
+        f"shard-link/{name}",
+        f"previews/bb/{name}",
+        "file-link.webp",
+    ):
+        for form in (path, tmp_path / path):
+            with pytest.raises(PathOutsideCalibData):
+                resolve_served_calib_data_path(form)
+
+
+@pytest.mark.parametrize("configured", ["off", "new-cache"])
+@pytest.mark.parametrize(
+    "name",
+    [
+        f"{'a' * 64}.qdash-figprev.webp",
+        f"{'a' * 64}.qdash-figprev.png",
+        f".qdash-figprev-tmp.{'a' * 64}.1.1.{'b' * 16}",
+    ],
+)
+def test_files_of_a_cache_configured_earlier_are_not_served(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, configured: str, name: str
+) -> None:
+    """The name alone identifies them, under any letter case and through a link."""
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
+    monkeypatch.setenv("QDASH_FIGURE_PREVIEW_CACHE_DIR", configured)
+    file = tmp_path / "previews" / "aa" / name
+    file.parent.mkdir(parents=True)
+    file.write_bytes(b"x")
+    (tmp_path / "alias").symlink_to(tmp_path / "previews", target_is_directory=True)
+    (tmp_path / "alias.webp").symlink_to(file)
+
+    for path in (
+        f"previews/aa/{name}",
+        f"PREVIEWS/AA/{name.upper()}",
+        f"alias/aa/{name}",
+        "alias.webp",
+    ):
+        for form in (path, tmp_path / path):
+            with pytest.raises(PathOutsideCalibData):
+                resolve_served_calib_data_path(form)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [f"{'a' * 64}.webp", f"{'a' * 64}.png", "CheckRabi_Q00.qdash-figprev.png", "f.svg", "f.json"],
+)
+def test_ordinary_files_in_a_shared_directory_are_served(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    monkeypatch.setenv("CALIB_DATA_PATH", str(tmp_path))
+    monkeypatch.setenv("QDASH_FIGURE_PREVIEW_CACHE_DIR", "projects")
+    file = tmp_path / "projects" / "fig" / name
+    file.parent.mkdir(parents=True)
+    file.write_bytes(b"x")
+
+    assert resolve_served_calib_data_path(f"projects/fig/{name}") == file.resolve()

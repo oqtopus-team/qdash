@@ -17,8 +17,8 @@ import { TaskResultEvaluations } from "@/features/evaluations/TaskResultEvaluati
 import { TaskResultThreads } from "@/features/forum/TaskResultThreads";
 import { TaskResultMemo } from "./TaskResultMemo";
 import { TaskResultExcludeButton } from "./TaskResultExcludeButton";
+import type { CompactMetricPoint } from "@/schemas";
 import type { TaskChatContext } from "@/types/agentChat";
-import type { MetricHistoryItem } from "./MetricHistoryView";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import { TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import {
@@ -30,7 +30,8 @@ import {
 type MetricHistoryTargetKind = "qubit" | "coupling";
 
 interface MetricHistoryQueryState {
-  history: MetricHistoryItem[] | undefined;
+  /** Compact points without task parameters, which the selected execution provides. */
+  points: CompactMetricPoint[] | undefined;
   isLoading: boolean;
   isError: boolean;
 }
@@ -59,7 +60,7 @@ interface TargetMetricHistoryModalProps {
 interface ExecutionGroup {
   executionId: string;
   timestamp: string;
-  items: MetricHistoryItem[];
+  items: CompactMetricPoint[];
 }
 
 function defaultMetricScale(unit: string): number {
@@ -86,7 +87,7 @@ export function TargetMetricHistoryModal({
   metricScale = defaultMetricScale(metricUnit),
   startAt,
   endAt,
-  query: { history: rawHistory, isLoading, isError },
+  query: { points, isLoading, isError },
   topContent,
   selectionResetKey,
 }: TargetMetricHistoryModalProps) {
@@ -104,7 +105,7 @@ export function TargetMetricHistoryModal({
   // The coupling modal predates result notes; only the qubit modal shows them.
   const showsMemo = targetKind === "qubit";
 
-  const history = useMemo(() => rawHistory || [], [rawHistory]);
+  const history = useMemo(() => points || [], [points]);
 
   // When caller passes a date range (e.g. absolute mode on metrics page),
   // restrict the Execution History to items whose timestamp falls inside it.

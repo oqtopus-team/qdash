@@ -8,12 +8,14 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, cast
+from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeVar, cast
 
 from qdash.api.lib.errors import NotFoundError, OperationFailedError, ValidationError
 from qdash.api.schemas.metrics import (
     ChipMetricsResponse,
+    CompactMetricPoint,
     MetricHistoryItem,
+    MetricSeriesResponse,
     MetricValue,
     QubitMetricHistoryResponse,
 )
@@ -27,13 +29,16 @@ from qdash.common.utils.datetime import local_now, now, to_datetime
 from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Iterator
     from io import BytesIO
 
     from qdash.plugin_sdk import Unit
     from qdash.repository.protocols import ChipRepository, TaskResultHistoryRepository
-    from qdash.repository.task_result_history import TaskResultHistoryRecord
+    from qdash.repository.task_result_history import MetricSeriesRow, TaskResultHistoryRecord
 
 logger = logging.getLogger(__name__)
+
+_MetricRecordT = TypeVar("_MetricRecordT", "TaskResultHistoryRecord", "MetricSeriesRow")
 
 # Codes of unexpected metrics failures; the handler logs the cause under an error ID.
 METRICS_PDF_FAILED = "metrics_pdf_failed"
@@ -111,6 +116,16 @@ def _extract_metric_output_info(
     return cast("float | None", metric_data), None, None, None
 
 
+class _MetricReading(NamedTuple):
+    """One metric of a task result, normalized to the raw API unit."""
+
+    value: float
+    error: float | None
+    unit: str | None
+    calibrated_at: datetime | None
+    task_id: str
+
+
 def _parse_date_range(
     start_at: str | datetime | None,
     end_at: str | datetime | None,
@@ -149,7 +164,7 @@ def _parse_date_range(
     return start_dt, end_dt
 
 
-def _get_task_timestamp(task_doc: TaskResultHistoryRecord) -> datetime:
+def _get_task_timestamp(task_doc: TaskResultHistoryRecord | MetricSeriesRow) -> datetime:
     """Get the best available timestamp for a task history document."""
     return task_doc.start_at or task_doc.end_at or task_doc.system_info.created_at
 
@@ -270,6 +285,82 @@ class MetricsService:
             coupling_metrics=coupling_metrics,
         )
 
+    @staticmethod
+    def _metric_records_query(
+        *,
+        chip_id: str,
+        qid: str,
+        project_id: str,
+        metric: str,
+        entity_type: Literal["qubit", "coupling"],
+        within_days: int | None,
+    ) -> dict[str, Any]:
+        """Match one entity's results that report ``metric``, excluded ones included."""
+        cutoff_time = None
+        if within_days is not None and within_days != 0:
+            cutoff_time = now() - timedelta(days=within_days)
+
+        query: dict[str, Any] = {
+            "project_id": project_id,
+            "chip_id": chip_id,
+            "task_type": entity_type,
+            f"output_parameters.{metric}": {"$exists": True},
+        }
+
+        if entity_type == "qubit":
+            normalized_qid = normalize_qid(qid)
+            qid_variants = list(
+                {normalized_qid, qid, f"Q{normalized_qid.zfill(2)}", f"Q{normalized_qid.zfill(3)}"}
+            )
+            query["qid"] = {"$in": qid_variants}
+        else:
+            query["qid"] = qid
+
+        if cutoff_time:
+            query["start_at"] = {"$gte": cutoff_time}
+        return query
+
+    @staticmethod
+    def _iter_metric_readings(
+        records: Iterable[_MetricRecordT],
+        *,
+        metric: str,
+        entity_type: Literal["qubit", "coupling"],
+    ) -> Iterator[tuple[_MetricRecordT, _MetricReading]]:
+        """Pair each record with its metric in the raw API unit, skipping unreadable values.
+
+        The history and the series both read their points here, so they always agree.
+        """
+        config = load_metrics_config()
+        entity_metrics = config.qubit_metrics if entity_type == "qubit" else config.coupling_metrics
+        metadata = entity_metrics.get(metric)
+        target_unit = (
+            resolve_metric_storage_unit(metadata.unit, metadata.scale) if metadata else None
+        )
+        expected_unit = (str(metadata.unit) or None) if metadata else None
+
+        for record in records:
+            metric_data = record.output_parameters.get(metric)
+            stored, calibrated_at, metric_task_id, unit = _extract_metric_output_info(metric_data)
+            # Clients scale a value as target_unit, so it must not carry another dimension
+            # (e.g. volts on a frequency), nor be NaN, infinite, or recorded in a unit
+            # incompatible with the metric's own.
+            value = metric_value_in_unit(stored, unit, target_unit, expected_unit=expected_unit)
+            if value is None:
+                continue
+            stored_error = metric_data.get("error") if isinstance(metric_data, dict) else None
+            error = metric_value_in_unit(
+                stored_error, unit, target_unit, expected_unit=expected_unit
+            )
+            reading = _MetricReading(
+                value=value,
+                error=error,
+                unit=target_unit.value if target_unit is not None else (unit or "").strip() or None,
+                calibrated_at=calibrated_at,
+                task_id=metric_task_id or record.task_id,
+            )
+            yield record, reading
+
     def get_metric_history(
         self,
         chip_id: str,
@@ -299,70 +390,37 @@ class MetricsService:
             QubitMetricHistoryResponse with historical metric data
 
         """
-        cutoff_time = None
-        if within_days is not None and within_days != 0:
-            cutoff_time = now() - timedelta(days=within_days)
-
-        query: dict[str, Any] = {
-            "project_id": project_id,
-            "chip_id": chip_id,
-            "task_type": entity_type,
-            f"output_parameters.{metric}": {"$exists": True},
-        }
-
-        if entity_type == "qubit":
-            normalized_qid = normalize_qid(qid)
-            qid_variants = list(
-                {normalized_qid, qid, f"Q{normalized_qid.zfill(2)}", f"Q{normalized_qid.zfill(3)}"}
-            )
-            query["qid"] = {"$in": qid_variants}
-        else:
-            query["qid"] = qid
-
-        if cutoff_time:
-            query["start_at"] = {"$gte": cutoff_time}
-
+        query = self._metric_records_query(
+            chip_id=chip_id,
+            qid=qid,
+            project_id=project_id,
+            metric=metric,
+            entity_type=entity_type,
+            within_days=within_days,
+        )
         task_results = self._task_result_repo.find(
             query, sort=[("start_at", SortDirection.DESCENDING)], limit=limit
         )
-
-        history_items: list[MetricHistoryItem] = []
-        config = load_metrics_config()
-        entity_metrics = config.qubit_metrics if entity_type == "qubit" else config.coupling_metrics
-        metadata = entity_metrics.get(metric)
-        target_unit = (
-            resolve_metric_storage_unit(metadata.unit, metadata.scale) if metadata else None
-        )
-        expected_unit = (str(metadata.unit) or None) if metadata else None
-
-        for task_doc in task_results:
-            metric_data = task_doc.output_parameters.get(metric)
-            value, calibrated_at, metric_task_id, unit = _extract_metric_output_info(metric_data)
-
-            # MetricHistoryItem has no unit field, so a value the client would scale as
-            # target_unit must not carry another dimension (e.g. volts on a frequency), nor
-            # be NaN, infinite, or recorded in a unit incompatible with the metric's own.
-            value = metric_value_in_unit(value, unit, target_unit, expected_unit=expected_unit)
-            if value is None:
-                continue
-
-            history_items.append(
-                MetricHistoryItem(
-                    value=value,
-                    execution_id=task_doc.execution_id,
-                    task_id=metric_task_id or task_doc.task_id,
-                    timestamp=_get_task_timestamp(task_doc),
-                    calibrated_at=calibrated_at,
-                    name=task_doc.name,
-                    input_parameters=task_doc.input_parameters or None,
-                    output_parameters=task_doc.output_parameters or None,
-                    excluded=task_doc.excluded,
-                    excluded_reason=task_doc.excluded_reason,
-                    excluded_by_user_id=task_doc.excluded_by_user_id,
-                    excluded_by=task_doc.excluded_by,
-                    excluded_at=task_doc.excluded_at,
-                )
+        history_items = [
+            MetricHistoryItem(
+                value=reading.value,
+                execution_id=task_doc.execution_id,
+                task_id=reading.task_id,
+                timestamp=_get_task_timestamp(task_doc),
+                calibrated_at=reading.calibrated_at,
+                name=task_doc.name,
+                input_parameters=task_doc.input_parameters or None,
+                output_parameters=task_doc.output_parameters or None,
+                excluded=task_doc.excluded,
+                excluded_reason=task_doc.excluded_reason,
+                excluded_by_user_id=task_doc.excluded_by_user_id,
+                excluded_by=task_doc.excluded_by,
+                excluded_at=task_doc.excluded_at,
             )
+            for task_doc, reading in self._iter_metric_readings(
+                task_results, metric=metric, entity_type=entity_type
+            )
+        ]
 
         if not history_items:
             logger.warning(
@@ -379,6 +437,57 @@ class MetricsService:
             metric_name=metric,
             username=username,
             history=history_items,
+        )
+
+    def get_metric_series(
+        self,
+        chip_id: str,
+        qid: str,
+        project_id: str,
+        username: str,
+        metric: str,
+        entity_type: Literal["qubit", "coupling"],
+        limit: int | None = None,
+        within_days: int | None = 30,
+    ) -> MetricSeriesResponse:
+        """Get the chart points of one metric for a qubit or coupling, newest first.
+
+        Returns the points of ``get_metric_history`` for the same arguments, but reads only
+        ``metric`` and the fields that identify its source from the repository.
+        """
+        query = self._metric_records_query(
+            chip_id=chip_id,
+            qid=qid,
+            project_id=project_id,
+            metric=metric,
+            entity_type=entity_type,
+            within_days=within_days,
+        )
+        rows = self._task_result_repo.find_metric_series(
+            query, metric=metric, sort=[("start_at", SortDirection.DESCENDING)], limit=limit
+        )
+        points = [
+            CompactMetricPoint(
+                value=reading.value,
+                error=reading.error,
+                unit=reading.unit,
+                execution_id=row.execution_id,
+                task_id=reading.task_id,
+                timestamp=_get_task_timestamp(row),
+                calibrated_at=reading.calibrated_at,
+                name=row.name,
+                excluded=row.excluded,
+                excluded_reason=row.excluded_reason,
+                excluded_by_user_id=row.excluded_by_user_id,
+                excluded_by=row.excluded_by,
+                excluded_at=row.excluded_at,
+            )
+            for row, reading in self._iter_metric_readings(
+                rows, metric=metric, entity_type=entity_type
+            )
+        ]
+        return MetricSeriesResponse(
+            chip_id=chip_id, qid=qid, metric_name=metric, username=username, points=points
         )
 
     def generate_metrics_pdf(

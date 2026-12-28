@@ -10823,13 +10823,59 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "maximum": 100,
+              "maximum": 500,
               "minimum": 1,
               "description": "Maximum rows to return",
               "default": 50,
               "title": "Limit"
             },
             "description": "Maximum rows to return"
+          },
+          {
+            "name": "include_counts",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include status counts and total count. When false, they are not computed: status_counts is empty and total is the number of returned items.",
+              "default": true,
+              "title": "Include Counts"
+            },
+            "description": "Include status counts and total count. When false, they are not computed: status_counts is empty and total is the number of returned items."
+          },
+          {
+            "name": "sort_order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "desc",
+                "asc"
+              ],
+              "type": "string",
+              "description": "Sort direction by start_at",
+              "default": "desc",
+              "title": "Sort Order"
+            },
+            "description": "Sort direction by start_at"
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Opaque pagination cursor from a previous response with the same filters and sort_order. The page starts after that response, and skip is ignored.",
+              "title": "Cursor"
+            },
+            "description": "Opaque pagination cursor from a previous response with the same filters and sort_order. The page starts after that response, and skip is ignored."
           },
           {
             "name": "X-Project-Id",
@@ -10855,6 +10901,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/TaskResultListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The cursor is invalid",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
                 }
               }
             }
@@ -10932,6 +10988,83 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LatestTaskResultResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/task-results/qubits/latest/summary": {
+      "get": {
+        "tags": [
+          "task-result"
+        ],
+        "summary": "Get latest qubit task result summaries",
+        "description": "Get the latest task result of every qubit on a chip, as summaries.\n\nSelects the same results as `/task-results/qubits/latest` but leaves out parameters,\nnotes, and artifact paths. Results are keyed by qubit ID; a qubit without a\nresult has a placeholder with status `pending`.",
+        "operationId": "getLatestQubitTaskResultSummaries",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "chip_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Chip ID",
+              "title": "Chip Id"
+            },
+            "description": "Chip ID"
+          },
+          {
+            "name": "task",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Task name",
+              "title": "Task"
+            },
+            "description": "Task name"
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LatestTaskResultSummaryResponse"
                 }
               }
             }
@@ -11221,6 +11354,83 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/LatestTaskResultResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/task-results/couplings/latest/summary": {
+      "get": {
+        "tags": [
+          "task-result"
+        ],
+        "summary": "Get latest coupling task result summaries",
+        "description": "Get the latest task result of every coupling on a chip, as summaries.\n\nSelects the same results as `/task-results/couplings/latest` but leaves out parameters,\nnotes, and artifact paths. Results are keyed by coupling ID (such as \"0-1\"); a coupling without a\nresult has a placeholder with status `pending`.",
+        "operationId": "getLatestCouplingTaskResultSummaries",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "chip_id",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Chip ID",
+              "title": "Chip Id"
+            },
+            "description": "Chip ID"
+          },
+          {
+            "name": "task",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Task name",
+              "title": "Task"
+            },
+            "description": "Task name"
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LatestTaskResultSummaryResponse"
                 }
               }
             }
@@ -11718,6 +11928,144 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/task-results/{task_id}/figures/{figure_index}": {
+      "get": {
+        "tags": [
+          "task-result"
+        ],
+        "summary": "Get a figure of a task result",
+        "description": "Get one figure of a task result in the current project.\n\n``figure_index`` counts from 0 up to the ``figure_count`` of the task result list.",
+        "operationId": "getTaskResultFigure",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "task_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Task Id"
+            }
+          },
+          {
+            "name": "figure_index",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "title": "Figure Index"
+            }
+          },
+          {
+            "name": "variant",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "enum": [
+                "thumbnail",
+                "preview",
+                "full"
+              ],
+              "type": "string",
+              "description": "Size to return: thumbnail fits 192x144 pixels, preview fits 840x630, and full is the stored file. An SVG is always returned as stored.",
+              "default": "thumbnail",
+              "title": "Variant"
+            },
+            "description": "Size to return: thumbnail fits 192x144 pixels, preview fits 840x630, and full is the stored file. An SVG is always returned as stored."
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-None-Match"
+            }
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The figure at the requested size",
+            "content": {
+              "image/webp": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/png": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/jpeg": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "image/svg+xml": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "The figure still matches If-None-Match"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            },
+            "description": "Not Found"
           },
           "422": {
             "description": "Validation Error",
@@ -16599,6 +16947,252 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/QubitMetricHistoryResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics/chips/{chip_id}/qubits/{qid}/series": {
+      "get": {
+        "tags": [
+          "metrics"
+        ],
+        "summary": "Get a compact qubit metric series",
+        "description": "Get the chart points of one metric for a qubit, newest first.\n\nReturns the same points as `/chips/{chip_id}/qubits/{qid}/history` with the value,\nits unit and uncertainty, the source task and execution, and the exclusion state, but\nwithout task parameters.",
+        "operationId": "getQubitMetricSeries",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "chip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Chip Id"
+            }
+          },
+          {
+            "name": "qid",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Qid"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Metric name (e.g., t1, qubit_frequency)",
+              "title": "Metric"
+            },
+            "description": "Metric name (e.g., t1, qubit_frequency)"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Max number of task results read (None for unlimited)",
+              "title": "Limit"
+            },
+            "description": "Max number of task results read (None for unlimited)"
+          },
+          {
+            "name": "within_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter to last N days",
+              "default": 30,
+              "title": "Within Days"
+            },
+            "description": "Filter to last N days"
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricSeriesResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/metrics/chips/{chip_id}/couplings/{coupling_id}/series": {
+      "get": {
+        "tags": [
+          "metrics"
+        ],
+        "summary": "Get a compact coupling metric series",
+        "description": "Get the chart points of one metric for a coupling, newest first.\n\nReturns the same points as `/chips/{chip_id}/couplings/{coupling_id}/history` with the value,\nits unit and uncertainty, the source task and execution, and the exclusion state, but\nwithout task parameters. The `qid` field holds the coupling ID.",
+        "operationId": "getCouplingMetricSeries",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "chip_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Chip Id"
+            }
+          },
+          {
+            "name": "coupling_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Coupling Id"
+            }
+          },
+          {
+            "name": "metric",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "description": "Metric name (e.g., zx90_gate_fidelity)",
+              "title": "Metric"
+            },
+            "description": "Metric name (e.g., zx90_gate_fidelity)"
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Max number of task results read (None for unlimited)",
+              "title": "Limit"
+            },
+            "description": "Max number of task results read (None for unlimited)"
+          },
+          {
+            "name": "within_days",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Filter to last N days",
+              "default": 30,
+              "title": "Within Days"
+            },
+            "description": "Filter to last N days"
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MetricSeriesResponse"
                 }
               }
             }
@@ -33172,6 +33766,142 @@
         "title": "CommitAgentCandidateSetRequest",
         "description": "Commit the final accepted candidate set for one same-qubit plan."
       },
+      "CompactMetricPoint": {
+        "properties": {
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value",
+            "description": "Metric value in the metric's canonical unit"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error",
+            "description": "Reported uncertainty of the value, in the same unit"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit",
+            "description": "Unit of value and error; null when the record names none"
+          },
+          "execution_id": {
+            "type": "string",
+            "title": "Execution Id"
+          },
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Timestamp"
+          },
+          "calibrated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Calibrated At"
+          },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name",
+            "description": "Name of the task that measured the value"
+          },
+          "excluded": {
+            "type": "boolean",
+            "title": "Excluded",
+            "default": false
+          },
+          "excluded_reason": {
+            "type": "string",
+            "title": "Excluded Reason",
+            "default": ""
+          },
+          "excluded_by_user_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excluded By User Id"
+          },
+          "excluded_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excluded By"
+          },
+          "excluded_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excluded At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "value",
+          "execution_id",
+          "timestamp"
+        ],
+        "title": "CompactMetricPoint",
+        "description": "One chart point of a metric: its value and the result it came from.\n\nTask parameters, notes, and artifact paths are left out; read them from the task result\n``task_id`` names."
+      },
       "Condition": {
         "properties": {
           "coupling_fidelity": {
@@ -42110,6 +42840,28 @@
         "title": "LatestTaskResultResponse",
         "description": "Response model for fetching the latest tasks grouped by qid/coupling_id."
       },
+      "LatestTaskResultSummaryResponse": {
+        "properties": {
+          "task_name": {
+            "type": "string",
+            "title": "Task Name"
+          },
+          "result": {
+            "additionalProperties": {
+              "$ref": "#/components/schemas/TaskResultSummary"
+            },
+            "type": "object",
+            "title": "Result"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_name",
+          "result"
+        ],
+        "title": "LatestTaskResultSummaryResponse",
+        "description": "Latest task result summaries keyed by qubit or coupling ID."
+      },
       "LaunchSource": {
         "type": "string",
         "enum": [
@@ -45535,6 +46287,44 @@
         ],
         "title": "MetricSeriesPoint",
         "description": "One point of a series metric's result for one target."
+      },
+      "MetricSeriesResponse": {
+        "properties": {
+          "chip_id": {
+            "type": "string",
+            "title": "Chip Id"
+          },
+          "qid": {
+            "type": "string",
+            "title": "Qid",
+            "description": "Qubit ID, or coupling ID for a coupling metric"
+          },
+          "metric_name": {
+            "type": "string",
+            "title": "Metric Name"
+          },
+          "username": {
+            "type": "string",
+            "title": "Username"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/CompactMetricPoint"
+            },
+            "type": "array",
+            "title": "Points"
+          }
+        },
+        "type": "object",
+        "required": [
+          "chip_id",
+          "qid",
+          "metric_name",
+          "username",
+          "points"
+        ],
+        "title": "MetricSeriesResponse",
+        "description": "Compact series of one metric for a single qubit or coupling, newest first."
       },
       "MetricValue": {
         "properties": {
@@ -54218,6 +55008,12 @@
             "title": "Has Stack Trace",
             "default": false
           },
+          "figure_count": {
+            "type": "integer",
+            "title": "Figure Count",
+            "description": "Number of figures; each index below it names one under /task-results/{task_id}/figures/{figure_index}",
+            "default": 0
+          },
           "source_task_id": {
             "anyOf": [
               {
@@ -54308,7 +55104,8 @@
           },
           "total": {
             "type": "integer",
-            "title": "Total"
+            "title": "Total",
+            "description": "Number of matching results; the number of returned items when include_counts is false"
           },
           "skip": {
             "type": "integer",
@@ -54323,7 +55120,20 @@
               "type": "integer"
             },
             "type": "object",
-            "title": "Status Counts"
+            "title": "Status Counts",
+            "description": "Matching results by status; empty when include_counts is false"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Cursor",
+            "description": "Cursor of the page that follows this one; absent when the page is not full or ends with a result that has no start time"
           }
         },
         "type": "object",
@@ -54806,6 +55616,158 @@
         ],
         "title": "TaskResultResponse",
         "description": "Response model for task result by task_id.\n\nAttributes\n----------\n    task_id (str): The task ID.\n    task_name (str): The name of the task.\n    qid (str): The qubit or coupling ID.\n    status (str): The task status.\n    execution_id (str): The execution ID.\n    user_id (str | None): Internal ID of the user who executed the task.\n    username (str): Username snapshot of the user who executed the task.\n    figure_path (list[str]): List of figure paths.\n    json_figure_path (list[str]): List of JSON figure paths.\n    raw_data_path (list[str]): List of raw data artifact paths.\n    input_parameters (dict): Input parameters.\n    output_parameters (dict): Output parameters.\n    start_at (datetime | None): Start time.\n    end_at (datetime | None): End time.\n    elapsed_time (timedelta | None): Elapsed time.\n    source_task_id (str | None): Parent task ID this was re-executed from.\n    re_executions (list[ReExecutionEntry]): Child task results from re-executions."
+      },
+      "TaskResultSummary": {
+        "properties": {
+          "task_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Id"
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Id"
+          },
+          "qid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Qid"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "default": "pending"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "output_parameter_names": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Parameter Names"
+          },
+          "figure_count": {
+            "type": "integer",
+            "title": "Figure Count",
+            "description": "Number of figures; each index below it names one under /task-results/{task_id}/figures/{figure_index}",
+            "default": 0
+          },
+          "start_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start At"
+          },
+          "end_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End At"
+          },
+          "elapsed_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "duration"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Time"
+          },
+          "task_type": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Task Type"
+          },
+          "invocation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TaskInvocation"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Planned step and call this result executed; null for older results. Its settings are always left out."
+          },
+          "warnings": {
+            "items": {
+              "$ref": "#/components/schemas/TaskWarning"
+            },
+            "type": "array",
+            "title": "Warnings",
+            "description": "Borderline quality warnings the task reported; empty for clean or older results."
+          },
+          "default_view": {
+            "type": "boolean",
+            "title": "Default View",
+            "default": true
+          }
+        },
+        "type": "object",
+        "title": "TaskResultSummary",
+        "description": "Latest state of one qubit or coupling, without parameters, notes, or artifact paths.\n\nRead the full result by ``task_id`` when it is opened."
       },
       "TaskWarning": {
         "properties": {

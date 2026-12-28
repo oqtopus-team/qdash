@@ -1,10 +1,9 @@
-import { getListTaskResultsQueryOptions } from "@/client/task-result/task-result";
+import { readTaskResultsViewMode } from "@/features/task-results/taskResultsViewMode";
+import { scopedTaskResultsListQueryOptions } from "@/lib/browse/queryOptions";
 import { prefetchDefaultBackendTasks, type PagePrefetchRequest } from "@/lib/router/prefetch";
 import type { ListTaskResultsParams } from "@/schemas";
 
 export const TASK_RESULTS_PAGE_SIZE = 50;
-/** Results move as executions run; a revisit within this time reuses the list on screen. */
-export const TASK_RESULTS_STALE_TIME_MS = 15_000;
 
 export type TaskResultFilters = {
   status: string;
@@ -57,19 +56,25 @@ export function taskResultsListParams(
   };
 }
 
-/** The first queries of the Task results page: the task catalog and the list the URL selects. */
+/**
+ * The first queries of the Task results page: the task catalog and, for the Classic view, the
+ * list the URL selects. The compact view queries its own list, and rewrites the URL while the
+ * user types, so prefetching the Classic list there would only add unused requests.
+ */
 export function prefetchTaskResultsPage({
   queryClient,
+  projectId,
   searchParams,
 }: PagePrefetchRequest): Promise<unknown> {
+  if (readTaskResultsViewMode(searchParams) === "compact") {
+    return prefetchDefaultBackendTasks(queryClient);
+  }
   const params = taskResultsListParams(
     readTaskResultFilters(searchParams),
     readTaskResultsSkip(searchParams),
   );
   return Promise.all([
     prefetchDefaultBackendTasks(queryClient),
-    queryClient.prefetchQuery(
-      getListTaskResultsQueryOptions(params, { query: { staleTime: TASK_RESULTS_STALE_TIME_MS } }),
-    ),
+    queryClient.prefetchQuery(scopedTaskResultsListQueryOptions(projectId, params)),
   ]);
 }

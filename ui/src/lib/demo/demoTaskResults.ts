@@ -14,9 +14,20 @@ const EXACT_FILTERS: Record<string, (item: TaskResultListItem) => string | null 
 };
 
 /**
+ * The API's oldest-first order, the reverse of newest first: `task_id` breaks ties in descending
+ * order, and a result without a start comes first.
+ */
+function compareOldestFirst(a: TaskResultListItem, b: TaskResultListItem): number {
+  const byStart =
+    (a.start_at ? Date.parse(a.start_at) : 0) - (b.start_at ? Date.parse(b.start_at) : 0);
+  if (byStart !== 0) return byStart;
+  return a.task_id < b.task_id ? 1 : -1;
+}
+
+/**
  * Answers a Task Results request from the recorded list of every result, as
  * `TaskResultService.list_task_results` does: an empty filter is no filter, and the counts by
- * status cover every match of the other filters. Time bounds are ignored, because they follow the
+ * status cover every match of the other filters. The recording is newest first. Time bounds are ignored, because they follow the
  * visitor's clock and the recording does not.
  */
 export function filterTaskResults(
@@ -37,10 +48,11 @@ export function filterTaskResults(
 
   const status = query.get("status");
   const items = status ? matches.filter((item) => item.status === status) : matches;
+  const ordered = query.get("sort_order") === "asc" ? [...items].sort(compareOldestFirst) : items;
   const skip = Number(query.get("skip") ?? 0);
   const limit = Number(query.get("limit") ?? DEFAULT_LIMIT);
   return {
-    items: items.slice(skip, skip + limit),
+    items: ordered.slice(skip, skip + limit),
     total: items.length,
     skip,
     limit,

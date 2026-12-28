@@ -2,3 +2,6 @@
 
 # isort: skip_file
 
+from .types import GetTaskResultFigureRequestVariant, ListTaskResultsRequestSortOrder
+
+__all__ = ["GetTaskResultFigureRequestVariant", "ListTaskResultsRequestSortOrder"]

@@ -2,7 +2,10 @@ import { useEffect, useId, useState } from "react";
 import { Ban, RotateCcw } from "lucide-react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useSetTaskResultExcluded } from "@/client/task-result/task-result";
+import { getProjectId } from "@/lib/auth/session";
+import { invalidateTaskResults } from "@/lib/browse/invalidation";
 import { formatDateTime } from "@/lib/utils/datetime";
+import type { TaskResultExcludeRequest } from "@/schemas";
 import { isChipMetricsQuery } from "@/lib/utils/queryInvalidation";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 
@@ -31,26 +34,23 @@ export function TaskResultExcludeButton({
     setReason(excludedReason ?? "");
   }, [excludedReason, taskId]);
 
-  const invalidateMetrics = async () => {
-    await queryClient.invalidateQueries({ predicate: isChipMetricsQuery });
+  /** Saves the exclusion, then reloads the metrics and every view of the result. */
+  const save = async (data: TaskResultExcludeRequest) => {
+    // The project the request is sent in; another one may be open when it is answered.
+    const projectId = getProjectId();
+    await mutation.mutateAsync({ taskId, data });
+    await Promise.all([
+      queryClient.invalidateQueries({ predicate: isChipMetricsQuery }),
+      invalidateTaskResults(queryClient, projectId, taskId),
+    ]);
   };
 
   const handleExclude = async () => {
-    await mutation.mutateAsync({
-      taskId,
-      data: { excluded: true, reason: reason.trim() },
-    });
-    await invalidateMetrics();
+    await save({ excluded: true, reason: reason.trim() });
     setOpen(false);
   };
 
-  const handleRestore = async () => {
-    await mutation.mutateAsync({
-      taskId,
-      data: { excluded: false, reason: "" },
-    });
-    await invalidateMetrics();
-  };
+  const handleRestore = () => save({ excluded: false, reason: "" });
 
   if (excluded) {
     return (

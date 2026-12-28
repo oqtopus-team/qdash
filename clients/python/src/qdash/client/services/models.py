@@ -2078,6 +2078,41 @@ class CommitAgentCandidateSetRequest(BaseModel):
     ]
 
 
+class CompactMetricPoint(BaseModel):
+    """
+    One chart point of a metric: its value and the result it came from.
+
+    Task parameters, notes, and artifact paths are left out; read them from the task result
+    ``task_id`` names.
+    """
+
+    value: Annotated[float | None, Field(title="Value")]
+    """
+    Metric value in the metric's canonical unit
+    """
+    error: Annotated[float | None, Field(title="Error")] = None
+    """
+    Reported uncertainty of the value, in the same unit
+    """
+    unit: Annotated[str | None, Field(title="Unit")] = None
+    """
+    Unit of value and error; null when the record names none
+    """
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    task_id: Annotated[str | None, Field(title="Task Id")] = None
+    timestamp: Annotated[AwareDatetime, Field(title="Timestamp")]
+    calibrated_at: Annotated[AwareDatetime | None, Field(title="Calibrated At")] = None
+    name: Annotated[str | None, Field(title="Name")] = None
+    """
+    Name of the task that measured the value
+    """
+    excluded: Annotated[bool, Field(title="Excluded")] = False
+    excluded_reason: Annotated[str, Field(title="Excluded Reason")] = ""
+    excluded_by_user_id: Annotated[str | None, Field(title="Excluded By User Id")] = None
+    excluded_by: Annotated[str | None, Field(title="Excluded By")] = None
+    excluded_at: Annotated[AwareDatetime | None, Field(title="Excluded At")] = None
+
+
 class CrDirection(StrEnum):
     """
     Optional CR direction filter. forward uses the topology coupling order; inverse uses the reverse order; mix returns both available calibrated directions. When omitted, mix is used.
@@ -5006,6 +5041,21 @@ class MetricSeriesPoint(BaseModel):
     """
     Why the point is a gap, or a note
     """
+
+
+class MetricSeriesResponse(BaseModel):
+    """
+    Compact series of one metric for a single qubit or coupling, newest first.
+    """
+
+    chip_id: Annotated[str, Field(title="Chip Id")]
+    qid: Annotated[str, Field(title="Qid")]
+    """
+    Qubit ID, or coupling ID for a coupling metric
+    """
+    metric_name: Annotated[str, Field(title="Metric Name")]
+    username: Annotated[str, Field(title="Username")]
+    points: Annotated[list[CompactMetricPoint], Field(title="Points")]
 
 
 class MetricValue(BaseModel):
@@ -12616,6 +12666,10 @@ class TaskResultListItem(BaseModel):
     username: Annotated[str, Field(title="Username")] = ""
     message: Annotated[str, Field(title="Message")] = ""
     has_stack_trace: Annotated[bool, Field(title="Has Stack Trace")] = False
+    figure_count: Annotated[int, Field(title="Figure Count")] = 0
+    """
+    Number of figures; each index below it names one under /task-results/{task_id}/figures/{figure_index}
+    """
     source_task_id: Annotated[str | None, Field(title="Source Task Id")] = None
     invocation: TaskInvocation | None = None
     """
@@ -12637,9 +12691,19 @@ class TaskResultListResponse(BaseModel):
 
     items: Annotated[list[TaskResultListItem], Field(title="Items")]
     total: Annotated[int, Field(title="Total")]
+    """
+    Number of matching results; the number of returned items when include_counts is false
+    """
     skip: Annotated[int, Field(title="Skip")]
     limit: Annotated[int, Field(title="Limit")]
     status_counts: Annotated[dict[str, int], Field(title="Status Counts")]
+    """
+    Matching results by status; empty when include_counts is false
+    """
+    next_cursor: Annotated[str | None, Field(title="Next Cursor")] = None
+    """
+    Cursor of the page that follows this one; absent when the page is not full or ends with a result that has no start time
+    """
 
 
 class TaskResultResponse(BaseModel):
@@ -12714,6 +12778,41 @@ class TaskResultResponse(BaseModel):
     start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
     end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
     elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
+
+
+class TaskResultSummary(BaseModel):
+    """
+    Latest state of one qubit or coupling, without parameters, notes, or artifact paths.
+
+    Read the full result by ``task_id`` when it is opened.
+    """
+
+    task_id: Annotated[str | None, Field(title="Task Id")] = None
+    execution_id: Annotated[str | None, Field(title="Execution Id")] = None
+    qid: Annotated[str | None, Field(title="Qid")] = None
+    name: Annotated[str, Field(title="Name")] = ""
+    status: Annotated[str, Field(title="Status")] = "pending"
+    message: Annotated[str | None, Field(title="Message")] = None
+    output_parameter_names: Annotated[list[str] | None, Field(title="Output Parameter Names")] = (
+        None
+    )
+    figure_count: Annotated[int, Field(title="Figure Count")] = 0
+    """
+    Number of figures; each index below it names one under /task-results/{task_id}/figures/{figure_index}
+    """
+    start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
+    end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
+    elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
+    task_type: Annotated[str | None, Field(title="Task Type")] = None
+    invocation: TaskInvocation | None = None
+    """
+    Planned step and call this result executed; null for older results. Its settings are always left out.
+    """
+    warnings: Annotated[list[TaskWarning] | None, Field(title="Warnings")] = None
+    """
+    Borderline quality warnings the task reported; empty for clean or older results.
+    """
+    default_view: Annotated[bool, Field(title="Default View")] = True
 
 
 class ThresholdConfig(BaseModel):
@@ -13720,6 +13819,15 @@ class LatestTaskResultResponse(BaseModel):
 
     task_name: Annotated[str, Field(title="Task Name")]
     result: Annotated[dict[str, TaskResult], Field(title="Result")]
+
+
+class LatestTaskResultSummaryResponse(BaseModel):
+    """
+    Latest task result summaries keyed by qubit or coupling ID.
+    """
+
+    task_name: Annotated[str, Field(title="Task Name")]
+    result: Annotated[dict[str, TaskResultSummary], Field(title="Result")]
 
 
 class ListAgentInterventionsResponse(BaseModel):

@@ -1,10 +1,9 @@
+import type { TimeSeries, TimeSeriesAxis } from "@/components/charts/timeSeries";
 import type { MetricConfig } from "@/hooks/useMetricsConfig";
-import type { ChartTheme } from "@/lib/chartTheme";
 import { formatDateTime } from "@/lib/utils/datetime";
-import type { Layout } from "plotly.js";
 
 import type { RawTimeSeriesPoint } from "./displayPoint";
-import { plotSeries, tableFields, toDisplayPoint } from "./displayPoint";
+import { plotPoints, tableFields, toDisplayPoint } from "./displayPoint";
 
 interface TimeSeriesApiPoint extends RawTimeSeriesPoint {
   calibrated_at: string;
@@ -36,19 +35,16 @@ export function compareTableRows(a: TimeSeriesTableRow, b: TimeSeriesTableRow): 
   return a.time.localeCompare(b.time);
 }
 
-/**
- * Builds the table rows, Plotly traces and axis metadata for one parameter. The primary axis uses
- * solid lines with circles; the secondary axis uses dashed lines with diamonds on `y2`.
- */
+/** Builds the table rows, one chart series per QID, and the axis metadata for one parameter. */
 export function buildAxisSeries(
   data: Record<string, unknown> | undefined,
   parameter: string,
   metricConfig: AxisMetricConfig,
   qidColors: Record<string, string>,
-  axis: "primary" | "secondary",
+  axis: TimeSeriesAxis,
 ) {
   if (!data) {
-    return { tableData: [], traces: [], metadata: EMPTY_METADATA };
+    return { tableData: [], series: [], metadata: EMPTY_METADATA };
   }
 
   const tableRows: TimeSeriesTableRow[] = [];
@@ -66,49 +62,19 @@ export function buildAxisSeries(
   });
   const sortedTableData = tableRows.sort(compareTableRows);
 
-  const qidData: Record<string, { x: string[]; y: number[]; error: number[] }> = {};
-  Object.entries(data).forEach(([qid, dataPoints]) => {
-    if (Array.isArray(dataPoints)) {
-      const series = plotSeries(dataPoints as TimeSeriesApiPoint[], metricConfig);
-      if (series) qidData[qid] = series;
-    }
-  });
-
-  const isSecondary = axis === "secondary";
   const title = metricConfig?.title || parameter;
-  const sortedQids = Object.keys(qidData).sort((a, b) => parseInt(a) - parseInt(b));
-  const traces = sortedQids.map((qid) => ({
-    x: qidData[qid].x,
-    y: qidData[qid].y,
-    error_y: {
-      type: "data" as const,
-      array: qidData[qid].error as Plotly.Datum[],
-      visible: true,
+  const series = Object.entries(data)
+    .filter((entry): entry is [string, TimeSeriesApiPoint[]] => Array.isArray(entry[1]))
+    .sort(([a], [b]) => parseInt(a) - parseInt(b))
+    .map(([qid, dataPoints]): TimeSeries => ({
+      id: `${axis}:${qid}`,
+      label: `${title} Q${qid}`,
       color: qidColors[qid],
-    },
-    type: "scatter" as const,
-    mode: "lines+markers" as const,
-    name: `${title} Q${qid}`,
-    yaxis: isSecondary ? "y2" : "y",
-    line: {
-      shape: "linear" as const,
-      width: 2,
-      ...(isSecondary && { dash: "dash" as const }),
-      color: qidColors[qid],
-    },
-    marker: {
-      size: 8,
-      symbol: isSecondary ? "diamond" : "circle",
-      color: qidColors[qid],
-    },
-    hovertemplate:
-      `<b>${title}</b><br>` +
-      "Time: %{x}<br>Value: %{y:.6g}" +
-      (qidData[qid].error[0] ? "<br>Error: ±%{error_y.array:.6g}" : "") +
-      "<br>QID: " +
-      qid +
-      "<extra></extra>",
-  }));
+      axis,
+      unit: metricConfig?.unit ?? dataPoints[0]?.unit,
+      points: plotPoints(dataPoints, metricConfig),
+    }))
+    .filter(({ points }) => points.length > 0);
 
   const firstEntry = Object.entries(data)[0];
   let metadata = EMPTY_METADATA;
@@ -120,87 +86,17 @@ export function buildAxisSeries(
     };
   }
 
-  return { tableData: sortedTableData, traces, metadata };
+  return { tableData: sortedTableData, series, metadata };
 }
 
-interface TimeSeriesLayoutArgs {
-  palette: ChartTheme;
-  selectedParameter: string;
-  secondaryParameter: string | null;
-  metadata: AxisMetadata;
-  secondaryMetadata: AxisMetadata;
-  currentMetricConfig: AxisMetricConfig;
-  secondaryMetricConfig: AxisMetricConfig;
-  showSecondaryAxis: boolean;
-}
-
-/** Plot layout with an optional right-hand y-axis for the secondary parameter. */
-export function buildTimeSeriesLayout({
-  palette,
-  selectedParameter,
-  secondaryParameter,
-  metadata,
-  secondaryMetadata,
-  currentMetricConfig,
-  secondaryMetricConfig,
-  showSecondaryAxis,
-}: TimeSeriesLayoutArgs): Partial<Layout> {
-  const baseLayout: Partial<Layout> = {
-    title: {
-      text: showSecondaryAxis
-        ? `${currentMetricConfig?.title || selectedParameter} & ${secondaryMetricConfig?.title || secondaryParameter}`
-        : `${currentMetricConfig?.title || selectedParameter} Time Series by QID`,
-      font: { size: 24 },
-    },
-    xaxis: {
-      title: { text: "Time (JST)" },
-      type: "date",
-      tickformat: "%Y-%m-%d %H:%M",
-      zeroline: false,
-      automargin: true,
-      domain: showSecondaryAxis ? [0, 0.92] : [0, 1],
-    },
-    yaxis: {
-      type: "linear",
-      zeroline: false,
-      automargin: true,
-      exponentformat: "e" as const,
-      title: {
-        text: `${currentMetricConfig?.title || metadata.description} [${currentMetricConfig?.unit || metadata.unit}]`,
-        font: { color: palette.accent },
-      },
-      tickfont: { color: palette.accent },
-    },
-    showlegend: true,
-    legend: {
-      x: 1.02,
-      y: 1,
-      xanchor: "left",
-      yanchor: "top",
-    },
-    autosize: true,
-    margin: { l: 80, r: showSecondaryAxis ? 180 : 150, t: 100, b: 80 },
-    hovermode: "closest",
-  };
-
-  // Add secondary y-axis if enabled
-  if (showSecondaryAxis) {
-    baseLayout.yaxis2 = {
-      type: "linear",
-      overlaying: "y",
-      side: "right",
-      zeroline: false,
-      automargin: true,
-      exponentformat: "e" as const,
-      title: {
-        text: `${secondaryMetricConfig?.title || secondaryMetadata.description} [${secondaryMetricConfig?.unit || secondaryMetadata.unit}]`,
-        font: { color: palette.secondary },
-      },
-      tickfont: { color: palette.secondary },
-    };
-  }
-
-  return baseLayout;
+/** Name of a parameter with the unit its values are shown in, such as `T1 [μs]`. */
+export function axisLabel(
+  parameter: string,
+  metadata: AxisMetadata,
+  metricConfig: AxisMetricConfig,
+): string {
+  const name = metricConfig?.title || metadata.description || parameter;
+  return `${name} [${metricConfig?.unit || metadata.unit}]`;
 }
 
 /** Data table columns; a parameter column is added when two parameters are plotted. */

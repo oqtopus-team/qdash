@@ -24,6 +24,11 @@ class TaskResultListItem(UniversalBaseModel):
     username: typing.Optional[str] = None
     message: typing.Optional[str] = None
     has_stack_trace: typing.Optional[bool] = None
+    figure_count: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Number of figures; each index below it names one under /task-results/{task_id}/figures/{figure_index}
+    """
+
     source_task_id: typing.Optional[str] = None
     invocation: typing.Optional[TaskInvocation] = pydantic.Field(default=None)
     """

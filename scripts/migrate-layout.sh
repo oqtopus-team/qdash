@@ -35,10 +35,15 @@ Options:
                         only after stopping them, on a host without the docker CLI.
   -h, --help            Show this help.
 
+When QDASH_HOME (shell or .env) names another directory, Compose mounts the defaults there, so the
+script refuses to move a legacy directory here whose own variable is unset. It never moves a
+directory that QDASH_HOME is in or is reached through.
+
 A directory moves only when it holds files and its new location is absent or empty; nothing is
-ever overwritten or deleted. The script refuses, before changing anything, when a legacy path is
-a symlink or a file, when the shell exports a legacy path, when .env uses syntax it cannot
-rewrite safely, or when a move would fail. Stop the stack (docker compose down) before --execute.
+ever overwritten or deleted. The script reads only .env, so it refuses when COMPOSE_ENV_FILES or
+COMPOSE_DISABLE_ENV_FILE makes Compose read other settings. It also refuses, before changing
+anything, when a legacy path is a symlink or a file, when the shell exports a legacy path, when
+.env uses syntax it cannot rewrite safely, or when a move would fail. Stop the stack (docker compose down) before --execute.
 EOF
 }
 
@@ -184,7 +189,7 @@ chain_problem() {
 
 # .env parsing. Compose reads KEY=VALUE with optional export, quotes, and interpolation.
 assignment_re='^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*=[[:space:]]*(.*)$'
-managed_vars="QDASH_CONFIG_OVERRIDE_DIR QDASH_CONFIG_OVERRIDE_PATH CALIB_DATA_PATH MONGO_DATA_PATH POSTGRES_DATA_PATH QUBEX_CONFIG_PATH CONFIG_PATH"
+managed_vars="QDASH_HOME QDASH_CONFIG_OVERRIDE_DIR QDASH_CONFIG_OVERRIDE_PATH CALIB_DATA_PATH MONGO_DATA_PATH POSTGRES_DATA_PATH QUBEX_CONFIG_PATH CONFIG_PATH"
 is_managed() {
   case " $managed_vars " in
   *" $1 "*) return 0 ;;
@@ -284,6 +289,31 @@ check_env_syntax() {
   done <"$env_file"
 }
 
+# This script plans from .env and rewrites only .env, so refuse when the shell makes Compose read
+# other env files. As in Compose, COMPOSE_ENV_FILES wins over COMPOSE_DISABLE_ENV_FILE.
+check_env_selection() {
+  local rest="${COMPOSE_ENV_FILES:-}," name named=0
+  while [ -n "$rest" ]; do
+    name="${rest%%,*}"
+    rest="${rest#*,}"
+    [ -n "$name" ] || continue
+    named=1
+    case "$name" in
+    .env | ./.env | "$abs_dir/.env") ;;
+    *)
+      add_error "COMPOSE_ENV_FILES=$COMPOSE_ENV_FILES makes Compose read other settings than $(disp "$env_file"), the only file this script reads. If the stack does not use it, unset COMPOSE_ENV_FILES and run again; otherwise move the directories by hand to those \`docker compose config\` lists."
+      return 0
+      ;;
+    esac
+  done
+  [ "$named" = 0 ] && [ -f "$env_file" ] || return 0
+  case "${COMPOSE_DISABLE_ENV_FILE:-}" in
+  1 | t | T | true | TRUE | True)
+    add_error "COMPOSE_DISABLE_ENV_FILE=$COMPOSE_DISABLE_ENV_FILE makes Compose ignore $(disp "$env_file"), which this script reads. If the stack does not use it, unset COMPOSE_DISABLE_ENV_FILE and run again; otherwise move the directories by hand to those \`docker compose config\` lists."
+    ;;
+  esac
+}
+
 # file_raw NAME: the right-hand side of the last assignment of NAME in .env; returns 1 if none.
 file_raw() {
   local name="$1" line raw="" found=1
@@ -353,6 +383,120 @@ is_legacy_of() {
   return 1
 }
 
+# Where Compose roots the default directories: ${QDASH_HOME:-.}, the shell before .env.
+# home_state is project, elsewhere, or unknown (a .env value that uses a variable).
+home_value=""
+home_source=""
+home_state="project"
+# The deepest existing directory at or above QDASH_HOME, with symlinks resolved. Empty when
+# QDASH_HOME is set but this user cannot resolve it, so home_steps may be incomplete.
+home_real="$abs_dir"
+# Every path the kernel passes through to reach QDASH_HOME, one per line.
+home_steps=""
+
+# clean_path PATH: the absolute PATH without ., .., and repeated slashes. Docker cleans a
+# bind source this way, before it follows symlinks.
+clean_path() {
+  local rest="$1/" part out=""
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    rest="${rest#*/}"
+    case "$part" in
+    "" | .) ;;
+    ..) out="${out%/*}" ;;
+    *) out="$out/$part" ;;
+    esac
+  done
+  printf '%s' "${out:-/}"
+}
+
+# resolve_existing PATH: the physical path of the absolute PATH or its closest existing ancestor.
+# Returns 1 at a dangling symlink, a file, or a directory this user cannot enter, beyond which
+# the path may lead anywhere.
+resolve_existing() {
+  local path="$1"
+  until (CDPATH="" cd "$path") 2>/dev/null; do
+    if [ -L "$path" ] || [ -e "$path" ]; then
+      return 1
+    fi
+    path="$(dirname "$path")"
+  done
+  (CDPATH="" cd "$path" && pwd -P)
+}
+
+# traversed PATH: every path the kernel passes through to reach the clean absolute PATH, one per
+# line. A symlink target is walked component by component, because the kernel enters a directory
+# before a .. leaves it again: calib_data/../site needs calib_data.
+traversed() {
+  local rest="${1#/}/" current="" part target hops=0
+  while [ -n "$rest" ]; do
+    part="${rest%%/*}"
+    rest="${rest#*/}"
+    case "$part" in
+    "" | .) continue ;;
+    ..)
+      current="${current%/*}"
+      continue
+      ;;
+    esac
+    printf '%s\n' "$current/$part"
+    if [ -L "$current/$part" ]; then
+      hops=$((hops + 1))
+      # A loop, which resolve_existing reports.
+      [ "$hops" -le 40 ] || return 0
+      target="$(readlink "$current/$part")" || return 0
+      case "$target" in
+      /*) current="" ;;
+      esac
+      rest="$target/$rest"
+    else
+      current="$current/$part"
+    fi
+  done
+}
+
+# home_within DIRECTORY: whether QDASH_HOME is DIRECTORY, lies below it, or is reached through it,
+# such as through a symlink in DIRECTORY to a home elsewhere.
+home_within() {
+  local path
+  while IFS= read -r path; do
+    if [ -n "$path" ] && [ "$path" -ef "$1" ]; then
+      return 0
+    fi
+  done <<<"$home_steps"
+  return 1
+}
+
+read_home() {
+  local raw="" path
+  if home_value="$(printenv QDASH_HOME)"; then
+    home_source="shell"
+  elif raw="$(file_raw QDASH_HOME)"; then
+    home_source=".env"
+    home_value="$(strip_value "$raw")"
+  fi
+  [ -n "$home_value" ] || return 0
+  if [ "$home_source" = ".env" ] && interpolates "$raw"; then
+    home_state="unknown"
+    home_real=""
+    return 0
+  fi
+  path="$home_value"
+  case "$path" in
+  "~" | "~/"*) path="${HOME:-}${path#"~"}" ;;
+  esac
+  if ! [ "$path" -ef . ]; then
+    home_state="elsewhere"
+  fi
+  case "$path" in
+  /*) ;;
+  *) path="$abs_dir/$path" ;;
+  esac
+  path="$(clean_path "$path")"
+  home_steps="$(traversed "$path")"
+  home_real="$(resolve_existing "$path")" || home_real=""
+}
+
 # Planned moves, as "source<TAB>destination" lines, and the categories whose .env lines move.
 moves=""
 rewrite_categories=""
@@ -411,6 +555,19 @@ plan_category() {
     fi
   fi
 
+  if [ -z "$effective" ] && [ "$home_state" != project ]; then
+    if [ "$category" = mongo ] && [ "$(state_of mongo_data)" != 1 ]; then
+      touched=1
+    fi
+    [ "$touched" = 1 ] || return 0
+    if [ "$home_state" = unknown ]; then
+      add_error "QDASH_HOME in $(disp "$env_file") uses a variable ($home_value), so this script cannot tell where Compose mounts the ${category} directory. Replace it with a plain path, then run again."
+    else
+      add_error "QDASH_HOME ($home_source) names $home_value, so Compose mounts ${home_value%/}/$target, not $(disp "$target"). Move the legacy ${category} directory there by hand or set $(cat_new_var "$category") in .env to it, or unset QDASH_HOME to migrate within $(disp ""), then run again."
+    fi
+    return 0
+  fi
+
   for legacy in $(cat_legacy "$category"); do
     if ! bad="$(real_chain "$legacy")"; then
       case "$bad" in
@@ -448,6 +605,14 @@ plan_category() {
   fi
   if ! bad="$(real_chain "$target")"; then
     add_error "$(disp "${bad#*:}"), on the way to the new location $(disp "$target"), $(chain_problem "$bad"). Make it a directory this user can write and search, then run again."
+    return 0
+  fi
+  if [ -z "$home_real" ]; then
+    add_error "QDASH_HOME ($home_source) is $home_value, which this script cannot resolve, so it cannot tell whether $(disp "$1") contains it. Set it to a plain path without dangling symlinks, or run the script as a user who can enter it, then run again."
+    return 0
+  fi
+  if home_within "$1"; then
+    add_error "QDASH_HOME ($home_source) names $home_value, inside $(disp "$1") or reached through it. Moving that directory would break the path Compose mounts. Set QDASH_HOME to a path outside it, moving the home by hand if needed, then run again."
     return 0
   fi
   add_move "$1" "$target"
@@ -640,7 +805,9 @@ check_not_running() {
   fi
 }
 
+check_env_selection
 check_env_syntax
+read_home
 for category in $categories; do
   plan_category "$category"
 done

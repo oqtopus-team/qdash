@@ -13,13 +13,18 @@ from ..core.jsonable_encoder import quote_path_param
 from ..core.parse_error import ParsingError
 from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
+from ..errors.bad_request_error import BadRequestError
+from ..errors.not_found_error import NotFoundError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
 from ..types.execute_flow_response import ExecuteFlowResponse
 from ..types.latest_task_result_response import LatestTaskResultResponse
+from ..types.latest_task_result_summary_response import LatestTaskResultSummaryResponse
 from ..types.task_history_response import TaskHistoryResponse
 from ..types.task_result_exclude_response import TaskResultExcludeResponse
 from ..types.task_result_list_response import TaskResultListResponse
 from ..types.time_series_data import TimeSeriesData
+from .types.get_task_result_figure_request_variant import GetTaskResultFigureRequestVariant
+from .types.list_task_results_request_sort_order import ListTaskResultsRequestSortOrder
 from pydantic import ValidationError
 
 # this is used as the default value for optional parameters
@@ -46,6 +51,9 @@ class RawTaskResultClient:
         call_id: typing.Optional[str] = None,
         skip: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
+        include_counts: typing.Optional[bool] = None,
+        sort_order: typing.Optional[ListTaskResultsRequestSortOrder] = None,
+        cursor: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[TaskResultListResponse]:
         """
@@ -95,6 +103,15 @@ class RawTaskResultClient:
         limit : typing.Optional[int]
             Maximum rows to return
 
+        include_counts : typing.Optional[bool]
+            Include status counts and total count. When false, they are not computed: status_counts is empty and total is the number of returned items.
+
+        sort_order : typing.Optional[ListTaskResultsRequestSortOrder]
+            Sort direction by start_at
+
+        cursor : typing.Optional[str]
+            Opaque pagination cursor from a previous response with the same filters and sort_order. The page starts after that response, and skip is ignored.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -120,6 +137,9 @@ class RawTaskResultClient:
                 "call_id": call_id,
                 "skip": skip,
                 "limit": limit,
+                "include_counts": include_counts,
+                "sort_order": sort_order,
+                "cursor": cursor,
             },
             request_options=request_options,
         )
@@ -133,6 +153,17 @@ class RawTaskResultClient:
                     ),
                 )
                 return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 422:
                 raise UnprocessableEntityError(
                     headers=dict(_response.headers),
@@ -214,6 +245,71 @@ class RawTaskResultClient:
                     LatestTaskResultResponse,
                     parse_obj_as(
                         type_=LatestTaskResultResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def get_latest_qubit_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[LatestTaskResultSummaryResponse]:
+        """
+        Get the latest task result of every qubit on a chip, as summaries.
+
+        Selects the same results as `/task-results/qubits/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by qubit ID; a qubit without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[LatestTaskResultSummaryResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "task-results/qubits/latest/summary",
+            method="GET",
+            params={
+                "chip_id": chip_id,
+                "task": task,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    LatestTaskResultSummaryResponse,
+                    parse_obj_as(
+                        type_=LatestTaskResultSummaryResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -497,6 +593,71 @@ class RawTaskResultClient:
                     LatestTaskResultResponse,
                     parse_obj_as(
                         type_=LatestTaskResultResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def get_latest_coupling_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[LatestTaskResultSummaryResponse]:
+        """
+        Get the latest task result of every coupling on a chip, as summaries.
+
+        Selects the same results as `/task-results/couplings/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by coupling ID (such as "0-1"); a coupling without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[LatestTaskResultSummaryResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "task-results/couplings/latest/summary",
+            method="GET",
+            params={
+                "chip_id": chip_id,
+                "task": task,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    LatestTaskResultSummaryResponse,
+                    parse_obj_as(
+                        type_=LatestTaskResultSummaryResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1012,6 +1173,98 @@ class RawTaskResultClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     @contextlib.contextmanager
+    def get_task_result_figure(
+        self,
+        task_id: str,
+        figure_index: int,
+        *,
+        variant: typing.Optional[GetTaskResultFigureRequestVariant] = None,
+        if_none_match: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> typing.Iterator[HttpResponse[typing.Iterator[bytes]]]:
+        """
+        Get one figure of a task result in the current project.
+
+        ``figure_index`` counts from 0 up to the ``figure_count`` of the task result list.
+
+        Parameters
+        ----------
+        task_id : str
+
+        figure_index : int
+
+        variant : typing.Optional[GetTaskResultFigureRequestVariant]
+            Size to return: thumbnail fits 192x144 pixels, preview fits 840x630, and full is the stored file. An SVG is always returned as stored.
+
+        if_none_match : typing.Optional[str]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration. You can pass in configuration such as `chunk_size`, and more to customize the request and response.
+
+        Returns
+        -------
+        typing.Iterator[HttpResponse[typing.Iterator[bytes]]]
+            The figure at the requested size
+        """
+        with self._client_wrapper.httpx_client.stream(
+            f"task-results/{quote_path_param(task_id)}/figures/{quote_path_param(figure_index)}",
+            method="GET",
+            params={
+                "variant": variant,
+            },
+            headers={
+                "If-None-Match": str(if_none_match) if if_none_match is not None else None,
+            },
+            request_options=request_options,
+        ) as _response:
+
+            def _stream() -> HttpResponse[typing.Iterator[bytes]]:
+                try:
+                    if 200 <= _response.status_code < 300:
+                        _chunk_size = request_options.get("chunk_size", None) if request_options is not None else None
+                        return HttpResponse(
+                            response=_response, data=(_chunk for _chunk in _response.iter_bytes(chunk_size=_chunk_size))
+                        )
+                    _response.read()
+                    if _response.status_code == 404:
+                        raise NotFoundError(
+                            headers=dict(_response.headers),
+                            body=typing.cast(
+                                typing.Any,
+                                parse_obj_as(
+                                    type_=typing.Any,  # type: ignore
+                                    object_=_response.json(),
+                                ),
+                            ),
+                        )
+                    if _response.status_code == 422:
+                        raise UnprocessableEntityError(
+                            headers=dict(_response.headers),
+                            body=typing.cast(
+                                typing.Any,
+                                parse_obj_as(
+                                    type_=typing.Any,  # type: ignore
+                                    object_=_response.json(),
+                                ),
+                            ),
+                        )
+                    _response_json = _response.json()
+                except JSONDecodeError:
+                    raise ApiError(
+                        status_code=_response.status_code, headers=dict(_response.headers), body=_response.text
+                    )
+                except ValidationError as e:
+                    raise ParsingError(
+                        status_code=_response.status_code,
+                        headers=dict(_response.headers),
+                        body=_response.json(),
+                        cause=e,
+                    )
+                raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+            yield _stream()
+
+    @contextlib.contextmanager
     def download_figures_as_zip(
         self,
         *,
@@ -1126,6 +1379,9 @@ class AsyncRawTaskResultClient:
         call_id: typing.Optional[str] = None,
         skip: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
+        include_counts: typing.Optional[bool] = None,
+        sort_order: typing.Optional[ListTaskResultsRequestSortOrder] = None,
+        cursor: typing.Optional[str] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[TaskResultListResponse]:
         """
@@ -1175,6 +1431,15 @@ class AsyncRawTaskResultClient:
         limit : typing.Optional[int]
             Maximum rows to return
 
+        include_counts : typing.Optional[bool]
+            Include status counts and total count. When false, they are not computed: status_counts is empty and total is the number of returned items.
+
+        sort_order : typing.Optional[ListTaskResultsRequestSortOrder]
+            Sort direction by start_at
+
+        cursor : typing.Optional[str]
+            Opaque pagination cursor from a previous response with the same filters and sort_order. The page starts after that response, and skip is ignored.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1200,6 +1465,9 @@ class AsyncRawTaskResultClient:
                 "call_id": call_id,
                 "skip": skip,
                 "limit": limit,
+                "include_counts": include_counts,
+                "sort_order": sort_order,
+                "cursor": cursor,
             },
             request_options=request_options,
         )
@@ -1213,6 +1481,17 @@ class AsyncRawTaskResultClient:
                     ),
                 )
                 return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 422:
                 raise UnprocessableEntityError(
                     headers=dict(_response.headers),
@@ -1294,6 +1573,71 @@ class AsyncRawTaskResultClient:
                     LatestTaskResultResponse,
                     parse_obj_as(
                         type_=LatestTaskResultResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def get_latest_qubit_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[LatestTaskResultSummaryResponse]:
+        """
+        Get the latest task result of every qubit on a chip, as summaries.
+
+        Selects the same results as `/task-results/qubits/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by qubit ID; a qubit without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[LatestTaskResultSummaryResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "task-results/qubits/latest/summary",
+            method="GET",
+            params={
+                "chip_id": chip_id,
+                "task": task,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    LatestTaskResultSummaryResponse,
+                    parse_obj_as(
+                        type_=LatestTaskResultSummaryResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -1577,6 +1921,71 @@ class AsyncRawTaskResultClient:
                     LatestTaskResultResponse,
                     parse_obj_as(
                         type_=LatestTaskResultResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def get_latest_coupling_task_result_summaries(
+        self, *, chip_id: str, task: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[LatestTaskResultSummaryResponse]:
+        """
+        Get the latest task result of every coupling on a chip, as summaries.
+
+        Selects the same results as `/task-results/couplings/latest` but leaves out parameters,
+        notes, and artifact paths. Results are keyed by coupling ID (such as "0-1"); a coupling without a
+        result has a placeholder with status `pending`.
+
+        Parameters
+        ----------
+        chip_id : str
+            Chip ID
+
+        task : str
+            Task name
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[LatestTaskResultSummaryResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "task-results/couplings/latest/summary",
+            method="GET",
+            params={
+                "chip_id": chip_id,
+                "task": task,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    LatestTaskResultSummaryResponse,
+                    parse_obj_as(
+                        type_=LatestTaskResultSummaryResponse,  # type: ignore
                         object_=_response.json(),
                     ),
                 )
@@ -2090,6 +2499,99 @@ class AsyncRawTaskResultClient:
                 status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
             )
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    @contextlib.asynccontextmanager
+    async def get_task_result_figure(
+        self,
+        task_id: str,
+        figure_index: int,
+        *,
+        variant: typing.Optional[GetTaskResultFigureRequestVariant] = None,
+        if_none_match: typing.Optional[str] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> typing.AsyncIterator[AsyncHttpResponse[typing.AsyncIterator[bytes]]]:
+        """
+        Get one figure of a task result in the current project.
+
+        ``figure_index`` counts from 0 up to the ``figure_count`` of the task result list.
+
+        Parameters
+        ----------
+        task_id : str
+
+        figure_index : int
+
+        variant : typing.Optional[GetTaskResultFigureRequestVariant]
+            Size to return: thumbnail fits 192x144 pixels, preview fits 840x630, and full is the stored file. An SVG is always returned as stored.
+
+        if_none_match : typing.Optional[str]
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration. You can pass in configuration such as `chunk_size`, and more to customize the request and response.
+
+        Returns
+        -------
+        typing.AsyncIterator[AsyncHttpResponse[typing.AsyncIterator[bytes]]]
+            The figure at the requested size
+        """
+        async with self._client_wrapper.httpx_client.stream(
+            f"task-results/{quote_path_param(task_id)}/figures/{quote_path_param(figure_index)}",
+            method="GET",
+            params={
+                "variant": variant,
+            },
+            headers={
+                "If-None-Match": str(if_none_match) if if_none_match is not None else None,
+            },
+            request_options=request_options,
+        ) as _response:
+
+            async def _stream() -> AsyncHttpResponse[typing.AsyncIterator[bytes]]:
+                try:
+                    if 200 <= _response.status_code < 300:
+                        _chunk_size = request_options.get("chunk_size", None) if request_options is not None else None
+                        return AsyncHttpResponse(
+                            response=_response,
+                            data=(_chunk async for _chunk in _response.aiter_bytes(chunk_size=_chunk_size)),
+                        )
+                    await _response.aread()
+                    if _response.status_code == 404:
+                        raise NotFoundError(
+                            headers=dict(_response.headers),
+                            body=typing.cast(
+                                typing.Any,
+                                parse_obj_as(
+                                    type_=typing.Any,  # type: ignore
+                                    object_=_response.json(),
+                                ),
+                            ),
+                        )
+                    if _response.status_code == 422:
+                        raise UnprocessableEntityError(
+                            headers=dict(_response.headers),
+                            body=typing.cast(
+                                typing.Any,
+                                parse_obj_as(
+                                    type_=typing.Any,  # type: ignore
+                                    object_=_response.json(),
+                                ),
+                            ),
+                        )
+                    _response_json = _response.json()
+                except JSONDecodeError:
+                    raise ApiError(
+                        status_code=_response.status_code, headers=dict(_response.headers), body=_response.text
+                    )
+                except ValidationError as e:
+                    raise ParsingError(
+                        status_code=_response.status_code,
+                        headers=dict(_response.headers),
+                        body=_response.json(),
+                        cause=e,
+                    )
+                raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+            yield await _stream()
 
     @contextlib.asynccontextmanager
     async def download_figures_as_zip(

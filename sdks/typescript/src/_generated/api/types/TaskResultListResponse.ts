@@ -7,8 +7,12 @@ import type * as QDashApi from "../index.js";
  */
 export interface TaskResultListResponse {
     items: QDashApi.TaskResultListItem[];
+    /** Number of matching results; the number of returned items when include_counts is false */
     total: number;
     skip: number;
     limit: number;
+    /** Matching results by status; empty when include_counts is false */
     status_counts: Record<string, number>;
+    /** Cursor of the page that follows this one; absent when the page is not full or ends with a result that has no start time */
+    next_cursor?: (string | null) | undefined;
 }

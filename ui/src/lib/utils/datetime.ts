@@ -18,6 +18,11 @@ function parseUtcDate(utcString: string): Date {
   return new Date(normalizeUtcInput(utcString));
 }
 
+/** Unix time in ms of an API datetime, or `NaN` when it is missing or malformed. */
+export function toTimestampMs(utcString: string | null | undefined): number {
+  return utcString ? parseUtcDate(utcString).getTime() : Number.NaN;
+}
+
 /**
  * Format an elapsed duration as `H:MM:SS`, the format the API uses for `elapsed_time`.
  * Negative values, such as from clock skew between server and browser, and non-finite values

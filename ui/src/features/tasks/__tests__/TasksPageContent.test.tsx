@@ -1,14 +1,21 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor } from "@testing-library/react";
+import type { AxiosAdapter } from "axios";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
+import { getGetTaskResultQueryKey } from "@/client/task/task";
 import { TASKS_SEARCH_DEFAULTS, tasksSearchSchema } from "@/hooks/url-state/useTasksUrlState";
+import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
+import { invalidateTaskResults } from "@/lib/browse/invalidation";
 import { expectNoA11yViolations } from "@/test/a11y";
 import { renderAtRoute } from "@/test/router";
 
 import { TasksPageContent } from "../TasksPageContent";
 
 const mocks = vi.hoisted(() => ({ source: vi.fn(), workbench: vi.fn(), tasks: vi.fn() }));
-vi.mock("@/client/task/task", () => ({ useGetTaskResult: mocks.source }));
+vi.mock("@/client/task/task", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/client/task/task")>()),
+  useGetTaskResult: mocks.source,
+}));
 vi.mock("@/components/ui/Toast", () => ({ useToast: () => ({}) }));
 vi.mock("@/client/task-file/task-file", () => ({
   getTaskFileSettings: async () => ({ data: { default_backend: "qubex" } }),
@@ -38,8 +45,11 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-function renderPage(search: string) {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+function createClient() {
+  return new QueryClient({ defaultOptions: { queries: { retry: false } } });
+}
+
+function renderPage(search: string, client = createClient()) {
   return renderAtRoute(
     <QueryClientProvider client={client}>
       <TasksPageContent />
@@ -53,8 +63,8 @@ function renderPage(search: string) {
   );
 }
 
-function renderSource() {
-  return renderPage("?sourceTaskId=old-result&backend=qubex");
+function renderSource(client?: QueryClient) {
+  return renderPage("?sourceTaskId=old-result&backend=qubex", client);
 }
 
 describe("tasks catalog", () => {
@@ -129,5 +139,58 @@ describe("tasks re-execution entry", () => {
     await renderSource();
     expect(screen.getByText("Unable to load the source task result.")).toBeTruthy();
     expect(mocks.workbench).not.toHaveBeenCalled();
+  });
+});
+
+describe("tasks re-execution source requests", () => {
+  const originalAdapter = AXIOS_INSTANCE.defaults.adapter;
+  const request = vi.fn<AxiosAdapter>();
+
+  beforeEach(async () => {
+    const { useGetTaskResult } =
+      await vi.importActual<typeof import("@/client/task/task")>("@/client/task/task");
+    mocks.source.mockImplementation(useGetTaskResult);
+    AXIOS_INSTANCE.defaults.adapter = request;
+  });
+  afterEach(() => {
+    AXIOS_INSTANCE.defaults.adapter = originalAdapter;
+    request.mockReset();
+  });
+
+  it("shows the error panel when the source cannot be loaded at first", async () => {
+    request.mockRejectedValue(new Error("Network Error"));
+    await renderSource();
+    await screen.findByText("Unable to load the source task result.");
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(mocks.workbench).not.toHaveBeenCalled();
+  });
+
+  it("keeps the workbench mounted when a background refresh of the source fails", async () => {
+    request.mockImplementationOnce(async (config) => ({
+      data: source,
+      status: 200,
+      statusText: "OK",
+      headers: {},
+      config,
+    }));
+    request.mockRejectedValue(new Error("Network Error"));
+    const client = createClient();
+    await renderSource(client);
+    const workbench = await screen.findByText("Shared workbench");
+
+    // What the workbench does as its run moves on.
+    await act(() => invalidateTaskResults(client, null, "old-result"));
+
+    await waitFor(() =>
+      expect(client.getQueryState(getGetTaskResultQueryKey("old-result"))?.status).toBe("error"),
+    );
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("Unable to load the source task result.")).toBeNull();
+    // The same element: the workbench was not unmounted and mounted again.
+    expect(screen.getByText("Shared workbench")).toBe(workbench);
+    expect(workbench).toBeVisible();
+    expect(mocks.workbench).toHaveBeenLastCalledWith(
+      expect.objectContaining({ sourceTask: source }),
+    );
   });
 });

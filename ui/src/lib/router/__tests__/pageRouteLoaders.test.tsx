@@ -16,6 +16,7 @@ import { getListCooldownsQueryKey } from "@/client/cooldown/cooldown";
 import {
   getGetExecutionActivityQueryKey,
   getGetExecutionQueryKey,
+  getListExecutionsQueryKey,
   useGetExecutionActivity,
   useListExecutionGroups,
 } from "@/client/execution/execution";
@@ -30,11 +31,10 @@ import {
   DEFAULT_ACTIVITY_WINDOW,
   executionActivityParams,
   executionListParams,
-  executionListRequest,
+  executionGroupsRequest,
 } from "@/features/execution/executionListQueries";
 import { HOME_STALE_TIME_MS, homeActivityRequest } from "@/features/home/homeQueries";
 import {
-  TASK_RESULTS_STALE_TIME_MS,
   readTaskResultFilters,
   readTaskResultsSkip,
   taskResultsListParams,
@@ -60,7 +60,10 @@ import {
   flowSchedulesQueryOptions,
 } from "@/features/workflow/workflowQueries";
 import { EXECUTION_SEARCH_DEFAULTS } from "@/hooks/url-state";
+import { useBrowseExecution, useBrowseTaskResult } from "@/hooks/useBrowseQueries";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
+import { scopedTaskResultsListQueryOptions } from "@/lib/browse/queryOptions";
+import { scopedQueryKey } from "@/lib/browse/scope";
 import { parseSearch, stringifySearch } from "@/lib/router/search";
 import { routeTree } from "@/routeTree.gen";
 
@@ -225,7 +228,10 @@ describe("page route loaders", () => {
     await router.navigate({ href: "/execution/64Q/exec-1" });
     await settled(queryClient);
 
-    expectCached(queryClient, [getGetExecutionQueryKey("exec-1")]);
+    expectCached(queryClient, [scopedQueryKey("project-a", getGetExecutionQueryKey("exec-1"))]);
+    expect(requests).toEqual([
+      expect.objectContaining({ url: "/executions/exec-1", project: "project-a" }),
+    ]);
   });
 
   it("fills the Executions page queries for the URL's chip, grouped by default", async () => {
@@ -234,14 +240,14 @@ describe("page route loaders", () => {
     await router.navigate({ href: "/execution?chip=OLD" });
     await settled(queryClient);
 
-    const list = executionListRequest(executionListParams("OLD", "latest", 1), "project-a");
+    const groups = executionGroupsRequest(executionListParams("OLD", "latest", 1), "project-a");
     expectCached(queryClient, [
       getListChipsQueryKey(),
-      list.groupedQueryKey,
+      groups.queryKey,
       getGetChipDatesQueryKey("OLD"),
       getGetExecutionActivityQueryKey(executionActivityParams("OLD", DEFAULT_ACTIVITY_WINDOW)),
     ]);
-    expect(list.groupedQueryKey).toEqual([
+    expect(groups.queryKey).toEqual([
       "/executions/groups",
       { chip_id: "OLD", skip: 0, limit: 20 },
       "project-a",
@@ -259,7 +265,7 @@ describe("page route loaders", () => {
     expect(params).toMatchObject({ skip: 20, limit: 20, date: "20260101" });
     expectCached(queryClient, [
       getListChipsQueryKey(),
-      executionListRequest(params, "project-a").flatQueryKey,
+      scopedQueryKey("project-a", getListExecutionsQueryKey(params)),
       getGetChipDatesQueryKey("64Q"),
       getGetExecutionActivityQueryKey(executionActivityParams("64Q", DEFAULT_ACTIVITY_WINDOW)),
     ]);
@@ -273,7 +279,7 @@ describe("page route loaders", () => {
 
     expect(
       queryClient.getQueryState(
-        executionListRequest(executionListParams("64Q", "latest", 1), "project-a").groupedQueryKey,
+        executionGroupsRequest(executionListParams("64Q", "latest", 1), "project-a").queryKey,
       )?.status,
     ).toBe("success");
   });
@@ -301,12 +307,12 @@ describe("page route loaders", () => {
     const { result } = renderHook(
       () => {
         const params = executionListParams("64Q", "latest", 1);
-        const list = executionListRequest(params, "project-a");
+        const groups = executionGroupsRequest(params, "project-a");
         return [
           useListChips(),
           useListExecutionGroups(params, {
-            query: { queryKey: list.groupedQueryKey },
-            request: list.request,
+            query: { queryKey: groups.queryKey },
+            request: groups.request,
           }),
           useGetChipDates("64Q"),
           useGetExecutionActivity(executionActivityParams("64Q", DEFAULT_ACTIVITY_WINDOW)),
@@ -345,8 +351,25 @@ describe("page route loaders", () => {
     expectCached(queryClient, [
       getGetTaskFileSettingsQueryKey(),
       getListTaskInfoQueryKey({ backend: "qubex" }),
-      getListTaskResultsQueryKey({ status: "failed", chip_id: "64Q", skip: 50, limit: 50 }),
+      scopedQueryKey(
+        "project-a",
+        getListTaskResultsQueryKey({ status: "failed", chip_id: "64Q", skip: 50, limit: 50 }),
+      ),
     ]);
+  });
+
+  it("leaves the Classic list out when the Task results URL opens the compact view", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/task-results?view=compact&qid=1" });
+    await router.navigate({ href: "/task-results?view=compact&qid=12" });
+    await settled(queryClient);
+
+    expectCached(queryClient, [
+      getGetTaskFileSettingsQueryKey(),
+      getListTaskInfoQueryKey({ backend: "qubex" }),
+    ]);
+    expect(requests.filter((request) => request.url === "/task-results")).toEqual([]);
   });
 
   it("serves the pages' own queries from the prefetched cache without a second request", async () => {
@@ -364,11 +387,14 @@ describe("page route loaders", () => {
     const { result } = renderHook(
       () => {
         const activity = homeActivityRequest("project-a");
+        const params = taskResultsListParams(
+          readTaskResultFilters(search),
+          readTaskResultsSkip(search),
+        );
         return [
-          useListTaskResults(
-            taskResultsListParams(readTaskResultFilters(search), readTaskResultsSkip(search)),
-            { query: { staleTime: TASK_RESULTS_STALE_TIME_MS } },
-          ),
+          useListTaskResults(params, {
+            query: scopedTaskResultsListQueryOptions("project-a", params),
+          }),
           useListChips({ query: { staleTime: HOME_STALE_TIME_MS.chips } }),
           useGetExecutionActivity(activity.params, {
             query: { queryKey: activity.queryKey, staleTime: HOME_STALE_TIME_MS.activity },
@@ -597,10 +623,29 @@ describe("detail and analysis route loaders", () => {
     await settled(queryClient);
 
     expectCached(queryClient, [
-      getGetTaskResultQueryKey("task-1"),
+      scopedQueryKey("project-a", getGetTaskResultQueryKey("task-1")),
       getGetTaskFileSettingsQueryKey(),
       getListTaskInfoQueryKey({ backend: "qubex" }),
     ]);
+  });
+
+  it("serves the detail pages' own queries from the prefetched cache", async () => {
+    const { queryClient, router } = setup();
+
+    await router.navigate({ href: "/execution/64Q/exec-1" });
+    await router.navigate({ href: "/task-results/task-1" });
+    await settled(queryClient);
+    const prefetched = requests.length;
+
+    // Rendered before the provider has chosen a project, as on a page load.
+    const { result } = renderHook(
+      () => [useBrowseExecution("exec-1"), useBrowseTaskResult("task-1")],
+      { wrapper: wrapperFor(queryClient) },
+    );
+
+    expect(result.current.every((query) => query.data && !query.isLoading)).toBe(true);
+    await settled(queryClient);
+    expect(requests).toHaveLength(prefetched);
   });
 
   it("fills the Workflow page's flow list and schedules", async () => {

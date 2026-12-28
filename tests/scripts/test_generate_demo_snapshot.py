@@ -255,6 +255,9 @@ def test_demo_turns_off_server_features(script: Any) -> None:
     assert agent["chat_models"] == []
 
 
+WEBP = b"RIFF\x00\xffWEBP"
+
+
 @pytest.fixture
 def recorder(script: Any, writer: Any) -> Any:
     def answer(request: httpx.Request) -> httpx.Response:
@@ -266,6 +269,11 @@ def recorder(script: Any, writer: Any) -> Any:
             return httpx.Response(200, json={"posts": [], "total": 0})
         if path == "/cooldowns":
             return httpx.Response(200, json={"cooldowns": [{"id": "c1"}]})
+        if path == "/task-results/t1/figures/0":
+            return httpx.Response(200, content=WEBP, headers={"content-type": "image/webp"})
+        if path == "/task-results/t2/figures/0":
+            svg = b"<svg><!-- /Users/alice/run --></svg>"
+            return httpx.Response(200, content=svg, headers={"content-type": "image/svg+xml"})
         if path == "/provenance/lineage/t1:0:e1":
             return httpx.Response(200, json={"nodes": []})
         return httpx.Response(404, json={"detail": "missing"})
@@ -308,12 +316,98 @@ def test_recorder_encodes_entity_ids(recorder: Any, writer: Any) -> None:
     assert list(writer.entries) == ["/provenance/lineage/t1:0:e1?max_depth=1"]
 
 
+def test_recorder_keeps_images_as_files_of_their_type(recorder: Any, writer: Any) -> None:
+    for task_id in ("t1", "t2", "missing"):
+        recorder.try_image(f"/task-results/{task_id}/figures/0", {"variant": "thumbnail"})
+
+    # A static host tells the media type of a file by its suffix.
+    webp = writer.entries["/task-results/t1/figures/0?variant=thumbnail"]
+    assert webp["contentType"] == "image/webp"
+    assert webp["file"].endswith(".webp")
+    assert (writer.root / webp["file"]).read_bytes() == WEBP
+    svg = writer.entries["/task-results/t2/figures/0?variant=thumbnail"]
+    assert svg["file"].endswith(".svg")
+    assert (writer.root / svg["file"]).read_text() == "<svg><!-- /qdash/run --></svg>"
+    assert recorder.missing == 1
+    assert len(writer.entries) == 2
+
+
+def test_task_results_record_latest_summaries_with_their_thumbnails(
+    script: Any, writer: Any
+) -> None:
+    """The chip page reads summaries, cell thumbnails, and the selected result by its ID."""
+    requested: list[str] = []
+    # As sparse as a summary gets; `/latest` would list its figure paths.
+    summary = {"task_id": "t9", "name": "CheckRabi", "figure_count": 1, "warnings": []}
+    empty = {"task_id": None, "name": "CheckRabi", "figure_count": 0, "warnings": []}
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api")
+        requested.append(path)
+        if path == "/task-files/settings":
+            return httpx.Response(200, json={"default_backend": "qubex_emulator"})
+        if path == "/task-files/tasks":
+            return httpx.Response(200, json={"tasks": [{"name": "CheckRabi"}]})
+        if path == "/task-results":
+            return httpx.Response(200, json={"items": [], "total": 0})
+        if path == "/task-results/qubits/latest/summary":
+            return httpx.Response(200, json={"result": {"0": summary, "1": empty}})
+        if path == "/task-results/couplings/latest/summary":
+            return httpx.Response(200, json={"result": {"0-1": empty}})
+        if path == "/task-results/t9/figures/0":
+            return httpx.Response(200, content=WEBP, headers={"content-type": "image/webp"})
+        if path == "/tasks/t9/result":
+            return httpx.Response(200, json={"task_id": "t9"})
+        return httpx.Response(404, json={"detail": "missing"})
+
+    client = httpx.Client(base_url="http://test/api", transport=httpx.MockTransport(answer))
+    recorder = script.Recorder(client, writer)
+    # No recorded execution lists t9, yet the inspector can open it.
+    details = script.record_task_results(recorder, "c", ["0", "1"], [], [])
+
+    assert details == [{"task_id": "t9"}]
+    assert "/task-results/qubits/latest" not in requested
+    assert "/task-results/qubits/latest/summary?chip_id=c&task=CheckRabi" in writer.entries
+    assert "/task-results/t9/figures/0?variant=thumbnail" in writer.entries
+    # Only the answer without a result holds for other tasks too.
+    assert "/task-results/qubits/latest/summary" not in writer.entries
+    assert writer.entries["/task-results/couplings/latest/summary"]["anyQuery"] is True
+
+
 def test_recorder_joins_the_pages_of_a_list_the_ui_filters(recorder: Any, writer: Any) -> None:
     recorder.all_items("/task-results", {"chip_id": "c"}, 1)
 
     assert list(writer.entries) == ["/task-results"]
     assert recorded(writer, "/task-results")["items"] == [0, 1, 2, 3, 4]
     assert recorded(writer, "/task-results")["total"] == 5
+
+
+def test_records_the_metric_series_the_history_modals_read(script: Any, writer: Any) -> None:
+    answers: dict[str, Any] = {
+        "/chips/c": {},
+        "/chips/c/dates": {"data": []},
+        "/chips/c/muxes": {"muxes": {}},
+        "/chips/c/qubits": {"qubits": []},
+        "/chips/c/couplings": {"couplings": []},
+        "/metrics/chips/c/metrics": {
+            "qubit_metrics": {"t1": {"0": {}}},
+            "coupling_metrics": {"zx90_gate_fidelity": {"0-1": {}}},
+        },
+        "/metrics/chips/c/qubits/0/series": {"points": []},
+        "/metrics/chips/c/couplings/0-1/series": {"points": []},
+    }
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        body = answers.get(request.url.path.removeprefix("/api"))
+        return httpx.Response(404 if body is None else 200, json=body)
+
+    client = httpx.Client(base_url="http://test/api", transport=httpx.MockTransport(answer))
+    script.record_chip(script.Recorder(client, writer), "c")
+
+    assert [key for key in writer.entries if "/series" in key or "/history" in key] == [
+        "/metrics/chips/c/qubits/0/series?limit=100&metric=t1&within_days=365",
+        "/metrics/chips/c/couplings/0-1/series?limit=100&metric=zx90_gate_fidelity&within_days=365",
+    ]
 
 
 def test_replaces_only_a_directory_marked_as_a_snapshot(script: Any, tmp_path: Path) -> None:

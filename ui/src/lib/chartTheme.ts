@@ -3,7 +3,7 @@ import type { Layout } from "plotly.js";
 import { sansFontFamily } from "@/lib/fonts";
 
 /**
- * One palette for every Plotly chart. The brand primary leads; the other series colors are muted
+ * One palette for every chart, drawn by Plotly or uPlot. The brand primary leads; the other series colors are muted
  * hues chosen to stay apart from each other and from the status colors, which are reserved for
  * pass/fail meaning. Chrome around the chart (grid, ticks, legend) comes from the neutral ramp.
  */

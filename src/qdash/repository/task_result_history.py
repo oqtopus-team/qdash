@@ -10,7 +10,7 @@ from collections.abc import Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, TypeAlias, TypeVar
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from qdash.common.config.path_resolver import to_portable_calib_data_paths
 from qdash.common.units.metrics import (
@@ -21,6 +21,7 @@ from qdash.common.units.metrics import (
 )
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.field_types import ElapsedSeconds, TimezoneAwareDatetime
+from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import (
     BaseTaskResultModel,
     TaskResultInputParameter,
@@ -47,11 +48,30 @@ ProjectionT = TypeVar("ProjectionT")
 TaskResultHistoryRecord: TypeAlias = TaskResultHistoryDocument
 
 
+# Counts the figures the API serves by index: the paths that are not blank.
+_COUNT_FIGURES = {
+    "$size": {
+        "$filter": {
+            "input": {"$ifNull": ["$figure_path", []]},
+            "as": "p",
+            "cond": {
+                "$and": [
+                    {"$eq": [{"$type": "$$p"}, "string"]},
+                    {"$gt": [{"$strLenCP": {"$trim": {"input": "$$p"}}}, 0]},
+                ]
+            },
+        }
+    }
+}
+
+
 class TaskResultListRow(BaseModel):
     """Projection of a task result to the fields an investigation list row shows.
 
-    Parameters, notes, figures and system info are left in MongoDB: a list page reads only
-    these, and the full document is read when one result is opened.
+    Parameters, notes, raw data and system info are left in MongoDB: a list page reads only
+    these, and the full document is read when one result is opened. MongoDB also reduces the
+    stack trace and the figure paths to what the row shows of them; ``stack_trace`` and
+    ``figure_path`` are set only on a row built from a full document.
     """
 
     task_id: str
@@ -63,10 +83,13 @@ class TaskResultListRow(BaseModel):
     user_id: str | None = None
     username: str = ""
     message: str | None = ""
+    has_stack_trace: bool | None = None
+    figure_count: int | None = None
     stack_trace: str | None = ""
     source_task_id: str | None = None
     invocation: TaskInvocation | None = None
     warnings: Annotated[list[TaskWarning] | None, Field(default_factory=list)]
+    figure_path: Annotated[list[str] | None, Field(default_factory=list)]
     start_at: TimezoneAwareDatetime = None
     end_at: TimezoneAwareDatetime = None
     elapsed_time: ElapsedSeconds = None
@@ -74,7 +97,7 @@ class TaskResultListRow(BaseModel):
     class Settings:
         """Read only the list fields."""
 
-        projection: ClassVar[dict[str, int]] = {
+        projection: ClassVar[dict[str, Any]] = {
             "_id": 0,
             "task_id": 1,
             "name": 1,
@@ -85,7 +108,8 @@ class TaskResultListRow(BaseModel):
             "user_id": 1,
             "username": 1,
             "message": 1,
-            "stack_trace": 1,
+            "has_stack_trace": {"$gt": [{"$strLenCP": {"$ifNull": ["$stack_trace", ""]}}, 0]},
+            "figure_count": _COUNT_FIGURES,
             "source_task_id": 1,
             "invocation": 1,
             "warnings": 1,
@@ -144,6 +168,110 @@ class MuxTaskRow(BaseModel):
             "warnings": 1,
             "backend": 1,
         }
+
+
+# Stored fields a latest-result summary is built from.
+_SUMMARY_STORED_FIELDS: dict[str, int] = {
+    "_id": 0,
+    "task_id": 1,
+    "execution_id": 1,
+    "qid": 1,
+    "name": 1,
+    "status": 1,
+    "message": 1,
+    "output_parameter_names": 1,
+    "start_at": 1,
+    "end_at": 1,
+    "elapsed_time": 1,
+    "task_type": 1,
+    # Not ``invocation.settings``, which can hold whole sweep arrays.
+    "invocation.step_id": 1,
+    "invocation.call_id": 1,
+    "invocation.plan_digest": 1,
+    "warnings": 1,
+}
+
+
+class TaskResultSummaryRow(BaseModel):
+    """Projection of a task result to the fields a chip-wide latest-result summary shows.
+
+    Parameters, call settings, notes, artifact paths, the stack trace and system info stay in
+    MongoDB, which also reduces the figure paths to their count.
+    """
+
+    task_id: str
+    execution_id: str
+    qid: str = ""
+    name: str
+    status: str
+    message: str = ""
+    output_parameter_names: list[str] | None = None
+    figure_count: int = 0
+    start_at: TimezoneAwareDatetime = None
+    end_at: TimezoneAwareDatetime = None
+    elapsed_time: ElapsedSeconds = None
+    task_type: str | None = None
+    invocation: TaskInvocation | None = None
+    warnings: list[TaskWarning] = Field(default_factory=list)
+
+    class Settings:
+        """Read only the summary fields."""
+
+        projection: ClassVar[dict[str, Any]] = {
+            **_SUMMARY_STORED_FIELDS,
+            "figure_count": _COUNT_FIGURES,
+        }
+
+
+class MetricSeriesRow(BaseModel):
+    """Projection of a task result to one metric's record and where it came from.
+
+    ``output_parameters`` holds only the requested metric.
+    """
+
+    task_id: str
+    execution_id: str
+    name: str
+    output_parameters: dict[str, TaskResultOutputParameter] = Field(default_factory=dict)
+    start_at: TimezoneAwareDatetime = None
+    end_at: TimezoneAwareDatetime = None
+    # Only its creation time is read: it dates a result that has no start or end time.
+    system_info: SystemInfoModel
+    excluded: bool = False
+    excluded_reason: str = ""
+    excluded_by_user_id: str | None = None
+    excluded_by: str | None = None
+    excluded_at: datetime | None = None
+
+    @field_validator("output_parameters", mode="before")
+    @classmethod
+    def _drop_boolean_errors(cls, value: Any) -> Any:
+        """Read a boolean ``error`` as missing before the parameter model reads it as 0 or 1."""
+        if not isinstance(value, dict):
+            return value
+        return {
+            name: {**output, "error": None}
+            if isinstance(output, dict) and isinstance(output.get("error"), bool)
+            else output
+            for name, output in value.items()
+        }
+
+
+# Fields of ``MetricSeriesRow`` besides the metric itself.
+_METRIC_SERIES_FIELDS: dict[str, int] = {
+    "_id": 0,
+    "task_id": 1,
+    "execution_id": 1,
+    "name": 1,
+    "start_at": 1,
+    "end_at": 1,
+    "system_info.created_at": 1,
+    "excluded": 1,
+    "excluded_reason": 1,
+    "excluded_by_user_id": 1,
+    "excluded_by": 1,
+    "excluded_at": 1,
+}
 
 
 def _latest_per_qid_and_name(
@@ -400,6 +528,52 @@ class MongoTaskResultHistoryRepository:
             fields=MuxTaskRow.Settings.projection,
         )
         return TaskResultHistoryDocument.aggregate(pipeline, projection_model=MuxTaskRow).run()
+
+    def find_latest_summary_by_chip_and_qids(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        qids: list[str],
+        task_names: list[str],
+    ) -> list[TaskResultSummaryRow]:
+        """The latest result of each (qid, task name) pair, read as summaries.
+
+        Same selection as ``find_latest_by_chip_and_qids``, but only the summary fields leave
+        MongoDB, and the figures are counted there.
+        """
+        pipeline = _latest_per_qid_and_name(
+            project_id=project_id,
+            chip_id=chip_id,
+            qids=qids,
+            task_names=task_names,
+            # The figure paths must reach the final projection, which counts them.
+            fields={**_SUMMARY_STORED_FIELDS, "figure_path": 1},
+        )
+        return TaskResultHistoryDocument.aggregate(
+            pipeline, projection_model=TaskResultSummaryRow
+        ).run()
+
+    def find_metric_series(
+        self,
+        query: dict[str, Any],
+        *,
+        metric: str,
+        sort: list[tuple[str, SortDirection]],
+        limit: int | None = None,
+    ) -> list[MetricSeriesRow]:
+        """Find task results as ``find`` does, reading only ``metric`` of their outputs.
+
+        The other parameters, notes, artifact paths and stack traces stay in MongoDB.
+        """
+        if not metric or "." in metric or metric.startswith("$"):
+            # Not the name of one stored output; MongoDB rejects some of these as a field path.
+            return []
+        pipeline: list[dict[str, Any]] = [{"$match": query}, {"$sort": dict(sort)}]
+        if limit is not None and limit != 0:
+            pipeline.append({"$limit": limit})
+        pipeline.append({"$project": {**_METRIC_SERIES_FIELDS, f"output_parameters.{metric}": 1}})
+        return TaskResultHistoryDocument.aggregate(pipeline, projection_model=MetricSeriesRow).run()
 
     def find(
         self,

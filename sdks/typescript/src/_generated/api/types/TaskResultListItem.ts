@@ -16,6 +16,8 @@ export interface TaskResultListItem {
     username?: string | undefined;
     message?: string | undefined;
     has_stack_trace?: boolean | undefined;
+    /** Number of figures; each index below it names one under /task-results/{task_id}/figures/{figure_index} */
+    figure_count?: number | undefined;
     source_task_id?: (string | null) | undefined;
     /** Planned step and call this result executed; null for older results. */
     invocation?: (QDashApi.TaskInvocation | null) | undefined;

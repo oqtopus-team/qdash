@@ -1,6 +1,5 @@
-import { useGetQubitMetricHistory } from "@/client/metrics/metrics";
+import { useGetQubitMetricSeries } from "@/client/metrics/metrics";
 
-import type { MetricHistoryItem } from "./MetricHistoryView";
 import { TargetMetricHistoryModal } from "./TargetMetricHistoryModal";
 
 interface QubitMetricHistoryModalProps {
@@ -24,7 +23,7 @@ export function QubitMetricHistoryModal({
   startAt,
   endAt,
 }: QubitMetricHistoryModalProps) {
-  const { data, isLoading, isError } = useGetQubitMetricHistory(
+  const { data, isLoading, isError } = useGetQubitMetricSeries(
     chipId,
     qid,
     { metric: metricName, limit: 100, within_days: 365 },
@@ -47,7 +46,7 @@ export function QubitMetricHistoryModal({
       startAt={startAt}
       endAt={endAt}
       query={{
-        history: data?.data?.history as MetricHistoryItem[] | undefined,
+        points: data?.data?.points,
         isLoading,
         isError,
       }}

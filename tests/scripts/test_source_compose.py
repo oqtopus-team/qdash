@@ -419,6 +419,50 @@ def test_knowledge_pull_reads_only_its_settings_from_the_env_files(checkout: Pat
     assert result.stdout.splitlines()[-2:] == [clone, "backend="]
 
 
+@pytest.mark.parametrize(
+    ("dotenv", "shell", "created"),
+    [
+        ("", {}, "data/plugins/qubex"),
+        ("QDASH_HOME=./site\n", {}, "site/data/plugins/qubex"),
+        ("QDASH_HOME=~/site\n", {}, "../site/data/plugins/qubex"),
+        ("QDASH_HOME=./site\nCONFIG_PATH=./chips\n", {}, "chips"),
+        ("QDASH_HOME=./site\nQUBEX_CONFIG_PATH=./tree\nCONFIG_PATH=./chips\n", {}, "tree"),
+        ("QDASH_HOME=./site\n", {"QDASH_HOME": "./shell"}, "shell/data/plugins/qubex"),
+        (
+            "QDASH_HOME=./site\n",
+            {"COMPOSE_ENV_FILES": "other.env"},
+            "other/data/plugins/qubex",
+        ),
+    ],
+)
+def test_setup_plugins_creates_the_qubex_directory_compose_mounts(
+    checkout: Path, dotenv: str, shell: dict[str, str], created: str
+) -> None:
+    for command in ("uv", "bun"):
+        stub = checkout.parent / "bin" / command
+        stub.write_text("#!/bin/sh\n")
+        stub.chmod(0o755)
+    (checkout / ".env").write_text(dotenv)
+    (checkout / "other.env").write_text("QDASH_HOME=./other\n")
+    result = _task(checkout, "setup-plugins", shell)
+    assert result.returncode == 0, result.stderr
+    assert (checkout / created).is_dir()
+    assert (checkout / "data").exists() is created.startswith("data/")
+
+
+def test_setup_plugins_goes_on_without_a_directory_it_cannot_create(checkout: Path) -> None:
+    for command in ("uv", "bun"):
+        stub = checkout.parent / "bin" / command
+        stub.write_text(f'#!/bin/sh\necho "{command} $*"\n')
+        stub.chmod(0o755)
+    (checkout / "blocked").write_text("a file")
+    (checkout / ".env").write_text("QDASH_HOME=./blocked\n")
+    result = _task(checkout, "setup-plugins", {})
+    assert result.returncode == 0, result.stderr
+    assert "warning: create ./blocked/data/plugins/qubex by hand" in result.stderr
+    assert "bun install --frozen-lockfile" in result.stdout
+
+
 MISSING_ENV_FILE = "COMPOSE_ENV_FILES names 'missing.env', which is not a file"
 
 

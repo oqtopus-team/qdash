@@ -2,9 +2,8 @@ import { useMemo, useState } from "react";
 
 import { ArrowRightLeft } from "lucide-react";
 
-import { useGetCouplingMetricHistory } from "@/client/metrics/metrics";
+import { useGetCouplingMetricSeries } from "@/client/metrics/metrics";
 
-import type { MetricHistoryItem } from "./MetricHistoryView";
 import { TargetMetricHistoryModal } from "./TargetMetricHistoryModal";
 
 interface CouplingMetricHistoryModalProps {
@@ -37,7 +36,7 @@ export function CouplingMetricHistoryModal({
   }, [couplingId]);
   const activeCouplingId = isReversed ? reversedCouplingId : couplingId;
 
-  const { data, isLoading, isError } = useGetCouplingMetricHistory(
+  const { data, isLoading, isError } = useGetCouplingMetricSeries(
     chipId,
     activeCouplingId,
     { metric: metricName, limit: 100, within_days: 365 },
@@ -73,7 +72,7 @@ export function CouplingMetricHistoryModal({
       startAt={startAt}
       endAt={endAt}
       query={{
-        history: data?.data?.history as MetricHistoryItem[] | undefined,
+        points: data?.data?.points,
         isLoading,
         isError,
       }}

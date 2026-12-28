@@ -53,6 +53,17 @@ CALIB_DATA_BASE: Path = Path("/app/calib_data")
 CALIB_DATA_PATH_ENV = "CALIB_DATA_PATH"
 """Environment variable naming the calibration data directory outside the container."""
 
+FIGURE_PREVIEW_CACHE_DIR_NAME = ".figure-preview-cache"
+"""Default directory of the API's resized figures, under the calibration data directory."""
+
+FIGURE_PREVIEW_CACHE_DIR_ENV = "QDASH_FIGURE_PREVIEW_CACHE_DIR"
+"""Environment variable naming another directory for them, or turning the disk cache off."""
+
+FIGURE_PREVIEW_CACHE_MARK = ".qdash-figprev"
+"""Part of the name of every file in that cache, so one is recognized wherever it was left."""
+
+_FIGURE_PREVIEW_CACHE_OFF = frozenset({"off", "none", "0"})
+
 WORKFLOW_DIR: Path = Path("/app/qdash/workflow")
 """Base directory for workflow module."""
 
@@ -129,3 +140,25 @@ def resolve_calib_data_base(environ: Mapping[str, str] | None = None) -> Path:
     same name for the host directory the containers mount there.
     """
     return env_dir(CALIB_DATA_PATH_ENV, environ) or CALIB_DATA_BASE
+
+
+def resolve_figure_preview_cache_dir(environ: Mapping[str, str] | None = None) -> Path | None:
+    """The directory of the resized figures the API keeps on disk, or None when turned off.
+
+    ``QDASH_FIGURE_PREVIEW_CACHE_DIR`` wins when set; ``off``, ``none``, or ``0`` turns the
+    cache off, and a relative path is read against the calibration data directory, because the
+    working directory of the API differs between deployments. Otherwise the cache lives in
+    ``.figure-preview-cache`` under the calibration data directory. The environment is read on
+    every call.
+
+    Raises:
+        OSError: If the path cannot be looked up.
+        RuntimeError: If ``~user`` names no user, or, before Python 3.13, links form a loop.
+
+    """
+    value = (os.environ if environ is None else environ).get(FIGURE_PREVIEW_CACHE_DIR_ENV, "")
+    configured = value.strip()
+    if configured.lower() in _FIGURE_PREVIEW_CACHE_OFF:
+        return None
+    directory = Path(configured).expanduser() if configured else Path(FIGURE_PREVIEW_CACHE_DIR_NAME)
+    return (resolve_calib_data_base(environ) / directory).resolve()

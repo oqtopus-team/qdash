@@ -5,6 +5,7 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
+import type { ListTaskResultsSortOrder } from './listTaskResultsSortOrder';
 
 export type ListTaskResultsParams = {
 /**
@@ -59,7 +60,19 @@ skip?: number;
 /**
  * Maximum rows to return
  * @minimum 1
- * @maximum 100
+ * @maximum 500
  */
 limit?: number;
+/**
+ * Include status counts and total count. When false, they are not computed: status_counts is empty and total is the number of returned items.
+ */
+include_counts?: boolean;
+/**
+ * Sort direction by start_at
+ */
+sort_order?: ListTaskResultsSortOrder;
+/**
+ * Opaque pagination cursor from a previous response with the same filters and sort_order. The page starts after that response, and skip is ignored.
+ */
+cursor?: string | null;
 };

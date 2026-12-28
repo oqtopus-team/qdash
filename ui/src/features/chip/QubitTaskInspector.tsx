@@ -1,5 +1,5 @@
 import { AppLink } from "@/components/ui/AppLink";
-import type { Task } from "@/schemas";
+import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
 
 import { TaskInspectorPanel } from "./TaskInspectorPanel";
 
@@ -7,7 +7,7 @@ interface QubitTaskInspectorProps {
   chipId: string;
   qid: string;
   taskName: string;
-  task: Task | null;
+  task: ChipTaskRow | null;
   onOpenHistory: () => void;
   onClose: () => void;
 }

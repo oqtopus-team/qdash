@@ -12,9 +12,10 @@ import { z } from "zod";
 
 import { useUpdateCalibrationParameters } from "@/client/calibration/calibration";
 import { getGetChipQubitQueryKey, useGetChipQubit } from "@/client/chip/chip";
-import { getGetTaskResultQueryKey } from "@/client/task/task";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { PlotlyRenderer } from "@/components/charts/PlotlyRenderer";
+import { getProjectId } from "@/lib/auth/session";
+import { invalidateTaskResults } from "@/lib/browse/invalidation";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { executionFigureUrl } from "@/lib/utils/executionFiles";
 
@@ -77,7 +78,6 @@ export function SpectroscopyManualCorrection({
   const [baselines, setBaselines] = useState<Record<string, number | null> | null>(null);
   const [createdTaskId, setCreatedTaskId] = useState<string | null>(null);
   const [githubResult, setGithubResult] = useState<ManualParameterUpdateResponse | null>(null);
-  const queryClient = useQueryClient();
   const { data: qubitResponse } = useGetChipQubit(chipId, qid);
 
   const names = useMemo(() => spectroscopyCorrectionParameterNames(taskName), [taskName]);
@@ -96,13 +96,11 @@ export function SpectroscopyManualCorrection({
     );
   };
 
-  /** Shows the saved correction and refreshes the qubit and source result. */
+  /** Shows the saved correction. */
   const handleSaved = (response: ManualParameterUpdateResponse) => {
     setGithubResult(response);
     setBaselines(null);
     setCreatedTaskId(response.task_id);
-    void queryClient.invalidateQueries({ queryKey: getGetChipQubitQueryKey(chipId, qid) });
-    void queryClient.invalidateQueries({ queryKey: getGetTaskResultQueryKey(taskId) });
   };
 
   if (!baselines) {
@@ -192,7 +190,20 @@ function SpectroscopyCorrectionEditor({
   const [picking, setPicking] = useState(false);
   const [pendingPoint, setPendingPoint] = useState<PickedPoint | null>(null);
   const [selectedPoint, setSelectedPoint] = useState<PickedPoint | null>(null);
-  const mutation = useUpdateCalibrationParameters();
+  const queryClient = useQueryClient();
+  const mutation = useUpdateCalibrationParameters({
+    mutation: {
+      // The project the request is sent in; another one may be open when it is answered.
+      onMutate: () => ({ projectId: getProjectId() }),
+      // On the mutation rather than the call, so it also runs when the page was left meanwhile.
+      onSuccess: (_response, { data }, { projectId }) => {
+        void queryClient.invalidateQueries({
+          queryKey: getGetChipQubitQueryKey(data.chip_id, data.qid),
+        });
+        void invalidateTaskResults(queryClient, projectId, data.source_task_id);
+      },
+    },
+  });
 
   const schema = useMemo(() => spectroscopyCorrectionSchema(names, baselines), [names, baselines]);
   const {

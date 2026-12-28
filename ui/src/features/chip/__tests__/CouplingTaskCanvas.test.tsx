@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { executionFigureUrl } from "@/lib/utils/executionFiles";
@@ -12,11 +12,14 @@ import {
   loadAllFigures,
   squareChipTopology,
 } from "@/test/chipCanvas";
+import { deferred } from "@/test/deferred";
 import { renderWithRouter } from "@/test/router";
 
 import { CouplingTaskCanvas } from "../CouplingTaskCanvas";
 
-const { taskResults } = vi.hoisted(() => ({
+const { getTaskResultFigure, useGetTaskResult, taskResults } = vi.hoisted(() => ({
+  getTaskResultFigure: vi.fn(),
+  useGetTaskResult: vi.fn(),
   taskResults: { current: {} as Record<string, unknown> },
 }));
 
@@ -34,7 +37,15 @@ vi.mock("@/hooks/useCouplingTaskResults", () => ({
   }),
 }));
 
-vi.mock("@/client/task-result/task-result", () => ({ downloadFiguresAsZip: vi.fn() }));
+vi.mock("@/client/task-result/task-result", () => ({
+  downloadFiguresAsZip: vi.fn(),
+  getTaskResultFigure,
+}));
+vi.mock("@/client/task/task", () => ({
+  getTaskResult: vi.fn(),
+  getGetTaskResultQueryKey: (taskId: string) => [taskId],
+  useGetTaskResult,
+}));
 vi.mock("@/components/ui/Toast", () => ({ useToast: () => ({ error: vi.fn() }) }));
 vi.mock("@/components/charts/TaskFigure", () => ({
   TaskFigure: ({ path }: { path: string }) => <p data-testid="task-figure">{path}</p>,
@@ -237,5 +248,91 @@ describe("CouplingTaskCanvas", () => {
     expect(inspector()).not.toBeNull();
 
     await expectNoA11yViolations();
+  });
+});
+
+describe("CouplingTaskCanvas with summaries", () => {
+  let answers: (() => void)[] = [];
+
+  beforeEach(() => {
+    answers = [];
+    getTaskResultFigure.mockReset().mockImplementation((taskId: string) => {
+      const { promise, resolve } = deferred<{ data: Blob }>();
+      answers.push(() => resolve({ data: new Blob([taskId]) }));
+      return promise;
+    });
+    useGetTaskResult
+      .mockReset()
+      .mockReturnValue({ data: undefined, isFetching: true, refetch: vi.fn() });
+    let created = 0;
+    vi.spyOn(URL, "createObjectURL").mockImplementation(() => `blob:${created++}`);
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => undefined);
+    taskResults.current = Object.fromEntries(
+      Object.keys(results()).map((id) => [
+        id,
+        { task_id: `t${id}`, name: "CheckCR", status: "completed", figure_count: 1 },
+      ]),
+    );
+  });
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it("loads the thumbnails a few at a time, draws them, and frees them on unmount", async () => {
+    const { unmount } = renderCanvas();
+    expect(getTaskResultFigure).toHaveBeenCalledTimes(4);
+    expect(getTaskResultFigure).toHaveBeenCalledWith(
+      "t0-1",
+      0,
+      { variant: "thumbnail" },
+      expect.anything(),
+      expect.any(AbortSignal),
+    );
+
+    for (let answered = 0; answered < 264; answered += 1) {
+      // Never more than four requests are open.
+      expect(answers.length - answered).toBeLessThanOrEqual(4);
+      answers[answered]();
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+    }
+    loadAllFigures();
+
+    expect(getTaskResultFigure).toHaveBeenCalledTimes(264);
+    const { images } = lastCanvasFrame();
+    expect(images).toHaveLength(264);
+    expect(images.every((src) => src.startsWith("blob:"))).toBe(true);
+
+    unmount();
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(264);
+  });
+
+  it("replaces requests of couplings off screen with those on screen in a single move", async () => {
+    renderCanvas();
+    const before = getTaskResultFigure.mock.calls.map(([, , , , signal]) => signal as AbortSignal);
+
+    // Centers the last corner at a scale that no longer shows the first row.
+    jumpTo("142-143");
+    expect(before.every((signal) => signal.aborted)).toBe(true);
+    await act(async () => undefined);
+
+    const requested = getTaskResultFigure.mock.calls
+      .slice(before.length)
+      .map(([taskId]) => Number(String(taskId).slice(1).split("-")[0]));
+    expect(requested).toHaveLength(4);
+    expect(requested.every((qid) => Math.floor(qid / 12) >= 6)).toBe(true);
+  });
+
+  it("loads the full result of the selected coupling only", () => {
+    renderCanvas();
+    expect(useGetTaskResult).not.toHaveBeenCalled();
+
+    jumpTo("0-1");
+
+    expect(new Set(useGetTaskResult.mock.calls.map(([taskId]) => taskId))).toEqual(
+      new Set(["t0-1"]),
+    );
+    expect(within(inspector()!).getByText("completed")).toBeInTheDocument();
+    expect(within(inspector()!).getByRole("status")).toHaveTextContent("Loading parameters");
   });
 });

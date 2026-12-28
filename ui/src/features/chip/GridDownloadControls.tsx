@@ -43,7 +43,7 @@ export function GridDownloadControls({ download, onStart }: GridDownloadControls
       </button>
       <button
         className="btn btn-sm btn-primary"
-        onClick={() => download.setIsConfirmOpen(true)}
+        onClick={download.openConfirm}
         disabled={download.selectedIds.size === 0 || download.isDownloading}
       >
         {download.isDownloading ? (
@@ -69,9 +69,12 @@ export function GridDownloadConfirmModal({ download }: { download: GridArtifactD
       options={download.options}
       counts={download.counts}
       isSubmitting={download.isDownloading}
+      pendingCount={download.pendingCount}
+      failedCount={download.failedCount}
+      onRetryFailed={download.refreshFiles}
       onOptionsChange={download.setOptions}
       onConfirm={download.download}
-      onClose={() => download.setIsConfirmOpen(false)}
+      onClose={download.closeConfirm}
     />
   );
 }

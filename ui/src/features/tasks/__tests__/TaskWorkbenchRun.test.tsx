@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import type { TaskInfo, TaskResultResponse } from "@/schemas";
 import { TASKS_SEARCH_DEFAULTS, tasksSearchSchema } from "@/hooks/url-state/useTasksUrlState";
+import { setActiveProjectId } from "@/lib/auth/session";
 import { renderAtRoute } from "@/test/router";
 
 import { TaskWorkbench } from "../TaskWorkbench";
@@ -24,7 +25,8 @@ vi.mock("@/client/chip/chip", () => ({
   getChipCoupling: vi.fn(),
   getChipQubit: mocks.qubit,
 }));
-vi.mock("@/client/execution/execution", () => ({
+vi.mock("@/client/execution/execution", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/client/execution/execution")>()),
   checkExecutionAvailability: mocks.check,
   useGetExecution: mocks.execution,
   getGetExecutionLockStatusQueryKey: () => ["execution-lock"],
@@ -63,10 +65,8 @@ function renderWorkbench(
   taskOverrides: Partial<TaskInfo> = {},
   searchParams = "?chip=chip-1&target=0",
   sourceTask?: TaskResultResponse,
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
 ) {
-  const queryClient = new QueryClient({
-    defaultOptions: { queries: { retry: false } },
-  });
   return renderAtRoute(
     <QueryClientProvider client={queryClient}>
       <TaskWorkbench task={{ ...task, ...taskOverrides }} backend="qubex" sourceTask={sourceTask} />
@@ -95,6 +95,7 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  setActiveProjectId(null);
   vi.clearAllMocks();
 });
 
@@ -195,6 +196,51 @@ describe("TaskWorkbench run availability", () => {
       }),
     );
     expect(mocks.post).toHaveBeenCalledTimes(1);
+  });
+
+  it("reloads the lists and the source result when the run starts and when its result is in", async () => {
+    setActiveProjectId("project-1");
+    const queryClient = new QueryClient();
+    const stale = [
+      ["/executions", { chip_id: "source-chip" }],
+      ["/task-results", { limit: 5 }],
+      ["/tasks/source-task/result"],
+      ["browse", "project-1", "/executions", { chip_id: "source-chip" }],
+      ["browse", "project-1", "/task-results", { limit: 50 }],
+      ["browse", "project-1", "/tasks/source-task/result"],
+    ];
+    const otherProject = ["browse", "project-2", "/tasks/source-task/result"];
+    const fill = () =>
+      [...stale, otherProject].forEach((key) => queryClient.setQueryData(key, "cached"));
+    const invalidated = () => stale.map((key) => queryClient.getQueryState(key)?.isInvalidated);
+    const allStale = stale.map(() => true);
+    fill();
+    mocks.execution.mockImplementation((executionId: string) =>
+      executionId ? { data: { data: { status: "running", task: [] } } } : {},
+    );
+    const { rerender } = await renderWorkbench({}, undefined, source, queryClient);
+
+    fireEvent.click(screen.getByRole("button", { name: "Run task" }));
+    await waitFor(() => expect(invalidated()).toEqual(allStale));
+    await screen.findByRole("button", { name: "Running…" });
+
+    fill();
+    expect(invalidated()).not.toContain(true);
+    mocks.execution.mockReturnValue({
+      data: {
+        data: {
+          status: "completed",
+          task: [{ task_id: "new-task", name: task.name, qid: "2", status: "completed" }],
+        },
+      },
+    });
+    rerender(
+      <QueryClientProvider client={queryClient}>
+        <TaskWorkbench task={task} backend="qubex" sourceTask={source} />
+      </QueryClientProvider>,
+    );
+    await waitFor(() => expect(invalidated()).toEqual(allStale));
+    expect(queryClient.getQueryState(otherProject)?.isInvalidated).toBe(false);
   });
 
   it("runs a sweep parameter in its declared form as a bare value", async () => {
