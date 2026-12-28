@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -469,6 +470,24 @@ test("a skill directory with a file that is not loaded is a qdash:// resource on
       assert.equal(skills.read(`qdash://skills/${name}`).contents[0].text, main(name), name);
     }
   } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("an unreadable directory below the depth limit leaves its skill a qdash:// resource only", () => {
+  const root = mkdtempSync(join(tmpdir(), "qdash-mcp-unreadable-"));
+  const unreadable = join(root, "demo", "a", "b", "c", "d");
+  const main = ["---", ...DEMO, "---", ""].join("\n");
+  mkdirSync(unreadable, { recursive: true });
+  writeFileSync(join(root, "demo", "SKILL.md"), main);
+  try {
+    chmodSync(unreadable, 0o000);
+    const skills = loadSkillResources(root);
+    assert.equal(skills.read("qdash://skills/demo").contents[0].text, main);
+    assert.deepEqual(skills.skills, []);
+    assert.equal(skills.read("skill://demo/SKILL.md"), undefined);
+  } finally {
+    chmodSync(unreadable, 0o700);
     rmSync(root, { recursive: true, force: true });
   }
 });

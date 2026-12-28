@@ -125,13 +125,18 @@ function markdownFiles(
   depth: number,
   skipped: string[],
 ): string[] {
+  // Before the directory is read: one out of bounds may be unreadable, which must not throw.
+  if (depth > MAX_DEPTH) {
+    skipped.push(relative(root, directory));
+    return [];
+  }
   const files: string[] = [];
   for (const entry of readdirSync(directory, { withFileTypes: true }).sort((a, b) =>
     a.name.localeCompare(b.name),
   )) {
     const path = join(directory, entry.name);
     const stat = lstatSync(path);
-    if (depth > MAX_DEPTH || !PATH_SEGMENT.test(entry.name)) {
+    if (!PATH_SEGMENT.test(entry.name)) {
       skipped.push(relative(root, path));
     } else if (stat.isDirectory()) {
       files.push(...markdownFiles(root, path, depth + 1, skipped));
