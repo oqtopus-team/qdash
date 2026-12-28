@@ -1,7 +1,9 @@
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { Search, X } from "lucide-react";
+import { useIsPresent } from "motion/react";
 import { useRef } from "react";
 
+import { IconSwap } from "@/components/ui/IconSwap";
 import { appHotkeys } from "@/lib/appHotkeys";
 import { isCharacterShortcutBlocked } from "@/lib/utils/keyboard";
 
@@ -30,6 +32,23 @@ interface SearchInputProps {
    * Use this to control width, e.g. `"w-full max-w-sm"` or `"flex-1 max-w-sm"`.
    */
   className?: string;
+}
+
+function ClearButton({ onClear }: { onClear: () => void }) {
+  // The button outlives the query while it fades out; it must not take focus or clicks then.
+  const isPresent = useIsPresent();
+  return (
+    <button
+      type="button"
+      onClick={onClear}
+      inert={!isPresent}
+      aria-label="Clear search"
+      title="Clear search (Esc)"
+      className="btn btn-ghost btn-xs btn-square"
+    >
+      <X className="h-4 w-4" aria-hidden="true" />
+    </button>
+  );
 }
 
 /**
@@ -91,26 +110,20 @@ export function SearchInput({
           }
         }}
       />
-      <span className="flex h-6 w-6 shrink-0 items-center justify-center">
-        {value ? (
-          <button
-            type="button"
-            onClick={handleClear}
-            aria-label="Clear search"
-            title="Clear search (Esc)"
-            className="btn btn-ghost btn-xs btn-square"
-          >
-            <X className="h-4 w-4" aria-hidden="true" />
-          </button>
-        ) : (
-          <kbd
-            className="hidden rounded border border-base-300 px-1 text-xs text-base-content/60 sm:inline"
-            title="Press / to focus search; Esc to clear"
-            aria-hidden="true"
-          >
-            /
-          </kbd>
-        )}
+      <span className="relative flex h-6 w-6 shrink-0 items-center justify-center">
+        <IconSwap state={value ? "clear" : "hint"}>
+          {value ? (
+            <ClearButton onClear={handleClear} />
+          ) : (
+            <kbd
+              className="hidden rounded border border-base-300 px-1 text-xs text-base-content/60 sm:inline"
+              title="Press / to focus search; Esc to clear"
+              aria-hidden="true"
+            >
+              /
+            </kbd>
+          )}
+        </IconSwap>
       </span>
     </label>
   );

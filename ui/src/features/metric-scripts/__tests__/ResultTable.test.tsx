@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ResultTable, resultToCsv } from "../render/ResultTable";
+import { expectNoA11yViolations } from "@/test/a11y";
 import { evaluateResponse, pairCell } from "./fixtures";
 
 const mocks = vi.hoisted(() => ({ copyText: vi.fn(), success: vi.fn(), error: vi.fn() }));
@@ -66,6 +67,9 @@ describe("ResultTable", () => {
     fireEvent.click(screen.getByRole("button", { name: "Copy CSV" }));
 
     await waitFor(() => expect(mocks.success).toHaveBeenCalledWith("Copied as CSV"));
+    const button = screen.getByRole("button", { name: "Copy CSV" });
+    expect(button.querySelector('[data-icon="inline-start"] [data-state="copied"]')).not.toBeNull();
+    await expectNoA11yViolations();
     const csv = mocks.copyText.mock.calls[0][0] as string;
     const lines = csv.split("\n");
     expect(lines[0]).toBe("key,source,target,hops,value,unit,status,count,label");

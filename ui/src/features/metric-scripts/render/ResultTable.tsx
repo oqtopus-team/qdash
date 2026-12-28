@@ -1,9 +1,11 @@
 import { useMemo, useState } from "react";
 
-import { ArrowDown, ArrowUp, ChevronsUpDown, Copy } from "lucide-react";
+import { ArrowDown, ArrowUp, ChevronsUpDown } from "lucide-react";
 
 import type { MetricCell, MetricCellStatus, MetricScriptEvaluateResponse } from "@/schemas";
+import { CopyFeedbackIcon } from "@/components/ui/CopyFeedbackIcon";
 import { useToast } from "@/components/ui/Toast";
+import { useCopiedFeedback } from "@/hooks/useCopiedFeedback";
 import { copyText } from "@/lib/utils/clipboard";
 
 import { cellName, displayUnit, formatNumber, STATUS_LABELS } from "../format";
@@ -118,6 +120,7 @@ interface ResultTableProps {
 /** Sortable list of every cell of a result, with CSV export. */
 export function ResultTable({ result, cells = result.cells, onSelectCell }: ResultTableProps) {
   const toast = useToast();
+  const { copied, markCopied, resetCopied } = useCopiedFeedback();
   const [sort, setSort] = useState<{ key: SortKey; order: SortOrder }>({
     key: "key",
     order: "asc",
@@ -138,8 +141,10 @@ export function ResultTable({ result, cells = result.cells, onSelectCell }: Resu
   const handleCopy = async () => {
     try {
       await copyText(resultToCsv(sorted, result.metric.unit));
+      markCopied();
       toast.success("Copied as CSV");
     } catch {
+      resetCopied();
       toast.error("Failed to copy the table");
     }
   };
@@ -151,7 +156,7 @@ export function ResultTable({ result, cells = result.cells, onSelectCell }: Resu
           {sorted.length} {sorted.length === 1 ? "row" : "rows"}
         </span>
         <button type="button" className="btn btn-ghost btn-xs" onClick={handleCopy}>
-          <Copy data-icon="inline-start" aria-hidden="true" />
+          <CopyFeedbackIcon copied={copied} data-icon="inline-start" />
           Copy CSV
         </button>
       </div>

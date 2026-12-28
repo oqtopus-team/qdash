@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { Check, Copy, Info, Loader2, Play } from "lucide-react";
+import { Info, Loader2, Play } from "lucide-react";
 
+import { CopyFeedbackIcon } from "@/components/ui/CopyFeedbackIcon";
 import { PasswordField } from "@/components/ui/PasswordField";
 import { useToast } from "@/components/ui/Toast";
 import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
+import { useCopiedFeedback } from "@/hooks/useCopiedFeedback";
 import { API_BASE_URL } from "@/lib/api/baseUrl";
 import { copyText } from "@/lib/utils/clipboard";
 
@@ -59,9 +61,17 @@ export function ApiAccessTokenPanel() {
   const { accessToken } = useAuth();
   const { projectId } = useProject();
   const toast = useToast();
-  const [copied, setCopied] = useState(false);
-  const [copiedCurl, setCopiedCurl] = useState(false);
-  const [copiedResponse, setCopiedResponse] = useState(false);
+  const { copied, markCopied, resetCopied } = useCopiedFeedback();
+  const {
+    copied: copiedCurl,
+    markCopied: markCurlCopied,
+    resetCopied: resetCurlCopied,
+  } = useCopiedFeedback();
+  const {
+    copied: copiedResponse,
+    markCopied: markResponseCopied,
+    resetCopied: resetResponseCopied,
+  } = useCopiedFeedback();
   const [curlMode, setCurlMode] = useState<CurlMode>("standard");
   const [showToken, setShowToken] = useState(false);
   const [showCfSecret, setShowCfSecret] = useState(false);
@@ -115,22 +125,22 @@ export function ApiAccessTokenPanel() {
     try {
       await copyText(accessToken);
     } catch {
+      resetCopied();
       toast.error("Failed to copy token");
       return;
     }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+    markCopied();
   };
 
   const handleCopyCurl = async () => {
     try {
       await copyText(curlCommand);
     } catch {
+      resetCurlCopied();
       toast.error("Failed to copy curl command");
       return;
     }
-    setCopiedCurl(true);
-    setTimeout(() => setCopiedCurl(false), 2000);
+    markCurlCopied();
   };
 
   const handleCopyResponse = async () => {
@@ -138,16 +148,16 @@ export function ApiAccessTokenPanel() {
     try {
       await copyText(testResult.responseBody);
     } catch {
+      resetResponseCopied();
       toast.error("Failed to copy response");
       return;
     }
-    setCopiedResponse(true);
-    setTimeout(() => setCopiedResponse(false), 2000);
+    markResponseCopied();
   };
 
   const handleRunCurl = async () => {
     setIsTestingCurl(true);
-    setCopiedResponse(false);
+    resetResponseCopied();
     setTestResult(null);
 
     try {
@@ -217,7 +227,7 @@ export function ApiAccessTokenPanel() {
                 onClick={handleCopyToken}
                 type="button"
               >
-                {copied ? <Check data-icon="inline-start" /> : <Copy data-icon="inline-start" />}
+                <CopyFeedbackIcon copied={copied} tone="current" data-icon="inline-start" />
                 {copied ? "Copied!" : "Copy"}
               </button>
             </div>
@@ -329,13 +339,10 @@ export function ApiAccessTokenPanel() {
                 <button
                   className={`btn btn-xs sm:btn-sm ${copiedCurl ? "btn-success" : "btn-ghost"}`}
                   onClick={handleCopyCurl}
+                  aria-label="Copy curl command"
                   type="button"
                 >
-                  {copiedCurl ? (
-                    <Check data-icon="inline-start" />
-                  ) : (
-                    <Copy data-icon="inline-start" />
-                  )}
+                  <CopyFeedbackIcon copied={copiedCurl} tone="current" data-icon="inline-start" />
                   <span className="hidden sm:inline">{copiedCurl ? "Copied!" : "Copy"}</span>
                 </button>
               </div>
@@ -360,13 +367,14 @@ export function ApiAccessTokenPanel() {
                       copiedResponse ? "btn-success" : "btn-ghost"
                     }`}
                     onClick={handleCopyResponse}
+                    aria-label="Copy response"
                     type="button"
                   >
-                    {copiedResponse ? (
-                      <Check data-icon="inline-start" />
-                    ) : (
-                      <Copy data-icon="inline-start" />
-                    )}
+                    <CopyFeedbackIcon
+                      copied={copiedResponse}
+                      tone="current"
+                      data-icon="inline-start"
+                    />
                     <span className="hidden sm:inline">{copiedResponse ? "Copied!" : "Copy"}</span>
                   </button>
                 </div>

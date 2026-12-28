@@ -7,6 +7,8 @@ import { useId } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import { twMerge } from "tailwind-merge";
 
+import { IconSwap } from "@/components/ui/IconSwap";
+
 type NativeInputProps = Omit<
   ComponentPropsWithRef<"input">,
   "type" | "className" | "style" | "children" | "size" | "disabled"
@@ -92,12 +94,17 @@ export function PasswordField({
           aria-label={toggleLabel}
           className="btn btn-ghost btn-sm btn-square shrink-0 text-base-content/60 hover:text-base-content"
         >
-          <PasswordFieldPrimitive.ToggleIndicator match="off" className="flex">
-            <Eye size={16} />
-          </PasswordFieldPrimitive.ToggleIndicator>
-          <PasswordFieldPrimitive.ToggleIndicator match="on" className="flex">
-            <EyeOff size={16} />
-          </PasswordFieldPrimitive.ToggleIndicator>
+          <PasswordFieldPrimitive.ToggleIndicator
+            className="relative flex size-4"
+            // The render state covers uncontrolled visibility and the reset on form submit.
+            render={(props, { revealed }) => (
+              <span {...props}>
+                <IconSwap state={revealed ? "revealed" : "hidden"}>
+                  {revealed ? <EyeOff size={16} /> : <Eye size={16} />}
+                </IconSwap>
+              </span>
+            )}
+          />
         </PasswordFieldPrimitive.Toggle>
       </PasswordFieldPrimitive.Group>
     </PasswordFieldPrimitive.Root>

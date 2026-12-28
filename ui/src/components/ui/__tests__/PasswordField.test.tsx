@@ -36,7 +36,31 @@ function ControlledField({ onChange }: { onChange?: (visible: boolean) => void }
   );
 }
 
+/** States of the mounted icons; the previous one stays until its fade ends. */
+function icon() {
+  return Array.from(toggle().querySelectorAll("[data-state]"), (node) =>
+    node.getAttribute("data-state"),
+  );
+}
+
 describe("PasswordField", () => {
+  it("swaps the icon with the visibility, including the reset on submit", async () => {
+    render(
+      <form onSubmit={(event) => event.preventDefault()}>
+        <PasswordField label="Password" />
+      </form>,
+    );
+    expect(icon()).toEqual(["hidden"]);
+
+    fireEvent.click(toggle());
+    await waitFor(() => expect(icon()).toEqual(["revealed"]));
+    expect(toggle().querySelector("svg")?.closest("[aria-hidden='true']")).not.toBeNull();
+    await expectNoA11yViolations();
+
+    fireEvent.submit(input().closest("form")!);
+    await waitFor(() => expect(icon()).toEqual(["hidden"]));
+  });
+
   it("toggles visibility on its own when uncontrolled", async () => {
     render(<PasswordField label="Password" defaultValue="hunter2" />);
 

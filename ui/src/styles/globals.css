@@ -407,6 +407,22 @@ a.card:hover {
   }
 }
 
+/* The same crisp press as `.btn`. Pressing the text of a wrapping label presses its control too.
+   The border and shadow entries repeat the form element transitions this shorthand replaces. */
+@media (prefers-reduced-motion: no-preference) {
+  :is(.checkbox, .radio, .toggle) {
+    transition:
+      border-color 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      box-shadow 150ms cubic-bezier(0.4, 0, 0.2, 1),
+      transform 160ms var(--ease-out-quart);
+  }
+
+  :is(.checkbox, .radio, .toggle):active:not(:disabled) {
+    transform: scale(0.94);
+    transition-duration: 150ms, 150ms, 60ms;
+  }
+}
+
 /* ----------------------------------------
    Badge & Chip Styles - Rich
    ---------------------------------------- */

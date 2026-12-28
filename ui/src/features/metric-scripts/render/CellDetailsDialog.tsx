@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 
-import { Copy } from "lucide-react";
-
 import type { CellCheck, MetricCell, MetricInfo } from "@/schemas";
+import { CopyFeedbackIcon } from "@/components/ui/CopyFeedbackIcon";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { QubitTile } from "@/components/ui/QubitTile";
 import { useToast } from "@/components/ui/Toast";
+import { useCopiedFeedback } from "@/hooks/useCopiedFeedback";
 import { copyText } from "@/lib/utils/clipboard";
 import { formatDateTime } from "@/lib/utils/datetime";
 
@@ -83,6 +83,35 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   );
 }
 
+function CopyCellButton({
+  cell,
+  metric,
+}: {
+  cell: MetricCell;
+  metric: Pick<MetricInfo, "title" | "unit">;
+}) {
+  const toast = useToast();
+  const { copied, markCopied, resetCopied } = useCopiedFeedback();
+
+  const handleCopy = async () => {
+    try {
+      await copyText(cellReport(cell, metric));
+      markCopied();
+      toast.success("Copied cell details");
+    } catch {
+      resetCopied();
+      toast.error("Failed to copy cell details");
+    }
+  };
+
+  return (
+    <button type="button" className="btn" onClick={handleCopy}>
+      <CopyFeedbackIcon copied={copied} data-icon="inline-start" />
+      Copy all
+    </button>
+  );
+}
+
 interface CellDetailsDialogProps {
   cell: MetricCell | null;
   metric: Pick<MetricInfo, "title" | "unit">;
@@ -93,18 +122,7 @@ interface CellDetailsDialogProps {
 
 /** Selectable details of one evaluated qubit or directed pair. */
 export function CellDetailsDialog({ cell, metric, color, onOpenChange }: CellDetailsDialogProps) {
-  const toast = useToast();
   const unit = displayUnit(metric.unit);
-
-  const handleCopy = async () => {
-    if (!cell) return;
-    try {
-      await copyText(cellReport(cell, metric));
-      toast.success("Copied cell details");
-    } catch {
-      toast.error("Failed to copy cell details");
-    }
-  };
 
   const checks = cell?.assessment?.checks ?? [];
   const estimates = cell?.assessment?.estimates ?? [];
@@ -245,10 +263,7 @@ export function CellDetailsDialog({ cell, metric, color, onOpenChange }: CellDet
               <button type="button" className="btn btn-ghost" onClick={() => onOpenChange(false)}>
                 Close
               </button>
-              <button type="button" className="btn" onClick={handleCopy}>
-                <Copy data-icon="inline-start" aria-hidden="true" />
-                Copy all
-              </button>
+              <CopyCellButton cell={cell} metric={metric} />
             </div>
           </div>
         )}
