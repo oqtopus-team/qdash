@@ -46,6 +46,7 @@ class UserDocument(Document):
     avatar_key: Annotated[
         str | None, Field(default=None, description="The selected avatar preset key")
     ]
+    mcp_access_identity: str | None = Field(default=None, repr=False)
     agent_instructions: str | None = Field(
         default=None,
         # Legacy stored field name from the Copilot era, so saved instructions stay readable.
@@ -91,6 +92,12 @@ class UserDocument(Document):
                 unique=True,
                 partialFilterExpression={"user_id": {"$type": "string"}},
                 name="user_id_unique_idx",
+            ),
+            IndexModel(
+                [("mcp_access_identity", ASCENDING)],
+                unique=True,
+                partialFilterExpression={"mcp_access_identity": {"$type": "string"}},
+                name="mcp_access_identity_unique",
             ),
             IndexModel([("username", ASCENDING)], unique=True),
             IndexModel([("access_token", ASCENDING)], unique=True),

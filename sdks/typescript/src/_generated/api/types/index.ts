@@ -386,6 +386,7 @@ export * from "./ManualEditItemValue.js";
 export * from "./ManualEditsResponse.js";
 export * from "./ManualParameterUpdateResponse.js";
 export * from "./MarkNotificationsReadResponse.js";
+export * from "./McpAccessStatus.js";
 export * from "./McpUsageEvent.js";
 export * from "./McpUsageEventErrorCode.js";
 export * from "./McpUsageEventOutcome.js";

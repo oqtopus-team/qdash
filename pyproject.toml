@@ -58,6 +58,7 @@ dependencies = [
     # Ships qdash.calibration, the calibration definitions the datamodel and worker share
     # with SDK users.
     "qdash-sdk",
+    "pyjwt[crypto]>=2.12.1,<3",
 ]
 
 # The qdash command; it also runs qdash-sdk's `qdash config` subcommands, so qdash-sdk ships

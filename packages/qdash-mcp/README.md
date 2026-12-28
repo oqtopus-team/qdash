@@ -16,9 +16,11 @@ runs in two modes:
   QDash client configuration, the same `~/.config/qdash/config.toml` profiles pi CLI and the SDKs
   use.
 
-Cloud-hosted OAuth-only connectors (such as standard ChatGPT Web/App chat connectors and Claude.ai
-Web) are not supported yet because QDash Remote MCP authenticates with a Bearer token rather than
-OAuth 2.1.
+For browser login in Codex, see the [Cloudflare Managed OAuth overlay](../../deploy/README.md#optional-read-only-mcp-with-cloudflare-managed-oauth).
+It runs a separate `serve` process with `QDASH_MCP_ACCESS_HOST` set. On this listener,
+`/mcp/<project-id>` selects a project and `/mcp` uses the account default. Both accept
+only a Cloudflare assertion verified by the private QDash API. The regular bearer endpoint
+and local stdio configuration below are independent of that listener.
 
 The server keeps no tool code of its own. It offers the tools of
 [`@oqtopus-team/pi-qdash`](../pi-qdash/), the same definitions and handlers that pi CLI and

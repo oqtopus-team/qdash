@@ -672,6 +672,12 @@ def test_other_paths_under_renamed_pages_reach_the_ui(proxy: dict[str, Any], pat
     assert json.loads(body) == {**json.loads(body), "service": "ui", "path": path}
 
 
+@pytest.mark.parametrize("path", ["/api/auth/me", "/mcp"])
+def test_delegated_credentials_stay_off_public_routes(proxy: dict[str, Any], path: str) -> None:
+    status, _, _ = request(proxy, path, headers={"Authorization": "Bearer cfmcp.test.only.fixture"})
+    assert status == 403
+
+
 def test_api_post_body_reaches_the_api(proxy: dict[str, Any]) -> None:
     """API requests are not gated by Caddy and keep their body."""
     status, _headers, body = request(proxy, "/api/auth/login", method="POST", body="a=1")

@@ -41,6 +41,13 @@ redir /knowledge/files /knowledge{?query} 307
 @taskKnowledgeTopic path_regexp taskKnowledge ^/task-knowledge/([A-Za-z0-9._~-]+)$
 redir @taskKnowledgeTopic /knowledge/{re.taskKnowledge.1}{?query} 308
 
+# The delegated bearer belongs only on the private Access MCP to API hop.
+# Never accept one from a client on the public API or the ordinary MCP endpoint.
+@delegated header_regexp Authorization (?i)^bearer[[:space:]]+cfmcp[.]
+handle @delegated {
+	respond 403
+}
+
 @api path /api /api/*
 handle @api {
 	# The API keeps the /api prefix: its root_path removes it for routing and

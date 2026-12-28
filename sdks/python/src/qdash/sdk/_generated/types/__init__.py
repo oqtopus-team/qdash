@@ -399,6 +399,7 @@ from .manual_edit_item_value import ManualEditItemValue
 from .manual_edits_response import ManualEditsResponse
 from .manual_parameter_update_response import ManualParameterUpdateResponse
 from .mark_notifications_read_response import MarkNotificationsReadResponse
+from .mcp_access_status import McpAccessStatus
 from .mcp_usage_event import McpUsageEvent
 from .mcp_usage_event_error_code import McpUsageEventErrorCode
 from .mcp_usage_event_outcome import McpUsageEventOutcome
@@ -1106,6 +1107,7 @@ __all__ = [
     "ManualEditsResponse",
     "ManualParameterUpdateResponse",
     "MarkNotificationsReadResponse",
+    "McpAccessStatus",
     "McpUsageEvent",
     "McpUsageEventErrorCode",
     "McpUsageEventOutcome",

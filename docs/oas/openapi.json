@@ -363,6 +363,82 @@
         ]
       }
     },
+    "/auth/me/mcp-access": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Show MCP account linking status",
+        "operationId": "getMcpAccess",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpAccessStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "put": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Link the signed-in Cloudflare user to QDash",
+        "operationId": "linkMcpAccess",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpAccessStatus"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Revoke the current MCP identity link",
+        "operationId": "unlinkMcpAccess",
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "Not found"
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/admin/config/reload": {
       "post": {
         "tags": [
@@ -42705,6 +42781,45 @@
         ],
         "title": "MarkNotificationsReadResponse",
         "description": "Number of notifications that changed to read."
+      },
+      "McpAccessStatus": {
+        "properties": {
+          "host": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Host"
+          },
+          "email": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email"
+          },
+          "linked": {
+            "type": "boolean",
+            "title": "Linked",
+            "default": false
+          },
+          "matches": {
+            "type": "boolean",
+            "title": "Matches",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "McpAccessStatus",
+        "description": "Account-specific setup state. Never includes the Access assertion."
       },
       "McpUsageEvent": {
         "properties": {

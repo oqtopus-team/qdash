@@ -4,8 +4,11 @@ from typing import TYPE_CHECKING, Annotated
 import bcrypt
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from starlette.requests import HTTPConnection
+from typing_extensions import override
 
 from qdash.api.lib.auth_cache import cached_user
+from qdash.api.lib.cloudflare_access import MCP_PREFIX, verified_identity
 from qdash.api.schemas.auth import User, UserInDB
 from qdash.datamodel.user import SystemRole
 from qdash.repository.user import MongoUserRepository
@@ -18,10 +21,26 @@ logger = logging.getLogger(__name__)
 BCRYPT_ROUNDS = 10
 BCRYPT_MAX_PASSWORD_BYTES = 72
 
+
+class _QDashBearer(HTTPBearer):
+    """Restrict delegated Access assertions to reads, even outside the MCP tool catalog."""
+
+    @override
+    async def __call__(self, request: HTTPConnection) -> HTTPAuthorizationCredentials | None:
+        auth = await super().__call__(request)
+        if (
+            auth
+            and auth.credentials.startswith(MCP_PREFIX)
+            and request.scope.get("method") != "GET"
+        ):
+            raise HTTPException(status_code=403, detail="Cloudflare MCP is read-only")
+        return auth
+
+
 # Bearer Token authentication scheme
 # Routes that depend on this scheme carry it as their OpenAPI security requirement; public
 # routes such as /auth/login declare none.
-bearer_scheme = HTTPBearer(
+bearer_scheme = _QDashBearer(
     scheme_name="BearerAuth",
     description="Bearer token authentication. Use the access_token from login response.",
     auto_error=False,
@@ -134,7 +153,17 @@ def _authenticated_user(
         )
 
     token = credentials.credentials
-    user = cached_user(token, lambda: _load_user_for_token(token))
+    if token.startswith(MCP_PREFIX):
+        # Recheck expiry, account status and revocation on every delegated read.
+        identity = verified_identity(token.removeprefix(MCP_PREFIX), web=False)
+        record = MongoUserRepository().find_one({"mcp_access_identity": identity.key})
+        if record is None or record.must_change_password:
+            raise HTTPException(
+                status_code=403, detail="Link your account in Settings > Agent Integration"
+            )
+        user = User.model_validate(record, from_attributes=True)
+    else:
+        user = cached_user(token, lambda: _load_user_for_token(token))
 
     if user is None:
         raise HTTPException(

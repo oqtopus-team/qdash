@@ -15,11 +15,29 @@ to copy a setup prompt pre-filled with your instance URL and active project ID.
 | **Remote MCP** (`/mcp`) <Badge text="Recommended for MCP" variant="note" /> | Claude Code, Codex (CLI and App), OpenCode, and Antigravity; always stays in sync with your QDash deployment | Streamable HTTP |
 | **Local stdio MCP** (`qdash-mcp`) | Desktop clients that cannot read HTTP headers from environment variables, such as Claude Desktop | Local stdio subprocess |
 
-Cloud-hosted OAuth-only connectors—such as standard ChatGPT Web/App chat connectors and Claude.ai
-Web—are not supported yet because QDash Remote MCP authenticates with a Bearer token rather than
-OAuth 2.1.
+The standard Remote MCP endpoint uses bearer tokens. Deployments with a dedicated Cloudflare
+Managed OAuth endpoint also offer browser sign-in for Codex.
 
-## Prerequisites
+## Connect Codex with Cloudflare
+
+If **Settings → Agent Integration** shows **Connect Codex**, use this read-only option.
+You need an existing QDash account and access to both Cloudflare applications.
+
+1. Select your project in QDash. Check the displayed account and Cloudflare email.
+2. Select **Link account and copy command**. For a linked account, select **Copy command**.
+3. Run the command in a terminal. Approve Codex in your browser with the same email.
+   Enter the emailed code if prompted. If the client skips login, run
+   `codex mcp login <server-name>` with the name from the copied command.
+4. Restart Codex and ask it to read `qdash://environment` on that server. Confirm the project
+   before asking for a single `qdash_list_chips` read.
+
+The link covers your account. The command selects the current project. You can repeat this
+for another project without linking again. **Disconnect Cloudflare from QDash** revokes
+delegated access for all projects on this instance. Your regular API token stays valid.
+
+For other clients or service tokens, expand **Other clients and manual setup**.
+
+## Prerequisites for manual setup
 
 - A QDash API token from **Settings → API Token**, exported under the name shown by your
   client setup (the manual examples use `QDASH_API_TOKEN`). Keep tokens in

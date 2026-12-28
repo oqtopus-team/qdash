@@ -103,3 +103,12 @@ class PasswordResetResponse(BaseModel):
 
     message: str
     initial_password: str
+
+
+class McpAccessStatus(BaseModel):
+    """Account-specific setup state. Never includes the Access assertion."""
+
+    host: str | None = None
+    email: str | None = None
+    linked: bool = False
+    matches: bool = False

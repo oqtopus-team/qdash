@@ -1,0 +1,25 @@
+# Optional overlay. Publish only behind a distinct Cloudflare Access application.
+# Keep the existing app and its service-token clients on the original port.
+services:
+  mcp-access:
+    image: ${QDASH_MCP_ACCESS_IMAGE:-ghcr.io/oqtopus-team/qdash-agent-runtime:${QDASH_VERSION:-latest}}
+    restart: unless-stopped
+    command: ["bun", "/app/packages/qdash-mcp/src/cli.ts", "serve", "--host", "0.0.0.0", "--port", "8003"]
+    ports:
+      - "127.0.0.1:${QDASH_CF_MCP_PORT:-18765}:8003"
+    environment:
+      QDASH_MCP_ACCESS_HOST: ${QDASH_CF_MCP_HOST:?Set the separate Access hostname}
+      QDASH_BASE_URL: http://api:${API_PORT:-5715}
+      QDASH_WEB_URL: ${CLIENT_URL:?Set the public QDash web URL}
+      ENV: ${ENV:-qdash}
+      QDASH_MCP_READ_ONLY: "1"
+      QDASH_MCP_FEEDBACK: "0"
+      QDASH_MCP_TELEMETRY: "0"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      - custom_net
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true

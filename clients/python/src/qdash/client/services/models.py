@@ -5034,6 +5034,17 @@ class MarkNotificationsReadResponse(BaseModel):
     updated: Annotated[int, Field(title="Updated")]
 
 
+class McpAccessStatus(BaseModel):
+    """
+    Account-specific setup state. Never includes the Access assertion.
+    """
+
+    host: Annotated[str | None, Field(title="Host")] = None
+    email: Annotated[str | None, Field(title="Email")] = None
+    linked: Annotated[bool, Field(title="Linked")] = False
+    matches: Annotated[bool, Field(title="Matches")] = False
+
+
 class Source2(StrEnum):
     """
     mcp for a call of the client, code_mode for one of a qdash_execute script

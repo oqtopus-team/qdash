@@ -3,14 +3,16 @@
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Form, Header, HTTPException, Response, status
+from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request, Response, status
 
 from qdash.api.dependencies import get_auth_service
 from qdash.api.dependencies.aliases import ProjectServiceDep
+from qdash.api.dependencies.auth import get_mcp_access_service
 from qdash.api.lib.auth import AdminUserDep, CurrentUserDep, authenticate_user
 from qdash.api.lib.prefect_access import is_prefect_read_request
 from qdash.api.schemas.auth import (
     DefaultProjectUpdate,
+    McpAccessStatus,
     PasswordChange,
     PasswordReset,
     PasswordResetResponse,
@@ -22,6 +24,7 @@ from qdash.api.schemas.auth import (
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.auth_service import AuthService
+from qdash.api.services.mcp_access import McpAccessService
 from qdash.datamodel.user import SystemRole
 
 logger = logging.getLogger(__name__)
@@ -317,3 +320,37 @@ def reset_password(
 
     """
     return auth_service.reset_password(admin.username, password_data)
+
+
+McpAccessDep = Annotated[McpAccessService, Depends(get_mcp_access_service)]
+
+
+@router.get(
+    "/me/mcp-access", operation_id="getMcpAccess", summary="Show MCP account linking status"
+)
+def get_mcp_access(
+    request: Request, response: Response, current_user: CurrentUserDep, service: McpAccessDep
+) -> McpAccessStatus:
+    response.headers["Cache-Control"] = "no-store"
+    return service.status(current_user, request.headers.get("cf-access-jwt-assertion", ""))
+
+
+@router.put(
+    "/me/mcp-access",
+    operation_id="linkMcpAccess",
+    summary="Link the signed-in Cloudflare user to QDash",
+)
+def link_mcp_access(
+    request: Request, current_user: CurrentUserDep, service: McpAccessDep
+) -> McpAccessStatus:
+    return service.link(current_user, request.headers.get("cf-access-jwt-assertion", ""))
+
+
+@router.delete(
+    "/me/mcp-access",
+    operation_id="unlinkMcpAccess",
+    status_code=204,
+    summary="Revoke the current MCP identity link",
+)
+def unlink_mcp_access(current_user: CurrentUserDep, service: McpAccessDep) -> None:
+    service.unlink(current_user)

@@ -16,10 +16,19 @@ import {
 } from "../agentIntegrationPrompts";
 
 const mocks = vi.hoisted(() => ({
+  access: vi.fn(),
+  link: vi.fn(),
+  unlink: vi.fn(),
   copyText: vi.fn(),
   error: vi.fn(),
   project: { projectId: "proj-1" as string | null },
 }));
+vi.mock("@/client/auth/auth", () => ({
+  useGetMcpAccess: mocks.access,
+  linkMcpAccess: mocks.link,
+  unlinkMcpAccess: mocks.unlink,
+}));
+vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ username: "alice" }) }));
 // AgentFeedbackSettings.test.tsx covers this section.
 vi.mock("../AgentFeedbackSettings", () => ({
   AgentFeedbackSettings: () => <h2>Agent feedback</h2>,
@@ -59,6 +68,7 @@ function stubOrigin(origin: string) {
 
 beforeEach(() => {
   vi.stubEnv("VITE_ENV", "");
+  mocks.access.mockReturnValue({});
   mocks.project.projectId = "proj-1";
   mocks.copyText.mockResolvedValue(undefined);
   stubOrigin("https://qdash.example.com");
@@ -73,6 +83,44 @@ afterEach(() => {
 });
 
 describe("AgentIntegrationPanel", () => {
+  it("links the signed-in account and copies a project-scoped command", async () => {
+    const status = {
+      host: "lobster-mcp.example.org",
+      email: "member@example.org",
+      linked: false,
+      matches: false,
+    };
+    const refetch = vi.fn();
+    mocks.access.mockReturnValue({ data: { data: status }, refetch });
+    mocks.link.mockResolvedValue({ data: { ...status, linked: true, matches: true } });
+    vi.stubEnv("VITE_ENV", "Lobster");
+    const { container } = renderPanel();
+    expect(mocks.link).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Link account and copy command" }));
+    await waitFor(() =>
+      expect(mocks.copyText).toHaveBeenCalledWith(
+        "codex mcp add qdash-lobster-proj-1 --url https://lobster-mcp.example.org/mcp/proj-1",
+      ),
+    );
+    expect(mocks.link).toHaveBeenCalledOnce();
+    await expectNoA11yViolations(container);
+  });
+
+  it("never copies a command for a mismatched identity and supports revocation", async () => {
+    const refetch = vi.fn();
+    mocks.access.mockReturnValue({
+      data: {
+        data: { host: "mcp.example.org", email: "other@example.org", linked: true, matches: false },
+      },
+      refetch,
+    });
+    renderPanel();
+    expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Disconnect Cloudflare/ }));
+    await waitFor(() => expect(refetch).toHaveBeenCalledOnce());
+    expect(mocks.unlink).toHaveBeenCalledOnce();
+  });
+
   it("recommends Pi first with a prompt for this QDash", async () => {
     const { container } = renderPanel();
 
