@@ -7,21 +7,22 @@ Run the checks for the area you changed, then the pre-push check before every pu
 
 | Changed area | Command | Details |
 | --- | --- | --- |
-| API | `task test-api` | [API tests](/developer-guide/api/testing/) |
-| Workflow | `task test-workflow` | [Workflow tests](/developer-guide/workflow/testing/) |
-| UI | `task test-ui` | [UI tests](/developer-guide/ui/testing/) |
-| Python client / SDK | `task test-client` / `task test-sdk` | [Client](/reference/clients/python/) |
-| TypeScript client / SDK | `task test-client-ts` / `task test-sdk-ts` | [Client](/reference/clients/typescript/) |
-| Pi extensions | `task ci-pi-packages` | [Packages](/developer-guide/agent/packages/) |
-| Agent runtime | `task ci-agent-runtime` | [Architecture](/developer-guide/agent/architecture/) |
-| Docs | `task check-docs`, `task check-docs-links` | [Writing guidelines](/developer-guide/docs-guidelines/) |
+| API | `mise run test-api` | [API tests](/developer-guide/api/testing/) |
+| Workflow | `mise run test-workflow` | [Workflow tests](/developer-guide/workflow/testing/) |
+| UI | `mise run test-ui` | [UI tests](/developer-guide/ui/testing/) |
+| Python client / SDK | `mise run test-client` / `mise run test-sdk` | [Client](/reference/clients/python/) |
+| TypeScript client / SDK | `mise run test-client-ts` / `mise run test-sdk-ts` | [Client](/reference/clients/typescript/) |
+| Pi extensions | `mise run ci-pi-packages` | [Packages](/developer-guide/agent/packages/) |
+| Agent runtime | `mise run ci-agent-runtime` | [Architecture](/developer-guide/agent/architecture/) |
+| Docs | `mise run check-docs`, `mise run check-docs-links` | [Writing guidelines](/developer-guide/docs-guidelines/) |
 
+In the DevContainer, run the same task names through `./scripts/ci.sh <task>`.
 For a focused Python test, use `uv run pytest path/to/test_file.py -v`.
-API contract changes also require `task generate` and tests for affected clients.
-Mermaid changes require `task check-docs-mermaid`.
+API contract changes also require `mise run generate` (`./scripts/generate.sh generate` in the DevContainer) and tests for affected clients.
+Mermaid changes require `mise run check-docs-mermaid`.
 
 Before pushing, follow [Development Flow](/developer-guide/development-flow/#before-pushing):
-run `mise run check` on the host, or `task check-affected` in the DevContainer.
+run `mise run check` on the host, or `./scripts/ci.sh check-affected` in the DevContainer.
 
 ## Checks on pull requests to develop
 

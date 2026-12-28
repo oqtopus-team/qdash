@@ -704,7 +704,10 @@ def main(argv: list[str] | None = None) -> int:
     status = run(plan, _run_step, dry_run=args.dry_run)
     verb = "planned" if args.dry_run else "finished"
     print(f"\ncheck-fast {verb} in {time.monotonic() - started:.1f}s.")
-    print("Run 'mise run check' (or 'task check-affected' in the DevContainer) before pushing.")
+    print(
+        "Run 'mise run check' (or './scripts/ci.sh check-affected' in the DevContainer) "
+        "before pushing."
+    )
     return status
 
 

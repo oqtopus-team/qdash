@@ -60,7 +60,7 @@ jobs:
           chmod +x "${binary}"
           echo "${install_dir}" >> "${GITHUB_PATH}"
 
-      # Same file set and policy (.hadolint.yaml) as `task lint-dockerfiles`.
+      # Same file set and policy (.hadolint.yaml) as `mise run lint-dockerfiles`.
       - name: Lint Dockerfiles
         shell: bash
         run: |

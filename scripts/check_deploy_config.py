@@ -2,6 +2,7 @@
 """Refuse a deploy whose ``.env`` still carries settings an earlier release's example set.
 
 - ``DEFAULT_BACKEND=fake`` names the retired ``fake`` backend.
+- ``config/app/backend.yaml`` without the ``config/app/plugins.yaml`` that replaced it.
 - ``CALIB_TASKS_PATH`` (or the legacy ``CALIBTASKS_PATH``) naming the checkout's
   ``src/qdash/workflow/calibtasks``, as the 1.11.0 ``.env.example`` did, hides the built-in
   tasks, which 1.12.0 ships in its plugins.
@@ -35,7 +36,7 @@ Each value is resolved the way Docker Compose resolves it: a variable set in the
 over ``.env``, even when it is empty, ``COMPOSE_ENV_FILES`` and ``COMPOSE_DISABLE_ENV_FILE``
 select the env files, and their values are read with Compose's quoting, comment, and ``${VAR}``
 interpolation rules. A relative path is relative to the project directory: the current directory,
-or that of the file ``--env-file`` names. Stdlib only, so the Taskfile can call it with any
+or that of the file ``--env-file`` names. Stdlib only, so a deploy can call it with any
 ``python3`` before ``uv`` syncs anything, and without Docker.
 """
 
@@ -59,6 +60,9 @@ RETIRED_BACKEND = "fake"
 MESSAGE = (
     "DEFAULT_BACKEND=fake is no longer supported. Set DEFAULT_BACKEND=qubex_emulator in .env "
     "(keep ENV unchanged to preserve existing Docker volumes)."
+)
+BACKEND_YAML_MESSAGE = (
+    "config/app/backend.yaml is no longer loaded; rename it to config/app/plugins.yaml"
 )
 LEGACY_TASKS_DIR = Path("src/qdash/workflow/calibtasks")
 TASKS_PATH_VARIABLES = ("CALIB_TASKS_PATH", "CALIBTASKS_PATH")
@@ -479,7 +483,7 @@ LEGACY_LAYOUT_MESSAGE = (
 MOVE_BY_SCRIPT = (
     "Move them to the new layout with the stack stopped (docker compose down):\n"
     "  bash scripts/migrate-layout.sh --dry-run\n"
-    "  bash scripts/migrate-layout.sh --execute   # or: task migrate-layout -- --execute"
+    "  bash scripts/migrate-layout.sh --execute   # or: mise run migrate-layout -- --execute"
 )
 MOVE_BY_HAND = (
     "Move them to the new layout by hand with the stack stopped (docker compose down). Do not run "
@@ -982,6 +986,14 @@ def backend_overlay_errors(project_dir: Path, files: Sequence[str]) -> list[str]
     return errors
 
 
+def backend_yaml_errors(project_dir: Path) -> list[str]:
+    """Return a message when the project configures its backends only in the retired file."""
+    app = project_dir / "config/app"
+    if (app / "backend.yaml").is_file() and not (app / "plugins.yaml").is_file():
+        return [BACKEND_YAML_MESSAGE]
+    return []
+
+
 def main(argv: list[str] | None = None) -> int:
     """Exit 1 with a migration hint for each retired setting in effect."""
     parser = argparse.ArgumentParser(
@@ -991,11 +1003,6 @@ def main(argv: list[str] | None = None) -> int:
         "--env-file",
         type=Path,
         help="read only this file, in its directory (default: the env files Compose reads here)",
-    )
-    parser.add_argument(
-        "--skip-default-backend",
-        action="store_true",
-        help="do not check DEFAULT_BACKEND, for a task that sets it itself",
     )
     parser.add_argument("--prebuilt", action="store_true", help="check the standard release images")
     parser.add_argument(
@@ -1018,23 +1025,23 @@ def main(argv: list[str] | None = None) -> int:
         project_dir = args.env_file.parent.resolve()
         env_files = [args.env_file]
     settings = compose_environment(env_files, os.environ)
-    errors = legacy_tasks_path_errors(project_dir, settings)
+    errors = backend_yaml_errors(project_dir)
+    errors += legacy_tasks_path_errors(project_dir, settings)
     errors += legacy_layout_errors(project_dir, env_files, settings, os.environ)
     files = args.file
     if not files and not args.prebuilt:
-        # `task deploy-image` names its own file with -f, so Compose ignores COMPOSE_FILE there.
+        # `mise run deploy-image` names its own file with -f, so Compose ignores COMPOSE_FILE there.
         files = compose_file_names(settings)
     errors += backend_overlay_errors(project_dir, files)
-    if not args.skip_default_backend:
-        backend = settings.get("DEFAULT_BACKEND")
-        if backend == RETIRED_BACKEND:
-            errors.insert(0, MESSAGE)
-        elif args.prebuilt and backend == "qubex_emulator":
-            errors.insert(
-                0,
-                "Standard prebuilt images omit qubex_emulator. Keep DEFAULT_BACKEND "
-                "and run task deploy-local to build the emulator from source.",
-            )
+    backend = settings.get("DEFAULT_BACKEND")
+    if backend == RETIRED_BACKEND:
+        errors.insert(0, MESSAGE)
+    elif args.prebuilt and backend == "qubex_emulator":
+        errors.insert(
+            0,
+            "Standard prebuilt images omit qubex_emulator. Keep DEFAULT_BACKEND and build the "
+            "emulator from source with ./scripts/deploy.sh (mise run deploy-local).",
+        )
     for error in errors:
         sys.stderr.write(error + "\n")
     return 1 if errors else 0

@@ -140,7 +140,7 @@ class ReleaseBinary:
     def guidance(self) -> str:
         """The ways on when there is no binary to download."""
         return (
-            f"Build it in a source checkout with `task {self.build_task}` and pass "
+            f"Build it in a source checkout with `mise run {self.build_task}` and pass "
             f"{self.path_option} (or set {self.path_env}), or start with {self.off_option} to "
             f"serve without {self.without}."
         )

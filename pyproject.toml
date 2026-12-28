@@ -450,7 +450,6 @@ dev = [
     "mongomock==4.3.0",
     # Starlette's TestClient uses httpx2 and warns when it falls back to httpx.
     "httpx2==2.18.0",
-    "go-task-bin>=3.41.0",
     "pyyaml==6.0.3",
     "types-pyyaml>=6.0.12.20250809",
     "types-python-dateutil>=2.9.0.20250809",

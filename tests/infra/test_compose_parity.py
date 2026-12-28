@@ -1,7 +1,7 @@
 """Check that the canonical, source-build, and deploy stacks stay interchangeable.
 
-compose.yaml is the canonical topology of published images. `task deploy-local` layers
-deploy/compose.build.yaml over it to build from source, and `task deploy-image` runs
+compose.yaml is the canonical topology of published images. `mise run deploy-local` layers
+deploy/compose.build.yaml over it to build from source, and `mise run deploy-image` runs
 deploy/compose.yaml with the repository root as the project directory. All read the same .env,
 so switching between them must keep the same Compose project, services, host data directories,
 configuration overrides, runtime environment, health checks, and sandboxing.
@@ -90,7 +90,7 @@ def render(
     project: Path | None = None,
     resolve_env_files: bool = False,
 ) -> dict[str, Any]:
-    """Render compose files as `task deploy-image` and `task deploy-local` run them.
+    """Render compose files as `mise run deploy-image` and `mise run deploy-local` run them.
 
     ``shell`` adds variables to the environment, which wins over the env file. ``project``
     renders another project directory with its own ``.env``, and ``resolve_env_files`` merges
@@ -189,7 +189,7 @@ def test_image_stacks_follow_the_registry_and_version(stack: str) -> None:
 def test_the_source_stack_builds_local_images_and_never_pulls_them(
     settings: dict[str, str], tag: str
 ) -> None:
-    """Even with a registry and version for `task deploy-image` in .env, source mode builds."""
+    """Even with a registry and version for `mise run deploy-image` in .env, source mode builds."""
     shell = {"QDASH_IMAGE_REGISTRY": "ghcr.io/oqtopus-team", **settings}
     services = render(STACKS["source"], *ALL_PROFILES, shell=shell)["services"]
     assert {name for name, service in services.items() if "build" in service} == set(QDASH_IMAGES)
@@ -354,7 +354,7 @@ def test_a_path_variable_wins_over_qdash_home(
 
 
 def test_the_emulator_mode_needs_only_docker_compose() -> None:
-    """The settings of `task deploy-local-emulator`, given to the source files directly."""
+    """The settings of `mise run deploy-local-emulator`, given to the source files directly."""
     shell = {"DEFAULT_BACKEND": "qubex_emulator", "ENV": "dev-fake"}
     compose = render(STACKS["source"], shell=shell)
     assert compose["name"] == "dev-fake"

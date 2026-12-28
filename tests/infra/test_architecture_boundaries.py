@@ -25,7 +25,7 @@ SRC_ROOT = REPO_ROOT / "src"
 QUBEX_PLUGIN_SRC = "plugins/qdash-qubex/src/qdash_qubex"
 QUBEX_EMULATOR_PLUGIN_SRC = "plugins/qdash-qubex-emulator/src/qdash_qubex_emulator"
 
-# Generated code is rewritten by `task generate`; it is not held to these rules.
+# Generated code is rewritten by `mise run generate`; it is not held to these rules.
 _GENERATED_DIRS = (
     "ui/src/client/",
     "ui/src/schemas/",

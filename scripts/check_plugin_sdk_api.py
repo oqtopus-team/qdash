@@ -735,7 +735,7 @@ def validate_snapshot(data: object, source: str) -> Snapshot:
     if snapshot.get("schema_version") != SCHEMA_VERSION:
         msg = (
             f"{source} has schema_version {snapshot.get('schema_version')!r}, not "
-            f"{SCHEMA_VERSION}; regenerate it with `task update-plugin-sdk-api-baseline`"
+            f"{SCHEMA_VERSION}; regenerate it with `mise run update-plugin-sdk-api-baseline`"
         )
         raise BaselineError(msg)
     symbols = snapshot.get("symbols")
@@ -765,7 +765,7 @@ def parse_snapshot(text: str, source: str) -> Snapshot:
 
 def load_snapshot(path: Path) -> Snapshot:
     if not path.is_file():
-        msg = f"missing baseline {path}; create it with `task update-plugin-sdk-api-baseline`"
+        msg = f"missing baseline {path}; create it with `mise run update-plugin-sdk-api-baseline`"
         raise BaselineError(msg)
     return parse_snapshot(path.read_text(encoding="utf-8"), str(path))
 
@@ -888,7 +888,7 @@ def _check(
         report = _breaking_report(changes, baseline, current, "the committed baseline")
         return _fail(
             f"{report}\nRestore compatibility, or, for an intended break, raise the major "
-            "PLUGIN_SDK_API_VERSION and run `task update-plugin-sdk-api-baseline`."
+            "PLUGIN_SDK_API_VERSION and run `mise run update-plugin-sdk-api-baseline`."
         )
     if base_ref is not None:
         try:
@@ -903,7 +903,7 @@ def _check(
             return _fail(
                 f"the baseline does not record the current API (differs for: "
                 f"{', '.join(stale) or 'sdk_api_version'}); run "
-                "`task update-plugin-sdk-api-baseline` and commit the reviewed diff"
+                "`mise run update-plugin-sdk-api-baseline` and commit the reviewed diff"
             )
     additions = compatible_additions(baseline, current)
     summary = (
@@ -915,7 +915,7 @@ def _check(
     if additions:
         summary += (
             f"; {len(additions)} new protected symbol(s) not yet in the baseline: "
-            f"{', '.join(additions)}. Run `task update-plugin-sdk-api-baseline` to protect them"
+            f"{', '.join(additions)}. Run `mise run update-plugin-sdk-api-baseline` to protect them"
         )
     sys.stdout.write(summary + "\n")
     return 0

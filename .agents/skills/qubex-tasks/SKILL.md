@@ -71,7 +71,7 @@ Subclass `QubexTask` from `qdash_qubex.tasks.base` under `src/qdash_qubex/tasks/
 3. Register new tasks in `plugins/qdash-qubex/src/qdash_qubex/tasks/registry.py` under the
    matching category tuple (which feeds `ALL_TASKS`).
 4. Regenerate both `qdash-qubex` and `qdash-qubex-emulator` catalogs from the repository root:
-   `mise exec -- task generate-task-catalog`
+   `mise run generate-task-catalog`
 5. Add or update unit tests (and batch tests when `batch_runner` is implemented) under
    `plugins/qdash-qubex/tests/tasks/`.
 6. Check whether `plugins/qdash-qubex-emulator/` needs a matching simulator or catalog update.
@@ -95,7 +95,7 @@ Run focused checks from the repository root during development (then run the ful
 `mise run check` before pushing, per `AGENTS.md`):
 
 ```bash
-mise exec -- task generate-task-catalog
+mise run generate-task-catalog
 mise exec -- uv run --no-sync pytest plugins/qdash-qubex/tests -q -n auto --dist loadgroup
 mise exec -- uv run --no-sync pytest tests/qdash/api/lib/test_task_catalog_manifest.py tests/qdash/api/services/flow/test_templates.py -q
 mise exec -- uv run --no-sync ruff check plugins/qdash-qubex

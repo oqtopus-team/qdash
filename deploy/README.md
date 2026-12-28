@@ -1,7 +1,7 @@
 # Deploy QDash from Prebuilt Images
 
 The files here run QDash from published container images. The host needs only Docker with Compose
-v2.24.4 or later: no Git checkout, mise, Task, Python, uv, or `qdash` command. Each release after
+v2.24.4 or later: no Git checkout, mise, Python, uv, or `qdash` command. Each release after
 v1.12 attaches them to its [GitHub Release](https://github.com/oqtopus-team/qdash/releases) as one
 bundle, `qdash-deploy_X.Y.Z.tar.gz`:
 
@@ -18,14 +18,14 @@ The bundle leaves out the experimental
 purpose: they have no published images, so they need a repository checkout that builds them.
 
 In the repository, the Compose files in `deploy/` are generated from the root `compose.yaml` and
-`plugins/qdash-<name>/deploy/compose.yaml` with `task generate-deploy-bundle`. They stay
+`plugins/qdash-<name>/deploy/compose.yaml` with `mise run generate-deploy-bundle`. They stay
 [downloadable one by one](#download-single-files) for existing installations while the bundle
 replaces them. `deploy/compose.build.yaml`, which builds the images from source, is for checkouts only.
 
 Prebuilt image deployment is a preview in v1.12, for staged evaluation. The standard images omit
 the Qubex emulator, which needs a
 [source build](https://oqtopus-team.github.io/qdash/user-guide/setup/qubex-emulator/). Until it stabilizes, deploy production and laboratory hardware
-installations from a source checkout with `task deploy-local` or `task deploy`, as
+installations from a source checkout with `./scripts/deploy.sh` (or `mise run deploy-local` / `mise run deploy`), as
 [Setup](https://oqtopus-team.github.io/qdash/user-guide/setup/#run-from-a-source-checkout)
 describes.
 
@@ -319,9 +319,9 @@ docker compose -f compose.yaml --profile agent up -d
 docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
 
-`task deploy-image` remains for existing setups. It checks the configuration, then runs this
-directory's `compose.yaml` with the repository root as the project directory; `task deploy-local`
-runs the source stack.
+`mise run deploy-image` remains for existing setups. It checks the configuration, then runs this
+directory's `compose.yaml` with the repository root as the project directory; `mise run deploy-local`
+(or `./scripts/deploy.sh`) runs the source stack.
 
 The published images are `latest` unless `.env` sets `QDASH_VERSION`; set it to the release your
 checkout is on, or to `beta` for a `develop` checkout.
@@ -335,7 +335,7 @@ release has already migrated the database.
 
 Earlier releases kept saved flows as files in the checkout, which only the source stack mounts.
 Before you first switch to the prebuilt images, or leave the checkout, deploy the new release
-from source once (`task deploy-local`), so the API copies those flows into MongoDB. Switch only
+from source once (`./scripts/deploy.sh` or `mise run deploy-local`), so the API copies those flows into MongoDB. Switch only
 after the `import-user-flows-to-mongodb-v1` entry of the `migration_ledger` collection is
 `completed` with `stats.files_missing` of 0; the
 [System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/#verify-the-deployment)

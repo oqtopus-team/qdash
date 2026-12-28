@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# The setup, check, and build tasks shared by the CI workflows, mise.toml, scripts/check_fast.py,
-# and Taskfile.yaml. Each task is a task_<name> function below, with - written as _.
+# The setup, check, test, build, and docs tasks shared by the CI workflows, mise.toml, and
+# scripts/check_fast.py. Each task is a task_<name> function below, with - written as _. The
+# generators are in scripts/generate.sh.
 #
 # Runs on bash 3.2, the /bin/bash of macOS. Failures rely on errexit, which bash switches off
 # inside `if`, `&&`, and `||`: never call a task from one of those. To read the status of a task,
@@ -10,10 +11,12 @@ set -euo pipefail
 CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 ROOT="$PWD"
 
-# As in the Taskfile's env block: a value from the environment wins, even an empty one.
+# A value from the environment wins, even an empty one.
 export UV_LINK_MODE="${UV_LINK_MODE-copy}"
 
 FORCE=""
+# The arguments after check-affected.
+CHECK_FAST_ARGS=()
 # The build tasks that already ran, each between spaces; dependents share one build.
 BUILT=" "
 # Temporary files. The outermost ci.sh process creates the directory, hands it to its jobs, and
@@ -28,6 +31,13 @@ PYTHON_TESTS=(
   plugins/qdash-qubex/tests/ plugins/qdash-qubex-emulator/tests/ plugins/qdash-slack/tests/
 )
 
+PYTHON_COVERAGE=(
+  --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk
+  --cov=sdks/plugin-python/src/qdash/plugin_sdk --cov=plugins/qdash-qubex/src/qdash_qubex
+  --cov=plugins/qdash-qubex-emulator/src/qdash_qubex_emulator
+  --cov=plugins/qdash-slack/src/qdash_slack
+)
+
 # The tasks that may run side by side.
 UI_JOBS=(ci-ui-test ci-ui-static)
 PYTHON_JOBS=(check-lint-python ci-typecheck check-test-python check-sdks-generated)
@@ -38,12 +48,26 @@ list_tasks() {
 setup-core                      Install the Core environment (no plugins, no Docker)
 setup-plugins                   Install every workspace package, dependency group, and extra
 install-git-hooks               Install the lefthook pre-commit hook
+upgrade-uv-lock                 Upgrade the packages in uv.lock and sync the environment
 lint                            Lint and format Python, the UI, and the TypeScript packages (auto-fix)
 lint-python                     Lint and format Python (auto-fix)
 lint-ui                         Lint and format the UI (auto-fix)
 lint-ts                         Lint and format the TypeScript packages outside ui/ (auto-fix)
 lint-dockerfiles                Lint every tracked Dockerfile with hadolint
+test                            Run all Python tests
+test-fast                       Run all Python tests, stopping at the first failure
+test-parallel                   Run all Python tests on every core
+test-coverage                   Run all Python tests with a terminal and HTML coverage report
+test-api                        Run the API router tests
+test-workflow                   Run the workflow engine and Qubex plugin tests
+test-repository                 Run the workflow repository tests
+test-compatibility              Run the frozen historical plugin compatibility suite
+test-client                     Run the Python client tests
+test-sdk                        Run the Python SDK tests
+test-plugin-sdk                 Run the Python plugin SDK tests
+test-ui                         Run the UI tests
 sync-python                     Sync the uv environment with every workspace package
+ci                              Run ci-lint, ci-typecheck, and ci-test
 ci-lint                         Check Python linting and generated files
 ci-typecheck                    Run ty type checking
 ci-test                         Run all Python tests with coverage
@@ -51,6 +75,8 @@ check-lint-python               Run ci-lint without the Fern SDK check
 check-test-python               Run all Python tests without coverage
 check-sdk-codegen-quality       Check the names and imports of the generated SDKs
 check-plugin-sdk-api            Check the plugin SDK API against its baseline
+update-plugin-sdk-api-baseline  Rewrite the plugin SDK API baseline (review the diff)
+check-locks                     Check that uv.lock is up to date
 check-deploy-bundle             Check that the Compose files in deploy/ are up to date
 check-python-sdk-generated      Check that the generated Python SDK is up to date (npx, Docker)
 check-typescript-sdk-generated  Check that the generated TypeScript SDK is up to date (npx, Docker)
@@ -59,6 +85,8 @@ check-betterleaks-version       Check that betterleaks is the release pinned in 
 scan-leaks                      Scan the full Git history for leaks
 scan-leaks-staged               Scan staged files for leaks
 scan-leaks-local                Scan tracked files and commits not in LEAKS_BASE for leaks
+scan-secrets                    Scan the Git history for verified secrets with TruffleHog
+scan-secrets-all                Scan the Git history for verified and unverified secrets
 build-client-ts                 Build the local TypeScript client and SDK
 build-client-ts-package         Build the TypeScript client
 build-sdk-ts-package            Build the TypeScript SDK
@@ -73,21 +101,28 @@ ci-ui-test                      Run the UI tests
 ci-ui-static                    Run the UI static checks and audit
 ci-ui-build                     Build the UI for production
 knip                            Check for unused exports, dependencies, and files in the UI
+knip-fix                        Remove unused exports and dependencies from the UI
 build-docs                      Build the documentation site
 check-docs                      Build the docs, then check, lint, and type check them
 check-docs-links                Build the docs, then check links and anchors
+check-docs-mermaid              Build the docs, then render every Mermaid diagram in Chromium
+docs-video                      Render the demo video, README GIF, and poster (ffmpeg)
+drawio-export                   Export docs/diagrams/*.drawio to PNG (draw.io CLI, xvfb-run)
 check-core                      Run the Docker-free Core checks in a Core-only environment
 check-lanes                     Run the read-only checks of check in parallel
 check                           Run the full pre-push check
+check-affected                  Check affected areas before a push from the DevContainer
 EOF
 }
 
 usage() {
   cat <<'EOF'
 Usage: scripts/ci.sh [--force] [--done TASK] TASK [TASK ...]
+       scripts/ci.sh check-affected [ARG ...]
        scripts/ci.sh --list | --help
 
-Runs the tasks in order and stops at the first failure. Works from any directory.
+Runs the tasks in order and stops at the first failure. Works from any directory. Everything after
+check-affected goes to scripts/check_fast.py, such as --dry-run.
 
   --force      Run build and generation checks even when their inputs have not changed
   --done TASK  Treat the build task TASK as already run, when the caller ran it itself
@@ -324,6 +359,10 @@ task_install_git_hooks() {
   fi
 }
 
+task_upgrade_uv_lock() {
+  run uv sync --all-groups --all-packages --all-extras --no-cache --upgrade
+}
+
 # --- Linting and formatting with auto-fix ---
 
 task_lint() {
@@ -402,10 +441,7 @@ task_ci_test() {
   xdist="$(check_resources --pytest-xdist-args)"
   # shellcheck disable=SC2086 # The script prints several arguments.
   run uv run pytest "${PYTHON_TESTS[@]}" $xdist -v --tb=short \
-    --cov=src/qdash --cov=clients/python/src/qdash/client --cov=sdks/python/src/qdash/sdk \
-    --cov=sdks/plugin-python/src/qdash/plugin_sdk --cov=plugins/qdash-qubex/src/qdash_qubex \
-    --cov=plugins/qdash-qubex-emulator/src/qdash_qubex_emulator \
-    --cov=plugins/qdash-slack/src/qdash_slack --cov-report=xml --cov-report=term
+    "${PYTHON_COVERAGE[@]}" --cov-report=xml --cov-report=term
 }
 
 # The tests of ci-test. -q keeps the log to the failures instead of a line per test. No test uses
@@ -417,12 +453,79 @@ task_check_test_python() {
   run uv run pytest "${PYTHON_TESTS[@]}" $xdist -q --tb=short -p no:cov -p no:typeguard
 }
 
+task_ci() {
+  run_task ci-lint
+  run_task ci-typecheck
+  run_task ci-test
+}
+
+task_test() {
+  local xdist
+  xdist="$(check_resources --pytest-xdist-args)"
+  # shellcheck disable=SC2086 # The script prints several arguments.
+  run uv run pytest "${PYTHON_TESTS[@]}" $xdist -v
+}
+
+task_test_fast() {
+  local xdist
+  xdist="$(check_resources --pytest-xdist-args)"
+  # shellcheck disable=SC2086 # The script prints several arguments.
+  run uv run pytest "${PYTHON_TESTS[@]}" $xdist -v -x --tb=short
+}
+
+task_test_parallel() {
+  run uv run pytest "${PYTHON_TESTS[@]}" -v -n auto --dist loadgroup
+}
+
+task_test_coverage() {
+  run uv run pytest "${PYTHON_TESTS[@]}" "${PYTHON_COVERAGE[@]}" \
+    --cov-report=term --cov-report=html
+}
+
+task_test_api() {
+  run uv run pytest tests/qdash/api/ -v
+}
+
+task_test_workflow() {
+  run uv run pytest tests/qdash/workflow/ plugins/qdash-qubex/tests/ \
+    plugins/qdash-qubex-emulator/tests/ -v
+}
+
+task_test_repository() {
+  run uv run pytest tests/qdash/workflow/engine/repository/ -v
+}
+
+task_test_compatibility() {
+  run uv run pytest tests/compatibility/ -v
+}
+
+task_test_client() {
+  run uv run pytest clients/python/tests/ -v
+}
+
+task_test_sdk() {
+  run uv run --package qdash-sdk pytest sdks/python/tests/ -v
+}
+
+task_test_plugin_sdk() {
+  run uv run --package qdash-plugin-sdk pytest sdks/plugin-python/tests/ -v
+}
+
 task_check_sdk_codegen_quality() {
   run uv run python scripts/codegen/validate_sdk.py --check
 }
 
 task_check_plugin_sdk_api() {
   run uv run python scripts/check_plugin_sdk_api.py --check
+}
+
+task_update_plugin_sdk_api_baseline() {
+  run uv run python scripts/check_plugin_sdk_api.py --update-baseline
+}
+
+# One uv.lock covers the API, workflow, and dev dependencies of the workspace.
+task_check_locks() {
+  run uv lock --check
 }
 
 task_check_deploy_bundle() {
@@ -491,6 +594,14 @@ task_scan_leaks_staged() {
 # The script reads LEAKS_BASE, origin/develop when unset.
 task_scan_leaks_local() {
   run bash scripts/scan_local_leaks.sh
+}
+
+task_scan_secrets() {
+  run trufflehog git file://. --only-verified --fail --exclude-paths=.trufflehog-exclude-paths.txt
+}
+
+task_scan_secrets_all() {
+  run trufflehog git file://. --fail --exclude-paths=.trufflehog-exclude-paths.txt
 }
 
 # --- TypeScript packages, pi packages, and agent-runtime ---
@@ -577,6 +688,10 @@ task_ci_ui_test() {
   run_in ui bun run test:run "--maxWorkers=$workers"
 }
 
+task_test_ui() {
+  run_in ui bun run test:run
+}
+
 task_ci_ui_static() {
   # routes:generate writes src/routeTree.gen.ts, which the typecheck reads; Vitest does not
   # import it.
@@ -602,6 +717,10 @@ task_knip() {
   run_in ui bun run knip
 }
 
+task_knip_fix() {
+  run_in ui bun run knip:fix
+}
+
 # --- Docs ---
 
 task_build_docs() {
@@ -618,6 +737,35 @@ task_check_docs() {
 task_check_docs_links() {
   run_task build-docs
   check_built_links
+}
+
+task_check_docs_mermaid() {
+  run_task build-docs
+  run_in docs bunx playwright install --only-shell chromium
+  run_in docs bun run docs:check-mermaid
+}
+
+task_docs_video() {
+  local dir=docs/demos/video video=docs/demos/video/out/qdash-demo.mp4 public=docs/public
+  run_in "$dir" bun install
+  run_in "$dir" bun run render
+  mkdir -p "$public/videos"
+  run ffmpeg -v error -y -i "$video" \
+    -vf "fps=10,scale=720:-1:flags=lanczos,split[s0][s1];[s0]palettegen=max_colors=96:stats_mode=diff[p];[s1][p]paletteuse=dither=bayer:bayer_scale=5:diff_mode=rectangle" \
+    -loop 0 "$public/images/qdash-demo.gif"
+  run ffmpeg -v error -y -i "$video" -vf "scale=1280:-2" -c:v libx264 -preset slow -crf 26 \
+    -pix_fmt yuv420p -movflags +faststart -c:a aac -b:a 128k "$public/videos/qdash-demo.mp4"
+  run ffmpeg -v error -y -ss 6.5 -i "$video" -frames:v 1 -vf "scale=1280:-2" \
+    "$public/images/qdash-demo-poster.png"
+}
+
+task_drawio_export() {
+  local file display=10
+  for file in docs/diagrams/*.drawio; do
+    run xvfb-run -n "$display" drawio --no-sandbox --export --format png --embed-diagram \
+      --scale 2 --output "$file.png" "$file"
+    display=$((display + 1))
+  done
 }
 
 check_built_links() {
@@ -693,6 +841,12 @@ check_after_scanner_guard() (
   # Scan the tree last so no check is still writing files while it is copied.
   run_task scan-leaks-local
 )
+
+# `mise run check` on a host runs the same plan with the locked check-full as its full check.
+task_check_affected() {
+  run python3 "$ROOT/scripts/check_fast.py" --push container \
+    ${CHECK_FAST_ARGS[@]+"${CHECK_FAST_ARGS[@]}"}
+}
 
 # Read-only, and never changes the exit status of the failing check.
 hint_stale_deps() {
@@ -806,6 +960,12 @@ main() {
             ;;
         esac
         ;;
+      check-affected)
+        tasks+=("$1")
+        shift
+        CHECK_FAST_ARGS=("$@")
+        break
+        ;;
       *) tasks+=("$1") ;;
     esac
     shift
@@ -822,7 +982,8 @@ main() {
     fi
   done
   if [ -z "$WORK_DIR" ]; then
-    supervise "${tasks[@]}"
+    # Bash before 4.4 treats an empty array as unset.
+    supervise "${tasks[@]}" ${CHECK_FAST_ARGS[@]+"${CHECK_FAST_ARGS[@]}"}
     return
   fi
   stop_jobs_on_signals

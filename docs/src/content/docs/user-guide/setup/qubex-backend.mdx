@@ -21,7 +21,8 @@ In v1.12, deploy a hardware installation from a
 4. For QuEL hardware, keep the `quelware-client` credentials in `~/.config/quelware-client`, which
    `compose.yaml` mounts into the worker, or set `QUELWARE_CLIENT_PATH` in `.env` to another
    credential directory.
-5. Start QDash with `task deploy-local`, or with `task deploy` to also run the
+5. Start QDash with `./scripts/deploy.sh` (or `mise run deploy-local`), or with
+   `./scripts/deploy.sh --tunnel` (`mise run deploy`) to also run the
    [remote-access tunnel](/user-guide/setup/#enable-remote-access).
 
 </Steps>

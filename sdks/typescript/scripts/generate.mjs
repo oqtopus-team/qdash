@@ -106,7 +106,8 @@ if (!check) {
         .join("");
       const more = changed.length > 20 ? `\n  ... and ${changed.length - 20} more` : "";
       console.error(
-        `sdks/typescript/src/_generated is stale; run: task generate-typescript-sdk${listed}${more}`,
+        "sdks/typescript/src/_generated is stale; run: mise run generate-typescript-sdk" +
+          `${listed}${more}`,
       );
       process.exitCode = 1;
     }

@@ -26,7 +26,7 @@
     <rect x="440" y="40" width="260" height="415" rx="12" class="qd-group"/>
     <text x="456" y="64" class="qd-group-title">Caddy on UI_PORT</text>
     <rect x="440" y="500" width="535" height="100" rx="12" class="qd-group"/>
-    <text x="456" y="524" class="qd-group-title">Build time (task generate)</text>
+    <text x="456" y="524" class="qd-group-title">Build time (mise run generate)</text>
 
     <!-- Browser, column 1: main request chain -->
     <rect x="55" y="80" width="160" height="56" rx="8" class="qd-ui"/>

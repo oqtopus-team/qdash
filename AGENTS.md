@@ -61,16 +61,16 @@ Do not manually edit generated files:
 - `clients/python/src/qdash/client/services/models.py`
 - `docs/oas/openapi.json`
 - `deploy/compose.yaml` and `deploy/compose.{qm,qibocal-emulator,tergite-emulator}.yaml`: edit the root
-  `compose.yaml` or `plugins/qdash-<name>/deploy/compose.yaml`, then run `task generate-deploy-bundle`
+  `compose.yaml` or `plugins/qdash-<name>/deploy/compose.yaml`, then run `mise run generate-deploy-bundle`
 
-When backend API schemas or routes change, run `task generate` from the repository root to regenerate the OpenAPI document, clients, and SDKs.
-SDK-only regeneration uses `task generate-python-sdk` or `task generate-typescript-sdk`; both require Node.js (`npx`) and Docker.
+When backend API schemas or routes change, run `mise run generate` from the repository root to regenerate the OpenAPI document, clients, and SDKs.
+SDK-only regeneration uses `mise run generate-python-sdk` or `mise run generate-typescript-sdk`; both require Node.js (`npx`) and Docker.
 
 - SDK generation (`scripts/generate_python_sdk.py`, `scripts/codegen/`) is independent of the legacy
   `qdash-client` generator (`scripts/generate_python_client_models.py`). Do not couple SDK codegen
   or the SDK runtime to `qdash-client`, and do not refactor that deprecated client.
 - Generated SDK types must not carry numeric collision suffixes (`ExecutionMode1`, `StepId2`), and
-  `_authoring.py` defines no `RootModel` wrappers. Run `task check-sdk-codegen-quality` after a
+  `_authoring.py` defines no `RootModel` wrappers. Run `mise run check-sdk-codegen-quality` after a
   schema or codegen change.
 
 ## Parallel development with agents
@@ -100,7 +100,7 @@ to target the same instance (`qdash server start` uses `<home>/venv/` automatica
 the home, backend, chip, and target with the operator before hardware runs.
 Lab data survives shutdown. Keep parallel agent tests on `mise run dev`.
 
-Run `mise run check-core` or `task check-fast` in parallel while editing. Before pushing,
+Run `mise run check-core` or `mise run check-fast` in parallel while editing. Before pushing,
 run `mise run check` in that worktree. It selects affected suites and scans for leaks.
 Only full checks take turns across linked worktrees.
 
@@ -108,52 +108,53 @@ Only full checks take turns across linked worktrees.
 
 Run commands from the repository root unless a directory is specified.
 
-On the host, run the pre-push check with the pinned mise toolchain, `mise run check` (after
-`./scripts/bootstrap.sh`), and create commits the same way
-(`mise exec -- git commit`) so the leak scans and pre-commit hook use the Betterleaks release
-pinned in `mise.toml` (mirrored by `.devcontainer/Dockerfile`). Inside the DevContainer, run the
-commands directly.
+On the host, run tasks with the pinned mise toolchain (`mise run <task>`, after
+`./scripts/bootstrap.sh`), and create commits the same way (`mise exec -- git commit`) so the leak
+scans and pre-commit hook use the Betterleaks release pinned in `mise.toml` (mirrored by
+`.devcontainer/Dockerfile`). Inside the DevContainer (where `mise` is not installed), run
+`./scripts/ci.sh <task>` or `./scripts/generate.sh <task>` directly.
 Any brief that delegates checks or commits must carry this requirement. If
-`task check-betterleaks-version` fails, fix the environment; do not bypass the hook or edit leak
-allowlists to silence findings from another release.
+`mise run check-betterleaks-version` (`./scripts/ci.sh check-betterleaks-version` in the
+DevContainer) fails, fix the environment; do not bypass the hook or edit leak allowlists to silence
+findings from another release.
 
 `mise.toml` and `mise.lock` are the source of truth for tool versions; when you change a pin,
 update the matching `.devcontainer/Dockerfile` ARG (enforced by
 `tests/scripts/test_tool_versions.py`) and run `mise lock`. `mise run check-full` holds a mise task
-lock shared by the repository's linked worktrees, so full checks take turns; a direct
-`task check` bypasses it. `mise run check-core` takes no lock.
+lock shared by the repository's linked worktrees, so full checks take turns; calling
+`./scripts/ci.sh check` directly bypasses it. `mise run check-core` takes no lock.
 
-- Show available tasks: `task -l`
+- Show available tasks: `mise tasks`
 - First-time setup after cloning or creating a worktree (trusts `mise.toml`, installs locked tools, workspace plugins/extras, and Git hooks): `./scripts/bootstrap.sh`
 - Synchronize the locked toolchain, workspace dependencies (all plugins and extras), and Git hooks after pulling: `mise run sync`
 - Core-only setup without plugins or Docker: `mise run setup`; add every plugin and extra: `mise run setup-plugins`
 - Isolated per-worktree instance with API reload and Vite HMR, no Docker or `.env`: `mise run dev` (extra flags after `--`, such as `mise run dev -- --no-ui`; use `mise run dev-core` for a blank project without the emulator)
 - Docker-free Core check without the Qubex plugins: `mise run check-core`
 - Force all checks, serialized across worktrees: `mise run check-full`
-- Start the full Docker Compose deployment: `task deploy-local`
+- Start the full Docker Compose deployment: `mise run deploy-local`
 - Start API only: `uvicorn src.qdash.api.main:app --reload`
-- Start UI dev server: `task dev-ui` or `bun run dev` in `ui/`
-- Generate API client: `task generate`
-- Python tests: `task test`
-- Fast Python test loop: `task test-fast`
-- API tests: `task test-api`
-- Workflow tests: `task test-workflow`
-- UI tests: `task test-ui`
-- Build the local TypeScript client: `task build-client-ts` (also runs before pi/runtime checks)
-- TypeScript client checks: `task test-client-ts`
-- Pi package tests and typecheck: `task ci-pi-packages`
-- Agent runtime tests and typecheck: `task ci-agent-runtime`
-- Python CI checks: `task ci`
-- Fast changed-files check during development: `task check-fast`
+- Start UI dev server: `mise run dev-ui` or `bun run dev` in `ui/`
+- Generate API client: `mise run generate`
+- Python tests: `mise run test`
+- Fast Python test loop: `mise run test-fast`
+- API tests: `mise run test-api`
+- Workflow tests: `mise run test-workflow`
+- UI tests: `mise run test-ui`
+- Build the local TypeScript client: `mise run build-client-ts` (also runs before pi/runtime checks)
+- TypeScript client checks: `mise run test-client-ts`
+- Pi package tests and typecheck: `mise run ci-pi-packages`
+- Agent runtime tests and typecheck: `mise run ci-agent-runtime`
+- Python CI checks: `mise run ci`
+- Fast changed-files check during development: `mise run check-fast`
 - Preview the pre-push checks: `mise run check -- --dry-run`
-- Python lint/format with fixes: `task lint-python`
-- UI lint/format with fixes: `task lint-ui`
-- TypeScript package (outside `ui/`) lint/format with fixes: `task lint-ts`; check only: `task ci-ts-lint`
-- UI production build: `task build` or `task ci-ui-build`
-- Docs dev server: `task docs`
-- Docs build: `task build-docs` (Nimbus on Astro; needs Node.js 22.23.4 or later, provided by mise)
-- Docs checks: `task check-docs` (Nimbus check, lint, and type check after a build), `task check-docs-links`, `task check-docs-mermaid`
-- Optional local CodeQL (GitHub Code Quality) check, when the `codeql` CLI bundle is on `PATH`: `task code-quality-local`
+- Python lint/format with fixes: `mise run lint-python`
+- UI lint/format with fixes: `mise run lint-ui`
+- TypeScript package (outside `ui/`) lint/format with fixes: `mise run lint-ts`; check only: `mise run ci-ts-lint`
+- UI production build: `mise run ci-ui-build` (`mise run build` builds Docker Compose images)
+- Docs dev server: `mise run docs`
+- Docs build: `mise run build-docs` (Nimbus on Astro; needs Node.js 22.23.4 or later, provided by mise)
+- Docs checks: `mise run check-docs` (Nimbus check, lint, and type check after a build), `mise run check-docs-links`, `mise run check-docs-mermaid`
+- Optional local CodeQL (GitHub Code Quality) check, when the `codeql` CLI bundle is on `PATH`: `mise run code-quality-local`
 
 ## Plugin Compatibility Guardrails
 
@@ -165,7 +166,7 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
   Plugins import only `qdash.plugin_sdk`, and core never imports a plugin implementation.
 - Prefer additive changes: add a backend feature as an optional `BackendCapability`, and give new
   event and model fields defaults. An intentional breaking change to the SDK is allowed while it is
-  experimental: run `task update-plugin-sdk-api-baseline`, review the baseline diff, update the
+  experimental: run `mise run update-plugin-sdk-api-baseline`, review the baseline diff, update the
   affected fixtures and tests under `tests/compatibility/`, and describe the migration in
   `CHANGELOG.md`.
 - When core changes an object a plugin sees, adapt it on the core side
@@ -181,9 +182,9 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
   `qdash-plugin-sdk` free of runtime dependencies beyond Pydantic and `typing-extensions`; a
   library it imports lazily and needs only for type checking belongs in
   `[dependency-groups].typecheck`, never in `[project].dependencies`.
-- Never run `task update-plugin-sdk-api-baseline` or edit `tests/compatibility/` fixtures to hide
+- Never run `mise run update-plugin-sdk-api-baseline` or edit `tests/compatibility/` fixtures to hide
   a regression; change them only for a reviewed, intended contract change.
-- Run `task check-plugin-sdk-api` and `task test-compatibility` after changing the SDK, the plugin
+- Run `mise run check-plugin-sdk-api` and `mise run test-compatibility` after changing the SDK, the plugin
   registry, the event bus, the backend adapters, or a model plugins return. While the SDK is
   experimental, CI does not run the base-commit checks
   (`scripts/check_plugin_sdk_api.py --check --base-ref <base>` and
@@ -195,7 +196,7 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
 - Python supports `>=3.11,<3.14`.
 - Use `uv run ...` for Python tooling when invoking commands directly.
 - Ruff line length is 100. The project uses Ruff for linting and formatting.
-- Type checking uses Astral's `ty` (`task ci-typecheck`). Keep types explicit when adding public helpers or cross-module interfaces.
+- Type checking uses Astral's `ty` (`mise run ci-typecheck`). Keep types explicit when adding public helpers or cross-module interfaces.
 - Tests use pytest. Many tests are designed to run in memory without MongoDB.
 - The test tasks run pytest-xdist with `--dist loadgroup`, so tests must not depend on order or on sharing a process. A module that uses a `scope="module"` fixture sets `pytestmark = pytest.mark.xdist_group("<name>")` (enforced by `tests/infra/test_xdist_groups.py`).
 - Ruff enforces rules agents often trip on: annotate functions (`ANN`); no `assert` in production code (`S101`); no `print` (`T20`); no commented-out code (`ERA`); pass logging arguments with `%s` instead of f-strings (`G`); chain re-raised errors with `raise ... from err` (`B904`, `TRY`); and FastAPI, pytest-style, and naming rules (`FAST`, `PT`, `N`). Fix the code rather than adding `# noqa`.
@@ -245,12 +246,12 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
 - For PR text, follow `.github/pull_request_template.md` and `.github/instructions/pull-request-description-instructions.md`.
 - Branches usually start from `develop`; common prefixes are `feature/`, `bugfix/`, and `hotfix/`.
 - Before every push, including updates to an existing PR, run `mise run check` from the
-  repository root (`task check-affected` in the DevContainer) and require exit status 0.
-  Use `mise run check-full` (`task check` in the container) for risks beyond the selected suites.
+  repository root (`./scripts/ci.sh check-affected` in the DevContainer) and require exit status 0.
+  Use `mise run check-full` (`./scripts/ci.sh check` in the container) for risks beyond the selected suites.
   Focused tests, pre-commit hooks, and CI do not replace this gate. Follow the [pre-push procedure](docs/src/content/docs/developer-guide/development-flow.mdx#before-pushing).
 - Stage intended new files before checking so the leak scan includes them. Fetch the
   PR target and use `LEAKS_BASE=origin/<target>` when it is not `develop`.
-- Review any auto-fix changes from `task check` and include intended fixes in the
+- Review any auto-fix changes from `mise run check` and include intended fixes in the
   commit. If you edit files afterward, rerun the pre-push check.
 - If the check fails or cannot run, resolve the failure before pushing. If blocked,
   report the failed command and reason; do not push or claim validation succeeded.
@@ -264,7 +265,7 @@ procedures are in `docs/src/content/docs/developer-guide/workflow/plugins/compat
 - Keep modules cohesive and split by responsibility when a file grows overly large (around 1,200 to 1,500 lines) rather than forcing awkward inlining to meet a hard line count.
 - Keep comments and tests signal-rich: no `# Step N` narration, ASCII divider banners, `# Arrange / # Act / # Assert` boilerplate, or comments that restate JSX. Comment on why, not what.
 - `tests/infra/test_code_quality_guardrails.py` ratchets per-file `as unknown as` casts in `_AS_UNKNOWN_AS_BASELINE`. Never raise a baseline; when you remove casts, lower or delete the file's entry in the same change.
-- Keep `task check` output warning-free. Fix the cause of Python deprecation warnings, React warnings, and `knip` findings instead of adding blanket ignores or filters.
+- Keep `mise run check` output warning-free. Fix the cause of Python deprecation warnings, React warnings, and `knip` findings instead of adding blanket ignores or filters.
 - If changing API contracts, update tests and regenerate the client.
 - If changing UI behavior, add or adjust Vitest tests where practical and run the relevant UI checks.
 - If changing workflow or repository behavior, run the matching Python tests.

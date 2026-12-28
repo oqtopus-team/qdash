@@ -13,7 +13,7 @@
  *
  * The vocabularies, their definitions, and the bounds come from
  * `triage-report-contract.json`, generated from
- * `src/qdash/datamodel/triage_report.py` (`task generate`); this file keeps no
+ * `src/qdash/datamodel/triage_report.py` (`mise run generate`); this file keeps no
  * copy of them. The shared cases in `tests/fixtures/triage-report-cases.json`
  * run against this tool and against QDash's acceptance alike.
  */

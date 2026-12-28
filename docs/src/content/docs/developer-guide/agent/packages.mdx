@@ -18,12 +18,12 @@ package tests require Node.js 24.
 
 ```bash
 bun install --frozen-lockfile
-task ci-pi-packages
-task ci-agent-runtime
+mise run ci-pi-packages
+mise run ci-agent-runtime
 ```
 
 Use the root `bun.lock`, not package-local lockfiles. Both checks build the client and SDK first.
-For direct pi CLI use, run `task build-client-ts` first. Rebuild `agent-runtime` after extension
+For direct pi CLI use, run `mise run build-client-ts` first. Rebuild `agent-runtime` after extension
 or skill changes. [Pi Extension Design](/developer-guide/agent/extensions/) explains the shared-host boundary.
 
 ## Distribution

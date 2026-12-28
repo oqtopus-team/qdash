@@ -7,7 +7,7 @@ Related modules:
 - datamodel: Domain models for business logic
 - dbmodel: MongoDB persistence models
 
-Note: Run `task generate` to regenerate frontend types after modifying this directory.
+Note: Run `mise run generate` to regenerate frontend types after modifying this directory.
 """
 
 from qdash.api.schemas.auth import User, UserCreate

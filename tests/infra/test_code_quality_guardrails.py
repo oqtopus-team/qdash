@@ -13,7 +13,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 
-# Generated code is rewritten by `task generate`; it is not held to these rules.
+# Generated code is rewritten by `mise run generate`; it is not held to these rules.
 _GENERATED_DIRS = (
     "ui/src/client/",
     "ui/src/schemas/",

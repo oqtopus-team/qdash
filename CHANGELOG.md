@@ -17,7 +17,7 @@ general update procedures.
 This release unifies host data under `./data/` and `./config.d/`, splits source builds into
 `deploy/compose.build.yaml`, and runs irreversible MongoDB startup migrations. Follow the
 step-by-step [Upgrade to v1.13](https://oqtopus-team.github.io/qdash/user-guide/upgrade-v1-13/)
-guide before running `task deploy` (it covers stopping the stack, backing up MongoDB, running
+guide before running `./scripts/deploy.sh --tunnel` or `mise run deploy` (it covers stopping the stack, backing up MongoDB, running
 `bash scripts/check-upgrade.sh`, migrating directories with `bash scripts/migrate-layout.sh`, and
 verifying the migration ledger). `scripts/check-upgrade.sh` is read-only by default; pass
 `--fix --dry-run` to preview or `--fix` to automatically rename deprecated `.env` variables and
@@ -46,11 +46,12 @@ files to `./config.d` or set `QDASH_CONFIG_OVERRIDE_DIR` to the old directory.
 `MONGO_DATA_PATH` to `./data/mongo/db` (was `./mongo_data/data/db`), `POSTGRES_DATA_PATH` to
 `./data/postgres` (was `./postgres_data`), and `QUBEX_CONFIG_PATH` to `./data/plugins/qubex` (was
 `./config/qubex-config` in a checkout and `./qubex-config` in `deploy/`). A variable set in `.env`
-or the shell keeps its directory, even the earlier default. `task deploy`, `task deploy-local`,
-and `task deploy-image` stop before starting anything while an earlier directory, or
+or the shell keeps its directory, even the earlier default. `./scripts/deploy.sh`,
+`mise run deploy`, `mise run deploy-local`, and `mise run deploy-image` stop before starting
+anything while an earlier directory, or
 `./config.local`, holds files, its variable is unset, and the new directory is absent or empty.
 With the stack stopped, `bash scripts/migrate-layout.sh --dry-run` (or `mise run migrate-layout`)
-shows the moves and `--execute` (`task migrate-layout -- --execute` or
+shows the moves and `--execute` (`bash scripts/migrate-layout.sh --execute` or
 `mise run migrate-layout -- --execute`) moves the directories and rewrites the old
 default paths in `.env`, backing it up when rewritten (as `.env.bak` or a timestamped copy); it
 never overwrites a non-empty directory, and it changes nothing while the stack runs (or Docker
@@ -113,24 +114,23 @@ project is the server's only project, and `uv sync --package qdash-workflow` no 
 
 - In a checkout, `docker compose` alone no longer builds from source: `compose.yaml` runs the
   published images, with the Agent only under `--profile agent`, and `deploy/compose.build.yaml`
-  adds the source build. Use `./scripts/deploy.sh` (`mise run deploy-local` or `task deploy-local`;
-  pass `--tunnel`, `mise run deploy`, or `task deploy` to include the `tunnel` profile),
+  adds the source build. Use `./scripts/deploy.sh` (or `mise run deploy-local`;
+  pass `--tunnel` or run `mise run deploy` to include the `tunnel` profile),
   `./scripts/compose.sh up -d --build` (a wrapper around `scripts/source_compose.py`), or pass both
   files: `docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build`, with
   `-f compose.override.yaml` last when you have one. If you set `COMPOSE_FILE`, add
-  `deploy/compose.build.yaml` to it. Optional `mise` shortcuts cover the same workflow without
-  requiring `go-task`: `mise run compose`, `mise run build`, `mise run deploy`,
-  `mise run deploy-local`, `mise run restart-api`, `mise run restart-worker`,
-  `mise run check-upgrade`, and `mise run migrate-layout`.
-- Images built with `./scripts/compose.sh`, `./scripts/deploy.sh`, `task`, and `mise run` commands
+  `deploy/compose.build.yaml` to it. `mise` tasks cover the same workflow: `mise run compose`,
+  `mise run build`, `mise run deploy`, `mise run deploy-local`, `mise run restart-api`,
+  `mise run restart-worker`, `mise run check-upgrade`, and `mise run migrate-layout`.
+- Images built with `./scripts/compose.sh`, `./scripts/deploy.sh`, and `mise run` commands
   carry their commit in the `org.opencontainers.image.revision` label, as the published images do.
   `mise run build` only builds the images. After a new commit, the next deployment, such as
-  `mise run deploy-local`, `mise run deploy`, or `task deploy-local`, recreates the QDash
+  `./scripts/deploy.sh`, `mise run deploy-local`, or `mise run deploy`, recreates the QDash
   containers even when the build is cached.
 - `deploy/compose.build.yaml` builds `api` and `user-flow-worker` from the root `Dockerfile` and
   mounts no importable `src/qdash`, SDK, or plugin source, so a source change needs a rebuild with
-  `task deploy-local` (`task restart-api` or `mise run restart-api` for the API;
-  `task restart-worker` or `mise run restart-worker` for the worker). Use `mise run dev` for hot reload. The API runs
+  `./scripts/deploy.sh` or `mise run deploy-local` (`mise run restart-api` for the API;
+  `mise run restart-worker` for the worker). Use `mise run dev` for hot reload. The API runs
   `qdash server start --external --no-ui --server gunicorn`, which applies the migrations and then
   runs gunicorn, and the worker `qdash worker start`; update a `compose.override.yaml` that sets
   `command: python start_worker.py` or `gunicorn main:app`. `API_WORKERS` and `API_PORT` keep
@@ -245,9 +245,13 @@ script rewrote `.env`, restore the backup file it printed (`.env.bak` or a times
   Qibocal, and Tergite overlays. The host needs only Docker with Compose. To update, extract the new
   bundle over the installation, which keeps `.env`, `config.d/`, and `data/`, and set `QDASH_VERSION`
   in `.env`. `deploy/compose.yaml` and the `deploy/compose.*.yaml` overlays remain downloadable one by
-  one during the transition and are now generated with `task generate-deploy-bundle`; edit the root
+  one during the transition and are now generated with `mise run generate-deploy-bundle`; edit the root
   `compose.yaml` or `plugins/qdash-<name>/deploy/compose.yaml` instead. The LabOne Q and Qblox backends
   build from a checkout and are not in the bundle.
+- `Taskfile.yaml` and `go-task` are removed. Repository tasks now run through `mise run <task>`
+  (`mise tasks` lists them) on the host, or directly through `./scripts/ci.sh`,
+  `./scripts/generate.sh`, `./scripts/deploy.sh`, and `./scripts/compose.sh` (including in the
+  DevContainer where `mise` is not installed).
 - Plugin SDK contract 1.4.0 adds `resolve_plugin_data_dir()`, which gives each plugin a
   mutable data directory: the plugin's own variable, such as `CONFIG_PATH`, when it names an
   existing path, then `$QDASH_HOME/data/plugins/<plugin id>`, then the container or repository

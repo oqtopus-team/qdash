@@ -551,7 +551,7 @@ def build_registry_from_json(json_path: Path) -> dict[str, TaskKnowledge]:
 
 
 # The registry follows its sources on disk: it is rebuilt whenever a source's
-# identity (paths, mtimes, sizes) changes, so ``task knowledge-pull`` on the host
+# identity (paths, mtimes, sizes) changes, so ``mise run knowledge-pull`` on the host
 # reaches every API worker without a restart.
 _REGISTRY_CACHE: tuple[tuple[object, ...] | None, LayeredRegistry | dict[str, TaskKnowledge]] = (
     None,
@@ -597,7 +597,7 @@ def _layered_registry() -> LayeredRegistry:
     global _REGISTRY_CACHE, _WARNED_MISSING
     sources = _sources()
     if not sources and not _WARNED_MISSING:
-        logger.warning("task-knowledge.json not found; run 'task knowledge-pull' to fetch it")
+        logger.warning("task-knowledge.json not found; run 'mise run knowledge-pull' to fetch it")
         _WARNED_MISSING = True
     signed: list[tuple[KnowledgeSource, tuple[object, ...]]] = []
     for source in sources:

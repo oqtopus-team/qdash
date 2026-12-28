@@ -3,7 +3,7 @@
 # =============================================================================
 # Copy this file to compose.override.yaml and customize as needed.
 # Docker Compose loads compose.override.yaml by itself only without -f; the source tasks, such as
-# `task deploy-local`, add it for you.
+# `mise run deploy-local`, add it for you.
 # It is gitignored, so your customizations won't be committed.
 #
 # Common use cases:

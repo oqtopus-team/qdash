@@ -69,10 +69,10 @@ so the reported capability matches `agent-runtime`.
 
 ## Change and test
 
-Run `task ci-agent-runtime`. The sandbox protocol/server tests exercise real Unix-socket commands,
+Run `mise run ci-agent-runtime`. The sandbox protocol/server tests exercise real Unix-socket commands,
 file operations, cleanup, and malformed requests. User-isolation tests require root. Run
-`task test-fast` for capability resolution (`tests/qdash/common/test_capabilities.py`) and
-`task test-ui` for Chat UI capability gating.
+`mise run test-fast` for capability resolution (`tests/qdash/common/test_capabilities.py`) and
+`mise run test-ui` for Chat UI capability gating.
 
 Add Python packages to `agent-runtime/sandbox/requirements.txt` and rebuild `agent-sandbox`.
 Keep arbitrary execution out of the runtime and never add QDash credentials to the sandbox image.

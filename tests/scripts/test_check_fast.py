@@ -526,7 +526,7 @@ def test_readme_push_propagates_scan_failure(monkeypatch: pytest.MonkeyPatch) ->
 def test_full_gate_still_checks_changed_docs(
     monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    paths = "Taskfile.yaml\0docs/src/content/docs/guide.mdx\0"
+    paths = "mise.toml\0docs/src/content/docs/guide.mdx\0"
     monkeypatch.setattr(cf, "_git", lambda args: (0, paths, ""))
     assert cf.main(["--push", "host", "--dry-run"]) == 0
     out = capsys.readouterr().out

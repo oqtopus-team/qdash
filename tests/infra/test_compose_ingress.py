@@ -1,6 +1,6 @@
 """Check the rendered stacks: Caddy on QDASH_PORT (or UI_PORT) is the only published port.
 
-Unless a test names its files, it renders the source stack that `task deploy-local` runs:
+Unless a test names its files, it renders the source stack that `mise run deploy-local` runs:
 compose.yaml with deploy/compose.build.yaml over it.
 
 The MongoDB image tests check that MONGO_VERSION in .env selects the image and that
@@ -17,13 +17,13 @@ import shutil
 import socket
 import subprocess
 import time
+import tomllib
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
-import yaml
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 UI_DOCKERFILE = REPO_ROOT / "ui/Dockerfile"
@@ -348,22 +348,12 @@ def test_devcontainer_marks_its_toolchain_and_shares_the_network(tmp_path: Path)
     assert compose["networks"]["custom_net"]["name"] == "dev-fake_custom_net"
 
 
-def _task_script(name: str) -> str:
-    tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
-    [script] = [c for c in tasks[name]["cmds"] if isinstance(c, str)]
-    return script
+MISE_TASKS = tomllib.loads((REPO_ROOT / "mise.toml").read_text())["tasks"]
+CHECK_CONFIG = REPO_ROOT / "scripts/check_deploy_config.py"
 
 
-# The check scripts/deploy.sh runs first, and the one of the task that sets DEFAULT_BACKEND itself.
-CHECK_CONFIG = 'python3 "{{.ROOT_DIR}}/scripts/check_deploy_config.py"'
-CHECK_TASKS_PATH = _task_script("check-calib-tasks-path")
-every_check = pytest.mark.parametrize(
-    "check", [CHECK_CONFIG, CHECK_TASKS_PATH], ids=["deploy", "deploy-local-emulator"]
-)
-
-
-def _run_check(script: str, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    """Run a check of the deploy commands with sh, outside any QDash environment."""
+def _run_check(cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    """Run the check scripts/deploy.sh runs first, outside any QDash environment."""
     clean = {
         key: value
         for key, value in os.environ.items()
@@ -377,8 +367,8 @@ def _run_check(script: str, cwd: Path, env: dict[str, str]) -> subprocess.Comple
             "TASKS_ROOT",
         }
     }
-    return subprocess.run(  # noqa: S603 - a fixed interpreter and a repository command
-        ["sh", "-c", script.replace("{{.ROOT_DIR}}", str(REPO_ROOT))],  # noqa: S607
+    return subprocess.run(  # noqa: S603 - a fixed interpreter and a repository script
+        ["python3", str(CHECK_CONFIG)],  # noqa: S607
         cwd=cwd,
         env={**clean, **env},
         capture_output=True,
@@ -389,20 +379,12 @@ def _run_check(script: str, cwd: Path, env: dict[str, str]) -> subprocess.Comple
 
 def test_deploy_tasks_check_the_config_first() -> None:
     """Every deploy refuses retired settings before it builds or starts anything."""
-    tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
-    assert tasks["deploy-image"]["cmds"][:2] == [
-        {"task": "check-plugins-config"},
-        'python3 "{{.ROOT_DIR}}/scripts/check_deploy_config.py" --prebuilt',
-    ]
+    assert MISE_TASKS["deploy-image"]["run"].startswith(
+        "python3 scripts/check_deploy_config.py --prebuilt && "
+    )
     # The others run scripts/deploy.sh; tests/scripts/test_source_compose.py runs its checks.
-    for name in ("deploy", "deploy-local"):
-        [command] = tasks[name]["cmds"]
-        assert command.startswith('"{{.ROOT_DIR}}/scripts/deploy.sh"'), name
-    # The emulator task sets DEFAULT_BACKEND itself, so it checks everything else.
-    assert tasks["deploy-local-emulator"]["cmds"][:2] == [
-        {"task": "check-plugins-config"},
-        {"task": "check-calib-tasks-path"},
-    ]
+    for name in ("deploy", "deploy-local", "deploy-local-emulator"):
+        assert MISE_TASKS[name]["run"].split()[0] == "./scripts/deploy.sh", name
 
 
 def test_deploy_does_not_restart_the_api() -> None:
@@ -466,7 +448,7 @@ def test_check_default_backend_refuses_fake(
     (tmp_path / ".env").write_text(env_text)
     env = shell
 
-    result = _run_check(CHECK_CONFIG, tmp_path, env)
+    result = _run_check(tmp_path, env)
 
     assert (result.returncode == 0) is ok
     if not ok:
@@ -540,15 +522,14 @@ def _make_custom_task_dirs(root: Path) -> None:
         ),
     ],
 )
-@every_check
 def test_check_calib_tasks_path_refuses_the_legacy_task_directory(
-    tmp_path: Path, check: str, env_text: str, shell: dict[str, str], *, ok: bool
+    tmp_path: Path, env_text: str, shell: dict[str, str], *, ok: bool
 ) -> None:
     _make_custom_task_dirs(tmp_path)
     (tmp_path / ".env").write_text(env_text.format(root=tmp_path))
     shell = {key: value.format(root=tmp_path) for key, value in shell.items()}
 
-    result = _run_check(check, tmp_path, shell)
+    result = _run_check(tmp_path, shell)
 
     assert (result.returncode == 0) is ok, result.stderr
     if not ok:
@@ -579,7 +560,7 @@ def test_check_calib_tasks_path_resolves_against_the_env_files_directory(
     )
     (project / ".env").symlink_to(Path("config") / "site.env")
 
-    result = _run_check(CHECK_CONFIG, project, {})
+    result = _run_check(project, {})
 
     assert (result.returncode == 0) is ok, result.stderr
 
@@ -600,9 +581,8 @@ def test_check_calib_tasks_path_resolves_against_the_env_files_directory(
     ],
     ids=["missing", "empty", "no-backend-directory", "catalog-is-a-directory"],
 )
-@every_check
 def test_check_calib_tasks_path_refuses_a_directory_without_tasks(
-    tmp_path: Path, check: str, entries: tuple[str, ...] | None, reason: str
+    tmp_path: Path, entries: tuple[str, ...] | None, reason: str
 ) -> None:
     tasks_dir = tmp_path / "src/qdash/workflow/caltasks"
     if entries is not None:
@@ -614,7 +594,7 @@ def test_check_calib_tasks_path_refuses_a_directory_without_tasks(
                 (tasks_dir / entry).write_text("")
     (tmp_path / ".env").write_text('CALIB_TASKS_PATH="./src/qdash/workflow/caltasks"\n')
 
-    result = _run_check(check, tmp_path, {})
+    result = _run_check(tmp_path, {})
 
     assert result.returncode == 1
     assert f"CALIB_TASKS_PATH=./src/qdash/workflow/caltasks names {tasks_dir}" in result.stderr
@@ -645,7 +625,7 @@ def test_check_calib_tasks_path_refuses_links_out_of_the_directory(
     (tasks_dir / link).symlink_to(target)
     (tmp_path / ".env").write_text("CALIB_TASKS_PATH=./lab_tasks\n")
 
-    result = _run_check(CHECK_CONFIG, tmp_path, {})
+    result = _run_check(tmp_path, {})
 
     assert result.returncode == 1
     assert "holds neither a task_catalog.json nor a backend directory" in result.stderr
@@ -657,7 +637,7 @@ def test_check_calib_tasks_path_accepts_a_link_inside_the_directory(tmp_path: Pa
     (tasks_dir / "qubex").symlink_to(Path("shared") / "qubex_v2")
     (tmp_path / ".env").write_text("CALIB_TASKS_PATH=./lab_tasks\n")
 
-    result = _run_check(CHECK_CONFIG, tmp_path, {})
+    result = _run_check(tmp_path, {})
 
     assert result.returncode == 0, result.stderr
 
@@ -671,7 +651,7 @@ def test_check_calib_tasks_path_reports_an_unreadable_directory(tmp_path: Path) 
     tasks_dir.chmod(0o000)
     (tmp_path / ".env").write_text("CALIB_TASKS_PATH=./lab_tasks\n")
     try:
-        result = _run_check(CHECK_CONFIG, tmp_path, {})
+        result = _run_check(tmp_path, {})
     finally:
         tasks_dir.chmod(0o755)
 
@@ -687,7 +667,7 @@ def test_check_calib_tasks_path_refuses_a_file(tmp_path: Path) -> None:
     (tmp_path / "tasks.py").write_text("")
     (tmp_path / ".env").write_text("CALIBTASKS_PATH=./tasks.py\n")
 
-    result = _run_check(CHECK_CONFIG, tmp_path, {})
+    result = _run_check(tmp_path, {})
 
     assert result.returncode == 1
     assert "is not a directory" in result.stderr
@@ -710,21 +690,22 @@ def test_check_calib_tasks_path_accepts_a_directory_with_tasks(
         (tasks_dir / entry).write_text("{}")
     (tmp_path / ".env").write_text("CALIB_TASKS_PATH=./lab_tasks\n")
 
-    result = _run_check(CHECK_CONFIG, tmp_path, {})
+    result = _run_check(tmp_path, {})
 
     assert result.returncode == 0, result.stderr
 
 
-def test_the_emulator_check_skips_only_default_backend(tmp_path: Path) -> None:
+def test_the_emulator_deploy_replaces_only_default_backend(tmp_path: Path) -> None:
     """deploy-local-emulator sets DEFAULT_BACKEND itself, but still refuses the task path."""
+    shell = MISE_TASKS["deploy-local-emulator"]["env"]
     (tmp_path / ".env").write_text("DEFAULT_BACKEND=fake\n")
-    assert _run_check(CHECK_TASKS_PATH, tmp_path, {}).returncode == 0
+    assert _run_check(tmp_path, shell).returncode == 0
 
     (tmp_path / ".env").write_text(
         'DEFAULT_BACKEND=fake\nCALIB_TASKS_PATH="./src/qdash/workflow/calibtasks"\n'
     )
-    emulator = _run_check(CHECK_TASKS_PATH, tmp_path, {})
-    full = _run_check(CHECK_CONFIG, tmp_path, {})
+    emulator = _run_check(tmp_path, shell)
+    full = _run_check(tmp_path, {})
 
     assert emulator.returncode == 1
     assert "DEFAULT_BACKEND" not in emulator.stderr
@@ -751,7 +732,7 @@ def test_check_plugins_config_refuses_a_lone_backend_yaml(
     for name in files:
         (app / name).write_text("{}\n")
 
-    result = _run_check(_task_script("check-plugins-config"), tmp_path, {})
+    result = _run_check(tmp_path, {})
 
     assert (result.returncode == 0) is ok
     if not ok:
@@ -764,16 +745,10 @@ def test_source_deploys_remove_orphaned_containers() -> None:
     deploy-image shares the checkout's .env and Compose project with deploy-local, so it
     must not remove the other stack's containers.
     """
-    tasks = yaml.safe_load((REPO_ROOT / "Taskfile.yaml").read_text())["tasks"]
-
-    def up_commands(name: str) -> list[str]:
-        return [c for c in tasks[name]["cmds"] if isinstance(c, str) and " up -d" in c]
-
-    # deploy and deploy-local run this script.
+    # deploy, deploy-local, and deploy-local-emulator run this script.
     assert "up -d --build --remove-orphans" in (REPO_ROOT / "scripts/deploy.sh").read_text()
-    [emulator_up] = up_commands("deploy-local-emulator")
-    assert "--remove-orphans" in emulator_up
-    [image_up] = up_commands("deploy-image")
+    image_up = MISE_TASKS["deploy-image"]["run"]
+    assert " up -d" in image_up
     assert "--remove-orphans" not in image_up
 
 
@@ -1039,7 +1014,7 @@ def env_example_names(example: str) -> set[str]:
 
 
 # Settings only the prebuilt-image deployment exposes: the image registry. Host data paths,
-# QDASH_PORT, QDASH_CONFIG_OVERRIDE_DIR, and QDASH_VERSION (for `task deploy-image`) are in
+# QDASH_PORT, QDASH_CONFIG_OVERRIDE_DIR, and QDASH_VERSION (for `mise run deploy-image`) are in
 # both, so one .env serves both stacks.
 DEPLOY_ONLY_ENV = {"QDASH_IMAGE_REGISTRY"}
 # Settings only a repository checkout uses, for its development tasks.

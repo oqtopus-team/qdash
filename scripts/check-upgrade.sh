@@ -39,7 +39,7 @@ another setting or a Compose override still uses it. It refuses to rewrite an en
 of several, disabled, a symlink, not writable, or written in a syntax it cannot edit safely.
 
 Findings:
-  [ERROR]  Fix it before task deploy.
+  [ERROR]  Fix it before you deploy.
   [WARN]   It does not stop the deployment, but needs attention or cleanup.
 The second tag is the QDash release that introduced the requirement, or [general] for a
 prerequisite of every release, such as a readable env file and MONGO_VERSION. A variable set in

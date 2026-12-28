@@ -259,7 +259,7 @@ src/tools/schedule/*
 .mcp.json
 .tmp/*
 /.claude/settings.local.json
-# Isolated pi agent dir of `task pi-local` (generated models.json, sessions).
+# Isolated pi agent dir of `mise run pi-local` (generated models.json, sessions).
 /.pi-local/
 docs/internal/*
 docs/papers/*
@@ -283,7 +283,7 @@ tmp
 packages/*/.test-dist/
 *.tgz
 
-# Task checksums of up-to-date builds and generation checks (method: checksum).
+# Fingerprints of the last build and generation checks that passed (scripts/ci.sh).
 .task/
 # Personal mise overrides of mise.toml.
 /mise.local.toml

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Check the configuration, pull the task knowledge, then build and start the Docker Compose stack
-# of this checkout. `mise run deploy`, `mise run deploy-local`, and their Taskfile namesakes run it.
+# of this checkout. `mise run deploy`, `deploy-local`, and `deploy-local-emulator` run it.
 set -eu
 
 usage() {
@@ -55,10 +55,6 @@ fi
 root="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)"
 cd "$root"
 
-if [ -f config/app/backend.yaml ] && [ ! -f config/app/plugins.yaml ]; then
-  echo "config/app/backend.yaml is no longer loaded; rename it to config/app/plugins.yaml" >&2
-  exit 1
-fi
 python3 "$root/scripts/check_deploy_config.py"
 
 python3 "$root/scripts/run_with_compose_env.py" \

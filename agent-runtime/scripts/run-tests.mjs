@@ -45,7 +45,7 @@ const MEASURED_SECONDS = {
 const DEFAULT_SECONDS = 0.3;
 
 // Bun's default of 5 seconds fails suites that start processes when the machine is busy, as in
-// `task check`. A timeout of the caller, a test, or a file still wins.
+// `scripts/ci.sh check`. A timeout of the caller, a test, or a file still wins.
 const TIMEOUT = "--timeout=30000";
 
 function fail(message, code) {
@@ -176,7 +176,7 @@ async function main() {
   if (failed.length > 0) {
     console.error(`Failed workers: ${failed.map((result) => result.index + 1).join(", ")}`);
     // Repeat each failure after the totals: a caller that keeps only the tail of a long,
-    // grouped log (task check) still sees which test failed and in which files.
+    // grouped log (scripts/ci.sh check) still sees which test failed and in which files.
     for (const result of failed) {
       const status = result.signal ?? `exit ${result.code}`;
       console.error(`worker ${result.index + 1} (${status}): ${result.files.join(" ")}`);

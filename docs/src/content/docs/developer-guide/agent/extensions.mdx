@@ -80,14 +80,14 @@ From the repository root:
 
 ```bash
 bun install --frozen-lockfile
-task ci-pi-packages
-task ci-agent-runtime
+mise run ci-pi-packages
+mise run ci-agent-runtime
 ```
 
 The `pi-qdash` and `agent-runtime` test suites cover SDK adapter integration, script preparation,
 and CLI/chat sandbox parity against local fixture APIs (without touching hardware). For an
-interactive check, [install pi](/reference/pi-qdash/#configuration), run `task build-client-ts`,
-and launch `pi -e ./packages/pi-qdash` or `pi -e ./packages/pi-qcaleval` (`task pi-local` selects
+interactive check, [install pi](/reference/pi-qdash/#configuration), run `mise run build-client-ts`,
+and launch `pi -e ./packages/pi-qdash` or `pi -e ./packages/pi-qcaleval` (`mise run pi-local` selects
 the configured Agent chat model).
 
 Rebuild the web runtime with

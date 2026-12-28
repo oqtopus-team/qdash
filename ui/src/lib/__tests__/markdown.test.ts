@@ -136,9 +136,9 @@ describe("markdownOptions", () => {
   });
 
   it("parses indented code blocks after a blank line", () => {
-    expect(parse("Run:\n\n    task check\n\n    task test\n\nDone")).toEqual([
+    expect(parse("Run:\n\n    mise run check\n\n    mise run test\n\nDone")).toEqual([
       { type: "paragraph", children: [{ type: "text", value: "Run:" }] },
-      { type: "code", value: "task check\n\ntask test" },
+      { type: "code", value: "mise run check\n\nmise run test" },
       { type: "paragraph", children: [{ type: "text", value: "Done" }] },
     ]);
     expect(parse("\tcode")).toEqual([{ type: "code", value: "code" }]);

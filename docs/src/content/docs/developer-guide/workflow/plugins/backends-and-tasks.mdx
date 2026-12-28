@@ -6,7 +6,7 @@ description: "How a plugin implements BaseBackend, declares parameters and units
 A plugin backend is a `BaseBackend` subclass that opens a session to the hardware or simulator,
 and a plugin task is a `BaseTask` subclass that drives that session for one qubit or coupling. Both come from `qdash.plugin_sdk`. The examples follow
 `plugins/qdash-qibocal-emulator/` and `examples/minimal-backend-plugin/`, the output of
-[`task scaffold-plugin`](/developer-guide/workflow/plugins/#scaffold-a-new-plugin); how the plugin
+[`mise run scaffold-plugin`](/developer-guide/workflow/plugins/#scaffold-a-new-plugin); how the plugin
 registers them is in [Manifest and Resources](/developer-guide/workflow/plugins/manifest-and-resources/).
 
 ## Implement the backend
@@ -298,7 +298,7 @@ and the vendor: a superconducting, trapped-ion, neutral-atom, spin-qubit, or cus
 names the parameters and units that match its physics and control software in its own
 `tasks/params.py`, and the SDK takes on no backend's conventions. The Qubex backend's registry in
 `plugins/qdash-qubex/src/qdash_qubex/params.py` is that backend's own and binds no other
-plugin. [`task scaffold-plugin`](/developer-guide/workflow/plugins/#scaffold-a-new-plugin)
+plugin. [`mise run scaffold-plugin`](/developer-guide/workflow/plugins/#scaffold-a-new-plugin)
 generates a `tasks/params.py` for the new backend to extend.
 
 Two backends whose measurements should land on the same QDash database metrics align them on

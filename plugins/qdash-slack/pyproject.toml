@@ -38,7 +38,7 @@ testpaths = ["tests"]
 addopts = "--tb=short"
 
 # `uv run --project ../.. ty check src tests` from this directory type checks the plugin
-# against the plugin SDK alone (`task ci-typecheck` runs it). QDash's own src/ is left off the
+# against the plugin SDK alone (`mise run ci-typecheck` runs it). QDash's own src/ is left off the
 # path on purpose, so an import of a QDash internal fails the check.
 [tool.ty.environment]
 python-version = "3.11"

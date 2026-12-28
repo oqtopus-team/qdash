@@ -264,35 +264,6 @@ checksum = "sha256:7d335ad1c055fcc307723ae016018d8f861b0d49a80f43d5d4d595e7092dc
 url = "https://github.com/astral-sh/python-build-standalone/releases/download/20260211/cpython-3.11.14+20260211-x86_64-apple-darwin-install_only_stripped.tar.gz"
 provenance = "github-attestations"
 
-[[tools.task]]
-version = "3.55.0"
-backend = "aqua:go-task/task"
-specifiers = ["3.55.0"]
-
-[tools.task."platforms.linux-arm64"]
-checksum = "sha256:6dadcfe592c04b1ac4cbb3175cf4388a61e01359ce699164a2ddf441a50d36db"
-checksum_source = "mise-versions"
-url = "https://github.com/go-task/task/releases/download/v3.55.0/task_linux_arm64.tar.gz"
-url_api = "https://api.github.com/repos/go-task/task/releases/assets/819289245"
-
-[tools.task."platforms.linux-x64"]
-checksum = "sha256:82ed42072d958476ee5da1619366bcc6bff06cc567eb1403e83be3b03a21dd03"
-checksum_source = "mise-versions"
-url = "https://github.com/go-task/task/releases/download/v3.55.0/task_linux_amd64.tar.gz"
-url_api = "https://api.github.com/repos/go-task/task/releases/assets/819289239"
-
-[tools.task."platforms.macos-arm64"]
-checksum = "sha256:d6629cdfda5a490e4290e8cba9641c12fe50c7a821689462fc76a1b83ade4c82"
-checksum_source = "mise-versions"
-url = "https://github.com/go-task/task/releases/download/v3.55.0/task_darwin_arm64.tar.gz"
-url_api = "https://api.github.com/repos/go-task/task/releases/assets/819289228"
-
-[tools.task."platforms.macos-x64"]
-checksum = "sha256:c52b69cddb55a495197a70926ec39c115fbeda60c018fafa50f14f931bab7088"
-checksum_source = "mise-versions"
-url = "https://github.com/go-task/task/releases/download/v3.55.0/task_darwin_amd64.tar.gz"
-url_api = "https://api.github.com/repos/go-task/task/releases/assets/819289240"
-
 [[tools.trufflehog]]
 version = "3.95.3"
 backend = "aqua:trufflesecurity/trufflehog"

@@ -118,8 +118,8 @@ describe("MarkdownContent parsing", () => {
   });
 
   it("renders indented code as a plain code block", () => {
-    const { container } = render(<MarkdownContent content={"Run:\n\n    task check"} />);
-    expect(container.querySelector("pre > code")).toHaveTextContent("task check");
+    const { container } = render(<MarkdownContent content={"Run:\n\n    mise run check"} />);
+    expect(container.querySelector("pre > code")).toHaveTextContent("mise run check");
     expect(screen.queryByTestId("code-block")).toBeNull();
   });
 });
@@ -197,8 +197,8 @@ describe("MarkdownContent code", () => {
   });
 
   it("styles inline code", () => {
-    render(<MarkdownContent content={"run `task check`"} />);
-    expect(screen.getByText("task check")).toHaveClass("bg-base-200", "rounded", "text-sm");
+    render(<MarkdownContent content={"run `mise run check`"} />);
+    expect(screen.getByText("mise run check")).toHaveClass("bg-base-200", "rounded", "text-sm");
   });
 
   it("renders Plotly JSON as a chart and other JSON as code", async () => {

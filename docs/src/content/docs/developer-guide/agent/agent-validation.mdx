@@ -50,7 +50,7 @@ Set `QDASH_API_TOKEN` and `QDASH_PROJECT_ID` from the local editor's
 
 ```bash
 export QDASH_BASE_URL=http://127.0.0.1:5714/api
-task validate-agent-fake-loop -- --chip-id agentval-loop --qid 4 --create-chip --setup \
+mise run validate-agent-fake-loop -- --chip-id agentval-loop --qid 4 --create-chip --setup \
   --config-path ./config/qubex-config
 ```
 
@@ -73,5 +73,5 @@ Add fixtures in `agent-runtime/validation/fake-loop/scenarios.ts`, checks in `ev
 approval rules in `approval.ts`. Keep tasks inside the emulator catalog and judge authoritative
 records, including failed or missing records.
 
-Run `task ci-agent-runtime`; `fake-loop-validation.test.mjs` and
+Run `mise run ci-agent-runtime`; `fake-loop-validation.test.mjs` and
 `fake-loop-calibration.test.mjs` cover the harness without a model or deployment.

@@ -126,7 +126,7 @@ class TestAuthoringGeneration:
         rendered = _render(_authoring_document())
         names = _type_names(rendered)
 
-        assert rendered == AUTHORING.read_bytes(), "run: task generate-python-sdk"
+        assert rendered == AUTHORING.read_bytes(), "run: mise run generate-python-sdk"
         assert _violations(rendered) == []
         assert "RootModel" not in rendered.decode()
         ast.parse(rendered, feature_version=(3, 11))

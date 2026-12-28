@@ -1,6 +1,6 @@
 """Handwritten client models that the generated OpenAPI models do not cover.
 
-``models.py`` is generated from ``docs/oas/openapi.json`` by ``task generate``; never edit it.
+``models.py`` is generated from ``docs/oas/openapi.json`` by ``mise run generate``; never edit it.
 This module keeps the client's own representations so the public API stays stable when the
 generated schemas change:
 

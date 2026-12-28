@@ -22,7 +22,7 @@ upgrade MongoDB separately with the [MongoDB upgrade procedure](/user-guide/mong
 Back up the stopped `agent-runtime-state` volume before a runtime upgrade that migrates conversations.
 Updating to the release that renames the Agent workspace service from `agent-exec` to
 `agent-sandbox` starts it with new, empty volumes. `docker compose up -d --remove-orphans`, which
-the update steps below and `task deploy` and `task deploy-local` use, stops the old container.
+the update steps below, `./scripts/deploy.sh`, and `mise run deploy` / `mise run deploy-local` use, stops the old container.
 Then remove the old `agent-exec-workspace` and
 `agent-exec-socket` volumes (`docker volume ls`) when you no longer need their files.
 
@@ -157,7 +157,7 @@ Docker Compose keeps host data under `./data` and site overrides in `./config.d`
 
 A variable set in `.env` or the shell keeps its directory, even when it names the earlier
 default. Without it, Compose mounts the new, empty directory, and QDash starts without the
-data. `task deploy`, `task deploy-local`, and `task deploy-image` stop before starting anything
+data. `./scripts/deploy.sh`, `mise run deploy`, `mise run deploy-local`, and `mise run deploy-image` stop before starting anything
 while an earlier directory holds files, its variable is unset, and the new directory is absent
 or empty. When `QDASH_HOME` names another directory, the defaults are under it: the deploy tasks
 skip this check, and the script below refuses to move a directory whose variable is unset.
@@ -192,7 +192,7 @@ cannot rewrite safely, such as a variable reference in a path:
    bash scripts/migrate-layout.sh --dry-run
    ```
 
-4. Run the migration; in a checkout, `task migrate-layout -- --execute` does the same:
+4. Run the migration; with mise, `mise run migrate-layout -- --execute` does the same:
 
    ```bash
    bash scripts/migrate-layout.sh --execute
@@ -208,17 +208,17 @@ such as `MONGO_DATA_PATH=./mongo_data/data/db`.
 ## Check a Source Checkout
 
 `compose.yaml` now runs the published images, and `deploy/compose.build.yaml` adds the source
-build. `task deploy` and `task deploy-local` use both files. If you run `docker compose` yourself,
+build. `./scripts/deploy.sh`, `mise run deploy`, and `mise run deploy-local` use both files. If you run `docker compose` yourself,
 [name both files](/user-guide/setup/#run-from-a-source-checkout); otherwise it replaces your
 source-built containers with published images and leaves out the Agent. If `.env` or the shell sets
 `COMPOSE_FILE`, add `deploy/compose.build.yaml` after `compose.yaml` there, because the deploy tasks
 keep your setting and only print a warning.
 
 If your deployment uses `DEFAULT_BACKEND=qubex_emulator`, keep that setting and rebuild both
-images with `task deploy-local` from a [source checkout](/user-guide/setup/#run-from-a-source-checkout).
+images with `./scripts/deploy.sh` (or `mise run deploy-local`) from a [source checkout](/user-guide/setup/#run-from-a-source-checkout).
 The standard prebuilt API and worker images omit the emulator. Switching to `qubex` selects real hardware.
 
-Before deploying a newer release with `task deploy` or `task deploy-local`, check these settings.
+Before deploying a newer release with `./scripts/deploy.sh` or `mise run deploy` / `mise run deploy-local`, check these settings.
 The deploy tasks stop before building when `DEFAULT_BACKEND` is `fake`, when `CALIB_TASKS_PATH`
 names `./src/qdash/workflow/calibtasks`, or when only `config/app/backend.yaml` exists. They also
 stop when `CALIB_TASKS_PATH` names a path that is missing, such as the pre-rename
@@ -523,10 +523,10 @@ that they stay consistent:
 
 Earlier releases kept saved flows as files under the checkout's `src/qdash/workflow/user_flows/`,
 which only the source stack mounts. For a v1.12 production installation, update the checkout in
-place with `task deploy` or `task deploy-local`, and keep it on the source stack until prebuilt
+place with `./scripts/deploy.sh` (or `mise run deploy` / `mise run deploy-local`), and keep it on the source stack until prebuilt
 image deployment, a preview in v1.12, stabilizes. To evaluate or move to the prebuilt images:
 
-1. Deploy the new release from the checkout with `task deploy` or `task deploy-local`. The API
+1. Deploy the new release from the checkout with `./scripts/deploy.sh` (or `mise run deploy` / `mise run deploy-local`). The API
    copies each saved flow's source into MongoDB when it starts.
 2. [Check the migration ledger](#verify-the-deployment): `import-user-flows-to-mongodb-v1` must be
    `completed` with `files_missing` of 0. Only then
@@ -554,15 +554,15 @@ Resolve conflicting local changes before deploying.
 
 | Existing deployment | Command |
 | --- | --- |
-| Compose without bundled tunnel | `task deploy-local` |
-| Compose with configured tunnel | `task deploy` |
+| Compose without bundled tunnel | `./scripts/deploy.sh` (or `mise run deploy-local`) |
+| Compose with configured tunnel | `./scripts/deploy.sh --tunnel` (or `mise run deploy`) |
 
-Both commands run `task knowledge-pull`, which resets local knowledge to `origin/main` and may
+Both commands run `scripts/knowledge-pull.sh` (also available as `mise run knowledge-pull`), which resets local knowledge to `origin/main` and may
 delete and reclone the checkout on failure. Before deploying, merge knowledge changes upstream
 or copy them outside `config/task-knowledge`.
 
 Both commands pass `--remove-orphans`, so Compose stops the containers of services a release
-removed or renamed. Without Go Task, run the source stack directly, adding your deployment's
+removed or renamed. Without `./scripts/deploy.sh` or `mise`, run the source stack directly, adding your deployment's
 other Compose files, such as `-f compose.override.yaml`, and profiles; this does not update
 knowledge, add the tunnel profile, or refuse [outdated settings](#check-a-source-checkout), so
 [check the configuration](/user-guide/operations/#check-the-configuration) first. The command needs

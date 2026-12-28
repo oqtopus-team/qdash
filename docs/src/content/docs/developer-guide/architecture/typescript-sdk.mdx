@@ -51,11 +51,11 @@ sandboxes:
 
 `docs/oas/openapi.json` is the single API source. `sdks/typescript/fern/` pins the Fern CLI and
 TypeScript generator, configuring snake_case wire fields, global project headers, and zero retries.
-Run `task generate-typescript-sdk` (or `task generate` for all clients and SDKs) with Node.js
+Run `mise run generate-typescript-sdk` (or `mise run generate` for all clients and SDKs) with Node.js
 (`npx`) and Docker available. Never edit `sdks/typescript/src/_generated/` manually.
 
-- `task check-typescript-sdk-generated` regenerates and verifies zero drift.
-- `task check-sdk-codegen-quality` verifies naming rules and isolation from `qdash-client` without
+- `mise run check-typescript-sdk-generated` regenerates and verifies zero drift.
+- `mise run check-sdk-codegen-quality` verifies naming rules and isolation from `qdash-client` without
   Docker.
 - New API operations become available on `qdash.api` automatically; reserve handwritten helpers for
   composition and QDash-specific behavior.
@@ -75,5 +75,5 @@ extension configures the SDK.
 
 - SDK runtime and definitions: `sdks/typescript/src/` (`sdks/typescript/src/_generated/` holds generated output)
 - Code generation and quality checks: `sdks/typescript/scripts/generate.mjs`, `scripts/codegen/`
-- Verification: run `task test-sdk-ts` (checks generated freshness, typechecks, and runs tests in
-  `sdks/typescript/tests/`) and `task check-sdk-codegen-quality` from the repository root.
+- Verification: run `mise run test-sdk-ts` (checks generated freshness, typechecks, and runs tests in
+  `sdks/typescript/tests/`) and `mise run check-sdk-codegen-quality` from the repository root.

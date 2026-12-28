@@ -2,7 +2,7 @@
 
 ``qdash server start`` serves the remote MCP endpoint, ``/mcp``, with the standalone
 ``qdash-mcp`` executable that every QDash release attaches (``packages/qdash-mcp``, compiled by
-``task build-mcp-binary``), unless its Agent Runtime serves it
+``mise run build-mcp-binary``), unless its Agent Runtime serves it
 (:mod:`qdash.runtime.local.mcp`). The binary is ``--mcp-path`` or ``QDASH_MCP_PATH``, else that
 of the release ``QDASH_MCP_VERSION`` or the installed ``qdash-app`` names, cached under
 ``$XDG_CACHE_HOME/qdash/mcp/``, as :mod:`qdash.runtime.binaries.release_binary` resolves it.

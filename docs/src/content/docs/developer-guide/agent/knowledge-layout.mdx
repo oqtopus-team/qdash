@@ -26,14 +26,14 @@ use the same calibration knowledge.
 
 Test a draft through [AI Evaluations](/user-guide/ai-evaluations/), then propose and merge
 changes into the knowledge repository's `main` branch. Configure
-[repository access](/user-guide/setup/ai/#apply-ai-changes), then run `task knowledge-pull`.
+[repository access](/user-guide/setup/ai/#apply-ai-changes), then run `mise run knowledge-pull`.
 Without `KNOWLEDGE_REPO_URL`, the command skips the update.
 
 Before pulling, copy any local work outside `config/task-knowledge`. The command resets tracked
 files to `origin/main`, discarding local edits; a failed fetch or reset deletes and reclones the checkout.
 
-For tool procedures, edit the bundled skill, run `task ci-pi-packages` and
-`task ci-agent-runtime`, and rebuild the runtime. Sessions record skill name, version, and hash.
+For tool procedures, edit the bundled skill, run `mise run ci-pi-packages` and
+`mise run ci-agent-runtime`, and rebuild the runtime. Sessions record skill name, version, and hash.
 
 ## Chat prompts
 

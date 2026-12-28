@@ -336,15 +336,13 @@ def test_prebuilt_rejects_emulator_without_switching_to_hardware(tmp_path: Path)
         check=False,
     )
     assert result.returncode == 1
-    assert "task deploy-local" in result.stderr
+    assert "mise run deploy-local" in result.stderr
 
 
-def _preflight(
-    project: Path, shell: dict[str, str], *arguments: str
-) -> subprocess.CompletedProcess[str]:
+def _preflight(project: Path, shell: dict[str, str]) -> subprocess.CompletedProcess[str]:
     """Run the check in ``project`` as the deploy tasks do, with only these shell variables."""
     return subprocess.run(  # noqa: S603 - repository deployment check
-        [sys.executable, str(SCRIPT), *arguments],
+        [sys.executable, str(SCRIPT)],
         cwd=project,
         env=shell,
         capture_output=True,
@@ -416,7 +414,7 @@ def test_a_missing_named_env_file_stops_the_deploy(
         {"COMPOSE_ENV_FILES": named},
         {"COMPOSE_ENV_FILES": named, "COMPOSE_DISABLE_ENV_FILE": "true"},
     ):
-        result = _preflight(tmp_path, shell, "--skip-default-backend")
+        result = _preflight(tmp_path, shell)
         assert result.returncode == 1
         assert f"COMPOSE_ENV_FILES names {missing}, which is not a file" in result.stderr
         assert "Traceback" not in result.stderr
@@ -508,7 +506,7 @@ def test_the_compose_path_separator_splits_the_files(tmp_path: Path) -> None:
 def test_the_prebuilt_check_ignores_compose_file(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """`task deploy-image` names its own file with -f, so Compose does not read COMPOSE_FILE."""
+    """`mise run deploy-image` names its own file with -f, so Compose does not read COMPOSE_FILE."""
     (tmp_path / ".env").write_text(f"COMPOSE_FILE=compose.yaml:{QM}:{QBLOX}\n")
     monkeypatch.chdir(tmp_path)
     monkeypatch.delenv("COMPOSE_FILE", raising=False)
