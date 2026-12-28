@@ -12,11 +12,11 @@ from starlette.exceptions import HTTPException
 from qdash.api.services.forum import ForumService, media, taxonomy
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.forum import ForumLabelDocument, ForumPostDocument
-from qdash.dbmodel.notification import NotificationDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
+from qdash.dbmodel.workspace.forum import ForumLabelDocument, ForumPostDocument
+from qdash.dbmodel.workspace.notification import NotificationDocument
 
 
 def _create_user(username: str, token: str, role: ProjectRole) -> UserDocument:
@@ -1527,7 +1527,7 @@ def _create_task_result(task_id: str, qid: str = "12", chip_id: str = "chip-1") 
     from datetime import UTC, datetime
 
     from qdash.datamodel.system_info import SystemInfoModel
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 
     TaskResultHistoryDocument(
         project_id="test_project",

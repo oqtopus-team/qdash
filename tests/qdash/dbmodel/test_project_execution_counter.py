@@ -6,8 +6,8 @@ from threading import RLock
 
 import pytest
 
-from qdash.dbmodel.execution_counter import ExecutionCounterDocument
-from qdash.dbmodel.project_execution_counter import ProjectExecutionCounterDocument
+from qdash.dbmodel.execution.execution_counter import ExecutionCounterDocument
+from qdash.dbmodel.execution.project_execution_counter import ProjectExecutionCounterDocument
 from qdash.repository.execution_counter import MongoExecutionCounterRepository
 
 

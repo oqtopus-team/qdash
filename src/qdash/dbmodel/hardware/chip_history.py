@@ -6,7 +6,7 @@ from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from qdash.common.utils.datetime import local_now
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
 from qdash.dbmodel.odm import Document
 
 

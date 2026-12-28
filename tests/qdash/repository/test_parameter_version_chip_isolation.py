@@ -10,7 +10,7 @@ from pymongo.errors import DuplicateKeyError
 
 from qdash.dbmodel.initialize import _prepare_parameter_version_indexes
 from qdash.dbmodel.odm import init_odm
-from qdash.dbmodel.provenance import ParameterVersionDocument
+from qdash.dbmodel.provenance.provenance import ParameterVersionDocument
 from qdash.repository.provenance import MongoParameterVersionRepository
 
 PROJECT = "project-001"

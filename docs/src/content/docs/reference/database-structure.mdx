@@ -13,14 +13,14 @@ For HTTP schemas, use [OpenAPI](/api/).
 
 | Collection | Document | Module |
 | --- | --- | --- |
-| `deployment` | `DeploymentDocument` | `deployment.py` |
-| `user` | `UserDocument` | `user.py` |
-| `user_avatar` | `UserAvatarDocument` | `user_avatar.py` |
-| `project` | `ProjectDocument` | `project.py` |
-| `project_membership` | `ProjectMembershipDocument` | `project_membership.py` |
-| `project_import` | `ProjectImportDocument` | `project_import.py` |
-| `project_import_lineage` | `ProjectImportLineageDocument` | `project_import.py` |
-| `project_import_lock` | `ProjectImportLockDocument` | `project_import.py` |
+| `deployment` | `DeploymentDocument` | `identity/deployment.py` |
+| `user` | `UserDocument` | `identity/user.py` |
+| `user_avatar` | `UserAvatarDocument` | `identity/user_avatar.py` |
+| `project` | `ProjectDocument` | `identity/project.py` |
+| `project_membership` | `ProjectMembershipDocument` | `identity/project_membership.py` |
+| `project_import` | `ProjectImportDocument` | `identity/project_import.py` |
+| `project_import_lineage` | `ProjectImportLineageDocument` | `identity/project_import.py` |
+| `project_import_lock` | `ProjectImportLockDocument` | `identity/project_import.py` |
 
 The `deployment` collection holds one singleton document (`key: "deployment"`, uniquely indexed
 on `key`) with an opaque random `namespace` and `created_at`. It is created on the first
@@ -59,33 +59,33 @@ whose lock was taken over can never replace the lineage of the import that took 
 
 | Collection | Document | Module |
 | --- | --- | --- |
-| `backend` | `BackendDocument` | `backend.py` |
-| `chip` | `ChipDocument` | `chip.py` |
-| `qubit` | `QubitDocument` | `qubit.py` |
-| `coupling` | `CouplingDocument` | `coupling.py` |
-| `task` | `TaskDocument` | `task.py` |
-| `chip_history` | `ChipHistoryDocument` | `chip_history.py` |
-| `qubit_history` | `QubitHistoryDocument` | `qubit_history.py` |
-| `coupling_history` | `CouplingHistoryDocument` | `coupling_history.py` |
-| `cryostat` | `CryostatDocument` | `cryostat.py` |
-| `cooldown` | `CooldownDocument` | `cooldown.py` |
-| `cooldown_wiring_event` | `CooldownWiringEventDocument` | `cooldown_wiring_event.py` |
+| `backend` | `BackendDocument` | `hardware/backend.py` |
+| `chip` | `ChipDocument` | `hardware/chip.py` |
+| `qubit` | `QubitDocument` | `hardware/qubit.py` |
+| `coupling` | `CouplingDocument` | `hardware/coupling.py` |
+| `task` | `TaskDocument` | `hardware/task.py` |
+| `chip_history` | `ChipHistoryDocument` | `hardware/chip_history.py` |
+| `qubit_history` | `QubitHistoryDocument` | `hardware/qubit_history.py` |
+| `coupling_history` | `CouplingHistoryDocument` | `hardware/coupling_history.py` |
+| `cryostat` | `CryostatDocument` | `hardware/cryostat.py` |
+| `cooldown` | `CooldownDocument` | `hardware/cooldown.py` |
+| `cooldown_wiring_event` | `CooldownWiringEventDocument` | `hardware/cooldown_wiring_event.py` |
 
 ## Executions and Workflows
 
 | Collection | Document | Module |
 | --- | --- | --- |
-| `execution_history` | `ExecutionHistoryDocument` | `execution_history.py` |
-| `task_result_history` | `TaskResultHistoryDocument` | `task_result_history.py` |
-| `project_execution_counter` | `ProjectExecutionCounterDocument` | `project_execution_counter.py` |
-| `execution_counter` | `ExecutionCounterDocument` | `execution_counter.py` |
-| `execution_lock` | `ExecutionLockDocument` | `execution_lock.py` |
-| `calibration_note` | `CalibrationNoteDocument` | `calibration_note.py` |
-| `flows` | `FlowDocument` | `flow.py` |
-| `evaluation_run` | `EvaluationRunDocument` | `evaluation_run.py` |
-| `evaluation` | `EvaluationDocument` | `evaluation.py` |
-| `evaluation_asset` | `EvaluationAssetDocument` | `evaluation_asset.py` |
-| `execution_triage` | `ExecutionTriageDocument` | `execution_triage.py` |
+| `execution_history` | `ExecutionHistoryDocument` | `execution/execution_history.py` |
+| `task_result_history` | `TaskResultHistoryDocument` | `execution/task_result_history.py` |
+| `project_execution_counter` | `ProjectExecutionCounterDocument` | `execution/project_execution_counter.py` |
+| `execution_counter` | `ExecutionCounterDocument` | `execution/execution_counter.py` |
+| `execution_lock` | `ExecutionLockDocument` | `execution/execution_lock.py` |
+| `calibration_note` | `CalibrationNoteDocument` | `execution/calibration_note.py` |
+| `flows` | `FlowDocument` | `execution/flow.py` |
+| `evaluation_run` | `EvaluationRunDocument` | `execution/evaluation_run.py` |
+| `evaluation` | `EvaluationDocument` | `execution/evaluation.py` |
+| `evaluation_asset` | `EvaluationAssetDocument` | `execution/evaluation_asset.py` |
+| `execution_triage` | `ExecutionTriageDocument` | `execution/execution_triage.py` |
 
 See the [MongoDB write flow](/developer-guide/workflow/calibration-data-lifecycle/#mongodb-write-flow)
 for when a calibration execution writes these collections.
@@ -147,18 +147,18 @@ identify occurrences within a sequence, not globally across the Run.
 
 | Collection | Document | Module |
 | --- | --- | --- |
-| `tag` | `TagDocument` | `tag.py` |
-| `forum_category` | `ForumCategoryDocument` | `forum.py` |
-| `forum_label` | `ForumLabelDocument` | `forum.py` |
-| `forum_post` | `ForumPostDocument` | `forum.py` |
-| `forum_counter` | `ForumCounterDocument` | `forum.py` |
-| `agent_feedback_quota` | `AgentFeedbackQuotaDocument` (rate limit, one per project and user, deleted a day after the last report) | `agent_feedback_quota.py` |
-| `notification` | `NotificationDocument` | `notification.py` |
-| `copilot_chat_session` | `AgentChatSessionDocument` | `agent_chat_session.py` |
-| `copilot_chat_turn` | `AgentChatTurnDocument` (insert-once, one per user, session, and request ID) | `agent_chat_turn.py` |
-| `agent_chat_share` | `AgentChatShareDocument` (read-only project snapshot) | `agent_chat_share.py` |
-| `dashboard` | `DashboardDocument` | `dashboard.py` |
-| `metric_script` | `MetricScriptDocument` | `metric_script.py` |
+| `tag` | `TagDocument` | `workspace/tag.py` |
+| `forum_category` | `ForumCategoryDocument` | `workspace/forum.py` |
+| `forum_label` | `ForumLabelDocument` | `workspace/forum.py` |
+| `forum_post` | `ForumPostDocument` | `workspace/forum.py` |
+| `forum_counter` | `ForumCounterDocument` | `workspace/forum.py` |
+| `agent_feedback_quota` | `AgentFeedbackQuotaDocument` (rate limit, one per project and user, deleted a day after the last report) | `workspace/agent_feedback_quota.py` |
+| `notification` | `NotificationDocument` | `workspace/notification.py` |
+| `copilot_chat_session` | `AgentChatSessionDocument` | `workspace/agent_chat_session.py` |
+| `copilot_chat_turn` | `AgentChatTurnDocument` (insert-once, one per user, session, and request ID) | `workspace/agent_chat_turn.py` |
+| `agent_chat_share` | `AgentChatShareDocument` (read-only project snapshot) | `workspace/agent_chat_share.py` |
+| `dashboard` | `DashboardDocument` | `workspace/dashboard.py` |
+| `metric_script` | `MetricScriptDocument` | `workspace/metric_script.py` |
 | `copilot_store_teardown` | None (raw collection, one lease per owner and store) | `repository/agent_chat_store.py` |
 | `copilot_store_generation` | None (raw collection, the current generation per owner and store) | `repository/agent_chat_store.py` |
 
@@ -166,21 +166,21 @@ identify occurrences within a sequence, not globally across the Run.
 
 | Collection | Document | Module |
 | --- | --- | --- |
-| `agent_sessions` | `AgentSessionDocument` | `agent_session.py` |
-| `agent_actions` | `AgentActionDocument` | `agent_session.py` |
-| `agent_candidate_commits` | `AgentCandidateCommitDocument` | `agent_session.py` |
-| `agent_candidate_set_commits` | `AgentCandidateSetCommitDocument` | `agent_session.py` |
-| `agent_backend_apply_locks` | `AgentBackendApplyLockDocument` | `agent_session.py` |
-| `agent_interventions` | `AgentInterventionDocument` | `agent_session.py` |
-| `agent_decisions` | `AgentDecisionDocument` | `agent_session.py` |
-| `calibration_sessions` | `CalibrationSessionDocument` | `calibration_session.py` |
-| `calibration_plans` | `CalibrationPlanDocument` | `calibration_plan.py` |
-| `calibration_runs` | `RunDocument` | `run.py` |
-| `calibration_decisions` | `CalibrationDecisionDocument` | `calibration_session.py` |
-| `run_launches` | `RunLaunchDocument` | `run_launch.py` |
-| `parameter_versions` | `ParameterVersionDocument` | `provenance.py` |
-| `provenance_relations` | `ProvenanceRelationDocument` | `provenance.py` |
-| `provenance_activities` | `ActivityDocument` | `provenance.py` |
+| `agent_sessions` | `AgentSessionDocument` | `calibration/agent_session.py` |
+| `agent_actions` | `AgentActionDocument` | `calibration/agent_session.py` |
+| `agent_candidate_commits` | `AgentCandidateCommitDocument` | `calibration/agent_session.py` |
+| `agent_candidate_set_commits` | `AgentCandidateSetCommitDocument` | `calibration/agent_session.py` |
+| `agent_backend_apply_locks` | `AgentBackendApplyLockDocument` | `calibration/agent_session.py` |
+| `agent_interventions` | `AgentInterventionDocument` | `calibration/agent_session.py` |
+| `agent_decisions` | `AgentDecisionDocument` | `calibration/agent_session.py` |
+| `calibration_sessions` | `CalibrationSessionDocument` | `calibration/calibration_session.py` |
+| `calibration_plans` | `CalibrationPlanDocument` | `calibration/calibration_plan.py` |
+| `calibration_runs` | `RunDocument` | `calibration/run.py` |
+| `calibration_decisions` | `CalibrationDecisionDocument` | `calibration/calibration_session.py` |
+| `run_launches` | `RunLaunchDocument` | `calibration/run_launch.py` |
+| `parameter_versions` | `ParameterVersionDocument` | `provenance/provenance.py` |
+| `provenance_relations` | `ProvenanceRelationDocument` | `provenance/provenance.py` |
+| `provenance_activities` | `ActivityDocument` | `provenance/provenance.py` |
 
 The `copilot_*` names remain for compatibility after the Agent rename. The raw store collections
 are defined in `src/qdash/repository/agent_chat_store.py`. At startup, the

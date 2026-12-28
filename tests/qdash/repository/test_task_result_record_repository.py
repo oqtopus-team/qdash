@@ -7,7 +7,7 @@ from typing import Any, Literal
 import mongomock
 import pytest
 
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.repository.task_result_record import (
     MongoTaskResultRecordRepository,
     TaskResultPosition,

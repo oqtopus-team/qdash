@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, TypeAlias
 
 from pymongo.errors import DuplicateKeyError
 
-from qdash.dbmodel.agent_chat_share import (
+from qdash.dbmodel.workspace.agent_chat_share import (
     AgentChatShareBlock,
     AgentChatShareDocument,
     AgentChatShareMessage,

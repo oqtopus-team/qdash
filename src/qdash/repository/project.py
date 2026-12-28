@@ -9,7 +9,7 @@ from pymongo.errors import DuplicateKeyError
 from qdash.common.utils.datetime import now
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.project import ProjectDocument
+from qdash.dbmodel.identity.project import ProjectDocument
 
 # The stored project this repository returns and accepts. Services name it through this alias
 # so they depend on the repository's contract, not on the persistence model.

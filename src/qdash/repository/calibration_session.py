@@ -20,7 +20,7 @@ from qdash.datamodel.calibration_session import (
     CalibrationSessionOrigin,
     CalibrationSessionStatus,
 )
-from qdash.dbmodel.calibration_session import (
+from qdash.dbmodel.calibration.calibration_session import (
     CalibrationConclusion,
     CalibrationDecisionDocument,
     CalibrationExperimentPlan,

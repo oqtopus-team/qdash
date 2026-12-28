@@ -19,8 +19,8 @@ from pymongo import ASCENDING, MongoClient
 from pymongo.errors import DuplicateKeyError
 
 import qdash.dbmodel.migration.run_scope as run_scope_migration
+from qdash.dbmodel.calibration.run import LEGACY_SESSION_KEY_INDEX, RUN_COLLECTION, RUN_SCOPE_INDEX
 from qdash.dbmodel.migration import MigrationError, migrate_prepare_run_scope
-from qdash.dbmodel.run import LEGACY_SESSION_KEY_INDEX, RUN_COLLECTION, RUN_SCOPE_INDEX
 
 if TYPE_CHECKING:
     from collections.abc import Generator

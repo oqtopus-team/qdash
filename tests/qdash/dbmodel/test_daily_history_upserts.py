@@ -20,10 +20,10 @@ from pymongo.database import Database
 from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.chip_history import ChipHistoryDocument
-from qdash.dbmodel.coupling_history import CouplingHistoryDocument
-from qdash.dbmodel.qubit_history import QubitHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.chip_history import ChipHistoryDocument
+from qdash.dbmodel.hardware.coupling_history import CouplingHistoryDocument
+from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
 
 _COMMANDS = ("insert_one", "find_one", "find", "update_one", "find_one_and_update", "replace_one")
 

@@ -40,16 +40,16 @@ from qdash.datamodel.agent_session import (
     NumericBounds,
 )
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_session import (
+from qdash.dbmodel.calibration.agent_session import (
     AgentActionDocument,
     AgentCandidateCommitDocument,
     AgentInterventionDocument,
     AgentSessionDocument,
 )
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.identity.project import ProjectDocument
 from qdash.plugin_sdk import AgentInterventionEvent, PluginEvent
 
 if TYPE_CHECKING:

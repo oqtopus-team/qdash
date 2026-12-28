@@ -319,9 +319,9 @@ def ensure_demo(credentials_file: Path, report: BootstrapReport) -> None:
     """Add the demo chip, its configuration, backend record, and task definitions."""
     from qdash.api.services.chip.initializer import ChipAlreadyExistsError, ChipInitializer
     from qdash.datamodel.task import TaskModel
-    from qdash.dbmodel.backend import BackendDocument
+    from qdash.dbmodel.hardware.backend import BackendDocument
+    from qdash.dbmodel.hardware.task import TaskDocument
     from qdash.dbmodel.lookups import user_id_for_username
-    from qdash.dbmodel.task import TaskDocument
 
     owner = _demo_owner(credentials_file, report)
     if owner is None:

@@ -15,7 +15,7 @@ from qdash.api.schemas.task_file import ListTaskInfoResponse, TaskInfo
 from qdash.api.services.calibration_session.service import RunDispatch
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.run import RunIdentity
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 
 PLACEHOLDER = ExecuteFlowResponse(
     execution_id="flow-run-0",
@@ -784,8 +784,8 @@ def _busy() -> Mock:
 
 
 def _recorded() -> tuple[int, int]:
-    from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-    from qdash.dbmodel.run import RunDocument
+    from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+    from qdash.dbmodel.calibration.run import RunDocument
 
     sessions = CalibrationSessionDocument.find_all().count()
     runs = RunDocument.find_all().count()

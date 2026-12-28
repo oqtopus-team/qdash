@@ -19,9 +19,9 @@ from typing import Any
 
 import pytest
 
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.run import RunDocument
-from qdash.dbmodel.task import TaskDocument
+from qdash.dbmodel.calibration.run import RunDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.task import TaskDocument
 from tests.qdash.api.routers.test_calibration_run import good_spec
 from tests.qdash.api.routers.test_calibration_session_audit import (
     MODEL,

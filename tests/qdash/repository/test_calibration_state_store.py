@@ -11,10 +11,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.coupling_history import CouplingHistoryDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.qubit_history import QubitHistoryDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.coupling_history import CouplingHistoryDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
 from qdash.plugin_sdk import ParameterModel
 from qdash.repository.calibration_state import (
     CalibrationTarget,

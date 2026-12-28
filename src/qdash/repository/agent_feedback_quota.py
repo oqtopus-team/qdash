@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from pymongo.errors import DuplicateKeyError
 
-from qdash.dbmodel.agent_feedback_quota import AgentFeedbackQuotaDocument
+from qdash.dbmodel.workspace.agent_feedback_quota import AgentFeedbackQuotaDocument
 
 
 class MongoAgentFeedbackQuotaRepository:

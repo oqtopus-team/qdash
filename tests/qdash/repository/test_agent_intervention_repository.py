@@ -18,7 +18,7 @@ from qdash.datamodel.agent_session import (
     AgentSessionPolicy,
     AgentSessionStatus,
 )
-from qdash.dbmodel.agent_session import (
+from qdash.dbmodel.calibration.agent_session import (
     AgentActionDocument,
     AgentInterventionDocument,
     AgentSessionDocument,

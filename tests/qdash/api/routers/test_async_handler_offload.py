@@ -20,7 +20,7 @@ from qdash.api.schemas.flow import ExecuteFlowResponse
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.launch_origin import LaunchSource, ReportedLaunchOrigin
 from qdash.datamodel.run import RunIdentity
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 
 DISPATCHED = ExecuteFlowResponse(
     execution_id="exec-1",

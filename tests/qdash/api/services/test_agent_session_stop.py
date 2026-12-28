@@ -26,7 +26,7 @@ from qdash.api.schemas.agent_session import (
 )
 from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentActionType, AgentInterventionDecision
-from qdash.dbmodel.agent_session import (
+from qdash.dbmodel.calibration.agent_session import (
     AgentActionDocument,
     AgentInterventionDocument,
     AgentSessionDocument,

@@ -12,7 +12,7 @@ from typing_extensions import override
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.provenance import ProvenanceRelationType
+from qdash.dbmodel.provenance.provenance import ProvenanceRelationType
 from qdash.plugin_sdk import InputParameterModel, PostProcessResult, RunResult
 from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
 from qdash.workflow.engine.task.results.artifacts import TaskArtifactSaver

@@ -10,7 +10,7 @@ from qdash.api.schemas.provenance import LineageNodeResponse, ParameterVersionRe
 from qdash.api.services.provenance import ProvenanceService
 from qdash.api.services.provenance.graph import enrich_nodes_with_latest_version
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.provenance import ParameterVersionDocument
+from qdash.dbmodel.provenance.provenance import ParameterVersionDocument
 from qdash.repository.provenance import (
     MongoActivityRepository,
     MongoParameterVersionRepository,

@@ -159,9 +159,9 @@ class TestProjectIsolation:
         from datetime import UTC, datetime
 
         from qdash.datamodel.system_info import SystemInfoModel
-        from qdash.dbmodel.coupling import CouplingDocument
-        from qdash.dbmodel.qubit import QubitDocument
-        from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+        from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+        from qdash.dbmodel.hardware.coupling import CouplingDocument
+        from qdash.dbmodel.hardware.qubit import QubitDocument
 
         common = {"project_id": project_id, "username": "tester", "chip_id": "chip-1"}
         QubitDocument(

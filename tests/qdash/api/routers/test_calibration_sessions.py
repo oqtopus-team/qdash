@@ -23,17 +23,17 @@ from qdash.datamodel.calibration_session import (
 )
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.execution_lock import ExecutionLockDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.run import RunDocument
-from qdash.dbmodel.task import TaskDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.calibration.agent_session import AgentSessionDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.calibration.run import RunDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.hardware.task import TaskDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
 from tests.qdash.api.routers.test_calibration_run import calibrated_qubit_data, good_spec
 
 if TYPE_CHECKING:
@@ -1042,7 +1042,7 @@ class TestExhaustiveClose:
 
 def _agent_action(session_id: str, execution_status: str, **fields: Any) -> None:
     from qdash.datamodel.agent_session import AgentActionDecision, AgentActionType
-    from qdash.dbmodel.agent_session import AgentActionDocument
+    from qdash.dbmodel.calibration.agent_session import AgentActionDocument
 
     AgentActionDocument(
         action_id=f"action-{session_id}",
@@ -1097,7 +1097,7 @@ class TestEndedAgentInFlight:
     def test_a_session_expiring_while_its_measurement_is_queued_blocks_the_close(
         self, test_client, lab
     ):
-        from qdash.dbmodel.agent_session import AgentActionDocument
+        from qdash.dbmodel.calibration.agent_session import AgentActionDocument
 
         session_id = _create_session(test_client)
         agent_id = self._agent(test_client, session_id)
@@ -1147,7 +1147,7 @@ class TestAgentAdmission:
     def _operational_refusals(self, test_client, agent_id: str) -> list[int]:
         """Status codes of every path that can grant a side effect, for one session."""
         from qdash.datamodel.agent_session import AgentActionDecision, AgentActionType
-        from qdash.dbmodel.agent_session import AgentActionDocument
+        from qdash.dbmodel.calibration.agent_session import AgentActionDocument
 
         AgentActionDocument(
             action_id=f"authorized-{agent_id}",

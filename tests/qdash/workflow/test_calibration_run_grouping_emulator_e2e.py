@@ -21,9 +21,9 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.run import RunDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.calibration.run import RunDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.repository import MongoExecutionRepository
 from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401 - pytest fixtures
@@ -112,7 +112,7 @@ def _run_as_worker(
     flow_name: str = FLOW_NAME,
 ) -> Any:
     """Run the saved entrypoint as the worker runs the flow run QDash or Prefect created."""
-    from qdash.dbmodel.flow import FlowDocument
+    from qdash.dbmodel.execution.flow import FlowDocument
     from qdash.workflow.service._internal import run_identity
 
     flow_run = SimpleNamespace(
@@ -609,7 +609,7 @@ class TestLaunchChecks:
         coordinator: _RecordingCoordinator,  # noqa: F811
     ) -> None:
         from qdash.datamodel.system_info import SystemInfoModel
-        from qdash.dbmodel.chip import ChipDocument
+        from qdash.dbmodel.hardware.chip import ChipDocument
 
         ChipDocument(
             project_id=PROJECT_ID,

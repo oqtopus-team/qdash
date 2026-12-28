@@ -25,7 +25,7 @@ from qdash.datamodel.execution_triage import (
     ExecutionTriageModel,
 )
 from qdash.datamodel.run_triage import RunTriageStatus
-from qdash.dbmodel.execution_triage import ExecutionTriageDocument
+from qdash.dbmodel.execution.execution_triage import ExecutionTriageDocument
 from qdash.dbmodel.odm import SortDirection
 
 if TYPE_CHECKING:

@@ -11,8 +11,8 @@ from datetime import datetime
 from typing import Any, Literal
 
 from qdash.common.utils.datetime import now
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 from qdash.repository.task_result_history import TaskResultHistoryRecord, TaskResultListRow
 
 

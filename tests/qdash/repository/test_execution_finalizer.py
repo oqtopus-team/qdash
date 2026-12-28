@@ -8,9 +8,9 @@ import pytest
 
 from qdash.common.plugins import clear_event_bus, get_event_bus
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.execution_lock import ExecutionLockDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.plugin_sdk import ExecutionCompletedEvent, PluginEvent
 from qdash.repository.execution_finalizer import (
     fail_open_executions,

@@ -15,7 +15,9 @@ import mongomock
 import pytest
 from pymongo import ASCENDING, MongoClient
 
-from qdash.dbmodel.calibration_plan import PLAN_COLLECTION
+from qdash.dbmodel.calibration.calibration_plan import PLAN_COLLECTION
+from qdash.dbmodel.calibration.run import RUN_COLLECTION
+from qdash.dbmodel.calibration.run_launch import RunLaunchDocument
 from qdash.dbmodel.migration import (
     RENAME_CALIBRATION_RUN_COLLECTIONS_MIGRATION_ID,
     MigrationError,
@@ -23,8 +25,6 @@ from qdash.dbmodel.migration import (
     renames,
     run_pending_database_migrations,
 )
-from qdash.dbmodel.run import RUN_COLLECTION
-from qdash.dbmodel.run_launch import RunLaunchDocument
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator

@@ -8,7 +8,7 @@ from qdash.api.services.agent.chat.transcript import (
     _tool_classification,
     transcript_digest,
 )
-from qdash.dbmodel.agent_chat_session import AgentChatMessage, AgentChatSteer
+from qdash.dbmodel.workspace.agent_chat_session import AgentChatMessage, AgentChatSteer
 
 
 def _clock(start: int = 1_000):

@@ -619,7 +619,7 @@ def test_a_branch_is_made_for_the_users_own_chat_in_a_project_they_can_use(init_
     from qdash.api.services.agent.chat.branching import ForkedBranch, ForkSettledError
     from qdash.api.services.agent.chat.runtime_target import RuntimeTarget
     from qdash.api.services.agent.chat.service import AgentChatSessionService
-    from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
+    from qdash.dbmodel.workspace.agent_chat_session import AgentChatSessionDocument
 
     user = UserInDB(
         user_id="alice-id",

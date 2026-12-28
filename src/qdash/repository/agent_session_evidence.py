@@ -10,10 +10,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qdash.dbmodel.evaluation import EvaluationDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.evaluation import EvaluationDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

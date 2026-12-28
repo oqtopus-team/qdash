@@ -6,7 +6,7 @@ from typing import TypeAlias
 
 from pymongo.errors import DuplicateKeyError
 
-from qdash.dbmodel.calibration_plan import (
+from qdash.dbmodel.calibration.calibration_plan import (
     MAX_PLAN_SPEC_BYTES,
     PLAN_RETENTION_AFTER_EXPIRY,
     PLAN_TTL,

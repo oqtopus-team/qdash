@@ -14,8 +14,8 @@ import qdash.api.services.execution.reconciliation as reconciliation
 from qdash.api.adapters.prefect import flow_runs as prefect_flow_runs
 from qdash.api.services.execution import ExecutionService
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.repository.execution_history import MongoExecutionHistoryRepository
 from qdash.repository.execution_lock import MongoExecutionLockRepository
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
@@ -927,7 +927,7 @@ def test_lock_poll_recovers_older_cancelling_claim(
     """A newer execution cannot hide a stopped owner's outstanding hardware claim."""
     from datetime import datetime
 
-    from qdash.dbmodel.execution_lock import ExecutionLockDocument
+    from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 
     old_run, new_run = str(uuid4()), str(uuid4())
     old = _make_execution(execution_id="older", status="cancelling", note={"flow_run_id": old_run})

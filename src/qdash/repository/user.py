@@ -13,8 +13,8 @@ from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.user import SystemRole
+from qdash.dbmodel.identity.user import UserDocument
 from qdash.dbmodel.lookups import invalidate_user_lookup, user_id_for_username
-from qdash.dbmodel.user import UserDocument
 
 logger = logging.getLogger(__name__)
 

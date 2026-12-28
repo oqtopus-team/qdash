@@ -37,17 +37,17 @@ from qdash.datamodel.agent_session import (
 )
 from qdash.datamodel.evaluation import EvaluationOutputModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_session import (
+from qdash.dbmodel.calibration.agent_session import (
     AgentActionDocument,
     AgentCandidateCommitDocument,
     AgentDecisionDocument,
     AgentSessionDocument,
 )
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.evaluation import EvaluationDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.evaluation import EvaluationDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

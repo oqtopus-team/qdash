@@ -8,8 +8,8 @@ from pymongo.errors import DuplicateKeyError
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
 from qdash.repository.project_membership import MongoProjectMembershipRepository
 from qdash.repository.user import MongoUserRepository
 

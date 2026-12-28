@@ -41,18 +41,18 @@ from qdash.datamodel.calibration_session import (
     CalibrationRunStatus,
 )
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_session import (
+from qdash.dbmodel.calibration.agent_session import (
     AgentActionDocument,
     AgentCandidateCommitDocument,
     AgentCandidateSetCommitDocument,
     AgentSessionDocument,
 )
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.run import RunDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.calibration.run import RunDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 from tests.qdash.api._legacy_records import make_standalone_agent_session
 
 

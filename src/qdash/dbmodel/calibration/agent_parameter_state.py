@@ -15,7 +15,7 @@ from __future__ import annotations
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.agent_session import (
+from qdash.dbmodel.calibration.agent_session import (
     AgentBackendApplyLockDocument,
     AgentCandidateCommitDocument,
 )

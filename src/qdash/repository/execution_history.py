@@ -12,7 +12,7 @@ from typing import Annotated, Any, ClassVar, TypeAlias, TypedDict
 from pydantic import BaseModel, Field
 
 from qdash.datamodel.field_types import ElapsedSeconds, TimezoneAwareDatetime
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.odm import SortDirection
 
 logger = logging.getLogger(__name__)

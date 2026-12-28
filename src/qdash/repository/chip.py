@@ -14,12 +14,12 @@ from pymongo.errors import DuplicateKeyError
 from qdash.common.units.metrics import merge_unit_average_buckets, metric_value_in_unit
 from qdash.datamodel.chip import ChipModel
 from qdash.datamodel.task import CalibDataModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.coupling_history import CouplingHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.coupling_history import CouplingHistoryDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
 from qdash.dbmodel.lookups import user_id_for_username
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.qubit_history import QubitHistoryDocument
 from qdash.plugin_sdk import Unit
 from qdash.repository.metric_pipeline import FINITE_METRIC_VALUE_STAGE
 from qdash.repository.types import (

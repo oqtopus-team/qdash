@@ -14,10 +14,10 @@ from qdash.api.adapters.prefect.deployment import PrefectDeploymentClient
 from qdash.api.services.orchestration import DeploymentRegistrationError, SchedulePauseError
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.flow import FlowDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.execution.flow import FlowDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
 from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
 
 
@@ -407,8 +407,8 @@ class TestFlowExecutionRunRecording:
 
     @staticmethod
     def _recorded() -> tuple[int, int]:
-        from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-        from qdash.dbmodel.run import RunDocument
+        from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+        from qdash.dbmodel.calibration.run import RunDocument
 
         return (
             CalibrationSessionDocument.find({"project_id": "test_project"}).count(),
@@ -512,7 +512,7 @@ class TestFlowExecutionRunRecording:
         create_flow_run.assert_awaited_once()
 
         from qdash.datamodel.calibration_session import CALIBRATION_RUN_CONTEXT_KEY
-        from qdash.dbmodel.run import RunDocument
+        from qdash.dbmodel.calibration.run import RunDocument
 
         # Only the flow run QDash created receives the launch's dispatch token, and no
         # response carries it.
@@ -533,7 +533,7 @@ class TestFlowExecutionTriage:
 
     @staticmethod
     def _run(run_id: str):
-        from qdash.dbmodel.run import RunDocument
+        from qdash.dbmodel.calibration.run import RunDocument
 
         run = RunDocument.find_one({"run_id": run_id}).run()
         assert run is not None
@@ -541,7 +541,7 @@ class TestFlowExecutionTriage:
 
     def _execute(self, test_client, headers, body, *, agent_enabled: bool = True):
         from qdash.agent.config import AgentConfig
-        from qdash.dbmodel.execution_lock import ExecutionLockDocument
+        from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 
         create_flow_run = AsyncMock(return_value="flow-run-triage")
         with (
@@ -583,7 +583,7 @@ class TestFlowExecutionTriage:
         assert response.status_code == 400
         assert "Agent" in response.json()["detail"]
         create_flow_run.assert_not_awaited()
-        from qdash.dbmodel.run import RunDocument
+        from qdash.dbmodel.calibration.run import RunDocument
 
         assert RunDocument.find({"project_id": "test_project"}).count() == 0
 
@@ -665,9 +665,9 @@ class TestFlowExecutionOnBusyHardware:
 
     @staticmethod
     def _recorded() -> tuple[int, int, int]:
-        from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-        from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-        from qdash.dbmodel.run import RunDocument
+        from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+        from qdash.dbmodel.calibration.run import RunDocument
+        from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 
         return (
             CalibrationSessionDocument.find_all().count(),
@@ -1009,7 +1009,7 @@ def run_manual(username, chip_id):
 @pytest.fixture
 def manual_flow(test_project):
     """A saved flow with manual rounds, its stored source and its chip."""
-    from qdash.dbmodel.chip import ChipDocument
+    from qdash.dbmodel.hardware.chip import ChipDocument
 
     ChipDocument(
         chip_id="test_chip",

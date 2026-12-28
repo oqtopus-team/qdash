@@ -12,8 +12,8 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_session import CalibrationSessionStatus
 from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState, RunKind
 from qdash.datamodel.run_triage import RunTriageConfig, RunTriageState, RunTriageStatus
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-from qdash.dbmodel.run import RunDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.calibration.run import RunDocument
 from tests.qdash.api.routers.test_calibration_sessions import (
     CHIP,
     _create_session,

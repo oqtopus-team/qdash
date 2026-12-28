@@ -3,7 +3,7 @@
 from datetime import datetime
 
 from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.provenance import ActivityDocument
+from qdash.dbmodel.provenance.provenance import ActivityDocument
 
 
 class MongoActivityRepository:

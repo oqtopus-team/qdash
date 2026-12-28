@@ -11,7 +11,7 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_feedback import AgentFeedbackMode
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
 
 # The stored project membership this repository returns and accepts. Services name it through this alias
 # so they depend on the repository's contract, not on the persistence model.

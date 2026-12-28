@@ -5,7 +5,7 @@ from typing import Any, NotRequired, TypeAlias, TypedDict, cast
 
 from pymongo.errors import DuplicateKeyError
 
-from qdash.dbmodel.run_launch import RunLaunchDocument
+from qdash.dbmodel.calibration.run_launch import RunLaunchDocument
 
 # The stored launch report this repository accepts. Services name it through this alias so
 # they depend on the repository's contract, not on the persistence model.

@@ -20,9 +20,9 @@ from unittest.mock import patch
 import pytest
 
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.execution_lock import ExecutionLockDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.workflow.service._internal.lifecycle import (
     on_flow_cancellation,
     on_flow_crashed,

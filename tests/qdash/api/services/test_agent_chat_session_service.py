@@ -29,7 +29,7 @@ from qdash.api.services.agent.chat.serialization import to_doc_message, to_schem
 from qdash.api.services.agent.chat.service import AgentChatSessionService
 from qdash.api.services.agent.chat.store import store_generation
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
+from qdash.dbmodel.workspace.agent_chat_session import AgentChatSessionDocument
 from qdash.repository.agent_chat_store import store_key
 
 

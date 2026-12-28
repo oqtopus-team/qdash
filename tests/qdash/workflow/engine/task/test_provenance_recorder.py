@@ -9,7 +9,7 @@ import pytest
 from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
-from qdash.dbmodel.provenance import ProvenanceRelationType
+from qdash.dbmodel.provenance.provenance import ProvenanceRelationType
 from qdash.plugin_sdk import ParameterModel
 from qdash.workflow.engine.task.results.provenance_recorder import ProvenanceRecorder
 
@@ -631,7 +631,7 @@ class TestInputResolutionAcrossChips:
         )
 
     def test_used_and_derived_edges_point_at_the_same_chip(self, init_db):
-        from qdash.dbmodel.provenance import ProvenanceRelationDocument
+        from qdash.dbmodel.provenance.provenance import ProvenanceRelationDocument
         from qdash.repository.provenance import MongoParameterVersionRepository
 
         versions = MongoParameterVersionRepository()

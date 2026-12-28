@@ -17,9 +17,9 @@ from qdash.api.services.admin_bootstrap import (
 )
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole, generate_user_id
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
 from qdash.repository.user import MongoUserRepository
 
 if TYPE_CHECKING:

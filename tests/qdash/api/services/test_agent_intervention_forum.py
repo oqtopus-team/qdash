@@ -27,11 +27,15 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.agent_session import AgentActionType, AgentInterventionForumThread
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_session import AgentInterventionDocument, AgentSessionDocument
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.forum import ForumCategoryDocument, ForumLabelDocument, ForumPostDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.calibration.agent_session import AgentInterventionDocument, AgentSessionDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.workspace.forum import (
+    ForumCategoryDocument,
+    ForumLabelDocument,
+    ForumPostDocument,
+)
 from tests.qdash.api.services.test_agent_intervention_service import (
     PROJECT,
     _completed_run,

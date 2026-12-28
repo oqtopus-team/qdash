@@ -23,11 +23,11 @@ from qdash.datamodel.coupling import CouplingModel
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel._calib_target import calib_target_query
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.coupling_history import CouplingHistoryDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.coupling_history import CouplingHistoryDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
 from qdash.dbmodel.lookups import user_id_for_username
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.qubit_history import QubitHistoryDocument
 from qdash.repository.calibration_state._atomic import (
     AtomicCalibrationStateStore,
     Attribution,

@@ -15,7 +15,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
+from qdash.dbmodel.workspace.agent_chat_session import AgentChatSessionDocument
 
 if TYPE_CHECKING:
     from datetime import timedelta

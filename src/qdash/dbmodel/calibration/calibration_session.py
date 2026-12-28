@@ -1,6 +1,6 @@
 """Persistence models for calibration sessions and their decisions.
 
-Runs are ``qdash.dbmodel.run.RunDocument``.
+Runs are ``qdash.dbmodel.calibration.run.RunDocument``.
 """
 
 from __future__ import annotations

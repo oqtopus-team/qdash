@@ -49,7 +49,7 @@ def migrate_backfill_user_id(dry_run: bool = True) -> dict[str, Any]:
     code can use user_id for identity while preserving backwards-compatible display.
     """
     from qdash.datamodel.user import generate_user_id
-    from qdash.dbmodel.user import UserDocument
+    from qdash.dbmodel.identity.user import UserDocument
 
     user_collection = UserDocument.get_collection()
     stats: dict[str, Any] = {

@@ -83,7 +83,7 @@ def _run_scope_readiness(database: Database[Any], *, at: datetime) -> dict[str, 
     index drop until reconciled through the normal operational paths. These checks
     cannot prove that external writers are stopped.
     """
-    from qdash.dbmodel.run import RUN_COLLECTION, RUN_DISPATCH_STALE_AFTER
+    from qdash.dbmodel.calibration.run import RUN_COLLECTION, RUN_DISPATCH_STALE_AFTER
 
     cutoff = at - RUN_DISPATCH_STALE_AFTER
 
@@ -175,7 +175,7 @@ def _run_scope_readiness(database: Database[Any], *, at: datetime) -> dict[str, 
 
 def _run_scope_index_state(database: Database[Any]) -> dict[str, Any]:
     """Whether each run-scope index is present with exactly the spec this release relies on."""
-    from qdash.dbmodel.run import (
+    from qdash.dbmodel.calibration.run import (
         LEGACY_SESSION_KEY_INDEX,
         LEGACY_SESSION_KEY_INDEX_KEYS,
         RUN_COLLECTION,
@@ -262,7 +262,7 @@ def migrate_prepare_run_scope(
         "dropped": False,
         "already_dropped": False,
     }
-    from qdash.dbmodel.run import RUN_COLLECTION
+    from qdash.dbmodel.calibration.run import RUN_COLLECTION
 
     reasons = _run_scope_refusals(stats)
     stats["refusals"] = reasons

@@ -24,7 +24,7 @@ from qdash.api.services.agent.chat import turns
 from qdash.api.services.agent.chat.service import AgentChatSessionService
 from qdash.api.services.agent.chat.transcript import TurnTranscript, transcript_digest
 from qdash.api.services.agent.chat.turns import request_turn_stop
-from qdash.dbmodel.agent_chat_session import AgentChatMessage, AgentChatSessionDocument
+from qdash.dbmodel.workspace.agent_chat_session import AgentChatMessage, AgentChatSessionDocument
 
 USER = "alice"
 SESSION = "s1"

@@ -6,8 +6,8 @@ from typing import ClassVar, TypeAlias
 from pydantic import BaseModel, Field
 
 from qdash.datamodel.note import NoteModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.cooldown import CooldownDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.cooldown import CooldownDocument
 from qdash.dbmodel.lookups import invalidate_cooldown_lookup
 from qdash.dbmodel.odm import SortDirection
 

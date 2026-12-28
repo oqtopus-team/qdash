@@ -4,11 +4,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.cooldown import CooldownDocument
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.qubit_history import QubitHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.cooldown import CooldownDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
 from qdash.repository.chip_admin import (
     ChipDeletionCounts,
     ChipEntityCounts,

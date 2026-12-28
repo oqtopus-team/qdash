@@ -12,7 +12,7 @@ from starlette.exceptions import HTTPException
 
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.identity.user import UserDocument
 from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
 
 

@@ -13,7 +13,7 @@ import pytest
 
 from qdash.api.metric_runtime.template_library import TEMPLATES
 from qdash.datamodel.project import ProjectRole
-from qdash.dbmodel.metric_script import MetricScriptDocument
+from qdash.dbmodel.workspace.metric_script import MetricScriptDocument
 from qdash.sdk import (
     Dashboard,
     MetricScriptError,

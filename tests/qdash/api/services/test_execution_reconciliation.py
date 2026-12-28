@@ -18,7 +18,7 @@ from qdash.api.services.execution_reconciliation import (
 )
 from qdash.common.execution_resources import MIGRATION_LOCK_LEASE
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.execution_lock import ExecutionLockDocument
+from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 from qdash.repository.execution_lock import MongoExecutionLockRepository
 from tests.qdash.api.services.test_execution_service import (
     CHIP_ID,

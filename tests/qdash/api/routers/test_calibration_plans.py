@@ -23,12 +23,12 @@ from qdash.common.config.topology import load_topology
 from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_plan import APPROVED_PLAN_CONTRACT_KEY, review_digest
 from qdash.datamodel.calibration_spec import SPEC_V3_CHANGES
-from qdash.dbmodel.calibration_plan import CalibrationPlanDocument
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.execution_lock import ExecutionLockDocument
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.run import RunDocument
+from qdash.dbmodel.calibration.calibration_plan import CalibrationPlanDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.calibration.run import RunDocument
+from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 from tests.qdash.api.routers.test_calibration_run import good_spec
 from tests.qdash.api.routers.test_calibration_sessions import (  # noqa: F401 - fixture
     CHIP,

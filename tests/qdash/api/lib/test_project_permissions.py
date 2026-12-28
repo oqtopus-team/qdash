@@ -7,8 +7,8 @@ from qdash.api.lib.project import _check_permission
 from qdash.api.schemas.auth import User
 from qdash.datamodel.project import ProjectPermission, ProjectRole, role_has_permission
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
 
 
 @pytest.fixture

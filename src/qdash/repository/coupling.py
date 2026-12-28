@@ -8,7 +8,7 @@ import logging
 from typing import Any
 
 from qdash.datamodel.coupling import CouplingModel
-from qdash.dbmodel.coupling import CouplingDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
 
 logger = logging.getLogger(__name__)
 

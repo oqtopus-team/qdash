@@ -5,12 +5,12 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from qdash.dbmodel.agent_session import (
+from qdash.dbmodel.calibration.agent_session import (
     AgentDecisionDocument,
     AgentInterventionDocument,
     AgentSessionDocument,
 )
-from qdash.dbmodel.calibration_session import CalibrationDecisionDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationDecisionDocument
 from qdash.repository.agent_session import MongoAgentSessionRepository
 from qdash.repository.calibration_session import MongoCalibrationSessionRepository
 

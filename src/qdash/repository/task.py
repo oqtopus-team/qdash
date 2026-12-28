@@ -6,7 +6,7 @@ definition access operations.
 
 import logging
 
-from qdash.dbmodel.task import TaskDocument
+from qdash.dbmodel.hardware.task import TaskDocument
 
 logger = logging.getLogger(__name__)
 

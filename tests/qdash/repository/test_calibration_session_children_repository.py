@@ -8,8 +8,8 @@ from typing import Any
 from qdash.datamodel.agent_session import AgentSessionPolicy
 from qdash.datamodel.launch_origin import LaunchSource, ReportedLaunchOrigin
 from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState, RunKind
-from qdash.dbmodel.agent_session import AgentSessionDocument
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.calibration.agent_session import AgentSessionDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.repository import calibration_session_children as children
 from qdash.repository.run_dispatch import RunRecord, find_run
 from qdash.repository.run_launch import MongoRunLaunchRepository, RunLaunchRecord

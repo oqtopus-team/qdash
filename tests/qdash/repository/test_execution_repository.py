@@ -8,7 +8,7 @@ from unittest.mock import patch
 import pytest
 
 from qdash.datamodel.execution import ExecutionModel, ExecutionStatusModel
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.repository import execution as execution_module
 from qdash.repository.execution import MongoExecutionRepository, OptimisticLockError
 

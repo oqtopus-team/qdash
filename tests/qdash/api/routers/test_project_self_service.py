@@ -13,10 +13,10 @@ from qdash.api.services.project_service import ProjectService
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
 from qdash.repository import MongoExecutionLockRepository
 from qdash.repository.project import DuplicateProjectNameError, MongoProjectRepository
 

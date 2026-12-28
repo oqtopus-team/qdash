@@ -29,8 +29,8 @@ from qdash.datamodel.execution import (
     ExecutionStatusModel,
 )
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.tag import TagDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.workspace.tag import TagDocument
 
 logger = logging.getLogger(__name__)
 

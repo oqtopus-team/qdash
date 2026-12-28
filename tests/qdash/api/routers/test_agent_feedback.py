@@ -39,15 +39,15 @@ from qdash.api.services.notification_service import NotificationService
 from qdash.common.utils.datetime import now
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_feedback_quota import (
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.user import UserDocument
+from qdash.dbmodel.workspace.agent_feedback_quota import (
     AgentFeedbackQuotaDocument,
     AgentFeedbackReservation,
 )
-from qdash.dbmodel.forum import ForumCategoryDocument, ForumPostDocument
-from qdash.dbmodel.notification import NotificationDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.workspace.forum import ForumCategoryDocument, ForumPostDocument
+from qdash.dbmodel.workspace.notification import NotificationDocument
 from qdash.plugin_sdk import ForumPostCreatedEvent, PluginEvent
 from qdash.repository.agent_feedback_quota import MongoAgentFeedbackQuotaRepository
 from qdash.repository.forum import MongoForumPostRepository

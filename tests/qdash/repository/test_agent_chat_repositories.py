@@ -6,7 +6,7 @@ from datetime import timedelta
 from typing import Any
 
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.agent_chat_turn import AgentChatTurnDocument
+from qdash.dbmodel.workspace.agent_chat_turn import AgentChatTurnDocument
 from qdash.repository.agent_chat_session import (
     AgentChatBranchOrigin,
     AgentChatMessage,

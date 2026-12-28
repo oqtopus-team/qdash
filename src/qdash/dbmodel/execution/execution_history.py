@@ -1,4 +1,4 @@
-# dbmodel/execution_history.py
+# dbmodel/execution/execution_history.py
 from datetime import timedelta
 from typing import Annotated, Any, ClassVar
 

@@ -25,11 +25,12 @@ from qdash.api.schemas.task_result import TimeSeriesProjection
 from qdash.datamodel.dashboard import DashboardPanelModel, PanelLayoutModel
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import SystemRole
-from qdash.dbmodel.calibration_plan import CalibrationPlanDocument
-from qdash.dbmodel.cryostat import CryostatDocument
-from qdash.dbmodel.dashboard import DashboardDocument
+from qdash.dbmodel.calibration.calibration_plan import CalibrationPlanDocument
 from qdash.dbmodel.document_models import document_models
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.hardware.cryostat import CryostatDocument
+from qdash.dbmodel.identity.user import UserDocument
 from qdash.dbmodel.odm import (
     Document,
     DocumentNotFound,
@@ -37,8 +38,7 @@ from qdash.dbmodel.odm import (
     encode_bson,
     init_odm,
 )
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.workspace.dashboard import DashboardDocument
 from qdash.repository.execution_history import ExecutionStartRow
 
 JST = timezone(timedelta(hours=9))

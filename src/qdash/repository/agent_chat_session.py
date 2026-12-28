@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Final, TypeAlias
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.agent_chat_session import (
+from qdash.dbmodel.workspace.agent_chat_session import (
     AgentChatBranchOrigin,
     AgentChatMessage,
     AgentChatServerTurn,
@@ -26,7 +26,7 @@ from qdash.dbmodel.agent_chat_session import (
     AgentChatSteer,
     TurnStatus,
 )
-from qdash.dbmodel.agent_chat_turn import AgentChatTurnDocument
+from qdash.dbmodel.workspace.agent_chat_turn import AgentChatTurnDocument
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping, Sequence

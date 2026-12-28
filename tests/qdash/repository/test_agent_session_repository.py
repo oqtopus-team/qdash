@@ -16,12 +16,12 @@ from qdash.datamodel.agent_session import (
     AgentSessionStatus,
 )
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.agent_session import (
+from qdash.dbmodel.calibration.agent_session import (
     AgentDecisionDocument,
     AgentInterventionDocument,
     AgentSessionDocument,
 )
-from qdash.dbmodel.chip import ChipDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
 from qdash.repository.agent_intervention import MongoAgentInterventionRepository
 from qdash.repository.agent_session import DuplicateRecordError, MongoAgentSessionRepository
 from qdash.repository.chip import MongoChipRepository

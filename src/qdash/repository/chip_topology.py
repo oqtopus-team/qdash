@@ -10,10 +10,10 @@ from collections.abc import Iterable
 from pymongo.errors import DuplicateKeyError
 
 from qdash.datamodel.chip import ChipModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.coupling import CouplingDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.dbmodel.lookups import user_id_for_username
-from qdash.dbmodel.qubit import QubitDocument
 
 
 class DuplicateChipError(Exception):

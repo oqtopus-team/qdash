@@ -9,7 +9,7 @@ from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.provenance import ParameterVersionDocument
+from qdash.dbmodel.provenance.provenance import ParameterVersionDocument
 
 # The stored parameter version (a PROV-DM entity) this repository returns. Services name it
 # through this alias so they depend on the repository's contract, not on the persistence model.

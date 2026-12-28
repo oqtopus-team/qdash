@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.dbmodel.execution_lock import ExecutionLockDocument
+from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 from qdash.repository.execution_lock import MongoExecutionLockRepository
 from qdash.repository.inmemory.execution_lock import InMemoryExecutionLockRepository
 
@@ -407,7 +407,7 @@ def test_interleaved_acquisitions_by_one_owner_leave_one_claim(
 
 
 def _claimed_lock(project_id: str, *owners: str, locked: bool = True) -> None:
-    from qdash.dbmodel.execution_lock import ExecutionLockClaim
+    from qdash.dbmodel.execution.execution_lock import ExecutionLockClaim
 
     ExecutionLockDocument(
         project_id=project_id,

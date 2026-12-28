@@ -14,8 +14,8 @@ from qdash.api.services.dashboard_bundle.refs import derive_script_refs
 from qdash.api.services.dashboard_service import DashboardService
 from qdash.api.services.metric_script_service import MetricScriptService
 from qdash.datamodel.project import ProjectRole
-from qdash.dbmodel.dashboard import DashboardDocument
-from qdash.dbmodel.metric_script import MetricScriptDocument
+from qdash.dbmodel.workspace.dashboard import DashboardDocument
+from qdash.dbmodel.workspace.metric_script import MetricScriptDocument
 from qdash.repository.dashboard import MongoDashboardRepository
 from qdash.repository.metric_script import MongoMetricScriptRepository
 from tests.qdash.api.routers.test_dashboard import (

@@ -247,7 +247,7 @@ def test_merge_task_result_calib_data_before_push_loads_completed_outputs(monkey
             ]
 
     monkeypatch.setattr(
-        "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find",
+        "qdash.dbmodel.execution.task_result_history.TaskResultHistoryDocument.find",
         lambda query: FakeFinder(),
     )
     record = MockExecutionRecord()
@@ -272,7 +272,9 @@ def test_merge_task_result_calib_data_before_push_loads_completed_outputs(monkey
 def test_merge_task_result_calib_data_skips_without_execution_id(monkeypatch, execution_id):
     """An unset or empty execution id must never query task result history."""
     find = MagicMock()
-    monkeypatch.setattr("qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find", find)
+    monkeypatch.setattr(
+        "qdash.dbmodel.execution.task_result_history.TaskResultHistoryDocument.find", find
+    )
 
     merge_task_result_calib_data_before_push(
         _context(MockExecutionRecord(), execution_id=execution_id), MagicMock()
@@ -337,7 +339,7 @@ def test_merge_task_result_calib_data_drops_replaced_publish_targets(monkeypatch
             ]
 
     monkeypatch.setattr(
-        "qdash.dbmodel.task_result_history.TaskResultHistoryDocument.find",
+        "qdash.dbmodel.execution.task_result_history.TaskResultHistoryDocument.find",
         lambda query: FakeFinder(),
     )
     record = MockExecutionRecord()

@@ -13,7 +13,7 @@ from pymongo.errors import DuplicateKeyError
 from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_session import CalibrationSessionOrigin
 from qdash.datamodel.run import CalibrationRunKind
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
 from qdash.repository.run_ledger import (
     NOTE_RUN_KEY,
     NOTE_SESSION_KEY,

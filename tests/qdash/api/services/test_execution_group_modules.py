@@ -17,7 +17,7 @@ from qdash.api.services.calibration_session import (
 )
 from qdash.api.services.calibration_session.agent_execution_links import UnlinkedAction
 from qdash.datamodel.agent_session import AgentActionDecision, AgentActionType
-from qdash.dbmodel.agent_session import AgentActionDocument, AgentSessionDocument
+from qdash.dbmodel.calibration.agent_session import AgentActionDocument, AgentSessionDocument
 
 BASE = datetime(2026, 11, 20, tzinfo=UTC)
 

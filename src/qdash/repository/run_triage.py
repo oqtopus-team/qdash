@@ -14,8 +14,8 @@ from pymongo import ReturnDocument
 
 from qdash.datamodel.run import RunDispatchStatus
 from qdash.datamodel.run_triage import RunTriageStatus
+from qdash.dbmodel.calibration.run import RunDocument
 from qdash.dbmodel.odm import SortDirection
-from qdash.dbmodel.run import RunDocument
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Mapping

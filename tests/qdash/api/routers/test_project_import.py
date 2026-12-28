@@ -7,19 +7,22 @@ from fastapi.testclient import TestClient
 from pymongo.database import Database as PyMongoDatabase
 
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.coupling_history import CouplingHistoryDocument
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_import import ProjectImportDocument, ProjectImportLineageDocument
-from qdash.dbmodel.provenance import (
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.coupling_history import CouplingHistoryDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_import import (
+    ProjectImportDocument,
+    ProjectImportLineageDocument,
+)
+from qdash.dbmodel.identity.user import UserDocument
+from qdash.dbmodel.provenance.provenance import (
     ActivityDocument,
     ParameterVersionDocument,
     ProvenanceRelationDocument,
 )
-from qdash.dbmodel.qubit import QubitDocument
-from qdash.dbmodel.qubit_history import QubitHistoryDocument
-from qdash.dbmodel.user import UserDocument
 from qdash.repository.project_import import MongoProjectImportRepository
 from qdash.repository.provenance import (
     MongoParameterVersionRepository,

@@ -396,12 +396,12 @@ ROUTER_MODULE = "qdash.api.routers.example"
 @pytest.mark.parametrize(
     "source",
     [
-        "import qdash.dbmodel.user",
+        "import qdash.dbmodel.identity.user",
         "import qdash.dbmodel as models",
-        "from qdash.dbmodel.user import UserDocument",
+        "from qdash.dbmodel.identity.user import UserDocument",
         "from qdash import dbmodel as models",
-        "from ...dbmodel import user",
-        "from ...dbmodel.user import UserDocument",
+        "from ...dbmodel import lookups",
+        "from ...dbmodel.identity.user import UserDocument",
         "from ... import dbmodel",
         """
         def handler():
@@ -441,12 +441,12 @@ def test_relative_imports_resolve_from_a_package_init() -> None:
     def violations(source: str) -> list[tuple[int, str]]:
         return _source_violations(source, "qdash.api.routers", "qdash.dbmodel", is_package=True)
 
-    assert violations("from ...dbmodel import user") == [
+    assert violations("from ...dbmodel import lookups") == [
         (1, "qdash.dbmodel"),
-        (1, "qdash.dbmodel.user"),
+        (1, "qdash.dbmodel.lookups"),
     ]
     assert violations("from ... import dbmodel") == [(1, "qdash.dbmodel")]
-    assert violations("from ..dbmodel import user") == []
+    assert violations("from ..dbmodel import lookups") == []
 
 
 def test_scanner_catches_relative_and_aliased_prefect_imports() -> None:

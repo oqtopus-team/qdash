@@ -2,7 +2,7 @@
 
 from typing import Any, Literal
 
-from qdash.dbmodel.provenance import (
+from qdash.dbmodel.provenance.provenance import (
     ActivityDocument,
     ParameterVersionDocument,
     ProvenanceRelationDocument,

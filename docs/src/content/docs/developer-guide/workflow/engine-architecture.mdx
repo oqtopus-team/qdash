@@ -79,7 +79,7 @@ loading into four subpackages:
 ## Execution Identity
 
 Execution IDs are project-wide daily sequences, allocated atomically by
-`src/qdash/dbmodel/project_execution_counter.py`. Initial allocation starts beyond retained
+`src/qdash/dbmodel/execution/project_execution_counter.py`. Initial allocation starts beyond retained
 legacy IDs. Deploy API allocators and workers together with ID creation paused: old chip-local
 allocators cannot safely coexist. Existing collisions are not repaired automatically.
 

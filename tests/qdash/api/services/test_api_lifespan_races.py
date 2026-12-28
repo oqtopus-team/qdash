@@ -11,7 +11,7 @@ from qdash.api.lifespan import create_initial_admin
 from qdash.api.services.agent.intervention import run_intervention_sweeper
 from qdash.api.services.agent.intervention import sweeper as sweeper_module
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.user import UserDocument
+from qdash.dbmodel.identity.user import UserDocument
 
 if TYPE_CHECKING:
     import pytest

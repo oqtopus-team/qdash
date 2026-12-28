@@ -22,11 +22,11 @@ from qdash.api.services.calibration_audit.records import (
     run_target_qids,
     task_facts,
 )
-from qdash.dbmodel.calibration_session import (
+from qdash.dbmodel.calibration.calibration_session import (
     CalibrationDecisionDocument,
     CalibrationSessionDocument,
 )
-from qdash.dbmodel.run import RunDocument
+from qdash.dbmodel.calibration.run import RunDocument
 from qdash.repository import calibration_audit as audit_repository
 
 if TYPE_CHECKING:

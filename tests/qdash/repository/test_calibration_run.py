@@ -11,8 +11,8 @@ from qdash.datamodel.calibration_session import (
     CalibrationRunKind,
     CalibrationRunStatus,
 )
-from qdash.dbmodel.calibration_session import CalibrationSessionDocument
-from qdash.dbmodel.run import RunDocument
+from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
+from qdash.dbmodel.calibration.run import RunDocument
 from qdash.repository.calibration_run import (
     CalibrationRunMismatch,
     adopt_recorded_run,

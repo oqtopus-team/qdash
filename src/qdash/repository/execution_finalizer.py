@@ -17,9 +17,9 @@ from typing import TYPE_CHECKING
 
 from qdash.common.plugins import emit_event
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.execution_lock import ExecutionLockDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.plugin_sdk import ExecutionCompletedEvent
 
 if TYPE_CHECKING:

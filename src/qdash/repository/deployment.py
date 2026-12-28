@@ -8,7 +8,7 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.deployment import DeploymentDocument
+from qdash.dbmodel.identity.deployment import DeploymentDocument
 
 _KEY = {"key": "deployment"}
 

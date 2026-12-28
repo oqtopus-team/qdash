@@ -27,8 +27,8 @@ from qdash.api.services.manual_update_service import ManualUpdateService
 from qdash.api.services.seed_import_service import SeedImportService
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.qubit import QubitDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 
 if TYPE_CHECKING:
     from qdash.api.schemas.calibration_run import CalibrationSpecProblem

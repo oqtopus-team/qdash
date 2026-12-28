@@ -145,7 +145,7 @@ def _execute(
     coordinator: _RecordingCoordinator,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
 ) -> Any:
-    from qdash.dbmodel.flow import FlowDocument
+    from qdash.dbmodel.execution.flow import FlowDocument
 
     response = client.post(f"/flows/{FLOW_NAME}/execute", headers=HEADERS, json={})
     assert response.status_code == 200, response.text
@@ -252,7 +252,7 @@ def test_target_overrides_are_rejected_by_the_api_and_the_runtime(
     workers: _Workers,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.dbmodel.flow import FlowDocument
+    from qdash.dbmodel.execution.flow import FlowDocument
 
     _save(test_client)
     response = test_client.post(

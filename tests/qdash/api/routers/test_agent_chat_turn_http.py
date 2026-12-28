@@ -35,9 +35,9 @@ from qdash.api.services.agent import pi_chat
 from qdash.api.services.agent.chat import turn_runs as chat_turn_runs
 from qdash.api.services.agent.chat.transcript import transcript_digest
 from qdash.datamodel.project import ProjectRole
-from qdash.dbmodel.agent_chat_session import AgentChatMessage
-from qdash.dbmodel.project import ProjectDocument
-from qdash.dbmodel.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.identity.project import ProjectDocument
+from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
+from qdash.dbmodel.workspace.agent_chat_session import AgentChatMessage
 
 Message = MutableMapping[str, Any]
 

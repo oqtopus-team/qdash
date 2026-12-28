@@ -36,7 +36,7 @@ from qdash.datamodel.run import (
     RunKind,
     RunTrigger,
 )
-from qdash.dbmodel.run import LEGACY_SESSION_KEY_INDEX, RunDocument
+from qdash.dbmodel.calibration.run import LEGACY_SESSION_KEY_INDEX, RunDocument
 
 # Prefect flow names of the system deployments, and the kind of run each launches. Any other
 # flow is a saved workflow.
@@ -240,7 +240,7 @@ def _admitted(run: RunDocument) -> bool:
         return run.admission == RunAdmission.ADMITTED
     if run.reservation_id is None:
         return True
-    from qdash.dbmodel.calibration_session import CalibrationSessionDocument
+    from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
 
     session = CalibrationSessionDocument.find_one(
         {"project_id": run.project_id, "calibration_session_id": run.calibration_session_id}

@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from qdash.dbmodel.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.repository import MongoExecutionRepository
 from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_calibration_run_grouping_emulator_e2e import _claim_in_memory
@@ -91,7 +91,7 @@ def {FLOW_NAME}(
 def _run_as_worker(
     run: dict[str, Any], monkeypatch: pytest.MonkeyPatch, *, flow_run_id: str
 ) -> tuple[CalibrationResult, CalibrationResult]:
-    from qdash.dbmodel.flow import FlowDocument
+    from qdash.dbmodel.execution.flow import FlowDocument
     from qdash.workflow.service._internal import run_identity
 
     flow = FlowDocument.find_one({"project_id": PROJECT_ID, "name": FLOW_NAME}).run()

@@ -44,8 +44,8 @@ from qdash.datamodel.triage_report import (
     triage_report_bytes,
     validate_triage_report,
 )
-from qdash.dbmodel.execution_triage import ExecutionTriageDocument
-from qdash.dbmodel.run import RunDocument
+from qdash.dbmodel.calibration.run import RunDocument
+from qdash.dbmodel.execution.execution_triage import ExecutionTriageDocument
 from tests.qdash.api.routers.test_calibration_sessions import CHIP, lab  # noqa: F401 - fixture
 from tests.qdash.api.services.test_execution_triage_service import (
     ANSWER,

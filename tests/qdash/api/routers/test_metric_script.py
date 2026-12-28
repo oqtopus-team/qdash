@@ -16,10 +16,10 @@ from qdash.common.config.topology import load_topology
 from qdash.common.utils.datetime import now
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.chip import ChipDocument
-from qdash.dbmodel.dashboard import DashboardDocument
-from qdash.dbmodel.metric_script import MetricScriptDocument
-from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
+from qdash.dbmodel.workspace.dashboard import DashboardDocument
+from qdash.dbmodel.workspace.metric_script import MetricScriptDocument
 from qdash.repository.dashboard import MongoDashboardRepository
 from qdash.repository.metric_script import MongoMetricScriptRepository
 from tests.qdash.api.metric_runtime.fakes import install_inprocess_runtime

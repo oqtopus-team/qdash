@@ -166,7 +166,7 @@ def test_get_latest_results_coupling_uses_coupling_ids() -> None:
 
 def _insert_task_result(**fields: Any) -> None:
     """Store a task result row as the worker writes it."""
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 
     TaskResultHistoryDocument.get_collection().insert_one(
         _stored_task_result(**fields).to_bson(include_id=False)
@@ -259,7 +259,7 @@ def test_task_result_indexes_cover_the_list_sort() -> None:
     """Both list scopes, with and without a chip, sort on an index instead of in memory."""
     from pymongo import ASCENDING, DESCENDING
 
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 
     keys = [
         list(index.document["key"].items()) for index in TaskResultHistoryDocument.Settings.indexes
@@ -289,7 +289,7 @@ def test_list_task_results_total_counts_only_the_stored_status_filtered_on(
 
 def test_list_task_results_reads_only_the_list_fields(init_db: Any) -> None:
     """Parameters, notes and raw data stay in MongoDB, so a row the full model rejects lists."""
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
     from qdash.repository.task_result_history import TaskResultListRow
 
     row = _stored_task_result(task_id="heavy").to_bson(include_id=False)
@@ -392,7 +392,7 @@ def test_list_task_results_follows_cursors_through_every_result(
     init_db: Any, sort_order: Literal["desc", "asc"], expected: list[str], limit: int
 ) -> None:
     """A page without a cursor is followed with ``skip``, as the start times may be missing."""
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 
     same = datetime(2026, 5, 5, 9, 0, 0, 123000, tzinfo=UTC)
     for task_id in ("t-b", "t-a", "t-c", "t-undated-a", "t-undated-b"):
@@ -613,7 +613,7 @@ def test_get_timeseries_reads_legacy_ghz_records_in_the_new_storage_unit(
 
 def _stored_task_result(**fields: Any) -> Any:
     """A task result document parsed from a raw Mongo row, as the ODM loads it."""
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 
     row: dict[str, Any] = {
         "project_id": "proj-1",
@@ -687,7 +687,7 @@ def test_task_result_schemas_read_legacy_rows_without_warnings_as_empty(init_db:
 
 
 def _insert_raw_task_result(**fields: Any) -> None:
-    from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+    from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 
     start_at = fields.pop("start_at", datetime(2026, 5, 5, 9, tzinfo=UTC))
     row: dict[str, Any] = {

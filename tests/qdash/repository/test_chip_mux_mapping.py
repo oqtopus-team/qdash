@@ -9,7 +9,7 @@ import pytest
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.topology import load_topology
 from qdash.common.mux_mapping import MuxMappingError
-from qdash.dbmodel.chip import ChipDocument
+from qdash.dbmodel.hardware.chip import ChipDocument
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 
 pytestmark = pytest.mark.usefixtures("reset_topology_config_caches")

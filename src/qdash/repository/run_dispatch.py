@@ -15,7 +15,7 @@ from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.run import RunAdmission, RunDispatchStatus
-from qdash.dbmodel.run import RUN_DISPATCH_STALE_AFTER, RunDocument
+from qdash.dbmodel.calibration.run import RUN_DISPATCH_STALE_AFTER, RunDocument
 from qdash.repository.run_ledger import insert_run
 
 # The stored run this repository returns and accepts. Services name it through this alias so

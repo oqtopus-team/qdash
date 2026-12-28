@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.coupling import CouplingDocument
-from qdash.dbmodel.qubit import QubitDocument
+from qdash.dbmodel.hardware.coupling import CouplingDocument
+from qdash.dbmodel.hardware.qubit import QubitDocument
 
 
 @pytest.mark.parametrize(

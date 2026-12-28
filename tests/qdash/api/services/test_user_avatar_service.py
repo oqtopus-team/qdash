@@ -19,8 +19,8 @@ from qdash.api.services.user_avatar_service import (
 )
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user_avatar import UserAvatarModel
-from qdash.dbmodel.user import UserDocument
-from qdash.dbmodel.user_avatar import UserAvatarDocument
+from qdash.dbmodel.identity.user import UserDocument
+from qdash.dbmodel.identity.user_avatar import UserAvatarDocument
 from qdash.repository.user_avatar import MongoUserAvatarRepository
 
 ALICE_SPEC = "v1:alice::solid:c"

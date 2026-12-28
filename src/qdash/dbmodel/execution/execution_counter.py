@@ -51,7 +51,9 @@ class ExecutionCounterDocument(Document):
         user_id: str | None = None,
     ) -> int:
         """Allocate from the project-wide counter; retain legacy rows for lookup."""
-        from qdash.dbmodel.project_execution_counter import ProjectExecutionCounterDocument
+        from qdash.dbmodel.execution.project_execution_counter import (
+            ProjectExecutionCounterDocument,
+        )
 
         return ProjectExecutionCounterDocument.get_next_index(
             date=date,

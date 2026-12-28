@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from qdash.dbmodel.flow import FlowDocument
+from qdash.dbmodel.execution.flow import FlowDocument
 from qdash.sdk import QDash, QDashConfig, QDashNotFoundError
 from tests.qdash.api._sdk_client import sdk_http_client
 from tests.qdash.api.routers.test_flow import test_project  # noqa: F401 - pytest fixture

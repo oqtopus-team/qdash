@@ -3,7 +3,7 @@
 from typing import Any
 
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.forum import ForumCategoryDocument, ForumLabelDocument
+from qdash.dbmodel.workspace.forum import ForumCategoryDocument, ForumLabelDocument
 from qdash.repository.forum_taxonomy import (
     ForumLabelPresence,
     MongoForumCategoryRepository,
