@@ -893,7 +893,9 @@ def test_help(tmp_path: Path, flag: str) -> None:
     assert result.stdout.startswith("Usage: check-upgrade.sh")
 
 
-@pytest.mark.parametrize("args", [["--execute"], ["--env-file"], ["--env-file="], ["extra"]])
+@pytest.mark.parametrize(
+    "args", [["--execute"], ["--env-file"], ["--env-file="], ["--dry-run"], ["extra"]]
+)
 def test_an_invalid_option_is_refused(tmp_path: Path, args: list[str]) -> None:
     (tmp_path / ".env").write_text(CLEAN)
 
@@ -924,6 +926,613 @@ def test_nothing_is_changed(tmp_path: Path) -> None:
 
     assert run(tmp_path).returncode == 1
     assert snapshot() == before
+
+
+RENAMED = {
+    "UI_PORT": "QDASH_PORT",
+    "CONFIG_PATH": "QUBEX_CONFIG_PATH",
+    "QDASH_CONFIG_OVERRIDE_PATH": "QDASH_CONFIG_OVERRIDE_DIR",
+    "NEXT_PUBLIC_DEFAULT_THEME": "DEFAULT_THEME",
+    "AGENT_EXEC_SOCKET": "AGENT_SANDBOX_SOCKET",
+    "AGENT_EXEC_MEMORY_LIMIT": "AGENT_SANDBOX_MEMORY_LIMIT",
+    "AGENT_EXEC_CPU_LIMIT": "AGENT_SANDBOX_CPU_LIMIT",
+    "QDASH_COPILOT_PROFILE": "QDASH_AGENT_PROFILE",
+    "COPILOT_CONFIG_PATH": "AGENT_CONFIG_PATH",
+}
+MANUAL = [
+    "CALTASKS_PATH",
+    "OLLAMA_BASE_URL",
+    "OLLAMA_API_KEY",
+    "VLLM_BASE_URL",
+    "VLLM_API_KEY",
+    "SLACK_BOT_TOKEN",
+    "SLACK_CHANNEL_ID",
+    "SLACK_AGENT_CHANNEL_ID",
+    "SLACK_WEBHOOK_URL",
+]
+REMOVED = [name for name in OUTDATED if name not in RENAMED and name not in MANUAL]
+
+
+def fix(
+    project: Path, env: str | bytes, *args: str, shell_env: dict[str, str] | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run --fix on ``CLEAN`` plus ``env``; whatever it does, it leaves no temporary file."""
+    content = env if isinstance(env, bytes) else (CLEAN + env).encode()
+    (project / ".env").write_bytes(content)
+    result = run(project, "--fix", *args, shell_env=shell_env)
+    assert not list(project.glob(".env.bak.tmp.*"))
+    return result
+
+
+def fixed(project: Path, env: str, *, shell_env: dict[str, str] | None = None) -> str:
+    """What --fix makes of ``env``."""
+    result = fix(project, env, shell_env=shell_env)
+    assert result.stderr == ""
+    content = (project / ".env").read_bytes().decode()
+    assert content.startswith(CLEAN)
+    return content.removeprefix(CLEAN)
+
+
+def refused(project: Path, env: str | bytes, *args: str, **shell_env: str) -> str:
+    """The message of a --fix that refuses and leaves the env file alone, in either mode."""
+    for mode in (["--dry-run"], []):
+        result = fix(project, env, *mode, *args, shell_env=shell_env)
+        assert (result.returncode, result.stdout) == (1, "")
+        assert (project / ".env").read_bytes() == (
+            env if isinstance(env, bytes) else (CLEAN + env).encode()
+        )
+        assert not list(project.glob("*.bak*")) + list(project.glob(".env.bak*"))
+        assert CANARY not in result.stderr
+    return result.stderr
+
+
+@pytest.mark.parametrize(("old", "new"), RENAMED.items())
+def test_fix_renames_a_variable_in_place(tmp_path: Path, old: str, new: str) -> None:
+    env = (
+        f"# {old} is the port\n"
+        f"  export {old} = '{CANARY} $x' # {old}, keep\r\n"
+        f'{old}="{CANARY}#1"  # last one wins\n'
+        f"{old}={CANARY} # no newline"
+    )
+
+    result = fix(tmp_path, env)
+
+    assert (result.returncode, result.stderr) == (0, "")
+    lines = env.splitlines(keepends=True)
+    lines[1:] = [line.replace(old, new, 1) for line in lines[1:]]
+    assert (tmp_path / ".env").read_bytes() == (CLEAN + "".join(lines)).encode()
+    assert (tmp_path / ".env.bak").read_bytes() == (CLEAN + env).encode()
+    assert "Fixed .env (backup: .env.bak):" in result.stdout
+    assert f"line 5: rename {old} to {new}" in result.stdout
+    assert result.stdout.endswith("ready to deploy.\n")
+    assert f"{old} (" not in result.stdout.split("Remaining findings:")[1]
+    assert CANARY not in result.stdout
+
+
+@pytest.mark.parametrize("name", REMOVED)
+def test_fix_removes_an_unused_variable(tmp_path: Path, name: str) -> None:
+    result = fix(tmp_path, f"A=1\nexport {name}='{CANARY}' # x\nB=2\n{name}=y\n")
+
+    assert (tmp_path / ".env").read_text() == CLEAN + "A=1\nB=2\n"
+    assert f"line 5: remove {name}, which is no longer read" in result.stdout
+    assert result.stdout.endswith(f"\nRemaining findings:\n{READY}\n")
+    assert CANARY not in result.stdout + result.stderr
+
+
+def test_fix_changes_a_whole_env_file_once(tmp_path: Path) -> None:
+    env = "".join(f"{name}=x\n" for name in OUTDATED)
+    expected = "".join(f"{RENAMED.get(name, name)}=x\n" for name in OUTDATED if name not in REMOVED)
+
+    assert fixed(tmp_path, env) == expected
+    (tmp_path / ".env.bak").unlink()
+    assert fixed(tmp_path, expected) == expected
+    assert not (tmp_path / ".env.bak").exists()
+
+
+@pytest.mark.parametrize("line", [*(f"{name}={CANARY}" for name in MANUAL), "DEFAULT_BACKEND=fake"])
+def test_fix_leaves_manual_findings_to_the_operator(tmp_path: Path, line: str) -> None:
+    result = fix(tmp_path, f"{line}\n")
+
+    assert (tmp_path / ".env").read_text() == f"{CLEAN}{line}\n"
+    assert not (tmp_path / ".env.bak").exists()
+    assert "No automatic fix applies to .env" in result.stdout
+    assert line.split("=", 1)[0] in result.stdout
+    assert result.returncode == (1 if line.endswith("fake") else 0)
+    assert CANARY not in result.stdout + result.stderr
+
+
+def test_a_fix_reports_what_remains(tmp_path: Path) -> None:
+    result = fix(tmp_path, f"UI_PORT=80\nSLACK_BOT_TOKEN={CANARY}\nDEFAULT_BACKEND=fake\n")
+
+    assert result.returncode == 1
+    remaining = result.stdout.split("Remaining findings:\n")[1]
+    assert "DEFAULT_BACKEND=fake (.env line 6)" in remaining
+    assert "SLACK_BOT_TOKEN (.env line 5)" in remaining
+    assert "UI_PORT" not in remaining
+    assert remaining.endswith("Summary: 1 error(s), 1 warning(s).\n")
+    assert CANARY not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("current", ["QDASH_PORT=81\n", "QDASH_PORT=\n", "export QDASH_PORT: 81\n"])
+def test_fix_never_replaces_a_new_name_that_is_set(tmp_path: Path, current: str) -> None:
+    for env in (f"UI_PORT=80\n{current}", f"{current}UI_PORT=80\n"):
+        assert fixed(tmp_path, env) == env
+        assert not (tmp_path / ".env.bak").exists()
+    assert "UI_PORT was not renamed: QDASH_PORT is already set" in fix(tmp_path, env).stdout
+
+
+@pytest.mark.parametrize("value", ["81", ""])
+def test_fix_yields_to_the_shell(tmp_path: Path, value: str) -> None:
+    env = "UI_PORT=80\nMONGO_PORT=1\n"
+    # The new name, empty or not, would win over the renamed one.
+    assert fixed(tmp_path, env, shell_env={"QDASH_PORT": value}) == "UI_PORT=80\n"
+    # Renamed, the env file would win over the earlier name in the shell.
+    assert fixed(tmp_path, env, shell_env={"UI_PORT": value}) == "UI_PORT=80\n"
+
+    result = fix(tmp_path, "", shell_env={"UI_PORT": CANARY, "MONGO_PORT": CANARY})
+    assert "UI_PORT comes from the shell environment" in result.stdout
+    assert "MONGO_PORT comes from the shell environment" in result.stdout
+    assert (tmp_path / ".env").read_text() == CLEAN
+    assert CANARY not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize(
+    ("before", "after"),
+    [
+        ("http://x:${UI_PORT}", "http://x:${QDASH_PORT}"),
+        ("http://x:$UI_PORT # $UI_PORT", "http://x:$QDASH_PORT # $UI_PORT"),
+        ('"http://x:${UI_PORT}/" # ${UI_PORT}', '"http://x:${QDASH_PORT}/" # ${UI_PORT}'),
+        ('"$UI_PORT$UI_PORT ${UI_PORT:-80}"\r', '"$QDASH_PORT$QDASH_PORT ${QDASH_PORT:-80}"\r'),
+        ("'http://x:${UI_PORT}'", "'http://x:${UI_PORT}'"),
+        ("http://x:${UI_PORTAL}", "http://x:${UI_PORTAL}"),
+    ],
+)
+def test_client_url_follows_the_renamed_port(tmp_path: Path, before: str, after: str) -> None:
+    for order in ("CLIENT_URL={}\n{}=80\n", "UI_PORT=80\nexport CLIENT_URL = {}\n"):
+        env = order.format(before, "UI_PORT")
+        expected = order.replace("UI_PORT", "QDASH_PORT").format(after, "QDASH_PORT")
+        assert fixed(tmp_path, env) == expected
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "LINK=http://x:${UI_PORT}",
+        'LINK="${PORT:-$UI_PORT}"',
+        'LINK="first\n$UI_PORT"',
+        "CLIENT_URL=http://x:$$UI_PORT",
+        'CLIENT_URL="http://x:\\${UI_PORT}"',
+        "UI_PORT=${UI_PORT}",
+        # Kept for its new name, it keeps the port too.
+        "CONFIG_PATH=./$UI_PORT\nQUBEX_CONFIG_PATH=./x",
+    ],
+)
+def test_fix_keeps_a_variable_another_setting_uses(tmp_path: Path, line: str) -> None:
+    env = f"UI_PORT=80\n{line}\n"
+
+    assert fixed(tmp_path, env) == env
+    assert "UI_PORT was kept: .env line " in fix(tmp_path, env).stdout
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "CLIENT_URL=http://x:${QDASH_PORT:-60999}",
+        "CLIENT_URL=http://x:${QDASH_PORT:-${UI_PORT}}",
+        'LINK="first\n$QDASH_PORT"',
+    ],
+)
+def test_fix_does_not_set_a_new_name_another_setting_uses(tmp_path: Path, line: str) -> None:
+    for env in (f"UI_PORT=57981\n{line}\n", f"{line}\nUI_PORT=57981\n"):
+        assert fixed(tmp_path, env) == env
+        result = fix(tmp_path, env)
+        assert re.search(
+            r"UI_PORT was not renamed: \.env line \d refers to QDASH_PORT", result.stdout
+        )
+        assert re.search(
+            r"Rename it to QDASH_PORT\. Change \.env line \d together with it", result.stdout
+        )
+
+
+def test_an_unrelated_reference_does_not_stop_a_rename(tmp_path: Path) -> None:
+    rest = "A='$QDASH_PORT'\nB=$QDASH_PORTAL # $QDASH_PORT\n"
+    env = f"{rest}UI_PORT=80\nNEXT_PUBLIC_API_URL=http://x:$QDASH_PORT\n"
+
+    assert fixed(tmp_path, env) == f"{rest}QDASH_PORT=80\n"
+
+
+COMPOSE_USERS = pytest.mark.parametrize(
+    ("file", "user"),
+    [
+        ("compose.override.yaml", "compose.override.yaml"),
+        ("deploy/compose.site.yaml", "a file in COMPOSE_FILE"),
+    ],
+)
+
+
+@COMPOSE_USERS
+def test_a_variable_a_compose_file_uses_is_not_called_unused(
+    tmp_path: Path, file: str, user: str
+) -> None:
+    names = ["MONGO_PORT", "INTERNAL_API_URL"]
+    text = "".join(f"  - ${{{name}:?must be set}}\n" for name in names)
+    fill((tmp_path / file).parent, Path(file).name, f"x:\n{text}")
+    env = f"COMPOSE_FILE=compose.yaml:{file}\n" + "".join(f"{name}={CANARY}\n" for name in names)
+
+    assert findings(tmp_path, env) == []
+    message = one(tmp_path, f"{env}POSTGRES_PORT=1\n")
+    assert "no longer uses POSTGRES_PORT:" in message
+
+    result = fix(tmp_path, f"{env}POSTGRES_PORT=1\n")
+    assert (tmp_path / ".env").read_text() == CLEAN + env
+    assert f"MONGO_PORT was kept: {user} may use it" in result.stdout
+    assert result.stdout.endswith(f"\nRemaining findings:\n{READY}\n")
+    assert CANARY not in result.stdout + result.stderr
+
+
+@COMPOSE_USERS
+@pytest.mark.parametrize(("old", "new"), RENAMED.items())
+def test_a_rename_warning_names_the_compose_file_to_change(
+    tmp_path: Path, file: str, user: str, old: str, new: str
+) -> None:
+    env = f"COMPOSE_FILE=compose.yaml:{file}\n{old}=x\n"
+    for name in (old, new):
+        fill((tmp_path / file).parent, Path(file).name, f"x: ${{{name}}}\n")
+        assert old in one(tmp_path, env)
+        assert f"Change {user} together with it, as it may use {name}." in run(tmp_path).stdout
+
+    # Once the new name is set, only a use of the earlier one is left to change.
+    (tmp_path / ".env").write_text(f"{CLEAN}{env}{new}=x\n")
+    assert "together with it" not in run(tmp_path).stdout
+    fill((tmp_path / file).parent, Path(file).name, f"x: ${old}\n")
+    assert f"Change {user} together with it, as it may use {old}." in run(tmp_path).stdout
+
+
+@pytest.mark.parametrize("name", ["UI_PORT", "CONFIG_PATH", "MONGO_PORT", "SLACK_APP_TOKEN"])
+def test_a_warning_names_the_setting_to_change(tmp_path: Path, name: str) -> None:
+    one(tmp_path, f"{name}=x\nNOTE=${name}\n")
+
+    advice = f"Change .env line 5 together with it, as it refers to {name}."
+    assert advice in run(tmp_path).stdout
+
+
+def test_a_reference_from_a_removed_line_does_not_count(tmp_path: Path) -> None:
+    env = "UI_PORT=80\nNEXT_PUBLIC_API_URL=http://x:${UI_PORT}/api\nNOTE='$UI_PORT' # $UI_PORT\n"
+    assert fixed(tmp_path, env) == "QDASH_PORT=80\nNOTE='$UI_PORT' # $UI_PORT\n"
+
+    # Unless that line has to stay.
+    env += "LINK=$NEXT_PUBLIC_API_URL\n"
+    assert fixed(tmp_path, env) == env
+
+
+def test_fix_keeps_a_variable_a_compose_override_uses(tmp_path: Path) -> None:
+    env = "MONGO_PORT=1\nPOSTGRES_PORT=2\nPREFECT_PORT=3\n"
+    (tmp_path / "compose.override.yaml").write_text(
+        'services:\n  mongo:\n    # PREFECT_PORT\n    ports: ["${MONGO_PORT}:27017"]\n'
+    )
+    assert fixed(tmp_path, env) == "MONGO_PORT=1\n"
+
+    (tmp_path / "compose.override.yaml").unlink()
+    (tmp_path / f"{CANARY}.yaml").write_text("x: $POSTGRES_PORT\n")
+    (tmp_path / "compose.yaml").write_text("x: $PREFECT_PORT\n")
+    setting = f"COMPOSE_FILE=compose.yaml:{CANARY}.yaml\n"
+    assert fixed(tmp_path, env + setting) == "POSTGRES_PORT=2\n" + setting
+    result = fix(tmp_path, env + setting)
+    assert "POSTGRES_PORT was kept: a file in COMPOSE_FILE may use it" in result.stdout
+    assert CANARY not in result.stdout + result.stderr
+
+
+def test_fix_keeps_the_port_of_an_external_mongodb(tmp_path: Path) -> None:
+    env = f"MONGO_HOST={CANARY}\nMONGO_PORT=27018\n"
+    assert fixed(tmp_path, env) == env
+    assert CANARY not in fix(tmp_path, env).stdout
+    assert fixed(tmp_path, "MONGO_HOST=mongo\nMONGO_PORT=1\n") == "MONGO_HOST=mongo\n"
+
+
+@pytest.mark.parametrize(
+    ("host", "shell_env"),
+    [
+        (CANARY, {}),
+        (f"'{CANARY}'", {"MONGO_HOST": "mongo"}),
+        (CANARY, {"MONGO_HOST": ""}),
+        ("mongo", {"MONGO_HOST": CANARY}),
+        ("${DB_HOST}", {}),
+    ],
+)
+def test_an_external_mongo_host_keeps_its_port(
+    tmp_path: Path, host: str, shell_env: dict[str, str]
+) -> None:
+    env = f"MONGO_HOST={host}\nMONGO_PORT=27018\n"
+    assert findings(tmp_path, env, shell_env=shell_env) == []
+
+    result = fix(tmp_path, env + "POSTGRES_PORT=1\n", shell_env=shell_env)
+
+    assert (tmp_path / ".env").read_text() == CLEAN + env
+    assert "MONGO_PORT was kept: MONGO_HOST may name another" in result.stdout
+    assert result.stdout.endswith(f"\nRemaining findings:\n{READY}\n")
+    assert CANARY not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("name", ["compose.override.yaml", "deploy/compose.site.yaml"])
+def test_a_mongo_host_in_a_compose_file_keeps_the_port(tmp_path: Path, name: str) -> None:
+    env = f"COMPOSE_FILE=compose.yaml:deploy/compose.build.yaml:{name}\nMONGO_PORT=27018\n"
+    path = tmp_path / name
+    fill(path.parent, path.name, f"x: {{MONGO_HOST: {CANARY}}}\n")
+
+    assert findings(tmp_path, env) == []
+    assert fixed(tmp_path, env) == env
+
+    path.write_text("# MONGO_HOST\n")
+    assert "MONGO_PORT" in one(tmp_path, env)
+    assert fixed(tmp_path, env) == env.replace("MONGO_PORT=27018\n", "")
+
+
+@pytest.mark.parametrize("host", ["", "MONGO_HOST=\n", "MONGO_HOST=db\nMONGO_HOST=mongo # x\n"])
+def test_the_compose_mongodb_needs_no_port(tmp_path: Path, host: str) -> None:
+    assert "MONGO_PORT, POSTGRES_PORT" in one(tmp_path, f"{host}MONGO_PORT=1\nPOSTGRES_PORT=2\n")
+    assert fixed(tmp_path, f"{host}MONGO_PORT=1\n") == host
+
+
+def test_an_unresolved_compose_file_is_one_warning(tmp_path: Path) -> None:
+    fill(tmp_path / "deploy", "compose.build.yaml")
+
+    message = one(tmp_path, "COMPOSE_FILE=$FILES\nMONGO_PORT=1\n")
+
+    assert message.startswith("WARN general COMPOSE_FILE (.env line 4) refers to another")
+
+
+SHIPPED = [
+    path.relative_to(ROOT).as_posix()
+    for path in (
+        ROOT / "compose.yaml",
+        *sorted((ROOT / "deploy").glob("compose*.yaml")),
+        *sorted((ROOT / "plugins").glob("qdash-*/deploy/compose.yaml")),
+    )
+]
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "deploy/compose.site.yaml",
+        "deploy/site/compose.yaml",
+        "plugins/site/deploy/compose.yaml",
+        "plugins/qdash-site/deploy/compose.yaml",
+        "plugins/qdash-qm/compose.yaml",
+    ],
+)
+def test_fix_reads_the_compose_files_beside_the_shipped_ones(tmp_path: Path, name: str) -> None:
+    assert name not in SHIPPED
+    fill((tmp_path / name).parent, Path(name).name, "x: ${MONGO_PORT:?must be set}\n")
+    env = f"COMPOSE_FILE=compose.yaml:{name}\nMONGO_PORT=1\n"
+
+    assert fixed(tmp_path, env) == env
+    assert "MONGO_PORT was kept: a file in COMPOSE_FILE may use it" in fix(tmp_path, env).stdout
+
+
+@pytest.mark.parametrize("name", SHIPPED)
+def test_a_shipped_compose_file_does_not_stop_a_fix(tmp_path: Path, name: str) -> None:
+    (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
+    shutil.copy(ROOT / name, tmp_path / name)
+    setting = f"COMPOSE_FILE=./{name}\n"
+    env = setting + "".join(f"{old}=x\n" for old in RENAMED)
+
+    assert fixed(tmp_path, env) == setting + "".join(f"{new}=x\n" for new in RENAMED.values())
+
+
+@pytest.mark.parametrize(("old", "new"), RENAMED.items())
+@pytest.mark.parametrize("name", ["compose.override.yml", "deploy/compose.site.yaml"])
+def test_fix_does_not_set_a_new_name_a_compose_file_uses(
+    tmp_path: Path, old: str, new: str, name: str
+) -> None:
+    env = f"COMPOSE_FILE=compose.yaml:{name}\n{old}={CANARY}\n"
+    fill((tmp_path / name).parent, Path(name).name, f"x: ${{{new}:-60999}}\n")
+
+    result = fix(tmp_path, env)
+
+    assert (tmp_path / ".env").read_text() == CLEAN + env
+    user = name if name.startswith("compose.override") else "a file in COMPOSE_FILE"
+    assert f"{old} was not renamed: {user} may use {new}" in result.stdout
+    assert CANARY not in result.stdout + result.stderr
+
+
+PATHS = [
+    ("CONFIG_PATH", "QUBEX_CONFIG_PATH", "data/plugins/qubex", "config/qubex-config"),
+    ("CONFIG_PATH", "QUBEX_CONFIG_PATH", "data/plugins/qubex", "qubex-config"),
+    ("QDASH_CONFIG_OVERRIDE_PATH", "QDASH_CONFIG_OVERRIDE_DIR", "config.d", "config.local"),
+]
+
+
+@pytest.mark.parametrize(("old", "new", "target", "legacy"), PATHS)
+@pytest.mark.parametrize("args", [[], ["--dry-run"]])
+def test_a_renamed_path_says_that_its_directory_stays(
+    tmp_path: Path, old: str, new: str, target: str, legacy: str, args: list[str]
+) -> None:
+    fill(tmp_path / legacy)
+    fill(tmp_path / CANARY)
+
+    for value in (f"./{legacy}", f'"{legacy}/"', f"{tmp_path}/{legacy}"):
+        output = fix(tmp_path, f"{old}={value}\n", *args).stdout
+        assert f"{new} keeps the earlier default path" in output
+        assert f"recommended ./{target}" in output
+        assert "migrate-layout.sh --dry-run" in output
+        assert "--execute" in output
+        assert legacy not in output
+
+    for value in (f"./{CANARY}", f"/{CANARY}/x", f"${{{CANARY}}}/x"):
+        output = fix(tmp_path, f"{old}={value}\n", *args).stdout
+        assert f"{new} keeps your existing custom path" in output
+        assert f"recommended default is ./{target}" in output
+        assert "migrate-layout.sh" not in output
+        assert CANARY not in output
+
+    assert " keeps " not in fix(tmp_path, f"{old}=./{target}/\n", *args).stdout
+    home = f"QDASH_HOME=./site\n{old}=./site/{target}\n"
+    assert " keeps " not in fix(tmp_path, home, *args).stdout
+    assert (tmp_path / legacy / "file").exists()
+    assert not (tmp_path / target).exists()
+
+
+def test_a_fix_dry_run_changes_nothing(tmp_path: Path) -> None:
+    env = f"UI_PORT={CANARY}\nCLIENT_URL=http://{CANARY}:$UI_PORT\nSLACK_APP_TOKEN={CANARY}\n"
+    (tmp_path / ".env").write_text(CLEAN + env)
+    before = (tmp_path / ".env").stat()
+
+    for args in (["--fix", "--dry-run"], ["--dry-run", "--fix"]):
+        result = run(tmp_path, *args)
+        assert (result.returncode, result.stderr) == (0, "")
+        assert result.stdout.splitlines() == [
+            "Planned fixes for .env (dry run, nothing was changed):",
+            "  line 4: rename UI_PORT to QDASH_PORT",
+            "  line 5: refer to QDASH_PORT instead of UI_PORT in CLIENT_URL",
+            "  line 6: remove SLACK_APP_TOKEN, which is no longer read",
+            "Run again without --dry-run to apply the fixes.",
+        ]
+    after = (tmp_path / ".env").stat()
+    assert (after.st_ino, after.st_mtime_ns) == (before.st_ino, before.st_mtime_ns)
+    assert (tmp_path / ".env").read_text() == CLEAN + env
+    assert list(tmp_path.iterdir()) == [tmp_path / ".env"]
+
+
+@pytest.mark.parametrize("mode", [0o600, 0o640])
+def test_fix_keeps_the_mode_and_every_earlier_backup(tmp_path: Path, mode: int) -> None:
+    (tmp_path / ".env").write_text(CLEAN)
+    (tmp_path / ".env").chmod(mode)
+    (tmp_path / ".env.bak").write_text("earlier")
+
+    for port in (1, 2):
+        result = fix(tmp_path, f"UI_PORT={port}\n")
+        assert re.search(r"\(backup: \.env\.bak\.\d{14}[.\d]*\)", result.stdout)
+
+    assert (tmp_path / ".env.bak").read_text() == "earlier"
+    backups = list(tmp_path.glob(".env.bak.*"))
+    assert {path.read_text() for path in backups} == {f"{CLEAN}UI_PORT={port}\n" for port in (1, 2)}
+    assert {path.stat().st_mode & 0o777 for path in [tmp_path / ".env", *backups]} == {mode}
+
+
+@pytest.mark.parametrize(
+    ("env", "reason"),
+    [
+        (f"\ufeffUI_PORT=80\nKEY={CANARY}\n".encode(), "byte order mark"),
+        (f"UI_PORT=80\nKEY=\0{CANARY}\n".encode(), "not plain text"),
+        (f"MONGO_PORT: {CANARY}\n", ".env line 4 writes MONGO_PORT in the NAME: value form"),
+        ("UI_PORT=1\nCLIENT_URL: $UI_PORT\n", "line 5 writes CLIENT_URL in the NAME: value"),
+        (f'UI_PORT="80\n{CANARY}"\n', "line 4 gives UI_PORT a quoted value that spans lines"),
+        (f"SLACK_APP_TOKEN='x\n{CANARY}\n'\n", "line 4 gives SLACK_APP_TOKEN a quoted value"),
+        (f"UI_PORT=80\nKEY='{CANARY}\n", "never closes"),
+        (f"UI_PORT=80\nKEY='{CANARY}\\'\n'\n", "line 5 has a quoted value whose end is ambiguous"),
+        (f'UI_PORT=80\nKEY="{CANARY}\n\\\\"\n', "line 6 has a quoted value whose end is ambiguous"),
+        (f'UI_PORT=80\nKEY="a" {CANARY}\n', "line 5 has a quoted value whose end is ambiguous"),
+    ],
+)
+def test_fix_refuses_syntax_it_cannot_rewrite(
+    tmp_path: Path, env: str | bytes, reason: str
+) -> None:
+    assert reason in refused(tmp_path, env)
+
+
+def test_fix_keeps_other_values_that_span_lines(tmp_path: Path) -> None:
+    key = f'KEY="{CANARY}\nUI_PORT=1\nMONGO_PORT=2"\n'
+
+    assert fixed(tmp_path, f"{key}UI_PORT=80\n") == f"{key}QDASH_PORT=80\n"
+
+
+def test_fix_refuses_an_unclear_choice_of_env_files(tmp_path: Path) -> None:
+    env = "UI_PORT=80\n"
+    (tmp_path / CANARY).write_text(CLEAN)
+    assert "several files" in refused(tmp_path, env, COMPOSE_ENV_FILES=f".env,{CANARY}")
+    for value in ("true", "1", "yes"):
+        assert "COMPOSE_DISABLE_ENV_FILE" in refused(tmp_path, env, COMPOSE_DISABLE_ENV_FILE=value)
+
+    shell_env = {"COMPOSE_ENV_FILES": f".env,{CANARY}", "COMPOSE_DISABLE_ENV_FILE": "true"}
+    result = fix(tmp_path, env, "--env-file", ".env", shell_env=shell_env)
+    assert "Fixed .env (backup: .env.bak)" in result.stdout
+    assert (tmp_path / ".env").read_text() == f"{CLEAN}QDASH_PORT=80\n"
+
+
+def test_fix_rewrites_the_selected_env_file_only(tmp_path: Path) -> None:
+    text = f"{CLEAN}UI_PORT=80\nCONFIG_PATH=./qubex-config\n"
+    expected = f"{CLEAN}QDASH_PORT=80\nQUBEX_CONFIG_PATH=./qubex-config\n"
+    fill(tmp_path / "conf", "site env", text)
+    fill(tmp_path / "conf", CANARY, text)
+
+    result = fix(tmp_path, "UI_PORT=1\n", "--env-file", "conf/site env")
+    assert "Fixed conf/site env (backup: conf/site env.bak)" in result.stdout
+    # The migration would not touch this file.
+    assert "migrate-layout.sh reads and updates only .env" in result.stdout
+    assert (tmp_path / "conf/site env").read_text() == expected
+    assert (tmp_path / "conf/site env.bak").read_text() == text
+
+    result = fix(tmp_path, "UI_PORT=1\n", shell_env={"COMPOSE_ENV_FILES": f"conf/{CANARY}"})
+    assert "Fixed COMPOSE_ENV_FILES entry 1 (backup: the same path with .bak" in result.stdout
+    assert (tmp_path / "conf" / CANARY).read_text() == expected
+    assert (tmp_path / "conf" / f"{CANARY}.bak").read_text() == text
+    assert CANARY not in result.stdout + result.stderr
+    assert (tmp_path / ".env").read_text() == f"{CLEAN}UI_PORT=1\n"
+
+
+def test_fix_needs_an_env_file(tmp_path: Path) -> None:
+    for args in (["--fix"], ["--fix", "--dry-run"]):
+        result = run(tmp_path, *args)
+        assert result.returncode == 1
+        assert "[ERROR] [general] .env is not a file" in result.stdout
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_fix_refuses_a_symlink(tmp_path: Path) -> None:
+    fill(tmp_path / "conf", "env", f"{CLEAN}UI_PORT=80\n")
+    (tmp_path / ".env").symlink_to("conf/env")
+
+    result = run(tmp_path, "--fix")
+
+    assert (result.returncode, result.stdout) == (1, "")
+    assert ".env is a symlink" in result.stderr
+    assert (tmp_path / ".env").is_symlink()
+
+
+@non_root
+@pytest.mark.parametrize("locked", ["file", "directory"])
+def test_fix_refuses_what_it_cannot_write(tmp_path: Path, locked: str) -> None:
+    project = tmp_path / "project"
+    fill(project, ".env", f"{CLEAN}UI_PORT=80\n")
+    path = project / ".env" if locked == "file" else project
+    path.chmod(0o500)
+    try:
+        result = run(project, "--fix")
+    finally:
+        path.chmod(0o700)
+
+    assert (result.returncode, result.stdout) == (1, "")
+    assert "not writable" in result.stderr or "not a writable" in result.stderr
+    assert (project / ".env").read_text() == f"{CLEAN}UI_PORT=80\n"
+    assert list(project.iterdir()) == [project / ".env"]
+
+
+@pytest.mark.parametrize("command", ["cp", "mktemp", "mv"])
+def test_a_failed_fix_leaves_the_env_file_alone(tmp_path: Path, command: str) -> None:
+    fill(tmp_path / "bin", command, f"#!/bin/sh\necho {CANARY} >&2\nexit 1\n")
+    (tmp_path / "bin" / command).chmod(0o755)
+
+    path = f"{tmp_path / 'bin'}:{os.environ['PATH']}"
+
+    result = fix(tmp_path, "UI_PORT=80\n", shell_env={"PATH": path})
+
+    assert (result.returncode, result.stdout) == (1, "")
+    assert "--fix changed nothing" in result.stderr
+    assert CANARY not in result.stderr
+    assert (tmp_path / ".env").read_text() == f"{CLEAN}UI_PORT=80\n"
+    assert not (tmp_path / ".env.bak").exists()
+
+
+@pytest.mark.parametrize("options", ["xtrace", "verbose:xtrace"])
+def test_a_traced_fix_prints_no_value(tmp_path: Path, options: str) -> None:
+    env = f"UI_PORT={CANARY}\nCLIENT_URL={CANARY}$UI_PORT\nMONGO_PORT={CANARY}\nKEY={CANARY}\n"
+
+    result = fix(tmp_path, env, shell_env={"SHELLOPTS": options, "GITHUB_TOKEN": CANARY})
+
+    assert result.returncode == 0
+    assert f"QDASH_PORT={CANARY}\n" in (tmp_path / ".env").read_text()
+    assert CANARY not in result.stdout + result.stderr
 
 
 def test_the_script_is_executable() -> None:

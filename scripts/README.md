@@ -16,7 +16,7 @@ utilities that talk to a deployment or a chip belong in [`src/tools/`](../src/to
 | `source_compose.py` | `task deploy-local-emulator`, `task restart-api`, `task restart-worker`, `task build-api`, `task build-workflow`, `compose.sh` (stdlib only; `docker compose` on the source-build stack, with the checked-out commit as `QDASH_BUILD_REVISION`) |
 | `compose.sh` | `deploy.sh`, `mise run compose`, `mise run build`, `mise run restart-api`, `mise run restart-worker`, or by hand (wrapper around `source_compose.py`) |
 | `knowledge-pull.sh`, `run_with_compose_env.py` | `task knowledge-pull`, `deploy.sh`; the second runs the first with the settings it needs from the env files Compose reads |
-| `check-upgrade.sh` | `task check-upgrade`, `mise run check-upgrade`, or by hand before an upgrade (bash only, read-only) |
+| `check-upgrade.sh` | `task check-upgrade`, `mise run check-upgrade`, or by hand before an upgrade (bash only; read-only unless `--fix` is passed to rewrite safe `.env` changes) |
 | `migrate-layout.sh` | `task migrate-layout`, `mise run migrate-layout`, or by hand in a checkout or a prebuilt `deploy/` directory (bash only) |
 | `dist_manifest.py` | Taskfile build `status:` checks, CI |
 | `pytest_shard.py` | Backend CI test shards |

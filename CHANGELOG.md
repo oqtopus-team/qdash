@@ -19,7 +19,10 @@ This release unifies host data under `./data/` and `./config.d/`, splits source 
 step-by-step [Upgrade to v1.13](https://oqtopus-team.github.io/qdash/user-guide/upgrade-v1-13/)
 guide before running `task deploy` (it covers stopping the stack, backing up MongoDB, running
 `bash scripts/check-upgrade.sh`, migrating directories with `bash scripts/migrate-layout.sh`, and
-verifying the migration ledger).
+verifying the migration ledger). `scripts/check-upgrade.sh` is read-only by default; pass
+`--fix --dry-run` to preview or `--fix` to automatically rename deprecated `.env` variables and
+remove unused ones (with an `.env.bak` backup) while leaving directory moves and manual items
+untouched.
 
 ### Breaking changes and upgrade requirements
 

@@ -29,7 +29,7 @@ example `mise run build -- api` or `mise run compose -- logs -f api`).
 | `mise run deploy-local` | Check settings, pull knowledge, build, and start without `tunnel` (`./scripts/deploy.sh`) |
 | `mise run restart-api` | Rebuild and restart the API service and its dependencies |
 | `mise run restart-worker` | Rebuild and restart the workflow worker and its dependencies |
-| `mise run check-upgrade` | Check `.env`, data directories, and config before an upgrade (read-only) |
+| `mise run check-upgrade` | Check `.env`, data directories, and config before an upgrade; read-only unless `-- --fix` |
 | `mise run migrate-layout` | Preview legacy directory moves; pass `-- --execute` to apply |
 | `mise run check-core` | Run Docker-free Core checks (unlocked across worktrees) |
 | `mise run check` | Check affected areas before push, falling back to `check-full` |

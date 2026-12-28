@@ -8,24 +8,35 @@
 # run covers an upgrade across several releases; a new release appends its checks to the sections
 # at the end.
 #
-# Read-only and self-contained: it needs only bash and POSIX tools (no python3, uv, or Docker) and
-# keeps to the bash 3.2 that macOS ships. It never prints the value of a variable, only its name:
-# .env holds credentials, and a value may be in the wrong place.
+# Read-only unless --fix is given, which rewrites nothing but the env file, after a backup.
+# Self-contained: it needs only bash and POSIX tools (no python3, uv, or Docker) and keeps to the
+# bash 3.2 that macOS ships. It never prints the value of a variable, only its name: .env holds
+# credentials, and a value may be in the wrong place.
 set -euo pipefail
 # Bytes, so that a byte order mark or a non-UTF-8 line in .env cannot upset pattern matching.
 export LC_ALL=C
 
 usage() {
   cat <<'USAGE'
-Usage: check-upgrade.sh [--env-file PATH]
+Usage: check-upgrade.sh [--env-file PATH] [--fix [--dry-run]]
 
-Check a QDash Docker deployment before an upgrade, without changing anything. Run it from the
-Docker Compose project directory (the repository root), where the data directories live.
+Check a QDash Docker deployment before an upgrade, without changing anything unless --fix is
+given. Run it from the Docker Compose project directory (the repository root), where the data
+directories live.
 
 Options:
   --env-file PATH  Env file to inspect, instead of those Docker Compose selects: the files
                    COMPOSE_ENV_FILES lists, or .env unless COMPOSE_DISABLE_ENV_FILE is true.
+  --fix            First rename the variables of the env file that have a new name and remove
+                   those QDash no longer reads, then run the check. The original is kept as
+                   .env.bak, or .env.bak.TIMESTAMP when that exists. Directories, Slack
+                   credentials, and every other finding are left to you.
+  --dry-run        With --fix: print the planned changes and exit without changing anything.
   -h, --help       Show this help.
+
+--fix leaves a variable alone when the shell sets it, when its new name is set too, or when
+another setting or a Compose override still uses it. It refuses to rewrite an env file that is one
+of several, disabled, a symlink, not writable, or written in a syntax it cannot edit safely.
 
 Findings:
   [ERROR]  Fix it before task deploy.
@@ -34,7 +45,8 @@ The second tag is the QDash release that introduced the requirement, or [general
 prerequisite of every release, such as a readable env file and MONGO_VERSION. A variable set in
 the shell wins over the env files, as in Docker Compose. Values are never printed.
 
-Exit status: 0 without an [ERROR] finding, 1 with one or on an invalid option.
+Exit status: 0 without an [ERROR] finding, 1 with one, on an invalid option, or when --fix refuses
+or fails. --fix --dry-run does not run the check, and exits 0 unless --fix would refuse.
 USAGE
 }
 
@@ -45,8 +57,12 @@ die_usage() {
 }
 
 env_file=""
+fix=0
+dry_run=0
 while [ $# -gt 0 ]; do
   case "$1" in
+  --fix) fix=1 ;;
+  --dry-run) dry_run=1 ;;
   --env-file)
     [ $# -ge 2 ] && [ -n "$2" ] || die_usage "--env-file needs a path"
     env_file="$2"
@@ -64,6 +80,7 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+[ "$dry_run" = 0 ] || [ "$fix" = 1 ] || die_usage "--dry-run needs --fix: without it, nothing is changed anyway"
 
 abs_dir="$(pwd -P)"
 nl=$'\n'
@@ -99,14 +116,32 @@ env_values=()
 env_files=()
 env_lines=()
 env_literal=() # 1 for a single-quoted value, in which Compose expands no $
+# Only --fix reads the rest.
+env_colon=() # 1 for the NAME: value form
+env_more=()  # the further lines of a quoted value that spans lines
+env_bom=0
+env_doubt=0 # the first line where Compose may see another end of a quoted value than this script
 
 # Compose accepts NAME=value and NAME: value, with an optional export.
-assignment_re='^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_.-]*)[[:space:]]*[=:][[:space:]]*(.*)$'
+assignment_re='^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_.-]*)[[:space:]]*([=:])[[:space:]]*(.*)$'
 double_quoted_re='^"(([^"\\]|\\.)*)"'
 single_quoted_re="^'(([^'\\\\]|\\\\.)*)'"
 # The end of a quoted value on a later line. A backslash escapes either quote, as in Compose.
 double_closing_re='^([^"\\]|\\.)*"'
 single_closing_re="^([^'\\\\]|\\\\.)*'"
+
+# check_quote_end LINE QUOTE TEXT REST: set env_doubt when Compose releases may disagree on where the
+# QUOTE of TEXT closes, or when the REST after it is more than a comment.
+check_quote_end() {
+  local clean='^[[:space:]]*(#.*)?$' doubtful=0
+  case "$2$3" in
+  \"*'\\"'* | \'*"\\'"*) doubtful=1 ;;
+  esac
+  [[ $4 =~ $clean ]] || doubtful=1
+  if [ "$doubtful" = 1 ] && [ "$env_doubt" = 0 ]; then
+    env_doubt="$1"
+  fi
+}
 
 # read_env_file FILE LABEL: append its assignments. Messages name the file by LABEL.
 read_env_file() {
@@ -114,27 +149,38 @@ read_env_file() {
   while IFS= read -r line || [ -n "$line" ]; do
     number=$((number + 1))
     line="${line%$'\r'}"
-    [ "$number" -gt 1 ] || line="${line#"$bom"}"
+    if [ "$number" = 1 ] && [ "${line#"$bom"}" != "$line" ]; then
+      line="${line#"$bom"}"
+      env_bom=1
+    fi
     if [ -n "$open_quote" ]; then
       # Inside a quoted value that spans lines, nothing is an assignment.
       closing_re="$double_closing_re"
       [ "$open_quote" = '"' ] || closing_re="$single_closing_re"
+      env_more[env_count - 1]="${env_more[env_count - 1]}$nl$line"
       if [[ $line =~ $closing_re ]]; then
+        check_quote_end "$number" "$open_quote" "$line" "${line:${#BASH_REMATCH[0]}}"
         open_quote=""
+      else
+        check_quote_end "$number" "$open_quote" "$line" ""
       fi
       continue
     fi
     [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
     [[ $line =~ $assignment_re ]] || continue
     name="${BASH_REMATCH[2]}"
-    raw="${BASH_REMATCH[3]}"
+    env_colon[env_count]=0
+    [ "${BASH_REMATCH[3]}" = "=" ] || env_colon[env_count]=1
+    raw="${BASH_REMATCH[4]}"
     literal=0
     case "$raw" in
     \"*)
       if [[ $raw =~ $double_quoted_re ]]; then
         value="${BASH_REMATCH[1]}"
+        check_quote_end "$number" \" "$raw" "${raw:${#BASH_REMATCH[0]}}"
       else
         value="${raw#\"}"
+        check_quote_end "$number" \" "$raw" ""
         open_quote='"'
         open_line="$number"
       fi
@@ -143,8 +189,10 @@ read_env_file() {
       literal=1
       if [[ $raw =~ $single_quoted_re ]]; then
         value="${BASH_REMATCH[1]}"
+        check_quote_end "$number" \' "$raw" "${raw:${#BASH_REMATCH[0]}}"
       else
         value="${raw#\'}"
+        check_quote_end "$number" \' "$raw" ""
         open_quote="'"
         open_line="$number"
       fi
@@ -162,6 +210,7 @@ read_env_file() {
     env_files[env_count]="$label"
     env_lines[env_count]="$number"
     env_literal[env_count]="$literal"
+    env_more[env_count]=""
     env_count=$((env_count + 1))
   done <"$file"
   if [ -n "$open_quote" ]; then
@@ -230,32 +279,38 @@ load_env() {
   fi
 }
 
-# lookup NAME: set value, where (for messages), and literal as Compose resolves NAME: the shell
-# first, even when empty there, then the last assignment in the env files. Returns 1 when the
-# value is unset or empty.
-lookup() {
-  local name="$1" index
+# lookup_file NAME: set value, where (for messages), and literal from the last assignment of NAME in
+# the env files. Returns 1 when the value is unset or empty.
+lookup_file() {
+  local index=$env_count
   value=""
   where=""
   literal=1
+  while [ "$index" -gt 0 ]; do
+    index=$((index - 1))
+    if [ "${env_names[index]}" = "$1" ]; then
+      value="${env_values[index]}"
+      where="${env_files[index]} line ${env_lines[index]}"
+      literal="${env_literal[index]}"
+      break
+    fi
+  done
+  [ -n "$value" ]
+}
+
+# lookup NAME: lookup_file as Compose resolves NAME: the shell comes first, even when empty there.
+lookup() {
+  local name="$1"
   # Every name looked up is upper case and the script's own variables are lower case, so a
   # variable that is set here came from the shell.
   if [ -n "${!name+set}" ]; then
     value="${!name}"
     where="in the shell"
+    literal=1
+    [ -n "$value" ]
   else
-    index=$env_count
-    while [ "$index" -gt 0 ]; do
-      index=$((index - 1))
-      if [ "${env_names[index]}" = "$name" ]; then
-        value="${env_values[index]}"
-        where="${env_files[index]} line ${env_lines[index]}"
-        literal="${env_literal[index]}"
-        break
-      fi
-    done
+    lookup_file "$name"
   fi
-  [ -n "$value" ]
 }
 
 # lookup_first NAME...: lookup of the first non-empty variable of a ${A:-${B}} chain, whose name
@@ -276,6 +331,7 @@ expand_value() {
   local home="${HOME:-}"
   [ "$literal" = 0 ] || return 0
   value="${value//\$\{HOME\}/$home}"
+  # shellcheck disable=SC2016 # a literal $HOME, as written in the env file
   case "$value" in
   '$HOME' | '$HOME/'*) value="$home${value#\$HOME}" ;;
   esac
@@ -291,6 +347,7 @@ expand_value() {
 # absolute PATH: PATH resolved against the project directory, through links when it exists.
 absolute() {
   local path="$1"
+  # shellcheck disable=SC2088 # a literal ~, as written in the env file
   case "$path" in
   '~') path="${HOME:-}" ;;
   '~/'*) path="${HOME:-}/${path#'~/'}" ;;
@@ -320,34 +377,126 @@ occupied() {
   [ -n "$first" ] || [ "$status" -ne 0 ]
 }
 
+# find_users NAME...: set users_note to the advice to change a Compose file or a setting that uses one
+# of the names together with it, or to nothing.
+find_users() {
+  local name user reference_where
+  users_note=""
+  for name in "$@"; do
+    if compose_mentions "$name"; then
+      users_note=" Change $user together with it, as it may use $name."
+    elif still_referenced "$name"; then
+      users_note=" Change $reference_where together with it, as it refers to $name."
+    else
+      continue
+    fi
+    return 0
+  done
+}
+
 # renamed RELEASE OLD NEW / removed RELEASE NAME REMEDY: warn when the old variable is set.
 renamed() {
   lookup "$2" || return 0
-  local old_where="$where"
+  local old_where="$where" users_note
   if lookup "$3"; then
-    warn "$1" "$2 ($old_where) is the earlier name of $3, which is set too." "Keep $3 and remove $2."
+    find_users "$2"
+    warn "$1" "$2 ($old_where) is the earlier name of $3, which is set too." \
+      "Keep $3 and remove $2.$users_note"
   else
-    warn "$1" "$2 ($old_where) is the earlier name of $3." "Rename it to $3."
+    # A use of the new name sees it unset so far, so the rename changes that too.
+    find_users "$2" "$3"
+    warn "$1" "$2 ($old_where) is the earlier name of $3." "Rename it to $3.$users_note"
   fi
 }
 removed() {
-  if lookup "$2"; then
-    warn "$1" "$2 ($where) is no longer read." "$3"
-  fi
+  lookup "$2" || return 0
+  local old_where="$where" users_note
+  find_users "$2"
+  warn "$1" "$2 ($old_where) is no longer read." "$3$users_note"
 }
 
-# unused RELEASE REASON NAME...: one warning for all the set variables of a group.
+# unused RELEASE REASON NAME...: one warning for all the set variables of a group, without those a
+# Compose file of the operator still uses.
 unused() {
-  local release="$1" reason="$2" name names=""
+  local release="$1" reason="$2" name names="" notes="" user users_note
   shift 2
   for name in "$@"; do
-    if lookup "$name"; then
+    if lookup "$name" && ! compose_mentions "$name"; then
       names="${names}${names:+, }$name"
+      find_users "$name"
+      notes="$notes$users_note"
     fi
   done
   if [ -n "$names" ]; then
-    warn "$release" "Docker Compose no longer uses $names: $reason" "Remove them."
+    warn "$release" "Docker Compose no longer uses $names: $reason" "Remove them.$notes"
   fi
+}
+
+# file_mentions FILE NAME: whether FILE uses NAME outside comments. One that cannot be read may.
+file_mentions() {
+  local status=0
+  [ -e "$1" ] || return 1
+  awk -v name="$2" '
+    /^[ \t]*#/ { next }
+    $0 ~ ("(^|[^A-Za-z0-9_])" name "([^A-Za-z0-9_]|$)") { found = 1; exit }
+    END { exit !found }
+  ' "$1" 2>/dev/null || status=$?
+  [ "$status" -ne 1 ]
+}
+
+# compose_mentions NAME: whether a Compose file of the operator uses NAME, such as an override that
+# publishes ${MONGO_PORT} again. The files QDash ships do not count: they accept the new names.
+# Leaves the file in user.
+compose_mentions() {
+  local file rest path separator=":" warnings="$warn_count" text="$warn_text"
+  for user in compose.override.yaml compose.override.yml; do
+    ! file_mentions "$user" "$1" || return 0
+  done
+  user="a file in COMPOSE_FILE"
+  if lookup COMPOSE_PATH_SEPARATOR; then
+    separator="$value"
+  fi
+  lookup COMPOSE_FILE || return 1
+  if ! expand_value COMPOSE_FILE; then
+    # Files that cannot be named may use anything. check_compose_file gives the warning.
+    warn_count="$warnings"
+    warn_text="$text"
+    return 0
+  fi
+  rest="$value$separator"
+  while [ -n "$rest" ]; do
+    file="${rest%%"$separator"*}"
+    rest="${rest#*"$separator"}"
+    [ -n "$file" ] || continue
+    path="$(absolute "$file")"
+    case "$path" in
+    "$abs_dir/compose.yaml" | "$abs_dir/deploy/compose.yaml" | \
+      "$abs_dir/deploy/compose.build.yaml" | "$abs_dir/deploy/compose.qm.yaml" | \
+      "$abs_dir/deploy/compose.qibocal-emulator.yaml" | \
+      "$abs_dir/deploy/compose.tergite-emulator.yaml" | \
+      "$abs_dir/plugins/qdash-laboneq/deploy/compose.yaml" | \
+      "$abs_dir/plugins/qdash-qblox/deploy/compose.yaml" | \
+      "$abs_dir/plugins/qdash-qibocal-emulator/deploy/compose.yaml" | \
+      "$abs_dir/plugins/qdash-qm/deploy/compose.yaml" | \
+      "$abs_dir/plugins/qdash-tergite-emulator/deploy/compose.yaml") continue ;;
+    esac
+    ! file_mentions "$path" "$1" || return 0
+  done
+  return 1
+}
+
+# external_mongo: whether MONGO_HOST may name a MongoDB outside Compose, whose port the API and the
+# worker read from MONGO_PORT. The containers get the env file itself, so its MONGO_HOST counts
+# even when the shell sets another, as does one that a Compose file of the operator may set.
+external_mongo() {
+  local user
+  if lookup_file MONGO_HOST && [ "$value" != mongo ]; then
+    return 0
+  fi
+  if lookup MONGO_HOST && [ "$value" != mongo ]; then
+    return 0
+  fi
+  compose_mentions MONGO_HOST
 }
 
 check_mongo_version() {
@@ -529,13 +678,15 @@ check_qubex_tree() {
 
 check_qubex_config_path() {
   lookup CONFIG_PATH || return 0
-  local old_where="$where"
+  local old_where="$where" users_note
   if lookup QUBEX_CONFIG_PATH; then
+    find_users CONFIG_PATH
     warn v1.13 "CONFIG_PATH ($old_where) is the earlier name of QUBEX_CONFIG_PATH, which is set too and wins." \
-      "Keep QUBEX_CONFIG_PATH and remove CONFIG_PATH."
+      "Keep QUBEX_CONFIG_PATH and remove CONFIG_PATH.$users_note"
   else
+    find_users CONFIG_PATH QUBEX_CONFIG_PATH
     warn v1.13 "CONFIG_PATH ($old_where) is the earlier name of QUBEX_CONFIG_PATH, the Qubex configuration tree (chip directories)." \
-      "Rename it and keep its path. For ./config/qubex-config, you can instead move the tree to ./data/plugins/qubex: bash scripts/migrate-layout.sh --dry-run previews the move, and --execute makes it and updates .env.$migrate_note"
+      "Rename it and keep its path.$users_note For ./config/qubex-config, you can instead move the tree to ./data/plugins/qubex: bash scripts/migrate-layout.sh --dry-run previews the move, and --execute makes it and updates .env.$migrate_note"
   fi
 }
 
@@ -729,6 +880,345 @@ check_workflow_yaml() {
   fi
 }
 
+# --- --fix ---
+
+# OLD:NEW for a rename and OLD: for a removal, each of which changes nothing else about the
+# deployment. The other SLACK_* names stay manual: under their new names they could start
+# notifications that an earlier setting kept silent. OLLAMA_* and VLLM_* need new values.
+fixes="QDASH_COPILOT_PROFILE:QDASH_AGENT_PROFILE COPILOT_CONFIG_PATH:AGENT_CONFIG_PATH
+  NEXT_PUBLIC_DEFAULT_THEME:DEFAULT_THEME AGENT_EXEC_SOCKET:AGENT_SANDBOX_SOCKET
+  AGENT_EXEC_MEMORY_LIMIT:AGENT_SANDBOX_MEMORY_LIMIT AGENT_EXEC_CPU_LIMIT:AGENT_SANDBOX_CPU_LIMIT
+  UI_PORT:QDASH_PORT CONFIG_PATH:QUBEX_CONFIG_PATH
+  QDASH_CONFIG_OVERRIDE_PATH:QDASH_CONFIG_OVERRIDE_DIR
+  MONGO_PORT: MONGO_EXPRESS_PORT: POSTGRES_PORT: PREFECT_PORT: DEPLOYMENT_SERVICE_PORT:
+  NEXT_PUBLIC_API_URL: NEXT_PUBLIC_PREFECT_URL: NEXT_PUBLIC_COPILOT_ENABLED: INTERNAL_API_URL:
+  NEXT_ALLOWED_DEV_ORIGINS: SLACK_APP_TOKEN: SLACK_FORUM_CHANNEL_ID: SLACK_FORUM_NOTIFICATION:
+  SLACK_AGENT_NOTIFICATION:"
+
+fix_target=""  # the env file to rewrite, as a path that no command takes for an option
+fix_label=""   # its name in messages, which is not the path when COMPOSE_ENV_FILES gave it
+fix_planned="" # the chosen entries of fixes, each between spaces
+fix_actions=""
+fix_notes=""
+fix_content=""
+fix_tmp=""
+fix_backup=""
+add_fix_note() { fix_notes="${fix_notes}  - $1${nl}"; }
+
+refuse_fix() {
+  printf 'check-upgrade.sh: --fix changed nothing: %s\n' "$1" >&2
+  exit 1
+}
+
+# An interrupted or failed rewrite leaves neither a partial file nor a needless backup.
+# shellcheck disable=SC2329 # invoked by the trap in apply_fixes
+cleanup_fix() {
+  [ -z "$fix_tmp" ] || rm -f "$fix_tmp"
+  [ -z "$fix_backup" ] || rm -f "$fix_backup"
+}
+
+select_fix_target() {
+  local rest="${COMPOSE_ENV_FILES:-}," file count=0
+  fix_target=".env"
+  fix_label=".env"
+  if [ -n "$env_file" ]; then
+    fix_target="$env_file"
+    fix_label="$env_file"
+  else
+    while [ -n "$rest" ]; do
+      file="${rest%%,*}"
+      rest="${rest#*,}"
+      [ -n "$file" ] || continue
+      count=$((count + 1))
+      fix_target="$file"
+      fix_label="COMPOSE_ENV_FILES entry 1"
+    done
+    [ "$count" -le 1 ] ||
+      refuse_fix "COMPOSE_ENV_FILES names several files. Name the one to rewrite with --env-file."
+    case "${COMPOSE_DISABLE_ENV_FILE:-}" in
+    "" | 0 | f | F | false | FALSE | False) ;;
+    *) refuse_fix "COMPOSE_DISABLE_ENV_FILE is set, so Docker Compose may not read the env file. Name the file to rewrite with --env-file." ;;
+    esac
+  fi
+  case "$fix_target" in
+  /*) ;;
+  *) fix_target="./$fix_target" ;;
+  esac
+}
+
+# planned NAME: whether a fix of NAME is planned; leaves its new name, empty for a removal, in new.
+planned() {
+  new=""
+  case "$fix_planned" in
+  *" $1:"*)
+    new="${fix_planned#*" $1:"}"
+    new="${new%% *}"
+    ;;
+  *) return 1 ;;
+  esac
+}
+
+# refers TEXT NAME: whether TEXT holds $NAME or ${NAME...}.
+refers() {
+  local reference='\$\{?'"$2"'([^A-Za-z0-9_]|$)'
+  [[ $1 =~ $reference ]]
+}
+
+# follow_port TEXT: TEXT with its references to UI_PORT turned to QDASH_PORT, in followed. One after
+# a backslash or another $ stays, as it may be literal text.
+follow_port() {
+  local reference='^(.*[^$\\])?(\$\{?)UI_PORT([^A-Za-z0-9_].*)?$'
+  followed="$1"
+  while [[ $followed =~ $reference ]]; do
+    followed="${BASH_REMATCH[1]}${BASH_REMATCH[2]}QDASH_PORT${BASH_REMATCH[3]}"
+  done
+}
+
+# still_referenced NAME: whether a setting that stays in the env files refers to NAME, apart from a
+# CLIENT_URL that would follow the new name of UI_PORT. Leaves its place in reference_where.
+still_referenced() {
+  local index=0 name text new
+  while [ "$index" -lt "$env_count" ]; do
+    name="${env_names[index]}"
+    if [ "${env_literal[index]}" = 0 ] && { ! planned "$name" || [ -n "$new" ]; }; then
+      text="${env_values[index]}${env_more[index]}"
+      if [ "$1" = UI_PORT ] && [ "$name" = CLIENT_URL ]; then
+        follow_port "$text"
+        text="$followed"
+      fi
+      if refers "$text" "$1"; then
+        reference_where="${env_files[index]} line ${env_lines[index]}"
+        return 0
+      fi
+    fi
+    index=$((index + 1))
+  done
+  return 1
+}
+
+# in_env_file NAME: whether the env file assigns NAME, even an empty value.
+in_env_file() {
+  local index=0
+  while [ "$index" -lt "$env_count" ]; do
+    [ "${env_names[index]}" != "$1" ] || return 0
+    index=$((index + 1))
+  done
+  return 1
+}
+
+# Choose the fixes: of the variables the check warns about, those no one else depends on.
+choose_fixes() {
+  local entry old new user reference_where changed=1
+  fix_planned=" "
+  for entry in $fixes; do
+    old="${entry%%:*}"
+    new="${entry#*:}"
+    lookup "$old" || continue
+    if [ -n "${!old+set}" ]; then
+      add_fix_note "$old comes from the shell environment. Change it where it is exported."
+    elif [ -n "$new" ] && { [ -n "${!new+set}" ] || in_env_file "$new"; }; then
+      add_fix_note "$old was not renamed: $new is already set. Keep the one you need."
+    elif compose_mentions "$old"; then
+      add_fix_note "$old was kept: $user may use it. Change both by hand."
+    elif [ -n "$new" ] && compose_mentions "$new"; then
+      # The file has seen $new unset so far, and may have a default of its own for that.
+      add_fix_note "$old was not renamed: $user may use $new, which the rename would set. Change both by hand."
+    elif [ "$old" = MONGO_PORT ] && external_mongo; then
+      add_fix_note "MONGO_PORT was kept: MONGO_HOST may name another MongoDB server, whose port it is."
+    else
+      fix_planned="$fix_planned$entry "
+    fi
+  done
+  # A setting that stays because of a reference may itself hold one.
+  while [ "$changed" = 1 ]; do
+    changed=0
+    for entry in $fix_planned; do
+      old="${entry%%:*}"
+      new="${entry#*:}"
+      if still_referenced "$old"; then
+        add_fix_note "$old was kept: $reference_where refers to it. Change both by hand."
+      elif [ -n "$new" ] && still_referenced "$new"; then
+        add_fix_note "$old was not renamed: $reference_where refers to $new, which the rename would set. Change both by hand."
+      else
+        continue
+      fi
+      fix_planned="${fix_planned/ $entry / }"
+      changed=1
+    done
+  done
+}
+
+# write_fixes: the new text of the env file in fix_content, and what changes in fix_actions.
+write_fixes() {
+  local line end number=0 index=0 name new text original="" part head tail
+  local name_re='^([[:space:]]*(export[[:space:]]+)?)([A-Za-z_][A-Za-z0-9_.-]*)(.*)$'
+  local value_re='^([^=]*=[[:space:]]*)(.*)$'
+  while :; do
+    end="$nl"
+    # A last line without a newline stays without one.
+    IFS= read -r line || { [ -n "$line" ] || break; end=""; }
+    number=$((number + 1))
+    original="$original$line$end"
+    if [ "$index" -ge "$env_count" ] || [ "${env_lines[index]}" != "$number" ]; then
+      fix_content="$fix_content$line$end"
+      continue
+    fi
+    name="${env_names[index]}"
+    text="$line"
+    if planned "$name"; then
+      if [ -n "$new" ]; then
+        [[ $line =~ $name_re ]]
+        text="${BASH_REMATCH[1]}$new${BASH_REMATCH[4]}"
+        fix_actions="$fix_actions  line $number: rename $name to $new$nl"
+      else
+        text=""
+        end=""
+        fix_actions="$fix_actions  line $number: remove $name, which is no longer read$nl"
+        case "$name" in
+        SLACK_FORUM_* | SLACK_AGENT_NOTIFICATION)
+          fix_actions="${fix_actions%"$nl"} (QDASH_SLACK_EVENTS selects the events to post)$nl" ;;
+        esac
+      fi
+    elif [ "$name" = CLIENT_URL ] && [ "${env_literal[index]}" = 0 ] && planned UI_PORT &&
+      refers "${env_values[index]}${env_more[index]}" UI_PORT; then
+      # Only the value: a comment after it stays as it is.
+      if [[ $line =~ $value_re ]]; then
+        head="${BASH_REMATCH[1]}"
+        tail="${BASH_REMATCH[2]}"
+        if [[ $tail =~ $double_quoted_re ]]; then
+          part="${BASH_REMATCH[0]}"
+        else
+          part="${tail%%[[:space:]]#*}"
+        fi
+        follow_port "$part"
+        text="$head$followed${tail:${#part}}"
+      fi
+      fix_actions="$fix_actions  line $number: refer to QDASH_PORT instead of UI_PORT in CLIENT_URL$nl"
+    else
+      fix_content="$fix_content$line$end"
+      index=$((index + 1))
+      continue
+    fi
+    [ "${env_colon[index]}" = 0 ] ||
+      refuse_fix "$fix_label line $number writes $name in the NAME: value form. Write it as NAME=value, then run again."
+    [ -z "${env_more[index]}" ] ||
+      refuse_fix "$fix_label line $number gives $name a quoted value that spans lines. Put it on one line, then run again."
+    fix_content="$fix_content$text$end"
+    index=$((index + 1))
+  done <"$fix_target"
+  # Bash cannot hold every byte, such as the NULs of a UTF-16 file.
+  printf '%s' "$original" | cmp -s - "$fix_target" ||
+    refuse_fix "$fix_label is not plain text. Save it as UTF-8, then run again."
+}
+
+check_fix_safety() {
+  [ "$error_count" = 0 ] ||
+    refuse_fix "$fix_label has a quoted value that never closes. Close it, then run again."
+  [ "$env_bom" = 0 ] ||
+    refuse_fix "$fix_label starts with a UTF-8 byte order mark. Save it without one, then run again."
+  [ "$env_doubt" = 0 ] ||
+    refuse_fix "$fix_label line $env_doubt has a quoted value whose end is ambiguous. Simplify its quotes and backslashes, or make the changes by hand."
+  [ ! -L "$fix_target" ] ||
+    refuse_fix "$fix_label is a symlink. Name the file it points to with --env-file."
+  [ -f "$fix_target" ] && [ -w "$fix_target" ] ||
+    refuse_fix "$fix_label is not a writable regular file."
+  [ -w "${fix_target%/*}/" ] && [ -x "${fix_target%/*}/" ] ||
+    refuse_fix "the directory of $fix_label is not writable, so the file cannot be backed up and replaced."
+}
+
+# note_path OLD NEW WHAT TARGET LEGACY...: after a rename, say that the directory did not move.
+note_path() {
+  local old="$1" name="$2" what="$3" target="$4" path="" legacy new
+  shift 4
+  planned "$old" && lookup "$old" || return 0
+  if expand_value "$old"; then
+    path="$(absolute "$value")"
+  fi
+  if [ "$path" = "$(absolute "$target")" ] ||
+    { [ -n "$home_dir" ] && [ "$path" = "$(absolute "$home_dir/$target")" ]; }; then
+    return 0
+  fi
+  for legacy in "$@"; do
+    if [ "$path" = "$(absolute "$legacy")" ]; then
+      add_fix_note "$name keeps the earlier default path of the $what; --fix moves no files. To move it to the recommended ./$target, stop the stack and run bash scripts/migrate-layout.sh --dry-run to preview the move, then --execute to make it.$migrate_note"
+      return 0
+    fi
+  done
+  add_fix_note "$name keeps your existing custom path of the $what; --fix moves no files. The recommended default is ./$target, if you want to relocate it later."
+}
+
+apply_fixes() {
+  local suffix=".bak" backup
+  if [ -e "$fix_target$suffix" ] || [ -L "$fix_target$suffix" ]; then
+    suffix=".bak.$(date +%Y%m%d%H%M%S)"
+    while [ -e "$fix_target$suffix" ] || [ -L "$fix_target$suffix" ]; do
+      suffix="$suffix.$$"
+    done
+  fi
+  trap cleanup_fix EXIT
+  # The messages of these commands would name a file of COMPOSE_ENV_FILES.
+  fix_backup="$fix_target$suffix"
+  cp -p "$fix_target" "$fix_backup" 2>/dev/null || refuse_fix "the backup of $fix_label could not be written."
+  # Beside the target, so that the final rename is atomic, under a name .gitignore covers. Copying
+  # first gives it the mode of the target.
+  if ! { fix_tmp="$(mktemp "${fix_target%/*}/.env.bak.tmp.XXXXXX" 2>/dev/null)" &&
+    cp -p "$fix_target" "$fix_tmp" 2>/dev/null &&
+    printf '%s' "$fix_content" 2>/dev/null >"$fix_tmp"; }; then
+    refuse_fix "the new $fix_label could not be written."
+  fi
+  # From here on the backup may be the only copy of the original.
+  backup="$fix_backup"
+  fix_backup=""
+  if ! mv -f "$fix_tmp" "$fix_target" 2>/dev/null; then
+    fix_backup="$backup"
+    refuse_fix "$fix_label could not be replaced."
+  fi
+  fix_tmp=""
+  if [ "$fix_label" = "COMPOSE_ENV_FILES entry 1" ]; then
+    printf 'Fixed %s (backup: the same path with %s appended):\n%s' "$fix_label" "$suffix" "$fix_actions"
+  else
+    printf 'Fixed %s (backup: %s):\n%s' "$fix_label" "$fix_label$suffix" "$fix_actions"
+  fi
+}
+
+fix_env() {
+  select_fix_target
+  # It reports a file that is missing or cannot be read, and exits.
+  load_env
+  choose_fixes
+  if [ "$fix_planned" != " " ]; then
+    check_fix_safety
+    write_fixes
+    find_home
+    note_path CONFIG_PATH QUBEX_CONFIG_PATH "Qubex configuration tree" data/plugins/qubex \
+      config/qubex-config qubex-config
+    note_path QDASH_CONFIG_OVERRIDE_PATH QDASH_CONFIG_OVERRIDE_DIR "configuration overrides" \
+      config.d config.local
+  fi
+  if [ -z "$fix_actions" ]; then
+    printf 'No automatic fix applies to %s; it was not changed.\n' "$fix_label"
+  elif [ "$dry_run" = 1 ]; then
+    printf 'Planned fixes for %s (dry run, nothing was changed):\n%s' "$fix_label" "$fix_actions"
+  else
+    apply_fixes
+  fi
+  [ -z "$fix_notes" ] || printf 'Notes:\n%s' "$fix_notes"
+  if [ "$dry_run" = 1 ]; then
+    [ -z "$fix_actions" ] || printf 'Run again without --dry-run to apply the fixes.\n'
+    exit 0
+  fi
+  printf '\nRemaining findings:\n'
+  # The check starts over from the file as it is now.
+  fix_planned=""
+  env_count=0
+  error_count=0
+  warn_count=0
+  error_text=""
+  warn_text=""
+}
+
+[ "$fix" = 0 ] || fix_env
+
 load_env
 find_home
 find_override_dir
@@ -741,8 +1231,13 @@ for name in OLLAMA_BASE_URL OLLAMA_API_KEY VLLM_BASE_URL VLLM_API_KEY; do
   removed v1.10 "$name" \
     "Configure the endpoint with the OPENAI_COMPATIBLE_BASE_URL_* and OPENAI_COMPATIBLE_API_KEY_* pairs (base URLs include /v1), then remove it."
 done
+unused_ports=""
+if lookup MONGO_PORT && ! external_mongo; then
+  unused_ports=MONGO_PORT
+fi
+# shellcheck disable=SC2086 # a variable name or nothing
 unused v1.10 "these services publish no host port. Use /api and /prefect on the QDash port." \
-  MONGO_PORT MONGO_EXPRESS_PORT POSTGRES_PORT PREFECT_PORT DEPLOYMENT_SERVICE_PORT
+  $unused_ports MONGO_EXPRESS_PORT POSTGRES_PORT PREFECT_PORT DEPLOYMENT_SERVICE_PORT
 # compose.yaml of v1.10.0 fixed the first one to /api and dropped the others.
 unused v1.10 "the browser reaches the API and Prefect through Caddy, on the QDash port." \
   NEXT_PUBLIC_API_URL NEXT_PUBLIC_PREFECT_URL NEXT_PUBLIC_COPILOT_ENABLED INTERNAL_API_URL

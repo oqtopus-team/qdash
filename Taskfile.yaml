@@ -876,7 +876,7 @@ tasks:
   check-upgrade:
     desc: >-
       Check .env, data directories, config/, and compose.override.yaml for changes an upgrade
-      needs; read-only
+      needs; read-only unless -- --fix
     cmds:
       - bash "{{.ROOT_DIR}}/scripts/check-upgrade.sh" {{.CLI_ARGS}}
 
