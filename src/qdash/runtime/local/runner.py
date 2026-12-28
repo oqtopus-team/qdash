@@ -96,6 +96,7 @@ from qdash.runtime.local.mcp import (
 )
 from qdash.runtime.local.plan import Plan, build_steps
 from qdash.runtime.local.ports import PORT_NAMES, Ports, reserve_ports, resolve_ports, url_host
+from qdash.runtime.local.report import prepare_ready_file, ready_report, write_ready_file
 from qdash.runtime.processes import ProcessRecord, process_started
 from qdash.runtime.supervisor import (
     Supervisor,
@@ -155,6 +156,14 @@ class LocalOptions:
     show_login: bool | None = None
     """True shows the login of a disposable dev instance, False never shows one, and None shows
     a generated admin login once, on the start that created it."""
+    demo_seeded: bool = False
+    """Fill the demo chip with metrics and execution history; only with ``demo``."""
+    ready_file: Path | None = None
+    """Where to write the ready report (:func:`qdash.runtime.local.report.ready_report`)."""
+    ready_json: bool = False
+    """Print the ready report on stdout; the console must then be on another stream."""
+    handoff: Path | None = None
+    """The directory :mod:`qdash.runtime.local.background` waits on for a detached start."""
 
     @property
     def isolated_demo(self) -> bool:
@@ -492,13 +501,19 @@ def unavailable_features(plan: Plan, local: LocalOptions) -> str | None:
 
 
 def _state(
-    plan: Plan, mode: str, local: LocalOptions, records: list[ProcessRecord], instance_id: str
+    plan: Plan,
+    server: ServerOptions,
+    local: LocalOptions,
+    records: list[ProcessRecord],
+    *,
+    instance_id: str,
+    ready: bool,
 ) -> InstanceState:
     layout = plan.layout
     unavailable = unavailable_features(plan, local)
     pid = os.getpid()
     return InstanceState(
-        mode=mode,
+        mode=_mode(local),
         home=str(layout.home),
         ephemeral=local.ephemeral,
         started_at=time.time(),
@@ -521,7 +536,30 @@ def _state(
         ui=plan.ui_dir is not None,
         agent_mcp=plan.agent_mcp,
         instance_id=instance_id,
+        dev=server.dev,
+        host=server.host,
+        ready=ready,
     )
+
+
+def _mode(local: LocalOptions) -> str:
+    return ui.MODE_EPHEMERAL if local.ephemeral else ui.MODE_PERSISTENT
+
+
+def _announce_ready(local: LocalOptions, layout: InstanceLayout, state: InstanceState) -> None:
+    """Tell whoever started this instance that every service is up."""
+    if local.ready_file is None and not local.ready_json and local.handoff is None:
+        return
+    report = ready_report(state)
+    if local.ready_file is not None:
+        write_ready_file(local.ready_file, layout, report)
+    if local.ready_json:
+        sys.stdout.write(json.dumps(report) + "\n")
+        sys.stdout.flush()
+    if local.handoff is not None:
+        from qdash.runtime.local.background import complete_handoff
+
+        complete_handoff(local.handoff, layout, report)
 
 
 def _show_dev_login(
@@ -604,7 +642,8 @@ def run_local_server(
 
     validate_managed_options(server)
     event = stop_event or threading.Event()
-    mode = ui.MODE_EPHEMERAL if local.ephemeral else ui.MODE_PERSISTENT
+    # Before the temporary home exists: a signal here has nothing to clean up.
+    ui.print_banner(console, version, _mode(local), dev=server.dev)
     if local.ephemeral:
         home = Path(tempfile.mkdtemp(prefix="qdash-ephemeral-"))
     else:
@@ -614,14 +653,20 @@ def run_local_server(
     layout = InstanceLayout(home)
     reporter = ConsoleReporter(console, starting=True)
     instance_id = uuid.uuid4().hex
+    ready = threading.Event()
     keep_home = False
-    ui.print_banner(console, version, mode, dev=server.dev)
     try:
         with (
             stop_on_signals(event),
             instance_lock(layout),
             contextlib.ExitStack() as reservations,
         ):
+            if local.handoff is not None:
+                from qdash.runtime.local.background import record_owner
+
+                record_owner(local.handoff, home, instance_id, ephemeral=local.ephemeral)
+            if local.ready_file is not None:
+                prepare_ready_file(local.ready_file, layout)
             vite = validate_vite_options(server, local.ui_dev_port, proxy=local.proxy)
             # Held from the first check of the ports until every service has stopped.
             ports, notices, port_lock = reservations.enter_context(
@@ -648,8 +693,12 @@ def run_local_server(
                 reporter.warn(backend_notice)
             plan = replace(plan, default_backend=backend, port_lock=port_lock)
 
-            def record(records: list[ProcessRecord]) -> None:
-                write_state(layout.state_file, _state(plan, mode, local, records, instance_id))
+            def record(records: list[ProcessRecord]) -> InstanceState:
+                state = _state(
+                    plan, server, local, records, instance_id=instance_id, ready=ready.is_set()
+                )
+                write_state(layout.state_file, state)
+                return state
 
             supervisor = Supervisor(
                 layout,
@@ -677,8 +726,9 @@ def run_local_server(
             # lock is still held, before an ephemeral home is deleted.
             status = 0
             try:
+                ready.set()
+                state = record(supervisor.records())
                 console.print()
-                state = _state(plan, mode, local, supervisor.records(), instance_id)
                 summary = summary_from_state(state)
                 lab = server.dev and os.environ.get("QDASH_LAB_MODE") == "1"
                 if (local.ephemeral or lab) and plan.ui_checkout is not None:
@@ -695,10 +745,14 @@ def run_local_server(
                         console, summary, title="QDash is running. Press Ctrl-C to stop."
                     )
                     print_dev_hints(console, server, plan)
-                if local.show_login is True:
+                if local.ready_json:
+                    # Its output is for a program, which may record stderr as well.
+                    pass
+                elif local.show_login is True:
                     _show_dev_login(console, server, local, layout)
                 elif local.show_login is None and not had_admin_login:
                     _show_initial_login(console, layout)
+                _announce_ready(local, layout, state)
                 exited = supervisor.wait()
                 if exited is not None:
                     reporter.fail(f"{exited} exited unexpectedly; see {layout.logs_dir}")

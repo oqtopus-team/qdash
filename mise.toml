@@ -86,6 +86,15 @@ run = "uv run --locked --all-packages --all-extras qdash server start --dev --ep
 description = "Start QDash without a demo chip or emulator dependencies"
 run = "uv run --locked qdash server start --dev --ephemeral --show-login"
 
+[tasks.dev-agent]
+description = "Start the emulator with made-up results in the background and print its URLs as JSON"
+# Returns once QDash is ready. Stop it with `qdash server stop --home <home>`.
+run = "uv run --locked --all-packages --all-extras qdash server start --dev --ephemeral --demo --demo-seeded --detach --json --no-show-login"
+
+[tasks.dev-api]
+description = "Start only the API with the empty demo chip, without the UI, worker, MCP, or Agent Runtime"
+run = "uv run --locked --all-packages --all-extras qdash server start --dev --ephemeral --demo --no-ui --no-worker --no-mcp --no-agent --show-login"
+
 [tasks.lab]
 description = "Set up and run a persistent plugin development environment"
 run = "uv run --no-sync python -m qdash.cli.lab"

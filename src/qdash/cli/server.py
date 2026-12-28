@@ -15,6 +15,8 @@
 - ``qdash server init`` scaffolds the home and settings file of a managed instance, without
   starting anything (``qdash.cli.init``).
 - ``qdash server status`` and ``qdash server stop`` show and stop the managed instance.
+- ``qdash server exec``, ``logs``, and ``dev-token``, and ``start --detach``, serve scripts and
+  agents (``qdash.cli.server_tools``).
 - ``qdash server config view`` and ``qdash server config validate`` show and check the
   configuration a server would run with, without starting anything
   (``qdash.cli.config``).
@@ -33,6 +35,7 @@ Each handler imports the runtime only when it runs, so building the parser stays
 from __future__ import annotations
 
 import argparse
+import json
 import logging
 import os
 import shlex
@@ -49,6 +52,7 @@ from qdash.cli.main import (
     _load_env_file,
     _path_overrides,
     _warn_sdk_config_conflicts,
+    _write,
 )
 from qdash.runtime.version import qdash_version
 
@@ -59,6 +63,9 @@ if TYPE_CHECKING:
 
 SERVERS = ("uvicorn", "gunicorn")
 """The ``ServerName`` values of ``qdash.runtime.server``, repeated so ``--help`` does not import it."""
+
+START_TIMEOUT = 900.0
+"""Long enough for the first start, which downloads MongoDB and Caddy."""
 
 
 def _load_instance_env_file(args: argparse.Namespace) -> bool:
@@ -122,6 +129,10 @@ _LOCAL_ONLY_OPTIONS = (
     ("prefect_port", "--prefect-port"),
     ("ui_dev_port", "--ui-dev-port"),
     ("demo", "--demo"),
+    ("demo_seeded", "--demo-seeded"),
+    ("detach", "--detach"),
+    ("json", "--json"),
+    ("ready_file", "--ready-file"),
 )
 
 
@@ -213,38 +224,36 @@ def _server_options(args: argparse.Namespace) -> ServerOptions:
     )
 
 
-def _server_start(args: argparse.Namespace) -> int:
-    from qdash.runtime.instance import SupervisorError
-    from qdash.runtime.server import ServerOptionsError, start_server
-
+def _start_usage_error(args: argparse.Namespace) -> bool:
+    """Report options of ``server start`` that contradict each other or are out of range."""
     if _blank_option(args):
-        return EXIT_USAGE
+        return True
     if args.external:
         given = [flag for name, flag in _LOCAL_ONLY_OPTIONS if getattr(args, name)]
         if given:
             _error(f"{', '.join(given)} cannot be combined with --external")
-            return EXIT_USAGE
+            return True
     elif args.ephemeral and args.home:
         _error("--ephemeral uses a temporary home; it cannot be combined with --home")
-        return EXIT_USAGE
+        return True
     elif args.show_login and not (args.dev and args.ephemeral):
         _error("--show-login requires --dev --ephemeral")
-        return EXIT_USAGE
+        return True
     elif args.no_proxy and args.caddy_path:
         _error("--no-proxy starts no Caddy; it cannot be combined with --caddy-path")
-        return EXIT_USAGE
+        return True
     elif (args.no_mcp or args.no_proxy) and (
         args.mcp_path is not None or args.mcp_port is not None
     ):
         flag = "--no-mcp" if args.no_mcp else "--no-proxy"
         _error(f"{flag} starts no qdash-mcp; it cannot be combined with --mcp-path or --mcp-port")
-        return EXIT_USAGE
+        return True
     elif args.no_agent and (args.agent_path is not None or args.agent_port is not None):
         _error(
             "--no-agent starts no qdash-agent-runtime; it cannot be combined with --agent-path or "
             "--agent-port"
         )
-        return EXIT_USAGE
+        return True
     for flag, port in (
         ("--mongo-port", args.mongo_port),
         ("--prefect-port", args.prefect_port),
@@ -254,9 +263,30 @@ def _server_start(args: argparse.Namespace) -> int:
     ):
         if port is not None and not 0 < port < 65536:
             _error(f"{flag} must be between 1 and 65535")
-            return EXIT_USAGE
+            return True
+    if not args.start_timeout > 0:
+        _error("--start-timeout must be greater than 0")
+        return True
+    return False
+
+
+def _server_start(args: argparse.Namespace) -> int:
+    from qdash.runtime.instance import HANDOFF_ENV, SupervisorError
+    from qdash.runtime.server import ServerOptionsError, start_server
+
+    if _start_usage_error(args):
+        return EXIT_USAGE
+    args.demo = args.demo or args.demo_seeded
+    # Set only in the background process of --detach and `server exec`.
+    args.handoff = os.environ.pop(HANDOFF_ENV, None)
+    if args.detach and args.handoff is None:
+        from qdash.cli.server_tools import start_detached
+
+        return start_detached(args)
 
     environ = dict(os.environ)
+    if args.handoff is not None:
+        environ[HANDOFF_ENV] = args.handoff
     if not (_load_env_file(args) and _load_instance_env_file(args)):
         return EXIT_USAGE
     # Checked after --env-file, which may set QDASH_HOME, and before anything starts.
@@ -311,6 +341,12 @@ def _server_start_local(args: argparse.Namespace, options: ServerOptions) -> int
         if problem is not None:
             _error(problem)
             return EXIT_FAILURE
+    ready_file = Path(args.ready_file).absolute() if args.ready_file else None
+    if ready_file is not None and (ready_file.is_dir() or not ready_file.parent.is_dir()):
+        _error(f"--ready-file must name a file in an existing directory, not {ready_file}")
+        return EXIT_USAGE
+    # The process that waits on the handoff prints the JSON of a detached start.
+    ready_json = args.json and args.handoff is None
     local = LocalOptions(
         home=Path(args.home) if args.home else None,
         ephemeral=args.ephemeral,
@@ -329,9 +365,14 @@ def _server_start_local(args: argparse.Namespace, options: ServerOptions) -> int
         agent=not args.no_agent,
         agent_path=args.agent_path,
         agent_port=args.agent_port,
+        demo_seeded=args.demo_seeded,
+        ready_file=ready_file,
+        ready_json=ready_json,
+        handoff=Path(args.handoff) if args.handoff else None,
     )
+    console = make_console(sys.stderr) if ready_json else make_console()
     try:
-        return run_local_server(options, local, make_console(), version=qdash_version())
+        return run_local_server(options, local, console, version=qdash_version())
     except ServerOptionsError as exc:
         _error(str(exc))
         return EXIT_USAGE
@@ -373,6 +414,12 @@ def _print_external_banner(options: ServerOptions) -> None:
 
 
 def _server_status(args: argparse.Namespace) -> int:
+    if args.json:
+        from qdash.runtime.local.report import status_report
+
+        report, status = status_report(_home(args))
+        _write(json.dumps(report, indent=2))
+        return status
     from qdash.runtime.console import make_console
     from qdash.runtime.local.runner import server_status
 
@@ -384,6 +431,35 @@ def _server_stop(args: argparse.Namespace) -> int:
     from qdash.runtime.local.runner import server_stop
 
     return server_stop(_home(args), make_console(), timeout=args.timeout)
+
+
+def _server_exec(args: argparse.Namespace) -> int:
+    from qdash.cli.server_tools import exec_with_server
+
+    if not args.exec_command:
+        _error("give the command after --, such as `qdash server exec --dev -- pytest`")
+        return EXIT_USAGE
+    if _start_usage_error(args):
+        return EXIT_USAGE
+    args.start_options = args.argv[2:]
+    return exec_with_server(args)
+
+
+def _server_logs(args: argparse.Namespace) -> int:
+    from qdash.cli.server_tools import show_logs
+
+    if args.tail < 0:
+        _error("--tail must be 0 or more")
+        return EXIT_USAGE
+    home = _resolved_home(args)
+    return EXIT_USAGE if home is None else show_logs(home, args)
+
+
+def _server_dev_token(args: argparse.Namespace) -> int:
+    from qdash.cli.server_tools import show_dev_token
+
+    home = _resolved_home(args)
+    return EXIT_USAGE if home is None else show_dev_token(home, args)
 
 
 def _config_options(args: argparse.Namespace) -> ConfigOptions:
@@ -512,6 +588,63 @@ def _add_init_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
     init.set_defaults(handler=_server_init)
 
 
+def _add_exec_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
+    exec_ = server_actions.add_parser(
+        "exec",
+        help="run a command against a local instance that is stopped afterwards",
+        usage="qdash server exec [options of server start] -- <command> [argument ...]",
+        description=(
+            "Start a local instance, run the command once every service is ready, then stop the "
+            "instance and exit with the status of the command. The instance is --ephemeral "
+            "unless --home or --name is given. The command gets QDASH_URL, QDASH_API_URL, "
+            "QDASH_HOME, QDASH_LOGS_DIR, and QDASH_CREDENTIALS_FILE."
+        ),
+        # The options are passed on to `server start`, which may read an abbreviation differently.
+        allow_abbrev=False,
+    )
+    _add_local_start_options(exec_, exec_.add_mutually_exclusive_group())
+    exec_.set_defaults(handler=_server_exec, external=False, show_login=None)
+
+
+def _add_logs_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
+    summary = "show the end of the service logs of a local instance"
+    logs = server_actions.add_parser("logs", help=summary, description=summary)
+    _add_home(logs)
+    logs.add_argument(
+        "--service",
+        action="append",
+        metavar="NAME",
+        help="only this log, by a name --list shows; repeat it for more (default: every log)",
+    )
+    logs.add_argument(
+        "--tail", type=int, default=100, metavar="N", help="lines per log (default: 100)"
+    )
+    logs.add_argument("--list", action="store_true", help="list the logs instead of printing them")
+    logs.add_argument("--json", action="store_true", help="print machine-readable JSON")
+    logs.set_defaults(handler=_server_logs)
+
+
+def _add_dev_token_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
+    summary = "print the API token of the generated admin of a disposable development instance"
+    token = server_actions.add_parser(
+        "dev-token",
+        help=summary,
+        description=(
+            f"{summary[0].upper()}{summary[1:]}. Only a running `--dev --ephemeral` instance "
+            "bound to loopback is accepted."
+        ),
+    )
+    token.add_argument(
+        "--home", metavar="DIR", help="instance home (default: $QDASH_HOME, as `exec` sets it)"
+    )
+    token.add_argument(
+        "--json",
+        action="store_true",
+        help="print the token with the username, the default project, and the URLs as JSON",
+    )
+    token.set_defaults(handler=_server_dev_token)
+
+
 def _add_config_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
     summary = "show or check the configuration a QDash server would run with"
     config = server_actions.add_parser(
@@ -586,6 +719,196 @@ def _add_config_parser(server_actions: argparse._SubParsersAction[Any]) -> None:
         parser_.set_defaults(handler=handler)
 
 
+def _add_local_start_options(
+    parser: argparse.ArgumentParser, mode: argparse._MutuallyExclusiveGroup
+) -> None:
+    """The options ``server start`` and ``server exec`` share; ``mode`` gets ``--ephemeral``."""
+    mode.add_argument(
+        "--ephemeral",
+        action="store_true",
+        help="run in a temporary home that is deleted on exit, on free ports by default",
+    )
+    parser.add_argument("--no-worker", action="store_true", help="do not start the QDash worker")
+    parser.add_argument(
+        "--demo",
+        action="store_true",
+        help=(
+            "set up the demo-16q chip on the qubex_emulator simulator (never hardware; needs "
+            "qdash-app[emulator]) and make it the default backend; existing chips and "
+            "results are kept"
+        ),
+    )
+    parser.add_argument(
+        "--demo-seeded",
+        action="store_true",
+        help=(
+            "--demo with made-up metrics, executions, and task results on the demo chip, for "
+            "working on the pages that show them; nothing is added to a chip with executions"
+        ),
+    )
+    _add_home(parser)
+    parser.add_argument(
+        "--mongod-path",
+        metavar="PATH",
+        help="mongod to run instead of the pinned download (default: $QDASH_MONGOD_PATH)",
+    )
+    parser.add_argument(
+        "--caddy-path",
+        metavar="PATH",
+        help="caddy to run instead of the pinned download (default: $QDASH_CADDY_PATH)",
+    )
+    parser.add_argument(
+        "--no-proxy",
+        action="store_true",
+        help=(
+            "start no Caddy: the API serves the web UI itself, Prefect is reachable only on "
+            "its own loopback port, without a sign-in, and /mcp is not served"
+        ),
+    )
+    parser.add_argument(
+        "--mcp-path",
+        metavar="PATH",
+        help=(
+            "qdash-mcp to run for /mcp instead of the binary of this QDash release (default: "
+            "$QDASH_MCP_PATH)"
+        ),
+    )
+    parser.add_argument(
+        "--no-mcp",
+        action="store_true",
+        help=(
+            "start no qdash-mcp, and do not serve /mcp with the managed Agent Runtime; only the "
+            "server $QDASH_MCP_URL or $PI_AGENT_RUNTIME_URL names then serves it"
+        ),
+    )
+    parser.add_argument(
+        "--mcp-port", type=int, help="loopback port of qdash-mcp (default: a free port)"
+    )
+    parser.add_argument(
+        "--agent-path",
+        metavar="PATH",
+        help=(
+            "qdash-agent-runtime to run for the AI features instead of the binary of this QDash "
+            "release, also without a model credential (default: $QDASH_AGENT_RUNTIME_PATH)"
+        ),
+    )
+    parser.add_argument(
+        "--no-agent",
+        action="store_true",
+        help=(
+            "start no qdash-agent-runtime, even when a model credential is set; an Agent Runtime "
+            "that $PI_AGENT_RUNTIME_URL names is still used"
+        ),
+    )
+    parser.add_argument(
+        "--agent-port",
+        type=int,
+        help="loopback port of qdash-agent-runtime (default: a free port)",
+    )
+    parser.add_argument(
+        "--mongo-port", type=int, help="local MongoDB port (default: 27018; free with --ephemeral)"
+    )
+    parser.add_argument(
+        "--prefect-port",
+        type=int,
+        help="local Prefect server port (default: 4200; free with --ephemeral)",
+    )
+    parser.add_argument(
+        "--ui-dev-port",
+        type=int,
+        help=(
+            "port of the Vite dev server --dev runs in a source checkout (default: "
+            "$UI_DEV_PORT or 5713; free with --ephemeral)"
+        ),
+    )
+    parser.add_argument("--no-banner", action="store_true", help=argparse.SUPPRESS)
+    parser.add_argument(
+        "--host", default="127.0.0.1", help="interface to bind (default: 127.0.0.1)"
+    )
+    parser.add_argument(
+        "--port",
+        help=(
+            "port browsers open: the web UI, /api, /prefect, and /mcp (default: $QDASH_PORT, else "
+            "the legacy $API_PORT, else 5714; free with --ephemeral; with --external, the "
+            "port the API binds, $API_PORT or 5715)"
+        ),
+    )
+    parser.add_argument(
+        "--workers",
+        help="number of server processes (default: 1; with --server gunicorn, $API_WORKERS or 4)",
+    )
+    parser.add_argument(
+        "--server",
+        choices=SERVERS,
+        default="uvicorn",
+        help=(
+            "server that runs the API (default: uvicorn); gunicorn, which the API image uses, "
+            "needs --external and serves no web UI"
+        ),
+    )
+    parser.add_argument(
+        "--forwarded-allow-ips",
+        metavar="IPS",
+        help=(
+            "comma-separated proxies whose X-Forwarded headers the API trusts, or * for all; "
+            "needs --external (default: $FORWARDED_ALLOW_IPS or loopback)"
+        ),
+    )
+    parser.add_argument(
+        "--log-level",
+        metavar="LEVEL",
+        help=(
+            "log level of gunicorn itself; needs --server gunicorn "
+            "(default: $API_LOG_LEVEL or info)"
+        ),
+    )
+    parser.add_argument(
+        "--reload",
+        action="store_true",
+        help="restart when the QDash sources change (development only)",
+    )
+    parser.add_argument(
+        "--dev",
+        action="store_true",
+        help=(
+            "development mode: reload the API on source and YAML edits, restart the local worker "
+            "when idle after worker changes, and run the checkout's Vite dev server with hot "
+            "reload (needs Bun; --no-ui skips it)"
+        ),
+    )
+    parser.add_argument(
+        "--skip-migrations",
+        action="store_true",
+        help="start without applying pending database migrations",
+    )
+    parser.add_argument(
+        "--ui",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help=(
+            "serve the built web UI at / and the API at /api (default: when --ui-dir is given, "
+            "a built UI is bundled, or a source checkout has ui/dist); --no-ui serves the API "
+            "alone"
+        ),
+    )
+    parser.add_argument(
+        "--ui-dir",
+        metavar="DIR",
+        help="built web UI directory to serve, such as ui/dist, instead of the bundled one",
+    )
+    parser.add_argument(
+        "--start-timeout",
+        type=float,
+        metavar="SECONDS",
+        default=START_TIMEOUT,
+        help=(
+            "how long --detach and `qdash server exec` wait until every service is ready "
+            f"(default: {START_TIMEOUT:g})"
+        ),
+    )
+    _add_path_options(parser, instance_env_file=True)
+
+
 def add_server_parser(commands: argparse._SubParsersAction[Any]) -> None:
     """Add ``qdash server`` and its actions to the root parser."""
     server = commands.add_parser("server", help="run the QDash API server")
@@ -616,11 +939,6 @@ def add_server_parser(commands: argparse._SubParsersAction[Any]) -> None:
     )
     mode = server_start.add_mutually_exclusive_group()
     mode.add_argument(
-        "--ephemeral",
-        action="store_true",
-        help="run in a temporary home that is deleted on exit, on free ports by default",
-    )
-    mode.add_argument(
         "--external",
         action="store_true",
         help=(
@@ -629,168 +947,27 @@ def add_server_parser(commands: argparse._SubParsersAction[Any]) -> None:
         ),
     )
     server_start.add_argument(
-        "--no-worker", action="store_true", help="do not start the QDash worker"
-    )
-    server_start.add_argument(
-        "--demo",
+        "--detach",
         action="store_true",
         help=(
-            "set up the demo-16q chip on the qubex_emulator simulator (never hardware; needs "
-            "qdash-app[emulator]) and make it the default backend; existing chips and "
-            "results are kept"
+            "run in the background: return once every service is ready, or exit 1 when the "
+            "start fails; stop it with `qdash server stop`"
         ),
     )
-    _add_home(server_start)
     server_start.add_argument(
-        "--mongod-path",
+        "--json",
+        action="store_true",
+        help=(
+            "once ready, print one JSON object with the URLs, ports, and paths on stdout, and "
+            "everything else on stderr; it never holds a credential"
+        ),
+    )
+    server_start.add_argument(
+        "--ready-file",
         metavar="PATH",
-        help="mongod to run instead of the pinned download (default: $QDASH_MONGOD_PATH)",
+        help="once ready, write the object of --json to this file, in one step",
     )
-    server_start.add_argument(
-        "--caddy-path",
-        metavar="PATH",
-        help="caddy to run instead of the pinned download (default: $QDASH_CADDY_PATH)",
-    )
-    server_start.add_argument(
-        "--no-proxy",
-        action="store_true",
-        help=(
-            "start no Caddy: the API serves the web UI itself, Prefect is reachable only on "
-            "its own loopback port, without a sign-in, and /mcp is not served"
-        ),
-    )
-    server_start.add_argument(
-        "--mcp-path",
-        metavar="PATH",
-        help=(
-            "qdash-mcp to run for /mcp instead of the binary of this QDash release (default: "
-            "$QDASH_MCP_PATH)"
-        ),
-    )
-    server_start.add_argument(
-        "--no-mcp",
-        action="store_true",
-        help=(
-            "start no qdash-mcp, and do not serve /mcp with the managed Agent Runtime; only the "
-            "server $QDASH_MCP_URL or $PI_AGENT_RUNTIME_URL names then serves it"
-        ),
-    )
-    server_start.add_argument(
-        "--mcp-port", type=int, help="loopback port of qdash-mcp (default: a free port)"
-    )
-    server_start.add_argument(
-        "--agent-path",
-        metavar="PATH",
-        help=(
-            "qdash-agent-runtime to run for the AI features instead of the binary of this QDash "
-            "release, also without a model credential (default: $QDASH_AGENT_RUNTIME_PATH)"
-        ),
-    )
-    server_start.add_argument(
-        "--no-agent",
-        action="store_true",
-        help=(
-            "start no qdash-agent-runtime, even when a model credential is set; an Agent Runtime "
-            "that $PI_AGENT_RUNTIME_URL names is still used"
-        ),
-    )
-    server_start.add_argument(
-        "--agent-port",
-        type=int,
-        help="loopback port of qdash-agent-runtime (default: a free port)",
-    )
-    server_start.add_argument(
-        "--mongo-port", type=int, help="local MongoDB port (default: 27018; free with --ephemeral)"
-    )
-    server_start.add_argument(
-        "--prefect-port",
-        type=int,
-        help="local Prefect server port (default: 4200; free with --ephemeral)",
-    )
-    server_start.add_argument(
-        "--ui-dev-port",
-        type=int,
-        help=(
-            "port of the Vite dev server --dev runs in a source checkout (default: "
-            "$UI_DEV_PORT or 5713; free with --ephemeral)"
-        ),
-    )
-    server_start.add_argument("--no-banner", action="store_true", help=argparse.SUPPRESS)
-    server_start.add_argument(
-        "--host", default="127.0.0.1", help="interface to bind (default: 127.0.0.1)"
-    )
-    server_start.add_argument(
-        "--port",
-        help=(
-            "port browsers open: the web UI, /api, /prefect, and /mcp (default: $QDASH_PORT, else "
-            "the legacy $API_PORT, else 5714; free with --ephemeral; with --external, the "
-            "port the API binds, $API_PORT or 5715)"
-        ),
-    )
-    server_start.add_argument(
-        "--workers",
-        help="number of server processes (default: 1; with --server gunicorn, $API_WORKERS or 4)",
-    )
-    server_start.add_argument(
-        "--server",
-        choices=SERVERS,
-        default="uvicorn",
-        help=(
-            "server that runs the API (default: uvicorn); gunicorn, which the API image uses, "
-            "needs --external and serves no web UI"
-        ),
-    )
-    server_start.add_argument(
-        "--forwarded-allow-ips",
-        metavar="IPS",
-        help=(
-            "comma-separated proxies whose X-Forwarded headers the API trusts, or * for all; "
-            "needs --external (default: $FORWARDED_ALLOW_IPS or loopback)"
-        ),
-    )
-    server_start.add_argument(
-        "--log-level",
-        metavar="LEVEL",
-        help=(
-            "log level of gunicorn itself; needs --server gunicorn "
-            "(default: $API_LOG_LEVEL or info)"
-        ),
-    )
-    server_start.add_argument(
-        "--reload",
-        action="store_true",
-        help="restart when the QDash sources change (development only)",
-    )
-    server_start.add_argument(
-        "--dev",
-        action="store_true",
-        help=(
-            "development mode: reload the API on source and YAML edits, restart the local worker "
-            "when idle after worker changes, and run the checkout's Vite dev server with hot "
-            "reload (needs Bun; --no-ui skips it)"
-        ),
-    )
-    server_start.add_argument(
-        "--skip-migrations",
-        action="store_true",
-        help="start without applying pending database migrations",
-    )
-    server_start.add_argument(
-        "--ui",
-        action=argparse.BooleanOptionalAction,
-        default=None,
-        help=(
-            "serve the built web UI at / and the API at /api (default: when --ui-dir is given, "
-            "a built UI is bundled, or a source checkout has ui/dist); --no-ui serves the API "
-            "alone"
-        ),
-    )
-    server_start.add_argument(
-        "--ui-dir",
-        metavar="DIR",
-        help="built web UI directory to serve, such as ui/dist, instead of the bundled one",
-    )
-    _add_path_options(server_start, instance_env_file=True)
+    _add_local_start_options(server_start, mode)
     server_start.set_defaults(handler=_server_start)
 
     _add_init_parser(server_actions)
@@ -815,6 +992,11 @@ def add_server_parser(commands: argparse._SubParsersAction[Any]) -> None:
                 default=60.0,
                 help="seconds to wait for a graceful stop (default: 60)",
             )
+        else:
+            parser_.add_argument("--json", action="store_true", help="print machine-readable JSON")
         parser_.set_defaults(handler=handler)
 
+    _add_exec_parser(server_actions)
+    _add_logs_parser(server_actions)
+    _add_dev_token_parser(server_actions)
     _add_config_parser(server_actions)

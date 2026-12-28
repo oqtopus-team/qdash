@@ -67,7 +67,9 @@ def api_argv(server: ServerOptions, ui_dir: Path | None, port: int) -> list[str]
     return argv
 
 
-def bootstrap_argv(layout: InstanceLayout, *, demo: bool, workflow: bool = False) -> list[str]:
+def bootstrap_argv(
+    layout: InstanceLayout, *, demo: bool, workflow: bool = False, seeded: bool = False
+) -> list[str]:
     """``python -m qdash.runtime.bootstrap`` for the instance in ``layout``."""
     argv = [
         sys.executable, "-m", "qdash.runtime.bootstrap",
@@ -77,6 +79,8 @@ def bootstrap_argv(layout: InstanceLayout, *, demo: bool, workflow: bool = False
         argv.append("--demo")
         if workflow:
             argv.append("--demo-workflow")
+        if seeded:
+            argv.append("--demo-seeded")
     return argv
 
 
@@ -217,7 +221,9 @@ def build_steps(plan: Plan, server: ServerOptions, local: LocalOptions) -> list[
     steps.append(
         TaskSpec(
             name="First-run setup",
-            argv=bootstrap_argv(layout, demo=local.demo, workflow=demo_workflow),
+            argv=bootstrap_argv(
+                layout, demo=local.demo, workflow=demo_workflow, seeded=local.demo_seeded
+            ),
             env=db_env,
             log_name="bootstrap.log",
             starting_message=f"Checking the {setup.lower()}",
