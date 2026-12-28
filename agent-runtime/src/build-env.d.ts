@@ -10,3 +10,5 @@ declare module "@earendil-works/pi-images/pi-images.wasm" {
 
 /** The version `scripts/build-binary.ts` bakes into the executable; undeclared from source. */
 declare const QDASH_AGENT_RUNTIME_BUILD_VERSION: string | undefined;
+/** The same version, for the MCP server the runtime embeds (packages/qdash-mcp/src/version.ts). */
+declare const QDASH_MCP_BUILD_VERSION: string | undefined;

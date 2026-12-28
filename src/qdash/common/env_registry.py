@@ -151,9 +151,14 @@ def _specs() -> tuple[EnvVarSpec, ...]:
         s("QDASH_MCP_PORT", "public", ("mcp",), default="8003", kind="port",
           description="Port qdash-mcp serve binds"),
         s("QDASH_MCP_READ_ONLY", "public", ("mcp", "agent-runtime"), kind="bool",
-          description="1 or true offers MCP clients the read-only tools only"),
+          description="1 or true offers MCP clients the read-only tools, plus qdash_give_feedback "
+          "unless QDASH_MCP_FEEDBACK=0"),
         s("QDASH_MCP_CODE_MODE", "public", ("mcp", "agent-runtime"), kind="bool",
           description="0 or false leaves out qdash_search and qdash_execute"),
+        s("QDASH_MCP_FEEDBACK", "public", ("mcp", "agent-runtime", "api"), default="1",
+          kind="bool",
+          description="0 or false leaves out qdash_give_feedback and refuses agent feedback, "
+          "whatever mode a user chose"),
         s("QDASH_WEB_URL", "public", ("mcp", "agent-runtime"), kind="url",
           description="QDash web UI address for links in MCP tool results"),
         s("API_CORS_ORIGINS", "api", ("api",), description="Allowed CORS origins"),

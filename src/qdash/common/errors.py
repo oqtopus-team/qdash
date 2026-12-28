@@ -95,6 +95,12 @@ class PayloadTooLargeError(AppError):
     default_status_code = 413
 
 
+class RateLimitedError(AppError):
+    """The caller exceeded a request quota."""
+
+    default_status_code = 429
+
+
 class ExternalDependencyError(AppError):
     """A required service is unavailable (503) or answered invalidly (502)."""
 

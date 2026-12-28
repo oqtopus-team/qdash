@@ -5,6 +5,10 @@
  */
 import type { IncomingHttpHeaders } from "node:http";
 
+import { scrubSecrets } from "@oqtopus-team/pi-qdash/extensions/lib/connection/connection-secrets.ts";
+
+export { scrubSecrets };
+
 /** The QDash identity of one request. Never logged, and never put in a response. */
 export interface RemoteCaller {
   readonly token: string;
@@ -71,34 +75,6 @@ export function wwwAuthenticate(failure: AuthFailure): string {
   if (failure.status === 401 && failure.error === "invalid_request")
     return 'Bearer realm="qdash-mcp"';
   return `Bearer realm="qdash-mcp", error="${failure.error}", error_description="${failure.description}"`;
-}
-
-const REDACTED = "[redacted]";
-
-/**
- * Every form a secret may take in output: as is, and as it appears inside a JSON string (a
- * secret holding `"`, `\\`, or a control character is escaped there).
- */
-function secretForms(secret: string): string[] {
-  return [secret, JSON.stringify(secret).slice(1, -1)];
-}
-
-function regexLiteral(text: string): string {
-  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-/**
- * Replace every occurrence of each secret in `text`, raw or JSON-escaped, with `[redacted]`.
- * One pass over `text`, longest form first: a secret inside another is replaced as part of
- * the longer one, and a secret that is part of `[redacted]` cannot rewrite an earlier marker.
- * Empty secrets are skipped.
- */
-export function scrubSecrets(text: string, secrets: Iterable<string>): string {
-  const forms = [
-    ...new Set([...secrets].filter((secret) => secret.length > 0).flatMap(secretForms)),
-  ].sort((a, b) => b.length - a.length);
-  if (forms.length === 0) return text;
-  return text.replace(new RegExp(forms.map(regexLiteral).join("|"), "g"), REDACTED);
 }
 
 /** Replace every occurrence of the caller's token in `text`, for messages a response carries. */

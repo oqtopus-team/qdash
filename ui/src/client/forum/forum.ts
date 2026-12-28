@@ -25,7 +25,12 @@ import type {
 } from '@tanstack/react-query';
 
 import type {
+  AgentFeedbackCreate,
+  AgentFeedbackPolicyResponse,
+  AgentFeedbackPolicyUpdate,
+  AgentFeedbackResponse,
   BodyUploadForumImage,
+  Detail,
   ForumCategoryCreate,
   ForumCategoryResponse,
   ForumCategoryUpdate,
@@ -801,6 +806,231 @@ export const useCreateForumPost = <TError = HTTPValidationError,
         TContext
       > => {
       return useMutation(getCreateForumPostMutationOptions(options), queryClient);
+    }
+    /**
+ * Get whether the user's own agents may post feedback in the active project.
+ * @summary Get your agent feedback policy
+ */
+export const getAgentFeedbackPolicy = (
+
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<AgentFeedbackPolicyResponse>(
+      {url: `/forum/agent-feedback/policy`, method: 'GET', signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetAgentFeedbackPolicyQueryKey = () => {
+    return [
+    `/forum/agent-feedback/policy`
+    ] as const;
+    }
+
+
+export const getGetAgentFeedbackPolicyQueryOptions = <TData = Awaited<ReturnType<typeof getAgentFeedbackPolicy>>, TError = HTTPValidationError>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentFeedbackPolicy>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetAgentFeedbackPolicyQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getAgentFeedbackPolicy>>> = ({ signal }) => getAgentFeedbackPolicy(requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getAgentFeedbackPolicy>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetAgentFeedbackPolicyQueryResult = NonNullable<Awaited<ReturnType<typeof getAgentFeedbackPolicy>>>
+export type GetAgentFeedbackPolicyQueryError = HTTPValidationError
+
+
+export function useGetAgentFeedbackPolicy<TData = Awaited<ReturnType<typeof getAgentFeedbackPolicy>>, TError = HTTPValidationError>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentFeedbackPolicy>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAgentFeedbackPolicy>>,
+          TError,
+          Awaited<ReturnType<typeof getAgentFeedbackPolicy>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAgentFeedbackPolicy<TData = Awaited<ReturnType<typeof getAgentFeedbackPolicy>>, TError = HTTPValidationError>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentFeedbackPolicy>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getAgentFeedbackPolicy>>,
+          TError,
+          Awaited<ReturnType<typeof getAgentFeedbackPolicy>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetAgentFeedbackPolicy<TData = Awaited<ReturnType<typeof getAgentFeedbackPolicy>>, TError = HTTPValidationError>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentFeedbackPolicy>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get your agent feedback policy
+ */
+
+export function useGetAgentFeedbackPolicy<TData = Awaited<ReturnType<typeof getAgentFeedbackPolicy>>, TError = HTTPValidationError>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getAgentFeedbackPolicy>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetAgentFeedbackPolicyQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Set whether the user's own agents may post feedback in the active project.
+ *
+ * Any member may set their own mode; it does not affect other members.
+ * @summary Update your agent feedback policy
+ */
+export const updateAgentFeedbackPolicy = (
+    agentFeedbackPolicyUpdate: AgentFeedbackPolicyUpdate,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<AgentFeedbackPolicyResponse>(
+      {url: `/forum/agent-feedback/policy`, method: 'PUT',
+      headers: {'Content-Type': 'application/json', },
+      data: agentFeedbackPolicyUpdate, signal
+    },
+      options);
+    }
+
+
+
+
+export const getUpdateAgentFeedbackPolicyMutationOptions = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAgentFeedbackPolicy>>, TError,{data: AgentFeedbackPolicyUpdate}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateAgentFeedbackPolicy>>, TError,{data: AgentFeedbackPolicyUpdate}, TContext> => {
+
+const mutationKey = ['updateAgentFeedbackPolicy'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateAgentFeedbackPolicy>>, {data: AgentFeedbackPolicyUpdate}> = (props) => {
+          const {data} = props ?? {};
+
+          return  updateAgentFeedbackPolicy(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateAgentFeedbackPolicyMutationResult = NonNullable<Awaited<ReturnType<typeof updateAgentFeedbackPolicy>>>
+    export type UpdateAgentFeedbackPolicyMutationBody = AgentFeedbackPolicyUpdate
+    export type UpdateAgentFeedbackPolicyMutationError = Detail | HTTPValidationError
+
+    /**
+ * @summary Update your agent feedback policy
+ */
+export const useUpdateAgentFeedbackPolicy = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAgentFeedbackPolicy>>, TError,{data: AgentFeedbackPolicyUpdate}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateAgentFeedbackPolicy>>,
+        TError,
+        {data: AgentFeedbackPolicyUpdate},
+        TContext
+      > => {
+      return useMutation(getUpdateAgentFeedbackPolicyMutationOptions(options), queryClient);
+    }
+    /**
+ * Open a forum thread, authored by QDash, for product feedback an agent reports.
+ * @summary Record agent feedback as a forum thread
+ */
+export const createAgentFeedback = (
+    agentFeedbackCreate: AgentFeedbackCreate,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<AgentFeedbackResponse>(
+      {url: `/forum/agent-feedback`, method: 'POST',
+      headers: {'Content-Type': 'application/json', },
+      data: agentFeedbackCreate, signal
+    },
+      options);
+    }
+
+
+
+
+export const getCreateAgentFeedbackMutationOptions = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAgentFeedback>>, TError,{data: AgentFeedbackCreate}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof createAgentFeedback>>, TError,{data: AgentFeedbackCreate}, TContext> => {
+
+const mutationKey = ['createAgentFeedback'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createAgentFeedback>>, {data: AgentFeedbackCreate}> = (props) => {
+          const {data} = props ?? {};
+
+          return  createAgentFeedback(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateAgentFeedbackMutationResult = NonNullable<Awaited<ReturnType<typeof createAgentFeedback>>>
+    export type CreateAgentFeedbackMutationBody = AgentFeedbackCreate
+    export type CreateAgentFeedbackMutationError = Detail | HTTPValidationError
+
+    /**
+ * @summary Record agent feedback as a forum thread
+ */
+export const useCreateAgentFeedback = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createAgentFeedback>>, TError,{data: AgentFeedbackCreate}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createAgentFeedback>>,
+        TError,
+        {data: AgentFeedbackCreate},
+        TContext
+      > => {
+      return useMutation(getCreateAgentFeedbackMutationOptions(options), queryClient);
     }
     /**
  * Get a forum post by ID.

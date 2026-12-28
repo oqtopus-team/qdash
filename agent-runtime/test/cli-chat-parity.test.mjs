@@ -1490,7 +1490,7 @@ test("a deferred tool is offered only after tool_search loads it, in the pi CLI 
     }
   }
   // Both hosts offer the same QDash tools up front (the chat allowlist drops a few CLI-only tools;
-  // the plugin agent tools stay CLI-only until the runtime reviews them).
+  // the plugin agent tools and feedback stay CLI-only until the runtime reviews them).
   const chatTools = new Set(seen.chat.before);
   const cliOnly = seen.cli.before.filter((name) => !chatTools.has(name));
   assert.deepEqual(
@@ -1501,6 +1501,7 @@ test("a deferred tool is offered only after tool_search loads it, in the pi CLI 
     cliOnly,
     [
       "qdash_get_task_figures",
+      "qdash_give_feedback",
       "qdash_invoke_plugin_tool",
       "qdash_list_plugin_tools",
       "qdash_raw_get",

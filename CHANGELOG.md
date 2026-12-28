@@ -239,6 +239,11 @@ script rewrote `.env`, restore the backup file it printed (`.env.bak` or a times
 
 ### Deployment and runtime highlights
 
+- Agents connected through MCP or pi can report problems with QDash itself with
+  `qdash_give_feedback`, which opens a thread in the project's Forum. Each member chooses in
+  **Settings → Agent Integration** whether their own agents post after asking (the default), post
+  without asking, or not at all, and `QDASH_MCP_FEEDBACK=0` turns it off for the deployment. See
+  [Agent feedback](https://oqtopus-team.github.io/qdash/user-guide/agent-integration/#agent-feedback).
 - Releases after v1.12 attach `qdash-deploy_X.Y.Z.tar.gz` and its checksums to the GitHub Release: the
   Compose files, an `.env.example` that pins `QDASH_VERSION` to the release, and the Quantum Machines,
   Qibocal, and Tergite overlays. The host needs only Docker with Compose. To update, extract the new

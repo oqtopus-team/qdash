@@ -19,6 +19,7 @@ import {
   type Resource,
 } from "@modelcontextprotocol/sdk/types.js";
 import type { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
+import { isFeedbackTool } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
 import * as z from "zod";
 
 import { TOOL_ROUTING_GUIDE_URI, toolRoutingGuide, withToolRoutingGuide } from "./guide.ts";
@@ -32,6 +33,7 @@ import { getQDashPrompt, QDASH_PROMPTS } from "./prompts.ts";
 import type { SkillResources } from "./resources.ts";
 import { SKILL_ENTRY_URI_PREFIX, SKILL_RESULT_FIELDS, SKILLS_EXTENSION } from "./skill-entries.ts";
 import { elicitationApprover } from "./elicitation.ts";
+import { createFeedbackSession, feedbackTurnedOff } from "./feedback.ts";
 import type { RemoteToolCatalog } from "./tools.ts";
 
 const SERVER_NAME = "qdash";
@@ -53,8 +55,10 @@ const GetSkillRequestSchema = z.object({
 
 const DATA =
   "QDash calibration data, read as the QDash user whose credentials this server connects with: chips, qubits, couplings, executions, task results, metrics, time series, figures, flows, and forum posts.";
-const READ_ONLY =
-  "Every tool only reads. Writes (running calibration runs or flows, sessions, commits, forum posts) are not available here; use the QDash web Agent or pi CLI, where the user approves each write.";
+const readOnly = (enableFeedback: boolean) =>
+  `Every tool${enableFeedback ? " but qdash_give_feedback" : ""} only reads. Writes (running calibration runs or flows, sessions, commits, forum posts) are not available here; use the QDash web Agent or pi CLI, where the user approves each write.`;
+const FEEDBACK =
+  "When QDash or one of these tools itself gets in the way (a bug, a missing capability, a misleading description or response), report it once with qdash_give_feedback if it is offered, without secrets or measurement data, and continue your task.";
 const WRITES = [
   "Writes are available. Each reviewed write (tools annotated destructiveHint: true, such as qdash_run_calibration or qdash_create_forum_post) runs only after the user approves that exact call in a form this server sends through MCP elicitation; a client without form elicitation cannot run them, and no argument approves one.",
   "qdash_create_calibration_plan stores a plan to review; running it is a reviewed qdash_run_calibration call that shows the stored plan.",
@@ -88,13 +92,16 @@ export function serverInstructions(
   options: {
     enableWrites?: boolean;
     enableCodeMode?: boolean;
+    enableFeedback?: boolean;
     skills?: readonly Resource[];
   } & InstanceIdentity = {},
 ): string {
+  const enableFeedback = options.enableFeedback !== false;
   const overview = [
     DATA,
-    options.enableWrites !== false ? WRITES : READ_ONLY,
+    options.enableWrites !== false ? WRITES : readOnly(enableFeedback),
     ...(options.enableCodeMode !== false ? [CODE_MODE] : []),
+    ...(enableFeedback ? [FEEDBACK] : []),
     RESOURCES,
   ].join(" ");
   const guide = toolRoutingGuide(toolNames);
@@ -134,7 +141,11 @@ export function registerMcpTools(
   catalog: RemoteToolCatalog,
   binding: McpToolBinding,
 ): void {
-  mcp.server.setRequestHandler(ListToolsRequestSchema, () => ({ tools: [...catalog.tools] }));
+  const feedback = createFeedbackSession(() => mcp.server.getClientVersion());
+  mcp.server.setRequestHandler(ListToolsRequestSchema, async () => {
+    const hidden = catalog.enableFeedback && (await feedbackTurnedOff(binding.connect));
+    return { tools: catalog.tools.filter(({ name }) => !(hidden && isFeedbackTool(name))) };
+  });
   mcp.server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
     const started = Date.now();
     const progressToken = request.params._meta?.progressToken;
@@ -152,15 +163,20 @@ export function registerMcpTools(
               })
               .catch(() => undefined);
           };
-    const approve = catalog.enableWrites
-      ? elicitationApprover(mcp.server, extra.requestId, binding.scrub, binding.approvalTimeoutMs)
-      : undefined;
+    // Read-only as well: the user may have to approve feedback there.
+    const approve = elicitationApprover(
+      mcp.server,
+      extra.requestId,
+      binding.scrub,
+      binding.approvalTimeoutMs,
+    );
     const result = await catalog.call(request.params.name, request.params.arguments, {
       connect: binding.connect,
       signal: extra.signal,
       ...(binding.webUrl ? { webUrl: binding.webUrl } : {}),
       scrub: binding.scrub,
       ...(approve ? { approve } : {}),
+      feedback,
       ...(onProgress ? { onProgress } : {}),
       ...(binding.waitProgressMs ? { waitProgressMs: binding.waitProgressMs } : {}),
     });
@@ -245,6 +261,7 @@ export function createQDashMcpServer(
       instructions: serverInstructions(toolNames, {
         enableWrites: catalog.enableWrites,
         enableCodeMode: catalog.enableCodeMode,
+        enableFeedback: catalog.enableFeedback,
         skills: skills.resources,
         ...identity,
       }),

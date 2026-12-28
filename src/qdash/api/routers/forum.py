@@ -6,15 +6,20 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING, Annotated, Any, cast
 
-from fastapi import APIRouter, BackgroundTasks, Query, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Query, UploadFile, status
 from fastapi.responses import FileResponse, StreamingResponse
 
-from qdash.api.dependencies.aliases import ForumServiceDep
+from qdash.api.dependencies.aliases import AgentFeedbackForumServiceDep, ForumServiceDep
 from qdash.api.lib.auth import BearerCredentialsDep
 from qdash.api.lib.project import EditorProjectContextDep, OwnerProjectContextDep, ProjectContextDep
 from qdash.api.lib.request_limits import MULTIPART_OVERHEAD_BYTES
 from qdash.api.lib.sse import ClosingStreamingResponse, sse_event
+from qdash.api.schemas.error import Detail
 from qdash.api.schemas.forum import (
+    AgentFeedbackCreate,
+    AgentFeedbackPolicyResponse,
+    AgentFeedbackPolicyUpdate,
+    AgentFeedbackResponse,
     ForumAiReplyRequest,
     ForumCategoryCreate,
     ForumCategoryResponse,
@@ -259,6 +264,79 @@ def create_forum_post(
         task_id=body.task_id,
         assignee_username=body.assignee_username,
         status=body.status,
+        background_tasks=background_tasks,
+    )
+
+
+@router.get(
+    "/forum/agent-feedback/policy",
+    summary="Get your agent feedback policy",
+    operation_id="getAgentFeedbackPolicy",
+    response_model=AgentFeedbackPolicyResponse,
+)
+def get_agent_feedback_policy(
+    ctx: ProjectContextDep,
+    service: AgentFeedbackForumServiceDep,
+) -> AgentFeedbackPolicyResponse:
+    """Get whether the user's own agents may post feedback in the active project."""
+    return service.policy(ctx.project_id, ctx.user.user_id)
+
+
+@router.put(
+    "/forum/agent-feedback/policy",
+    summary="Update your agent feedback policy",
+    operation_id="updateAgentFeedbackPolicy",
+    response_model=AgentFeedbackPolicyResponse,
+    responses={
+        404: {
+            "model": Detail,
+            "description": "The user has no membership in the project to store it on",
+        }
+    },
+)
+def update_agent_feedback_policy(
+    body: AgentFeedbackPolicyUpdate,
+    ctx: ProjectContextDep,
+    service: AgentFeedbackForumServiceDep,
+) -> AgentFeedbackPolicyResponse:
+    """Set whether the user's own agents may post feedback in the active project.
+
+    Any member may set their own mode; it does not affect other members.
+    """
+    return service.update_policy(ctx.project_id, ctx.user.user_id, body.mode)
+
+
+@router.post(
+    "/forum/agent-feedback",
+    summary="Record agent feedback as a forum thread",
+    operation_id="createAgentFeedback",
+    response_model=AgentFeedbackResponse,
+    status_code=status.HTTP_201_CREATED,
+    responses={
+        403: {
+            "model": Detail,
+            "description": "The user turned feedback off, or did not approve this report",
+        },
+        429: {
+            "model": Detail,
+            "description": "Hourly or daily feedback limit of the user exceeded",
+        },
+    },
+)
+def create_agent_feedback(
+    body: AgentFeedbackCreate,
+    background_tasks: BackgroundTasks,
+    ctx: ProjectContextDep,
+    service: AgentFeedbackForumServiceDep,
+    credentials: BearerCredentialsDep,
+) -> AgentFeedbackResponse:
+    """Open a forum thread, authored by QDash, for product feedback an agent reports."""
+    return service.create(
+        project_id=ctx.project_id,
+        user_id=ctx.user.user_id,
+        username=ctx.user.username,
+        request=body,
+        secrets=(credentials.credentials,),
         background_tasks=background_tasks,
     )
 

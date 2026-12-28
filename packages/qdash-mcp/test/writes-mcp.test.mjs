@@ -7,6 +7,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ElicitRequestSchema } from "@modelcontextprotocol/sdk/types.js";
 import {
+  FEEDBACK_TOOL_NAMES,
   NESTED_PROPOSAL_TOOL_NAMES,
   REMOTE_READ_TOOL_NAMES,
   REMOTE_REFUSED_WRITE_TOOL_NAMES,
@@ -195,11 +196,18 @@ test("QDASH_MCP_READ_ONLY opts out of writes with 1 or true only", () => {
 test("read-only when asked: no write, wait, or proposal is listed or runs", async () => {
   const elicit = elicitations(ACCEPT);
   const { client, close } = await connectInMemory({ elicit, enableWrites: false });
-  const readOnlyTools = new Set([...REMOTE_READ_TOOL_NAMES, ...CODE_MODE_TOOL_NAMES]);
+  const readOnlyTools = new Set([
+    ...REMOTE_READ_TOOL_NAMES,
+    ...CODE_MODE_TOOL_NAMES,
+    ...FEEDBACK_TOOL_NAMES,
+  ]);
   try {
     const { tools } = await client.listTools();
     assert.deepEqual(new Set(tools.map((tool) => tool.name)), readOnlyTools);
-    for (const tool of tools) assert.equal(tool.annotations.readOnlyHint, true, tool.name);
+    for (const tool of tools) {
+      const feedback = FEEDBACK_TOOL_NAMES.includes(tool.name);
+      assert.equal(tool.annotations.readOnlyHint, !feedback, tool.name);
+    }
     const before = writes().length;
     const result = await client.callTool({
       name: "qdash_create_forum_post",
@@ -229,6 +237,7 @@ test("by default: the listing with writes, its annotations, and the tools that s
     expect(REMOTE_READ_TOOL_NAMES, "read");
     expect(REMOTE_WAIT_TOOL_NAMES, "wait");
     expect(NESTED_PROPOSAL_TOOL_NAMES, "proposal");
+    expect(FEEDBACK_TOOL_NAMES, "feedback");
     expect(SESSION_GRANTED_WRITE_TOOL_NAMES, "session_granted_write");
     expect(REVIEWED_WRITE_TOOL_NAMES, "reviewed_write");
     assert.equal(byName.get("qdash_run_calibration").annotations.destructiveHint, true);
@@ -746,7 +755,10 @@ test("remote read-only stays stateless: GET and DELETE are 405 and no session is
     const { client, transport } = await connectRemote(remote.url, alice);
     assert.equal(transport.sessionId, undefined);
     const { tools } = await client.listTools();
-    assert.ok(tools.every((tool) => tool.annotations.readOnlyHint === true));
+    assert.deepEqual(
+      tools.filter((tool) => tool.annotations.readOnlyHint !== true).map((tool) => tool.name),
+      [...FEEDBACK_TOOL_NAMES],
+    );
     assert.equal(remote.handler.sessions, 0);
     await client.close();
   } finally {

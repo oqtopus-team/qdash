@@ -6,6 +6,7 @@ from typing import Annotated, ClassVar, cast
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
+from qdash.datamodel.agent_feedback import DEFAULT_AGENT_FEEDBACK_MODE, AgentFeedbackMode
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.odm import Document
@@ -29,6 +30,16 @@ class ProjectMembershipDocument(Document):
     invited_by: Annotated[str | None, Field(default=None, description="Inviter username snapshot")]
     last_accessed_at: Annotated[
         datetime | None, Field(default=None, description="Last access timestamp")
+    ]
+    agent_feedback_mode: Annotated[
+        AgentFeedbackMode,
+        Field(
+            default=DEFAULT_AGENT_FEEDBACK_MODE,
+            description=(
+                "This member's policy for agent-submitted MCP feedback in this project: "
+                "off, ask, or auto"
+            ),
+        ),
     ]
     system_info: Annotated[
         SystemInfoModel,

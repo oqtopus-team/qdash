@@ -55,6 +55,14 @@ from .types import (
     AgentDecisionNextAction,
     AgentDecisionResponse,
     AgentEvaluationMode,
+    AgentFeedbackPolicyResponse,
+    AgentFeedbackPolicyResponseMode,
+    AgentFeedbackPolicyResponseUserMode,
+    AgentFeedbackResponse,
+    AgentFeedbackResponseCategory,
+    AgentFeedbackResponseStatus,
+    AgentFeedbackSummary,
+    AgentFeedbackSummaryCategory,
     AgentForumThreadStatus,
     AgentInterventionAttempt,
     AgentInterventionDecision,
@@ -672,6 +680,7 @@ from .errors import (
     InternalServerError,
     NotFoundError,
     ServiceUnavailableError,
+    TooManyRequestsError,
     UnprocessableEntityError,
 )
 from . import (
@@ -721,7 +730,12 @@ from .evaluation import (
     SetEvaluationVerdictRequestIssuesItem,
 )
 from .execution import GetExecutionActivityRequestGranularity
-from .forum import ForumPostCreateStatus, ForumPostUpdateStatus
+from .forum import (
+    AgentFeedbackCreateCategory,
+    AgentFeedbackPolicyUpdateMode,
+    ForumPostCreateStatus,
+    ForumPostUpdateStatus,
+)
 from .metric_script import (
     MetricScriptCreateRequestVisibility,
     MetricScriptDraftEvaluateRequestParamsValue,
@@ -796,6 +810,16 @@ __all__ = [
     "AgentDecisionNextAction",
     "AgentDecisionResponse",
     "AgentEvaluationMode",
+    "AgentFeedbackCreateCategory",
+    "AgentFeedbackPolicyResponse",
+    "AgentFeedbackPolicyResponseMode",
+    "AgentFeedbackPolicyResponseUserMode",
+    "AgentFeedbackPolicyUpdateMode",
+    "AgentFeedbackResponse",
+    "AgentFeedbackResponseCategory",
+    "AgentFeedbackResponseStatus",
+    "AgentFeedbackSummary",
+    "AgentFeedbackSummaryCategory",
     "AgentForumThreadStatus",
     "AgentInterventionAttempt",
     "AgentInterventionDecision",
@@ -1408,6 +1432,7 @@ __all__ = [
     "ThresholdRange",
     "TimeSeriesData",
     "TokenResponse",
+    "TooManyRequestsError",
     "TopologyDetail",
     "TopologyDetailMuxesSource",
     "TopologyListResponse",

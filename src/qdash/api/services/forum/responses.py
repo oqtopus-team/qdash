@@ -2,16 +2,22 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
-from qdash.api.schemas.forum import ForumPostResponse, ForumTaskResultSummary
+from qdash.api.schemas.forum import (
+    AgentFeedbackSummary,
+    ForumPostResponse,
+    ForumTaskResultSummary,
+)
+from qdash.api.services.forum.agent_threads import AGENT_THREAD_AUTHOR
 from qdash.api.services.forum.normalization import normalize_forum_status
 from qdash.api.services.forum.taxonomy import defined_label_keys
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 from qdash.repository.user import MongoUserRepository
 
 if TYPE_CHECKING:
-    from qdash.repository.forum import ForumPostRecord
+    from qdash.repository.forum import AgentFeedbackRecord, ForumPostRecord
 
 
 def task_result_summaries(
@@ -39,6 +45,27 @@ def task_result_summaries(
     }
 
 
+def _utc(value: datetime) -> datetime:
+    """*value* with its offset: MongoDB returns naive UTC, which a browser reads as local time."""
+    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
+
+
+def agent_feedback_summary(feedback: AgentFeedbackRecord | None) -> AgentFeedbackSummary | None:
+    """The part of a thread's agent feedback the API returns; reporters stay out of it."""
+    if feedback is None:
+        return None
+    return AgentFeedbackSummary(
+        category=feedback.category,
+        fingerprint=feedback.fingerprint,
+        occurrence_count=feedback.occurrence_count,
+        first_reported_at=_utc(feedback.first_reported_at),
+        last_reported_at=_utc(feedback.last_reported_at),
+        related_tools=list(feedback.related_tools),
+        linked_issue_url=feedback.linked_issue_url,
+        resolved_in_version=feedback.resolved_in_version,
+    )
+
+
 def post_to_response(
     doc: ForumPostRecord,
     reply_count: int = 0,
@@ -50,7 +77,8 @@ def post_to_response(
     *label_keys* is the set of defined keys when the caller already looked them up for a
     batch of posts; otherwise this post's keys are looked up.
     """
-    user_id = doc.user_id or ""
+    # A system-authored thread keeps its reporter's user_id, but shows no user's avatar.
+    user_id = "" if doc.username == AGENT_THREAD_AUTHOR else (doc.user_id or "")
     user = MongoUserRepository().find_one({"user_id": user_id}) if user_id != "" else None
     labels = list(doc.labels)
     if labels:
@@ -82,6 +110,7 @@ def post_to_response(
         status=normalize_forum_status(doc.status),
         is_deleted=doc.is_deleted,
         is_ai_reply=doc.is_ai_reply,
+        agent_feedback=agent_feedback_summary(doc.agent_feedback),
         created_at=doc.system_info.created_at,
         updated_at=doc.system_info.updated_at,
     )

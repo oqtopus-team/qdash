@@ -63,8 +63,11 @@ Prefer the dedicated tool that matches the question. Use `qdash_query` only as a
    - `qdash_get_agent_session`, `qdash_get_agent_action`, `qdash_list_agent_actions`, `qdash_wait_agent_action` — inspect agent workflow state
    - `qdash_list_agent_interventions` — read why a session stopped for a person and the expert's decision and guidance
    - `qdash_list_agent_action_candidates`, `qdash_get_agent_candidate_commit`, `qdash_wait_agent_candidate_apply` — inspect candidates and apply status
-5. `qdash_query` — fallback for read-only operations without a dedicated tool.
-6. `qdash_raw_get` — last-resort read-only GET for an uncovered endpoint.
+5. Feedback about QDash itself:
+   - `qdash_give_feedback` — report a QDash bug, missing capability, or misleading tool or document once, then continue the task; the user's agent feedback mode decides whether it is posted, asked about, or refused
+   - `qdash_give_feedback` is not for routine tasks or normal hardware and calibration failures, and never carries secrets, personal information, or measurement data
+6. `qdash_query` — fallback for read-only operations without a dedicated tool.
+7. `qdash_raw_get` — last-resort read-only GET for an uncovered endpoint.
 
 ## Calibration flows and execution paths
 

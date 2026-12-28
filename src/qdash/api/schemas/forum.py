@@ -5,6 +5,8 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, Field, StringConstraints
 
+from qdash.datamodel.agent_feedback import AgentFeedbackCategory, AgentFeedbackMode
+
 FORUM_CATEGORY_PATTERN = r"^[a-z0-9][a-z0-9_-]{0,63}$"
 FORUM_CATEGORY_COLOR_PATTERN = (
     r"^(neutral|primary|secondary|accent|info|success|warning|error|ghost)$"
@@ -233,6 +235,99 @@ class ForumTaskResultSummary(BaseModel):
     json_figure_path: list[str] = Field(default_factory=list)
 
 
+AgentFeedbackToolName = Annotated[
+    str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)
+]
+
+
+class AgentFeedbackCreate(BaseModel):
+    """Product feedback about QDash, or its agent tools, that an agent reports."""
+
+    category: AgentFeedbackCategory = Field(..., description="Kind of feedback")
+    objective: Annotated[str, StringConstraints(strip_whitespace=True)] = Field(
+        ..., min_length=5, max_length=300, description="What the agent was trying to do"
+    )
+    problem: Annotated[str, StringConstraints(strip_whitespace=True)] = Field(
+        ..., min_length=10, max_length=2000, description="What went wrong or is missing in QDash"
+    )
+    suggestion: str | None = Field(
+        default=None, max_length=1000, description="How QDash could improve"
+    )
+    related_tools: list[AgentFeedbackToolName] = Field(
+        default_factory=list, max_length=10, description="Names of the tools involved"
+    )
+    client_name: str | None = Field(
+        default=None, max_length=128, description="Agent client, as name or name/version"
+    )
+    mcp_version: str | None = Field(
+        default=None, max_length=64, description="Version of the QDash MCP server"
+    )
+    environment: str | None = Field(
+        default=None, max_length=128, description="Host that ran the tool, such as qdash-mcp or pi"
+    )
+    approved_by_user: bool = Field(
+        default=False,
+        description=(
+            "Whether the user explicitly approved this specific report "
+            "(required when their mode is 'ask')"
+        ),
+    )
+
+
+class AgentFeedbackPolicyUpdate(BaseModel):
+    """Request schema for the user's own agent feedback mode in the project."""
+
+    mode: AgentFeedbackMode = Field(
+        ...,
+        description=(
+            "off refuses reports of the user's agents, ask needs the user's approval of each, "
+            "and auto takes them without one"
+        ),
+    )
+
+
+class AgentFeedbackPolicyResponse(BaseModel):
+    """Whether the user's agents may post feedback in the project."""
+
+    mode: AgentFeedbackMode = Field(
+        ..., description="Mode in effect: user_mode, or off when the deployment disables feedback"
+    )
+    user_mode: AgentFeedbackMode = Field(
+        ..., description="Mode the user chose for this project; ask until they choose one"
+    )
+    deployment_enabled: bool = Field(
+        ..., description="Whether the deployment takes agent feedback (QDASH_MCP_FEEDBACK)"
+    )
+
+
+class AgentFeedbackSummary(BaseModel):
+    """The agent feedback a forum thread was opened for."""
+
+    category: AgentFeedbackCategory = Field(..., description="Kind of feedback")
+    fingerprint: str = Field(..., description="Hash that equal reports share")
+    occurrence_count: int = Field(default=1, description="Reports this thread stands for")
+    first_reported_at: datetime = Field(..., description="When it was first reported")
+    last_reported_at: datetime = Field(..., description="When it was last reported")
+    related_tools: list[str] = Field(
+        default_factory=list, description="Names of the tools involved"
+    )
+    linked_issue_url: str | None = Field(default=None, description="Issue that tracks it")
+    resolved_in_version: str | None = Field(
+        default=None, description="QDash version that resolved it"
+    )
+
+
+class AgentFeedbackResponse(BaseModel):
+    """The forum thread that records an agent's feedback."""
+
+    post_id: str = Field(..., description="Forum post document ID of the thread")
+    category: AgentFeedbackCategory = Field(..., description="Kind of feedback")
+    fingerprint: str = Field(..., description="Hash that equal reports share")
+    occurrence_count: int = Field(..., description="Reports the thread stands for")
+    status: ForumThreadStatus = Field(..., description="Thread workflow status")
+    created_at: datetime = Field(..., description="When the thread was created")
+
+
 class ForumPostResponse(BaseModel):
     """Response schema for a forum post."""
 
@@ -244,7 +339,13 @@ class ForumPostResponse(BaseModel):
         description="Project-scoped forum thread number. Replies share the root thread number.",
     )
     category: str = Field(..., description="Forum category key")
-    user_id: str | None = Field(default=None, description="Post author user ID")
+    user_id: str | None = Field(
+        default=None,
+        description=(
+            "Post author user ID. On an agent feedback thread, which QDash authors, it identifies "
+            "the reporter, for rate limiting and withdrawal."
+        ),
+    )
     username: str = Field(..., description="Post author username")
     avatar_key: str | None = Field(default=None, description="Post author avatar preset key")
     title: str | None = Field(default=None, description="Thread title")
@@ -273,6 +374,9 @@ class ForumPostResponse(BaseModel):
     reply_count: int = Field(default=0, description="Number of replies to this thread")
     is_deleted: bool = Field(default=False, description="Whether this post is archived/deleted")
     is_ai_reply: bool = Field(default=False, description="Whether this reply was generated by AI")
+    agent_feedback: AgentFeedbackSummary | None = Field(
+        default=None, description="Agent feedback QDash opened this thread for"
+    )
     created_at: datetime = Field(..., description="When the post was created")
     updated_at: datetime = Field(..., description="When the post was last updated")
 

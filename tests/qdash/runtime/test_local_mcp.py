@@ -36,7 +36,7 @@ AGENT_URL = "http://127.0.0.1:8002"
 INHERITED = (
     "QDASH_PORT", "API_PORT", "UI_PORT", "CLIENT_URL", "QDASH_MCP_URL", "PI_AGENT_RUNTIME_URL",
     "QDASH_MCP_PATH", "QDASH_MCP_VERSION", "QDASH_MCP_READ_ONLY", "QDASH_MCP_CODE_MODE",
-    "QDASH_BASE_URL", "QDASH_WEB_URL", "ENV",
+    "QDASH_MCP_FEEDBACK", "QDASH_BASE_URL", "QDASH_WEB_URL", "ENV",
 )  # fmt: skip
 
 
@@ -98,12 +98,14 @@ def test_qdash_mcp_calls_this_instance_only(plan: Plan, monkeypatch: pytest.Monk
     monkeypatch.setenv("QDASH_MCP_READ_ONLY", "1")
     monkeypatch.setenv("QDASH_MCP_CODE_MODE", "0")
     monkeypatch.setenv("ENV", "lab-01")
+    monkeypatch.setenv("QDASH_MCP_FEEDBACK", "false")
     steps = _steps(plan)
     env = steps[MCP_SERVICE].env
     assert env["QDASH_BASE_URL"] == "http://127.0.0.1:16715/api"
     assert env["QDASH_WEB_URL"] == "http://127.0.0.1:15715"
     assert (env["QDASH_MCP_READ_ONLY"], env["QDASH_MCP_CODE_MODE"]) == ("1", "0")
     assert env["ENV"] == "lab-01"
+    assert env["QDASH_MCP_FEEDBACK"] == "false"
     assert not [value for value in env.values() if PASSWORD in value], "no MongoDB credentials"
 
     monkeypatch.setenv("CLIENT_URL", "https://qdash.example")

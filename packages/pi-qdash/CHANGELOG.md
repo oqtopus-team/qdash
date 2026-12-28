@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `qdash_give_feedback`, which reports a problem with QDash itself, or with these tools, as a Forum thread. The user's own agent feedback mode in the project (`off`, `ask`, or `auto`) decides whether it is refused, shown for approval first, or posted; a host that cannot ask returns a draft instead. It redacts credentials before it sends, and tells the agent to continue its task when nothing is recorded. The tool policy adds `FEEDBACK_TOOL_NAMES` and the `feedback` remote tool kind, which a read-only remote MCP server offers too unless `enableFeedback` is false. `QDASH_MCP_FEEDBACK=0` leaves the tool out of pi.
+
 - Send no reviewed write once its call is cancelled: the paused-session check stops with the call's signal, and each write tool checks the signal again right before its request goes out (`throwIfWriteCancelled`).
 
 - Let a remote MCP server offer writes: the tool policy adds `REMOTE_WAIT_TOOL_NAMES`, `REMOTE_REFUSED_WRITE_TOOL_NAMES`, `remoteToolKind`, and `isRemoteAllowedTool` (writes only with `enableWrites: true`, so a caller that passes nothing gets the read-only set), and `runHeadlessQDashTool` accepts a host write approval and an update callback.

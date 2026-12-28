@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any
 
 from starlette.exceptions import HTTPException
 
+from qdash.api.lib.errors import PermissionDeniedError
 from qdash.api.schemas.forum import (
     ForumCategoryResponse,
     ForumLabelResponse,
@@ -452,6 +453,13 @@ class ForumService:
                     "Only the author or project owner can edit post content; "
                     "project editors can edit thread metadata"
                 ),
+            )
+        if doc.agent_feedback is not None and (
+            content_changed or content_blocks_changed or (title is not None and title != doc.title)
+        ):
+            # The thread speaks as QDash, and its text was redacted and freed of mentions.
+            raise PermissionDeniedError(
+                "The text of an agent feedback thread cannot be edited; reply to it, or delete it"
             )
 
         status_changed = False

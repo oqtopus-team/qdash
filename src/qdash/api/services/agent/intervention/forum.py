@@ -37,7 +37,6 @@ and the intervention page keeps the full record.
 from __future__ import annotations
 
 import logging
-import re
 from dataclasses import dataclass
 from datetime import timedelta
 from typing import TYPE_CHECKING, Any
@@ -46,10 +45,20 @@ from urllib.parse import quote
 from qdash.api.services.agent.intervention.labels import reason_label
 from qdash.api.services.agent.intervention.records import interventions
 from qdash.api.services.forum import (
-    ensure_default_categories,
-    ensure_default_labels,
     next_thread_number,
     normalize_forum_target,
+)
+from qdash.api.services.forum.agent_threads import (
+    AGENT_THREAD_AUTHOR,
+    MAX_CONTENT_CHARS,
+    MAX_TITLE_CHARS,
+    active_category,
+    bounded,
+    escape_block,
+    escape_inline,
+    fit_block,
+    live_labels,
+    share_budget,
 )
 from qdash.common.utils.datetime import ensure_timezone, now
 from qdash.datamodel.agent_session import (
@@ -75,22 +84,9 @@ logger = logging.getLogger(__name__)
 # through is the module's, not the service's.
 _posts = MongoForumPostRepository()
 
-# The system author of QDash-generated Forum content; the Forum UI shows it as the bot.
-AGENT_THREAD_AUTHOR = "qdash"
 # Default label keys applied when the project still has a live label with that key.
 AGENT_THREAD_LABELS = ("agent", "calibration", "question")
-# Categories tried after the target's own category, before the first active one.
-FALLBACK_CATEGORIES = ("system", "other")
-MAX_TITLE_CHARS = 200
-MAX_TEXT_CHARS = 2000
-MAX_FIELD_CHARS = 200
 MAX_ATTEMPTS_SHOWN = 10
-# The Forum's limit on a post's Markdown content (ForumPostCreate and ForumPostUpdate).
-MAX_CONTENT_CHARS = 8000
-
-# Every character that can start Markdown or GFM syntax: emphasis, code, links, images,
-# HTML, headings, lists, tables, entities, and autolinks (``:``, ``.``, and ``@``).
-_MARKDOWN_SYNTAX = re.compile(r"([\\`*_{}\[\]()<>#+\-.!|~:@&$=])")
 
 # How long one attempt may hold the thread before another attempt may start.
 THREAD_LEASE = timedelta(seconds=120)
@@ -119,67 +115,6 @@ class _Evidence:
     executions: dict[str, str]
     # The latest cited task result, shown as the thread's "about" result.
     about_task_id: str | None
-
-
-def _bounded(value: str, limit: int) -> str:
-    text = value.strip()
-    if len(text) <= limit:
-        return text
-    return f"{text[: limit - 3].rstrip()}..."
-
-
-def _inline(value: str | None, limit: int = MAX_FIELD_CHARS) -> str:
-    """One line of untrusted text, escaped so Markdown renders it literally."""
-    text = " ".join((value or "").split())
-    return _MARKDOWN_SYNTAX.sub(r"\\\1", _bounded(text, limit)) if text else "-"
-
-
-def _block(value: str | None, limit: int = MAX_TEXT_CHARS) -> str:
-    """Multi-line untrusted text, escaped line by line, keeping its paragraphs."""
-    lines = [" ".join(line.split()) for line in _bounded(value or "", limit).splitlines()]
-    escaped = [_MARKDOWN_SYNTAX.sub(r"\\\1", line) for line in lines]
-    text = "\n".join(escaped).strip()
-    # Collapse runs of blank lines; keep single line breaks as hard breaks.
-    paragraphs = [p.replace("\n", "  \n") for p in re.split(r"\n\s*\n", text) if p.strip()]
-    return "\n\n".join(paragraphs) if paragraphs else "-"
-
-
-def _fit_block(value: str, budget: int) -> str | None:
-    """``_block`` of the longest prefix of *value* whose rendering fits *budget*.
-
-    The text is cut before it is escaped, so no escape sequence or Markdown is split.
-    ``None`` when not even a short prefix fits.
-    """
-    if len(_block(value)) <= budget:
-        return _block(value)
-    low, high, best = 4, min(len(value.strip()), MAX_TEXT_CHARS), None
-    while low <= high:
-        middle = (low + high) // 2
-        rendered = _block(value, middle)
-        if len(rendered) <= budget:
-            best, low = rendered, middle + 1
-        else:
-            high = middle - 1
-    return best
-
-
-def _share(needs: list[int], total: int) -> list[int]:
-    """Split *total* between parts fairly; a part needing less than its share frees the rest."""
-    shares = [0] * len(needs)
-    open_parts = [i for i, need in enumerate(needs) if need > 0]
-    left = max(total, 0)
-    while open_parts:
-        each = left // len(open_parts)
-        satisfied = [i for i in open_parts if needs[i] <= each]
-        if not satisfied:
-            for i in open_parts:
-                shares[i] = each
-            break
-        for i in satisfied:
-            shares[i] = needs[i]
-            left -= needs[i]
-        open_parts = [i for i in open_parts if i not in satisfied]
-    return shares
 
 
 def _path(*parts: str) -> str:
@@ -348,32 +283,12 @@ class AgentInterventionForumService:
         Categories are the project's to edit, so none is created or unarchived here, except
         the defaults of a project that has no category at all, as the Forum itself does.
         """
-        ensure_default_categories(project_id)
-        active: list[str] = [
-            str(category.key)
-            for category in self._categories.list_ordered(project_id, include_archived=False)
-        ]
-        preferred: list[str] = (
-            [target_type] if target_type is not None and target_type != "" else []
-        )
-        for key in [*preferred, *FALLBACK_CATEGORIES]:
-            if key in active:
-                return key
-        if not active:
-            raise RuntimeError("The project has no active Forum category")
-        return active[0]
+        preferred = [target_type] if target_type is not None and target_type != "" else []
+        return active_category(project_id, preferred, categories=self._categories)
 
     def _labels(self, project_id: str) -> list[str]:
         """The agent labels that are live in the project; a deleted one is left off."""
-        # Insert-only, so a deleted or renamed default stays as the project left it.
-        ensure_default_labels(project_id)
-        live = {
-            label.key
-            for label in self._label_repository.list_live_by_keys(
-                project_id, list(AGENT_THREAD_LABELS)
-            )
-        }
-        return [key for key in AGENT_THREAD_LABELS if key in live]
+        return live_labels(project_id, AGENT_THREAD_LABELS, labels=self._label_repository)
 
     # ------------------------------------------------------------------ content
 
@@ -414,7 +329,7 @@ class AgentInterventionForumService:
         targets = ", ".join(doc.qids[:4]) + (" ..." if len(doc.qids) > 4 else "")
         scope = " ".join(part for part in (doc.chip_id, targets) if part)
         question = " ".join(doc.question.split())
-        return _bounded(f"Agent question ({scope}): {question}", MAX_TITLE_CHARS)
+        return bounded(f"Agent question ({scope}): {question}", MAX_TITLE_CHARS)
 
     @staticmethod
     def content(doc: AgentInterventionRecord, evidence: _Evidence) -> str:
@@ -446,24 +361,24 @@ class AgentInterventionForumService:
             f"resume, or stop the session: replies here do not change the session."
         )
         details = [
-            f"- **Reason:** {_inline(reason)}",
-            f"- **Chip:** {_inline(doc.chip_id)}",
-            f"- **Targets:** {_inline(', '.join(doc.qids)) if doc.qids else '-'}",
+            f"- **Reason:** {escape_inline(reason)}",
+            f"- **Chip:** {escape_inline(doc.chip_id)}",
+            f"- **Targets:** {escape_inline(', '.join(doc.qids)) if doc.qids else '-'}",
         ]
         if doc.task_name is not None and doc.task_name != "":
-            details.append(f"- **Task:** {_inline(doc.task_name)}")
+            details.append(f"- **Task:** {escape_inline(doc.task_name)}")
         if doc.node_id is not None and doc.node_id != "":
-            details.append(f"- **Plan node:** {_inline(doc.node_id)}")
+            details.append(f"- **Plan node:** {escape_inline(doc.node_id)}")
         details += [
             (
-                f"- **Session:** [{_inline(doc.session_id)}]({session_link}) "
-                f"([graph]({graph_link})), run by {_inline(doc.created_by)}"
+                f"- **Session:** [{escape_inline(doc.session_id)}]({session_link}) "
+                f"([graph]({graph_link})), run by {escape_inline(doc.created_by)}"
             ),
-            f"- **Agent model:** {_inline(model_label(doc.model) or 'not reported')}",
+            f"- **Agent model:** {escape_inline(model_label(doc.model) or 'not reported')}",
             f"- **Recorded:** {_iso(doc.created_at)}",
         ]
         if doc.action_id is not None and doc.action_id != "":
-            details.append(f"- **Action:** {_inline(doc.action_id)} (see the session audit)")
+            details.append(f"- **Action:** {escape_inline(doc.action_id)} (see the session audit)")
 
         entries = AgentInterventionForumService._evidence_entries(doc, evidence, project)
         shortened = f"(Shortened. The full text is on the {intervention_page}.)"
@@ -494,7 +409,7 @@ class AgentInterventionForumService:
                 kept = candidate
             return evidence_lines(kept)
 
-        question_full, summary_full = _block(doc.question), _block(doc.summary)
+        question_full, summary_full = escape_block(doc.question), escape_block(doc.summary)
         evidence_full = evidence_within(None)
         full = assemble(question_full, summary_full, evidence_full)
         if len(full) <= MAX_CONTENT_CHARS:
@@ -508,7 +423,7 @@ class AgentInterventionForumService:
         fixed = len(assemble("", "", []))
         more_line = len(more(len(doc.attempts))) + 2
         reserve = 2 * (len(shortened) + 2) + more_line + 1
-        question_share, summary_share, evidence_share = _share(
+        question_share, summary_share, evidence_share = share_budget(
             [len(question_full), len(summary_full), len("\n".join(evidence_full))],
             MAX_CONTENT_CHARS - fixed - reserve,
         )
@@ -516,7 +431,7 @@ class AgentInterventionForumService:
         def fitted(full_text: str, value: str, share: int) -> str:
             if len(full_text) <= share:
                 return full_text
-            prefix = _fit_block(value, share)
+            prefix = fit_block(value, share)
             return f"{prefix}\n\n{shortened}" if prefix is not None else shortened
 
         content = assemble(
@@ -550,14 +465,14 @@ class AgentInterventionForumService:
         for index, attempt in enumerate(doc.attempts[:MAX_ATTEMPTS_SHOWN], start=1):
             what = " on ".join(part for part in (attempt.task_name, attempt.qid) if part)
             reported = ", ".join(
-                f"{label} {_inline(value, 64)}"
+                f"{label} {escape_inline(value, 64)}"
                 for label, value in (
                     ("transition", attempt.transition),
                     ("status", attempt.status),
                 )
                 if value
             )
-            entry = f"{index}. {_inline(what) if what else 'Attempt'}"
+            entry = f"{index}. {escape_inline(what) if what else 'Attempt'}"
             if reported:
                 entry += f" (reported {reported})"
             links: list[str] = []
@@ -565,20 +480,20 @@ class AgentInterventionForumService:
                 links.append(
                     f"[task result]({_path('task-results', attempt.task_id)}{project})"
                     if attempt.task_id in evidence.tasks
-                    else f"task result {_inline(attempt.task_id)} (not found)"
+                    else f"task result {escape_inline(attempt.task_id)} (not found)"
                 )
             if attempt.execution_id is not None and attempt.execution_id != "":
                 chip = evidence.executions.get(attempt.execution_id)
                 links.append(
                     f"[execution]({_path('execution', chip, attempt.execution_id)}{project})"
                     if chip is not None and chip != ""
-                    else f"execution {_inline(attempt.execution_id)} (not found)"
+                    else f"execution {escape_inline(attempt.execution_id)} (not found)"
                 )
             if attempt.evaluation_id is not None and attempt.evaluation_id != "":
-                links.append(f"evaluation {_inline(attempt.evaluation_id)}")
+                links.append(f"evaluation {escape_inline(attempt.evaluation_id)}")
             if links:
                 entry += ": " + ", ".join(links)
             if attempt.reason:
-                entry += f"\n   - Agent's note: {_inline(attempt.reason, 500)}"
+                entry += f"\n   - Agent's note: {escape_inline(attempt.reason, 500)}"
             entries.append(entry)
         return entries

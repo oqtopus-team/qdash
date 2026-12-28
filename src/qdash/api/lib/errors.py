@@ -18,6 +18,7 @@ from qdash.common.errors import (
     OperationFailedError,
     PayloadTooLargeError,
     PermissionDeniedError,
+    RateLimitedError,
     ValidationError,
 )
 
@@ -30,5 +31,6 @@ __all__ = [
     "OperationFailedError",
     "PayloadTooLargeError",
     "PermissionDeniedError",
+    "RateLimitedError",
     "ValidationError",
 ]

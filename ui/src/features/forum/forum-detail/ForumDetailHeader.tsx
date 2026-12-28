@@ -13,7 +13,7 @@ export function ForumDetailHeader({
   post,
   replies,
   repliesLoading,
-  canManageMetadata,
+  canEditTitle,
   isUpdating,
   editingTitle,
   editTitle,
@@ -26,7 +26,7 @@ export function ForumDetailHeader({
   post: ForumPostResponse;
   replies: ForumPostResponse[];
   repliesLoading: boolean;
-  canManageMetadata: boolean;
+  canEditTitle: boolean;
   isUpdating: boolean;
   editingTitle: boolean;
   editTitle: string;
@@ -86,7 +86,7 @@ export function ForumDetailHeader({
               {post.title || "Untitled thread"}
             </h1>
           )}
-          {canManageMetadata && !editingTitle && (
+          {canEditTitle && !editingTitle && (
             <Tooltip>
               <TooltipTrigger asChild>
                 <button

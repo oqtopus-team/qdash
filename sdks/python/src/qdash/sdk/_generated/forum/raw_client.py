@@ -12,7 +12,13 @@ from ..core.parse_error import ParsingError
 from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
 from ..errors.bad_request_error import BadRequestError
+from ..errors.forbidden_error import ForbiddenError
+from ..errors.not_found_error import NotFoundError
+from ..errors.too_many_requests_error import TooManyRequestsError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
+from ..types.agent_feedback_policy_response import AgentFeedbackPolicyResponse
+from ..types.agent_feedback_response import AgentFeedbackResponse
+from ..types.detail import Detail
 from ..types.forum_category_response import ForumCategoryResponse
 from ..types.forum_image_upload_response import ForumImageUploadResponse
 from ..types.forum_label_response import ForumLabelResponse
@@ -21,6 +27,8 @@ from ..types.list_forum_categories_response import ListForumCategoriesResponse
 from ..types.list_forum_labels_response import ListForumLabelsResponse
 from ..types.list_forum_posts_response import ListForumPostsResponse
 from ..types.success_response import SuccessResponse
+from .types.agent_feedback_create_category import AgentFeedbackCreateCategory
+from .types.agent_feedback_policy_update_mode import AgentFeedbackPolicyUpdateMode
 from .types.forum_post_create_status import ForumPostCreateStatus
 from .types.forum_post_update_status import ForumPostUpdateStatus
 from pydantic import ValidationError
@@ -805,6 +813,257 @@ class RawForumClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def get_agent_feedback_policy(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[AgentFeedbackPolicyResponse]:
+        """
+        Get whether the user's own agents may post feedback in the active project.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[AgentFeedbackPolicyResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "forum/agent-feedback/policy",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentFeedbackPolicyResponse,
+                    parse_obj_as(
+                        type_=AgentFeedbackPolicyResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def update_agent_feedback_policy(
+        self, *, mode: AgentFeedbackPolicyUpdateMode, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[AgentFeedbackPolicyResponse]:
+        """
+        Set whether the user's own agents may post feedback in the active project.
+
+        Any member may set their own mode; it does not affect other members.
+
+        Parameters
+        ----------
+        mode : AgentFeedbackPolicyUpdateMode
+            off refuses reports of the user's agents, ask needs the user's approval of each, and auto takes them without one
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[AgentFeedbackPolicyResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "forum/agent-feedback/policy",
+            method="PUT",
+            json={
+                "mode": mode,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentFeedbackPolicyResponse,
+                    parse_obj_as(
+                        type_=AgentFeedbackPolicyResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def create_agent_feedback(
+        self,
+        *,
+        category: AgentFeedbackCreateCategory,
+        objective: str,
+        problem: str,
+        suggestion: typing.Optional[str] = OMIT,
+        related_tools: typing.Optional[typing.Sequence[str]] = OMIT,
+        client_name: typing.Optional[str] = OMIT,
+        mcp_version: typing.Optional[str] = OMIT,
+        environment: typing.Optional[str] = OMIT,
+        approved_by_user: typing.Optional[bool] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[AgentFeedbackResponse]:
+        """
+        Open a forum thread, authored by QDash, for product feedback an agent reports.
+
+        Parameters
+        ----------
+        category : AgentFeedbackCreateCategory
+            Kind of feedback
+
+        objective : str
+            What the agent was trying to do
+
+        problem : str
+            What went wrong or is missing in QDash
+
+        suggestion : typing.Optional[str]
+            How QDash could improve
+
+        related_tools : typing.Optional[typing.Sequence[str]]
+            Names of the tools involved
+
+        client_name : typing.Optional[str]
+            Agent client, as name or name/version
+
+        mcp_version : typing.Optional[str]
+            Version of the QDash MCP server
+
+        environment : typing.Optional[str]
+            Host that ran the tool, such as qdash-mcp or pi
+
+        approved_by_user : typing.Optional[bool]
+            Whether the user explicitly approved this specific report (required when their mode is 'ask')
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[AgentFeedbackResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "forum/agent-feedback",
+            method="POST",
+            json={
+                "category": category,
+                "objective": objective,
+                "problem": problem,
+                "suggestion": suggestion,
+                "related_tools": related_tools,
+                "client_name": client_name,
+                "mcp_version": mcp_version,
+                "environment": environment,
+                "approved_by_user": approved_by_user,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentFeedbackResponse,
+                    parse_obj_as(
+                        type_=AgentFeedbackResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 403:
+                raise ForbiddenError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),
@@ -2063,6 +2322,257 @@ class AsyncRawForumClient:
                         typing.Any,
                         parse_obj_as(
                             type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def get_agent_feedback_policy(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[AgentFeedbackPolicyResponse]:
+        """
+        Get whether the user's own agents may post feedback in the active project.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[AgentFeedbackPolicyResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "forum/agent-feedback/policy",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentFeedbackPolicyResponse,
+                    parse_obj_as(
+                        type_=AgentFeedbackPolicyResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def update_agent_feedback_policy(
+        self, *, mode: AgentFeedbackPolicyUpdateMode, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[AgentFeedbackPolicyResponse]:
+        """
+        Set whether the user's own agents may post feedback in the active project.
+
+        Any member may set their own mode; it does not affect other members.
+
+        Parameters
+        ----------
+        mode : AgentFeedbackPolicyUpdateMode
+            off refuses reports of the user's agents, ask needs the user's approval of each, and auto takes them without one
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[AgentFeedbackPolicyResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "forum/agent-feedback/policy",
+            method="PUT",
+            json={
+                "mode": mode,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentFeedbackPolicyResponse,
+                    parse_obj_as(
+                        type_=AgentFeedbackPolicyResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def create_agent_feedback(
+        self,
+        *,
+        category: AgentFeedbackCreateCategory,
+        objective: str,
+        problem: str,
+        suggestion: typing.Optional[str] = OMIT,
+        related_tools: typing.Optional[typing.Sequence[str]] = OMIT,
+        client_name: typing.Optional[str] = OMIT,
+        mcp_version: typing.Optional[str] = OMIT,
+        environment: typing.Optional[str] = OMIT,
+        approved_by_user: typing.Optional[bool] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[AgentFeedbackResponse]:
+        """
+        Open a forum thread, authored by QDash, for product feedback an agent reports.
+
+        Parameters
+        ----------
+        category : AgentFeedbackCreateCategory
+            Kind of feedback
+
+        objective : str
+            What the agent was trying to do
+
+        problem : str
+            What went wrong or is missing in QDash
+
+        suggestion : typing.Optional[str]
+            How QDash could improve
+
+        related_tools : typing.Optional[typing.Sequence[str]]
+            Names of the tools involved
+
+        client_name : typing.Optional[str]
+            Agent client, as name or name/version
+
+        mcp_version : typing.Optional[str]
+            Version of the QDash MCP server
+
+        environment : typing.Optional[str]
+            Host that ran the tool, such as qdash-mcp or pi
+
+        approved_by_user : typing.Optional[bool]
+            Whether the user explicitly approved this specific report (required when their mode is 'ask')
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[AgentFeedbackResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "forum/agent-feedback",
+            method="POST",
+            json={
+                "category": category,
+                "objective": objective,
+                "problem": problem,
+                "suggestion": suggestion,
+                "related_tools": related_tools,
+                "client_name": client_name,
+                "mcp_version": mcp_version,
+                "environment": environment,
+                "approved_by_user": approved_by_user,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    AgentFeedbackResponse,
+                    parse_obj_as(
+                        type_=AgentFeedbackResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 403:
+                raise ForbiddenError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 429:
+                raise TooManyRequestsError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
                             object_=_response.json(),
                         ),
                     ),

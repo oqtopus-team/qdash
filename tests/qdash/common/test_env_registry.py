@@ -31,6 +31,12 @@ def test_client_only_variables_are_owned_by_clients() -> None:
         assert not {"api", "worker", "runtime"} & set(ENV_VARS[name].owners)
 
 
+def test_the_feedback_switch_is_on_by_default_wherever_it_is_read() -> None:
+    spec = ENV_VARS["QDASH_MCP_FEEDBACK"]
+    assert (spec.default, spec.kind, spec.secret) == ("1", "bool", False)
+    assert set(spec.owners) == {"mcp", "agent-runtime", "api"}
+
+
 @pytest.mark.parametrize(
     "name",
     [

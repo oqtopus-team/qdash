@@ -87,6 +87,19 @@ export const SESSION_GRANTED_WRITE_TOOL_NAMES = [
 ] as const;
 
 /**
+ * pi-qdash tools that report a problem with QDash itself to its maintainers.
+ *
+ * `qdash_give_feedback` opens a Forum thread and changes no calibration data,
+ * run, or setting. QDash writes the thread, escapes and redacts the agent's
+ * text, sends no mention from it, and limits how many a user's agents open.
+ * Its approval is the user's own agent feedback mode in the project, which the
+ * tool reads and QDash enforces (lib/forum/agent-feedback.ts), so it is no
+ * reviewed write, and a read-only remote MCP server offers it too.
+ * Like every other write, no code mode script may call it.
+ */
+export const FEEDBACK_TOOL_NAMES = ["qdash_give_feedback"] as const;
+
+/**
  * Read-only pi-qdash tools that code mode scripts may call.
  *
  * Each was audited to only read the QDash API as the signed-in user
@@ -313,14 +326,16 @@ export const REMOTE_REFUSED_WRITE_TOOL_NAMES = ["qdash_create_forum_image_reply"
 
 /**
  * How a remote MCP server treats a tool it offers: a read, a wait, a proposal
- * it stores, a write the caller's approved agent session covers, or a write
- * the user approves call by call.
+ * it stores, feedback about QDash itself, a write the caller's approved agent
+ * session covers, or a write the user approves call by call.
  */
-export type RemoteToolKind = "read" | "wait" | "proposal" | "session_granted_write" | "reviewed_write";
+export type RemoteToolKind = "read" | "wait" | "proposal" | "feedback" | "session_granted_write" | "reviewed_write";
 
 export interface RemoteToolOptions {
   /** Whether the server opted in to writes; read-only (false) by default. */
   enableWrites?: boolean;
+  /** Whether the server takes feedback about QDash (default true), whatever `enableWrites` says. */
+  enableFeedback?: boolean;
 }
 
 /**
@@ -337,6 +352,7 @@ const WRITE_TOOLS = new Set<string>(REVIEWED_WRITE_TOOL_NAMES);
 const SESSION_GRANTED_WRITE_TOOLS = new Set<string>(SESSION_GRANTED_WRITE_TOOL_NAMES);
 const NESTED_READ_TOOLS = new Set<string>(NESTED_READ_TOOL_NAMES);
 const NESTED_PROPOSAL_TOOLS = new Set<string>(NESTED_PROPOSAL_TOOL_NAMES);
+const FEEDBACK_TOOLS = new Set<string>(FEEDBACK_TOOL_NAMES);
 const DEFERRED_TOOLS = new Set<string>(DEFERRED_TOOL_NAMES);
 const EVALUATION_TOOLS = new Set<string>(EVALUATION_TOOL_NAMES);
 const REMOTE_READ_TOOLS = new Set<string>(REMOTE_READ_TOOL_NAMES);
@@ -360,6 +376,11 @@ export function isNestedProposalTool(name: string): boolean {
   return NESTED_PROPOSAL_TOOLS.has(name);
 }
 
+/** Whether `name` reports a problem with QDash itself (see `FEEDBACK_TOOL_NAMES`). */
+export function isFeedbackTool(name: string): boolean {
+  return FEEDBACK_TOOLS.has(name);
+}
+
 /** Whether a code mode script may call `name`: an audited read or proposal tool. */
 export function isScriptCallableTool(name: string): boolean {
   return NESTED_READ_TOOLS.has(name) || NESTED_PROPOSAL_TOOLS.has(name);
@@ -375,20 +396,22 @@ export function isEvaluationTool(name: string): boolean {
 
 /**
  * Whether a remote MCP server may offer and run `name`: listed in
- * `REMOTE_READ_TOOL_NAMES` and not a write, a session-granted write, or a
- * proposal tool, so a list edit alone can never expose a write.
+ * `REMOTE_READ_TOOL_NAMES` and not a write, a session-granted write, a
+ * proposal, or a feedback tool, so a list edit alone can never expose a write.
  */
 export function isRemoteReadTool(name: string): boolean {
   return (
     REMOTE_READ_TOOLS.has(name) &&
     !WRITE_TOOLS.has(name) &&
     !SESSION_GRANTED_WRITE_TOOLS.has(name) &&
-    !NESTED_PROPOSAL_TOOLS.has(name)
+    !NESTED_PROPOSAL_TOOLS.has(name) &&
+    !FEEDBACK_TOOLS.has(name)
   );
 }
 
 /**
  * How a remote MCP server may offer `name`, or undefined when it refuses it.
+ * Feedback is offered unless `enableFeedback` is false, with or without writes.
  * Without `enableWrites` only the audited reads (`isRemoteReadTool`); with it
  * also the waits, the proposal, the session-granted writes, and the reviewed
  * writes, which the server runs only after the user approved each call. Raw
@@ -397,6 +420,7 @@ export function isRemoteReadTool(name: string): boolean {
  */
 export function remoteToolKind(name: string, options: RemoteToolOptions = {}): RemoteToolKind | undefined {
   if (isRemoteReadTool(name)) return "read";
+  if (FEEDBACK_TOOLS.has(name)) return options.enableFeedback === false ? undefined : "feedback";
   if (options.enableWrites !== true || REMOTE_REFUSED_TOOLS.has(name)) return undefined;
   if (WRITE_TOOLS.has(name)) return "reviewed_write";
   if (SESSION_GRANTED_WRITE_TOOLS.has(name)) return "session_granted_write";
@@ -416,6 +440,9 @@ export function remoteRefusalMessage(name: string, options: RemoteToolOptions = 
     return (REMOTE_REFUSED_WRITE_TOOL_NAMES as readonly string[]).includes(name)
       ? `${name} is not available over remote MCP: it uploads files from the server's own disk. Use the QDash web UI or pi CLI to attach images.`
       : `${name} is not available over remote MCP: it would reach arbitrary QDash API paths or the server's own configuration. Use a dedicated read-only QDash tool instead.`;
+  }
+  if (FEEDBACK_TOOLS.has(name)) {
+    return `${name} is turned off on this server. Continue your task without it.`;
   }
   const writes =
     WRITE_TOOLS.has(name) ||

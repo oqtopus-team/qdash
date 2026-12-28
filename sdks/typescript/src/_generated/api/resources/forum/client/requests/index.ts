@@ -1,3 +1,5 @@
+export type { AgentFeedbackCreate } from "./AgentFeedbackCreate.js";
+export type { AgentFeedbackPolicyUpdate } from "./AgentFeedbackPolicyUpdate.js";
 export type { BodyUploadForumImage } from "./BodyUploadForumImage.js";
 export type { CloseForumPostRequest } from "./CloseForumPostRequest.js";
 export type { DeleteForumCategoryRequest } from "./DeleteForumCategoryRequest.js";

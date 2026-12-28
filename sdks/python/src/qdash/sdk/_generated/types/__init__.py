@@ -54,6 +54,14 @@ from .agent_decision_assessment import AgentDecisionAssessment
 from .agent_decision_next_action import AgentDecisionNextAction
 from .agent_decision_response import AgentDecisionResponse
 from .agent_evaluation_mode import AgentEvaluationMode
+from .agent_feedback_policy_response import AgentFeedbackPolicyResponse
+from .agent_feedback_policy_response_mode import AgentFeedbackPolicyResponseMode
+from .agent_feedback_policy_response_user_mode import AgentFeedbackPolicyResponseUserMode
+from .agent_feedback_response import AgentFeedbackResponse
+from .agent_feedback_response_category import AgentFeedbackResponseCategory
+from .agent_feedback_response_status import AgentFeedbackResponseStatus
+from .agent_feedback_summary import AgentFeedbackSummary
+from .agent_feedback_summary_category import AgentFeedbackSummaryCategory
 from .agent_forum_thread_status import AgentForumThreadStatus
 from .agent_intervention_attempt import AgentInterventionAttempt
 from .agent_intervention_decision import AgentInterventionDecision
@@ -746,6 +754,14 @@ __all__ = [
     "AgentDecisionNextAction",
     "AgentDecisionResponse",
     "AgentEvaluationMode",
+    "AgentFeedbackPolicyResponse",
+    "AgentFeedbackPolicyResponseMode",
+    "AgentFeedbackPolicyResponseUserMode",
+    "AgentFeedbackResponse",
+    "AgentFeedbackResponseCategory",
+    "AgentFeedbackResponseStatus",
+    "AgentFeedbackSummary",
+    "AgentFeedbackSummaryCategory",
     "AgentForumThreadStatus",
     "AgentInterventionAttempt",
     "AgentInterventionDecision",

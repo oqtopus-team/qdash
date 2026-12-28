@@ -2,6 +2,16 @@
 
 # isort: skip_file
 
-from .types import ForumPostCreateStatus, ForumPostUpdateStatus
+from .types import (
+    AgentFeedbackCreateCategory,
+    AgentFeedbackPolicyUpdateMode,
+    ForumPostCreateStatus,
+    ForumPostUpdateStatus,
+)
 
-__all__ = ["ForumPostCreateStatus", "ForumPostUpdateStatus"]
+__all__ = [
+    "AgentFeedbackCreateCategory",
+    "AgentFeedbackPolicyUpdateMode",
+    "ForumPostCreateStatus",
+    "ForumPostUpdateStatus",
+]

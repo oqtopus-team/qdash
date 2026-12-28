@@ -1,10 +1,12 @@
 """Document model for project forum discussions."""
 
+from datetime import datetime
 from typing import Annotated, Any, ClassVar
 
-from pydantic import ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
+from qdash.datamodel.agent_feedback import AgentFeedbackCategory
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.odm import Document
 
@@ -92,6 +94,25 @@ class ForumLabelDocument(Document):
 FORUM_THREAD_STATUSES = {"open", "investigating", "identified", "resolved"}
 
 
+class AgentFeedbackMetadata(BaseModel):
+    """What QDash records about the agent feedback a root thread was opened for."""
+
+    category: AgentFeedbackCategory
+    fingerprint: str = Field(
+        pattern=r"^[0-9a-f]{16}$",
+        description="Hash of the category, related tools, objective, and problem; equal reports match",
+    )
+    occurrence_count: int = Field(default=1, ge=1, description="Reports this thread stands for")
+    first_reported_at: datetime
+    last_reported_at: datetime
+    reported_by_usernames: list[str] = Field(default_factory=list)
+    mcp_versions: list[str] = Field(default_factory=list)
+    client_names: list[str] = Field(default_factory=list)
+    related_tools: list[str] = Field(default_factory=list)
+    linked_issue_url: str | None = None
+    resolved_in_version: str | None = None
+
+
 class ForumPostDocument(Document):
     """Project-scoped forum thread or reply."""
 
@@ -154,6 +175,16 @@ class ForumPostDocument(Document):
     ]
     agent_session_id: Annotated[
         str | None, Field(default=None, description="The agent session of agent_intervention_id")
+    ]
+    agent_feedback: Annotated[
+        AgentFeedbackMetadata | None,
+        Field(
+            default=None,
+            description=(
+                "The agent feedback QDash opened this root thread for. Set only by QDash; "
+                "user_id is then the user whose agent reported it."
+            ),
+        ),
     ]
     system_info: Annotated[
         SystemInfoModel, Field(default_factory=SystemInfoModel, description="System timestamps")
@@ -257,6 +288,16 @@ class ForumPostDocument(Document):
                 unique=True,
                 name="agent_intervention_unique_idx",
                 partialFilterExpression={"agent_intervention_id": {"$type": "string"}},
+            ),
+            IndexModel(
+                [
+                    ("project_id", ASCENDING),
+                    ("agent_feedback.fingerprint", ASCENDING),
+                    ("status", ASCENDING),
+                    ("is_deleted", ASCENDING),
+                ],
+                name="project_agent_feedback_status_deleted_idx",
+                partialFilterExpression={"agent_feedback.fingerprint": {"$type": "string"}},
             ),
         ]
 

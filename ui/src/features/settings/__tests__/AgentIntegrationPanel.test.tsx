@@ -19,6 +19,10 @@ const mocks = vi.hoisted(() => ({
   error: vi.fn(),
   project: { projectId: "proj-1" as string | null },
 }));
+// AgentFeedbackSettings.test.tsx covers this section.
+vi.mock("../AgentFeedbackSettings", () => ({
+  AgentFeedbackSettings: () => <h2>Agent feedback</h2>,
+}));
 vi.mock("@/lib/utils/clipboard", () => ({ copyText: mocks.copyText }));
 vi.mock("@/lib/api/baseUrl", () => ({ API_BASE_URL: "/api" }));
 vi.mock("@/contexts/ProjectContext", () => ({ useProject: () => mocks.project }));
@@ -71,7 +75,7 @@ describe("AgentIntegrationPanel", () => {
 
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
-    ).toEqual(["Agent Integration", "Pi", "Remote MCP", "Verify connection"]);
+    ).toEqual(["Agent Integration", "Pi", "Remote MCP", "Verify connection", "Agent feedback"]);
     expect(screen.getByText("Recommended")).toHaveClass("badge-primary");
     expect(promptOf("Pi")).toBe(buildPiPrompt(STANDARD));
     expect(screen.getByRole("link", { name: "Pi CLI guide" })).toHaveAttribute(

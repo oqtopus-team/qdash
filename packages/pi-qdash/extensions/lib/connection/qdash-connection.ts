@@ -50,7 +50,7 @@ export * from "./qdash-connection-options.js";
 export class QDashConnection extends QDashAgentSessionConnection {
   /** A connection to `projectId` with this session's fetch and sign-in; this one is unchanged. */
   withProject(projectId: string): QDashConnection {
-    return new QDashConnection(this.qdash.withProject(projectId));
+    return new QDashConnection(this.qdash.withProject(projectId), this.sessionSecrets);
   }
 
   /**
@@ -154,6 +154,24 @@ export class QDashConnection extends QDashAgentSessionConnection {
 
   createForumPost(request: QDashApi.ForumPostCreate): Promise<QDashApi.ForumPostResponse> {
     return this.send((o) => this.api.forum.createForumPost(request, o));
+  }
+
+  /**
+   * Whether this user's agents may post feedback in the project. Asked once, within
+   * `timeoutSeconds`: feedback never keeps an agent waiting for retries.
+   */
+  getAgentFeedbackPolicy(timeoutSeconds: number): Promise<QDashApi.AgentFeedbackPolicyResponse> {
+    const timeoutInSeconds = Math.min(timeoutSeconds, this.config.timeoutSec);
+    return this.send((o) => this.api.forum.getAgentFeedbackPolicy({ ...o, timeoutInSeconds }));
+  }
+
+  /** Record an agent's product feedback; `timeoutSeconds` shortens the session's own timeout. */
+  createAgentFeedback(
+    request: QDashApi.AgentFeedbackCreate,
+    timeoutSeconds: number,
+  ): Promise<QDashApi.AgentFeedbackResponse> {
+    const timeoutInSeconds = Math.min(timeoutSeconds, this.config.timeoutSec);
+    return this.send((o) => this.api.forum.createAgentFeedback(request, { ...o, timeoutInSeconds }));
   }
 
   getForumPost(postId: string): Promise<QDashApi.ForumPostResponse> {

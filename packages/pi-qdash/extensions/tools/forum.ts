@@ -4,6 +4,12 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { Type } from "typebox";
 
 import { forumDetailComponent, forumDetailLines, forumListLines } from "../lib/forum/forum-render.js";
+import {
+  FEEDBACK_CATEGORIES,
+  FEEDBACK_LIMITS,
+  giveFeedback,
+  type FeedbackParams,
+} from "../lib/forum/agent-feedback.js";
 import { buildForumEvidenceReply, createForumImageReply, prepareForumImageReply } from "../lib/forum/forum-replies.js";
 import { forumPostPagePath, qdashWebUrl, withQDashLinks } from "../lib/render/links.js";
 import { qdashContext } from "../lib/context/qdash-context.js";
@@ -390,6 +396,69 @@ export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void
       throwIfWriteCancelled(signal, "qdash_update_forum_post");
       return toToolResult(await client.updateForumPost(params.postId, params.request as never), {
         tool: "qdash_update_forum_post",
+      });
+    },
+  });
+}
+
+/** `qdash_give_feedback`, which a deployment can turn off (`QDASH_MCP_FEEDBACK`). */
+export function registerFeedbackTool(pi: Pick<ExtensionAPI, "registerTool">): void {
+  pi.registerTool({
+    name: "qdash_give_feedback",
+    label: "QDash Give Feedback",
+    description: [
+      "Report a problem with QDash itself, or with these tools, to the people who maintain it. It opens a Forum thread the project's members can read. The user chose whether agents may post it, post it only after they approve it, or not at all.",
+      "Use it when a tool fails unexpectedly, a capability you need is missing, a description or response misled you, or a workflow took needlessly many calls.",
+      "Do not use it for routine tasks, normal hardware or calibration failures, or a problem you already reported in this session.",
+      "Never include tokens, passwords, personal information, or measurement data: describe the problem in general terms.",
+    ].join(" "),
+    promptSnippet: "Report a problem with QDash or its tools to the QDash maintainers",
+    promptGuidelines: [
+      "Call qdash_give_feedback at most once per problem, then continue the user's task whatever it answers.",
+    ],
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+    parameters: Type.Object({
+      ...connectionParams,
+      category: Type.Union(
+        FEEDBACK_CATEGORIES.map((category) => Type.Literal(category)),
+        { description: "Kind of feedback." },
+      ),
+      objective: Type.String({
+        minLength: FEEDBACK_LIMITS.objective.min,
+        maxLength: FEEDBACK_LIMITS.objective.max,
+        description: "What you were trying to do, in one sentence.",
+      }),
+      problem: Type.String({
+        minLength: FEEDBACK_LIMITS.problem.min,
+        maxLength: FEEDBACK_LIMITS.problem.max,
+        description: "What went wrong or is missing, and what you expected instead.",
+      }),
+      suggestion: Type.Optional(
+        Type.String({ maxLength: FEEDBACK_LIMITS.suggestion.max, description: "How QDash could improve." }),
+      ),
+      related_tools: Type.Optional(
+        Type.Array(Type.String({ minLength: 1, maxLength: FEEDBACK_LIMITS.relatedTools.max }), {
+          maxItems: FEEDBACK_LIMITS.relatedTools.items,
+          description: "Names of the QDash tools involved.",
+        }),
+      ),
+    }),
+    async execute(
+      toolCallId,
+      params: { profile?: string; configPath?: string; useEnv?: boolean } & FeedbackParams,
+      signal,
+      _onUpdate,
+      ctx,
+    ) {
+      const client = await makeClient(params);
+      const outcome = await giveFeedback(client, toolCallId, params, signal, ctx);
+      if (outcome.kind !== "recorded") {
+        return toTextToolResult(outcome.text, { recorded: false }, { tool: "qdash_give_feedback" });
+      }
+      const url = qdashWebUrl(client, forumPostPagePath(outcome.response.post_id));
+      return toTextToolResult(`Feedback recorded: ${url}\nContinue your task.`, outcome.response, {
+        tool: "qdash_give_feedback",
+        url,
       });
     },
   });

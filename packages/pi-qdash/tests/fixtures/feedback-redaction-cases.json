@@ -1,0 +1,201 @@
+{
+  "description": "Text of an agent feedback report and its redaction, shared by pi-qdash (lib/forum/feedback-redaction.ts) and QDash's API (src/qdash/api/services/forum/agent_feedback.py). Credentials are fake.",
+  "cases": [
+    [
+      "Authorization: Bearer abcDEF123.xyz",
+      "Authorization: [redacted]"
+    ],
+    [
+      "sent bearer abcDEF123xyz twice",
+      "sent bearer [redacted] twice"
+    ],
+    [
+      "CF-Access-Client-Secret: cfSecret42",
+      "CF-Access-Client-Secret: [redacted]"
+    ],
+    [
+      "api_key=keyValue42 failed",
+      "api_key=[redacted] failed"
+    ],
+    [
+      "API key: keyValue42 failed",
+      "API key: [redacted] failed"
+    ],
+    [
+      "API key: \"my secret key\" failed",
+      "API key: [redacted] failed"
+    ],
+    [
+      "API key = 'it\\'s my key'; next",
+      "API key = [redacted]; next"
+    ],
+    [
+      "{\"api key\": \"my secret key\"}",
+      "{\"api key\": [redacted]}"
+    ],
+    [
+      "API keys: first,second",
+      "API keys: [redacted]"
+    ],
+    [
+      "API keys: first, second , third",
+      "API keys: [redacted]"
+    ],
+    [
+      "API keys: \"first key\", \"second key\"",
+      "API keys: [redacted]"
+    ],
+    [
+      "API keys: 'first', second, \"third key\"; next, step",
+      "API keys: [redacted]; next, step"
+    ],
+    [
+      "API keys: first, second, and third failed",
+      "API keys: [redacted] failed"
+    ],
+    [
+      "API keys: first and second",
+      "API keys: [redacted]"
+    ],
+    [
+      "API key: first, second. Then it failed, again",
+      "API key: [redacted] Then it failed, again"
+    ],
+    [
+      "API key: first and then it failed",
+      "API key: [redacted] and then it failed"
+    ],
+    [
+      "API keys: first,second\nthe next, line stays",
+      "API keys: [redacted]\nthe next, line stays"
+    ],
+    [
+      "api_keys=first,second and OPENAI_API_KEY=third,fourth",
+      "api_keys=[redacted] and OPENAI_API_KEY=[redacted]"
+    ],
+    [
+      "api_keys: first,second; OPENAI_API_KEY=third,fourth failed",
+      "api_keys: [redacted]; OPENAI_API_KEY=[redacted] failed"
+    ],
+    [
+      "compare api key, first and second",
+      "compare api key, first and second"
+    ],
+    [
+      "the api key was refused",
+      "the api key was refused"
+    ],
+    [
+      "key qdash_Ab12Cd34Ef56Gh78 refused",
+      "key [redacted] refused"
+    ],
+    [
+      "qdash_get_task_result_evidence and qdash_build_execution_triage_context failed",
+      "qdash_get_task_result_evidence and qdash_build_execution_triage_context failed"
+    ],
+    [
+      "key sk-proj-abcdefghijklmnop1234",
+      "key [redacted]"
+    ],
+    [
+      "ghp_ABCDEFGHIJKLMNOPQRSTUV and github_pat_ABCDEFGHIJ1234567890_x",
+      "[redacted] and [redacted]"
+    ],
+    [
+      "xoxb-1234567890-abcdef in Slack",
+      "[redacted] in Slack"
+    ],
+    [
+      "AKIAABCDEFGHIJKLMNOP or ASIAABCDEFGHIJKLMNOP",
+      "[redacted] or [redacted]"
+    ],
+    [
+      "jwt eyJhbGciOi.eyJzdWIiOi.c2lnbmF0 seen",
+      "jwt [redacted] seen"
+    ],
+    [
+      "https://user:pa55word@host.example/x",
+      "https://user:[redacted]@host.example/x"
+    ],
+    [
+      "-----BEGIN CERTIFICATE-----\nx\n-----END CERTIFICATE-----\nafter",
+      "[redacted]\nafter"
+    ],
+    [
+      "cut -----BEGIN CERTIFICATE REQUEST-----\nx",
+      "cut [redacted]"
+    ],
+    [
+      "鍵qdash_Ab12Cd34Ef56Gh78 と 鍵API key: abc42",
+      "鍵[redacted] と 鍵API key: [redacted]"
+    ],
+    [
+      "already [redacted], API key: [redacted]",
+      "already [redacted], API key: [redacted]"
+    ],
+    [
+      "API key: sampleFirst, API key: sampleSecond",
+      "API key: [redacted], API key: [redacted]"
+    ],
+    [
+      "API key: sampleFirst, api_key=sampleSecond, token: sampleThird",
+      "API key: [redacted], api_key=[redacted], token: [redacted]"
+    ],
+    [
+      "API key: \"sample first\", 'API key': 'sample second'",
+      "API key: [redacted], 'API key': [redacted]"
+    ],
+    [
+      "API keys: a1 and API key: b2, key: c3",
+      "API keys: [redacted] and API key: [redacted]"
+    ],
+    [
+      "API keys: prod: a1, dev: b2 failed",
+      "API keys: [redacted] failed"
+    ],
+    [
+      "{\"api_keys\": [\"sampleFirst\", \"sampleSecond\"]}",
+      "{\"api_keys\": [redacted]}"
+    ],
+    [
+      "{\"api_keys\": [\"sampleFirst\"], \"shots\": 3, \"note\": \"kept\"}",
+      "{\"api_keys\": [redacted], \"shots\": 3, \"note\": \"kept\"}"
+    ],
+    [
+      "{\"api_key\": \"sampleFirst\", \"shots\": 3}",
+      "{\"api_key\": [redacted], \"shots\": 3}"
+    ],
+    [
+      "{\"api_keys\": [\n  \"sampleFirst\",\n  \"sampleSecond\"\n], \"n\": 1}",
+      "{\"api_keys\": [redacted], \"n\": 1}"
+    ],
+    [
+      "{\"api_keys\": [\"a]b\\\"c]\", 'd]e', [f1]], \"n\": [1]}",
+      "{\"api_keys\": [redacted], \"n\": [1]}"
+    ],
+    [
+      "{\"api_keys\": {\"prod\": \"a1\", \"dev\": [\"b2\"]}, \"n\": 1}",
+      "{\"api_keys\": [redacted], \"n\": 1}"
+    ],
+    [
+      "\"{\\\"api_keys\\\": [\\\"a]1\\\", \\\"b2\\\"], \\\"api_key\\\": \\\"c 3\\\", \\\"n\\\": 1}\"",
+      "\"{\\\"api_keys\\\": [redacted], \\\"api_key\\\": [redacted], \\\"n\\\": 1}\""
+    ],
+    [
+      "API keys: [sampleFirst, sampleSecond] failed",
+      "API keys: [redacted] failed"
+    ],
+    [
+      "API keys: [it's, sampleSecond] isn't kept, n]",
+      "API keys: [redacted] isn't kept, n]"
+    ],
+    [
+      "cut \"api_keys\": [\"sampleFirst\", \"samp",
+      "cut \"api_keys\": [redacted]"
+    ],
+    [
+      "\"api_keys\": [] and API key: []",
+      "\"api_keys\": [redacted] and API key: [redacted]"
+    ]
+  ]
+}

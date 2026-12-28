@@ -56,6 +56,7 @@ from qdash.api.dependencies.flow import (
     get_flow_service,
 )
 from qdash.api.dependencies.forum import (
+    get_agent_feedback_forum_service,
     get_forum_service,
     get_note_service,
     get_notification_service,
@@ -116,6 +117,7 @@ __all__ = [
     "get_admin_service",
     "get_agent_chat_session_service",
     "get_agent_chat_share_service",
+    "get_agent_feedback_forum_service",
     "get_agent_intervention_forum_service",
     "get_agent_intervention_service",
     "get_agent_investigation_service",

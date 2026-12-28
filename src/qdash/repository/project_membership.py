@@ -7,6 +7,8 @@ from typing import Any, TypeAlias
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError
 
+from qdash.common.utils.datetime import now
+from qdash.datamodel.agent_feedback import AgentFeedbackMode
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.project_membership import ProjectMembershipDocument
@@ -32,6 +34,29 @@ class MongoProjectMembershipRepository:
             ProjectMembershipDocument if found, None otherwise
         """
         return ProjectMembershipDocument.get_active_membership(project_id, username, user_id)
+
+    def agent_feedback_mode(self, project_id: str, user_id: str) -> AgentFeedbackMode | None:
+        """The user's own agent feedback mode in the project; None without active membership."""
+        membership = self.find_one(self._active(project_id, user_id))
+        return membership.agent_feedback_mode if membership is not None else None
+
+    def set_agent_feedback_mode(
+        self, project_id: str, user_id: str, mode: AgentFeedbackMode
+    ) -> bool:
+        """Set only the user's own agent feedback mode; False without active membership.
+
+        One field is written, so a role change or ownership transfer that runs alongside is
+        never undone.
+        """
+        result = ProjectMembershipDocument.get_collection().update_one(
+            self._active(project_id, user_id),
+            {"$set": {"agent_feedback_mode": mode, "system_info.updated_at": now()}},
+        )
+        return result.matched_count > 0
+
+    @staticmethod
+    def _active(project_id: str, user_id: str) -> dict[str, Any]:
+        return {"project_id": project_id, "user_id": user_id, "status": "active"}
 
     def find_one(self, query: dict[str, Any]) -> ProjectMembershipDocument | None:
         """Find a single membership document by query.

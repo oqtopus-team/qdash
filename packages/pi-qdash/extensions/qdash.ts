@@ -9,6 +9,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { withAbort } from "./lib/connection/abort.js";
 import { installQDashGuidance } from "./lib/guidance/guidance-hook.js";
 import { resolveCalibrationPlanPreview } from "./lib/approval/calibration-plan-preview.js";
+import { feedbackByEnv } from "./lib/forum/agent-feedback.js";
 import { installQcalHydration } from "./lib/qcal/qcal-hydration-hook.js";
 import type { TaskKnowledgeLike } from "./lib/qcal/qcal-hydration.js";
 import {
@@ -55,7 +56,7 @@ export default function qdashExtension(host: ExtensionAPI) {
   });
   installQDashGuidance(pi);
   installQcalHydration(pi, { loadTaskKnowledge });
-  registerQDashTools(pi);
+  registerQDashTools(pi, { feedback: feedbackByEnv(process.env) });
 
   const contextSync = createQDashContextSync(pi);
   const { persistContext, refreshContextUi, ensureActiveChip } = contextSync;

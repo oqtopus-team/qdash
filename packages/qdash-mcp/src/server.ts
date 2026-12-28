@@ -9,7 +9,9 @@
  *
  * Read-only (`enableWrites: false`), the endpoint is stateless: each POST is answered by its
  * own MCP server instance, so no state, token, or project is shared between requests, and GET
- * and DELETE are answered 405, as the transport specification allows.
+ * and DELETE are answered 405, as the transport specification allows. Feedback is then limited
+ * by QDash alone: an instance answers one request, so it never reaches its own limit, and it does
+ * not know the client's name.
  */
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -74,6 +76,8 @@ export interface QDashMcpOptions extends QDashUpstream {
    * is `0` or `false` (any case).
    */
   readonly enableCodeMode?: boolean;
+  /** Offer `qdash_give_feedback` (default true), read-only as well (feedback.ts). */
+  readonly enableFeedback?: boolean;
   /** Code Mode's limits and sandbox loader (code-mode.ts); read only with `enableCodeMode`. */
   readonly codeMode?: CodeModeOptions;
   /** Most sessions open at once with writes enabled (default 64). */
@@ -165,6 +169,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
   const catalog = remoteToolCatalog(undefined, {
     enableWrites,
     enableCodeMode: options.enableCodeMode !== false,
+    enableFeedback: options.enableFeedback !== false,
     ...(options.codeMode ? { codeMode: options.codeMode } : {}),
   });
   const skills = options.skills ?? loadSkillResources(options.skillsDir);

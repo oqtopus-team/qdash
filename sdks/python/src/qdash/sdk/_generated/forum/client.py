@@ -5,6 +5,8 @@ import typing
 from .. import core
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
+from ..types.agent_feedback_policy_response import AgentFeedbackPolicyResponse
+from ..types.agent_feedback_response import AgentFeedbackResponse
 from ..types.forum_category_response import ForumCategoryResponse
 from ..types.forum_image_upload_response import ForumImageUploadResponse
 from ..types.forum_label_response import ForumLabelResponse
@@ -14,6 +16,8 @@ from ..types.list_forum_labels_response import ListForumLabelsResponse
 from ..types.list_forum_posts_response import ListForumPostsResponse
 from ..types.success_response import SuccessResponse
 from .raw_client import AsyncRawForumClient, RawForumClient
+from .types.agent_feedback_create_category import AgentFeedbackCreateCategory
+from .types.agent_feedback_policy_update_mode import AgentFeedbackPolicyUpdateMode
 from .types.forum_post_create_status import ForumPostCreateStatus
 from .types.forum_post_update_status import ForumPostUpdateStatus
 
@@ -595,6 +599,156 @@ class ForumClient:
             target_id=target_id,
             cooldown_id=cooldown_id,
             task_id=task_id,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def get_agent_feedback_policy(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AgentFeedbackPolicyResponse:
+        """
+        Get whether the user's own agents may post feedback in the active project.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AgentFeedbackPolicyResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.forum.get_agent_feedback_policy()
+        """
+        _response = self._raw_client.get_agent_feedback_policy(request_options=request_options)
+        return _response.data
+
+    def update_agent_feedback_policy(
+        self, *, mode: AgentFeedbackPolicyUpdateMode, request_options: typing.Optional[RequestOptions] = None
+    ) -> AgentFeedbackPolicyResponse:
+        """
+        Set whether the user's own agents may post feedback in the active project.
+
+        Any member may set their own mode; it does not affect other members.
+
+        Parameters
+        ----------
+        mode : AgentFeedbackPolicyUpdateMode
+            off refuses reports of the user's agents, ask needs the user's approval of each, and auto takes them without one
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AgentFeedbackPolicyResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.forum.update_agent_feedback_policy(
+            mode="off",
+        )
+        """
+        _response = self._raw_client.update_agent_feedback_policy(mode=mode, request_options=request_options)
+        return _response.data
+
+    def create_agent_feedback(
+        self,
+        *,
+        category: AgentFeedbackCreateCategory,
+        objective: str,
+        problem: str,
+        suggestion: typing.Optional[str] = OMIT,
+        related_tools: typing.Optional[typing.Sequence[str]] = OMIT,
+        client_name: typing.Optional[str] = OMIT,
+        mcp_version: typing.Optional[str] = OMIT,
+        environment: typing.Optional[str] = OMIT,
+        approved_by_user: typing.Optional[bool] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AgentFeedbackResponse:
+        """
+        Open a forum thread, authored by QDash, for product feedback an agent reports.
+
+        Parameters
+        ----------
+        category : AgentFeedbackCreateCategory
+            Kind of feedback
+
+        objective : str
+            What the agent was trying to do
+
+        problem : str
+            What went wrong or is missing in QDash
+
+        suggestion : typing.Optional[str]
+            How QDash could improve
+
+        related_tools : typing.Optional[typing.Sequence[str]]
+            Names of the tools involved
+
+        client_name : typing.Optional[str]
+            Agent client, as name or name/version
+
+        mcp_version : typing.Optional[str]
+            Version of the QDash MCP server
+
+        environment : typing.Optional[str]
+            Host that ran the tool, such as qdash-mcp or pi
+
+        approved_by_user : typing.Optional[bool]
+            Whether the user explicitly approved this specific report (required when their mode is 'ask')
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AgentFeedbackResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.forum.create_agent_feedback(
+            category="bug",
+            objective="objective",
+            problem="problem",
+        )
+        """
+        _response = self._raw_client.create_agent_feedback(
+            category=category,
+            objective=objective,
+            problem=problem,
+            suggestion=suggestion,
+            related_tools=related_tools,
+            client_name=client_name,
+            mcp_version=mcp_version,
+            environment=environment,
+            approved_by_user=approved_by_user,
             request_options=request_options,
         )
         return _response.data
@@ -1568,6 +1722,180 @@ class AsyncForumClient:
             target_id=target_id,
             cooldown_id=cooldown_id,
             task_id=task_id,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def get_agent_feedback_policy(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AgentFeedbackPolicyResponse:
+        """
+        Get whether the user's own agents may post feedback in the active project.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AgentFeedbackPolicyResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.forum.get_agent_feedback_policy()
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_agent_feedback_policy(request_options=request_options)
+        return _response.data
+
+    async def update_agent_feedback_policy(
+        self, *, mode: AgentFeedbackPolicyUpdateMode, request_options: typing.Optional[RequestOptions] = None
+    ) -> AgentFeedbackPolicyResponse:
+        """
+        Set whether the user's own agents may post feedback in the active project.
+
+        Any member may set their own mode; it does not affect other members.
+
+        Parameters
+        ----------
+        mode : AgentFeedbackPolicyUpdateMode
+            off refuses reports of the user's agents, ask needs the user's approval of each, and auto takes them without one
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AgentFeedbackPolicyResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.forum.update_agent_feedback_policy(
+                mode="off",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.update_agent_feedback_policy(mode=mode, request_options=request_options)
+        return _response.data
+
+    async def create_agent_feedback(
+        self,
+        *,
+        category: AgentFeedbackCreateCategory,
+        objective: str,
+        problem: str,
+        suggestion: typing.Optional[str] = OMIT,
+        related_tools: typing.Optional[typing.Sequence[str]] = OMIT,
+        client_name: typing.Optional[str] = OMIT,
+        mcp_version: typing.Optional[str] = OMIT,
+        environment: typing.Optional[str] = OMIT,
+        approved_by_user: typing.Optional[bool] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AgentFeedbackResponse:
+        """
+        Open a forum thread, authored by QDash, for product feedback an agent reports.
+
+        Parameters
+        ----------
+        category : AgentFeedbackCreateCategory
+            Kind of feedback
+
+        objective : str
+            What the agent was trying to do
+
+        problem : str
+            What went wrong or is missing in QDash
+
+        suggestion : typing.Optional[str]
+            How QDash could improve
+
+        related_tools : typing.Optional[typing.Sequence[str]]
+            Names of the tools involved
+
+        client_name : typing.Optional[str]
+            Agent client, as name or name/version
+
+        mcp_version : typing.Optional[str]
+            Version of the QDash MCP server
+
+        environment : typing.Optional[str]
+            Host that ran the tool, such as qdash-mcp or pi
+
+        approved_by_user : typing.Optional[bool]
+            Whether the user explicitly approved this specific report (required when their mode is 'ask')
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AgentFeedbackResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.forum.create_agent_feedback(
+                category="bug",
+                objective="objective",
+                problem="problem",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.create_agent_feedback(
+            category=category,
+            objective=objective,
+            problem=problem,
+            suggestion=suggestion,
+            related_tools=related_tools,
+            client_name=client_name,
+            mcp_version=mcp_version,
+            environment=environment,
+            approved_by_user=approved_by_user,
             request_options=request_options,
         )
         return _response.data
