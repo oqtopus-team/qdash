@@ -765,6 +765,227 @@ export class ForumClient {
     }
 
     /**
+     * Get whether the user's own agents may post feedback in the active project.
+     *
+     * @param {ForumClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.forum.getAgentFeedbackPolicy()
+     */
+    public getAgentFeedbackPolicy(
+        requestOptions?: ForumClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.AgentFeedbackPolicyResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getAgentFeedbackPolicy(requestOptions));
+    }
+
+    private async __getAgentFeedbackPolicy(
+        requestOptions?: ForumClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.AgentFeedbackPolicyResponse>> {
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "forum/agent-feedback/policy",
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.AgentFeedbackPolicyResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(_response.error, _response.rawResponse, "GET", "/forum/agent-feedback/policy");
+    }
+
+    /**
+     * Set whether the user's own agents may post feedback in the active project.
+     *
+     * Any member may set their own mode; it does not affect other members.
+     *
+     * @param {QDashApi.AgentFeedbackPolicyUpdate} request
+     * @param {ForumClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.forum.updateAgentFeedbackPolicy({
+     *         mode: "off"
+     *     })
+     */
+    public updateAgentFeedbackPolicy(
+        request: QDashApi.AgentFeedbackPolicyUpdate,
+        requestOptions?: ForumClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.AgentFeedbackPolicyResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__updateAgentFeedbackPolicy(request, requestOptions));
+    }
+
+    private async __updateAgentFeedbackPolicy(
+        request: QDashApi.AgentFeedbackPolicyUpdate,
+        requestOptions?: ForumClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.AgentFeedbackPolicyResponse>> {
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "forum/agent-feedback/policy",
+            ),
+            method: "PUT",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(request, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.AgentFeedbackPolicyResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(_response.error, _response.rawResponse, "PUT", "/forum/agent-feedback/policy");
+    }
+
+    /**
+     * Open a forum thread, authored by QDash, for product feedback an agent reports.
+     *
+     * @param {QDashApi.AgentFeedbackCreate} request
+     * @param {ForumClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.ForbiddenError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link QDashApi.TooManyRequestsError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.forum.createAgentFeedback({
+     *         category: "bug",
+     *         objective: "objective",
+     *         problem: "problem"
+     *     })
+     */
+    public createAgentFeedback(
+        request: QDashApi.AgentFeedbackCreate,
+        requestOptions?: ForumClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.AgentFeedbackResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__createAgentFeedback(request, requestOptions));
+    }
+
+    private async __createAgentFeedback(
+        request: QDashApi.AgentFeedbackCreate,
+        requestOptions?: ForumClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.AgentFeedbackResponse>> {
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "forum/agent-feedback",
+            ),
+            method: "POST",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(request, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.AgentFeedbackResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 403:
+                    throw new QDashApi.ForbiddenError(_response.error.body as QDashApi.Detail, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                case 429:
+                    throw new QDashApi.TooManyRequestsError(
+                        _response.error.body as QDashApi.Detail,
+                        _response.rawResponse,
+                    );
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(_response.error, _response.rawResponse, "POST", "/forum/agent-feedback");
+    }
+
+    /**
      * Get a forum post by ID.
      *
      * @param {QDashApi.GetForumPostRequest} request

@@ -12,6 +12,7 @@ from fastapi import Depends
 from qdash.api.dependencies import (
     get_admin_service,
     get_agent_chat_session_service,
+    get_agent_feedback_forum_service,
     get_agent_session_service,
     get_calibration_session_audit_service,
     get_calibration_session_service,
@@ -49,6 +50,7 @@ from qdash.api.services.execution import ExecutionService
 from qdash.api.services.flow import FlowService
 from qdash.api.services.flow_schedule_service import FlowScheduleService
 from qdash.api.services.forum import ForumService
+from qdash.api.services.forum.agent_feedback import AgentFeedbackForumService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
 from qdash.api.services.note import NoteService
 from qdash.api.services.project_import import ProjectImportService
@@ -61,6 +63,9 @@ from qdash.api.services.task_service import TaskService
 AdminServiceDep = Annotated[AdminService, Depends(get_admin_service)]
 AgentChatSessionServiceDep = Annotated[
     AgentChatSessionService, Depends(get_agent_chat_session_service)
+]
+AgentFeedbackForumServiceDep = Annotated[
+    AgentFeedbackForumService, Depends(get_agent_feedback_forum_service)
 ]
 AgentSessionServiceDep = Annotated[AgentSessionService, Depends(get_agent_session_service)]
 CalibrationSessionAuditServiceDep = Annotated[

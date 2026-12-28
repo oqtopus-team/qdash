@@ -7,6 +7,6 @@
  */
 
 /**
- * Post author user ID
+ * Post author user ID. On an agent feedback thread, which QDash authors, it identifies the reporter, for rate limiting and withdrawal.
  */
 export type ForumPostResponseUserId = string | null;

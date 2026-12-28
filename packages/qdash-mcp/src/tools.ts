@@ -3,7 +3,9 @@
  * pi-qdash's own (`collectQDashTools`); which of them are offered is pi-qdash's tool policy
  * (`remoteToolKind`): the audited reads, the waits, the calibration plan proposal, the
  * session-granted writes, and the reviewed writes, each of which runs only after its user
- * approved that call (approval.ts); with `enableWrites: false`, the audited reads only. The server keeps no copy of either.
+ * approved that call (approval.ts); with `enableWrites: false`, the audited reads only. Feedback
+ * about QDash itself (feedback.ts) is offered either way unless `enableFeedback` is false. The
+ * server keeps no copy of either.
  * Every other tool name is refused when called, whatever the client sends.
  */
 import { randomUUID } from "node:crypto";
@@ -15,7 +17,9 @@ import type { HostWriteApproval } from "@oqtopus-team/pi-qdash/extensions/lib/ap
 import { runInQDashConnectionScope } from "@oqtopus-team/pi-qdash/extensions/lib/connection/connection-scope.ts";
 import { errorText } from "@oqtopus-team/pi-qdash/extensions/lib/connection/errors.ts";
 import type { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
+import type { FeedbackHost } from "@oqtopus-team/pi-qdash/extensions/lib/forum/agent-feedback.ts";
 import {
+  FEEDBACK_TOOL_NAMES,
   NESTED_PROPOSAL_TOOL_NAMES,
   REMOTE_READ_TOOL_NAMES,
   REMOTE_WAIT_TOOL_NAMES,
@@ -35,7 +39,9 @@ import {
 
 import { approveReviewedWrite, type WriteApprover } from "./approval.ts";
 import { argumentProblems, remoteArguments, remoteInputSchema } from "./arguments.ts";
+import { scrubValue } from "./code-mode-answer.ts";
 import { createCodeMode, type CodeModeOptions } from "./code-mode.ts";
+import type { FeedbackSession } from "./feedback.ts";
 
 /** The host name pi-qdash reports for calls of this server (`qdash_current_time` names it). */
 export const REMOTE_HOST_NAME = "qdash-mcp";
@@ -55,6 +61,13 @@ export const REMOTE_TOOL_ANNOTATIONS: Readonly<Record<RemoteToolKind, ToolAnnota
   // Stores a plan to review later and changes nothing else. Each MCP call gets a fresh tool
   // call ID, so the same arguments sent twice store two plans: not idempotent.
   proposal: {
+    readOnlyHint: false,
+    destructiveHint: false,
+    idempotentHint: false,
+    openWorldHint: false,
+  },
+  // Opens a Forum thread about QDash itself; a repeat opens another.
+  feedback: {
     readOnlyHint: false,
     destructiveHint: false,
     idempotentHint: false,
@@ -90,6 +103,8 @@ export interface RemoteToolCatalog {
   readonly enableWrites: boolean;
   /** Whether the catalog offers Code Mode's `qdash_search` and `qdash_execute`. */
   readonly enableCodeMode: boolean;
+  /** Whether the catalog offers `qdash_give_feedback` (`enableFeedback`). */
+  readonly enableFeedback: boolean;
   has(name: string): boolean;
   /** How an offered tool is treated, or undefined for a refused one. */
   kind(name: string): RemoteToolKind | undefined;
@@ -105,10 +120,12 @@ export interface RemoteCallOptions {
   /** Applied to every text the result carries, such as an error that quotes the token. */
   scrub(text: string): string;
   /**
-   * Asks the user to approve one reviewed write (MCP elicitation). Without it every reviewed
-   * write is refused.
+   * Asks the user to approve one reviewed write or feedback report (MCP elicitation). Without it
+   * every reviewed write is refused, and feedback the user must approve is only drafted.
    */
   approve?: WriteApprover;
+  /** The server instance's feedback limit and client; without it feedback is not limited here. */
+  feedback?: FeedbackSession;
   /**
    * Receives what a running call reports, already scrubbed: a tool's partial results, and for
    * a wait, that it still waits. Set only when the client asked for progress.
@@ -194,6 +211,11 @@ export interface RemoteCatalogOptions {
    * `enableWrites` says.
    */
   readonly enableCodeMode?: boolean;
+  /**
+   * Offer `qdash_give_feedback` (default true; false leaves it out), whatever `enableWrites`
+   * says.
+   */
+  readonly enableFeedback?: boolean;
   /** Code Mode's limits and sandbox loader; read only with `enableCodeMode`. */
   readonly codeMode?: CodeModeOptions;
 }
@@ -209,7 +231,7 @@ function expectedTools(options: RemoteCatalogOptions): string[] {
         ...REVIEWED_WRITE_TOOL_NAMES,
       ]
     : REMOTE_READ_TOOL_NAMES;
-  return listed.filter((name) => isRemoteAllowedTool(name, options));
+  return [...listed, ...FEEDBACK_TOOL_NAMES].filter((name) => isRemoteAllowedTool(name, options));
 }
 
 function partialText(partial: {
@@ -262,6 +284,27 @@ async function withProgress<T>(
   }
 }
 
+/** What a feedback call gets from this server: its source, its limit, and a way to ask the user. */
+function feedbackHost(toolName: string, options: RemoteCallOptions): FeedbackHost {
+  const { approve, feedback, scrub } = options;
+  return {
+    ...(scrubValue(feedback?.source() ?? {}, scrub) as ReturnType<FeedbackSession["source"]>),
+    ...(feedback
+      ? {
+          limitReached: feedback.limitReached,
+          onSend: feedback.onSend,
+          onRefused: feedback.onRefused,
+        }
+      : {}),
+    ...(approve
+      ? {
+          approve: async (message: string, signal?: AbortSignal) =>
+            (await approve({ toolName, message, ...(signal ? { signal } : {}) })).approved,
+        }
+      : {}),
+  };
+}
+
 /**
  * The catalog of the tools pi-qdash registers and its policy lets a remote server offer with
  * `options`. A policy-listed tool pi-qdash does not register fails here, so the two cannot
@@ -271,7 +314,10 @@ export function remoteToolCatalog(
   definitions: ReadonlyMap<string, QDashToolDefinition> = collectQDashTools(),
   options: RemoteCatalogOptions = {},
 ): RemoteToolCatalog {
-  const policy = { enableWrites: options.enableWrites !== false };
+  const policy = {
+    enableWrites: options.enableWrites !== false,
+    enableFeedback: options.enableFeedback !== false,
+  };
   for (const name of expectedTools(policy)) {
     if (!definitions.has(name))
       throw new Error(`pi-qdash does not register the remote tool ${name}`);
@@ -308,6 +354,7 @@ export function remoteToolCatalog(
     tools,
     enableWrites: policy.enableWrites,
     enableCodeMode: codeMode !== undefined,
+    enableFeedback: policy.enableFeedback,
     has: (name) => offered.has(name) || codeMode?.has(name) === true,
     kind: (name) => (codeMode?.has(name) ? "read" : offered.get(name)?.kind),
     async call(name, args, options) {
@@ -330,6 +377,10 @@ export function remoteToolCatalog(
       }
       // Coercion may add defaults; the connection arguments stay out whatever the schema says.
       let params = remoteArguments(parsed.value) ?? {};
+      // The text is stored where a project's members read it, not only returned to the caller.
+      if (kind === "feedback") {
+        params = scrubValue(params, options.scrub) as Record<string, unknown>;
+      }
       const toolCallId = randomUUID();
       const scope = {
         connect: options.connect,
@@ -355,6 +406,7 @@ export function remoteToolCatalog(
               hostName: REMOTE_HOST_NAME,
               ...(options.signal ? { signal: options.signal } : {}),
               ...(hostWriteApproval ? { hostWriteApproval } : {}),
+              ...(kind === "feedback" ? { feedbackHost: feedbackHost(name, options) } : {}),
               ...(onUpdate ? { onUpdate } : {}),
             }),
           ),

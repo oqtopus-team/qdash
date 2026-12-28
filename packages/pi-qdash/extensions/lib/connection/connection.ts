@@ -29,6 +29,7 @@ import {
 } from "@oqtopus-team/qdash-sdk";
 import { parse as parseToml, TomlError } from "smol-toml";
 
+import { configSecrets, secretTrackingFetch } from "./connection-secrets.js";
 import { activeQDashConnectionScope } from "./connection-scope.js";
 import { QDashConnection } from "./qdash-connection.js";
 import { errorText } from "./errors.js";
@@ -38,6 +39,9 @@ export interface ConnectionParams {
   profile?: string;
   configPath?: string;
 }
+
+/** The built-in fetch, looked up at each request as the SDK does. */
+const globalFetch: typeof fetch = (input, init) => globalThis.fetch(input, init);
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -219,7 +223,12 @@ export async function connectClient(
     } catch (cause) {
       throw new QDashConfigError("baseUrl must be a valid URL", { cause });
     }
-    return new QDashConnection(new QDash(config, { ...options, env }));
+    const secrets = new Set(configSecrets(config, env));
+    // A sign-in's token is only seen on its way: learn it, so tools can keep it out of text. The
+    // SDK must still refuse a proxy or TLS override that no custom fetch applies.
+    const base = options.fetch ?? (config.proxy || !config.verifyTls ? undefined : globalFetch);
+    const tracked = config.apiToken || !base ? {} : { fetch: secretTrackingFetch(base, secrets) };
+    return new QDashConnection(new QDash(config, { ...options, env, ...tracked }), secrets);
   } catch (error) {
     if (shouldUseEnv(params, env)) throw error;
     const file = configFile(params.configPath, env);

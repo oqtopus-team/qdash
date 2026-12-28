@@ -12,6 +12,7 @@ import {
   type QDashQueryValue,
 } from "@oqtopus-team/qdash-sdk";
 
+import { configSecrets } from "./connection-secrets.js";
 import { qdashRequestSignal } from "./request-signal.js";
 import {
   checkInteger,
@@ -45,8 +46,17 @@ export class QDashConnectionCore {
   /** The SDK session every request of this connection goes through. */
   readonly qdash: QDash;
 
-  constructor(qdash: QDash) {
+  /** Credentials of the session beyond its config's: a password, and tokens a sign-in was issued. */
+  protected readonly sessionSecrets: ReadonlySet<string>;
+
+  constructor(qdash: QDash, sessionSecrets: ReadonlySet<string> = new Set()) {
     this.qdash = qdash;
+    this.sessionSecrets = sessionSecrets;
+  }
+
+  /** The credentials this connection knows now, to keep out of text; read it at each use. */
+  get secrets(): string[] {
+    return [...configSecrets(this.config, {}), ...this.sessionSecrets];
   }
 
   /** The session's settings: base URL, project, timeout, read attempts; never sent anywhere else. */

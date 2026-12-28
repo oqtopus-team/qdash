@@ -12,6 +12,7 @@ import { type AddressInfo, isIP, type Socket } from "node:net";
 import type { ServerAssets } from "./assets.ts";
 import { codeModeByEnv } from "./code-mode.ts";
 import type { StdioDiagnostics } from "./diagnostics.ts";
+import { feedbackByEnv } from "./feedback.ts";
 import {
   isHttpUrl,
   isWebUrl,
@@ -44,8 +45,10 @@ Environment:
   QDASH_BASE_URL       The QDash API, such as http://127.0.0.1:5714/api (required)
   QDASH_WEB_URL        The QDash web UI, for links in tool results
   ENV                  The name of this QDash environment, such as staging, shown to clients
-  QDASH_MCP_READ_ONLY  1 or true offers the read-only tools only
+  QDASH_MCP_READ_ONLY  1 or true offers the read-only tools, plus qdash_give_feedback unless
+                       QDASH_MCP_FEEDBACK=0
   QDASH_MCP_CODE_MODE  0 or false leaves out qdash_search and qdash_execute
+  QDASH_MCP_FEEDBACK   0 or false leaves out qdash_give_feedback, the only write kept read-only
 `;
 
 export interface ServeConfig {
@@ -56,6 +59,7 @@ export interface ServeConfig {
   readonly environment?: string;
   readonly enableWrites: boolean;
   readonly enableCodeMode: boolean;
+  readonly enableFeedback: boolean;
 }
 
 export type ServeArgs =
@@ -99,6 +103,7 @@ export function parseServeArgs(argv: readonly string[], env: Environment): Serve
       ...(environment ? { environment } : {}),
       enableWrites: !readOnlyByEnv(env),
       enableCodeMode: codeModeByEnv(env),
+      enableFeedback: feedbackByEnv(env),
     },
   };
 }
@@ -142,6 +147,7 @@ export async function startServer(
     ...(config.environment ? { environment: config.environment } : {}),
     enableWrites: config.enableWrites,
     enableCodeMode: config.enableCodeMode,
+    enableFeedback: config.enableFeedback,
     ...options.assets,
     log,
   });
@@ -261,7 +267,8 @@ export async function runServe(argv: readonly string[], io: ServeIo): Promise<nu
   log(
     `[qdash-mcp] listening on ${server.url} (/mcp: ` +
       `${config.enableWrites ? "writes with elicitation approval" : "read-only"}, ` +
-      `Code Mode ${config.enableCodeMode ? "on" : "off"})`,
+      `Code Mode ${config.enableCodeMode ? "on" : "off"}, ` +
+      `feedback ${config.enableFeedback ? "on" : "off"})`,
   );
   log(`[qdash-mcp] ${await signalled}: draining`);
   return Promise.race([server.shutdown().then(() => 0), again.then(() => 1)]);

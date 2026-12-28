@@ -54,6 +54,8 @@ run(process.execPath, [
   "--root=src",
   "--define",
   `QDASH_AGENT_RUNTIME_BUILD_VERSION=${JSON.stringify(values.version)}`,
+  "--define",
+  `QDASH_MCP_BUILD_VERSION=${JSON.stringify(values.version)}`,
   // The executable must not read a .env or bunfig.toml of the directory it is started in.
   "--no-compile-autoload-dotenv",
   "--no-compile-autoload-bunfig",

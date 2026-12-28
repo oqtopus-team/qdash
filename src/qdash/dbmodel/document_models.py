@@ -3,6 +3,7 @@ from typing import Any
 from qdash.dbmodel.agent_chat_session import AgentChatSessionDocument
 from qdash.dbmodel.agent_chat_share import AgentChatShareDocument
 from qdash.dbmodel.agent_chat_turn import AgentChatTurnDocument
+from qdash.dbmodel.agent_feedback_quota import AgentFeedbackQuotaDocument
 from qdash.dbmodel.agent_session import (
     AgentActionDocument,
     AgentBackendApplyLockDocument,
@@ -112,6 +113,7 @@ def document_models() -> list[Any]:
         CouplingHistoryDocument,
         BackendDocument,
         FlowDocument,
+        AgentFeedbackQuotaDocument,
         ForumCategoryDocument,
         ForumPostDocument,
         ForumCounterDocument,

@@ -354,7 +354,8 @@ export function ForumDetailPage({ postId }: { postId: string }) {
   }
 
   const targetContext = linkedTargetContext;
-  const canManageContent = isOwner || currentUsername === post.username;
+  // QDash refuses to change the text of an agent feedback thread, which speaks as QDash.
+  const canManageContent = !post.agent_feedback && (isOwner || currentUsername === post.username);
   const canManageMetadata = canEdit || currentUsername === post.username;
   const isTerminal = isForumTerminalStatus(post.status);
 
@@ -364,7 +365,7 @@ export function ForumDetailPage({ postId }: { postId: string }) {
         post={post}
         replies={replies}
         repliesLoading={repliesLoading}
-        canManageMetadata={canManageMetadata}
+        canEditTitle={canManageMetadata && !post.agent_feedback}
         isUpdating={updateMutation.isPending}
         editingTitle={editingTitle}
         editTitle={editTitle}

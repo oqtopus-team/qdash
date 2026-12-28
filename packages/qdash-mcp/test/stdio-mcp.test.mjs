@@ -13,6 +13,7 @@ import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js"
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import {
   CONNECTION_ARGUMENT_NAMES,
+  FEEDBACK_TOOL_NAMES,
   REMOTE_READ_TOOL_NAMES,
   REVIEWED_WRITE_TOOL_NAMES,
   SESSION_GRANTED_WRITE_TOOL_NAMES,
@@ -648,9 +649,12 @@ test("--read-only and QDASH_MCP_READ_ONLY serve the read-only tools only", async
       // Code Mode stays on with read-only: its scripts only read.
       assert.deepEqual(
         new Set(tools.map((tool) => tool.name)),
-        new Set([...REMOTE_READ_TOOL_NAMES, ...CODE_MODE_TOOL_NAMES]),
+        new Set([...REMOTE_READ_TOOL_NAMES, ...CODE_MODE_TOOL_NAMES, ...FEEDBACK_TOOL_NAMES]),
       );
-      for (const tool of tools) assert.equal(tool.annotations.readOnlyHint, true, tool.name);
+      for (const tool of tools) {
+        const feedback = FEEDBACK_TOOL_NAMES.includes(tool.name);
+        assert.equal(tool.annotations.readOnlyHint, !feedback, tool.name);
+      }
       const refused = await client.callTool({ name: "qdash_run_calibration", arguments: {} });
       assert.match(textOf(refused), /started read-only/);
       assert.match(stderr.join(""), /serving QDash read-only tools/);

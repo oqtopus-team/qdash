@@ -11,6 +11,7 @@ import { useCopiedFeedback } from "@/hooks/useCopiedFeedback";
 import { API_BASE_URL } from "@/lib/api/baseUrl";
 import { copyText } from "@/lib/utils/clipboard";
 
+import { AgentFeedbackSettings } from "./AgentFeedbackSettings";
 import {
   buildPiPrompt,
   buildVerifyPrompt,
@@ -381,6 +382,7 @@ export function AgentIntegrationPanel({ onOpenApiTokenTab }: AgentIntegrationPan
       <PiCard connection={connection} />
       <RemoteMcpCard connection={connection} />
       <VerifyCard />
+      <AgentFeedbackSettings />
     </div>
   );
 }

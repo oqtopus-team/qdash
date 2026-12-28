@@ -231,8 +231,8 @@ qdash-mcp [--profile <name>] [--config <path>] [--use-env] [--read-only] [--no-c
 - `--config <path>`: another config file, `.toml` or legacy INI.
 - `--use-env`: the `QDASH_*` variables (`QDASH_BASE_URL`, `QDASH_API_TOKEN`,
   `QDASH_CF_ACCESS_CLIENT_ID`, `QDASH_CF_ACCESS_CLIENT_SECRET`, ...).
-- `--read-only`: offer the read-only tools only (see
-  [Writes and approval](#writes-and-approval)).
+- `--read-only`: offer the read-only tools (see [Writes and approval](#writes-and-approval)), plus
+  `qdash_give_feedback` unless `QDASH_MCP_FEEDBACK=0` (see [Feedback](#feedback)).
 - `--no-code-mode`: leave out `qdash_search` and `qdash_execute` (see [Code Mode](#code-mode)).
 
 The profile is fixed when the server starts. Tool calls cannot switch it: `profile`,
@@ -295,7 +295,7 @@ QDASH_BASE_URL=http://127.0.0.1:5714/api qdash-mcp serve [--host 127.0.0.1] [--p
 ```
 
 `QDASH_MCP_HOST` and `QDASH_MCP_PORT` replace the defaults, `QDASH_WEB_URL` is the web UI address
-for links, and `QDASH_MCP_READ_ONLY` and `QDASH_MCP_CODE_MODE` work as below. The server holds no
+for links, and `QDASH_MCP_READ_ONLY`, `QDASH_MCP_CODE_MODE`, and `QDASH_MCP_FEEDBACK` work as below. The server holds no
 credential: every request carries its caller's QDash token.
 
 `ENV`, the deployment's environment name (such as `staging`), tells an agent connected to several
@@ -380,6 +380,7 @@ decides what is offered, with these MCP annotations:
 | Read | `REMOTE_READ_TOOL_NAMES` | true | false | true |
 | Wait | `REMOTE_WAIT_TOOL_NAMES` (`qdash_wait_execution`, ...) | true | false | true |
 | Proposal | `qdash_create_calibration_plan` | false | false | false |
+| Feedback | `FEEDBACK_TOOL_NAMES` (`qdash_give_feedback`) | false | false | false |
 | Session-granted write | `SESSION_GRANTED_WRITE_TOOL_NAMES` | false | false | false |
 | Reviewed write | `REVIEWED_WRITE_TOOL_NAMES` | false | true | false |
 
@@ -387,7 +388,7 @@ Every tool has `openWorldHint: false`. `qdash_raw_get`, `qdash_config_info`,
 `qdash_create_forum_image_reply` (it uploads files from the server's own disk), and every
 unlisted tool stay refused.
 
-To restrict a server to the read-only tools, start the stdio server with `--read-only`, or set
+To restrict a server to the read-only tools (and [feedback](#feedback)), start the stdio server with `--read-only`, or set
 `QDASH_MCP_READ_ONLY=1` (or `true`, any case) in the environment of the stdio server or the
 Agent Runtime. Read-only, the remote endpoint is stateless (see
 [Security boundary](#security-boundary)).
@@ -425,6 +426,35 @@ Agent Runtime. Read-only, the remote endpoint is stateless (see
   `notifications/cancelled` for calls already running, and `DELETE` the session.
 
 Approval messages, progress messages, and errors are scrubbed like tool results.
+
+## Feedback
+
+`qdash_give_feedback` lets an agent report a problem with QDash itself, or with these tools, as a
+thread in the project's Forum. Two switches control it:
+
+- **Deployment.** `QDASH_MCP_FEEDBACK=0` (or `false`, any case) turns it off for everyone: the tool
+  is not listed and a direct call is refused. Set it for the stdio server, `qdash-mcp serve`, or the
+  Agent Runtime, and for the QDash API, which then refuses reports from any client. Compose passes
+  `.env` to both.
+- **User and project.** Each project member chooses for their own agents in **Settings → Agent
+  Integration**. The server reads the mode for each listing and call, and the API enforces it.
+
+| Mode | `tools/list` | A call |
+| --- | --- | --- |
+| `off` | Leaves the tool out | Refused |
+| `ask` (default) | Lists the tool | Shows the redacted report in an elicitation form and posts it once the user approves. Without form elicitation, returns the report as a draft to post by hand |
+| `auto` | Lists the tool | Posts the report without asking, also for clients without elicitation |
+
+Feedback is the only write a read-only server (`QDASH_MCP_READ_ONLY=1`) offers, and it can only call
+`POST /forum/agent-feedback`. Ordinary Forum writes and hardware operations stay unavailable
+there, and keep their per-call approval otherwise. The read-only remote endpoint has no sessions, so
+it cannot ask: `ask` returns a draft there, and `auto` posts.
+
+The server scrubs the caller's secrets from a report and adds the client's name, when it knows it,
+and its own version. One session sends at most 3 reports; drafts and declined reports do not count.
+QDash accepts at most 10 per hour and 30 per day from a user in a project. A declined report, a
+reached limit, or a QDash that fails or does not answer returns a message telling the agent to
+continue its task, not an error.
 
 ## Code Mode
 
@@ -579,7 +609,7 @@ set, schemas, and output scrubbing, but connects as the profile it was started w
 - **Fail-closed.** Only the tools the policy lists are listed or run: with writes (the
   default) the kinds in the table above, read-only (`QDASH_MCP_READ_ONLY=1`) the tools in
   `REMOTE_READ_TOOL_NAMES`, plus `qdash_search` and `qdash_execute` unless
-  [Code Mode](#code-mode) is turned off. A direct `tools/call` of any other name returns `isError: true`
+  [Code Mode](#code-mode) is turned off, and `qdash_give_feedback` unless [feedback](#feedback) is. A direct `tools/call` of any other name returns `isError: true`
   with a refusal, and nothing reaches QDash beyond the token check. That always covers
   `qdash_raw_get`, `qdash_config_info`, `qdash_create_forum_image_reply`, and any tool added to
   pi-qdash later until the policy lists it.

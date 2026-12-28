@@ -85,6 +85,7 @@ export {
   McpSessionStore,
   tokenDigest,
 } from "./sessions.ts";
+export { FEEDBACK_ENV, feedbackByEnv, MAX_FEEDBACK_CALLS } from "./feedback.ts";
 export { READ_ONLY_ENV, readOnlyByEnv } from "./write-mode.ts";
 export {
   CODE_MODE_ENV,

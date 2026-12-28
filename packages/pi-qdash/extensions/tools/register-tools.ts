@@ -20,6 +20,7 @@ import { usesContextConnection } from "../lib/connection/connection.js";
 import { HOST_WRITE_APPROVAL_KEY, type HostWriteApproval } from "../lib/approval/write-approval.js";
 import { runWithQDashAbortSignal } from "../lib/connection/connection-scope.js";
 import { HOST_NAME_KEY } from "../lib/connection/host-model.js";
+import { HOST_FEEDBACK_KEY, type FeedbackHost } from "../lib/forum/agent-feedback.js";
 import { defaultChipId, makeClient } from "../lib/connection/qdash-client.js";
 import type { QDashConnection } from "../lib/connection/qdash-connection.js";
 import { qdashContext } from "../lib/context/qdash-context.js";
@@ -36,7 +37,7 @@ import { registerExecutionAndResultTools } from "./executions-and-results.js";
 import { registerExecutionTriageTool } from "./execution-triage.js";
 import { registerFigureAndEvidenceTools } from "./figures-and-evidence.js";
 import { registerFlowAuthoringTools } from "./flow-authoring.js";
-import { registerForumTools } from "./forum.js";
+import { registerFeedbackTool, registerForumTools } from "./forum.js";
 import { registerMetricScriptTools } from "./metric-scripts.js";
 import { registerPluginTools } from "./plugin-tools.js";
 import { registerQueryTools, registerRawGetTool } from "./query.js";
@@ -72,8 +73,11 @@ export interface QDashToolDefinition {
   ): Promise<AgentToolResult<unknown>>;
 }
 
-/** Register every pi-qdash tool with `pi`, in the order pi lists them. */
-export function registerQDashTools(pi: QDashToolRegistrar): void {
+/**
+ * Register every pi-qdash tool with `pi`, in the order pi lists them. `feedback: false` leaves
+ * out `qdash_give_feedback`, for a deployment that turned it off.
+ */
+export function registerQDashTools(pi: QDashToolRegistrar, options: { feedback?: boolean } = {}): void {
   registerCurrentTimeTool(pi);
   registerTaskKnowledgeTool(pi, { makeClient });
   registerTaskResultEvidenceTool(pi, { makeClient });
@@ -129,6 +133,7 @@ export function registerQDashTools(pi: QDashToolRegistrar): void {
   registerExecutionAndResultTools(pi);
   registerAgentSessionTools(pi);
   registerForumTools(pi);
+  if (options.feedback !== false) registerFeedbackTool(pi);
   registerAgentCandidateCommitTools(pi);
   registerFigureAndEvidenceTools(pi);
   registerCalibrationReportTools(pi);
@@ -144,8 +149,9 @@ export function registerQDashTools(pi: QDashToolRegistrar): void {
  *
  * `hostWriteApproval` passes an approval the host's own UI collected for this
  * one reviewed write (`HOST_WRITE_APPROVAL_KEY`); only host code sets it, never
- * a tool argument. `onUpdate` receives the partial results a tool reports while
- * it runs.
+ * a tool argument. `feedbackHost` gives `qdash_give_feedback` the client it
+ * reports for, a way to ask the user, and the host's limit (`HOST_FEEDBACK_KEY`). `onUpdate` receives the partial
+ * results a tool reports while it runs.
  */
 export function runHeadlessQDashTool(
   tool: QDashToolDefinition,
@@ -155,6 +161,7 @@ export function runHeadlessQDashTool(
     signal?: AbortSignal;
     hostName: string;
     hostWriteApproval?: HostWriteApproval;
+    feedbackHost?: FeedbackHost;
     onUpdate?: AgentToolUpdateCallback<unknown>;
   },
 ): Promise<AgentToolResult<unknown>> {
@@ -162,6 +169,7 @@ export function runHeadlessQDashTool(
   Object.assign(context, {
     [HOST_NAME_KEY]: options.hostName,
     ...(options.hostWriteApproval ? { [HOST_WRITE_APPROVAL_KEY]: options.hostWriteApproval } : {}),
+    ...(options.feedbackHost ? { [HOST_FEEDBACK_KEY]: options.feedbackHost } : {}),
   });
   // Every QDash request of the call carries the signal, so cancelling it aborts them in flight.
   return runWithQDashAbortSignal(options.signal, () =>

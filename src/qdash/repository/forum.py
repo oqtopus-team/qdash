@@ -8,13 +8,25 @@ from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.forum import FORUM_THREAD_STATUSES, ForumCounterDocument, ForumPostDocument
+from qdash.dbmodel.forum import (
+    FORUM_THREAD_STATUSES,
+    AgentFeedbackMetadata,
+    ForumCounterDocument,
+    ForumPostDocument,
+)
 
-__all__ = ["FORUM_THREAD_STATUSES", "ForumPostRecord", "MongoForumPostRepository"]
+__all__ = [
+    "FORUM_THREAD_STATUSES",
+    "AgentFeedbackRecord",
+    "ForumPostRecord",
+    "MongoForumPostRepository",
+]
 
-# The stored forum post this repository returns and accepts. Services name it through this
-# alias so they depend on the repository's contract, not on the persistence model.
+# The stored forum post, and the agent feedback on it, this repository returns and accepts.
+# Services name them through these aliases so they depend on the repository's contract, not on
+# the persistence model.
 ForumPostRecord: TypeAlias = ForumPostDocument
+AgentFeedbackRecord: TypeAlias = AgentFeedbackMetadata
 
 
 def _live_replies_query(project_id: str, root_id: str) -> dict[str, Any]:

@@ -14130,6 +14130,219 @@
         }
       }
     },
+    "/forum/agent-feedback/policy": {
+      "get": {
+        "tags": [
+          "forum"
+        ],
+        "summary": "Get your agent feedback policy",
+        "description": "Get whether the user's own agents may post feedback in the active project.",
+        "operationId": "getAgentFeedbackPolicy",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentFeedbackPolicyResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "forum"
+        ],
+        "summary": "Update your agent feedback policy",
+        "description": "Set whether the user's own agents may post feedback in the active project.\n\nAny member may set their own mode; it does not affect other members.",
+        "operationId": "updateAgentFeedbackPolicy",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentFeedbackPolicyUpdate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentFeedbackPolicyResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The user has no membership in the project to store it on",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/forum/agent-feedback": {
+      "post": {
+        "tags": [
+          "forum"
+        ],
+        "summary": "Record agent feedback as a forum thread",
+        "description": "Open a forum thread, authored by QDash, for product feedback an agent reports.",
+        "operationId": "createAgentFeedback",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AgentFeedbackCreate"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentFeedbackResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The user turned feedback off, or did not approve this report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Hourly or daily feedback limit of the user exceeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/forum/posts/{post_id}": {
       "get": {
         "tags": [
@@ -27141,6 +27354,315 @@
         ],
         "title": "AgentEvaluationMode",
         "description": "Whether the session's results are evaluated with the calibration evaluator.\n\nThe evaluator (qcal_evaluate from pi-qcaleval) is optional and separate from the task's\nown completion checks and any numeric gates. In every mode an evaluation that exists for\na result must support an update: a failed, pending, disputed, or negative one blocks it."
+      },
+      "AgentFeedbackCreate": {
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "bug",
+              "missing_capability",
+              "confusing_description",
+              "ambiguous_response",
+              "inefficient_workflow",
+              "documentation",
+              "feature_request"
+            ],
+            "title": "Category",
+            "description": "Kind of feedback"
+          },
+          "objective": {
+            "type": "string",
+            "maxLength": 300,
+            "minLength": 5,
+            "title": "Objective",
+            "description": "What the agent was trying to do"
+          },
+          "problem": {
+            "type": "string",
+            "maxLength": 2000,
+            "minLength": 10,
+            "title": "Problem",
+            "description": "What went wrong or is missing in QDash"
+          },
+          "suggestion": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 1000
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Suggestion",
+            "description": "How QDash could improve"
+          },
+          "related_tools": {
+            "items": {
+              "type": "string",
+              "maxLength": 64,
+              "minLength": 1
+            },
+            "type": "array",
+            "maxItems": 10,
+            "title": "Related Tools",
+            "description": "Names of the tools involved"
+          },
+          "client_name": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Client Name",
+            "description": "Agent client, as name or name/version"
+          },
+          "mcp_version": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 64
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Version",
+            "description": "Version of the QDash MCP server"
+          },
+          "environment": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 128
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Environment",
+            "description": "Host that ran the tool, such as qdash-mcp or pi"
+          },
+          "approved_by_user": {
+            "type": "boolean",
+            "title": "Approved By User",
+            "description": "Whether the user explicitly approved this specific report (required when their mode is 'ask')",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "objective",
+          "problem"
+        ],
+        "title": "AgentFeedbackCreate",
+        "description": "Product feedback about QDash, or its agent tools, that an agent reports."
+      },
+      "AgentFeedbackPolicyResponse": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "ask",
+              "auto"
+            ],
+            "title": "Mode",
+            "description": "Mode in effect: user_mode, or off when the deployment disables feedback"
+          },
+          "user_mode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "ask",
+              "auto"
+            ],
+            "title": "User Mode",
+            "description": "Mode the user chose for this project; ask until they choose one"
+          },
+          "deployment_enabled": {
+            "type": "boolean",
+            "title": "Deployment Enabled",
+            "description": "Whether the deployment takes agent feedback (QDASH_MCP_FEEDBACK)"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode",
+          "user_mode",
+          "deployment_enabled"
+        ],
+        "title": "AgentFeedbackPolicyResponse",
+        "description": "Whether the user's agents may post feedback in the project."
+      },
+      "AgentFeedbackPolicyUpdate": {
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "off",
+              "ask",
+              "auto"
+            ],
+            "title": "Mode",
+            "description": "off refuses reports of the user's agents, ask needs the user's approval of each, and auto takes them without one"
+          }
+        },
+        "type": "object",
+        "required": [
+          "mode"
+        ],
+        "title": "AgentFeedbackPolicyUpdate",
+        "description": "Request schema for the user's own agent feedback mode in the project."
+      },
+      "AgentFeedbackResponse": {
+        "properties": {
+          "post_id": {
+            "type": "string",
+            "title": "Post Id",
+            "description": "Forum post document ID of the thread"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "bug",
+              "missing_capability",
+              "confusing_description",
+              "ambiguous_response",
+              "inefficient_workflow",
+              "documentation",
+              "feature_request"
+            ],
+            "title": "Category",
+            "description": "Kind of feedback"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint",
+            "description": "Hash that equal reports share"
+          },
+          "occurrence_count": {
+            "type": "integer",
+            "title": "Occurrence Count",
+            "description": "Reports the thread stands for"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "investigating",
+              "identified",
+              "resolved"
+            ],
+            "title": "Status",
+            "description": "Thread workflow status"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At",
+            "description": "When the thread was created"
+          }
+        },
+        "type": "object",
+        "required": [
+          "post_id",
+          "category",
+          "fingerprint",
+          "occurrence_count",
+          "status",
+          "created_at"
+        ],
+        "title": "AgentFeedbackResponse",
+        "description": "The forum thread that records an agent's feedback."
+      },
+      "AgentFeedbackSummary": {
+        "properties": {
+          "category": {
+            "type": "string",
+            "enum": [
+              "bug",
+              "missing_capability",
+              "confusing_description",
+              "ambiguous_response",
+              "inefficient_workflow",
+              "documentation",
+              "feature_request"
+            ],
+            "title": "Category",
+            "description": "Kind of feedback"
+          },
+          "fingerprint": {
+            "type": "string",
+            "title": "Fingerprint",
+            "description": "Hash that equal reports share"
+          },
+          "occurrence_count": {
+            "type": "integer",
+            "title": "Occurrence Count",
+            "description": "Reports this thread stands for",
+            "default": 1
+          },
+          "first_reported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "First Reported At",
+            "description": "When it was first reported"
+          },
+          "last_reported_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Last Reported At",
+            "description": "When it was last reported"
+          },
+          "related_tools": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Related Tools",
+            "description": "Names of the tools involved"
+          },
+          "linked_issue_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Linked Issue Url",
+            "description": "Issue that tracks it"
+          },
+          "resolved_in_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Resolved In Version",
+            "description": "QDash version that resolved it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "category",
+          "fingerprint",
+          "first_reported_at",
+          "last_reported_at"
+        ],
+        "title": "AgentFeedbackSummary",
+        "description": "The agent feedback a forum thread was opened for."
       },
       "AgentForumThreadStatus": {
         "type": "string",
@@ -41702,7 +42224,7 @@
               }
             ],
             "title": "User Id",
-            "description": "Post author user ID"
+            "description": "Post author user ID. On an agent feedback thread, which QDash authors, it identifies the reporter, for rate limiting and withdrawal."
           },
           "username": {
             "type": "string",
@@ -41879,6 +42401,17 @@
             "title": "Is Ai Reply",
             "description": "Whether this reply was generated by AI",
             "default": false
+          },
+          "agent_feedback": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentFeedbackSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Agent feedback QDash opened this thread for"
           },
           "created_at": {
             "type": "string",

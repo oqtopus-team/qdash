@@ -10,6 +10,7 @@ from pymongo import IndexModel
 from qdash.dbmodel.agent_session import AgentActionDocument
 from qdash.dbmodel.coupling import CouplingDocument
 from qdash.dbmodel.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.forum import ForumPostDocument
 from qdash.dbmodel.provenance import ParameterVersionDocument
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
@@ -58,6 +59,13 @@ def test_optional_lookup_keys_use_a_partial_string_index(model: type[Document], 
 
     assert spec["partialFilterExpression"] == {field: {"$type": "string"}}
     assert "sparse" not in spec
+
+
+def test_agent_feedback_index_holds_feedback_threads_only() -> None:
+    key = (("project_id", 1), ("agent_feedback.fingerprint", 1), ("status", 1), ("is_deleted", 1))
+    spec = _specs(ForumPostDocument)[key]
+
+    assert spec["partialFilterExpression"] == {"agent_feedback.fingerprint": {"$type": "string"}}
 
 
 def test_stale_metric_index_without_project_is_gone() -> None:

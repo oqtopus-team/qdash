@@ -14,6 +14,7 @@ import {
   setQDashContext,
 } from "../.test-dist/lib/context/qdash-context.js";
 import {
+  FEEDBACK_TOOL_NAMES,
   NESTED_PROPOSAL_TOOL_NAMES,
   NESTED_READ_TOOL_NAMES,
   REMOTE_FIGURE_READ_TOOL_NAMES,
@@ -92,12 +93,23 @@ test("the remote read list holds no write, session-granted write, proposal, or r
   assert.match(remoteRefusalMessage("qdash_unknown"), /audited read-only tools only/);
 });
 
-test("remote tool kinds: read-only by default; writes, waits, and the proposal only when enabled", () => {
+test("remote tool kinds: reads and feedback by default; writes, waits, and the proposal only when enabled", () => {
   const tools = collectQDashTools();
   for (const name of tools.keys()) {
-    // Without the opt-in, exactly the Phase 1 read set.
-    assert.equal(isRemoteAllowedTool(name), isRemoteReadTool(name), name);
-    assert.equal(remoteToolKind(name, { enableWrites: false }), isRemoteReadTool(name) ? "read" : undefined, name);
+    // Without the opt-in, exactly the read set and feedback.
+    const kind = isRemoteReadTool(name) ? "read" : FEEDBACK_TOOL_NAMES.includes(name) ? "feedback" : undefined;
+    assert.equal(isRemoteAllowedTool(name), kind !== undefined, name);
+    assert.equal(remoteToolKind(name, { enableWrites: false }), kind, name);
+  }
+  for (const name of FEEDBACK_TOOL_NAMES) {
+    assert.ok(tools.has(name), name);
+    assert.equal(isRemoteReadTool(name), false, name);
+    assert.ok(!REVIEWED_WRITE_TOOL_NAMES.includes(name), name);
+    for (const enableWrites of [true, false]) {
+      assert.equal(remoteToolKind(name, { enableWrites }), "feedback", name);
+      assert.equal(remoteToolKind(name, { enableWrites, enableFeedback: false }), undefined, name);
+      assert.match(remoteRefusalMessage(name, { enableWrites, enableFeedback: false }), /turned off on this server/);
+    }
   }
   const on = { enableWrites: true };
   for (const name of REMOTE_READ_TOOL_NAMES) assert.equal(remoteToolKind(name, on), "read", name);

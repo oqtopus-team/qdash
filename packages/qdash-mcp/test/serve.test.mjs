@@ -39,6 +39,7 @@ const config = (overrides = {}) => ({
   baseUrl: qdash.baseUrl,
   enableWrites: true,
   enableCodeMode: true,
+  enableFeedback: true,
   ...overrides,
 });
 
@@ -57,6 +58,7 @@ test("parseServeArgs: options win over QDASH_MCP_*, which win over PORT and the 
     baseUrl: BASE.QDASH_BASE_URL,
     enableWrites: true,
     enableCodeMode: true,
+    enableFeedback: true,
   });
   assert.equal(parsed([], { PORT: "9000" }).port, 9000);
   const env = { PORT: "9000", QDASH_MCP_PORT: "9001", QDASH_MCP_HOST: "::1" };
@@ -66,11 +68,13 @@ test("parseServeArgs: options win over QDASH_MCP_*, which win over PORT and the 
   const optedOut = parsed([], {
     QDASH_MCP_READ_ONLY: "true",
     QDASH_MCP_CODE_MODE: "0",
+    QDASH_MCP_FEEDBACK: "False",
     QDASH_WEB_URL: "https://qdash.example",
     ENV: " lab-01 ",
   });
   assert.equal(optedOut.enableWrites, false);
   assert.equal(optedOut.enableCodeMode, false);
+  assert.equal(optedOut.enableFeedback, false);
   assert.equal(optedOut.webUrl, "https://qdash.example");
   assert.equal(optedOut.environment, "lab-01");
   const prefixed = "https://web.example/qdash";

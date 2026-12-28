@@ -15,12 +15,13 @@ import type { Readable, Writable } from "node:stream";
 
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { QDash, QDashConfigError, type QDashConfig } from "@oqtopus-team/qdash-sdk";
+import { QDash, QDashConfigError } from "@oqtopus-team/qdash-sdk";
 import {
   connectionConfig,
   connectionSource,
   type ConnectionParams,
 } from "@oqtopus-team/pi-qdash/extensions/lib/connection/connection.ts";
+import { configSecrets } from "@oqtopus-team/pi-qdash/extensions/lib/connection/connection-secrets.ts";
 import { errorText } from "@oqtopus-team/pi-qdash/extensions/lib/connection/errors.ts";
 import { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connection/qdash-connection.ts";
 
@@ -28,10 +29,13 @@ import type { ServerAssets } from "./assets.ts";
 import { scrubSecrets } from "./auth.ts";
 import { environmentSecrets, secretTrackingFetch, StdioDiagnostics } from "./diagnostics.ts";
 import { codeModeByEnv, type CodeModeOptions } from "./code-mode.ts";
+import { feedbackByEnv } from "./feedback.ts";
 import { createQDashMcpServer } from "./mcp-server.ts";
 import { loadSkillResources, type SkillResources } from "./resources.ts";
 import { remoteToolCatalog } from "./tools.ts";
 import { readOnlyByEnv } from "./write-mode.ts";
+
+export { configSecrets };
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -47,12 +51,16 @@ configuration. Each reviewed write runs only after you approve it in your MCP cl
   --config <path>   Config file: a .toml file shared with the QDash SDKs, or a legacy INI
                     config.ini (default: ~/.config/qdash/config.toml, else config.ini)
   --use-env         Connect with the QDASH_* environment variables instead of a config file
-  --read-only       Offer the read-only tools only (also QDASH_MCP_READ_ONLY=1 or true)
+  --read-only       Offer the read-only tools (also QDASH_MCP_READ_ONLY=1 or true), plus
+                    qdash_give_feedback unless QDASH_MCP_FEEDBACK=0
   --no-code-mode    Leave out qdash_search and qdash_execute, which run read-only analysis
                     scripts in a sandbox (also QDASH_MCP_CODE_MODE=0 or false)
   --help            Show this help
 
 qdash-mcp serve runs the Streamable HTTP server instead; see qdash-mcp serve --help.
+
+QDASH_MCP_FEEDBACK=0 or false leaves out qdash_give_feedback, which reports problems with QDash
+itself as Forum threads and is the only write --read-only keeps.
 
 Without options, QDASH_BASE_URL in the environment selects the environment; otherwise the
 default config file and profile are used.
@@ -133,14 +141,6 @@ export interface LocalQDash {
   readonly webUrl?: string;
 }
 
-/** The credentials of `config` that output must never show. */
-export function configSecrets(config: QDashConfig, env: Environment): string[] {
-  const password = config.username && config.passwordEnv ? env[config.passwordEnv] : undefined;
-  return [config.apiToken, config.cfAccessClientSecret, password].filter(
-    (secret): secret is string => typeof secret === "string" && secret.length > 0,
-  );
-}
-
 /**
  * Resolve the connection of `params` with pi-qdash's loader, as pi CLI would. `fetch` is for
  * tests and custom transports; the built-in one is used otherwise. Either way, requests go
@@ -172,7 +172,7 @@ export async function resolveLocalQDash(
   return {
     // A connection built from the resolved config: inside the tools' connection scope,
     // pi-qdash's own loader returns the scope's connection, so it cannot be called here.
-    connect: async () => new QDashConnection(new QDash(config, sessionOptions)),
+    connect: async () => new QDashConnection(new QDash(config, sessionOptions), secrets),
     secrets,
     source: connectionSource(params, env),
     ...(webUrl ? { webUrl } : {}),
@@ -193,6 +193,8 @@ export function createQDashStdioServer(
     enableWrites?: boolean;
     /** Offer Code Mode's `qdash_search` and `qdash_execute` (default true). */
     enableCodeMode?: boolean;
+    /** Offer `qdash_give_feedback` (default true), read-only as well. */
+    enableFeedback?: boolean;
     /** Code Mode's limits and sandbox loader; read only with `enableCodeMode`. */
     codeMode?: CodeModeOptions;
     /** How often a wait reports that it still waits (default 15 s). */
@@ -206,6 +208,7 @@ export function createQDashStdioServer(
   const catalog = remoteToolCatalog(undefined, {
     enableWrites: options.enableWrites !== false,
     enableCodeMode: options.enableCodeMode !== false,
+    enableFeedback: options.enableFeedback !== false,
     ...(options.codeMode ? { codeMode: options.codeMode } : {}),
   });
   return createQDashMcpServer(catalog, options.skills ?? loadSkillResources(options.skillsDir), {
@@ -269,6 +272,7 @@ export async function runStdio(argv: readonly string[], io: StdioIo): Promise<nu
     log: (message) => diagnostics.write(`${message}\n`),
     enableWrites,
     enableCodeMode,
+    enableFeedback: feedbackByEnv(io.env),
     ...io.assets,
   });
   const transport = new StdioServerTransport(io.stdin, io.stdout);

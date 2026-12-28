@@ -9,12 +9,13 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import {
   CONNECTION_ARGUMENT_NAMES,
+  FEEDBACK_TOOL_NAMES,
   NESTED_PROPOSAL_TOOL_NAMES,
   REMOTE_READ_TOOL_NAMES,
   REMOTE_REFUSED_READ_TOOL_NAMES,
   REVIEWED_WRITE_TOOL_NAMES,
   SESSION_GRANTED_WRITE_TOOL_NAMES,
-  isRemoteReadTool,
+  isRemoteAllowedTool,
 } from "@oqtopus-team/pi-qdash/extensions/lib/policy/tool-policy.ts";
 import { collectQDashTools } from "@oqtopus-team/pi-qdash/extensions/tools/register-tools.ts";
 
@@ -51,6 +52,12 @@ const WRITE_LIKE = [
   ...NESTED_PROPOSAL_TOOL_NAMES,
   ...REMOTE_REFUSED_READ_TOOL_NAMES,
 ];
+
+const OFFERED = new Set([
+  ...REMOTE_READ_TOOL_NAMES,
+  ...CODE_MODE_TOOL_NAMES,
+  ...FEEDBACK_TOOL_NAMES,
+]);
 
 /** Every request the fake QDash API received, with the credentials it carried. */
 const upstreamRequests = [];
@@ -267,28 +274,29 @@ test("GET and DELETE are 405 in this stateless server, and a foreign Origin is 4
   assert.equal(foreign.status, 403);
 });
 
-test("initialize and tools/list offer exactly the policy's read tools, read-only and without connection arguments", async () => {
+test("initialize and tools/list offer exactly the policy's read tools and feedback, without connection arguments", async () => {
   const client = await connect(alice);
   try {
     assert.equal(client.getServerVersion().name, "qdash");
     assert.ok(client.getServerCapabilities().tools);
     assert.ok(client.getServerCapabilities().resources);
-    assert.match(client.getInstructions(), /only reads/);
+    assert.match(client.getInstructions(), /Every tool but qdash_give_feedback only reads/);
 
     const { tools } = await client.listTools();
     const names = tools.map((tool) => tool.name);
     // Code Mode is on by default: its two read-only tools join the policy's reads.
-    assert.deepEqual(new Set(names), new Set([...REMOTE_READ_TOOL_NAMES, ...CODE_MODE_TOOL_NAMES]));
+    assert.deepEqual(new Set(names), OFFERED);
     assert.equal(names.length, new Set(names).size);
     for (const name of WRITE_LIKE) assert.ok(!names.includes(name), name);
     for (const tool of tools) {
+      const reads = !FEEDBACK_TOOL_NAMES.includes(tool.name);
       assert.deepEqual(
         { ...tool.annotations, title: undefined },
         {
           title: undefined,
-          readOnlyHint: true,
+          readOnlyHint: reads,
           destructiveHint: false,
-          idempotentHint: true,
+          idempotentHint: reads,
           openWorldHint: false,
         },
         tool.name,
@@ -310,7 +318,7 @@ test("initialize and tools/list offer exactly the policy's read tools, read-only
 test("tool parity: the offered tools are pi-qdash's own definitions, selected by tool-policy.ts alone", async () => {
   const definitions = collectQDashTools();
   const expected = [
-    ...[...definitions.keys()].filter((name) => isRemoteReadTool(name)),
+    ...[...definitions.keys()].filter((name) => isRemoteAllowedTool(name)),
     ...CODE_MODE_TOOL_NAMES,
   ];
   const client = await connect(alice);
@@ -325,7 +333,11 @@ test("tool parity: the offered tools are pi-qdash's own definitions, selected by
       const definition = definitions.get(tool.name);
       // Code Mode's tools are this server's own (code-mode.test.mjs covers them).
       if (CODE_MODE_TOOL_NAMES.includes(tool.name)) continue;
-      assert.equal(tool.description, describeRemoteTool(definition), tool.name);
+      assert.equal(
+        tool.description,
+        describeRemoteTool(definition, (name) => isRemoteAllowedTool(name)),
+        tool.name,
+      );
       assert.ok(tool.description.startsWith(definition.description.trimEnd()), tool.name);
       assert.equal(tool.title, definition.label, tool.name);
       const own = Object.keys(definition.parameters.properties ?? {}).filter(
@@ -335,7 +347,7 @@ test("tool parity: the offered tools are pi-qdash's own definitions, selected by
     }
     // Every tool pi-qdash registers is either offered or refused: none falls in between.
     for (const name of definitions.keys()) {
-      if (isRemoteReadTool(name)) continue;
+      if (isRemoteAllowedTool(name)) continue;
       const result = await client.callTool({ name, arguments: {} });
       assert.equal(result.isError, true, name);
     }
@@ -570,7 +582,6 @@ test("links in remote results use the configured web URL; QDASH_WEB_URL is never
   }
 });
 
-const OFFERED = new Set([...REMOTE_READ_TOOL_NAMES, ...CODE_MODE_TOOL_NAMES]);
 const toolReferences = (text) =>
   [...text.matchAll(/\b(?:qdash|qcal)_[a-z0-9_]+\b/g)].map(([name]) => name);
 

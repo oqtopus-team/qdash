@@ -194,7 +194,8 @@ export function hasGateApproval(toolCallId: string): boolean {
   return gateApprovals.has(toolCallId);
 }
 
-function hostApproved(ctx: WriteApprovalContext | undefined, toolName: string, toolCallId: string): boolean {
+/** Whether the host's own UI approved exactly this call (`HOST_WRITE_APPROVAL_KEY`). */
+export function hostApproved(ctx: WriteApprovalContext | undefined, toolName: string, toolCallId: string): boolean {
   const approval = ctx?.[HOST_WRITE_APPROVAL_KEY];
   return (
     typeof approval === "object" &&

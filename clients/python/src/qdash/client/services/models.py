@@ -602,6 +602,238 @@ class AgentEvaluationMode(StrEnum):
     required = "required"
 
 
+class Category(StrEnum):
+    """
+    Kind of feedback
+    """
+
+    bug = "bug"
+    missing_capability = "missing_capability"
+    confusing_description = "confusing_description"
+    ambiguous_response = "ambiguous_response"
+    inefficient_workflow = "inefficient_workflow"
+    documentation = "documentation"
+    feature_request = "feature_request"
+
+
+class Suggestion(RootModel[str]):
+    root: Annotated[str, Field(max_length=1000, title="Suggestion")]
+    """
+    How QDash could improve
+    """
+
+
+class RelatedTool(RootModel[str]):
+    root: Annotated[str, Field(max_length=64, min_length=1)]
+
+
+class ClientName(RootModel[str]):
+    root: Annotated[str, Field(max_length=128, title="Client Name")]
+    """
+    Agent client, as name or name/version
+    """
+
+
+class McpVersion(RootModel[str]):
+    root: Annotated[str, Field(max_length=64, title="Mcp Version")]
+    """
+    Version of the QDash MCP server
+    """
+
+
+class Environment(RootModel[str]):
+    root: Annotated[str, Field(max_length=128, title="Environment")]
+    """
+    Host that ran the tool, such as qdash-mcp or pi
+    """
+
+
+class AgentFeedbackCreate(BaseModel):
+    """
+    Product feedback about QDash, or its agent tools, that an agent reports.
+    """
+
+    category: Annotated[Category, Field(title="Category")]
+    """
+    Kind of feedback
+    """
+    objective: Annotated[str, Field(max_length=300, min_length=5, title="Objective")]
+    """
+    What the agent was trying to do
+    """
+    problem: Annotated[str, Field(max_length=2000, min_length=10, title="Problem")]
+    """
+    What went wrong or is missing in QDash
+    """
+    suggestion: Annotated[Suggestion | None, Field(title="Suggestion")] = None
+    """
+    How QDash could improve
+    """
+    related_tools: Annotated[
+        list[RelatedTool] | None, Field(max_length=10, title="Related Tools")
+    ] = None
+    """
+    Names of the tools involved
+    """
+    client_name: Annotated[ClientName | None, Field(title="Client Name")] = None
+    """
+    Agent client, as name or name/version
+    """
+    mcp_version: Annotated[McpVersion | None, Field(title="Mcp Version")] = None
+    """
+    Version of the QDash MCP server
+    """
+    environment: Annotated[Environment | None, Field(title="Environment")] = None
+    """
+    Host that ran the tool, such as qdash-mcp or pi
+    """
+    approved_by_user: Annotated[bool, Field(title="Approved By User")] = False
+    """
+    Whether the user explicitly approved this specific report (required when their mode is 'ask')
+    """
+
+
+class Mode(StrEnum):
+    """
+    Mode in effect: user_mode, or off when the deployment disables feedback
+    """
+
+    off = "off"
+    ask = "ask"
+    auto = "auto"
+
+
+class UserMode(StrEnum):
+    """
+    Mode the user chose for this project; ask until they choose one
+    """
+
+    off = "off"
+    ask = "ask"
+    auto = "auto"
+
+
+class AgentFeedbackPolicyResponse(BaseModel):
+    """
+    Whether the user's agents may post feedback in the project.
+    """
+
+    mode: Annotated[Mode, Field(title="Mode")]
+    """
+    Mode in effect: user_mode, or off when the deployment disables feedback
+    """
+    user_mode: Annotated[UserMode, Field(title="User Mode")]
+    """
+    Mode the user chose for this project; ask until they choose one
+    """
+    deployment_enabled: Annotated[bool, Field(title="Deployment Enabled")]
+    """
+    Whether the deployment takes agent feedback (QDASH_MCP_FEEDBACK)
+    """
+
+
+class Mode1(StrEnum):
+    """
+    off refuses reports of the user's agents, ask needs the user's approval of each, and auto takes them without one
+    """
+
+    off = "off"
+    ask = "ask"
+    auto = "auto"
+
+
+class AgentFeedbackPolicyUpdate(BaseModel):
+    """
+    Request schema for the user's own agent feedback mode in the project.
+    """
+
+    mode: Annotated[Mode1, Field(title="Mode")]
+    """
+    off refuses reports of the user's agents, ask needs the user's approval of each, and auto takes them without one
+    """
+
+
+class Status1(StrEnum):
+    """
+    Thread workflow status
+    """
+
+    open = "open"
+    investigating = "investigating"
+    identified = "identified"
+    resolved = "resolved"
+
+
+class AgentFeedbackResponse(BaseModel):
+    """
+    The forum thread that records an agent's feedback.
+    """
+
+    post_id: Annotated[str, Field(title="Post Id")]
+    """
+    Forum post document ID of the thread
+    """
+    category: Annotated[Category, Field(title="Category")]
+    """
+    Kind of feedback
+    """
+    fingerprint: Annotated[str, Field(title="Fingerprint")]
+    """
+    Hash that equal reports share
+    """
+    occurrence_count: Annotated[int, Field(title="Occurrence Count")]
+    """
+    Reports the thread stands for
+    """
+    status: Annotated[Status1, Field(title="Status")]
+    """
+    Thread workflow status
+    """
+    created_at: Annotated[AwareDatetime, Field(title="Created At")]
+    """
+    When the thread was created
+    """
+
+
+class AgentFeedbackSummary(BaseModel):
+    """
+    The agent feedback a forum thread was opened for.
+    """
+
+    category: Annotated[Category, Field(title="Category")]
+    """
+    Kind of feedback
+    """
+    fingerprint: Annotated[str, Field(title="Fingerprint")]
+    """
+    Hash that equal reports share
+    """
+    occurrence_count: Annotated[int, Field(title="Occurrence Count")] = 1
+    """
+    Reports this thread stands for
+    """
+    first_reported_at: Annotated[AwareDatetime, Field(title="First Reported At")]
+    """
+    When it was first reported
+    """
+    last_reported_at: Annotated[AwareDatetime, Field(title="Last Reported At")]
+    """
+    When it was last reported
+    """
+    related_tools: Annotated[list[str] | None, Field(title="Related Tools")] = None
+    """
+    Names of the tools involved
+    """
+    linked_issue_url: Annotated[str | None, Field(title="Linked Issue Url")] = None
+    """
+    Issue that tracks it
+    """
+    resolved_in_version: Annotated[str | None, Field(title="Resolved In Version")] = None
+    """
+    QDash version that resolved it
+    """
+
+
 class AgentForumThreadStatus(StrEnum):
     """
     Progress of the Forum thread QDash opens for one intervention.
@@ -1566,7 +1798,7 @@ class CalibrationExperimentStage(StrEnum):
     confirmation = "confirmation"
 
 
-class Status1(StrEnum):
+class Status2(StrEnum):
     disabled = "disabled"
     synced = "synced"
     failed = "failed"
@@ -1577,7 +1809,7 @@ class CalibrationGitHubSync(BaseModel):
     GitHub synchronization result, independent of the applied calibration values.
     """
 
-    status: Annotated[Status1, Field(title="Status")] = Status1.disabled
+    status: Annotated[Status2, Field(title="Status")] = Status2.disabled
     commit: Annotated[str | None, Field(title="Commit")] = None
     message: Annotated[str, Field(title="Message")] = ""
 
@@ -1931,7 +2163,7 @@ class ChipConfigOptions(BaseModel):
     """
 
 
-class Status2(StrEnum):
+class Status3(StrEnum):
     created = "created"
     existing = "existing"
     skipped = "skipped"
@@ -1942,7 +2174,7 @@ class ChipConfigResult(BaseModel):
     Outcome of creating the chip's configuration directory.
     """
 
-    status: Annotated[Status2, Field(title="Status")]
+    status: Annotated[Status3, Field(title="Status")]
     path: Annotated[str, Field(title="Path")]
     source_system_id: Annotated[str | None, Field(title="Source System Id")] = None
     backend: Annotated[str | None, Field(title="Backend")] = None
@@ -2360,7 +2592,7 @@ class Trigger(StrEnum):
     chat = "chat"
 
 
-class Mode(StrEnum):
+class Mode2(StrEnum):
     """
     "direct" runs the evaluation tools; "planner" lets the chat planner call them
     """
@@ -2699,7 +2931,7 @@ class EvaluationCallModel(BaseModel):
     """
 
 
-class Mode1(StrEnum):
+class Mode3(StrEnum):
     maximize = "maximize"
     minimize = "minimize"
     none = "none"
@@ -2710,7 +2942,7 @@ class EvaluationConfig(BaseModel):
     Evaluation configuration for a metric.
     """
 
-    mode: Annotated[Mode1, Field(title="Mode")]
+    mode: Annotated[Mode3, Field(title="Mode")]
 
 
 class EvaluationFigureModel(BaseModel):
@@ -2736,7 +2968,7 @@ class EvaluationFigureModel(BaseModel):
     """
 
 
-class Status3(StrEnum):
+class Status4(StrEnum):
     pending = "pending"
     running = "running"
     completed = "completed"
@@ -2869,12 +3101,12 @@ class Trigger1(StrEnum):
     chat = "chat"
 
 
-class Mode2(StrEnum):
+class Mode4(StrEnum):
     direct = "direct"
     planner = "planner"
 
 
-class Status4(StrEnum):
+class Status5(StrEnum):
     running = "running"
     completed = "completed"
     interrupted = "interrupted"
@@ -3444,7 +3676,7 @@ class FileTreeNode(BaseModel):
     children: Annotated[list[FileTreeNode] | None, Field(title="Children")] = None
 
 
-class Status5(StrEnum):
+class Status6(StrEnum):
     """
     resolved: every run and step was read from literals. unresolved: the source decides its steps at run time; reason says why. invalid: manual rounds that cannot run were found; execution would fail before measuring.
     """
@@ -3709,7 +3941,7 @@ class FormatSourceRequest(BaseModel):
     """
 
 
-class Status6(StrEnum):
+class Status7(StrEnum):
     """
     formatted: source differs from the input; unchanged: the input is already formatted; syntax_error: the input cannot be parsed and is returned as given
     """
@@ -3724,7 +3956,7 @@ class FormatSourceResponse(BaseModel):
     The source formatted with Ruff, or the input unchanged when it cannot be parsed.
     """
 
-    status: Annotated[Status6, Field(title="Status")]
+    status: Annotated[Status7, Field(title="Status")]
     """
     formatted: source differs from the input; unchanged: the input is already formatted; syntax_error: the input cannot be parsed and is returned as given
     """
@@ -4000,7 +4232,7 @@ class AssigneeUsername(RootModel[str]):
     """
 
 
-class Status7(StrEnum):
+class Status8(StrEnum):
     """
     Thread workflow status
     """
@@ -4087,7 +4319,7 @@ class ForumPostCreate(BaseModel):
     """
     Assigned project member username
     """
-    status: Annotated[Status7, Field(title="Status")] = Status7.open
+    status: Annotated[Status8, Field(title="Status")] = Status8.open
     """
     Thread workflow status
     """
@@ -4120,7 +4352,7 @@ class Number(RootModel[int]):
     """
 
 
-class Category(RootModel[str]):
+class Category3(RootModel[str]):
     root: Annotated[
         str,
         Field(
@@ -4149,7 +4381,7 @@ class AssigneeUsername1(RootModel[str]):
     """
 
 
-class Status9(StrEnum):
+class Status10(StrEnum):
     """
     Updated thread workflow status
     """
@@ -4193,7 +4425,7 @@ class ForumPostUpdate(BaseModel):
     Request schema for updating a forum post.
     """
 
-    category: Annotated[Category | None, Field(title="Category")] = None
+    category: Annotated[Category3 | None, Field(title="Category")] = None
     """
     Updated forum category key for root threads
     """
@@ -4217,7 +4449,7 @@ class ForumPostUpdate(BaseModel):
     """
     Updated assigned project member username
     """
-    status: Annotated[Status9 | None, Field(title="Status")] = None
+    status: Annotated[Status10 | None, Field(title="Status")] = None
     """
     Updated thread workflow status
     """
@@ -4696,7 +4928,7 @@ class MetricCatalogEntry(BaseModel):
     description: Annotated[str, Field(title="Description")]
 
 
-class Status10(StrEnum):
+class Status11(StrEnum):
     ok = "ok"
     missing = "missing"
     empty = "empty"
@@ -4940,7 +5172,7 @@ class Revision(RootModel[int]):
     """
 
 
-class Status11(StrEnum):
+class Status12(StrEnum):
     valid = "valid"
     invalid = "invalid"
 
@@ -4998,7 +5230,7 @@ class MetricScriptValidateRequest(BaseModel):
     source: Annotated[str, Field(max_length=262144, title="Source")]
 
 
-class Status14(StrEnum):
+class Status15(StrEnum):
     """
     ok (has a value), no_data or insufficient (a gap)
     """
@@ -5033,7 +5265,7 @@ class MetricSeriesPoint(BaseModel):
     """
     Observations behind the value
     """
-    status: Annotated[Status14, Field(title="Status")]
+    status: Annotated[Status15, Field(title="Status")]
     """
     ok (has a value), no_data or insufficient (a gap)
     """
@@ -5642,7 +5874,7 @@ class PluginAgentToolInfo(BaseModel):
     """
 
 
-class Status15(StrEnum):
+class Status16(StrEnum):
     """
     enabled; disabled in config/app/plugins.yaml; built for an SDK contract this QDash cannot honor; missing a module it needs; or failing to load otherwise
     """
@@ -5690,7 +5922,7 @@ class PluginInfo(BaseModel):
     """
     The entry point or registration that provides it
     """
-    status: Annotated[Status15, Field(title="Status")]
+    status: Annotated[Status16, Field(title="Status")]
     """
     enabled; disabled in config/app/plugins.yaml; built for an SDK contract this QDash cannot honor; missing a module it needs; or failing to load otherwise
     """
@@ -6156,7 +6388,7 @@ class ProjectImportPreviewResponse(BaseModel):
     """
 
 
-class Status16(StrEnum):
+class Status17(StrEnum):
     """
     running while the import writes, failed when it stopped after writing some items
     """
@@ -6306,7 +6538,7 @@ class ProjectImportSummary(BaseModel):
     counts: ProjectImportCounts
     chip_created: Annotated[bool, Field(title="Chip Created")]
     provenance_activity_id: Annotated[str, Field(title="Provenance Activity Id")]
-    status: Annotated[Status16, Field(title="Status")] = Status16.completed
+    status: Annotated[Status17, Field(title="Status")] = Status17.completed
     """
     running while the import writes, failed when it stopped after writing some items
     """
@@ -7414,7 +7646,7 @@ class SeedImportSource(StrEnum):
     manual = "manual"
 
 
-class Status18(StrEnum):
+class Status19(StrEnum):
     new = "new"
     same = "same"
     different = "different"
@@ -7432,7 +7664,7 @@ class SeedQubitComparison(BaseModel):
     """
     Unit QDash stores the value in; empty when the stored record has none.
     """
-    status: Annotated[Status18, Field(title="Status")]
+    status: Annotated[Status19, Field(title="Status")]
 
 
 class Note(RootModel[str]):
@@ -10468,7 +10700,7 @@ class CreateEvaluationRunRequest(BaseModel):
     """
     Show the task's expert-labeled example plots before the figure (in-context examples)
     """
-    mode: Annotated[Mode, Field(title="Mode")] = Mode.direct
+    mode: Annotated[Mode2, Field(title="Mode")] = Mode2.direct
     """
     "direct" runs the evaluation tools; "planner" lets the chat planner call them
     """
@@ -10745,7 +10977,7 @@ class EvaluationItem(BaseModel):
     The task result's figures, for display
     """
     json_figure_path: Annotated[list[str] | None, Field(title="Json Figure Path")] = None
-    status: Annotated[Status3, Field(title="Status")]
+    status: Annotated[Status4, Field(title="Status")]
     requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
     started_at: Annotated[AwareDatetime | None, Field(title="Started At")] = None
     completed_at: Annotated[AwareDatetime | None, Field(title="Completed At")] = None
@@ -10820,7 +11052,7 @@ class EvaluationRunSummary(BaseModel):
     File name of that draft's zip
     """
     trigger: Annotated[Trigger1, Field(title="Trigger")]
-    mode: Annotated[Mode2, Field(title="Mode")]
+    mode: Annotated[Mode4, Field(title="Mode")]
     with_examples: Annotated[bool, Field(title="With Examples")] = False
     planner_model: Annotated[str | None, Field(title="Planner Model")] = None
     evaluation_model: Annotated[str | None, Field(title="Evaluation Model")] = None
@@ -10830,7 +11062,7 @@ class EvaluationRunSummary(BaseModel):
     requested_by: Annotated[str, Field(title="Requested By")]
     requested_at: Annotated[AwareDatetime, Field(title="Requested At")]
     completed_at: Annotated[AwareDatetime | None, Field(title="Completed At")] = None
-    status: Annotated[Status4, Field(title="Status")]
+    status: Annotated[Status5, Field(title="Status")]
     total: Annotated[int, Field(title="Total")]
     completed_count: Annotated[int, Field(title="Completed Count")]
     failed_count: Annotated[int, Field(title="Failed Count")]
@@ -11176,7 +11408,7 @@ class FlowExecutionPlanResponse(BaseModel):
     """
     Version of the saved source the plan was read from
     """
-    status: Annotated[Status5, Field(title="Status")]
+    status: Annotated[Status6, Field(title="Status")]
     """
     resolved: every run and step was read from literals. unresolved: the source decides its steps at run time; reason says why. invalid: manual rounds that cannot run were found; execution would fail before measuring.
     """
@@ -11220,7 +11452,7 @@ class ForumPostResponse(BaseModel):
     """
     user_id: Annotated[str | None, Field(title="User Id")] = None
     """
-    Post author user ID
+    Post author user ID. On an agent feedback thread, which QDash authors, it identifies the reporter, for rate limiting and withdrawal.
     """
     username: Annotated[str, Field(title="Username")]
     """
@@ -11254,7 +11486,7 @@ class ForumPostResponse(BaseModel):
     """
     Assigned project member username
     """
-    status: Annotated[Status7, Field(title="Status")] = Status7.open
+    status: Annotated[Status8, Field(title="Status")] = Status8.open
     """
     Thread workflow status
     """
@@ -11293,6 +11525,10 @@ class ForumPostResponse(BaseModel):
     is_ai_reply: Annotated[bool, Field(title="Is Ai Reply")] = False
     """
     Whether this reply was generated by AI
+    """
+    agent_feedback: AgentFeedbackSummary | None = None
+    """
+    Agent feedback QDash opened this thread for
     """
     created_at: Annotated[AwareDatetime, Field(title="Created At")]
     """
@@ -11815,7 +12051,7 @@ class MetricCell(BaseModel):
     source: Annotated[str | None, Field(title="Source")] = None
     target: Annotated[str | None, Field(title="Target")] = None
     hops: Annotated[int | None, Field(title="Hops")] = None
-    status: Annotated[Status10, Field(title="Status")]
+    status: Annotated[Status11, Field(title="Status")]
     value: Annotated[float | None, Field(title="Value")] = None
     color: Annotated[str | None, Field(title="Color")] = None
     label: Annotated[str | None, Field(title="Label")] = None
@@ -11940,7 +12176,7 @@ class MetricScriptRevision(BaseModel):
     revision: Annotated[int, Field(title="Revision")]
     source: Annotated[str, Field(title="Source")]
     created_at: Annotated[AwareDatetime, Field(title="Created At")]
-    status: Annotated[Status11, Field(title="Status")]
+    status: Annotated[Status12, Field(title="Status")]
     metrics: Annotated[list[MetricInfo] | None, Field(title="Metrics")] = None
     """
     Catalog of this revision (valid revisions only)
@@ -11957,7 +12193,7 @@ class MetricScriptSummary(BaseModel):
     name: Annotated[str, Field(title="Name")]
     description: Annotated[str, Field(title="Description")]
     visibility: Annotated[Visibility2, Field(title="Visibility")]
-    status: Annotated[Status11, Field(title="Status")]
+    status: Annotated[Status12, Field(title="Status")]
     revision: Annotated[int, Field(title="Revision")]
     active_revision: Annotated[int | None, Field(title="Active Revision")]
     metrics: Annotated[list[MetricInfo], Field(title="Metrics")]
@@ -12113,7 +12349,7 @@ class ProjectImportRecordResponse(BaseModel):
     counts: ProjectImportCounts
     chip_created: Annotated[bool, Field(title="Chip Created")]
     provenance_activity_id: Annotated[str, Field(title="Provenance Activity Id")]
-    status: Annotated[Status16, Field(title="Status")] = Status16.completed
+    status: Annotated[Status17, Field(title="Status")] = Status17.completed
     """
     running while the import writes, failed when it stopped after writing some items
     """
@@ -13923,7 +14159,7 @@ class MetricScriptResponse(BaseModel):
     name: Annotated[str, Field(title="Name")]
     description: Annotated[str, Field(title="Description")]
     visibility: Annotated[Visibility2, Field(title="Visibility")]
-    status: Annotated[Status11, Field(title="Status")]
+    status: Annotated[Status12, Field(title="Status")]
     revision: Annotated[int, Field(title="Revision")]
     active_revision: Annotated[int | None, Field(title="Active Revision")]
     metrics: Annotated[list[MetricInfo], Field(title="Metrics")]

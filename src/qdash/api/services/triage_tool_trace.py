@@ -60,13 +60,72 @@ MAX_STORED_INT = 2**63 - 1
 _SECRET_KEY = re.compile(
     r"token|password|passwd|secret|authorization|api[_-]?key|credential|cookie", re.IGNORECASE
 )
+# Start of an ASCII word, as pi-qdash's JavaScript ``\b`` has it: a credential written right after
+# Japanese text, which Python's ``\b`` counts as the same word, is found too.
+WORD_START = r"(?<![A-Za-z0-9_])"
 # Credentials written inside a string: headers, bearer tokens, key=value pairs, and URL userinfo.
 # Group 1 is the kept prefix (the name and its separator); the value after it is replaced whole.
 # A quoted value is matched to its closing quote, past escaped quotes, so spaces, semicolons,
 # and \" inside it are redacted too.
-_QUOTED = r"""(?:"(?:[^"\\\r\n]|\\.)*"?|'(?:[^'\\\r\n]|\\.)*'?)"""
-_BARE = r"""[^\s"',;&]+"""
-_SEPARATOR = r"""["']?\s*[:=]\s*"""
+# The first two forms are a quoted value inside text that was itself quoted: \\"value\\".
+QUOTED_VALUE = (
+    r"""(?:\\+"[^"\r\n]*"?|\\+'[^'\r\n]*'?"""
+    r"""|"(?:[^"\\\r\n]|\\.)*"?|'(?:[^'\\\r\n]|\\.)*'?)"""
+)
+# A value replaced before keeps the bracket that closes the object or array around it.
+BARE_VALUE = r"""(?:\[redacted\](?=[\]}])|[^\s"',;&]+)"""
+VALUE_SEPARATOR = r"""\\*["']?\s*[:=]\s*"""
+
+
+# A credential's name before an array or object, which holds its values.
+_NAMED_BRACKET = re.compile(
+    rf"{WORD_START}[A-Za-z0-9_]*(?:token|secrets?|passwords?|passwd|credentials?|authorization"
+    rf"|cookies?|(?:api[ \t_-]*|access[_-]?|private[_-]?)keys?){VALUE_SEPARATOR}(?=[\[{{])",
+    re.IGNORECASE,
+)
+
+
+def _bracket_end(text: str, start: int) -> int:
+    """The end of the array or object at *start*, or of the text when it was cut before that.
+
+    A bracket inside a quoted value does not count. A quote opens a value only where one may
+    begin, so an apostrophe does not, and may be escaped, in JSON that was itself quoted.
+    """
+    depth = backslashes = 0
+    quote: tuple[str, int] | None = None
+    value_may_begin = True
+    for index in range(start, len(text)):
+        char = text[index]
+        if char == "\\":
+            backslashes += 1
+            continue
+        escapes, backslashes = backslashes, 0
+        if quote is not None:
+            opened, level = quote
+            if char == opened and (escapes == level if level else escapes % 2 == 0):
+                quote = None
+            continue
+        if char in "\"'" and value_may_begin:
+            quote = (char, escapes)
+        elif char in "[{":
+            depth += 1
+        elif char in "]}":
+            depth -= 1
+            if depth == 0:
+                return index + 1
+        if not char.isspace():
+            value_may_begin = char in "[{,:"
+    return len(text)
+
+
+def _redact_named_brackets(text: str) -> str:
+    """``text`` with every array and object under a credential's name replaced whole."""
+    parts: list[str] = []
+    position = 0
+    while (match := _NAMED_BRACKET.search(text, position)) is not None:
+        parts += [text[position : match.end()], REDACTED]
+        position = _bracket_end(text, match.end())
+    return "".join([*parts, text[position:]])
 
 
 def _keep_prefix(match: re.Match[str]) -> str:
@@ -90,30 +149,40 @@ def _basic(match: re.Match[str]) -> str:
 _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], Callable[[re.Match[str]], str]], ...] = (
     # A URL's userinfo password: scheme://user:password@host keeps the user and the host.
     (
-        re.compile(r"\b([a-z][a-z0-9+.-]*://[^\s/?#@:]+:)[^\s/?#@]+(?=@)", re.IGNORECASE),
+        re.compile(
+            rf"{WORD_START}([a-z][a-z0-9+.-]*://[^\s/?#@:]+:)[^\s/?#@]+(?=@)", re.IGNORECASE
+        ),
         _keep_prefix,
     ),
     # A cookie header holds every cookie up to its closing quote or the end of the line.
     (
-        re.compile(rf"""(\b(?:set-)?cookie{_SEPARATOR})(?:{_QUOTED}|[^\r\n"']+)""", re.IGNORECASE),
+        re.compile(
+            rf"""({WORD_START}(?:set-)?cookie{VALUE_SEPARATOR})(?:{QUOTED_VALUE}|[^\r\n"']+)""",
+            re.IGNORECASE,
+        ),
         _keep_prefix,
     ),
     # A Digest header's parameters (username="u", response="...") run to the end of the line.
     (
         re.compile(
-            rf"""(\b(?:proxy-)?authorization{_SEPARATOR})"""
-            rf"""(?:{_QUOTED}|digest\s+[^\r\n]*|(?:(?:bearer|basic|token)\s+)?{_BARE})""",
+            rf"""({WORD_START}(?:proxy-)?authorization{VALUE_SEPARATOR})"""
+            rf"""(?:{QUOTED_VALUE}|digest\s+[^\r\n]*|(?:(?:bearer|basic|token)\s+)?{BARE_VALUE})""",
             re.IGNORECASE,
         ),
         _keep_prefix,
     ),
-    (re.compile(r"\b(bearer\s+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE), _keep_prefix),
+    (re.compile(rf"{WORD_START}(bearer\s+)[A-Za-z0-9._~+/=-]+", re.IGNORECASE), _keep_prefix),
     # A Basic credential outside a header, kept unless it decodes to user:password.
-    (re.compile(r"\b(basic\s+)([A-Za-z0-9+/]+={0,2})(?![A-Za-z0-9+/=])", re.IGNORECASE), _basic),
     (
         re.compile(
-            r"""(\b(?:x-api-key|x-qdash-token|cf-access-client-secret|cf-access-client-id)"""
-            rf"""{_SEPARATOR})(?:{_QUOTED}|{_BARE})""",
+            rf"{WORD_START}(basic\s+)([A-Za-z0-9+/]+={{0,2}})(?![A-Za-z0-9+/=])", re.IGNORECASE
+        ),
+        _basic,
+    ),
+    (
+        re.compile(
+            rf"""({WORD_START}(?:x-api-key|x-qdash-token|cf-access-client-secret"""
+            rf"""|cf-access-client-id){VALUE_SEPARATOR})(?:{QUOTED_VALUE}|{BARE_VALUE})""",
             re.IGNORECASE,
         ),
         _keep_prefix,
@@ -121,15 +190,15 @@ _SECRET_PATTERNS: tuple[tuple[re.Pattern[str], Callable[[re.Match[str]], str]], 
     (
         re.compile(
             # A compound or camelCase name counts too: authToken, clientSecret, userPassword.
-            r"""(\b[A-Za-z0-9_]*(?:token|secret|password|passwd|api[_-]?key|access[_-]?key|"""
-            rf"""private[_-]?key|credential){_SEPARATOR})(?:{_QUOTED}|{_BARE})""",
+            rf"""({WORD_START}[A-Za-z0-9_]*(?:token|secret|password|passwd|api[_-]?key|"""
+            rf"""access[_-]?key|private[_-]?key|credential){VALUE_SEPARATOR})(?:{QUOTED_VALUE}|{BARE_VALUE})""",
             re.IGNORECASE,
         ),
         _keep_prefix,
     ),
 )
 # Provider API keys that carry no name before them, such as sk-... or sk-proj-....
-_BARE_KEY = re.compile(r"\bsk-[A-Za-z0-9_-]{16,}")
+_BARE_KEY = re.compile(rf"{WORD_START}sk-[A-Za-z0-9_-]{{16,}}")
 # pi-qdash applies the same patterns before a value leaves a tool
 # (packages/pi-qdash/extensions/lib/query/credential-redaction.ts); the shared cases in
 # packages/pi-qdash/tests/fixtures/credential-redaction-cases.json keep them in step.
@@ -143,6 +212,7 @@ def _json_bytes(value: Any) -> int:
 def _redact_text(text: str, secrets: tuple[str, ...]) -> str:
     for secret in secrets:
         text = text.replace(secret, REDACTED)
+    text = _redact_named_brackets(text)
     for pattern, replace in _SECRET_PATTERNS:
         text = pattern.sub(replace, text)
     return _BARE_KEY.sub(REDACTED, text)

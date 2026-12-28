@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import {
   codeModeByEnv,
   createQDashMcpHandler,
+  feedbackByEnv,
   isMcpRequestTarget,
   isWebUrl,
   parseEnvironmentName,
@@ -70,6 +71,8 @@ const MCP_ENABLE_WRITES = !readOnlyByEnv(process.env);
 // Code Mode (qdash_search and qdash_execute: read-only scripts in a QuickJS sandbox) is on;
 // QDASH_MCP_CODE_MODE=0 or false opts out.
 const MCP_ENABLE_CODE_MODE = codeModeByEnv(process.env);
+// qdash_give_feedback is offered, read-only as well; QDASH_MCP_FEEDBACK=0 or false opts out.
+const MCP_ENABLE_FEEDBACK = feedbackByEnv(process.env);
 const mcp = QDASH_BASE_URL
   ? createQDashMcpHandler({
       baseUrl: QDASH_BASE_URL,
@@ -77,6 +80,7 @@ const mcp = QDASH_BASE_URL
       ...(MCP_ENVIRONMENT.environment ? { environment: MCP_ENVIRONMENT.environment } : {}),
       enableWrites: MCP_ENABLE_WRITES,
       enableCodeMode: MCP_ENABLE_CODE_MODE,
+      enableFeedback: MCP_ENABLE_FEEDBACK,
       ...runtimeAssets().mcp,
     })
   : undefined;
