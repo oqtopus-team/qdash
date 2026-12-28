@@ -211,6 +211,8 @@ const type = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 /** Offer updates instead of merging them, as this browser chose earlier. */
 const turnAutoUpdateOff = () => localStorage.setItem("qdash_task_results_auto_update", "false");
+const sortByStart = () =>
+  fireEvent.click(screen.getByRole("button", { name: "Started / Duration" }));
 const lastSearch = (urlUpdates: { searchStr: string }[]) =>
   new URLSearchParams(urlUpdates[urlUpdates.length - 1].searchStr);
 
@@ -294,7 +296,52 @@ describe("view toggle", () => {
   });
 });
 
+describe("sorting by start time", () => {
+  it("switches between newest and oldest first from the column header", async () => {
+    const { urlUpdates } = await renderPage();
+    const header = screen.getByRole("columnheader", { name: "Started / Duration" });
+    const button = within(header).getByRole("button");
+    expect(header).toHaveAttribute("aria-sort", "descending");
+    expect(button).toHaveAttribute("title", "Newest first — click to sort oldest first");
+    expect(document.querySelectorAll("th[aria-sort]")).toHaveLength(1);
+
+    button.focus();
+    fireEvent.click(button);
+    expect(header).toHaveAttribute("aria-sort", "ascending");
+    expect(button).toHaveAttribute("title", "Oldest first — click to sort newest first");
+    expect(button).toHaveFocus();
+    expect(shownTasks()[0]).toBe("task-0005");
+    await advance();
+    expect(lastSearch(urlUpdates).get("sort")).toBe("oldest");
+
+    fireEvent.click(button);
+    expect(header).toHaveAttribute("aria-sort", "descending");
+    expect(shownTasks()[0]).toBe("task-0000");
+    await advance();
+    expect(lastSearch(urlUpdates).has("sort")).toBe(false);
+  });
+});
+
 describe("compact layout", () => {
+  it("keeps the actions and the status line in one row below the filters", async () => {
+    await renderPage("view=compact&username=admin");
+    const toolbar = screen.getByTestId("browse-status-line").parentElement;
+    if (!toolbar) throw new Error("The status line has no toolbar");
+    const names = within(toolbar)
+      .getAllByRole("button")
+      .map((button) => button.textContent);
+    expect(names).toEqual([
+      "More filters1",
+      "Clear user filterUser: admin",
+      "Clear all",
+      "Auto",
+      "Refresh",
+    ]);
+    // The further filters open between the toolbar and the table.
+    expect(toolbar.nextElementSibling).toHaveAttribute("id", "task-results-browse-more");
+    expect(screen.queryByRole("group", { name: "Status" })).not.toBeInTheDocument();
+  });
+
   it("gives the table all the height the controls leave", async () => {
     await renderPage();
     const view = screen.getByRole("region", { name: "Compact preview" });
@@ -387,11 +434,16 @@ describe("live filters", () => {
     fireEvent.click(screen.getByRole("option", { name: "CheckRabi" }));
     expect(shownTasks()).toEqual(["task-0000", "task-0002", "task-0004"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Oldest" }));
+    sortByStart();
     expect(shownTasks()).toEqual(["task-0004", "task-0002", "task-0000"]);
-    const status = screen.getByRole("group", { name: "Status" });
-    expect(within(status).getByRole("button", { name: "Completed 2" })).toBeInTheDocument();
-    fireEvent.click(within(status).getByRole("button", { name: "Failed 1" }));
+    const status = screen.getByLabelText("Status");
+    expect(
+      within(status)
+        .getAllByRole("option")
+        .map((option) => option.textContent),
+    ).toEqual(["All", "Failed (1)", "Running (0)", "Completed (2)", "Cancelled (0)"]);
+    expect(screen.queryByRole("button", { name: "Clear status filter" })).not.toBeInTheDocument();
+    type("Status", "failed");
     expect(shownTasks()).toEqual(["task-0000"]);
 
     fireEvent.click(screen.getByRole("button", { name: "Clear task filter" }));
@@ -402,6 +454,28 @@ describe("live filters", () => {
       status: "failed",
       sort: "oldest",
     });
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear status filter" }));
+    expect(status).toHaveValue("all");
+    expect(shownTasks()).toHaveLength(6);
+    await advance();
+    expect(Object.fromEntries(lastSearch(urlUpdates))).toEqual({ view: "compact", sort: "oldest" });
+  });
+
+  it("names the statuses alone while the server's counts do not apply", async () => {
+    results = Array.from({ length: 80 }, (_, index) => result(index));
+    reportedTotal = 100_000;
+    await renderPage();
+    const status = within(screen.getByLabelText("Status"));
+    expect(status.getByRole("option", { name: "Failed (1)" })).toBeInTheDocument();
+    // The server does not count what Include leaves.
+    type("Include", "rabi");
+    expect(status.getByRole("option", { name: "Failed" })).toBeInTheDocument();
+  });
+
+  it("shows a status from the URL that the list does not offer", async () => {
+    await renderPage("view=compact&status=pending");
+    expect(screen.getByLabelText("Status")).toHaveDisplayValue("Pending (0)");
   });
 
   it("follows the URL when something else changes it, dropping text not written yet", async () => {
@@ -445,7 +519,7 @@ describe("large projects", () => {
     await renderPage();
     expect(shownTasks()[0]).toBe("task-0000");
 
-    fireEvent.click(screen.getByRole("button", { name: "Oldest" }));
+    sortByStart();
     await advance(1);
     expect(listRequests[listRequests.length - 1]).toEqual({
       sort_order: "asc",
@@ -582,8 +656,6 @@ describe("large projects", () => {
 });
 
 describe("updates beyond the newest results", () => {
-  const statusTab = (name: RegExp) =>
-    within(screen.getByRole("group", { name: "Status" })).getByRole("button", { name });
   const olderRunning = (fields: Partial<TaskResultListItem> = {}) =>
     result(40, { status: "running", ...fields });
 
@@ -674,11 +746,11 @@ describe("updates beyond the newest results", () => {
       scopedQueryKey(project, getGetTaskResultQueryKey("task-0004"));
     client.setQueryData(detailKey("project-a"), "running");
     client.setQueryData(detailKey("project-b"), "running");
-    fireEvent.click(statusTab(/^Completed/));
+    type("Status", "completed");
     await advance(250);
     await advance(1);
     expect(shownTasks()).not.toContain("task-0004");
-    fireEvent.click(statusTab(/^All/));
+    type("Status", "all");
     await advance(250);
 
     results[4] = result(4);
@@ -689,7 +761,7 @@ describe("updates beyond the newest results", () => {
     expect(client.getQueryState(detailKey("project-a"))?.isInvalidated).toBe(true);
     expect(client.getQueryState(detailKey("project-b"))?.isInvalidated).toBe(false);
     const asked = listRequests.length;
-    fireEvent.click(statusTab(/^Completed/));
+    type("Status", "completed");
     // The refreshed rows stand in at once, before the server answers.
     expect(shownTasks()).toContain("task-0004");
     await advance(250);

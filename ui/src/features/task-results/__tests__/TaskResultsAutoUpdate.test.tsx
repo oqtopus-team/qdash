@@ -275,9 +275,9 @@ describe("merging what the polls find", () => {
     await poll();
     expect(screen.getByText(/showing 52 of 100,002/)).toBeInTheDocument();
     expect(screen.getByText("100,002 in project")).toBeInTheDocument();
-    const status = within(screen.getByRole("group", { name: "Status" }));
-    expect(status.getByRole("button", { name: "Completed 93" })).toBeInTheDocument();
-    expect(status.getByRole("button", { name: "Running 4" })).toBeInTheDocument();
+    const status = within(screen.getByLabelText("Status"));
+    expect(status.getByRole("option", { name: "Completed (93)" })).toBeInTheDocument();
+    expect(status.getByRole("option", { name: "Running (4)" })).toBeInTheDocument();
     expect(reloads()).toHaveLength(loaded);
   });
 
@@ -398,11 +398,17 @@ describe("a reload of which only a part succeeds", () => {
 });
 
 describe("totals of a large project", () => {
-  const button = (name: string | RegExp) => screen.getByRole("button", { name });
-  const choose = async (name: string | RegExp) => {
-    fireEvent.click(button(name));
+  const settle = async () => {
     await advance(250);
     await advance(1);
+  };
+  const chooseStatus = async (value: string) => {
+    fireEvent.change(screen.getByLabelText("Status"), { target: { value } });
+    await settle();
+  };
+  const chooseOldest = async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Started / Duration" }));
+    await settle();
   };
 
   it.each([
@@ -413,13 +419,13 @@ describe("totals of a large project", () => {
     await renderView();
     record(2);
     if (polled) await poll();
-    await choose(/^Completed/);
+    await chooseStatus("completed");
     expect(screen.getByText(/showing 50 of 6,002/)).toBeInTheDocument();
     expect(screen.getByText("6,002 in project")).toBeInTheDocument();
     // No result fails, so only what was seen before tells the project's size.
-    await choose(/^Failed/);
+    await chooseStatus("failed");
     expect(screen.getByText("0 of 6,002")).toBeInTheDocument();
-    await choose(/^All/);
+    await chooseStatus("all");
     expect(screen.getByText("6,002 in project")).toBeInTheDocument();
     await poll();
     expect(shownTasks()[0]).toBe("new-2");
@@ -432,7 +438,7 @@ describe("totals of a large project", () => {
     await renderView();
     record(2);
     await poll();
-    await choose("Oldest");
+    await chooseOldest();
     await poll();
     expect(screen.getByText(/showing 50 of 6,002/)).toBeInTheDocument();
     expect(screen.getByText("6,002 in project")).toBeInTheDocument();
@@ -454,11 +460,11 @@ describe("totals of a large project", () => {
       await renderView(search);
       statusTotals = { completed: 6_002 };
       record(2, { start_at: new Date().toISOString() });
-      await choose("Oldest");
+      await chooseOldest();
       const expectTotal = (total: string) => {
         expect(screen.getByText(new RegExp(`showing 50 of ${total} `))).toBeInTheDocument();
         expect(screen.getByText(`${total} in project`)).toBeInTheDocument();
-        expect(button(`Completed ${total}`)).toBeInTheDocument();
+        expect(screen.getByRole("option", { name: `Completed (${total})` })).toBeInTheDocument();
       };
       expectTotal("6,002");
       for (let round = 0; round < 2; round += 1) {
@@ -485,7 +491,7 @@ describe("totals of a large project", () => {
     const expectTotal = (total: string) => {
       expect(screen.getByText(`Server filtered · ${total} results`)).toBeInTheDocument();
       expect(screen.getByText(`${total} of ${total}`)).toBeInTheDocument();
-      expect(button(`Completed ${total}`)).toBeInTheDocument();
+      expect(screen.getByRole("option", { name: `Completed (${total})` })).toBeInTheDocument();
     };
     expectTotal("5,053");
     await poll();
