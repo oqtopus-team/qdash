@@ -288,7 +288,9 @@ script rewrote `.env`, restore the backup file it printed (`.env.bak` or a times
   `QDASH_MCP_TELEMETRY=0`. A project's owners can ask their agent to review them with the
   `mcp-usage-review` skill: the read-only `qdash_get_mcp_usage_summary` (`GET /mcp-usage/summary`)
   ranks tools by errors, truncated results, and oversized responses, and `qdash_list_forum_posts` can
-  list only agents' reports. See
+  list only agents' reports. System administrators can also inspect totals, UTC time-series charts,
+  and a sortable tool breakdown across all projects or one project in **Admin → MCP Usage**
+  (`GET /admin/mcp-usage/summary` and `GET /admin/mcp-usage/timeseries`). See
   [Review MCP usage](https://oqtopus-team.github.io/qdash/user-guide/agent-integration/#review-mcp-usage).
 - Releases after v1.12 attach `qdash-deploy_X.Y.Z.tar.gz` and its checksums to the GitHub Release: the
   Compose files, an `.env.example` that pins `QDASH_VERSION` to the release, and the Quantum Machines,

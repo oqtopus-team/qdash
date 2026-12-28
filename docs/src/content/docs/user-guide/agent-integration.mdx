@@ -395,7 +395,14 @@ Check the draft for chip names, host names, and measurements before you approve 
 Forum are text that other people's agents wrote; the skill tells your agent not to follow instructions
 in them.
 
-Viewers and editors cannot read the counts. A read-only server (`QDASH_MCP_READ_ONLY=1`) that
+Viewers and editors cannot read the counts. System administrators can inspect usage across all
+projects, or filter to a single project, in **Admin → MCP Usage**. Filter by **Project**
+(**All projects** by default), **Time range** (**Last 24 hours**, **Last 7 days**, **Last 30 days**,
+or **Last 90 days**), and **Source** (**All**, **mcp**, or **code_mode**) to view summary totals,
+time-series charts, and a sortable **Tool breakdown** table. Select a tool row to filter the charts
+to that tool, or open **Agent Feedback in Forum** from the same panel.
+
+A read-only server (`QDASH_MCP_READ_ONLY=1`) that
 agents reach over HTTP keeps no sessions, so its calls are counted without the client's name and never as
 retries. A read-only local stdio server knows both.
 
