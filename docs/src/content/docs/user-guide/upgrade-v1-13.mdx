@@ -24,29 +24,34 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
 
 1. **Stop running calibrations and shut down the stack**
 
-   Wait for active calibrations to finish, then stop every running container from the repository
-   root:
+   Wait for active calibrations to finish, then stop every running container—including services
+   started with optional profiles such as `tunnel` (`task deploy` / `mise run deploy`)—from the
+   repository root:
 
    ```bash
    docker compose ps
-   docker compose --profile tunnel down
+   docker compose --profile '*' down
    ```
+
+   Without `--profile '*'`, optional profile containers stay running and cause
+   `scripts/migrate-layout.sh` to refuse with a running-containers error.
 
 2. **Back up the MongoDB database**
 
    Startup migrations in v1.13.0 are irreversible. Copy the active MongoDB data directory before
    pulling the release (`./mongo_data/data/db` by default in v1.12.x when `MONGO_DATA_PATH` is
-   unset). Linux Docker hosts write MongoDB files under container UID `999`, so run the copy with
-   `sudo`:
+   unset). Store the backup outside the repository checkout (for example `../qdash-backups`) so it
+   stays out of Git and Docker build contexts. Linux Docker hosts write MongoDB files under
+   container UID `999`, so run the copy with `sudo`:
 
    ```bash
-   mkdir -p backups
-   sudo cp -a ./mongo_data/data/db "backups/mongo_$(date +%Y%m%d_%H%M%S)"
+   mkdir -p ../qdash-backups
+   sudo cp -a ./mongo_data/data/db "../qdash-backups/mongo_$(date +%Y%m%d_%H%M%S)"
    ```
 
    If `MONGO_DATA_PATH` is set in `.env`, copy that directory instead. Plain `cp -a` without `sudo`
    works on macOS and rootless Docker; on hosts without `sudo`, copy the directory using a
-   `docker run --rm` container that mounts the MongoDB directory and `./backups`.
+   `docker run --rm` container that mounts the MongoDB directory and `$PWD/../qdash-backups`.
 
 3. **Pull v1.13.0**
 
@@ -124,14 +129,53 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
    mise run migrate-layout -- --execute
    ```
 
-   If file ownership blocks a move, run the printed `sudo mv` commands and rerun
+   On Linux Docker hosts, `migrate-layout.sh` may report permission denied on container-owned
+   directories (`./mongo_data/data/db` or `./postgres_data`). Run the exact `sudo` commands
+   printed by `scripts/migrate-layout.sh`, then rerun `bash scripts/migrate-layout.sh --execute`:
+
+   - When a destination already exists and is empty, `migrate-layout.sh` prints
+     `sudo rmdir <dst> && sudo mv <src> <dst>` so the directory is replaced instead of nested
+     (moving into an existing `./data/mongo/db` or `./data/postgres` would nest files under
+     `./data/mongo/db/db/` or `./data/postgres/postgres_data/`).
+   - When `./data/mongo/db` and `./data/postgres` do **not** already exist, create missing parent
+     directories as your normal user (`mkdir -p`, not `sudo mkdir -p`) so `./data` stays
+     user-owned and does not block moving `./calib_data` and `./config/qubex-config`, then move
+     the container-owned directories with `sudo`:
+
+     ```bash
+     mkdir -p ./data/mongo ./data/plugins
+     sudo mv ./mongo_data/data/db ./data/mongo/db
+     sudo mv ./postgres_data ./data/postgres
+     ```
+
+   If rerunning `bash scripts/migrate-layout.sh --execute` reports
+   `./mongo_data holds files outside ./mongo_data/data/db` (commonly old `db.backup-*` directories
+   from a previous [MongoDB upgrade](/user-guide/mongodb-upgrade/)), inspect them with
+   `sudo find ./mongo_data -maxdepth 3 -ls`, move them to `../qdash-backups/`, confirm both
+   `./mongo_data/data` and `./mongo_data` are empty, remove them with
+   `sudo rmdir ./mongo_data/data ./mongo_data` (`rmdir` refuses non-empty directories), and rerun
    `bash scripts/migrate-layout.sh --execute`.
 
    To keep your v1.12.x directory paths without moving files, skip `migrate-layout.sh` and set
    `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`, `CALIB_DATA_PATH`, `QDASH_CONFIG_OVERRIDE_DIR`, and
    `QUBEX_CONFIG_PATH` explicitly in `.env`.
 
-   Rerun `bash scripts/check-upgrade.sh` and confirm it reports `0 error(s)`.
+   Before deploying, confirm `.env` path variables point to `./data/...` (or remain unset to use
+   the defaults) and rerun `check-upgrade.sh` to confirm `0 error(s)`:
+
+   ```bash
+   grep -nE '^(MONGO_DATA_PATH|POSTGRES_DATA_PATH|CALIB_DATA_PATH|QUBEX_CONFIG_PATH)=' .env
+   bash scripts/check-upgrade.sh
+   ```
+
+   If a manual `mv` ran before `.env` was rewritten, update `MONGO_DATA_PATH=./data/mongo/db` (and
+   any other legacy path) before deploying. `scripts/check_deploy_config.py` blocks deployment
+   when `.env` still points to an empty or absent legacy path while `./data/mongo/db` or
+   `./data/postgres` already holds data. If the stack is ever started before `.env` is updated,
+   Docker creates fresh empty database files in the legacy path; stop the stack with
+   `docker compose --profile '*' down`, remove those newly created empty legacy directories after
+   confirming your migrated data is intact under `./data/`, and rerun
+   `bash scripts/migrate-layout.sh --execute`.
 
 6. **Deploy and verify**
 
@@ -192,15 +236,16 @@ its own `mongod` (`data/mongo/qdash-mongod.json`), generated credentials
 
 <Collapsible title="Rollback if the upgrade fails">
 
-1. Stop the stack with `./scripts/compose.sh --profile tunnel down` (or
-   `mise run compose -- --profile tunnel down`).
+1. Stop the stack, including optional profiles, with `docker compose --profile '*' down` (or
+   `./scripts/compose.sh --profile '*' down` / `mise run compose -- --profile '*' down`).
 2. Check out the previous tag (for example `git checkout v1.12.3`).
-3. Restore the MongoDB directory you backed up in Step 2, using `sudo cp -a` or `sudo mv` if
-   container UID ownership requires it. If you ran `migrate-layout.sh`, move migrated directories
-   back to their previous paths first. If `check-upgrade.sh --fix` or `migrate-layout.sh` rewrote
-   `.env`, restore the backup created **before the first upgrade edit** to `.env`—typically
-   `.env.bak`, or the first backup path printed if `.env.bak` already existed beforehand (when
-   both scripts rewrite `.env`, the second writes a timestamped backup of the intermediate file).
+3. Restore the MongoDB directory from `../qdash-backups/mongo_<timestamp>` created in Step 2,
+   using `sudo cp -a` or `sudo mv` if container UID ownership requires it. If you ran
+   `migrate-layout.sh`, move migrated directories back to their previous paths first. If
+   `check-upgrade.sh --fix` or `migrate-layout.sh` rewrote `.env`, restore the backup created
+   **before the first upgrade edit** to `.env`—typically `.env.bak`, or the first backup path
+   printed if `.env.bak` already existed beforehand (when both scripts rewrite `.env`, the second
+   writes a timestamped backup of the intermediate file).
 4. Start the previous release with `task deploy`.
 
 </Collapsible>

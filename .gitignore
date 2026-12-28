@@ -211,6 +211,8 @@ prefect.db-wal
 # in the repository root and in deploy/ of a checkout.
 /data/
 /deploy/data/
+# Operator backups created inside a checkout.
+backups/
 # Legacy data directories of releases before the data/ layout (scripts/migrate-layout.sh).
 postgres_data/
 mongo_data/*

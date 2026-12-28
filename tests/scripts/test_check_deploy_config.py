@@ -46,7 +46,7 @@ def _errors(project: Path, env: str = "", **shell: str) -> list[str]:
     env_file = project / ".env"
     env_file.write_text(env, encoding="utf-8")
     settings = cdc.compose_environment([env_file], shell)
-    return cast("list[str]", cdc.legacy_layout_errors(project, [env_file], settings))
+    return cast("list[str]", cdc.legacy_layout_errors(project, [env_file], settings, shell))
 
 
 @pytest.mark.parametrize(
@@ -580,7 +580,9 @@ homes = pytest.mark.parametrize("home", ["project", "elsewhere"])
 
 
 @homes
-@pytest.mark.parametrize("marker", ["data/mongo/qdash-mongod.json", "config/mongo-credentials.json"])
+@pytest.mark.parametrize(
+    "marker", ["data/mongo/qdash-mongod.json", "config/mongo-credentials.json"]
+)
 def test_a_native_home_stops_the_deploy(tmp_path: Path, home: str, marker: str) -> None:
     project, root, env = _compose_home(tmp_path, home)
     _fill(root / "data/mongo/db", "WiredTiger")
@@ -681,3 +683,330 @@ def test_a_database_link_that_cannot_be_followed_does_not_hide_other_files(tmp_p
     finally:
         (tmp_path / "disk").chmod(0o755)
     assert "./data/mongo holds files directly" in message
+
+
+databases = pytest.mark.parametrize(
+    ("variable", "legacy", "target"),
+    [
+        ("MONGO_DATA_PATH", "mongo_data/data/db", "data/mongo/db"),
+        ("POSTGRES_DATA_PATH", "postgres_data", "data/postgres"),
+    ],
+)
+MIGRATE = "bash scripts/migrate-layout.sh --execute"
+
+
+def _leave_empty(path: Path, state: str) -> None:
+    if state != "absent":
+        path.mkdir(parents=True)
+    if state == "placeholder":
+        (path / ".gitkeep").touch()
+
+
+@databases
+@pytest.mark.parametrize("state", ["absent", "empty", "placeholder"])
+@pytest.mark.parametrize("form", ["./{legacy}", "{legacy}/", "{project}/{legacy}"])
+def test_an_emptied_legacy_database_path_stops_the_deploy(
+    tmp_path: Path, variable: str, legacy: str, target: str, state: str, form: str
+) -> None:
+    """A migration that stopped before .env leaves the variable on the directory it emptied."""
+    _leave_empty(tmp_path / legacy, state)
+    _fill(tmp_path / target)
+    value = form.format(legacy=legacy, project=tmp_path)
+
+    [message] = _errors(tmp_path, f"{variable}={value}\n")
+
+    assert f"{variable}={value} names ./{legacy}, which is absent or empty" in message
+    assert f"./{target} already holds data" in message
+    assert f"finish the migration with {MIGRATE}" in message
+    assert f"{variable}=./{target} in .env" in message
+    assert "unset" not in message
+    assert _errors(tmp_path, f"{variable}=./{target}\n") == []
+
+
+@databases
+@pytest.mark.parametrize("in_env", [False, True])
+def test_an_emptied_legacy_database_path_in_the_shell_is_unset_first(
+    tmp_path: Path, variable: str, legacy: str, target: str, *, in_env: bool
+) -> None:
+    """migrate-layout.sh refuses while the shell exports a legacy path, and .env has no effect."""
+    _fill(tmp_path / target)
+    env = f"{variable}=./{legacy}\n" if in_env else ""
+
+    [message] = _errors(tmp_path, env, **{variable: f"./{legacy}"})
+
+    assert f"./{target} already holds data" in message
+    assert "finish the migration with" not in message
+    assert f"set {variable}=./{target} in .env" in message
+    assert f"export {variable}=./{target}" in message
+    assert message.index(f"unset {variable}") < message.index(f"Only after that, run {MIGRATE}")
+    # Each remedy works.
+    assert _errors(tmp_path, f"{variable}=./{target}\n") == []
+    assert _errors(tmp_path, env, **{variable: f"./{target}"}) == []
+
+
+@databases
+def test_an_emptied_legacy_database_path_in_another_env_file(
+    tmp_path: Path, variable: str, legacy: str, target: str
+) -> None:
+    """migrate-layout.sh reads only .env, so it refuses COMPOSE_ENV_FILES=site.env."""
+    _fill(tmp_path / target)
+    (tmp_path / "site.env").write_text(f"{variable}=./{legacy}\n")
+
+    result = _preflight(tmp_path, {"COMPOSE_ENV_FILES": "site.env"})
+
+    assert result.returncode == 1
+    assert f"set {variable}=./{target} in the env file Compose reads" in result.stderr
+    assert MIGRATE not in result.stderr
+
+
+def test_both_emptied_databases_are_reported(tmp_path: Path) -> None:
+    _fill(tmp_path / "data/mongo/db")
+    _fill(tmp_path / "data/postgres")
+
+    messages = _errors(
+        tmp_path, "MONGO_DATA_PATH=./mongo_data/data/db\nPOSTGRES_DATA_PATH=./postgres_data\n"
+    )
+
+    assert [message.split("=")[0] for message in messages] == [
+        "MONGO_DATA_PATH",
+        "POSTGRES_DATA_PATH",
+    ]
+
+
+def test_an_emptied_mongo_data_root_gets_only_the_remedy_that_works(tmp_path: Path) -> None:
+    """migrate-layout.sh does not rewrite MONGO_DATA_PATH=./mongo_data."""
+    _fill(tmp_path / "data/mongo/db")
+
+    [message] = _errors(tmp_path, "MONGO_DATA_PATH=./mongo_data\n")
+
+    assert "MONGO_DATA_PATH=./data/mongo/db in .env" in message
+    assert MIGRATE not in message
+
+
+@databases
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="root reads every directory")
+@pytest.mark.parametrize("parent", [False, True])
+def test_an_unreadable_new_database_may_hold_the_data(
+    tmp_path: Path, variable: str, legacy: str, target: str, *, parent: bool
+) -> None:
+    """The container's user owns a database directory, often with mode 0700."""
+    _fill(tmp_path / target)
+    locked = tmp_path / "data" if parent else tmp_path / target
+    # Set first, so that an unset MONGO_DATA_PATH adds no message about ./data/mongo.
+    env = f"MONGO_DATA_PATH=/srv/mongo\n{variable}=./{legacy}\n"
+    locked.chmod(0)
+    try:
+        [message] = _errors(tmp_path, env)
+    finally:
+        locked.chmod(0o755)
+
+    assert f"./{target} cannot be read (Permission denied)" in message
+    # Below an unsearchable ./data, a native instance's marker cannot be ruled out either.
+    assert (MIGRATE in message) is not parent
+    assert ("cannot tell whether" in message) is (parent and variable == "MONGO_DATA_PATH")
+
+
+@databases
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="root reads every directory")
+def test_an_unreadable_legacy_database_stays_in_use(
+    tmp_path: Path, variable: str, legacy: str, target: str
+) -> None:
+    _fill(tmp_path / legacy)
+    _fill(tmp_path / target)
+    (tmp_path / legacy).chmod(0)
+    try:
+        assert _errors(tmp_path, f"{variable}=./{legacy}\n") == []
+    finally:
+        (tmp_path / legacy).chmod(0o755)
+
+
+@databases
+@pytest.mark.parametrize("state", ["absent", "empty", "placeholder"])
+@pytest.mark.parametrize("populated", [False, True])
+def test_a_legacy_database_path_without_new_data_passes(
+    tmp_path: Path, variable: str, legacy: str, target: str, state: str, *, populated: bool
+) -> None:
+    """The data stays in the legacy directory on purpose, or this is a fresh installation."""
+    _leave_empty(tmp_path / target, state)
+    if populated:
+        _fill(tmp_path / legacy)
+
+    assert _errors(tmp_path, f"{variable}=./{legacy}\n") == []
+
+
+@databases
+@pytest.mark.parametrize("value", ["/srv/qdash/database", "~no-such-user/database", "./loop"])
+def test_an_empty_database_path_that_is_no_legacy_default_passes(
+    tmp_path: Path, variable: str, legacy: str, target: str, value: str
+) -> None:
+    _fill(tmp_path / target)
+    (tmp_path / "loop").symlink_to("loop")
+
+    assert _errors(tmp_path, f"{variable}={value}\n") == []
+
+
+@databases
+def test_an_emptied_legacy_database_path_with_a_home_elsewhere(
+    tmp_path: Path, variable: str, legacy: str, target: str
+) -> None:
+    """migrate-layout.sh moves to the project's ./data, but Compose's default is in the home."""
+    project, root, env = _compose_home(tmp_path, "elsewhere")
+    env += f"{variable}=./{legacy}\n"
+    assert _errors(project, env) == []
+
+    _fill(root / target)
+    [message] = _errors(project, env)
+    assert f"{variable}={root / target} in .env" in message
+    assert MIGRATE not in message
+
+    _fill(project / target)
+    [message] = _errors(project, env)
+    assert f"{variable}=./{target} in .env" in message
+    assert MIGRATE in message
+
+
+def test_the_database_of_a_native_instance_is_never_suggested(tmp_path: Path) -> None:
+    project, _, env = _compose_home(tmp_path, "elsewhere")
+    _fill(project / "data/mongo/db", "WiredTiger")
+    _fill(project / "data/mongo", "qdash-mongod.json")
+
+    assert _errors(project, f"{env}MONGO_DATA_PATH=./mongo_data/data/db\n") == []
+
+
+@homes
+@pytest.mark.parametrize(
+    "marker", ["data/mongo/qdash-mongod.json", "config/mongo-credentials.json"]
+)
+@pytest.mark.parametrize("link", ["data/mongo/db", "data/mongo", "data"])
+def test_a_link_to_a_native_database_is_never_suggested(
+    tmp_path: Path, home: str, marker: str, link: str
+) -> None:
+    project, root, env = _compose_home(tmp_path, home)
+    native = tmp_path / "native"
+    _fill(native / "data/mongo/db", "WiredTiger")
+    (root / link).parent.mkdir(parents=True, exist_ok=True)
+    (root / link).symlink_to(native / link)
+    env += "MONGO_DATA_PATH=./mongo_data/data/db\n"
+    [message] = _errors(project, env)
+    assert "/data/mongo/db already holds data" in message
+
+    _fill((native / marker).parent, Path(marker).name)
+
+    messages = _errors(project, env)
+    assert not any(MIGRATE in message for message in messages)
+    assert not any("/data/mongo/db in .env" in message for message in messages)
+
+
+@homes
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="root reads every directory")
+@pytest.mark.parametrize("locked", ["data/mongo", "config"])
+@pytest.mark.parametrize("link", [False, True])
+@pytest.mark.parametrize("exported", [False, True])
+def test_a_database_whose_owner_is_unknown_is_never_suggested(
+    tmp_path: Path, home: str, locked: str, *, link: bool, exported: bool
+) -> None:
+    """The deploy still stops, but the database may be that of a native instance."""
+    project, root, env = _compose_home(tmp_path, home)
+    owner = tmp_path / "native" if link else root
+    _fill(owner / "data/mongo/db", "WiredTiger")
+    _fill(owner / "config", "mongo-credentials.json")
+    _fill(owner / "data/mongo", "qdash-mongod.json")
+    # Only the marker that cannot be seen is left.
+    other = (
+        "config/mongo-credentials.json" if locked != "config" else "data/mongo/qdash-mongod.json"
+    )
+    (owner / other).unlink()
+    if link:
+        (root / "data/mongo").mkdir(parents=True)
+        (root / "data/mongo/db").symlink_to(owner / "data/mongo/db")
+    # An unreadable ./config may also hold the legacy qubex-config, which has its own message.
+    env += "QUBEX_CONFIG_PATH=/srv/qubex\n"
+    setting = {"MONGO_DATA_PATH": "./mongo_data/data/db"}
+    shell = setting if exported else {}
+    env += "" if exported else "MONGO_DATA_PATH=./mongo_data/data/db\n"
+    (owner / locked).chmod(0)
+    try:
+        [message] = _errors(project, env, **shell)
+    finally:
+        (owner / locked).chmod(0o755)
+
+    assert "cannot tell whether" in message
+    assert "native qdash server start instance" in message
+    assert "(Permission denied)" in message
+    assert MIGRATE not in message
+    assert "set MONGO_DATA_PATH=" not in message
+    assert "export MONGO_DATA_PATH=" not in message
+
+
+BOTH_LEGACY = {
+    "MONGO_DATA_PATH": "./mongo_data/data/db",
+    "POSTGRES_DATA_PATH": "./postgres_data",
+}
+
+
+@homes
+@pytest.mark.parametrize("exported", [False, True])
+def test_a_native_mongo_database_rules_out_the_script_for_postgres(
+    tmp_path: Path, home: str, *, exported: bool
+) -> None:
+    """migrate-layout.sh would rewrite MONGO_DATA_PATH along with POSTGRES_DATA_PATH."""
+    project, _, env = _compose_home(tmp_path, home)
+    native = tmp_path / "native"
+    _fill(native / "data/mongo/db", "WiredTiger")
+    _fill(native / "data/mongo", "qdash-mongod.json")
+    (project / "data/mongo").mkdir(parents=True)
+    (project / "data/mongo/db").symlink_to(native / "data/mongo/db")
+    _fill(project / "data/postgres", "PG_VERSION")
+    env += "".join(f"{name}={value}\n" for name, value in BOTH_LEGACY.items())
+
+    [message] = _errors(project, env, **(BOTH_LEGACY if exported else {}))
+
+    assert message.startswith("POSTGRES_DATA_PATH=./postgres_data names")
+    assert "set POSTGRES_DATA_PATH=./data/postgres in .env" in message
+    assert MIGRATE not in message
+
+
+@homes
+@pytest.mark.skipif(os.name != "posix" or os.geteuid() == 0, reason="root reads every directory")
+@pytest.mark.parametrize("locked", ["data/mongo", "config"])
+@pytest.mark.parametrize("exported", [False, True])
+def test_an_unknown_mongo_owner_rules_out_the_script_for_postgres(
+    tmp_path: Path, home: str, locked: str, *, exported: bool
+) -> None:
+    project, _, env = _compose_home(tmp_path, home)
+    native = tmp_path / "native"
+    _fill(native / "data/mongo/db", "WiredTiger")
+    (native / "config").mkdir()
+    (project / "data/mongo").mkdir(parents=True)
+    (project / "data/mongo/db").symlink_to(native / "data/mongo/db")
+    _fill(project / "data/postgres", "PG_VERSION")
+    env += "".join(f"{name}={value}\n" for name, value in BOTH_LEGACY.items())
+    (native / locked).chmod(0)
+    try:
+        mongo, postgres = _errors(project, env, **(BOTH_LEGACY if exported else {}))
+    finally:
+        (native / locked).chmod(0o755)
+
+    assert "cannot tell whether ./data/mongo/db is the database of a native" in mongo
+    assert "set POSTGRES_DATA_PATH=./data/postgres in .env" in postgres
+    assert MIGRATE not in mongo + postgres
+
+
+@pytest.mark.parametrize("native", [False, True])
+def test_a_native_mongo_database_rules_out_the_script_for_other_directories(
+    tmp_path: Path, *, native: bool
+) -> None:
+    project, owner = tmp_path / "project", tmp_path / "owner"
+    _fill(owner / "data/mongo/db", "WiredTiger")
+    if native:
+        _fill(owner / "data/mongo", "qdash-mongod.json")
+    (project / "data/mongo").mkdir(parents=True)
+    (project / "data/mongo/db").symlink_to(owner / "data/mongo/db")
+    _fill(project / "calib_data")
+
+    message = _errors(project, "MONGO_DATA_PATH=./mongo_data/data/db\n")[-1]
+
+    assert "./calib_data -> ./data/calib" in message
+    assert "CALIB_DATA_PATH=./calib_data" in message
+    assert (MIGRATE in message) is not native
+    assert ("by hand" in message) is native

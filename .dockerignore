@@ -28,6 +28,9 @@ data/
 calib_data/
 mongo_data/
 postgres_data/
+# Operator backups: never copied into an image, and root- or container-owned
+# files inside them can cause Docker BuildKit context reads to fail.
+backups/
 # Qubex config checkout: mounted at runtime, never copied into an image, and
 # containers write files there that the building user may not be able to read.
 config/qubex-config/

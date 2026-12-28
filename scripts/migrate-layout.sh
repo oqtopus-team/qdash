@@ -44,7 +44,8 @@ ever overwritten or deleted. The script reads only .env, so it refuses when COMP
 COMPOSE_DISABLE_ENV_FILE makes Compose read other settings. It also refuses, before changing
 anything, when a legacy path is a symlink or a file, when the shell exports a legacy path, when
 .env uses syntax it cannot rewrite safely, when data/mongo holds files outside an empty
-data/mongo/db, or when a move would fail. Stop the stack (docker compose down) before --execute.
+data/mongo/db, or when a move would fail. Before --execute, stop the stack with its optional
+profiles, such as tunnel: docker compose --profile '*' down.
 EOF
 }
 
@@ -556,7 +557,7 @@ check_mongo_root() {
   elif [ -n "$legacy" ]; then
     add_error "$(disp "$legacy") holds files, but so does $label, outside $label/db; it may be another MongoDB database. Keep one: move the files of the other out of the way by hand, or set MONGO_DATA_PATH in .env to the directory to use, then run again."
   else
-    add_error "$label holds files directly, but Compose now mounts $label/db, which is absent or empty (MONGO_DATA_PATH is not set). Stop the stack (docker compose down) and move those files into $label/db, or set MONGO_DATA_PATH=$label in .env to keep them in place, then run again."
+    add_error "$label holds files directly, but Compose now mounts $label/db, which is absent or empty (MONGO_DATA_PATH is not set). Stop the stack (docker compose --profile '*' down) and move those files into $label/db, or set MONGO_DATA_PATH=$label in .env to keep them in place, then run again."
   fi
   return 1
 }
@@ -726,9 +727,10 @@ check_permissions() {
 }
 
 # sudo_hint SOURCE DESTINATION: commands that make one move by hand, never deleting anything
-# but an empty directory.
+# but an empty directory. A missing parent is created without sudo where this user can: a root-owned
+# ./data would block the moves that need no sudo.
 sudo_hint() {
-  local source="$1" destination="$2"
+  local source="$1" destination="$2" parent ancestor make_parent="sudo mkdir -p"
   if [ -d "$destination" ]; then
     if [ -z "$(ls -A "$destination" 2>/dev/null)" ] && [ -r "$destination" ]; then
       printf '  sudo rmdir %s && sudo mv %s %s\n' "$(q "$destination")" "$(q "$source")" \
@@ -740,8 +742,13 @@ sudo_hint() {
         "$(q "$destination")" >&2
     fi
   else
-    printf '  sudo mkdir -p %s && sudo mv %s %s\n' "$(q "$(dirname "$destination")")" \
-      "$(q "$source")" "$(q "$destination")" >&2
+    parent="$(dirname "$destination")"
+    ancestor="$(nearest_existing "$parent")"
+    if [ -w "$ancestor" ] && [ -x "$ancestor" ]; then
+      make_parent="mkdir -p"
+    fi
+    printf '  %s %s && sudo mv %s %s\n' "$make_parent" "$(q "$parent")" "$(q "$source")" \
+      "$(q "$destination")" >&2
   fi
 }
 
@@ -861,16 +868,16 @@ check_not_running() {
   [ -n "$found" ] || return 0
   if ! command -v docker >/dev/null 2>&1; then
     printf 'migrate-layout.sh: the docker CLI is not on PATH, so this script cannot check that the stack in %s is stopped; nothing was moved.\n' "$(disp .)" >&2
-    printf 'Stop its containers (docker compose down), then run again with --skip-running-check.\n' >&2
+    printf "Stop its containers (docker compose --profile '*' down), then run again with --skip-running-check.\n" >&2
     exit 1
   fi
   if ! output="$(docker compose ps --status running -q 2>&1)"; then
     printf 'migrate-layout.sh: could not ask Docker whether the stack is running; nothing was moved:\n%s\n' "$output" >&2
-    printf 'Stop its containers (docker compose down), then run again with --skip-running-check.\n' >&2
+    printf "Stop its containers (docker compose --profile '*' down), then run again with --skip-running-check.\n" >&2
     exit 1
   fi
   if [ -n "$output" ]; then
-    printf 'migrate-layout.sh: containers of this Compose project are running; nothing was moved. Stop them with docker compose down, then run again.\n' >&2
+    printf "migrate-layout.sh: containers of this Compose project are running; nothing was moved. Stop them, including those of optional profiles such as tunnel, with docker compose --profile '*' down, then run again.\n" >&2
     exit 1
   fi
 }
@@ -921,7 +928,7 @@ fi
 
 if [ "$mode" = "dry-run" ]; then
   if [ -n "$moves" ] || [ -n "$env_rewrites" ]; then
-    say "Dry run: nothing was changed. Stop the stack (docker compose down), then run with --execute."
+    say "Dry run: nothing was changed. Stop the stack (docker compose --profile '*' down), then run with --execute."
   fi
   exit 0
 fi
