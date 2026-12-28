@@ -7,7 +7,8 @@ from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.execution.flow import FlowDocument
-from qdash.dbmodel.lookups import user_id_for_username
+from qdash.dbmodel.odm import SortDirection
+from qdash.repository.lookups import user_id_for_username
 
 # The stored flow this repository returns and accepts. Services name it through this alias so
 # they depend on the repository's contract, not on the persistence model.
@@ -28,6 +29,13 @@ class DuplicateFlowError(Exception):
     """The project already stores a flow with this name (its unique index rejected the write)."""
 
 
+def _with_archive_filter(query: dict[str, Any], *, include_archived: bool) -> dict[str, Any]:
+    """Exclude archived flows unless asked; documents without the field count as active."""
+    if include_archived:
+        return query
+    return {**query, "is_archived": {"$ne": True}}
+
+
 class MongoFlowRepository:
     """MongoDB implementation of Flow repository."""
 
@@ -44,7 +52,9 @@ class MongoFlowRepository:
         Returns:
             FlowDocument if found, None otherwise
         """
-        return FlowDocument.find_by_user_and_name(username, name, project_id)
+        return FlowDocument.find_one(
+            {"project_id": project_id, "username": username, "name": name}
+        ).run()
 
     def find_by_project_and_name(self, project_id: str, name: str) -> FlowDocument | None:
         """Find flow by project and name.
@@ -56,7 +66,7 @@ class MongoFlowRepository:
         Returns:
             FlowDocument if found, None otherwise
         """
-        return FlowDocument.find_by_project_and_name(project_id, name)
+        return FlowDocument.find_one({"project_id": project_id, "name": name}).run()
 
     def get_flow_code(self, project_id: str, name: str) -> str | None:
         """Return the stored source of a flow.
@@ -68,7 +78,7 @@ class MongoFlowRepository:
         Returns:
             The flow's source, or None when the flow does not exist
         """
-        flow = FlowDocument.find_by_project_and_name(project_id, name)
+        flow = self.find_by_project_and_name(project_id, name)
         return None if flow is None else flow.code
 
     def list_by_user(
@@ -84,7 +94,15 @@ class MongoFlowRepository:
         Returns:
             List of FlowDocument objects
         """
-        return FlowDocument.list_by_user(username, project_id, include_archived=include_archived)
+        return list(
+            FlowDocument.find(
+                _with_archive_filter(
+                    {"project_id": project_id, "username": username},
+                    include_archived=include_archived,
+                ),
+                sort=[("updated_at", SortDirection.DESCENDING)],
+            ).run()
+        )
 
     def list_by_project(
         self, project_id: str, *, include_archived: bool = False
@@ -98,7 +116,12 @@ class MongoFlowRepository:
         Returns:
             List of FlowDocument objects
         """
-        return FlowDocument.list_by_project(project_id, include_archived=include_archived)
+        return list(
+            FlowDocument.find(
+                _with_archive_filter({"project_id": project_id}, include_archived=include_archived),
+                sort=[("updated_at", SortDirection.DESCENDING)],
+            ).run()
+        )
 
     def insert(self, flow: FlowDocument) -> None:
         """Insert a new flow document.
@@ -127,7 +150,13 @@ class MongoFlowRepository:
         Returns:
             True if deleted, False if not found
         """
-        return FlowDocument.delete_by_user_and_name(username, name, project_id)
+        doc = FlowDocument.find_one(
+            {"project_id": project_id, "username": username, "name": name}
+        ).run()
+        if doc:
+            doc.delete()
+            return True
+        return False
 
     def delete_by_project_and_name(self, project_id: str, name: str) -> bool:
         """Delete flow by project and name.
@@ -139,7 +168,11 @@ class MongoFlowRepository:
         Returns:
             True if deleted, False if not found
         """
-        return FlowDocument.delete_by_project_and_name(project_id, name)
+        doc = FlowDocument.find_one({"project_id": project_id, "name": name}).run()
+        if doc:
+            doc.delete()
+            return True
+        return False
 
     def create_flow(
         self,

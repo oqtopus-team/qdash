@@ -18,6 +18,7 @@ from qdash.dbmodel.execution.flow import FlowDocument
 from qdash.dbmodel.identity.project import ProjectDocument
 from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.identity.user import UserDocument
+from qdash.repository.flow import MongoFlowRepository
 from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
 
 
@@ -858,7 +859,7 @@ class TestFlowCreateOnly:
         """Repeating a create-only save conflicts and leaves the first flow untouched."""
         first = test_client.post("/flows", json=self._request(), headers=auth_headers)
         assert first.status_code == 200
-        stored = FlowDocument.find_by_project_and_name("test_project", "first_calibration")
+        stored = MongoFlowRepository().find_by_project_and_name("test_project", "first_calibration")
         assert stored is not None
         assert stored.code == FLOW_SOURCE
         assert stored.file_path == "test_project/first_calibration.py"
@@ -875,7 +876,7 @@ class TestFlowCreateOnly:
         assert second.json() == {
             "detail": "Flow 'first_calibration' already exists. Choose another name."
         }
-        after = FlowDocument.find_by_project_and_name("test_project", "first_calibration")
+        after = MongoFlowRepository().find_by_project_and_name("test_project", "first_calibration")
         assert after is not None
         assert after.chip_id == "chip-1"
         assert after.deployment_id == stored.deployment_id
@@ -896,7 +897,7 @@ class TestFlowCreateOnly:
         response = test_client.post("/flows", json=legacy, headers=auth_headers)
 
         assert response.status_code == 200
-        after = FlowDocument.find_by_project_and_name("test_project", "first_calibration")
+        after = MongoFlowRepository().find_by_project_and_name("test_project", "first_calibration")
         assert after is not None
         assert after.chip_id == "chip-2"
         assert after.code.endswith("# edited\n")
@@ -917,7 +918,10 @@ class TestFlowFormat:
 
         assert response.status_code == 200
         assert response.json() == {"status": "formatted", "source": FLOW_SOURCE, "diagnostic": None}
-        assert FlowDocument.find_by_project_and_name("test_project", "first_calibration") is None
+        assert (
+            MongoFlowRepository().find_by_project_and_name("test_project", "first_calibration")
+            is None
+        )
         assert flow_service_on_tmp.deployment.calls == []
 
     def test_format_reports_a_syntax_error_with_the_input(
@@ -970,7 +974,7 @@ class TestFlowFormat:
 
         assert response.status_code == 200
         assert response.json()["code"] == FLOW_SOURCE
-        stored = FlowDocument.find_by_project_and_name("test_project", "first_calibration")
+        stored = MongoFlowRepository().find_by_project_and_name("test_project", "first_calibration")
         assert stored is not None
         assert stored.code == FLOW_SOURCE
 
@@ -1057,7 +1061,7 @@ class TestFlowExecutionPlan:
     """GET /flows/{name}/execution-plan is a read-only, project-scoped preview."""
 
     def test_a_viewer_reads_the_plan_without_changing_the_flow(self, test_client, manual_flow):
-        before = FlowDocument.find_by_project_and_name("test_project", "manual_flow")
+        before = MongoFlowRepository().find_by_project_and_name("test_project", "manual_flow")
         response = test_client.get("/flows/manual_flow/execution-plan", headers=_viewer_headers())
 
         assert response.status_code == 200, response.text
@@ -1065,7 +1069,7 @@ class TestFlowExecutionPlan:
         assert body["chip_id"] == "test_chip"
         assert body["runs"][0]["steps"][0]["rounds"] == [{"number": 1, "targets": ["0", "8"]}]
         assert body["target_override_allowed"] is False
-        after = FlowDocument.find_by_project_and_name("test_project", "manual_flow")
+        after = MongoFlowRepository().find_by_project_and_name("test_project", "manual_flow")
         assert after is not None and before is not None
         assert after.updated_at == before.updated_at
 
@@ -1134,7 +1138,10 @@ class TestFlowSourceFailures:
             cause=RuntimeError,
             hidden=("mongodb://internal", "is down"),
         )
-        assert FlowDocument.find_by_project_and_name("test_project", "first_calibration") is None
+        assert (
+            MongoFlowRepository().find_by_project_and_name("test_project", "first_calibration")
+            is None
+        )
 
     def test_expected_errors_and_success_keep_their_payloads(
         self, test_client, test_project, auth_headers, flow_service_on_tmp
@@ -1175,7 +1182,10 @@ class TestFlowSourceFailures:
             cause=DeploymentRegistrationError,
             hidden=("prefect-internal", "is down"),
         )
-        assert FlowDocument.find_by_project_and_name("test_project", "first_calibration") is None
+        assert (
+            MongoFlowRepository().find_by_project_and_name("test_project", "first_calibration")
+            is None
+        )
 
     def test_registration_failure_logs_one_traceback(
         self, test_client, test_project, auth_headers, tmp_path, caplog
@@ -1307,7 +1317,7 @@ class TestFlowArchive:
             response = self._archive(test_client, auth_headers)
 
         assert response.status_code == 503
-        stored = FlowDocument.find_by_project_and_name("test_project", "test_flow")
+        stored = MongoFlowRepository().find_by_project_and_name("test_project", "test_flow")
         assert stored is not None
         assert stored.is_archived is False
         assert stored.archived_at is None
@@ -1338,7 +1348,7 @@ class TestFlowArchive:
         response = self._archive(test_client, _viewer_headers())
 
         assert response.status_code == 403
-        stored = FlowDocument.find_by_project_and_name("test_project", "test_flow")
+        stored = MongoFlowRepository().find_by_project_and_name("test_project", "test_flow")
         assert stored is not None
         assert stored.is_archived is False
 

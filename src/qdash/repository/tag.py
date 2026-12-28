@@ -7,6 +7,7 @@ data access operations.
 import logging
 
 from qdash.dbmodel.workspace.tag import TagDocument
+from qdash.repository.lookups import user_id_for_username
 
 logger = logging.getLogger(__name__)
 
@@ -51,4 +52,16 @@ class MongoTagRepository:
             The project identifier
 
         """
-        TagDocument.insert_tags(tags, username, project_id)
+
+        for tag in tags:
+            doc = TagDocument.find_one(
+                {"project_id": project_id, "name": tag, "username": username}
+            ).run()
+            if doc is None:
+                doc = TagDocument(
+                    project_id=project_id,
+                    user_id=user_id_for_username(username),
+                    username=username,
+                    name=tag,
+                )
+                doc.save()

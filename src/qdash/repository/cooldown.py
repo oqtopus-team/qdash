@@ -8,8 +8,8 @@ from pydantic import BaseModel, Field
 from qdash.datamodel.note import NoteModel
 from qdash.dbmodel.hardware.chip import ChipDocument
 from qdash.dbmodel.hardware.cooldown import CooldownDocument
-from qdash.dbmodel.lookups import invalidate_cooldown_lookup
 from qdash.dbmodel.odm import SortDirection
+from qdash.repository.lookups import invalidate_cooldown_lookup
 
 # The stored cool-down this repository returns and accepts. Services name it through this
 # alias so they depend on the repository's contract, not on the persistence model.

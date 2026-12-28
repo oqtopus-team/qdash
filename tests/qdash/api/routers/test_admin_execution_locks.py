@@ -17,6 +17,7 @@ from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.dbmodel.identity.project import ProjectDocument
 from qdash.dbmodel.identity.user import UserDocument
+from qdash.repository.execution_lock import MongoExecutionLockRepository
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -96,7 +97,7 @@ def _task(execution_id: str, task_id: str, status: str) -> None:
 
 
 def _claim(execution_id: str, resources: tuple[str, ...] = ()) -> None:
-    assert ExecutionLockDocument.try_lock(
+    assert MongoExecutionLockRepository().try_lock(
         project_id=PROJECT,
         execution_id=execution_id,
         chip_id="chip-1",
@@ -291,7 +292,7 @@ def test_flow_claim_release_cancels_the_reserved_flow_run(test_client, users):
 
 
 def test_legacy_lock_without_claims_is_released(test_client, users):
-    ExecutionLockDocument.lock(project_id=PROJECT, execution_id="exec-legacy")
+    MongoExecutionLockRepository().lock(project_id=PROJECT, execution_id="exec-legacy")
 
     with _prefect({}):
         response = test_client.post(

@@ -11,8 +11,8 @@ import yaml
 
 from qdash.common.mux_mapping import MuxMappingError
 from qdash.datamodel.task_call import TaskCall
-from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.repository.execution_lock import MongoExecutionLockRepository
 from qdash.workflow.service._internal.execution.steps_runner import run_steps
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import CHIP_ID as PRESET_CHIP_ID
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401 - pytest fixtures
@@ -95,16 +95,16 @@ def topologies(
 
 @pytest.fixture
 def lock_claims(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
-    """Every execution lock claim, recorded while the real lock document takes it."""
+    """Every execution lock claim, recorded while the real repository takes it."""
     claims: list[dict[str, Any]] = []
-    original = ExecutionLockDocument.try_lock.__func__
+    original = MongoExecutionLockRepository.try_lock
 
-    def recording(cls: Any, /, **kwargs: Any) -> bool:
+    def recording(self: Any, /, **kwargs: Any) -> bool:
         claims.append(kwargs)
-        result: bool = original(cls, **kwargs)
+        result: bool = original(self, **kwargs)
         return result
 
-    monkeypatch.setattr(ExecutionLockDocument, "try_lock", classmethod(recording))
+    monkeypatch.setattr(MongoExecutionLockRepository, "try_lock", recording)
     return claims
 
 

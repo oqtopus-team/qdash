@@ -5,11 +5,16 @@ counter operations.
 """
 
 import logging
+import re
+from contextlib import suppress
 from datetime import datetime
+
+from pymongo import ReturnDocument
+from pymongo.errors import DuplicateKeyError
 
 from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution.project_execution_counter import ProjectExecutionCounterDocument
-from qdash.dbmodel.lookups import user_id_for_username
+from qdash.repository.lookups import user_id_for_username
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +56,10 @@ class MongoExecutionCounterRepository:
         chip_id: str,
         project_id: str | None,
     ) -> int:
-        """Get the next execution index atomically.
+        """Atomically increment a shared counter, starting above the IDs in stored history.
+
+        Upgrade all ID producers together: old workers still allocate chip-local IDs.
+        Existing history is left untouched, including previously colliding IDs.
 
         Parameters
         ----------
@@ -74,14 +82,40 @@ class MongoExecutionCounterRepository:
             msg = "project_id is required to generate an execution index"
             raise ValueError(msg)
 
-        result: int = ProjectExecutionCounterDocument.get_next_index(
-            date=date,
-            username=username,
-            user_id=self._user_id_for_username(username),
-            chip_id=chip_id,
-            project_id=project_id,
+        user_id = self._user_id_for_username(username)
+        collection = ProjectExecutionCounterDocument.get_collection()
+        key = {"project_id": project_id, "date": date}
+        if collection.find_one(key, {"_id": 1}) is None:
+            initial_index = -1
+            pattern = rf"^{re.escape(date)}-([0-9]+)$"
+            for name in ("execution_history", "task_result_history"):
+                for record in collection.database[name].find(
+                    {"project_id": project_id, "execution_id": {"$regex": pattern}},
+                    {"execution_id": 1},
+                ):
+                    initial_index = max(
+                        initial_index, int(record["execution_id"].rsplit("-", 1)[1])
+                    )
+            # Another producer may initialize the same project/date counter.
+            with suppress(DuplicateKeyError):
+                collection.update_one(
+                    key,
+                    {"$setOnInsert": {**key, "index": initial_index, "chip_ids": []}},
+                    upsert=True,
+                )
+
+        result = collection.find_one_and_update(
+            key,
+            {
+                "$inc": {"index": 1},
+                "$set": {"username": username, "user_id": user_id},
+                "$addToSet": {"chip_ids": chip_id},
+            },
+            return_document=ReturnDocument.AFTER,
         )
-        return result
+        if result is None:
+            raise RuntimeError("Project execution counter disappeared during allocation")
+        return int(result["index"])
 
     def get_dates_for_chip(
         self,

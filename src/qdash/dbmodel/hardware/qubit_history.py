@@ -1,14 +1,11 @@
 from datetime import datetime
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, DESCENDING, IndexModel
 
 from qdash.common.utils.datetime import local_now
-from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.daily_history import DAILY_KEY, SnapshotSource, upsert_newer_daily_snapshot
-from qdash.dbmodel.lookups import current_cooldown_id, user_id_for_username
 from qdash.dbmodel.odm import Document
 
 
@@ -100,51 +97,3 @@ class QubitHistoryDocument(Document):
                 [("project_id", ASCENDING), ("user_id", ASCENDING), ("recorded_date", DESCENDING)]
             ),
         ]
-
-    @classmethod
-    def _snapshot(cls, qubit: QubitModel, source: SnapshotSource | None) -> "QubitHistoryDocument":
-        """Today's snapshot of ``qubit``, not yet stored."""
-        username = qubit.username
-        if username is None:
-            msg = "QubitDocument.username is required to create history"
-            raise ValueError(msg)
-        return cls(
-            project_id=qubit.project_id,
-            user_id=qubit.user_id or user_id_for_username(username),
-            username=username,
-            qid=qubit.qid,
-            status=qubit.status,
-            chip_id=qubit.chip_id,
-            data=qubit.data,
-            cooldown_id=current_cooldown_id(project_id=qubit.project_id, chip_id=qubit.chip_id),
-            system_info=SystemInfoModel(),
-            recorded_date=local_now().strftime("%Y%m%d"),
-            source_revision=source.revision if source is not None else None,
-            source_document_id=source.document_id if source is not None else None,
-            source_created_at=source.created_at if source is not None else None,
-        )
-
-    @classmethod
-    def create_history(cls, qubit: QubitModel) -> "QubitHistoryDocument":
-        """Record today's history for a QubitDocument with one atomic upsert.
-
-        The first call of the day creates the record with fresh ``system_info``; later
-        calls refresh its data and keep that ``system_info``. Concurrent first writers
-        of the same qid never race on the unique daily key.
-        """
-        return cls._snapshot(qubit, None).upsert_by(DAILY_KEY, insert_only=("system_info",))
-
-    @classmethod
-    def create_history_at_revision(
-        cls, qubit: QubitModel, *, source: SnapshotSource
-    ) -> "QubitHistoryDocument | None":
-        """Record today's history as taken from ``source``, unless a newer one is stored.
-
-        Like :meth:`create_history`, but a snapshot whose source does not supersede the
-        stored one's is skipped and None is returned, so snapshots recorded out of order,
-        or by a document deleted and recreated the same day, never regress.
-        """
-        stored = upsert_newer_daily_snapshot(cls._snapshot(qubit, source), source)
-        if stored is None:
-            return None
-        return cast("QubitHistoryDocument", cls.model_validate(stored))

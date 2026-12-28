@@ -98,7 +98,7 @@ _plotly_io.renderers.default = ""
 @pytest.fixture(autouse=True)
 def _clear_lookup_caches() -> Generator[None, None, None]:
     """Keep the user and cool-down lookup caches from answering across tests."""
-    from qdash.dbmodel.lookups import clear_lookup_caches
+    from qdash.repository.lookups import clear_lookup_caches
 
     clear_lookup_caches()
     yield

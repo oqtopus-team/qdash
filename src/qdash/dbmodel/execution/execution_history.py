@@ -1,5 +1,4 @@
 # dbmodel/execution/execution_history.py
-from datetime import timedelta
 from typing import Annotated, Any, ClassVar
 
 from pydantic import ConfigDict, Field
@@ -9,7 +8,6 @@ from qdash.common.config.path_resolver import to_portable_calib_data_path
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.field_types import ElapsedSeconds, TimezoneAwareDatetime
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.odm import Document
 
 
@@ -91,10 +89,13 @@ class ExecutionHistoryDocument(Document):
         ]
 
     @classmethod
-    def from_execution_model(cls, execution_model: ExecutionModel) -> "ExecutionHistoryDocument":
+    def from_execution_model(
+        cls, execution_model: ExecutionModel, *, user_id: str | None
+    ) -> "ExecutionHistoryDocument":
+        """Build the document of an execution whose creator has ``user_id``; stores nothing."""
         return cls(
             project_id=execution_model.project_id,
-            user_id=user_id_for_username(execution_model.username),
+            user_id=user_id,
             username=execution_model.username,
             name=execution_model.name,
             execution_id=execution_model.execution_id,
@@ -110,43 +111,6 @@ class ExecutionHistoryDocument(Document):
             system_info=execution_model.system_info.model_dump(),
             backend=execution_model.backend,
         )
-
-    @classmethod
-    def upsert_document(cls, execution_model: ExecutionModel) -> "ExecutionHistoryDocument":
-        doc = cls.find_one(
-            {
-                "project_id": execution_model.project_id,
-                "execution_id": execution_model.execution_id,
-            }
-        ).run()
-        if doc is None:
-            doc = cls.from_execution_model(execution_model)
-            doc.save()
-            return doc
-
-        doc.project_id = execution_model.project_id
-        doc.user_id = user_id_for_username(execution_model.username)
-        doc.username = execution_model.username
-        doc.name = execution_model.name
-        doc.calib_data_path = to_portable_calib_data_path(execution_model.calib_data_path)
-        doc.note = execution_model.note
-        doc.status = execution_model.status
-        doc.tags = execution_model.tags
-        doc.chip_id = execution_model.chip_id
-        doc.start_at = execution_model.start_at
-        doc.end_at = execution_model.end_at
-        doc.elapsed_time = (
-            execution_model.elapsed_time.total_seconds()
-            if execution_model.elapsed_time is not None
-            and execution_model.elapsed_time != timedelta(0)
-            else None
-        )
-        doc.message = execution_model.message
-        doc.system_info = execution_model.system_info
-        if execution_model.backend is not None:
-            doc.backend = execution_model.backend
-        doc.save()
-        return doc
 
     model_config = ConfigDict(
         from_attributes=True,

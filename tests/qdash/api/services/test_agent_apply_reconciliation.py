@@ -15,11 +15,11 @@ from qdash.api.services.execution_reconciliation import (
     ORPHAN_LOCK_GRACE_SECONDS,
 )
 from qdash.common.utils.datetime import now
-from qdash.dbmodel.calibration.agent_parameter_state import acquire_backend_apply_lock
 from qdash.dbmodel.calibration.agent_session import (
     AgentBackendApplyLockDocument,
     AgentCandidateCommitDocument,
 )
+from qdash.repository.agent_parameter_state import acquire_backend_apply_lock
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence

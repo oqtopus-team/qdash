@@ -1,15 +1,10 @@
-import logging
 from typing import Annotated, ClassVar
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
-from qdash.datamodel.backend import BackendModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.odm import Document
-
-logger = logging.getLogger(__name__)
 
 
 class BackendDocument(Document):
@@ -50,20 +45,3 @@ class BackendDocument(Document):
             IndexModel([("project_id", ASCENDING), ("user_id", ASCENDING)]),
             IndexModel([("project_id", ASCENDING), ("username", ASCENDING)]),
         ]
-
-    @classmethod
-    def from_backend_model(cls, model: BackendModel) -> "BackendDocument":
-        """Create a BackendDocument from a BackendModel."""
-        return cls(
-            project_id=model.project_id,
-            user_id=user_id_for_username(model.username),
-            username=model.username,
-            name=model.name,
-        )
-
-    @classmethod
-    def insert_backend(cls, backend: BackendModel) -> list["BackendDocument"]:
-        """Insert a backend into the database."""
-        backend_doc = cls.from_backend_model(backend)
-        backend_doc.save()
-        return [backend_doc]

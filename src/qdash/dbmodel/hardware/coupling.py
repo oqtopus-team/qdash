@@ -4,7 +4,6 @@ from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel._calib_target import save_status
 from qdash.dbmodel.odm import Document
 
 
@@ -76,12 +75,3 @@ class CouplingDocument(Document):
                 unique=True,
             ),
         ]
-
-    @classmethod
-    def update_status(cls, qid: str, chip_id: str, status: str) -> "CouplingDocument":
-        """Update the CouplingDocument's status."""
-        coupling_doc = cls.find_one({"qid": qid, "chip_id": chip_id}).run()
-        if coupling_doc is None:
-            raise ValueError(f"Coupling {qid} not found in chip {chip_id}")
-        save_status(coupling_doc, status)
-        return coupling_doc

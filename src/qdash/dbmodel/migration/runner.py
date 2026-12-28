@@ -194,7 +194,7 @@ def run_pending_migrations_from_environment(
     *, dry_run: bool, allow_missing_artifacts: bool = False
 ) -> dict[str, Any]:
     """Run the existing calibration migration and all registered migrations."""
-    from qdash.dbmodel.project_calibration_migration import run_from_environment
+    from qdash.dbmodel.migration.project_calibration import run_from_environment
 
     stats = {
         "project_scoped_calibration": run_from_environment(

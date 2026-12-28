@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Annotated, Any, ClassVar
 
 from pydantic import ConfigDict, Field
@@ -16,7 +16,6 @@ from qdash.datamodel.task import (
     validate_task_result_output_parameters,
 )
 from qdash.datamodel.task_invocation import TaskInvocation
-from qdash.dbmodel.lookups import current_cooldown_id, user_id_for_username
 from qdash.dbmodel.odm import Document
 from qdash.plugin_sdk import TaskWarning
 
@@ -241,11 +240,20 @@ class TaskResultHistoryDocument(Document):
 
     @classmethod
     def from_datamodel(
-        cls, task: BaseTaskResultModel, execution_model: ExecutionModel
+        cls,
+        task: BaseTaskResultModel,
+        execution_model: ExecutionModel,
+        *,
+        user_id: str | None,
+        cooldown_id: str,
     ) -> "TaskResultHistoryDocument":
+        """Build the document of a task result; stores nothing.
+
+        ``user_id`` is the execution creator's, and ``cooldown_id`` the chip's current one.
+        """
         return cls(
             project_id=execution_model.project_id,
-            user_id=user_id_for_username(execution_model.username),
+            user_id=user_id,
             username=execution_model.username,
             task_id=task.task_id,
             name=task.name,
@@ -273,62 +281,6 @@ class TaskResultHistoryDocument(Document):
             execution_id=execution_model.execution_id,
             tags=execution_model.tags,
             chip_id=execution_model.chip_id,
-            cooldown_id=current_cooldown_id(
-                project_id=execution_model.project_id,
-                chip_id=execution_model.chip_id,
-            ),
+            cooldown_id=cooldown_id,
             backend=execution_model.backend,
         )
-
-    @classmethod
-    def upsert_document(
-        cls, task: BaseTaskResultModel, execution_model: ExecutionModel
-    ) -> "TaskResultHistoryDocument":
-        doc = cls.find_one(
-            {"project_id": execution_model.project_id, "task_id": task.task_id}
-        ).run()
-        if doc is None:
-            doc = cls.from_datamodel(task=task, execution_model=execution_model)
-            doc.save()
-            return doc
-        doc.project_id = execution_model.project_id
-        doc.user_id = user_id_for_username(execution_model.username)
-        doc.username = execution_model.username
-        doc.name = task.name
-        doc.upstream_id = task.upstream_id
-        doc.status = task.status
-        doc.message = task.message
-        doc.stack_trace = task.stack_trace
-        doc.input_parameters = validate_task_result_input_parameters(task.input_parameters)
-        doc.output_parameters = validate_task_result_output_parameters(task.output_parameters)
-        doc.output_parameter_names = task.output_parameter_names
-        doc.run_parameters = task.run_parameters
-        doc.quality_metrics = task.quality_metrics
-        doc.warnings = list(task.warnings)
-        doc.note = task.note
-        doc.figure_path = to_portable_calib_data_paths(task.figure_path)
-        doc.json_figure_path = to_portable_calib_data_paths(task.json_figure_path)
-        doc.raw_data_path = to_portable_calib_data_paths(task.raw_data_path)
-        doc.start_at = task.start_at
-        doc.end_at = task.end_at
-        doc.elapsed_time = (
-            task.elapsed_time.total_seconds()
-            if task.elapsed_time is not None and task.elapsed_time != timedelta(0)
-            else None
-        )
-        doc.task_type = task.task_type
-        doc.system_info = task.system_info
-        doc.qid = getattr(task, "qid", "")
-        doc.invocation = task.invocation
-        doc.execution_id = execution_model.execution_id
-        doc.tags = execution_model.tags
-        doc.chip_id = execution_model.chip_id
-        if execution_model.backend is not None:
-            doc.backend = execution_model.backend
-        # Refresh the cool-down tag in case it changed between writes.
-        doc.cooldown_id = current_cooldown_id(
-            project_id=execution_model.project_id,
-            chip_id=execution_model.chip_id,
-        )
-        doc.save()
-        return doc

@@ -1,14 +1,10 @@
-import logging
 from typing import Annotated, Any, ClassVar
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
 from qdash.datamodel.task import TaskModel
-from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.odm import Document
-
-logger = logging.getLogger(__name__)
 
 
 class TaskDocument(Document):
@@ -51,23 +47,25 @@ class TaskDocument(Document):
         ]
 
     @classmethod
-    def from_task_model(cls, model: TaskModel) -> "TaskDocument":
-        """Create a ParameterDocument from a ParameterModel.
+    def from_task_model(cls, model: TaskModel, *, user_id: str | None) -> "TaskDocument":
+        """Create a TaskDocument from a TaskModel; stores nothing.
 
         Parameters
         ----------
-        model : ParameterModel
-            The parameter model to convert.
+        model : TaskModel
+            The task model to convert.
+        user_id : str | None
+            User ID of the task's creator.
 
         Returns
         -------
-        ParameterDocument
-            The converted parameter document.
+        TaskDocument
+            The converted task document.
 
         """
         return cls(
             project_id=model.project_id,
-            user_id=user_id_for_username(model.username),
+            user_id=user_id,
             username=model.username,
             name=model.name,
             backend=model.backend,
@@ -76,31 +74,3 @@ class TaskDocument(Document):
             input_parameters=model.input_parameters,
             output_parameters=model.output_parameters,
         )
-
-    @classmethod
-    def insert_tasks(cls, tasks: list[TaskModel]) -> list["TaskDocument"]:
-        inserted_documents = []
-        for task in tasks:
-            logger.debug("Inserting task: %s", task)
-            doc = cls.find_one(
-                {"project_id": task.project_id, "name": task.name, "username": task.username}
-            ).run()
-            if doc is None:
-                logger.debug("Task %s not found. Inserting new task.", task.name)
-                doc = cls.from_task_model(task)
-                doc.save()
-                logger.debug("Task %s inserted.", task.name)
-            else:
-                logger.debug("Task %s found. Updating task.", task.name)
-                doc.project_id = task.project_id
-                doc.user_id = user_id_for_username(task.username)
-                doc.username = task.username
-                doc.backend = task.backend
-                doc.task_type = task.task_type
-                doc.description = task.description
-                doc.input_parameters = task.input_parameters
-                doc.output_parameters = task.output_parameters
-                doc.save()
-                logger.debug("Task %s updated with new values.", task.name)
-            inserted_documents.append(doc)
-        return inserted_documents

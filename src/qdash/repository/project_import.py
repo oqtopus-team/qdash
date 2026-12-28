@@ -25,17 +25,19 @@ from qdash.datamodel.project_import import (
 )
 from qdash.datamodel.qubit import QubitModel
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.daily_history import SnapshotSource
 from qdash.dbmodel.hardware.coupling import CouplingDocument
-from qdash.dbmodel.hardware.coupling_history import CouplingHistoryDocument
 from qdash.dbmodel.hardware.qubit import QubitDocument
-from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
 from qdash.dbmodel.identity.project_import import (
     ProjectImportDocument,
     ProjectImportLineageDocument,
     ProjectImportLockDocument,
 )
 from qdash.dbmodel.odm import encode_bson
+from qdash.repository.daily_history import (
+    SnapshotSource,
+    create_coupling_history_at_revision,
+    create_qubit_history_at_revision,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -160,7 +162,7 @@ class MongoProjectImportRepository:
             revision=doc.data_revision,
         )
         if target_type == "qubit":
-            QubitHistoryDocument.create_history_at_revision(
+            create_qubit_history_at_revision(
                 QubitModel(
                     project_id=project_id,
                     user_id=user_id,
@@ -173,7 +175,7 @@ class MongoProjectImportRepository:
                 source=source,
             )
         else:
-            CouplingHistoryDocument.create_history_at_revision(
+            create_coupling_history_at_revision(
                 CouplingModel(
                     project_id=project_id,
                     user_id=user_id,

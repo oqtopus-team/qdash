@@ -10,7 +10,10 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TypeAlias
 
+from pymongo.errors import DuplicateKeyError
+
 from qdash.common.execution_resources import ExecutionResourceScope, scopes_conflict
+from qdash.common.utils.datetime import now
 from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 
 logger = logging.getLogger(__name__)
@@ -69,11 +72,10 @@ class MongoExecutionLockRepository:
             True if locked, False otherwise
 
         """
-        status = ExecutionLockDocument.get_lock_status(project_id=project_id)
-        return status is True
+        return self.get_lock_status(project_id) is True
 
-    def get_lock_status(self, project_id: str) -> bool | None:
-        """Get the raw lock status.
+    def get_lock_status(self, project_id: str) -> bool:
+        """Get the lock status for a project, creating an unlocked record if absent.
 
         Parameters
         ----------
@@ -82,12 +84,17 @@ class MongoExecutionLockRepository:
 
         Returns
         -------
-        bool | None
-            True if locked, False if unlocked, None if no lock record exists
+        bool
+            True if locked, False if unlocked
 
         """
-        result: bool | None = ExecutionLockDocument.get_lock_status(project_id=project_id)
-        return result
+
+        doc = ExecutionLockDocument.find_one({"project_id": project_id}).run()
+        if doc is None:
+            doc = ExecutionLockDocument(project_id=project_id, locked=False)
+            doc.save()
+            return False
+        return doc.locked
 
     def list_owner_execution_ids(self, project_id: str) -> list[str]:
         """List distinct owners of outstanding claims, including legacy reservations."""
@@ -151,6 +158,12 @@ class MongoExecutionLockRepository:
     ) -> bool:
         """Atomically acquire the execution lock, unless another execution holds it.
 
+        Reacquisition checks conflicts in the same atomic update as acquisition.
+        Additional scopes are retained until the execution releases all its claims.
+        A missing execution ID never identifies an existing owner. Legacy locks
+        without claims remain project-wide until their owner releases them.
+        A conflicting upsert is rejected by the unique project index.
+
         Parameters
         ----------
         project_id : str
@@ -164,12 +177,103 @@ class MongoExecutionLockRepository:
             True when the lock was acquired or already owned, False when held
 
         """
-        return ExecutionLockDocument.try_lock(
-            project_id=project_id,
-            execution_id=execution_id,
-            chip_id=chip_id,
-            resources=resources,
-            exclusive=exclusive,
+        collection = ExecutionLockDocument.get_collection()
+        timestamp = now()
+        if execution_id is not None:
+            # Preserve a legacy owner's project-wide reservation without trusting
+            # a separately read snapshot of ownership.
+            result = collection.update_one(
+                {
+                    "project_id": project_id,
+                    "locked": True,
+                    "execution_id": execution_id,
+                    "$or": [
+                        {"claims": {"$exists": False}},
+                        {"claims": {"$size": 0}},
+                    ],
+                },
+                {"$set": {"system_info.updated_at": timestamp}},
+            )
+            if result.matched_count:
+                return True
+
+        conflict: dict[str, object] = {}
+        if execution_id is not None:
+            conflict["execution_id"] = {"$ne": execution_id}
+        if chip_id:
+            conflict["chip_id"] = {"$in": ["", chip_id]}
+        if not exclusive:
+            conflict["$or"] = [
+                {"exclusive": True},
+                {"resources": {"$in": list(resources)}},
+            ]
+        no_conflict: list[dict[str, object]] = [
+            {"$or": [{"claims.0": {"$exists": True}}, {"locked": False}]},
+            {"claims": {"$not": {"$elemMatch": conflict}}},
+        ]
+        claim = {
+            "execution_id": execution_id,
+            "chip_id": chip_id,
+            "resources": list(resources),
+            "exclusive": exclusive,
+        }
+        # The claim is added only where it is not held yet, in the same atomic update as the
+        # conflict check: ``$addToSet`` alone would add a duplicate, since claimed_at differs.
+        # Where it is held, the filter matches nothing and the upsert hits the unique index.
+        query: dict[str, object] = {
+            "project_id": project_id,
+            "$and": [*no_conflict, {"claims": {"$not": {"$elemMatch": claim}}}],
+        }
+        # Raw pymongo bypasses the ODM encoding, so system_info is written explicitly.
+        try:
+            collection.update_one(
+                query,
+                {
+                    "$set": {
+                        "locked": True,
+                        "execution_id": execution_id,
+                        "system_info.updated_at": timestamp,
+                    },
+                    "$addToSet": {"claims": {**claim, "claimed_at": timestamp}},
+                    "$setOnInsert": {
+                        "project_id": project_id,
+                        "system_info.created_at": timestamp,
+                    },
+                },
+                upsert=True,
+            )
+        except DuplicateKeyError:
+            # Reacquiring a claim already held keeps its entry and original claimed_at.
+            held = collection.update_one(
+                {
+                    "project_id": project_id,
+                    "$and": [*no_conflict, {"claims": {"$elemMatch": claim}}],
+                },
+                {"$set": {"system_info.updated_at": timestamp}},
+            )
+            return bool(held.matched_count)
+        return True
+
+    def _set_lock(self, lock: bool, project_id: str, execution_id: str | None = None) -> None:
+        """Set the lock state for a project, recording or clearing the owning execution.
+
+        When locking, ``execution_id`` is stored as the owner. When unlocking,
+        the stored owner is always reset to ``None`` regardless of the value
+        passed in.
+        """
+        timestamp = now()
+        ExecutionLockDocument.get_collection().update_one(
+            {"project_id": project_id},
+            {
+                "$set": {
+                    "locked": lock,
+                    "execution_id": execution_id if lock else None,
+                    "claims": [],
+                    "system_info.updated_at": timestamp,
+                },
+                "$setOnInsert": {"system_info.created_at": timestamp},
+            },
+            upsert=True,
         )
 
     def lock(self, project_id: str, execution_id: str | None = None) -> None:
@@ -183,10 +287,10 @@ class MongoExecutionLockRepository:
             The execution that owns the lock, if known
 
         """
-        ExecutionLockDocument.lock(project_id=project_id, execution_id=execution_id)
+        self._set_lock(lock=True, project_id=project_id, execution_id=execution_id)
 
     def unlock(self, project_id: str, execution_id: str | None = None) -> None:
-        """Release the execution lock.
+        """Release one execution claim, or every claim for legacy callers.
 
         Parameters
         ----------
@@ -194,16 +298,50 @@ class MongoExecutionLockRepository:
             The project identifier
 
         """
-        ExecutionLockDocument.unlock(project_id=project_id, execution_id=execution_id)
+        collection = ExecutionLockDocument.get_collection()
+        if execution_id is None:
+            collection.update_one(
+                {"project_id": project_id},
+                {"$set": {"locked": False, "execution_id": None, "claims": []}},
+            )
+            return
+        self.release_claims(project_id, [execution_id])
 
     def unlock_if_expired(
         self, project_id: str, execution_id: str, claimed_before: datetime
     ) -> bool:
         """Release the owner's claim only if it is still older than ``claimed_before``.
 
-        Returns whether it was released; a claim renewed since it was read is kept.
+        The age is checked in the same atomic update that pulls the claim, so an owner that
+        renewed its ``claimed_at`` after a caller read the claim keeps it. The lock is
+        released once no claim remains. A naive ``claimed_before`` is read as UTC.
+
+        Returns whether the claim was released.
         """
-        return ExecutionLockDocument.release_expired_claim(project_id, execution_id, claimed_before)
+        if claimed_before.tzinfo is None:
+            claimed_before = claimed_before.replace(tzinfo=UTC)
+        collection = ExecutionLockDocument.get_collection()
+        pulled = collection.update_one(
+            {"project_id": project_id},
+            {
+                "$pull": {
+                    "claims": {
+                        "execution_id": execution_id,
+                        "claimed_at": {"$lt": claimed_before.astimezone(UTC)},
+                    }
+                }
+            },
+        )
+        if not pulled.modified_count:
+            return False
+        collection.update_one(
+            {
+                "project_id": project_id,
+                "$or": [{"claims": {"$exists": False}}, {"claims": {"$size": 0}}],
+            },
+            {"$set": {"locked": False, "execution_id": None}},
+        )
+        return True
 
     def find_by_project(self, project_id: str) -> ExecutionLockDocument | None:
         """Return the project's lock record, or None when it has never been locked."""
@@ -222,4 +360,41 @@ class MongoExecutionLockRepository:
         A legacy project-wide lock without claims is released only when it is unowned or
         held by one of ``owner_ids``.
         """
-        ExecutionLockDocument.release_claims(project_id, owner_ids, release_unowned=True)
+        self.release_claims(project_id, owner_ids, release_unowned=True)
+
+    def release_claims(
+        self,
+        project_id: str,
+        owner_ids: Iterable[str],
+        *,
+        release_unowned: bool = False,
+    ) -> bool:
+        """Drop the owners' claims and release the lock once no claim remains.
+
+        When no claim was pulled, a legacy project-wide lock without claims is released
+        only when it is held by one of ``owner_ids``, or is unowned and
+        ``release_unowned`` is set. The top-level ``execution_id`` only mirrors the
+        latest claim once claims exist, so it is not checked after a claim is pulled.
+
+        Returns:
+            Whether a claim was pulled or a legacy lock was released.
+        """
+        collection = ExecutionLockDocument.get_collection()
+        owners = sorted(owner_ids)
+        no_claims = {"$or": [{"claims": {"$exists": False}}, {"claims": {"$size": 0}}]}
+        pulled = collection.update_one(
+            {"project_id": project_id},
+            {"$pull": {"claims": {"execution_id": {"$in": owners}}}},
+        )
+        if pulled.modified_count:
+            collection.update_one(
+                {"project_id": project_id, **no_claims},
+                {"$set": {"locked": False, "execution_id": None}},
+            )
+            return True
+        legacy_owners: list[str | None] = [None, *owners] if release_unowned else [*owners]
+        released = collection.update_one(
+            {"project_id": project_id, **no_claims, "execution_id": {"$in": legacy_owners}},
+            {"$set": {"locked": False, "execution_id": None}},
+        )
+        return bool(released.modified_count)

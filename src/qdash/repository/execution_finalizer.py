@@ -18,9 +18,9 @@ from typing import TYPE_CHECKING
 from qdash.common.plugins import emit_event
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.plugin_sdk import ExecutionCompletedEvent
+from qdash.repository.execution_lock import MongoExecutionLockRepository
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -79,7 +79,7 @@ def finalize_executions_by_flow_run_id(
         if release_lock:
             # Cron runs reserve before their first transform, which may
             # fail before any step history exists.
-            ExecutionLockDocument.unlock(project_id, execution_id=f"flow:{flow_run_id}")
+            MongoExecutionLockRepository().unlock(project_id, execution_id=f"flow:{flow_run_id}")
         logger.info(
             "%s: no matching executions for flow_run_id=%s",
             context,
@@ -170,7 +170,7 @@ def finalize_executions_by_flow_run_id(
     lock_owner_ids.append(f"flow:{flow_run_id}")
     if release_lock and lock_owner_ids:
         try:
-            released = ExecutionLockDocument.release_claims(
+            released = MongoExecutionLockRepository().release_claims(
                 project_id, lock_owner_ids, release_unowned=bool(closed_execution_ids)
             )
             if released:

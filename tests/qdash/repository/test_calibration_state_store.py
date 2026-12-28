@@ -24,6 +24,7 @@ from qdash.repository.calibration_state import (
     StoredParameter,
 )
 from qdash.repository.calibration_state._atomic import _MAX_ATTEMPTS
+from qdash.repository.daily_history import create_qubit_history
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping, Sequence
@@ -580,7 +581,7 @@ def test_a_legacy_target_without_a_project_is_written_by_its_writer(init_db: Any
 
 
 def test_a_status_write_of_a_stale_document_keep_newer_data(init_db: Any) -> None:
-    from qdash.dbmodel._calib_target import save_status
+    from qdash.repository._calib_target import save_status
 
     harness = _mongo_harness()
     harness.seed(QUBIT, {"a": {"value": 1.0}})
@@ -827,7 +828,7 @@ def test_a_legacy_snapshot_without_a_revision_is_replaced(init_db: Any) -> None:
 
     harness = _mongo_harness()
     harness.seed(QUBIT, {"a": {"value": 1}})
-    QubitHistoryDocument.create_history(
+    create_qubit_history(
         QubitModel(project_id=PROJECT, qid="0", chip_id="chip-1", data={}, username="seed")
     )
 
@@ -959,7 +960,7 @@ def test_snapshot_ordering_matches_in_python_and_mongodb(
 ) -> None:
     from datetime import UTC, datetime, timedelta
 
-    from qdash.dbmodel.daily_history import SnapshotSource
+    from qdash.repository.daily_history import SnapshotSource
 
     base = datetime(2026, 1, 1, tzinfo=UTC)
     new = SnapshotSource(document_id="b", created_at=base + timedelta(seconds=1), revision=3)

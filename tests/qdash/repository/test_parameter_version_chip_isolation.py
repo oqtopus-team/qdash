@@ -11,7 +11,7 @@ from pymongo.errors import DuplicateKeyError
 from qdash.dbmodel.initialize import _prepare_parameter_version_indexes
 from qdash.dbmodel.odm import init_odm
 from qdash.dbmodel.provenance.provenance import ParameterVersionDocument
-from qdash.repository.provenance import MongoParameterVersionRepository
+from qdash.repository.provenance import MongoParameterVersionRepository, parameter_version
 
 PROJECT = "project-001"
 LEGACY_INDEX = "project_id_1_parameter_name_1_qid_1_version_1"
@@ -105,7 +105,7 @@ class TestChipScopedVersions:
 
         assert _current_entity_ids() == []
 
-    def test_document_invalidate_current_ends_every_duplicate_current_version(self, init_db):
+    def test_invalidate_current_ends_every_duplicate_current_version(self, repo):
         # Two current versions can exist after an earlier race; one update ends both.
         for version in (1, 2):
             ParameterVersionDocument(
@@ -121,8 +121,12 @@ class TestChipScopedVersions:
             ).insert()
         at = datetime(2026, 1, 1, tzinfo=UTC)
 
-        ParameterVersionDocument.invalidate_current(
-            PROJECT, "qubit_frequency", "Q0", invalidated_at=at, chip_id="chip-A"
+        repo.invalidate_current(
+            project_id=PROJECT,
+            parameter_name="qubit_frequency",
+            qid="Q0",
+            invalidated_at=at,
+            chip_id="chip-A",
         )
 
         assert _current_entity_ids("chip-A") == []
@@ -222,14 +226,14 @@ class TestCreateVersionConcurrency:
 
     def test_a_version_number_taken_concurrently_is_retried(self, repo):
         _create(repo, chip_id="chip-A", execution_id="e1")
-        real_next_version = ParameterVersionDocument.get_next_version
+        real_next_version = parameter_version._next_version
         stale = iter([1])
 
         def next_version(**kwargs: Any) -> int:
             # The first read is stale, as when another writer inserted version 1 meanwhile.
             return next(stale, None) or real_next_version(**kwargs)
 
-        with patch.object(ParameterVersionDocument, "get_next_version", side_effect=next_version):
+        with patch.object(parameter_version, "_next_version", side_effect=next_version):
             created = _create(repo, chip_id="chip-A", execution_id="e2")
 
         assert created.version == 2
@@ -239,7 +243,7 @@ class TestCreateVersionConcurrency:
         existing = _create(repo, chip_id="chip-A", execution_id="e1")
 
         with (
-            patch.object(ParameterVersionDocument, "get_next_version", return_value=1),
+            patch.object(parameter_version, "_next_version", return_value=1),
             pytest.raises(DuplicateKeyError),
         ):
             _create(repo, chip_id="chip-A", execution_id="e2")
@@ -262,8 +266,8 @@ class TestCreateVersionConcurrency:
 
         with (
             patch.object(
-                ParameterVersionDocument,
-                "invalidate_current",
+                parameter_version,
+                "_invalidate_current",
                 side_effect=RuntimeError("down"),
             ),
             pytest.raises(RuntimeError, match="down"),
@@ -310,7 +314,7 @@ class TestCreateVersionConcurrency:
         ).insert()
 
         # A writer that read its next version before the newer one was inserted.
-        with patch.object(ParameterVersionDocument, "get_next_version", return_value=2):
+        with patch.object(parameter_version, "_next_version", return_value=2):
             late = _create(repo, chip_id="chip-A", execution_id="e2")
 
         assert _stored(older.entity_id).valid_until is not None

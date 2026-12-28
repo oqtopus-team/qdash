@@ -4,7 +4,6 @@ from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
 
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel._calib_target import save_status
 from qdash.dbmodel.odm import Document
 
 
@@ -76,12 +75,3 @@ class QubitDocument(Document):
                 unique=True,
             ),
         ]
-
-    @classmethod
-    def update_status(cls, qid: str, chip_id: str, status: str) -> "QubitDocument":
-        """Update the QubitDocument's status."""
-        qubit_doc = cls.find_one({"qid": qid, "chip_id": chip_id}).run()
-        if qubit_doc is None:
-            raise ValueError(f"Qubit {qid} not found in chip {chip_id}")
-        save_status(qubit_doc, status)
-        return qubit_doc

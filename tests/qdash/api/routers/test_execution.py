@@ -18,11 +18,11 @@ from pymongo.database import Database as PyMongoDatabase
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.identity.project import ProjectDocument
 from qdash.dbmodel.identity.project_membership import ProjectMembershipDocument
 from qdash.dbmodel.identity.user import UserDocument
 from qdash.plugin_sdk.raw_data import PreFitRawData
+from qdash.repository.execution_lock import MongoExecutionLockRepository
 from tests.qdash.api._operation_errors import ERRORS_LOGGER, assert_operation_failure
 
 
@@ -618,7 +618,7 @@ def test_get_execution_lock_status_includes_latest_execution(
         start_at=datetime.now(tz=UTC),
     )
     execution.insert()
-    ExecutionLockDocument.lock(test_project.project_id)
+    MongoExecutionLockRepository().lock(test_project.project_id)
 
     response = test_client.get("/executions/lock-status", headers=auth_headers)
 
@@ -1414,7 +1414,6 @@ def test_execution_availability_tracks_target_conflicts_without_creating_executi
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.repository.execution_lock import MongoExecutionLockRepository
     from qdash_qubex.config import paths as qubex_paths
 
     wiring = tmp_path / "chip-1" / "config" / "wiring.yaml"

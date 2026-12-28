@@ -27,34 +27,32 @@ class TestMongoParameterVersionRepository:
         """Create repository instance."""
         return MongoParameterVersionRepository()
 
-    def test_get_current_delegates_to_document(self, repo):
-        """Test get_current delegates to ParameterVersionDocument."""
-        mock_result = MagicMock()
-        with patch.object(
-            ParameterVersionDocument, "get_current_version", return_value=mock_result
-        ) as mock_get:
-            result = repo.get_current(
-                project_id="project-001",
+    def test_get_current_returns_the_newest_valid_version(self, repo, init_db):
+        for execution_id in ("exec-1", "exec-2"):
+            repo.create_version(
                 parameter_name="qubit_frequency",
                 qid="Q0",
+                value=5.0,
+                execution_id=execution_id,
+                task_id="task",
+                project_id="project-001",
             )
 
-            mock_get.assert_called_once_with(
-                project_id="project-001",
-                parameter_name="qubit_frequency",
-                qid="Q0",
-                chip_id=None,
-            )
-            assert result == mock_result
+        current = repo.get_current("project-001", "qubit_frequency", "Q0")
+
+        assert current is not None
+        assert (current.execution_id, current.version) == ("exec-2", 2)
+        assert repo.get_current("project-001", "qubit_frequency", "Q1") is None
 
     def test_create_version_supersedes_older_versions_after_inserting(self, repo):
         """create_version inserts first, then invalidates the chip's older current versions."""
-        # Mock the entire ParameterVersionDocument class
-        with patch(
-            "qdash.repository.provenance.parameter_version.ParameterVersionDocument"
-        ) as MockDocument:
-            MockDocument.get_next_version.return_value = 2
-            MockDocument.latest_current_valid_from.return_value = None
+        module = "qdash.repository.provenance.parameter_version"
+        with (
+            patch(f"{module}.ParameterVersionDocument") as MockDocument,
+            patch(f"{module}._next_version", return_value=2) as next_version,
+            patch(f"{module}._latest_current_valid_from", return_value=None),
+            patch(f"{module}._invalidate_current") as invalidate_current,
+        ):
             MockDocument.generate_entity_id.return_value = "qubit_frequency:Q0:exec-001:task-001"
 
             mock_instance = MagicMock()
@@ -76,13 +74,13 @@ class TestMongoParameterVersionRepository:
                 value_type="float",
             )
 
-            MockDocument.get_next_version.assert_called_once_with(
+            next_version.assert_called_once_with(
                 project_id="project-001",
                 parameter_name="qubit_frequency",
                 qid="Q0",
                 chip_id="chip-001",
             )
-            MockDocument.invalidate_current.assert_called_once_with(
+            invalidate_current.assert_called_once_with(
                 project_id="project-001",
                 parameter_name="qubit_frequency",
                 qid="Q0",
@@ -103,32 +101,22 @@ class TestMongoProvenanceRelationRepository:
         """Create repository instance."""
         return MongoProvenanceRelationRepository()
 
-    def test_create_relation_delegates_to_document(self, repo):
-        """Test create_relation delegates to ProvenanceRelationDocument."""
-        mock_result = MagicMock()
-        with patch.object(
-            ProvenanceRelationDocument, "create_relation", return_value=mock_result
-        ) as mock_create:
-            result = repo.create_relation(
-                relation_type=ProvenanceRelationType.GENERATED_BY,
-                source_type="entity",
-                source_id="entity-001",
-                target_type="activity",
-                target_id="activity-001",
-                project_id="project-001",
-                execution_id="exec-001",
-            )
+    def test_create_relation_returns_the_stored_relation_when_repeated(self, repo, init_db):
+        relation = {
+            "relation_type": ProvenanceRelationType.GENERATED_BY,
+            "source_type": "entity",
+            "source_id": "entity-001",
+            "target_type": "activity",
+            "target_id": "activity-001",
+            "project_id": "project-001",
+        }
 
-            mock_create.assert_called_once_with(
-                relation_type=ProvenanceRelationType.GENERATED_BY,
-                source_type="entity",
-                source_id="entity-001",
-                target_type="activity",
-                target_id="activity-001",
-                project_id="project-001",
-                execution_id="exec-001",
-            )
-            assert result == mock_result
+        created = repo.create_relation(**relation, execution_id="exec-001")
+        repeated = repo.create_relation(**relation, execution_id="exec-002")
+
+        assert created.relation_id == "wasGeneratedBy:entity-001:activity-001"
+        assert (repeated.id, repeated.execution_id) == (created.id, "exec-001")
+        assert ProvenanceRelationDocument.count() == 1
 
     def test_count_by_type_counts_known_types_in_one_aggregation(self, repo, init_db):
         """Only present, known relation types are counted, in declaration order."""
@@ -452,7 +440,7 @@ def _relation(
     source: NodeRef,
     target: NodeRef,
 ) -> None:
-    ProvenanceRelationDocument.create_relation(
+    MongoProvenanceRelationRepository().create_relation(
         relation_type=relation_type,
         source_type=source[0],
         source_id=source[1],
@@ -632,17 +620,3 @@ class TestManualEditVersionQueries:
         )
 
         assert [v.parameter_name for v in versions] == ["b", "c"]
-
-    def test_invalidate_current_delegates_to_the_document(self):
-        with patch.object(ParameterVersionDocument, "invalidate_current") as invalidate:
-            MongoParameterVersionRepository().invalidate_current(
-                project_id="project-001", parameter_name="qubit_frequency", qid="Q0"
-            )
-
-        invalidate.assert_called_once_with(
-            project_id="project-001",
-            parameter_name="qubit_frequency",
-            qid="Q0",
-            invalidated_at=None,
-            chip_id=None,
-        )

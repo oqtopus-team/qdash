@@ -180,7 +180,7 @@ def _hold_project_execution_locks(
 ) -> Generator[_ProjectLockLease]:
     """Hold an exclusive ``execution_lock`` claim on each project for the whole migration.
 
-    The claim has the shape ``ExecutionLockDocument.try_lock`` writes, so an execution's
+    The claim has the shape ``MongoExecutionLockRepository.try_lock`` writes, so an execution's
     own ``try_lock`` sees it as a conflict. Its owner id starts with
     ``MIGRATION_EXECUTION_LOCK_PREFIX``, which lock reconciliation keeps for
     ``MIGRATION_LOCK_LEASE`` instead of treating it as an unrecorded execution. It is

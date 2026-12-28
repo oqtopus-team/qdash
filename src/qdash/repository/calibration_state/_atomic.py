@@ -46,7 +46,6 @@ from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any
 
-from qdash.dbmodel.daily_history import SnapshotSource
 from qdash.dbmodel.odm import encode_bson
 from qdash.repository.calibration_state.types import (
     CalibrationTarget,
@@ -60,6 +59,7 @@ from qdash.repository.calibration_state.validation import (
     check_parameters,
     check_target,
 )
+from qdash.repository.daily_history import SnapshotSource
 
 if TYPE_CHECKING:
     from datetime import datetime

@@ -337,36 +337,6 @@ class TestMongoCalibrationNoteRepository:
             "rabi_params": {"Q00": {"amplitude": 0.1}}
         }
 
-    def test_document_upsert_note_does_not_set_user_id_in_conflicting_operators(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Keep legacy document helper compatible with MongoDB upsert rules."""
-        collection = RecordingCollection()
-        monkeypatch.setattr(
-            CalibrationNoteDocument,
-            "get_collection",
-            classmethod(lambda cls: collection),
-        )
-        monkeypatch.setattr(
-            CalibrationNoteDocument,
-            "_user_id_for_username",
-            staticmethod(lambda username: "usr_alice"),
-        )
-
-        result = CalibrationNoteDocument.upsert_note(
-            username="alice",
-            chip_id="64Qv3",
-            execution_id="20240101-001",
-            task_id="master",
-            note={"qubit_0": {"frequency": 5.0}},
-            project_id="project-1",
-        )
-
-        assert result.user_id == "usr_alice"
-        assert collection.update is not None
-        assert collection.update["$set"]["user_id"] == "usr_alice"
-        assert "user_id" not in collection.update["$setOnInsert"]
-
     def test_merge_note_fields_does_not_read_back_the_master_note(
         self, init_db: Any, monkeypatch: pytest.MonkeyPatch
     ) -> None:

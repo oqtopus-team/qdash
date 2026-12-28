@@ -443,7 +443,8 @@ def test_demo_never_touches_other_chips_or_task_definitions(credentials_file: Pa
             task_type="qubit",
             input_parameters={},
             output_parameters={},
-        )
+        ),
+        user_id=None,
     ).insert()
 
     run_bootstrap(credentials_file, demo=True, environ={})

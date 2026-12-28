@@ -1,18 +1,12 @@
-import logging
-import time
 from datetime import datetime
-from typing import Annotated, Any, ClassVar, cast
+from typing import Annotated, Any, ClassVar
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
-from pymongo.errors import DuplicateKeyError
 
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.lookups import user_id_for_username
 from qdash.dbmodel.odm import Document
-
-logger = logging.getLogger(__name__)
 
 
 class CalibrationNoteDocument(Document):
@@ -49,8 +43,6 @@ class CalibrationNoteDocument(Document):
         Field(default_factory=SystemInfoModel, description="The system information"),
     ]
 
-    _user_id_for_username = staticmethod(user_id_for_username)
-
     class Settings:
         """Settings for the document."""
 
@@ -70,102 +62,6 @@ class CalibrationNoteDocument(Document):
                 name="project_chip_timestamp_idx",
             ),
         ]
-
-    @classmethod
-    def upsert_note(
-        cls,
-        username: str,
-        chip_id: str,
-        execution_id: str,
-        task_id: str,
-        note: dict[str, Any],
-        project_id: str,
-        max_retries: int = 3,
-    ) -> "CalibrationNoteDocument":
-        """Upsert a calibration note atomically with retry logic.
-
-        Uses MongoDB's find_one_and_update with upsert=True to ensure
-        thread-safe operations during parallel calibration task execution.
-        Implements retry logic to handle race conditions when multiple
-        processes attempt to insert the same document simultaneously.
-
-        Args:
-        ----
-            username (str): The username of the user who created the note.
-            chip_id (str): The chip ID associated with this note.
-            execution_id (str): The execution ID associated with this note.
-            task_id (str): The task ID associated with this note.
-            note (dict): The calibration note data.
-            project_id (str): The project ID for multi-tenancy.
-            max_retries (int): Maximum retry attempts for DuplicateKeyError.
-
-        Returns:
-        -------
-            CalibrationNoteDocument: The upserted document.
-
-        """
-        from pymongo import ReturnDocument
-
-        user_id = cls._user_id_for_username(username)
-        query = {
-            "project_id": project_id,
-            "execution_id": execution_id,
-            "task_id": task_id,
-            "chip_id": chip_id,
-        }
-
-        timestamp = now()
-
-        # Atomic upsert using find_one_and_update
-        update = {
-            "$set": {
-                "user_id": user_id,
-                "username": username,
-                "note": note,
-                "timestamp": timestamp,
-            },
-            "$inc": {"version": 1},
-            "$setOnInsert": {
-                "project_id": project_id,
-                "execution_id": execution_id,
-                "task_id": task_id,
-                "chip_id": chip_id,
-            },
-        }
-
-        collection = cls.get_collection()
-
-        last_error: DuplicateKeyError | None = None
-        for attempt in range(max_retries):
-            try:
-                result = collection.find_one_and_update(
-                    query,
-                    update,
-                    upsert=True,
-                    return_document=ReturnDocument.AFTER,
-                )
-                return cast("CalibrationNoteDocument", cls.model_validate(result))
-            except DuplicateKeyError as e:
-                last_error = e
-                logger.warning(
-                    "DuplicateKeyError on upsert attempt %d/%d for %s, retrying...",
-                    attempt + 1,
-                    max_retries,
-                    query,
-                )
-                # Brief sleep with exponential backoff before retry
-                time.sleep(0.1 * (2**attempt))
-
-        # All retries exhausted, raise the last error
-        logger.error(
-            "Failed to upsert calibration note after %d attempts: %s",
-            max_retries,
-            query,
-        )
-        if last_error is None:
-            msg = "max_retries must be at least 1"
-            raise ValueError(msg)
-        raise last_error
 
     model_config = ConfigDict(
         from_attributes=True,

@@ -23,6 +23,7 @@ from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.repository.execution_lock import MongoExecutionLockRepository
 from qdash.workflow.service._internal.lifecycle import (
     on_flow_cancellation,
     on_flow_crashed,
@@ -240,11 +241,11 @@ def test_single_task_terminal_hooks_release_preparing_reservation(
 
     # The API reserved hardware, but the flow never resolved its calibration context.
     _make_execution(status="scheduled")
-    assert ExecutionLockDocument.try_lock(
+    assert MongoExecutionLockRepository().try_lock(
         PROJECT_ID, execution_id="exec-1", chip_id="chip-1", resources=("S137R",), exclusive=False
     )
     if concurrent_claim:
-        assert ExecutionLockDocument.try_lock(
+        assert MongoExecutionLockRepository().try_lock(
             PROJECT_ID,
             execution_id="unrelated-execution",
             chip_id="chip-1",
@@ -280,4 +281,4 @@ def test_hook_without_project_id_skips_missing_or_ambiguous_history(init_db, pro
         execution = _reload_execution(project_id=project_id)
         assert execution is not None
         assert execution.status == "running"
-        assert ExecutionLockDocument.get_lock_status(project_id)
+        assert MongoExecutionLockRepository().get_lock_status(project_id)

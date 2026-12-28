@@ -30,7 +30,8 @@ from qdash.datamodel.execution import (
 )
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
-from qdash.dbmodel.workspace.tag import TagDocument
+from qdash.repository.lookups import user_id_for_username
+from qdash.repository.tag import MongoTagRepository
 
 logger = logging.getLogger(__name__)
 
@@ -93,8 +94,49 @@ class MongoExecutionRepository:
             The execution model to save
 
         """
-        ExecutionHistoryDocument.upsert_document(execution)
+        self._upsert(execution)
         self._register_tags(execution)
+
+    @staticmethod
+    def _to_document(execution: ExecutionModel) -> ExecutionHistoryDocument:
+        return ExecutionHistoryDocument.from_execution_model(
+            execution, user_id=user_id_for_username(execution.username)
+        )
+
+    def _upsert(self, execution: ExecutionModel) -> None:
+        """Insert the execution, or write it over the stored one."""
+        doc = ExecutionHistoryDocument.find_one(
+            {
+                "project_id": execution.project_id,
+                "execution_id": execution.execution_id,
+            }
+        ).run()
+        if doc is None:
+            doc = self._to_document(execution)
+            doc.save()
+            return
+
+        doc.project_id = execution.project_id
+        doc.user_id = user_id_for_username(execution.username)
+        doc.username = execution.username
+        doc.name = execution.name
+        doc.calib_data_path = to_portable_calib_data_path(execution.calib_data_path)
+        doc.note = execution.note
+        doc.status = execution.status
+        doc.tags = execution.tags
+        doc.chip_id = execution.chip_id
+        doc.start_at = execution.start_at
+        doc.end_at = execution.end_at
+        doc.elapsed_time = (
+            execution.elapsed_time.total_seconds()
+            if execution.elapsed_time is not None and execution.elapsed_time != timedelta(0)
+            else None
+        )
+        doc.message = execution.message
+        doc.system_info = execution.system_info
+        if execution.backend is not None:
+            doc.backend = execution.backend
+        doc.save()
 
     def save_finished(self, execution: ExecutionModel) -> bool:
         """Save a terminal ``execution`` and report whether this save ended it.
@@ -120,7 +162,7 @@ class MongoExecutionRepository:
         if self._end_if_open(execution):
             return True
         try:
-            ExecutionHistoryDocument.from_execution_model(execution).insert()
+            self._to_document(execution).insert()
         except DuplicateKeyError:
             # It exists after all: created by another save since the update, or already ended.
             if self._end_if_open(execution):
@@ -152,7 +194,9 @@ class MongoExecutionRepository:
 
     def _register_tags(self, execution: ExecutionModel) -> None:
         if execution.tags and execution.project_id is not None and execution.project_id != "":
-            TagDocument.insert_tags(execution.tags, execution.username, execution.project_id)
+            MongoTagRepository().insert_tags(
+                execution.tags, execution.username, execution.project_id
+            )
 
     def find_by_id(self, execution_id: str, project_id: str | None = None) -> ExecutionModel | None:
         """Find execution by ID.
