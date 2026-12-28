@@ -105,14 +105,14 @@ def _dump(
 
 
 def test_shipped_catalogs_match_the_task_sources(live_catalog: TaskCatalog) -> None:
-    """Fails when a bundled task source changes without `mise run generate-task-catalog`."""
+    """Fails when a bundled task source changes without regenerating the catalog."""
     paths = bundled_task_catalog_paths()
 
     assert set(paths) == set(live_catalog["backends"]) == {"qubex", "qubex_emulator"}
     for backend, tasks in live_catalog["backends"].items():
         expected = render_task_catalog({"version": 1, "backends": {backend: tasks}})
         assert paths[backend].read_text(encoding="utf-8") == expected, (
-            f"The {backend} task catalog is stale; run: mise run generate-task-catalog"
+            f"The {backend} task catalog is stale; run: ./scripts/generate.sh generate-task-catalog"
         )
 
 

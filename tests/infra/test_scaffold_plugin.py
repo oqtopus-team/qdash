@@ -115,7 +115,7 @@ class Generated(NamedTuple):
 def any_generated(
     request: pytest.FixtureRequest, tmp_path_factory: pytest.TempPathFactory
 ) -> Generated:
-    """Generate a plugin through the command line, as `mise run scaffold-plugin` does."""
+    """Generate a plugin through the command line."""
     argv = [str(arg) for arg in request.param]
     output = tmp_path_factory.mktemp("scaffold") / "plugin"
     result = _run([sys.executable, str(SCRIPT), *argv, "--output", str(output)], cwd=REPO_ROOT)

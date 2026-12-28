@@ -63,7 +63,7 @@ Two tests keep the plugin loadable:
 
 The Develop section of `plugins/qdash-qibocal-emulator/README.md` shows how to run these suites
 from the QDash development environment. The SDK's own tests are in `sdks/plugin-python/tests/`
-and run with `mise run test-plugin-sdk`.
+and run with `mise exec -- ./scripts/ci.sh test-plugin-sdk`.
 
 ## Run the conformance kit
 
@@ -132,7 +132,7 @@ contract are described in
 [Run the compatibility checks](/developer-guide/workflow/plugins/compatibility/#run-the-compatibility-checks).
 
 `examples/minimal-backend-plugin/tests/test_plugin_conformance.py` is the suite
-[`mise run scaffold-plugin`](/developer-guide/workflow/plugins/#scaffold-a-new-plugin) generates for
+[`scripts/scaffold_plugin.py`](/developer-guide/workflow/plugins/#scaffold-a-new-plugin) generates for
 the starter, and `tests/infra/test_minimal_backend_plugin_example.py` runs the kit and the QDash
 API's declared task catalog on the starter from the QDash test suite. Each workspace plugin runs the kit in its own `tests/test_*_conformance.py`, such as
 `plugins/qdash-qubex/tests/test_qubex_conformance.py` and

@@ -7,19 +7,19 @@ Run the checks for the area you changed, then the pre-push check before every pu
 
 | Changed area | Command | Details |
 | --- | --- | --- |
-| API | `mise run test-api` | [API tests](/developer-guide/api/testing/) |
-| Workflow | `mise run test-workflow` | [Workflow tests](/developer-guide/workflow/testing/) |
+| API | `mise exec -- ./scripts/ci.sh test-api` | [API tests](/developer-guide/api/testing/) |
+| Workflow | `mise exec -- ./scripts/ci.sh test-workflow` | [Workflow tests](/developer-guide/workflow/testing/) |
 | UI | `mise run test-ui` | [UI tests](/developer-guide/ui/testing/) |
-| Python client / SDK | `mise run test-client` / `mise run test-sdk` | [Client](/reference/clients/python/) |
-| TypeScript client / SDK | `mise run test-client-ts` / `mise run test-sdk-ts` | [Client](/reference/clients/typescript/) |
-| Pi extensions | `mise run ci-pi-packages` | [Packages](/developer-guide/agent/packages/) |
-| Agent runtime | `mise run ci-agent-runtime` | [Architecture](/developer-guide/agent/architecture/) |
-| Docs | `mise run check-docs`, `mise run check-docs-links` | [Writing guidelines](/developer-guide/docs-guidelines/) |
+| Python client / SDK | `mise exec -- ./scripts/ci.sh test-client` / `mise exec -- ./scripts/ci.sh test-sdk` | [Client](/reference/clients/python/) |
+| TypeScript client / SDK | `mise exec -- ./scripts/ci.sh test-client-ts` / `mise exec -- ./scripts/ci.sh test-sdk-ts` | [Client](/reference/clients/typescript/) |
+| Pi extensions | `mise exec -- ./scripts/ci.sh ci-pi-packages` | [Packages](/developer-guide/agent/packages/) |
+| Agent runtime | `mise exec -- ./scripts/ci.sh ci-agent-runtime` | [Architecture](/developer-guide/agent/architecture/) |
+| Docs | `mise run check-docs`, `mise exec -- ./scripts/ci.sh check-docs-links` | [Writing guidelines](/developer-guide/docs-guidelines/) |
 
-In the DevContainer, run the same task names through `./scripts/ci.sh <task>`.
+In the DevContainer, run `./scripts/ci.sh <task>` directly without `mise exec --`.
 For a focused Python test, use `uv run pytest path/to/test_file.py -v`.
 API contract changes also require `mise run generate` (`./scripts/generate.sh generate` in the DevContainer) and tests for affected clients.
-Mermaid changes require `mise run check-docs-mermaid`.
+Mermaid changes require `mise exec -- ./scripts/ci.sh check-docs-mermaid`.
 
 Before pushing, follow [Development Flow](/developer-guide/development-flow/#before-pushing):
 run `mise run check` on the host, or `./scripts/ci.sh check-affected` in the DevContainer.

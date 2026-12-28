@@ -109,7 +109,12 @@ def test_release_target(system: str, machine: str, target: str) -> None:
 def test_unsupported_platforms_name_the_ways_on(system: str, machine: str) -> None:
     with pytest.raises(UnsupportedPlatformError) as exc:
         mcp.release_target(system, machine)
-    for way in ("--mcp-path", "QDASH_MCP_PATH", "--no-mcp", "mise run build-mcp-binary"):
+    for way in (
+        "--mcp-path",
+        "QDASH_MCP_PATH",
+        "--no-mcp",
+        "bun packages/qdash-mcp/scripts/build-binary.ts",
+    ):
         assert way in str(exc.value)
 
 
@@ -146,7 +151,13 @@ def test_a_build_without_a_release_names_the_ways_on(
     monkeypatch.setattr(version, "qdash_version", lambda: installed)
     with pytest.raises(mcp.UnreleasedVersionError) as exc:
         mcp.resolve_mcp(target=TARGET, fetch=_never)
-    for way in (installed, "--mcp-path", "QDASH_MCP_PATH", "--no-mcp", "mise run build-mcp-binary"):
+    for way in (
+        installed,
+        "--mcp-path",
+        "QDASH_MCP_PATH",
+        "--no-mcp",
+        "bun packages/qdash-mcp/scripts/build-binary.ts",
+    ):
         assert way in str(exc.value)
     assert not entry.exists()
 

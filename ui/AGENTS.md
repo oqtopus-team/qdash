@@ -54,5 +54,5 @@ repository-root `AGENTS.md` for shared policies, generated-code rules, checks, a
 or a translucent tint with `text-base-content`, narrow types instead of casting, and lower
 the file's baseline entry when you shrink or split it. Keep `knip` clean without suppressions.
 
-Run `mise run test-ui` while iterating, then `mise run ci-ui` (tests, typecheck, lint, format,
-`knip`, audit) and `mise run ci-ui-build` for build-affecting changes.
+Run `mise run test-ui` while iterating, then `mise exec -- ./scripts/ci.sh ci-ui` (tests, typecheck, lint, format,
+`knip`, audit) and `mise exec -- ./scripts/ci.sh ci-ui-build` for build-affecting changes.

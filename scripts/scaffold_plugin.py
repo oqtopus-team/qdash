@@ -4,8 +4,7 @@
 The generated package passes the SDK conformance kit, Ruff, and ty as generated, and runs
 offline against an in-memory mock controller::
 
-    mise run scaffold-plugin -- --name my-lab --output ../qdash-my-lab
-    python scripts/scaffold_plugin.py --name my-lab --output ../qdash-my-lab
+    uv run python scripts/scaffold_plugin.py --name my-lab --output ../qdash-my-lab
 
 ``--name`` is the plugin's slug, such as ``my-lab`` or ``qdash-my-lab``. It names the
 distribution (``qdash-my-lab``), the import package (``qdash_my_lab``), the plugin id

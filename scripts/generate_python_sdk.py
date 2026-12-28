@@ -221,7 +221,7 @@ def main() -> None:
         more = f"\n  ... and {len(changed) - 20} more" if len(changed) > 20 else ""
         raise SystemExit(
             f"{TARGET.relative_to(REPO_ROOT)} is stale; "
-            f"run: mise run generate-python-sdk{listed}{more}"
+            f"run: ./scripts/generate.sh generate-python-sdk{listed}{more}"
         )
 
 

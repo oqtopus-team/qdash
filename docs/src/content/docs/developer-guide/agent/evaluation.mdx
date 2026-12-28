@@ -47,8 +47,8 @@ not permission to update calibration values.
 ## Changing it
 
 Change task facts in the knowledge repository, shared hydration in pi-qdash, question/parsing
-logic in pi-qcaleval, and persistence in the API. Run `mise run ci-pi-packages`,
-`mise run ci-agent-runtime`, and affected evaluation API tests. Verify preview/runtime parity,
+logic in pi-qcaleval, and persistence in the API. Run `mise exec -- ./scripts/ci.sh ci-pi-packages`,
+`mise exec -- ./scripts/ci.sh ci-agent-runtime`, and affected evaluation API tests. Verify preview/runtime parity,
 missing evidence, project access, and record reproducibility.
 
 ## Entry points

@@ -40,7 +40,7 @@ def test_help_runs_nothing(tmp_path: Path, flag: str) -> None:
 
 @pytest.mark.parametrize(
     ("arguments", "install_status", "setup"),
-    [([], 0, "setup-plugins"), (["--core"], 0, "setup"), ([], 42, None), (["--core"], 42, None)],
+    [([], 0, "setup-plugins"), (["--core"], 0, "setup-core"), ([], 42, None), (["--core"], 42, None)],
 )
 def test_bootstrap(
     tmp_path: Path, arguments: list[str], install_status: int, setup: str | None
@@ -68,7 +68,7 @@ def test_bootstrap(
     assert result.returncode == install_status
     commands = ["trust mise.toml", "install --locked"]
     if setup is not None:
-        commands.append(f"run {setup}")
+        commands.append(f"exec -- ./scripts/ci.sh {setup}")
     assert log.read_text().splitlines() == [
         f"{ROOT}|/existing:{tmp_path}/.config/mise|{command}" for command in commands
     ]

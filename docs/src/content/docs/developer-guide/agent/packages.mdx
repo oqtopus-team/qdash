@@ -18,8 +18,8 @@ package tests require Node.js 24.
 
 ```bash
 bun install --frozen-lockfile
-mise run ci-pi-packages
-mise run ci-agent-runtime
+mise exec -- ./scripts/ci.sh ci-pi-packages
+mise exec -- ./scripts/ci.sh ci-agent-runtime
 ```
 
 Use the root `bun.lock`, not package-local lockfiles. Both checks build the client and SDK first.

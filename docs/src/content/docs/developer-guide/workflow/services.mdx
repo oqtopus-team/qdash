@@ -153,5 +153,5 @@ API flow persistence, dispatch, scheduling, and Prefect registration live in
 live in `src/qdash/workflow/register_system_flows.py`,
 `src/qdash/workflow/service/calibration_session.py`, and `src/qdash/workflow/service/_internal/`.
 
-Run `mise run test-api` for persistence or dispatch changes and `mise run test-workflow` for runtime
+Run `mise exec -- ./scripts/ci.sh test-api` for persistence or dispatch changes and `mise exec -- ./scripts/ci.sh test-workflow` for runtime
 changes; run both when a change crosses that boundary.

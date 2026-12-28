@@ -20,7 +20,7 @@ USAGE
 setup_task=setup-plugins
 while [ "$#" -gt 0 ]; do
   case "$1" in
-    --core) setup_task=setup ;;
+    --core) setup_task=setup-core ;;
     -h | --help)
       usage
       exit 0
@@ -46,4 +46,4 @@ config_dir="${MISE_CONFIG_DIR:-${XDG_CONFIG_HOME:-$HOME/.config}/mise}"
 export MISE_IGNORED_CONFIG_PATHS="${MISE_IGNORED_CONFIG_PATHS:+$MISE_IGNORED_CONFIG_PATHS:}$config_dir"
 mise trust mise.toml
 mise install --locked
-mise run "$setup_task"
+mise exec -- ./scripts/ci.sh "$setup_task"

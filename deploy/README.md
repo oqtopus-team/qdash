@@ -18,7 +18,7 @@ The bundle leaves out the experimental
 purpose: they have no published images, so they need a repository checkout that builds them.
 
 In the repository, the Compose files in `deploy/` are generated from the root `compose.yaml` and
-`plugins/qdash-<name>/deploy/compose.yaml` with `mise run generate-deploy-bundle`. They stay
+`plugins/qdash-<name>/deploy/compose.yaml` with `mise exec -- ./scripts/generate.sh generate-deploy-bundle`. They stay
 [downloadable one by one](#download-single-files) for existing installations while the bundle
 replaces them. `deploy/compose.build.yaml`, which builds the images from source, is for checkouts only.
 
@@ -319,9 +319,10 @@ docker compose -f compose.yaml --profile agent up -d
 docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
 
-`mise run deploy-image` remains for existing setups. It checks the configuration, then runs this
-directory's `compose.yaml` with the repository root as the project directory; `mise run deploy-local`
-(or `./scripts/deploy.sh`) runs the source stack.
+To check the configuration before starting published images with this directory's `compose.yaml`
+and the repository root as the project directory, run
+`python3 scripts/check_deploy_config.py --prebuilt && docker compose --project-directory . -f deploy/compose.yaml up -d`;
+`mise run deploy-local` (or `./scripts/deploy.sh`) runs the source stack.
 
 The published images are `latest` unless `.env` sets `QDASH_VERSION`; set it to the release your
 checkout is on, or to `beta` for a `develop` checkout.

@@ -47,12 +47,11 @@ files to `./config.d` or set `QDASH_CONFIG_OVERRIDE_DIR` to the old directory.
 `./data/postgres` (was `./postgres_data`), and `QUBEX_CONFIG_PATH` to `./data/plugins/qubex` (was
 `./config/qubex-config` in a checkout and `./qubex-config` in `deploy/`). A variable set in `.env`
 or the shell keeps its directory, even the earlier default. `./scripts/deploy.sh`,
-`mise run deploy`, `mise run deploy-local`, and `mise run deploy-image` stop before starting
+`mise run deploy`, `mise run deploy-local`, and `python3 scripts/check_deploy_config.py --prebuilt` stop before starting
 anything while an earlier directory, or
 `./config.local`, holds files, its variable is unset, and the new directory is absent or empty.
-With the stack stopped, `bash scripts/migrate-layout.sh --dry-run` (or `mise run migrate-layout`)
-shows the moves and `--execute` (`bash scripts/migrate-layout.sh --execute` or
-`mise run migrate-layout -- --execute`) moves the directories and rewrites the old
+With the stack stopped, `bash scripts/migrate-layout.sh --dry-run`
+shows the moves and `bash scripts/migrate-layout.sh --execute` moves the directories and rewrites the old
 default paths in `.env`, backing it up when rewritten (as `.env.bak` or a timestamped copy); it
 never overwrites a non-empty directory, and it changes nothing while the stack runs (or Docker
 cannot tell), a legacy path is a symlink or exported by the shell, or `.env` uses syntax it cannot
@@ -120,8 +119,8 @@ project is the server's only project, and `uv sync --package qdash-workflow` no 
   files: `docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build`, with
   `-f compose.override.yaml` last when you have one. If you set `COMPOSE_FILE`, add
   `deploy/compose.build.yaml` to it. `mise` tasks cover the same workflow: `mise run compose`,
-  `mise run build`, `mise run deploy`, `mise run deploy-local`, `mise run restart-api`,
-  `mise run restart-worker`, `mise run check-upgrade`, and `mise run migrate-layout`.
+  `mise run build`, `mise run deploy`, and `mise run deploy-local` (run `bash scripts/check-upgrade.sh`
+  and `bash scripts/migrate-layout.sh` for upgrade checks and layout moves).
 - Images built with `./scripts/compose.sh`, `./scripts/deploy.sh`, and `mise run` commands
   carry their commit in the `org.opencontainers.image.revision` label, as the published images do.
   `mise run build` only builds the images. After a new commit, the next deployment, such as
@@ -129,8 +128,8 @@ project is the server's only project, and `uv sync --package qdash-workflow` no 
   containers even when the build is cached.
 - `deploy/compose.build.yaml` builds `api` and `user-flow-worker` from the root `Dockerfile` and
   mounts no importable `src/qdash`, SDK, or plugin source, so a source change needs a rebuild with
-  `./scripts/deploy.sh` or `mise run deploy-local` (`mise run restart-api` for the API;
-  `mise run restart-worker` for the worker). Use `mise run dev` for hot reload. The API runs
+  `./scripts/deploy.sh` or `mise run deploy-local` (`mise run compose -- up -d --build --force-recreate api`
+  for the API; `mise run compose -- up -d --build --force-recreate user-flow-worker` for the worker). Use `mise run dev` for hot reload. The API runs
   `qdash server start --external --no-ui --server gunicorn`, which applies the migrations and then
   runs gunicorn, and the worker `qdash worker start`; update a `compose.override.yaml` that sets
   `command: python start_worker.py` or `gunicorn main:app`. `API_WORKERS` and `API_PORT` keep
@@ -245,7 +244,7 @@ script rewrote `.env`, restore the backup file it printed (`.env.bak` or a times
   Qibocal, and Tergite overlays. The host needs only Docker with Compose. To update, extract the new
   bundle over the installation, which keeps `.env`, `config.d/`, and `data/`, and set `QDASH_VERSION`
   in `.env`. `deploy/compose.yaml` and the `deploy/compose.*.yaml` overlays remain downloadable one by
-  one during the transition and are now generated with `mise run generate-deploy-bundle`; edit the root
+  one during the transition and are now generated with `mise exec -- ./scripts/generate.sh generate-deploy-bundle`; edit the root
   `compose.yaml` or `plugins/qdash-<name>/deploy/compose.yaml` instead. The LabOne Q and Qblox backends
   build from a checkout and are not in the bundle.
 - `Taskfile.yaml` and `go-task` are removed. Repository tasks now run through `mise run <task>`

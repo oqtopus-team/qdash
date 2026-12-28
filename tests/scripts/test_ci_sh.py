@@ -593,20 +593,7 @@ def test_mise_tasks_call_the_script_task_of_their_own_name() -> None:
 def test_mise_tasks_that_read_a_build_share_it() -> None:
     """Tasks started together, as in `mise run a ::: b`, must not write one directory at once."""
     depends = {name: task["depends"] for name, task in MISE_TASKS.items() if "depends" in task}
-    assert depends == {
-        **dict.fromkeys(("check-docs", "check-docs-links", "check-docs-mermaid"), ["build-docs"]),
-        **dict.fromkeys(
-            (
-                "build-agent-runtime-binary",
-                "build-mcp-binary",
-                "ci-agent-runtime",
-                "ci-pi-packages",
-                "pi-local",
-                "validate-agent-fake-loop",
-            ),
-            ["build-client-ts"],
-        ),
-    }
+    assert depends == {"pi-local": ["build-client-ts"]}
     # The full check builds inside its lock.
     assert MISE_TASKS["check-full"]["lock"]
 

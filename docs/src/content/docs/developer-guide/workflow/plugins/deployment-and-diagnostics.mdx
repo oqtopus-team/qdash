@@ -302,7 +302,7 @@ on the trusted index. The CLI does not poll an external registry.
 From the repository root, regenerate the catalog and JSON Schema after changing metadata:
 
 ```bash
-mise run generate-plugin-catalog
+mise exec -- ./scripts/generate.sh generate-plugin-catalog
 uv run scripts/generate_plugin_catalog.py --check
 ```
 

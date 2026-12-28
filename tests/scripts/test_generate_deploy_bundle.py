@@ -89,7 +89,7 @@ def test_check_names_a_drifted_file_and_sync_restores_it(checkout: Path, name: s
     result = run_script(checkout, "--check")
     assert result.returncode == 1
     assert f"Out of date: deploy/{name}." in result.stderr
-    assert "mise run generate-deploy-bundle" in result.stderr
+    assert "./scripts/generate.sh generate-deploy-bundle" in result.stderr
     # The check only reports.
     assert drifted.read_bytes() != expected
 

@@ -15,6 +15,6 @@ in [metric scripts](../../docs/src/content/docs/developer-guide/architecture/met
 
 The runner uses only `node:` modules, so it shares no code or dependencies with
 `agent-runtime/src/`. It stays under `agent-runtime/` because it is built with Bun and its tests
-run in `mise run ci-agent-runtime`. `compose.yaml` builds the image from
+run in `mise exec -- ./scripts/ci.sh ci-agent-runtime`. `compose.yaml` builds the image from
 `agent-runtime/metric-runner/Dockerfile`, and deployment overrides that extend it name the same
 path, so keep the directory where it is.

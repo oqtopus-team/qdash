@@ -108,6 +108,6 @@ model, and send a short message to verify chat. For figure evaluation, open a co
 a successful chat does not verify the separate evaluation endpoint.
 
 To supply shared task knowledge, set `KNOWLEDGE_REPO_URL` in `.env` and run
-`mise run knowledge-pull` (requires read access to that repository; `./scripts/deploy.sh` also runs
-it automatically). Confirm the tasks
+`python3 scripts/run_with_compose_env.py KNOWLEDGE_REPO_URL GITHUB_USER GITHUB_TOKEN -- sh scripts/knowledge-pull.sh`
+(requires read access to that repository; `./scripts/deploy.sh` also runs it automatically). Confirm the tasks
 appear on **Knowledge** before relying on their guidance.

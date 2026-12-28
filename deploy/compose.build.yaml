@@ -35,7 +35,8 @@ services:
 
   api:
     # The installed qdash wheels: no importable source is mounted, so new code needs a rebuild
-    # (`mise run restart-api`); for hot reload, run the API on the host (`mise run dev`).
+    # (`mise run compose -- up -d --build --force-recreate api`); for hot reload, run the API on the
+    # host (`mise run dev`).
     image: qdash-api:${QDASH_LOCAL_IMAGE_TAG:-local}
     pull_policy: build
     build:

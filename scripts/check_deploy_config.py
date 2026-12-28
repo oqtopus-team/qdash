@@ -483,7 +483,7 @@ LEGACY_LAYOUT_MESSAGE = (
 MOVE_BY_SCRIPT = (
     "Move them to the new layout with the stack stopped (docker compose down):\n"
     "  bash scripts/migrate-layout.sh --dry-run\n"
-    "  bash scripts/migrate-layout.sh --execute   # or: mise run migrate-layout -- --execute"
+    "  bash scripts/migrate-layout.sh --execute"
 )
 MOVE_BY_HAND = (
     "Move them to the new layout by hand with the stack stopped (docker compose down). Do not run "
@@ -1030,7 +1030,7 @@ def main(argv: list[str] | None = None) -> int:
     errors += legacy_layout_errors(project_dir, env_files, settings, os.environ)
     files = args.file
     if not files and not args.prebuilt:
-        # `mise run deploy-image` names its own file with -f, so Compose ignores COMPOSE_FILE there.
+        # The published images run with -f deploy/compose.yaml, so Compose ignores COMPOSE_FILE.
         files = compose_file_names(settings)
     errors += backend_overlay_errors(project_dir, files)
     backend = settings.get("DEFAULT_BACKEND")

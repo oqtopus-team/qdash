@@ -132,7 +132,7 @@ class ReleaseBinary:
     version_env: str
     path_option: str
     off_option: str
-    build_task: str
+    build_script: str
     without: str
     """What a start with ``off_option`` lacks, to complete "to serve without"."""
 
@@ -140,7 +140,8 @@ class ReleaseBinary:
     def guidance(self) -> str:
         """The ways on when there is no binary to download."""
         return (
-            f"Build it in a source checkout with `mise run {self.build_task}` and pass "
+            "Build it in a source checkout with `mise run build-client-ts && "
+            f"mise exec -- bun {self.build_script}` and pass "
             f"{self.path_option} (or set {self.path_env}), or start with {self.off_option} to "
             f"serve without {self.without}."
         )

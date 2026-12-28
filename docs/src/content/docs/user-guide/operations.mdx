@@ -14,7 +14,7 @@ checkout also needs Git.
 | Git | Selects the source revision of a checkout | For a source checkout |
 | `docker compose` | Checks the configuration, builds or pulls images, and starts, updates, stops, and inspects the services | For every Docker deployment |
 | `qdash` in the `api` container | [QDash-specific checks](#run-qdash-commands-in-a-container), at the version of the image | Included in the image |
-| `./scripts/compose.sh`, `./scripts/deploy.sh`, and mise | Shortcuts in a checkout, such as `./scripts/compose.sh`, `./scripts/deploy.sh`, `mise run compose`, `mise run deploy-local`, `mise run deploy`, `mise run restart-api`, and `mise run restart-worker` | No |
+| `./scripts/compose.sh`, `./scripts/deploy.sh`, and mise | Shortcuts in a checkout, such as `./scripts/compose.sh`, `./scripts/deploy.sh`, `mise run compose`, `mise run deploy-local`, and `mise run deploy` | No |
 | `qdash` on the host | Runs QDash [without Docker](/user-guide/setup/native/), from a released package or, with `mise run dev`, from a checkout | For native instances only |
 
 ## Select the Stack
@@ -136,8 +136,8 @@ Replace `api` with `caddy`, `user-flow-worker`, `prefect-server`, `agent-runtime
 
 Use `docker compose restart api` for a transient failure. After `.env` changes, recreate with
 `docker compose up -d api`. After source or dependency changes in a checkout, rebuild the service
-with `./scripts/compose.sh up -d --build api` or `mise run restart-api` (for
-the workflow worker, use `./scripts/compose.sh up -d --build user-flow-worker` or `mise run restart-worker`).
+with `./scripts/compose.sh up -d --build api` or `mise run compose -- up -d --build --force-recreate api` (for
+the workflow worker, use `./scripts/compose.sh up -d --build user-flow-worker` or `mise run compose -- up -d --build --force-recreate user-flow-worker`).
 
 ## Auth Cache TTL
 

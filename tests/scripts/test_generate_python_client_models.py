@@ -26,7 +26,7 @@ def test_check_reports_models_that_drifted_from_the_openapi_document(tmp_path: P
     result = run_check("--output", str(drifted))
 
     assert result.returncode != 0
-    assert "is stale; run: mise run generate-python-schema" in result.stderr
+    assert "is stale; run: ./scripts/generate.sh generate-python-schema" in result.stderr
 
 
 def test_models_module_is_only_generated_code() -> None:

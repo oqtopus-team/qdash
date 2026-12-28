@@ -13,7 +13,7 @@ export UI_PORT=5714  # replace with the printed port
 read -r QDASH_ADMIN_USERNAME
 read -rs QDASH_ADMIN_PASSWORD
 export QDASH_ADMIN_USERNAME QDASH_ADMIN_PASSWORD
-mise run docs-gif -- login
+mise exec -- uv run --with playwright python3 docs/demos/record.py --scenario docs/demos/scenarios/login.yaml
 unset UI_PORT QDASH_ADMIN_USERNAME QDASH_ADMIN_PASSWORD
 ```
 
@@ -53,7 +53,7 @@ Targets match accessible names or visible text; use `css=` or `xpath=` for expli
 ## Demo Video
 
 The [Remotion project](./video/README.md) produces the older 30-second demo.
-`mise run docs-video` overwrites the current 72-second published assets with that older version.
+`mise exec -- ./scripts/ci.sh docs-video` overwrites the current 72-second published assets with that older version.
 The current film uses Fake backend data and an illustrative AI response, disclosed on screen.
 Its soundtrack is “Let's Move” (Mixkit item 836), under the
 [Mixkit Stock Music Free License](https://mixkit.co/license/#musicFree).

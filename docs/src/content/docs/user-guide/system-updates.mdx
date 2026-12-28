@@ -157,7 +157,7 @@ Docker Compose keeps host data under `./data` and site overrides in `./config.d`
 
 A variable set in `.env` or the shell keeps its directory, even when it names the earlier
 default. Without it, Compose mounts the new, empty directory, and QDash starts without the
-data. `./scripts/deploy.sh`, `mise run deploy`, `mise run deploy-local`, and `mise run deploy-image` stop before starting anything
+data. `./scripts/deploy.sh`, `mise run deploy`, `mise run deploy-local`, and `python3 scripts/check_deploy_config.py --prebuilt` stop before starting anything
 while an earlier directory holds files, its variable is unset, and the new directory is absent
 or empty. When `QDASH_HOME` names another directory, the defaults are under it: the deploy tasks
 skip this check, and the script below refuses to move a directory whose variable is unset.
@@ -192,7 +192,7 @@ cannot rewrite safely, such as a variable reference in a path:
    bash scripts/migrate-layout.sh --dry-run
    ```
 
-4. Run the migration; with mise, `mise run migrate-layout -- --execute` does the same:
+4. Run the migration:
 
    ```bash
    bash scripts/migrate-layout.sh --execute
@@ -557,7 +557,9 @@ Resolve conflicting local changes before deploying.
 | Compose without bundled tunnel | `./scripts/deploy.sh` (or `mise run deploy-local`) |
 | Compose with configured tunnel | `./scripts/deploy.sh --tunnel` (or `mise run deploy`) |
 
-Both commands run `scripts/knowledge-pull.sh` (also available as `mise run knowledge-pull`), which resets local knowledge to `origin/main` and may
+Both commands run `scripts/knowledge-pull.sh` (to run it alone with `.env`, run
+`python3 scripts/run_with_compose_env.py KNOWLEDGE_REPO_URL GITHUB_USER GITHUB_TOKEN -- sh scripts/knowledge-pull.sh`),
+which resets local knowledge to `origin/main` and may
 delete and reclone the checkout on failure. Before deploying, merge knowledge changes upstream
 or copy them outside `config/task-knowledge`.
 
