@@ -44,8 +44,8 @@ const mocks = vi.hoisted(() => ({
   toast: { success: vi.fn(), warning: vi.fn(), error: vi.fn(), info: vi.fn() },
 }));
 
-vi.mock("@monaco-editor/react", () => ({
-  default:
+vi.mock("@/components/ui/MonacoEditor", () => ({
+  MonacoEditor:
     /** Monaco stand-in: a text area that hands the editor handles to onMount. */
     function MockEditor({
       value,
