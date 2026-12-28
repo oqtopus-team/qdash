@@ -14,6 +14,7 @@ from qubex.contrib.experiment import estimate_fh_frequency_from_chevron_adaptive
 from qdash.common.config.metrics import load_metrics_config
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import InputParameterModel, RunResult
+from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.engine.task.results.result_saver import ResultSaver
 from qdash_qubex.config.params_updater import resolve_param_yaml_file_names
@@ -316,13 +317,14 @@ def test_registered_task_publishes_fh_and_fitted_energies(from_snapshot: bool) -
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock()
     backend.name = "qubex"
-    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
-    with patch("qdash.repository.MongoQubitCalibrationRepository") as repository:
-        repository.return_value.get_calibration_data_for_update.return_value = {}
-        saver.save(task, cast("Any", execution), "0", backend)
+    target = CalibrationTarget("proj-1", "chip-1", "0", "qubit")
+    store = InMemoryCalibrationStateStore()
+    store.seed(target, {})
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1", calibration_state=store)
+    saver.save(task, cast("Any", execution), "0", backend)
 
-    saved = repository.return_value.update_calib_data.call_args.kwargs
-    persisted = saved["output_parameters"]
+    persisted = store.read_parameters(target)
+    assert persisted is not None
     assert persisted["fh_frequency"]["value"] == fh_frequency
     assert persisted["control_frequency_fh"]["value"] == fh_frequency
     metrics = load_metrics_config().qubit_metrics
@@ -333,7 +335,7 @@ def test_registered_task_publishes_fh_and_fitted_energies(from_snapshot: bool) -
         ("josephson_energy_second_harmonic", "EJ2", -0.15),
     ):
         assert output[key].unit == "GHz"
-        assert persisted[key].value == pytest.approx(expected, abs=1e-5)
+        assert persisted[key]["value"] == pytest.approx(expected, abs=1e-5)
         assert metrics[key].title == title
         assert metrics[key].unit == "GHz" and metrics[key].scale == 1
         assert metrics[key].evaluation.mode == "none"

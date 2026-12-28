@@ -1,4 +1,4 @@
-"""Tests for the qubit reads and writes and the lease listing a candidate commit uses."""
+"""Tests for the parameter reads and the lease listing a candidate commit uses."""
 
 from __future__ import annotations
 
@@ -10,10 +10,10 @@ from qdash.dbmodel.qubit import QubitDocument
 from qdash.repository.agent_parameter_state import (
     acquire_backend_apply_lock,
     list_apply_leases,
-    read_qubit_data,
+    read_parameter,
     release_backend_apply_lock,
-    update_qubit_parameters,
 )
+from qdash.repository.calibration_state import StoredParameter
 
 PROJECT = "proj-1"
 
@@ -29,33 +29,15 @@ def _qubit() -> None:
     ).insert()
 
 
-def test_read_qubit_data_returns_the_stored_data(init_db: Any) -> None:
+def test_read_parameter_returns_the_stored_parameter(init_db: Any) -> None:
     _qubit()
 
-    assert read_qubit_data(PROJECT, "chip-1", "0") == {
-        "rabi": {"value": 1.0},
-        "untouched": {"value": 7},
-    }
-    assert read_qubit_data(PROJECT, "chip-1", "9") is None
-    assert read_qubit_data("proj-2", "chip-1", "0") is None
-
-
-def test_update_qubit_parameters_merges_and_returns_the_saved_data(init_db: Any) -> None:
-    _qubit()
-
-    data = update_qubit_parameters(
-        project_id=PROJECT,
-        chip_id="chip-1",
-        qid="0",
-        parameters={"rabi": {"value": 2.0}},
-        username="alice",
+    assert read_parameter(PROJECT, "chip-1", "0", "rabi") == StoredParameter(
+        present=True, value={"value": 1.0}
     )
-
-    assert data["rabi"]["value"] == 2.0
-    assert data["untouched"] == {"value": 7}
-    stored = read_qubit_data(PROJECT, "chip-1", "0")
-    assert stored is not None
-    assert stored["rabi"]["value"] == 2.0
+    assert read_parameter(PROJECT, "chip-1", "0", "absent") == StoredParameter(present=False)
+    assert read_parameter(PROJECT, "chip-1", "9", "rabi") is None
+    assert read_parameter("proj-2", "chip-1", "0", "rabi") is None
 
 
 def test_list_apply_leases_reads_every_lease(init_db: Any) -> None:

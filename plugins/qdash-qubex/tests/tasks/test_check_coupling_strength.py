@@ -2,7 +2,7 @@
 
 from types import SimpleNamespace
 from typing import Any, cast
-from unittest.mock import DEFAULT, MagicMock, patch
+from unittest.mock import DEFAULT, MagicMock
 
 import numpy as np
 import plotly.graph_objects as go
@@ -10,6 +10,7 @@ import pytest
 
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import RunResult
+from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.engine.task.results.result_saver import ResultSaver
 from qdash_qubex.tasks._runtime.input_loading import (
@@ -170,15 +171,15 @@ def test_registered_task_saves_both_coupling_metrics() -> None:
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock(name="backend")
     backend.name = "qubex"
-    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
+    target = CalibrationTarget("proj-1", "chip-1", "0-1", "coupling")
+    store = InMemoryCalibrationStateStore()
+    store.seed(target, {})
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1", calibration_state=store)
 
-    with patch("qdash.repository.MongoCouplingCalibrationRepository") as repository:
-        repository.return_value.get_calibration_data_for_update.return_value = {}
-        saver.save(task, cast("Any", execution), "0-1", backend)
+    saver.save(task, cast("Any", execution), "0-1", backend)
 
-    saved = repository.return_value.update_calib_data.call_args.kwargs
-    assert saved["qid"] == "0-1"
-    assert saved["project_id"] == "proj-1"
+    saved = store.read_parameters(target)
+    assert saved is not None
     expected = task._calculate_coupling_strength(
         xi=-0.00001,
         control_frequency=5.0,
@@ -186,13 +187,11 @@ def test_registered_task_saves_both_coupling_metrics() -> None:
         control_qubit_anharmonicity=-0.3,
         target_qubit_anharmonicity=-0.31,
     )
-    assert saved["output_parameters"]["qubit_qubit_coupling_strength"].value == pytest.approx(
-        expected * 1e3
-    )
-    assert saved["output_parameters"]["qubit_qubit_coupling_strength"].unit == "MHz"
+    assert saved["qubit_qubit_coupling_strength"]["value"] == pytest.approx(expected * 1e3)
+    assert saved["qubit_qubit_coupling_strength"]["unit"] == "MHz"
 
-    assert saved["output_parameters"]["static_zz_interaction"].value == pytest.approx(-20.0)
-    assert saved["output_parameters"]["static_zz_interaction"].unit == "kHz"
+    assert saved["static_zz_interaction"]["value"] == pytest.approx(-20.0)
+    assert saved["static_zz_interaction"]["unit"] == "kHz"
 
 
 def test_registered_task_saves_only_static_zz_without_anharmonicities() -> None:
@@ -211,16 +210,17 @@ def test_registered_task_saves_only_static_zz_without_anharmonicities() -> None:
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock(name="backend")
     backend.name = "qubex"
-    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
+    target = CalibrationTarget("proj-1", "chip-1", "0-1", "coupling")
+    store = InMemoryCalibrationStateStore()
+    store.seed(target, {"qubit_qubit_coupling_strength": {"value": 4.5, "unit": "MHz"}})
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1", calibration_state=store)
 
-    with patch("qdash.repository.MongoCouplingCalibrationRepository") as repository:
-        repository.return_value.get_calibration_data_for_update.return_value = {
-            "qubit_qubit_coupling_strength": {"value": 4.5, "unit": "MHz"}
-        }
-        saver.save(task, cast("Any", execution), "0-1", backend)
+    saver.save(task, cast("Any", execution), "0-1", backend)
 
-    saved = repository.return_value.update_calib_data.call_args.kwargs
-    assert set(saved["output_parameters"]) == {"static_zz_interaction"}
+    saved = store.read_parameters(target)
+    assert saved is not None
+    assert set(saved) == {"qubit_qubit_coupling_strength", "static_zz_interaction"}
+    assert saved["qubit_qubit_coupling_strength"] == {"value": 4.5, "unit": "MHz"}
 
 
 @pytest.mark.parametrize("zeta", [0.00002, -0.00002, 0.0])

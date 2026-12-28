@@ -20,6 +20,7 @@ from qubex.experiment.models.result import Result
 
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import RunResult
+from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.engine.task.results.result_saver import ResultSaver
 from qdash.workflow.engine.task.runner import TaskRunner
@@ -273,21 +274,26 @@ def test_accepted_results_support_optional_calibration_writeback(
         output_parameters=result.output_parameters, status=TaskStatusModel.RUNNING
     )
     execution: Any = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="p1")
+    target = CalibrationTarget("p1", "chip-1", "0", "qubit")
+    store = InMemoryCalibrationStateStore()
+    store.seed(target, {})
     saver = ResultSaver(
-        state, "alice", "/tmp/calib", "tm-1", update_calibration_parameters=writeback
+        state,
+        "alice",
+        "/tmp/calib",
+        "tm-1",
+        update_calibration_parameters=writeback,
+        calibration_state=store,
     )
-    with (
-        patch("qdash.repository.MongoQubitCalibrationRepository") as repository,
-        patch.object(backend, "create_params_updater") as updater,
-    ):
-        repository.return_value.get_calibration_data_for_update.return_value = {}
+    with patch.object(backend, "create_params_updater") as updater:
         saver.save(task, execution, "0", backend)
 
     backend.update_note.assert_not_called()
+    saved = store.read_parameters(target)
+    assert saved is not None
     if writeback:
-        saved = repository.return_value.update_calib_data.call_args.kwargs["output_parameters"]
         assert saved[f"control_frequency_{transition}"]["value"] == frequency
         updater.return_value.update.assert_called_once()
     else:
-        repository.return_value.update_calib_data.assert_not_called()
+        assert saved == {}
         updater.assert_not_called()

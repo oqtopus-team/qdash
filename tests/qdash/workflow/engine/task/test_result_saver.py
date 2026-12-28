@@ -6,6 +6,7 @@ import pytest
 
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import OutputParameterSpec, ParameterModel, TaskWarning
+from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
 from qdash.workflow.engine.task.results.publication import resolve_publish_targets
 from qdash.workflow.engine.task.results.result_saver import (
     BACKEND_PARAMS_EXPORT_FAILED,
@@ -27,6 +28,24 @@ def _mock_backend() -> MagicMock:
     backend = MagicMock()
     backend.get_capability.side_effect = lambda _capability_type: backend
     return backend
+
+
+def _store(
+    qid: str = "1", data: dict[str, Any] | None = None, *, target_type: str = "qubit"
+) -> InMemoryCalibrationStateStore:
+    """A calibration state store holding one target of ``chip-1`` in ``proj-1``."""
+    store = InMemoryCalibrationStateStore()
+    store.seed(_target(qid, target_type), data or {})
+    return store
+
+
+def _target(qid: str = "1", target_type: str = "qubit") -> CalibrationTarget:
+    return CalibrationTarget(
+        project_id="proj-1",
+        chip_id="chip-1",
+        qid=qid,
+        target_type="coupling" if target_type == "coupling" else "qubit",
+    )
 
 
 def test_save_calibration_stages_outputs_when_persistence_is_disabled() -> None:
@@ -56,28 +75,22 @@ def test_save_calibration_stages_outputs_when_persistence_is_disabled() -> None:
     backend.name = "qubex"
     updater = MagicMock()
 
+    store = _store()
     saver = ResultSaver(
         state=state,
         username="alice",
         calib_dir="/tmp/calib",
         task_manager_id="tm-1",
         update_calibration_parameters=False,
+        calibration_state=store,
     )
 
-    with (
-        patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
-        patch("qdash.repository.MongoCouplingCalibrationRepository") as coupling_repo_cls,
-        patch.object(
-            backend,
-            "create_params_updater",
-            return_value=updater,
-        ),
-    ):
+    with patch.object(backend, "create_params_updater", return_value=updater):
         saver.save(task, execution_record, "1", backend)
 
     backend.update_note.assert_called_once()
-    qubit_repo_cls.return_value.update_calib_data.assert_not_called()
-    coupling_repo_cls.return_value.update_calib_data.assert_not_called()
+    assert store.read_parameters(_target()) == {}
+    assert store.history == []
     updater.update.assert_not_called()
     assert task_model.output_parameters["drive_amplitude"]["value"] == 0.12
     assert task_model.output_parameters["drive_amplitude"]["database_updated"] is False
@@ -109,30 +122,25 @@ def test_save_calibration_records_previous_database_value_for_persisted_output()
     backend = _mock_backend()
     backend.name = "qubex"
 
+    store = _store(data={"drive_amplitude": {"value": 0.08, "unit": "a.u."}})
     saver = ResultSaver(
         state=state,
         username="alice",
         calib_dir="/tmp/calib",
         task_manager_id="tm-1",
+        calibration_state=store,
     )
 
-    with (
-        patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
-        patch("qdash.repository.MongoCouplingCalibrationRepository"),
-        patch.object(backend, "create_params_updater", return_value=None),
-    ):
-        qubit_repo_cls.return_value.get_calibration_data_for_update.return_value = {
-            "drive_amplitude": {"value": 0.08, "unit": "a.u."}
-        }
+    with patch.object(backend, "create_params_updater", return_value=None):
         saver.save(task, execution_record, "1", backend)
 
-    qubit_repo_cls.return_value.update_calib_data.assert_called_once_with(
-        username="alice",
-        qid="1",
-        chip_id="chip-1",
-        output_parameters=output_parameters,
-        project_id="proj-1",
-    )
+    stored = store.read_parameters(_target())
+    assert stored is not None
+    assert stored["drive_amplitude"]["value"] == 0.12
+    record = store.record(_target())
+    assert record is not None
+    assert record.username == "alice"
+    assert [entry.data for entry in store.history] == [stored]
     assert task_model.output_parameters["drive_amplitude"]["value"] == 0.12
     assert task_model.output_parameters["drive_amplitude"]["previous_database_value"] == 0.08
     assert task_model.output_parameters["drive_amplitude"]["database_updated"] is True
@@ -157,21 +165,17 @@ def test_save_calibration_records_previous_database_value_for_coupling() -> None
     task.is_coupling_task.return_value = True
     backend = _mock_backend()
     backend.name = "qubex"
-    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
+    store = _store(
+        "0-1", {"coupling_strength": {"value": 0.02, "unit": "GHz"}}, target_type="coupling"
+    )
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1", calibration_state=store)
 
-    with (
-        patch("qdash.repository.MongoQubitCalibrationRepository"),
-        patch("qdash.repository.MongoCouplingCalibrationRepository") as coupling_repo_cls,
-    ):
-        coupling_repo_cls.return_value.get_calibration_data_for_update.return_value = {
-            "coupling_strength": {"value": 0.02, "unit": "GHz"}
-        }
-        saver.save(task, execution_record, "0-1", backend)
+    saver.save(task, execution_record, "0-1", backend)
 
     assert task_model.output_parameters["coupling_strength"]["previous_database_value"] == 0.02
-    coupling_repo_cls.return_value.get_calibration_data_for_update.assert_called_once_with(
-        username="alice", project_id="proj-1", chip_id="chip-1", qid="0-1"
-    )
+    stored = store.read_parameters(_target("0-1", "coupling"))
+    assert stored is not None
+    assert stored["coupling_strength"]["value"] == 0.03
 
 
 def test_resolve_publish_targets_defaults_to_output_name() -> None:
@@ -239,21 +243,10 @@ def test_save_calibration_publishes_measurement_and_operational_frequency() -> N
     backend = _mock_backend()
     backend.name = "qubex"
     updater = MagicMock()
-    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
+    store = _store(data={"qubit_frequency": {"value": 5.1}, "control_frequency": {"value": 5.0}})
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1", calibration_state=store)
 
-    with (
-        patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
-        patch("qdash.repository.MongoCouplingCalibrationRepository"),
-        patch.object(
-            backend,
-            "create_params_updater",
-            return_value=updater,
-        ),
-    ):
-        qubit_repo_cls.return_value.get_calibration_data_for_update.return_value = {
-            "qubit_frequency": {"value": 5.1},
-            "control_frequency": {"value": 5.0},
-        }
+    with patch.object(backend, "create_params_updater", return_value=updater):
         saver.save(
             cast("TaskProtocol", FrequencyTask()),
             execution_record,
@@ -261,11 +254,13 @@ def test_save_calibration_publishes_measurement_and_operational_frequency() -> N
             backend,
         )
 
-    persisted = qubit_repo_cls.return_value.update_calib_data.call_args.kwargs["output_parameters"]
+    updater.update.assert_called_once()
+    qid, persisted = updater.update.call_args.args
+    assert qid == "1"
     assert set(persisted) == {"qubit_frequency", "control_frequency"}
     assert persisted["qubit_frequency"]["value"] == 5.2
     assert persisted["control_frequency"]["value"] == 5.2
-    updater.update.assert_called_once_with("1", persisted)
+    assert store.read_parameters(_target()) == persisted
 
     updates = task_model.output_parameters["qubit_frequency"]["database_updates"]
     assert updates == [
@@ -309,28 +304,21 @@ def test_save_persists_fake_task_outputs_like_qubex() -> None:
     backend = QubexEmulatorBackend({"chip_id": "chip-1"})
     updater = MagicMock()
 
+    store = _store()
     saver = ResultSaver(
         state=state,
         username="alice",
         calib_dir="/tmp/calib",
         task_manager_id="tm-1",
+        calibration_state=store,
     )
 
-    with (
-        patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
-        patch("qdash.repository.MongoCouplingCalibrationRepository"),
-        patch.object(
-            backend,
-            "create_params_updater",
-            return_value=updater,
-        ),
-    ):
-        qubit_repo_cls.return_value.get_qubit_data.return_value = {}
+    with patch.object(backend, "create_params_updater", return_value=updater):
         saver.save(task, execution_record, "1", backend)
 
-    qubit_repo_cls.return_value.update_calib_data.assert_called_once()
-    persisted = qubit_repo_cls.return_value.update_calib_data.call_args.kwargs["output_parameters"]
-    assert "qubit_frequency" in persisted
+    stored = store.read_parameters(_target())
+    assert stored is not None
+    assert stored["qubit_frequency"]["value"] == 7.15
     updater.update.assert_called_once()
 
 
@@ -338,13 +326,13 @@ def test_save_skips_tasks_the_backend_does_not_accept() -> None:
     backend = _mock_backend()
     backend.accepts_task.return_value = False
     task = MagicMock()
-    saver = ResultSaver(MagicMock(), "alice", "/tmp/calib", "tm-1")
+    store = _store()
+    saver = ResultSaver(MagicMock(), "alice", "/tmp/calib", "tm-1", calibration_state=store)
 
-    with patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls:
-        saver.save(task, cast("ExecutionRecord", SimpleNamespace()), "1", backend)
+    saver.save(task, cast("ExecutionRecord", SimpleNamespace()), "1", backend)
 
     backend.accepts_task.assert_called_once_with(task)
-    qubit_repo_cls.assert_not_called()
+    assert store.read_parameters(_target()) == {}
     backend.update_note.assert_not_called()
     backend.create_params_updater.assert_not_called()
 
@@ -411,19 +399,15 @@ def test_rejected_note_never_writes_database_or_backend_params(
     )
     backend = _mock_backend()
     updater = MagicMock()
-    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
+    store = _store()
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1", calibration_state=store)
     task = _qubit_task_with_outputs({})
     cast("Any", task).persist_calibration_note = persist_calibration_note
 
-    with (
-        patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
-        patch.object(backend, "create_params_updater", return_value=updater),
-    ):
-        qubit_repo_cls.return_value.get_calibration_data_for_update.return_value = {}
+    with patch.object(backend, "create_params_updater", return_value=updater):
         saver.record_rejected_note(task, execution_record, "1", backend)
 
-    qubit_repo_cls.return_value.update_calib_data.assert_not_called()
-    qubit_repo_cls.return_value.get_calibration_data_for_update.assert_not_called()
+    assert store.read_parameters(_target()) == {}
     # The rejected attempt still reaches the backend's calibration note.
     assert backend.update_note.call_count == int(persist_calibration_note)
     updater.update.assert_not_called()
@@ -447,16 +431,14 @@ def test_failed_task_outputs_never_reach_the_database_or_backend_params() -> Non
     )
     backend = _mock_backend()
     updater = MagicMock()
-    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
+    store = _store()
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1", calibration_state=store)
     task = _qubit_task_with_outputs({})
 
-    with (
-        patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
-        patch.object(backend, "create_params_updater", return_value=updater),
-    ):
+    with patch.object(backend, "create_params_updater", return_value=updater):
         saver.save(task, execution_record, "1", backend)
 
-    qubit_repo_cls.return_value.update_calib_data.assert_not_called()
+    assert store.read_parameters(_target()) == {}
     updater.update.assert_not_called()
     assert task_model.output_parameters is output_parameters
 
@@ -483,17 +465,16 @@ def test_backend_params_export_failure_becomes_a_task_warning() -> None:
     backend.name = "qubex"
     updater = MagicMock()
     updater.update.side_effect = OSError("params repository is read-only")
-    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
+    store = _store()
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1", calibration_state=store)
 
-    with (
-        patch("qdash.repository.MongoQubitCalibrationRepository") as qubit_repo_cls,
-        patch.object(backend, "create_params_updater", return_value=updater),
-    ):
-        qubit_repo_cls.return_value.get_calibration_data_for_update.return_value = {}
+    with patch.object(backend, "create_params_updater", return_value=updater):
         saver.save(task, execution_record, "1", backend)
 
     # The database write stands: the export runs after it and is not rolled back.
-    qubit_repo_cls.return_value.update_calib_data.assert_called_once()
+    stored = store.read_parameters(_target())
+    assert stored is not None
+    assert stored["qubit_frequency"]["value"] == 5.2
     assert task_model.output_parameters["qubit_frequency"]["database_updated"] is True
     [kept, warning] = task_model.warnings
     assert kept == earlier

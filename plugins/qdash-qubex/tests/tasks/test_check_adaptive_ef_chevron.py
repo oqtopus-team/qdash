@@ -13,6 +13,7 @@ from qubex.contrib.experiment import estimate_ef_frequency_from_chevron_adaptive
 from qdash.common.config.metrics import load_metrics_config
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import InputParameterModel, RunResult
+from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.engine.task.results.result_saver import ResultSaver
 from qdash_qubex.tasks.one_qubit_fine.check_adaptive_ef_chevron import (
@@ -201,16 +202,17 @@ def test_registered_task_saves_both_qubit_metrics() -> None:
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock()
     backend.name = "qubex"
-    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
-    with patch("qdash.repository.MongoQubitCalibrationRepository") as repository:
-        repository.return_value.get_calibration_data_for_update.return_value = {}
-        saver.save(task, cast("Any", execution), "0", backend)
-    saved = repository.return_value.update_calib_data.call_args.kwargs
-    assert saved["qid"] == "0" and saved["project_id"] == "proj-1"
-    assert saved["output_parameters"]["ef_frequency"]["value"] == 4.72
-    assert saved["output_parameters"]["control_frequency_ef"]["value"] == 4.72
-    assert saved["output_parameters"]["qubit_anharmonicity"].value == pytest.approx(-281.0)
-    assert saved["output_parameters"]["qubit_anharmonicity"].unit == "MHz"
+    target = CalibrationTarget("proj-1", "chip-1", "0", "qubit")
+    store = InMemoryCalibrationStateStore()
+    store.seed(target, {})
+    saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1", calibration_state=store)
+    saver.save(task, cast("Any", execution), "0", backend)
+    saved = store.read_parameters(target)
+    assert saved is not None
+    assert saved["ef_frequency"]["value"] == 4.72
+    assert saved["control_frequency_ef"]["value"] == 4.72
+    assert saved["qubit_anharmonicity"]["value"] == pytest.approx(-281.0)
+    assert saved["qubit_anharmonicity"]["unit"] == "MHz"
     metrics = load_metrics_config().qubit_metrics
     assert metrics["ef_frequency"].unit == "GHz" and metrics["ef_frequency"].scale == 1
     assert metrics["qubit_anharmonicity"].unit == "MHz"

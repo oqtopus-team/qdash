@@ -269,74 +269,12 @@ class CalibrationNoteRepository(Protocol):
 
 @runtime_checkable
 class QubitCalibrationRepository(Protocol):
-    """Protocol for qubit calibration data operations.
+    """Protocol for qubit calibration data lookups.
 
-    This repository handles updating qubit calibration data, which involves:
-    - Merging new calibration parameters into existing data
-    - Synchronizing data with the chip document
-    - Recording history
-
-    Note
-    ----
-        The update operation affects multiple collections (qubit, chip, history).
-        In the future, this may be refactored to separate the business logic
-        into a domain service.
+    The current parameters are written only through
+    ``qdash.repository.calibration_state.CalibrationStateStore``.
 
     """
-
-    def update_calib_data(
-        self,
-        *,
-        username: str,
-        qid: str,
-        chip_id: str,
-        output_parameters: dict[str, Any],
-        project_id: str | None,
-    ) -> QubitModel:
-        """Update qubit calibration data with new measurement results.
-
-        This method:
-        1. Merges new parameters into existing qubit data
-        2. Updates the qubit data in the chip document
-        3. Records a history snapshot
-
-        Parameters
-        ----------
-        username : str
-            The username performing the update
-        qid : str
-            The qubit identifier (e.g., "0", "1")
-        chip_id : str
-            The chip identifier
-        output_parameters : dict[str, Any]
-            The new calibration parameters to merge
-        project_id : str
-            The project identifier
-
-        Returns
-        -------
-        QubitModel
-            The updated qubit model
-
-        Raises
-        ------
-        ValueError
-            If the qubit or chip is not found
-
-        """
-        ...
-
-    def delete_calib_parameter(
-        self,
-        *,
-        username: str,
-        qid: str,
-        chip_id: str,
-        parameter_name: str,
-        project_id: str | None,
-    ) -> QubitModel:
-        """Delete one current calibration parameter."""
-        ...
 
     def find_one(
         self,
@@ -367,61 +305,12 @@ class QubitCalibrationRepository(Protocol):
 
 @runtime_checkable
 class CouplingCalibrationRepository(Protocol):
-    """Protocol for coupling calibration data operations.
+    """Protocol for coupling calibration data lookups.
 
-    This repository handles updating coupling calibration data between qubits.
-    Similar to QubitCalibrationRepository, updates affect multiple collections.
+    The current parameters are written only through
+    ``qdash.repository.calibration_state.CalibrationStateStore``.
 
     """
-
-    def update_calib_data(
-        self,
-        *,
-        username: str,
-        qid: str,
-        chip_id: str,
-        output_parameters: dict[str, Any],
-        project_id: str | None,
-    ) -> CouplingModel:
-        """Update coupling calibration data with new measurement results.
-
-        Parameters
-        ----------
-        username : str
-            The username performing the update
-        qid : str
-            The coupling identifier (e.g., "0-1" for coupling between qubits 0 and 1)
-        chip_id : str
-            The chip identifier
-        output_parameters : dict[str, Any]
-            The new calibration parameters to merge
-        project_id : str
-            The project identifier
-
-        Returns
-        -------
-        CouplingModel
-            The updated coupling model
-
-        Raises
-        ------
-        ValueError
-            If the coupling or chip is not found
-
-        """
-        ...
-
-    def delete_calib_parameter(
-        self,
-        *,
-        username: str,
-        qid: str,
-        chip_id: str,
-        parameter_name: str,
-        project_id: str | None,
-    ) -> CouplingModel:
-        """Delete one current calibration parameter."""
-        ...
 
     def find_one(
         self,

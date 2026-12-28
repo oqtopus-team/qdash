@@ -384,14 +384,16 @@ def _ordinary_yaml_write(backend, qid: str, value: float) -> None:
 
 
 def _save_stored_value(value: float) -> None:
-    from qdash.dbmodel.qubit import QubitDocument
+    from qdash.repository.calibration_state import (
+        CalibrationTarget,
+        CalibrationWriteOptions,
+        MongoCalibrationStateStore,
+    )
 
-    QubitDocument.update_calib_data(
-        username="bob",
-        qid="Q00",
-        chip_id="chip-1",
-        output_parameters={"drive_amplitude": {"value": value}},
-        project_id="project-1",
+    MongoCalibrationStateStore().apply_parameters(
+        CalibrationTarget("project-1", "chip-1", "Q00", "qubit"),
+        {"drive_amplitude": {"value": value}},
+        CalibrationWriteOptions(username="bob", source="workflow"),
     )
 
 

@@ -69,7 +69,7 @@ def _service(tmp_path, stored: dict[str, dict[str, Any]] | None = None) -> SeedI
     service._activity_repo.create_activity.return_value = MagicMock(activity_id="activity-1")
     service._param_version_repo = MagicMock()
     service._relation_repo = MagicMock()
-    service._user_repository = MagicMock()
+    service._calibration_state = MagicMock()
     service._qubit_repo = MagicMock()
     service._qubit_repo.get_calibration_data_by_chip.return_value = stored or {}
     return service
@@ -80,12 +80,9 @@ def _write_params(name: str, unit: str, values: dict[str, object]) -> None:
 
 
 def _stored_parameters(service: SeedImportService) -> dict[str, dict[str, Any]]:
-    """The parameters each upsert wrote, keyed by qid."""
-    qubit_repo = cast("MagicMock", service._qubit_repo)
-    return {
-        call.kwargs["qid"]: call.kwargs["parameters"]
-        for call in qubit_repo.upsert_parameters.call_args_list
-    }
+    """The parameters each calibration write stored, keyed by qid."""
+    store = cast("MagicMock", service._calibration_state)
+    return {call.args[0].qid: call.args[1] for call in store.apply_parameters.call_args_list}
 
 
 def _import(service: SeedImportService, name: str) -> Any:

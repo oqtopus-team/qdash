@@ -541,14 +541,14 @@ def test_batch_persistence_failure_outranks_an_earlier_unexpected_error(
     from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
 
     harness = _Harness(monkeypatch, ["0", "1", "2"])
-    write = harness.db.update_calib_data
+    write = harness.db.apply_parameters
 
-    def update_calib_data(*, qid: str, **kwargs: Any) -> None:
-        if qid == "1":
+    def apply_parameters(target: Any, parameters: Any, _options: Any) -> Any:
+        if target.qid == "1":
             raise OperationFailure("write conflict")
-        write(qid=qid, **kwargs)
+        return write(target, parameters, _options)
 
-    harness.db.update_calib_data = update_calib_data
+    harness.db.apply_parameters = apply_parameters
     task = _Task(
         {"0": KeyError("fit"), "1": _result(value=6.5), "2": _result(value=5.7)},
         r2={"0": 0.99, "1": 0.99, "2": 0.99},
@@ -674,15 +674,15 @@ def test_repeated_attempt_without_r2_clears_the_previous_r2(
 def _fail_db_save_for(harness: _Harness, qid: str) -> None:
     from pymongo.errors import OperationFailure
 
-    write = harness.db.update_calib_data
+    write = harness.db.apply_parameters
 
-    def update_calib_data(*, qid: str, **kwargs: Any) -> None:
-        if qid == failing:
+    def apply_parameters(target: Any, parameters: Any, _options: Any) -> Any:
+        if target.qid == failing:
             raise OperationFailure("write conflict")
-        write(qid=qid, **kwargs)
+        return write(target, parameters, _options)
 
     failing = qid
-    harness.db.update_calib_data = update_calib_data
+    harness.db.apply_parameters = apply_parameters
 
 
 def _assert_representative_kept(harness: _Harness, qid: str, value: float) -> None:

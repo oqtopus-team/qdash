@@ -19,6 +19,7 @@ from qdash.api.services.seed_import_service import (
     _load_importable_parameter_names,
 )
 from qdash.plugin_sdk import ConfigTreeSpec, SeedImportSpec, SeedParameterFile
+from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
 from qdash.repository.qubit import MongoQubitCalibrationRepository
 from qdash_qubex.config.seed_import import QUBEX_SEED_IMPORT
 
@@ -208,22 +209,17 @@ class TestSeedImportServiceImportFromManual:
             patch(
                 "qdash.api.services.seed_import_service.MongoProvenanceRelationRepository"
             ) as relation_repo,
-            patch("qdash.api.services.seed_import_service.MongoUserRepository") as user_repo,
-            patch("qdash.repository.qubit.QubitDocument") as qubit_doc,
+            patch("qdash.api.services.seed_import_service.MongoCalibrationStateStore") as store,
         ):
             mock_activity = MagicMock()
             mock_activity.activity_id = "test-activity-id"
             activity_repo.return_value.create_activity.return_value = mock_activity
 
-            user_repo.return_value.find_by_username.return_value = None
-            qubit_doc.find_one.return_value.run.return_value = None
-
             yield {
                 "activity": activity_repo,
                 "param_version": param_repo,
                 "relation": relation_repo,
-                "user": user_repo,
-                "qubit_doc": qubit_doc,
+                "store": store,
             }
 
     @pytest.fixture
@@ -358,8 +354,7 @@ class TestSeedImportServiceImportFromManual:
             service._import_from_manual(request, "project-001", "user001")
 
         mock_deps["activity"].return_value.create_activity.assert_not_called()
-        mock_deps["qubit_doc"].find_one.assert_not_called()
-        mock_deps["qubit_doc"].assert_not_called()
+        mock_deps["store"].return_value.apply_parameters.assert_not_called()
 
     def test_import_from_manual_rejects_dict_without_value(self, service, mock_deps):
         """A dict entry must carry a 'value' key instead of being stored as-is."""
@@ -373,7 +368,7 @@ class TestSeedImportServiceImportFromManual:
             service._import_from_manual(request, "project-001", "user001")
 
         mock_deps["activity"].return_value.create_activity.assert_not_called()
-        mock_deps["qubit_doc"].find_one.assert_not_called()
+        mock_deps["store"].return_value.apply_parameters.assert_not_called()
 
     def test_import_from_manual_skips_dict_with_null_value(self, service, mock_deps):
         """An explicit null value inside a dict is skipped like a bare null."""
@@ -420,22 +415,17 @@ class TestSeedImportServiceImportFromBackendParams:
             patch(
                 "qdash.api.services.seed_import_service.MongoProvenanceRelationRepository"
             ) as relation_repo,
-            patch("qdash.api.services.seed_import_service.MongoUserRepository") as user_repo,
-            patch("qdash.repository.qubit.QubitDocument") as qubit_doc,
+            patch("qdash.api.services.seed_import_service.MongoCalibrationStateStore") as store,
         ):
             mock_activity = MagicMock()
             mock_activity.activity_id = "test-activity-id"
             activity_repo.return_value.create_activity.return_value = mock_activity
 
-            user_repo.return_value.find_by_username.return_value = None
-            qubit_doc.find_one.return_value.run.return_value = None
-
             yield {
                 "activity": activity_repo,
                 "param_version": param_repo,
                 "relation": relation_repo,
-                "user": user_repo,
-                "qubit_doc": qubit_doc,
+                "store": store,
             }
 
     @pytest.fixture
@@ -658,36 +648,46 @@ class TestSeedImportServiceValueComparison:
         assert service._values_equal([1, 2], [1, 3]) is False
 
 
-def test_upsert_qubit_parameter_finds_project_scoped_document_from_another_user():
-    """Calibration values belong to a project and can be updated by another editor."""
+def test_upsert_qubit_parameter_writes_the_project_qubit_without_history():
+    """Seed values belong to the project's qubit, created when missing, with no snapshot."""
     service = SeedImportService.__new__(SeedImportService)
-    service._user_repository = MagicMock()
-    service._qubit_repo = MongoQubitCalibrationRepository()
-    service._user_repository.find_by_username.return_value = None
-    existing = MagicMock(
-        data={"qubit_frequency": {"value": 4.9, "unit": "GHz"}},
-        system_info=MagicMock(),
+    store = InMemoryCalibrationStateStore()
+    target = CalibrationTarget("project-001", "chip001", "3", "qubit")
+    store.seed(target, {"qubit_frequency": {"value": 4.9, "unit": "GHz"}, "t1": {"value": 80}})
+    service._calibration_state = store
+
+    service._upsert_qubit_parameter(
+        project_id="project-001",
+        username="editor",
+        chip_id="chip001",
+        qid="Q03",
+        param_name="qubit_frequency",
+        value=5.0,
+        unit="GHz",
+    )
+    service._upsert_qubit_parameter(
+        project_id="project-001",
+        username="editor",
+        chip_id="chip001",
+        qid="Q04",
+        param_name="qubit_frequency",
+        value=5.1,
+        unit="GHz",
     )
 
-    with patch("qdash.repository.qubit.QubitDocument") as qubit_document:
-        qubit_document.find_one.return_value.run.return_value = existing
-        qubit_document.merge_calib_data.return_value = {
-            "qubit_frequency": {"value": 5.0, "unit": "GHz"}
-        }
-        service._upsert_qubit_parameter(
-            project_id="project-001",
-            username="editor",
-            chip_id="chip001",
-            qid="Q03",
-            param_name="qubit_frequency",
-            value=5.0,
-            unit="GHz",
-        )
-
-    qubit_document.find_one.assert_called_once_with(
-        {"project_id": "project-001", "chip_id": "chip001", "qid": "3"}
-    )
-    existing.save.assert_called_once_with()
+    assert store.read_parameters(target) == {
+        "qubit_frequency": {
+            "value": 5.0,
+            "unit": "GHz",
+            "description": "Imported from seed (qubit_frequency)",
+        },
+        "t1": {"value": 80},
+    }
+    created = store.record(CalibrationTarget("project-001", "chip001", "4", "qubit"))
+    assert created is not None
+    assert (created.username, created.status) == ("editor", "active")
+    assert created.data["qubit_frequency"]["value"] == 5.1
+    assert store.history == []
 
 
 @pytest.mark.parametrize(("yaml_key", "yaml_qid"), [(24, "24"), ("24", "24"), ("Q024", "Q024")])

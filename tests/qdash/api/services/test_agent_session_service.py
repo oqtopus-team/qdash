@@ -1048,16 +1048,58 @@ def test_a_concurrent_set_commit_with_the_same_key_is_replayed_or_refused(
     assert _state_version(service, session_id) == 3
 
 
+def test_a_set_commit_reports_the_values_it_replaced_and_keeps_other_writes(
+    service: AgentSessionService, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The before snapshot is what the atomic write replaced, not an earlier read."""
+    from qdash.api.services.agent.candidate_commit import AgentCandidateCommitService
+    from qdash.repository.calibration_state import (
+        CalibrationTarget,
+        CalibrationWriteOptions,
+        MongoCalibrationStateStore,
+    )
+
+    session_id, body = _candidate_set(service)
+    reserve = AgentCandidateCommitService._reserve_commit
+
+    def reserve_then_external_write(*args: Any, **kwargs: Any) -> Any:
+        result = reserve(*args, **kwargs)
+        MongoCalibrationStateStore().apply_parameters(
+            CalibrationTarget("project-1", "chip-001", "Q00", "qubit"),
+            {"drive_amplitude": {"value": 0.09}, "t1": {"value": 30.0}},
+            CalibrationWriteOptions(username="bob", source="manual"),
+        )
+        return result
+
+    monkeypatch.setattr(
+        AgentCandidateCommitService, "_reserve_commit", staticmethod(reserve_then_external_write)
+    )
+    committed = _commit_set(service, session_id, body)
+
+    assert committed.before_snapshot == {
+        "drive_amplitude": {"value": 0.09},
+        "qubit_frequency": None,
+    }
+    qubit = QubitDocument.find_one(
+        {"project_id": "project-1", "chip_id": "chip-001", "qid": "Q00"}
+    ).run()
+    assert qubit is not None
+    assert qubit.data["drive_amplitude"]["value"] == 0.12
+    assert qubit.data["t1"] == {"value": 30.0}
+
+
 def test_a_failed_set_write_retains_a_failed_audit_record(
     service: AgentSessionService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """A write that fails after the reservation settles its record as failed, never in flight."""
 
-    def fail(**kwargs: Any) -> Any:
+    from qdash.repository.calibration_state import MongoCalibrationStateStore
+
+    def fail(*args: Any) -> Any:
         raise RuntimeError("storage unavailable")
 
     session_id, body = _candidate_set(service)
-    monkeypatch.setattr(QubitDocument, "update_calib_data", fail)
+    monkeypatch.setattr(MongoCalibrationStateStore, "apply_parameters", fail)
 
     with pytest.raises(HTTPException) as refused:
         _commit_set(service, session_id, body)

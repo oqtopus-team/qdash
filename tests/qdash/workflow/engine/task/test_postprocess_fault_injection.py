@@ -35,6 +35,7 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskWarning,
 )
+from qdash.repository.calibration_state import CalibrationWriteResult
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
@@ -56,7 +57,9 @@ from qdash.workflow.service.github import GitHubPushConfig
 from tests.qdash.workflow.engine.task.batch_fakes import MethodBatchRunner
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
+
+    from qdash.repository.calibration_state import CalibrationTarget, CalibrationWriteOptions
 
 TASK = "CheckQubitFrequency"
 PARAM = "qubit_frequency"
@@ -124,19 +127,26 @@ class _ProvenanceRepos:
 
 
 class _CalibrationDb:
-    """Qubit calibration repository whose write can be made to fail."""
+    """Calibration state store whose write can be made to fail."""
 
     def __init__(self) -> None:
         self.data: dict[str, dict[str, Any]] = {}
         self.fail_for: set[str] = set()
 
-    def get_calibration_data_for_update(self, *, qid: str, **_kwargs: Any) -> dict[str, Any]:
-        return dict(self.data.get(qid, {}))
-
-    def update_calib_data(self, *, qid: str, output_parameters: dict[str, Any], **_kw: Any):
-        if qid in self.fail_for:
-            raise RuntimeError(f"database unavailable for qid {qid}")
-        self.data.setdefault(qid, {}).update(output_parameters)
+    def apply_parameters(
+        self,
+        target: CalibrationTarget,
+        parameters: Mapping[str, Any],
+        _options: CalibrationWriteOptions,
+    ) -> CalibrationWriteResult:
+        if target.qid in self.fail_for:
+            raise RuntimeError(f"database unavailable for qid {target.qid}")
+        stored = self.data.setdefault(target.qid, {})
+        previous = {name: stored[name] for name in parameters if name in stored}
+        stored.update(parameters)
+        return CalibrationWriteResult(
+            applied=True, created=False, previous_values=previous, updated_values=dict(parameters)
+        )
 
 
 class _Notes:
@@ -387,7 +397,9 @@ class _Harness:
         self.history = _RecordingHistoryRepo()
         self.provenance = _ProvenanceRepos()
         self.result_processor = TaskResultProcessor()
-        monkeypatch.setattr("qdash.repository.MongoQubitCalibrationRepository", lambda: self.db)
+        monkeypatch.setattr(
+            "qdash.repository.calibration_state.MongoCalibrationStateStore", lambda: self.db
+        )
 
         self.state = TaskState(qids=qids)
         self.record = ExecutionRecord.create(

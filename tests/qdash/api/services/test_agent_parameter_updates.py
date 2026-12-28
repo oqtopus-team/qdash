@@ -63,6 +63,12 @@ from qdash.dbmodel.chip import ChipDocument
 from qdash.dbmodel.evaluation import EvaluationDocument
 from qdash.dbmodel.qubit import QubitDocument
 from qdash.dbmodel.task_result_history import TaskResultHistoryDocument
+from qdash.repository.calibration_state import (
+    CalibrationTarget,
+    CalibrationWriteOptions,
+    InMemoryCalibrationStateStore,
+    MongoCalibrationStateStore,
+)
 
 if TYPE_CHECKING:
     from qdash.api.services.flow import FlowService
@@ -1470,12 +1476,10 @@ def test_an_action_without_a_recorded_baseline_is_not_committed_autonomously(
 
 def _external_write(value: float) -> None:
     """Another writer (a workflow result, a manual edit) saves the qubit's frequency."""
-    QubitDocument.update_calib_data(
-        username="bob",
-        qid="Q00",
-        chip_id="chip-001",
-        output_parameters={"qubit_frequency": {"value": value, "unit": "GHz"}},
-        project_id=PROJECT,
+    MongoCalibrationStateStore().apply_parameters(
+        CalibrationTarget(PROJECT, "chip-001", "Q00", "qubit"),
+        {"qubit_frequency": {"value": value, "unit": "GHz"}},
+        CalibrationWriteOptions(username="bob", source="workflow"),
     )
 
 
@@ -1506,13 +1510,13 @@ def test_an_external_write_after_validation_is_never_overwritten(
 def test_a_reviewed_commit_also_writes_with_compare_and_set(
     service: AgentSessionService, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from qdash.dbmodel.agent_parameter_state import read_parameter as read
+    from qdash.repository.agent_parameter_state import read_parameter as read
 
     session_id = _session(service, updates=None)
     chevron = _measure(service, session_id, "CheckChevron")
 
-    def read_then_external_write(*args: Any) -> Any:
-        stored = read(*args)
+    def read_then_external_write(*args: Any, **kwargs: Any) -> Any:
+        stored = read(*args, **kwargs)
         _external_write(7.3)
         return stored
 
@@ -1525,6 +1529,74 @@ def test_a_reviewed_commit_also_writes_with_compare_and_set(
         "nothing was written",
     )
     assert _stored_frequency() == {"value": 7.3, "unit": "GHz"}
+
+
+def _commit_through(
+    store: InMemoryCalibrationStateStore,
+    service: AgentSessionService,
+    session_id: str,
+    action_id: str,
+    decision_id: str | None,
+) -> Any:
+    return AgentCandidateCommitService(service, calibration_state=store).commit_action_candidate(
+        project_id=PROJECT,
+        session_id=session_id,
+        action_id=action_id,
+        parameter_name="qubit_frequency",
+        username=OWNER,
+        body=CommitAgentCandidateRequest(
+            idempotency_key="commit-1",
+            expected_state_version=_version(session_id),
+            task_id=_task_id(action_id),
+            autonomous=decision_id is not None,
+            decision_id=decision_id,
+        ),
+    )
+
+
+@pytest.mark.parametrize("autonomous", [False, True], ids=["reviewed", "autonomous"])
+def test_a_commit_compares_against_the_injected_store(
+    service: AgentSessionService, autonomous: bool
+) -> None:
+    target = CalibrationTarget(PROJECT, "chip-001", "Q00", "qubit")
+    at_proposal = {"value": 7.1, "unit": "GHz"}
+    _external_write(7.1)
+    session_id = _session(service, updates=GRANT if autonomous else None)
+    chevron = _measure(service, session_id, "CheckChevron")
+    decision = _decide(session_id, chevron) if autonomous else None
+    # MongoDB now differs from the injected store, so a baseline read from it cannot match.
+    _external_write(7.3)
+    store = InMemoryCalibrationStateStore()
+    store.seed(target, {"qubit_frequency": at_proposal})
+
+    committed = _commit_through(store, service, session_id, chevron, decision)
+
+    assert committed.status == "committed"
+    assert committed.before_snapshot == at_proposal
+    stored = store.read_parameters(target)
+    assert stored is not None
+    assert stored["qubit_frequency"]["value"] == 7.45
+    assert _stored_frequency() == {"value": 7.3, "unit": "GHz"}
+
+
+def test_an_autonomous_commit_is_stale_when_the_injected_store_changed(
+    service: AgentSessionService,
+) -> None:
+    target = CalibrationTarget(PROJECT, "chip-001", "Q00", "qubit")
+    changed = {"value": 7.2, "unit": "GHz"}
+    _external_write(7.1)
+    session_id = _session(service)
+    chevron = _measure(service, session_id, "CheckChevron")
+    decision = _decide(session_id, chevron)
+    store = InMemoryCalibrationStateStore()
+    store.seed(target, {"qubit_frequency": changed})
+
+    _refused(
+        lambda: _commit_through(store, service, session_id, chevron, decision),
+        409,
+        "changed after action",
+    )
+    assert store.read_parameters(target) == {"qubit_frequency": changed}
 
 
 def test_a_commit_leaves_other_parameters_written_meanwhile(

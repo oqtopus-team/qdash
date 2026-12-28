@@ -26,6 +26,7 @@ from qdash.repository import (
     MongoTaskResultHistoryRepository,
     MongoUserRepository,
 )
+from qdash.repository.calibration_state import MongoCalibrationStateStore
 
 
 @cached_dependency_provider
@@ -134,6 +135,12 @@ def get_qubit_calibration_repository() -> MongoQubitCalibrationRepository:
 def get_coupling_calibration_repository() -> MongoCouplingCalibrationRepository:
     """Get the coupling calibration repository instance."""
     return MongoCouplingCalibrationRepository()
+
+
+@cached_dependency_provider
+def get_calibration_state_store() -> MongoCalibrationStateStore:
+    """Get the store every API writer of current calibration parameters goes through."""
+    return MongoCalibrationStateStore()
 
 
 @cached_dependency_provider

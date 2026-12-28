@@ -9,14 +9,20 @@ from unittest.mock import Mock, patch
 import plotly.graph_objects as go
 import plotly.io as pio
 import pytest
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from pydantic import ValidationError
 
+from qdash.api.app.error_handlers import register_error_handlers
+from qdash.api.dependencies import get_manual_update_service
 from qdash.api.lib.backend_manifest import (
     BackendManifest,
     clear_backend_manifest_cache,
     register_backend_manifest,
 )
+from qdash.api.lib.errors import ValidationError as InvalidRequestError
+from qdash.api.lib.project import get_project_context_editor
+from qdash.api.routers.calibration import router as calibration_router
 from qdash.api.schemas.calibration import ManualParameterUpdateRequest
 from qdash.api.services.manual_update_service import ManualUpdateService
 from qdash.common.config.path_resolver import to_portable_calib_data_paths
@@ -193,7 +199,7 @@ def test_persistence_failure_does_not_update_calibration_and_removes_artifacts(
     png_path.touch()
     json_path.touch()
 
-    qubit_repo = Mock()
+    calibration_state = Mock()
     activity = SimpleNamespace(activity_id="activity", status="running", ended_at=None, save=Mock())
     activity_repo = Mock()
     activity_repo.create_activity.return_value = activity
@@ -202,7 +208,7 @@ def test_persistence_failure_does_not_update_calibration_and_removes_artifacts(
     param_version_repo.get_by_task.return_value = []
     relation_repo = Mock()
     service = ManualUpdateService(
-        qubit_repo=qubit_repo,
+        calibration_state=calibration_state,
         activity_repo=activity_repo,
         param_version_repo=param_version_repo,
         relation_repo=relation_repo,
@@ -226,7 +232,7 @@ def test_persistence_failure_does_not_update_calibration_and_removes_artifacts(
     ):
         service.update_parameters(_request(), "project", "tester")
 
-    qubit_repo.update_calib_data.assert_not_called()
+    calibration_state.apply_parameters.assert_not_called()
     assert activity.status == "failed"
     assert not png_path.exists()
     assert not json_path.exists()
@@ -788,6 +794,57 @@ def test_yaml_failure_does_not_update_database(manual_backend):
     assert history.status == "failed"
 
 
+@pytest.mark.parametrize(
+    "parameters",
+    [
+        {"readout_frequency": {"value": float("nan")}},
+        {"readout_frequency": {"value": float("inf")}},
+        {"readout_frequency": {"value": "NaN"}},
+        {"readout_frequency": {"value": "1e9999"}},
+        {"readout_frequency": {"value": True}},
+        {"readout_frequency": {"value": [True, "NaN"]}},
+        {"readout_frequency": {"value": {"nested": True}}},
+        {"readout_frequency": {"value": 10.1, "error": [0.1]}},
+        {},
+    ],
+    ids=repr,
+)
+def test_an_invalid_or_empty_edit_is_refused_before_any_write(
+    manual_backend, monkeypatch, parameters
+):
+    service, path = manual_backend
+    before = path.read_bytes()
+    events: list[Any] = []
+    monkeypatch.setattr("qdash.api.services.manual_update_service.emit_event", events.append)
+
+    with pytest.raises(InvalidRequestError) as refused:
+        service.update_parameters(_request(parameters=parameters), "project", "tester")
+
+    assert refused.value.status_code == 400
+    assert path.read_bytes() == before
+    assert _qubit_data()["readout_frequency"]["value"] == 9.0
+    assert TaskResultHistoryDocument.find_one({"name": "ManualParameterEdit"}).run() is None
+    assert ActivityDocument.find_one({"task_name": "ManualParameterEdit"}).run() is None
+    assert events == []
+
+
+def test_an_invalid_edit_is_an_http_400(manual_backend):
+    service, _ = manual_backend
+    app = FastAPI()
+    register_error_handlers(app)
+    app.include_router(calibration_router)
+    app.dependency_overrides[get_manual_update_service] = lambda: service
+    app.dependency_overrides[get_project_context_editor] = lambda: SimpleNamespace(
+        project_id="project", user=SimpleNamespace(username="tester")
+    )
+    request = _request(parameters={"readout_frequency": {"value": True}})
+
+    response = TestClient(app).patch("/calibrations/parameters", json=request.model_dump())
+
+    assert response.status_code == 400
+    assert "readout_frequency" in response.json()["detail"]
+
+
 @pytest.mark.parametrize("missing", [False, True])
 def test_database_failure_restores_yaml(manual_backend, missing):
     service, path = manual_backend
@@ -796,7 +853,7 @@ def test_database_failure_restores_yaml(manual_backend, missing):
         path.unlink()
     with (
         patch.object(
-            service._qubit_repo, "update_calib_data", side_effect=RuntimeError("DB failed")
+            service._calibration_state, "apply_parameters", side_effect=RuntimeError("DB failed")
         ),
         pytest.raises(RuntimeError, match="DB failed"),
     ):
@@ -826,7 +883,9 @@ def test_failure_after_database_write_restores_database_and_yaml(manual_backend)
     before = path.read_bytes()
     with (
         patch.object(
-            QubitHistoryDocument, "create_history", side_effect=RuntimeError("history failed")
+            QubitHistoryDocument,
+            "create_history_at_revision",
+            side_effect=RuntimeError("history failed"),
         ),
         pytest.raises(RuntimeError, match="history failed"),
     ):
@@ -897,7 +956,7 @@ def test_coupling_update_and_rollback_use_coupling_label(manual_backend, history
         with (
             patch.object(
                 CouplingHistoryDocument,
-                "create_history",
+                "create_history_at_revision",
                 side_effect=RuntimeError("history failed"),
             ),
             pytest.raises(RuntimeError, match="history failed"),
@@ -924,7 +983,7 @@ def test_a_failed_edit_records_no_parameter_version(manual_backend, failure):
         )
         if failure == "yaml"
         else patch.object(
-            service._qubit_repo, "update_calib_data", side_effect=RuntimeError("DB failed")
+            service._calibration_state, "apply_parameters", side_effect=RuntimeError("DB failed")
         )
     )
     with (

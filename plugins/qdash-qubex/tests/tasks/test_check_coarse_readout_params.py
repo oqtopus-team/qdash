@@ -241,12 +241,10 @@ def test_rejected_selected_fit_preserves_figure_and_blocks_outputs(
     coarse_readout.save_calibration.assert_not_called()
 
     # Even an explicit save cannot publish the rejected candidate after rollback.
-    qubit_repo = MagicMock()
-    coupling_repo = MagicMock()
+    store = MagicMock()
     update_params = MagicMock()
-    monkeypatch.setattr("qdash.repository.MongoQubitCalibrationRepository", lambda: qubit_repo)
     monkeypatch.setattr(
-        "qdash.repository.MongoCouplingCalibrationRepository", lambda: coupling_repo
+        "qdash.repository.calibration_state.MongoCalibrationStateStore", lambda: store
     )
     monkeypatch.setattr(task_runner._result_saver, "_update_backend_params", update_params)
     task_runner._result_saver.save(
@@ -255,8 +253,7 @@ def test_rejected_selected_fit_preserves_figure_and_blocks_outputs(
         "0",
         coarse_readout.backend,
     )
-    qubit_repo.update_calib_data.assert_not_called()
-    coupling_repo.update_calib_data.assert_not_called()
+    store.apply_parameters.assert_not_called()
     update_params.assert_not_called()
 
 

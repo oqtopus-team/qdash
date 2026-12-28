@@ -1,38 +1,22 @@
-"""Shared calibration-data helpers for the qubit and coupling documents.
+"""Shared helpers for the qubit and coupling documents.
 
-Both documents store a target's current calibration parameters in ``data`` and
-record a history snapshot after each change; these helpers keep the two in step.
+The calibration parameters in ``data`` are written only through
+``qdash.repository.calibration_state``; the helpers here select a target and change its
+other fields with field-level updates, so they never write over ``data``.
 """
 
-from typing import Any, Protocol
+from collections.abc import Mapping
+from typing import Any, Protocol, Self
 
-from qdash.datamodel.system_info import SystemInfoModel
-from qdash.dbmodel.lookups import user_id_for_username
+from qdash.common.utils.datetime import now
 
 
 class CalibTargetDocument(Protocol):
-    """The fields a qubit or coupling document shares for calibration updates."""
+    """The field-level update a qubit or coupling document offers."""
 
-    project_id: str
-    user_id: str | None
-    username: str
-    status: str
-    data: dict[str, Any]
-    system_info: SystemInfoModel
-
-    def save(self) -> object:
-        """Persist the document."""
+    def set(self, expression: Mapping[str, Any]) -> Self:
+        """Apply ``{"$set": expression}`` to the stored document and read it back."""
         ...
-
-
-def merge_calib_data(existing: dict[str, Any], new: dict[str, Any]) -> dict[str, Any]:
-    """Merge calibration data recursively into ``existing`` and return it."""
-    for key, value in new.items():
-        if key in existing and isinstance(existing[key], dict) and isinstance(value, dict):
-            existing[key] = merge_calib_data(existing[key], value)
-        else:
-            existing[key] = value
-    return existing
 
 
 def calib_target_query(
@@ -44,16 +28,6 @@ def calib_target_query(
     return {"username": username, "qid": qid, "chip_id": chip_id}
 
 
-def save_calib_edit(doc: CalibTargetDocument, username: str) -> None:
-    """Attribute an edited document to ``username``, stamp its update time, and save it."""
-    doc.user_id = user_id_for_username(username)
-    doc.username = username
-    doc.system_info.update_time()
-    doc.save()
-
-
 def save_status(doc: CalibTargetDocument, status: str) -> None:
-    """Set the target's status, stamp its update time, and save it."""
-    doc.status = status
-    doc.system_info.update_time()
-    doc.save()
+    """Set the target's status and update time with a field-level update."""
+    doc.set({"status": status, "system_info.updated_at": now()})
