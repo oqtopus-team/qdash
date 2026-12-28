@@ -148,6 +148,7 @@ def test_a_zip_bomb_is_stopped_while_reading(tmp_path: Path) -> None:
         ({"source_namespace": "a b"}, "source_namespace"),
         ({"source_project_id": "a\nb"}, "source_project_id"),
         ({"secret": "x"}, "secret"),
+        ({"\ud800": "x"}, "manifest.json: it holds text that is not valid Unicode"),
     ],
 )
 def test_invalid_manifests_are_refused(
@@ -189,13 +190,19 @@ def _set_parameter(**fields: Any) -> Callable[[dict[str, Any]], object]:
         (_set_parameter(value=2**64), "too large an integer"),
         (_set_parameter(unit=1), "'unit' must be a string"),
         (_set_parameter(description="x" * 10_001), "'description' must be a string"),
-        (_set_parameter(description="\ud800"), "Unicode"),
+        (_set_parameter(description="\ud800"), "not valid Unicode"),
         (_set_parameter(calibrated_at="yesterday"), "ISO 8601"),
         (_set_parameter(calibrated_at=0), "ISO 8601"),
         (_set_parameter(secret="x"), "unknown field 'secret'"),
         (lambda d: d["qubits"]["0"].update({"a.b": {}}), "invalid parameter name"),
         (lambda d: d["qubits"]["0"].update({"$set": {}}), "invalid parameter name"),
         (lambda d: d["qubits"].update({"00": {}}), "invalid qubit ID"),
+        (lambda d: d["qubits"].update({"\ud800": {}}), "not valid Unicode"),
+        (lambda d: d["qubits"]["0"].update({"\ud800": {}}), "not valid Unicode"),
+        (_set_parameter(**{"\ud800": 1}), "not valid Unicode"),
+        (_set_parameter(value="\ud800"), "not valid Unicode"),
+        (lambda d: d.update(topology_id="\ud800"), "not valid Unicode"),
+        (lambda d: d["source_entities"].update({"qubit:0:f01": "\ud800"}), "not valid Unicode"),
         (lambda d: d["couplings"].update({"0": {}}), "invalid coupling ID"),
         (lambda d: d["qubits"].update({"99": {}}), "not a qubit or coupling"),
         (lambda d: d["couplings"].update({"0-99": {}}), "not a qubit or coupling"),
@@ -304,3 +311,10 @@ def test_portable_times_are_utc_iso_strings(stored: object, portable: str | None
     parameter = portable_parameter({"value": 0, "calibrated_at": stored, "figure": "x"})
 
     assert parameter == {"value": 0, "calibrated_at": portable}
+
+
+def test_escaped_text_outside_the_basic_plane_is_kept(tmp_path: Path) -> None:
+    # json.dumps writes the emoji as a surrogate pair, which is valid.
+    content = altered(build_archive(), change=_set_parameter(description="\U0001f600"))
+
+    assert _read(tmp_path, content).payload.qubits["0"]["f01"]["description"] == "\U0001f600"

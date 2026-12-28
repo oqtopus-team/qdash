@@ -23,8 +23,17 @@ from pydantic import AwareDatetime, BaseModel
 from pydantic import ValidationError as PydanticValidationError
 
 from qdash.api.services.project_import import archive as archive_module
-from qdash.common.config.paths import resolve_calib_data_base
-from qdash.common.errors import NotFoundError, PayloadTooLargeError, ValidationError
+from qdash.common.config.paths import (
+    IMPORT_STAGING_DIR_NAME,
+    PROJECTS_DATA_DIR_NAME,
+    resolve_calib_data_base,
+)
+from qdash.common.errors import (
+    NotFoundError,
+    OperationFailedError,
+    PayloadTooLargeError,
+    ValidationError,
+)
 from qdash.common.utils.datetime import now
 
 if TYPE_CHECKING:
@@ -34,7 +43,6 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-STAGING_DIR_NAME = "import-staging"
 STAGED_ARCHIVE_TTL = timedelta(minutes=30)
 MAX_STAGED_PER_PROJECT = 20
 
@@ -88,10 +96,13 @@ class ArchiveStagingStore:
         Raises:
             PayloadTooLargeError: The upload, or what it expands to, is too large.
             ValidationError: The upload is not a valid archive.
+            OperationFailedError: The staging directory is reached through a symlink.
         """
         directory = self._directory(project_id)
         directory.parent.mkdir(parents=True, exist_ok=True)
         directory.mkdir(mode=0o700, exist_ok=True)
+        # Check what the directory really is, now that it exists, before anything is written.
+        _require_unlinked(directory)
         self._remove_expired(directory)
         archive_id = uuid.uuid4().hex
         temporary = directory / f".{archive_id}.tmp"
@@ -158,14 +169,17 @@ class ArchiveStagingStore:
             return
         try:
             _remove(self._directory(project_id), archive_id)
-        except OSError:
+        except (OSError, OperationFailedError):
             logger.warning("Could not remove a staged archive of project %s", project_id)
 
     def _directory(self, project_id: str) -> Path:
         if not _PROJECT_ID_RE.fullmatch(project_id) or project_id in {".", ".."}:
             raise ValidationError("The project ID cannot name a staging directory")
-        base = self._base_dir or resolve_calib_data_base()
-        return base / "projects" / project_id / STAGING_DIR_NAME
+        # The root itself may be a link; nothing below it may.
+        base = (self._base_dir or resolve_calib_data_base()).resolve()
+        directory = base / PROJECTS_DATA_DIR_NAME / project_id / IMPORT_STAGING_DIR_NAME
+        _require_unlinked(directory)
+        return directory
 
     @staticmethod
     def _enforce_quota(directory: Path) -> None:
@@ -198,6 +212,27 @@ class ArchiveStagingStore:
                 except FileNotFoundError:
                     # Another request pruned it first.
                     continue
+
+
+def _require_unlinked(directory: Path) -> None:
+    """Refuse a staging directory that a symlink redirects elsewhere.
+
+    ``resolve_served_calib_data_path`` keeps staged archives private by their resolved path, so
+    files written through a link to another calibration data directory would be served to anyone.
+    ``directory`` is the staging directory under an already resolved root.
+
+    Raises:
+        OperationFailedError: ``projects``, the project's directory, or the staging directory is
+            a symlink.
+    """
+    # Three levels: projects, the project, and its staging directory. A dangling link counts.
+    components = (directory, *directory.parents[:2])
+    if any(path.is_symlink() for path in components) or directory.resolve() != directory:
+        logger.error("Refusing import staging directory %s: it is behind a symlink", directory)
+        raise OperationFailedError(
+            code="import_staging_unavailable",
+            message="Uploaded archives cannot be stored on this server",
+        )
 
 
 def _owned_by(metadata: StagedArchiveMetadata, actor: str, actor_user_id: str | None) -> bool:

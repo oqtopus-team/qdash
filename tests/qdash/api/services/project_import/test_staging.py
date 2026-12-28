@@ -11,7 +11,12 @@ import pytest
 from qdash.api.services.project_import import archive as archive_module
 from qdash.api.services.project_import import staging as staging_module
 from qdash.api.services.project_import.staging import ArchiveStagingStore, StagedArchive
-from qdash.common.errors import NotFoundError, PayloadTooLargeError, ValidationError
+from qdash.common.errors import (
+    NotFoundError,
+    OperationFailedError,
+    PayloadTooLargeError,
+    ValidationError,
+)
 from qdash.common.utils.datetime import now
 from tests.qdash.api._calibration_archives import build_archive
 
@@ -26,10 +31,11 @@ def _stage(store: ArchiveStagingStore, **overrides: Any) -> StagedArchive:
         "project_id": "p1",
         "actor": "alice",
         "actor_user_id": "u1",
-        "stream": io.BytesIO(build_archive()),
         "filename": "../chipA.qdash.zip",
         **overrides,
     }
+    if "stream" not in arguments:
+        arguments["stream"] = io.BytesIO(build_archive())
     return store.stage(**arguments)
 
 
@@ -105,7 +111,7 @@ def test_refused_uploads_leave_no_files(
         _stage(store, stream=stream)
 
     # Reading stops at the limit instead of consuming the whole upload.
-    assert stream.tell() <= 64 * 1024
+    assert 0 < stream.tell() <= 64 * 1024
     assert not _files(tmp_path)
 
 
@@ -159,9 +165,58 @@ def test_a_refused_upload_evicts_nothing(
 
     with pytest.raises(ValidationError):
         _stage(store, actor="bob", actor_user_id="u2", stream=io.BytesIO(b"not a zip"))
+    oversized = io.BytesIO(build_archive())
     with monkeypatch.context() as limited:
         limited.setattr(archive_module, "MAX_ARCHIVE_BYTES", 10)
         with pytest.raises(PayloadTooLargeError):
-            _stage(store, actor="bob", actor_user_id="u2")
+            _stage(store, actor="bob", actor_user_id="u2", stream=oversized)
 
+    assert oversized.tell() > 0
     assert [_load(store, archive_id).archive_id for archive_id in staged] == staged
+
+
+@pytest.mark.parametrize("linked", ["projects", "projects/p1", "projects/p1/import-staging"])
+@pytest.mark.parametrize("target_exists", [True, False])
+def test_a_symlinked_staging_directory_is_refused(
+    store: ArchiveStagingStore, tmp_path: Path, linked: str, target_exists: bool
+) -> None:
+    target = tmp_path / "public"
+    if target_exists:
+        target.mkdir()
+    link = tmp_path / linked
+    link.parent.mkdir(parents=True, exist_ok=True)
+    link.symlink_to(target)
+
+    with pytest.raises(OperationFailedError):
+        _stage(store)
+
+    # Neither files nor directories appear behind the link.
+    assert not target_exists or not list(target.iterdir())
+    assert target.exists() is target_exists
+
+
+def test_an_archive_moved_behind_a_symlink_is_not_loaded(
+    store: ArchiveStagingStore, tmp_path: Path
+) -> None:
+    staged = _stage(store)
+    directory = _files(tmp_path)[0].parent
+    moved = directory.rename(tmp_path / "public")
+    directory.symlink_to(moved)
+
+    with pytest.raises(OperationFailedError):
+        _load(store, staged.archive_id)
+    store.delete(project_id="p1", archive_id=staged.archive_id)
+    assert len(list(moved.iterdir())) == 2
+
+
+def test_a_symlinked_calibration_root_is_supported(tmp_path: Path) -> None:
+    root = tmp_path / "data"
+    root.mkdir()
+    link = tmp_path / "link"
+    link.symlink_to(root)
+    store = ArchiveStagingStore(link)
+
+    staged = _stage(store)
+
+    assert _load(store, staged.archive_id) == staged
+    assert len(_files(root)) == 2

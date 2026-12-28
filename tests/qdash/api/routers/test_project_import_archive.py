@@ -663,6 +663,67 @@ def test_invalid_uploads_are_refused(
 
 
 @pytest.mark.usefixtures("projects")
+@pytest.mark.parametrize(
+    ("manifest", "qubits", "shown"),
+    [
+        ({"secret": "x"}, {}, "manifest.json: secret: "),
+        ({"\ud800": "x"}, {}, "manifest.json: it holds text that is not valid Unicode"),
+        ({}, {"\ud800": {}}, "calibration.json: it holds text that is not valid Unicode"),
+    ],
+)
+def test_an_unexpected_key_is_reported_in_an_encodable_response(
+    test_client: TestClient, manifest: dict[str, Any], qubits: dict[str, Any], shown: str
+) -> None:
+    content = altered(
+        export(test_client),
+        manifest=manifest,
+        change=lambda data: data["qubits"].update(qubits),
+    )
+
+    response = upload(test_client, content)
+
+    assert response.status_code == 422
+    assert shown in response.json()["detail"]
+
+
+@pytest.mark.usefixtures("projects")
+@pytest.mark.parametrize("suffix", [".zip", ".meta.json"])
+def test_staged_files_are_not_served_as_calibration_files(
+    test_client: TestClient, calib_data: Path, suffix: str
+) -> None:
+    archive_id = upload(test_client, export(test_client)).json()["archive_id"]
+    staged = calib_data / "projects" / "dst" / "import-staging" / f"{archive_id}{suffix}"
+    assert staged.is_file()
+    ordinary = calib_data / "projects" / "dst" / f"figure{suffix}"
+    ordinary.write_bytes(b"data")
+
+    for endpoint in (
+        "/executions/figure",
+        "/executions/artifact",
+        "/executions/artifact/metadata",
+        "/executions/artifact/preview",
+    ):
+        for path in (staged, staged.relative_to(calib_data)):
+            response = test_client.get(endpoint, params={"path": str(path)})
+            assert response.status_code == 404, endpoint
+    bundled = test_client.get("/executions/artifacts/archive", params={"paths": [str(staged)]})
+    assert bundled.status_code == 404
+    figures = test_client.post(
+        "/task-results/figures/download",
+        headers={**auth("alice-token"), "X-Project-Id": "dst"},
+        json={"paths": [str(staged)]},
+    )
+    assert figures.status_code == 400
+    raw = test_client.get(
+        "/file/raw_data", headers=auth("alice-token"), params={"path": str(staged)}
+    )
+    assert raw.status_code == 404
+    for endpoint in ("/executions/figure", "/executions/artifact"):
+        served = test_client.get(endpoint, params={"path": str(ordinary)})
+        assert (served.status_code, served.content) == (200, b"data")
+
+
+@pytest.mark.usefixtures("projects")
 def test_staged_archive_expires(test_client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
     staged = _staged(upload(test_client, export(test_client)).json())
     later = now() + staging_module.STAGED_ARCHIVE_TTL

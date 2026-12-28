@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import re
 import stat
 import struct
 import zipfile
@@ -62,6 +63,7 @@ _MAX_DIRECTORY_BYTES = 64 * 1024
 # A fixed member time keeps the archive bytes a function of its content.
 _MEMBER_TIME = (1980, 1, 1, 0, 0, 0)
 
+_SURROGATE_ESCAPE_RE = re.compile(r"\\u[dD][89a-fA-F]")
 _ModelT = TypeVar("_ModelT", bound=BaseModel)
 
 
@@ -157,7 +159,10 @@ def _invalid(detail: str) -> ValidationError:
 
 def _describe(exc: PydanticValidationError) -> str:
     error = exc.errors(include_url=False, include_input=False, include_context=False)[0]
-    location = ".".join(str(part)[:64] for part in error["loc"])
+    # Never let a location a response cannot encode turn a refusal into a server error.
+    location = ".".join(
+        str(part)[:64].encode("utf-8", "backslashreplace").decode("utf-8") for part in error["loc"]
+    )
     message = str(error["msg"]).removeprefix("Value error, ")
     return f"{location}: {message}" if location else message
 
@@ -257,13 +262,26 @@ def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
     return result
 
 
+def _require_encodable(text: str, parsed: object) -> None:
+    """Refuse a lone surrogate in any key or value.
+
+    JSON can escape one, but neither an error response nor MongoDB can encode it, and pydantic
+    does not reject it everywhere. Only text with such an escape needs the full check.
+    """
+    if _SURROGATE_ESCAPE_RE.search(text) is None:
+        return
+    try:
+        json.dumps(parsed, ensure_ascii=False).encode()
+    except UnicodeEncodeError as exc:
+        msg = "it holds text that is not valid Unicode"
+        raise ValueError(msg) from exc
+
+
 def _parse_json(name: str, data: bytes) -> dict[str, Any]:
     try:
-        parsed = json.loads(
-            data.decode("utf-8"),
-            parse_constant=_reject_constant,
-            object_pairs_hook=_unique_object,
-        )
+        text = data.decode("utf-8")
+        parsed = json.loads(text, parse_constant=_reject_constant, object_pairs_hook=_unique_object)
+        _require_encodable(text, parsed)
     except (json.JSONDecodeError, UnicodeDecodeError, RecursionError) as exc:
         raise _invalid(f"{name} is not valid JSON") from exc
     except ValueError as exc:

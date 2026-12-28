@@ -66,6 +66,13 @@ SERVICE_DIR: Path = WORKFLOW_DIR / "service"
 """Directory for calibration service modules."""
 
 
+PROJECTS_DATA_DIR_NAME = "projects"
+"""Directory under the calibration data root that holds each project's files."""
+
+IMPORT_STAGING_DIR_NAME = "import-staging"
+"""Directory of a project's uploaded archives, private to their uploaders."""
+
+
 def env_dir(name: str, environ: Mapping[str, str] | None = None) -> Path | None:
     """The absolute directory the environment variable ``name`` names, or None when unset.
 
