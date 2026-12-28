@@ -254,7 +254,6 @@ config/qubex/*
 config/qubex-config/*
 config/task-knowledge/
 config/quelware-client/*
-src/tools/schedule/*
 .serena/
 .mcp.json
 .tmp/*
