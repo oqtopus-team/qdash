@@ -1,5 +1,5 @@
-import { canvasFont, drawCheckBadge, traceRoundedRect } from "@/components/canvas/chipCanvasDraw";
-import type { CanvasThemeColors } from "@/components/canvas/useCanvasThemeColors";
+import { canvasFont, drawCheckBadge, traceRoundedRect } from "./chipCanvasDraw";
+import type { CanvasThemeColors } from "./useCanvasThemeColors";
 import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
 
 import { type CellFigure, cellFigure } from "./cellFigure";
@@ -53,6 +53,13 @@ export function drawStatusGlyph(
   ctx.textAlign = "right";
   ctx.textBaseline = "bottom";
   ctx.fillText(glyph, right, bottom);
+}
+
+/** The download selection of a task canvas, keyed by the canvas's item IDs. */
+export interface TaskDownloadSelection {
+  isSelected: (id: string) => boolean;
+  /** Whether the item has artifacts to download; one without is dimmed. */
+  isAvailable: (id: string) => boolean;
 }
 
 /** Primary tint, ring, and check mark over an item selected for download. */
@@ -185,14 +192,18 @@ export function drawFigureCard(
   ctx.stroke();
 }
 
-/** Small translucent label pill at a figure card's top-left corner. */
+/**
+ * Small translucent label pill at a figure card's top corner: its left edge is at `x`, or its
+ * right edge when `align` is `right`.
+ */
 export function drawFigureLabel(
   ctx: CanvasRenderingContext2D,
   text: string,
-  left: number,
+  x: number,
   top: number,
   fontPx: number,
   colors: CanvasThemeColors,
+  align: "left" | "right" = "left",
 ): void {
   const alpha = ctx.globalAlpha;
   const padX = fontPx * 0.35;
@@ -200,6 +211,7 @@ export function drawFigureLabel(
   ctx.font = canvasFont(fontPx);
   const width = ctx.measureText(text).width + padX * 2;
   const height = fontPx + padY * 2;
+  const left = align === "right" ? x - width : x;
   traceRoundedRect(ctx, left, top, width, height, height * 0.3);
   ctx.globalAlpha = alpha * 0.75;
   ctx.fillStyle = colors.base100;

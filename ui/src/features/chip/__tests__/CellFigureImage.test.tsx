@@ -3,12 +3,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 
 import { deferred } from "@/test/deferred";
 
-import type { CellFigure } from "../cellFigure";
+import type { CellFigure } from "@/components/canvas/cellFigure";
 import { CellFigureImage } from "../CellFigureImage";
 
 const { loadCellThumbnail } = vi.hoisted(() => ({ loadCellThumbnail: vi.fn() }));
 
-vi.mock("../cellThumbnail", () => ({ loadCellThumbnail }));
+vi.mock("@/components/canvas/cellThumbnail", () => ({ loadCellThumbnail }));
 vi.mock("@/components/charts/TaskFigure", () => ({
   TaskFigure: ({ path }: { path: string }) => <p data-testid="task-figure">{path}</p>,
 }));

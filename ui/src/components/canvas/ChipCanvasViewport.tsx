@@ -409,7 +409,9 @@ export function ChipCanvasViewport({
           aria-label={ariaLabel}
           aria-describedby={instructionsId}
           tabIndex={0}
-          className="relative min-h-[360px] min-w-0 flex-1 cursor-grab touch-none overflow-hidden rounded-box border border-base-300 bg-base-200/50 select-none active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          className={`relative min-w-0 flex-1 cursor-grab touch-none overflow-hidden rounded-box border border-base-300 bg-base-200/50 select-none active:cursor-grabbing focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary ${
+            isFullscreen ? "min-h-0" : "min-h-[360px]"
+          }`}
           style={isFullscreen ? undefined : { height: "min(70vh, 720px)" }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
@@ -452,7 +454,17 @@ export function ChipCanvasViewport({
             </div>
           )}
         </div>
-        {aside && <div className="w-full shrink-0 lg:w-80">{aside}</div>}
+        {aside && (
+          // The fullscreen panel does not scroll, and neither does a touch on the canvas, so when
+          // stacked the aside scrolls itself and leaves the canvas at least half the height.
+          <div
+            className={`w-full shrink-0 lg:w-80 ${
+              isFullscreen ? "max-lg:max-h-1/2 max-lg:overflow-y-auto" : ""
+            }`}
+          >
+            {aside}
+          </div>
+        )}
       </div>
       <p id={instructionsId} className="sr-only top-0 left-0">
         Arrow keys move the selection, Enter activates it, plus and minus zoom, 0 fits the chip,

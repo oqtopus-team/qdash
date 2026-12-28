@@ -10,7 +10,7 @@ import {
   hasDownloadableArtifacts,
   useGridArtifactDownload,
 } from "@/features/chip/useGridArtifactDownload";
-import { cellFigure } from "@/features/chip/cellFigure";
+import { cellFigure } from "@/components/canvas/cellFigure";
 import { CellFigureImage } from "@/features/chip/CellFigureImage";
 import { CouplingTaskHistoryModal } from "@/features/chip/modals/CouplingTaskHistoryModal";
 import { gridFullscreenPanelClass } from "@/components/ui/GridFullscreenButton";
