@@ -35,7 +35,7 @@ or `mise exec -- ./scripts/generate.sh <name>`. The DevContainer has no mise, so
 | `scaffold_plugin.py`, `plugin_template/` | By hand (`uv run python scripts/scaffold_plugin.py`); the script renders the `*.tmpl` files of `plugin_template/`, which mirror the generated package, and `tests/infra/test_scaffold_plugin.py` checks its output |
 | `generate_demo_snapshot.py` | `demo-snapshot-weekly.yml`, which stores the `demo-snapshot` artifact that `deploy-pages.yml` builds the demo from; `deploy-pages.yml` itself when no usable artifact exists or a manual run sets `refresh_demo_snapshot`; starts its own server on the `qubex_emulator` simulator, or records the server `--base-url` names |
 | `generate_topology.py` | Topology files ([square lattice topology](../docs/src/content/docs/developer-guide/architecture/square-lattice-topology.mdx)) |
-| `fetch_task_figures.py`, `export_issue_knowledge.py` | Documentation and knowledge exports, run by hand |
+| `fetch_task_figures.py` | Task knowledge figures for the documentation, run by hand |
 | `benchmark_chip_queries.py` | Query performance benchmarks, run by hand |
 
 Tests for these scripts live in `tests/scripts/`.
