@@ -42,8 +42,9 @@ import { useNewFlowUrlState } from "@/hooks/url-state/useNewFlowUrlState";
 import { useSearchTextInput } from "@/hooks/url-state/useSearchTextInput";
 import { getApiErrorMessage, getApiErrorStatus } from "@/lib/utils/apiError";
 
-// Monaco Editor is only available on client side
-const Editor = lazyComponent(() => import("@monaco-editor/react"));
+const Editor = lazyComponent(async () => ({
+  default: (await import("@/components/ui/MonacoEditor")).MonacoEditor,
+}));
 
 /** A save as submitted, with the user and project it was submitted in. */
 interface SaveSubmission {

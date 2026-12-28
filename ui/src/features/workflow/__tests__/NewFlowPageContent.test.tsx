@@ -37,8 +37,8 @@ const mocks = vi.hoisted(() => ({
   } as Record<string, string | null>,
 }));
 
-vi.mock("@monaco-editor/react", () => ({
-  default: function MockEditor({ value }: { value: string }) {
+vi.mock("@/components/ui/MonacoEditor", () => ({
+  MonacoEditor: function MockEditor({ value }: { value: string }) {
     return <pre data-testid="editor">{value}</pre>;
   },
 }));

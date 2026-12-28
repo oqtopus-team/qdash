@@ -51,8 +51,8 @@ const mocks = vi.hoisted(() => ({
   chatPage: null as null | { applyCode?: (code: string) => void | boolean },
 }));
 
-vi.mock("@monaco-editor/react", () => ({
-  default:
+vi.mock("@/components/ui/MonacoEditor", () => ({
+  MonacoEditor:
     /** Monaco stand-in: a text area that registers the editor commands on mount. */
     function MockEditor({
       value,

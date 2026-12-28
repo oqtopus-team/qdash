@@ -59,8 +59,9 @@ import { DiagnosticLocation, MetricResultView } from "./render/MetricResultView"
 import { useChipTopologyId, useDefaultChipId } from "./useChipTopology";
 import { useMetricScriptDocument } from "./useMetricScriptDocument";
 
-// Monaco Editor is only available on the client side.
-const Editor = lazyComponent(() => import("@monaco-editor/react"));
+const Editor = lazyComponent(async () => ({
+  default: (await import("@/components/ui/MonacoEditor")).MonacoEditor,
+}));
 
 const EDITOR_OPTIONS = {
   minimap: { enabled: false },
