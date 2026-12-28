@@ -300,7 +300,7 @@ def test_a_report_opens_a_thread_in_its_project(test_client: TestClient) -> None
 
 
 def test_forum_responses_carry_the_feedback_of_its_project_only(test_client: TestClient) -> None:
-    created = _report(test_client).json()
+    created = _report(test_client, client_name="client/1.2", mcp_version="1.13.0").json()
     plain = test_client.post(
         "/forum/posts",
         headers=_headers(),
@@ -314,6 +314,7 @@ def test_forum_responses_carry_the_feedback_of_its_project_only(test_client: Tes
     assert summary["category"] == "bug"
     assert summary["fingerprint"] == created["fingerprint"]
     assert summary["occurrence_count"] == 1
+    assert (summary["client_names"], summary["mcp_versions"]) == (["client/1.2"], ["1.13.0"])
     assert datetime.fromisoformat(summary["first_reported_at"]).tzinfo is not None
     assert "reported_by_usernames" not in summary
     listed = test_client.get("/forum/posts", headers=_headers()).json()["posts"]

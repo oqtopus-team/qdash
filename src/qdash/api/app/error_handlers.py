@@ -1,10 +1,13 @@
-"""FastAPI exception handling for framework-independent :class:`AppError` failures."""
+"""FastAPI exception handling of :class:`AppError` failures and of invalid requests."""
 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+import math
+from typing import TYPE_CHECKING, Any
 
+from fastapi.encoders import jsonable_encoder
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from qdash.api.lib.errors import AppError, OperationFailedError
@@ -15,8 +18,29 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _json_safe(value: Any) -> Any:
+    """*value*, made of JSON types, with each NaN and infinity as text, which JSON has no number for."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _json_safe(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_json_safe(item) for item in value]
+    return value
+
+
 def register_error_handlers(app: FastAPI) -> None:
-    """Install the FastAPI exception handler for :class:`AppError`."""
+    """Install the FastAPI exception handlers for :class:`AppError` and invalid requests."""
+
+    @app.exception_handler(RequestValidationError)
+    async def handle_invalid_request(
+        _request: Request, exc: RequestValidationError
+    ) -> JSONResponse:
+        # FastAPI's own handler fails on a NaN or infinity, which an error quotes as its input:
+        # the body's 1e9999 is valid JSON and parses to infinity.
+        return JSONResponse(
+            status_code=422, content={"detail": _json_safe(jsonable_encoder(exc.errors()))}
+        )
 
     @app.exception_handler(AppError)
     async def handle_app_error(request: Request, exc: AppError) -> JSONResponse:

@@ -18,6 +18,10 @@ export interface AgentFeedbackSummary {
     last_reported_at: string;
     /** Names of the tools involved */
     related_tools?: string[] | undefined;
+    /** Versions of the QDash MCP server that reported it */
+    mcp_versions?: string[] | undefined;
+    /** Agent clients that reported it */
+    client_names?: string[] | undefined;
     /** Issue that tracks it */
     linked_issue_url?: (string | null) | undefined;
     /** QDash version that resolved it */

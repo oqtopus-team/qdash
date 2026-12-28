@@ -98,6 +98,8 @@ let upstreamUrl;
 
 function fakeQDash(req, res) {
   const url = new URL(req.url, "http://qdash.test");
+  // Usage reports arrive whenever they are flushed (usage.test.mjs); they are no tool's request.
+  if (url.pathname === "/mcp-usage/events") return void res.writeHead(204).end();
   const authorization = req.headers.authorization ?? null;
   const token = (authorization ?? "").replace(/^Bearer /, "");
   const user = USERS[token];

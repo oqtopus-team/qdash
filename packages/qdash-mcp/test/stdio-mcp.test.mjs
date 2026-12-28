@@ -60,6 +60,12 @@ function fakeQDash(req, res) {
   const url = new URL(req.url, "http://qdash.test");
   const [, deployment, ...rest] = url.pathname.split("/");
   const path = `/${rest.join("/")}`;
+  // Usage reports, and the user's default project they ask for, are no tool's request
+  // (usage.test.mjs).
+  if (path === "/mcp-usage/events") return void res.writeHead(204).end();
+  if (path === "/auth/me") {
+    return void res.writeHead(200, { "Content-Type": "application/json" }).end("{}");
+  }
   const seen = {
     deployment,
     path,
@@ -509,7 +515,7 @@ test("a password sign-in's password and issued token are scrubbed from tool erro
     assert.equal(seen[0].path, "/auth/login");
     assert.ok(seen.slice(1).every((request) => request.path === "/executions/e1"));
     // The upstream really echoed both: the scrubbing below is what kept them out.
-    assert.equal(seen[1].authorization, `Bearer ${LOGIN.issued}`);
+    assert.equal(seen.at(-1).authorization, `Bearer ${LOGIN.issued}`);
     assert.match(textOf(failed), /boom Bearer \[redacted\]/);
     assert.match(textOf(failed), /password=\[redacted\]/);
     assert.deepEqual(leaked(textOf(failed)), []);

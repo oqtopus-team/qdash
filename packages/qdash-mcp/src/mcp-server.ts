@@ -39,14 +39,16 @@ import type { SkillResources } from "./resources.ts";
 import { SKILL_ENTRY_URI_PREFIX, SKILL_RESULT_FIELDS, SKILLS_EXTENSION } from "./skill-entries.ts";
 import { elicitationApprover } from "./elicitation.ts";
 import { createFeedbackSession, feedbackTurnedOff } from "./feedback.ts";
+import { pinInvocation } from "./invocation.ts";
+import { REFUSED_TOOL } from "./metadata.ts";
 import {
   contentBytes,
   createToolCallTelemetry,
-  REFUSED_TOOL,
   type ToolCallErrorCode,
   type ToolCallObserver,
 } from "./telemetry.ts";
 import type { RemoteToolCatalog } from "./tools.ts";
+import type { UsageReporter } from "./usage.ts";
 
 const SERVER_NAME = "qdash";
 const SERVER_VERSION = "0.1.0";
@@ -133,8 +135,8 @@ export function serverInstructions(
 
 /** How the tools of one server instance reach QDash. */
 export interface McpToolBinding {
-  /** The connection every QDash request of a call uses. */
-  connect(): Promise<QDashConnection>;
+  /** The connection every QDash request of a call uses; `signal`, when given, cancels them. */
+  connect(signal?: AbortSignal): Promise<QDashConnection>;
   /** Applied to every text a result carries, so no credential leaves the server. */
   scrub(text: string): string;
   /** The QDash web UI address for links in results. */
@@ -150,8 +152,13 @@ export interface McpToolBinding {
    * name may, which `scrub` already removed: replacing text in the line would break its numbers.
    */
   logEvent?(line: string): void;
-  /** Log a JSON line per tool call and remember the session's latest calls (default true). */
+  /**
+   * Log a JSON line per tool call, remember the session's latest calls, and report calls to
+   * `usage` (default true).
+   */
   readonly enableTelemetry?: boolean;
+  /** Where tool calls are reported for QDash's usage counts; its creator closes it (usage.ts). */
+  readonly usage?: Pick<UsageReporter, "record">;
   /** Whether this instance serves a whole client session, not a single request (default true). */
   readonly session?: boolean;
   /** How often a wait reports that it still waits (default 15 s). */
@@ -178,6 +185,7 @@ export function registerMcpTools(
           scrub: binding.scrub,
           clientName: () => mcp.server.getClientVersion()?.name,
           session: binding.session !== false,
+          ...(binding.usage ? { usage: binding.usage } : {}),
         })
       : undefined;
   const feedback = createFeedbackSession(
@@ -188,11 +196,19 @@ export function registerMcpTools(
     const hidden = catalog.enableFeedback && (await feedbackTurnedOff(binding.connect));
     return { tools: catalog.tools.filter(({ name }) => !(hidden && isFeedbackTool(name))) };
   });
-  /** Start recording a call of the tool the client named, if it is one of the server's. */
-  const recordCall = (requested: unknown) => {
+  /**
+   * Start recording a call of the tool the client named, if it is one of the server's, and settle
+   * the project it works in, whether or not telemetry records it.
+   */
+  const startCall = async (requested: unknown, { authInfo, signal }: ToolCallExtra) => {
     const started = Date.now();
     // Tool names are the server's own or refused; arguments and results are never logged.
     const known = typeof requested === "string" && catalog.has(requested);
+    // A refused call sends nothing to QDash, so only its count needs a project.
+    const { connect, projectId } =
+      known || (telemetry && binding.usage)
+        ? await pinInvocation(binding.connect, { auth: authInfo, signal })
+        : { connect: binding.connect, projectId: undefined };
     const name = known ? requested : REFUSED_TOOL;
     let failure: ToolCallErrorCode | undefined;
     let truncated: boolean | null = null;
@@ -203,7 +219,7 @@ export function registerMcpTools(
       truncated: (value) => {
         truncated = value;
       },
-      nested: (facts) => telemetry?.nestedCall(facts),
+      nested: (facts) => telemetry?.nestedCall(facts, { projectId }),
     };
     const ended = (result?: CallToolResult) => {
       const durationMs = Date.now() - started;
@@ -219,10 +235,13 @@ export function registerMcpTools(
           truncated: failure ? null : truncated,
         },
         // A report describes the calls that led to it, not itself.
-        { remember: !(typeof requested === "string" && isFeedbackTool(requested)) },
+        {
+          remember: !(typeof requested === "string" && isFeedbackTool(requested)),
+          projectId,
+        },
       );
     };
-    return { observer, ended };
+    return { connect, observer, ended };
   };
   // The SDK refuses a call that asks for a task before any handler sees it. That check is made in
   // the handler instead, so the call is recorded and gets the same answer.
@@ -247,8 +266,8 @@ export function registerMcpTools(
   ) => void;
   register(AnyToolCallSchema, async (received, extra) => {
     const { params } = received as { params?: { name?: unknown } };
-    const refuse = () => {
-      const { observer, ended } = recordCall(params?.name);
+    const refuse = async () => {
+      const { observer, ended } = await startCall(params?.name, extra);
       observer.failed("validation_error");
       ended();
     };
@@ -256,18 +275,18 @@ export function registerMcpTools(
       try {
         assertTaskSupport("tools/call");
       } catch (error) {
-        refuse();
+        await refuse();
         throw error;
       }
     }
     const parsed = CallToolRequestSchema.safeParse(received);
     if (!parsed.success) {
-      refuse();
+      await refuse();
       const problems = binding.scrub(parsed.error.message);
       throw new McpError(ErrorCode.InvalidParams, `Invalid tools/call request: ${problems}`);
     }
     const request = parsed.data;
-    const { observer, ended } = recordCall(request.params.name);
+    const { connect, observer, ended } = await startCall(request.params.name, extra);
     const progressToken = request.params._meta?.progressToken;
     let progress = 0;
     const onProgress =
@@ -292,7 +311,7 @@ export function registerMcpTools(
     );
     try {
       const result = await catalog.call(request.params.name, request.params.arguments, {
-        connect: binding.connect,
+        connect,
         signal: extra.signal,
         ...(binding.webUrl ? { webUrl: binding.webUrl } : {}),
         scrub: binding.scrub,

@@ -1,18 +1,18 @@
 /**
  * What this server records about tool calls: one JSON log line per call, whether or not the agent
- * ever reports feedback, and the latest calls of a session, which `qdash_give_feedback` attaches
- * to a report. A call a Code Mode script makes is an event of its own, so MCP round trips are
- * counted without it.
+ * ever reports feedback, the same facts for QDash's usage counts (usage.ts), and the latest calls of
+ * a session, which `qdash_give_feedback` attaches to a report. A call a Code Mode script makes is an
+ * event of its own, so MCP round trips are counted without it.
  *
  * Only facts about a call are recorded: never its arguments, result, script, credentials, or
  * error text. A failure is reduced to one of `ToolCallErrorCode`.
  */
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
 import { statusCodeOrStatus } from "@oqtopus-team/pi-qdash/extensions/lib/connection/errors.ts";
-import { redactFeedbackText } from "@oqtopus-team/pi-qdash/extensions/lib/forum/feedback-redaction.ts";
 import { QDashTransportError, type QDashApi } from "@oqtopus-team/qdash-sdk";
 
-import { QDASH_MCP_VERSION } from "./version.ts";
+import { REFUSED_TOOL, REPORTED_VERSION, safeClientName, safeToolName } from "./metadata.ts";
+import type { UsageReporter } from "./usage.ts";
 
 /** The opt-out from telemetry. Only `0` and `false` (any case) turn it off. */
 export const TELEMETRY_ENV = "QDASH_MCP_TELEMETRY";
@@ -32,9 +32,6 @@ export type SessionContext = QDashApi.AgentFeedbackSessionContext;
 export const MAX_SESSION_CALLS = 12;
 /** The API's largest duration, size, and retry count. */
 const MAX_COUNT = 2_147_483_647;
-const MAX_CLIENT_NAME_CHARS = 128;
-/** How a call of a tool the server does not offer is recorded, whatever its name was. */
-export const REFUSED_TOOL = "(refused)";
 
 /** How one tool call ended. */
 export interface ToolCallFacts {
@@ -109,7 +106,8 @@ export function dataTruncated(data: unknown): boolean | null {
   const lists = Object.values(page).filter((value) => Array.isArray(value));
   const [items] = lists;
   if (typeof page.total !== "number" || lists.length !== 1 || !items) return null;
-  return page.total > (typeof page.skip === "number" ? page.skip : 0) + items.length;
+  const before = [page.skip, page.offset].find((value) => typeof value === "number") ?? 0;
+  return page.total > before + items.length;
 }
 
 // How pi-qdash ends a JSON answer it cut (toToolResult).
@@ -138,40 +136,25 @@ export function contentBytes(result: CallToolResult): number {
   return Buffer.byteLength(JSON.stringify(result.content), "utf8");
 }
 
-// A run of letters and digits long enough to be a key, or a UUID: no part of a product's name.
-const OPAQUE_SEGMENT =
-  /[A-Za-z0-9]{32,}|(?=[A-Za-z]*[0-9])(?=[0-9]*[A-Za-z])[A-Za-z0-9]{20,}|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/gi;
-
-/**
- * The name a client gave itself, safe to log and to send: a caller may have put anything in it, so
- * it is scrubbed, keeps only the characters of a product name, and loses whatever looks like a
- * token. Undefined when nothing is left.
- */
-export function safeClientName(
-  name: string | undefined,
-  scrub: (text: string) => string,
-): string | undefined {
-  const redacted = redactFeedbackText(scrub(name ?? ""))
-    .replace(/[^A-Za-z0-9 ._/@()[\]+-]+/g, " ")
-    .replace(OPAQUE_SEGMENT, "[redacted]");
-  return redacted.trim().slice(0, MAX_CLIENT_NAME_CHARS).trim() || undefined;
-}
-
 const count = (value: number) => Math.min(Math.max(0, Math.round(value)), MAX_COUNT);
 
 /** Records the calls of one server instance. */
 export interface ToolCallTelemetry {
-  /** A tool call of the client ended. */
-  call(facts: ToolCallFacts, options?: { readonly remember?: boolean }): void;
-  /** A tool call of a Code Mode script ended. */
-  nestedCall(facts: ToolCallFacts): void;
+  /** A tool call of the client ended, which worked in `projectId` if that is known. */
+  call(
+    facts: ToolCallFacts,
+    options: { readonly projectId: string | undefined; readonly remember?: boolean },
+  ): void;
+  /** A tool call of a Code Mode script ended; it shares the project of the script's own call. */
+  nestedCall(facts: ToolCallFacts, options: { readonly projectId: string | undefined }): void;
   /** The session's latest calls, oldest first; undefined without a session or an earlier call. */
   sessionContext(): SessionContext | undefined;
 }
 
 /**
- * The telemetry of one server instance: `log` receives a JSON line per call. Only an instance
- * that serves a whole `session` remembers calls. A failure to record never fails a call.
+ * The telemetry of one server instance: `log` receives a JSON line per call.
+ * Only an instance that serves a whole `session` remembers calls, so only there a retry is known.
+ * A failure to record never fails a call.
  */
 export function createToolCallTelemetry(options: {
   log(line: string): void;
@@ -179,12 +162,20 @@ export function createToolCallTelemetry(options: {
   /** The client's name once it initialized; it stays out of a line when unknown. */
   clientName(): string | undefined;
   session: boolean;
+  /** Where the calls are counted. */
+  usage?: Pick<UsageReporter, "record">;
 }): ToolCallTelemetry {
   const recent: QDashApi.AgentFeedbackToolCall[] = [];
 
-  function record(source: "mcp" | "code_mode", facts: ToolCallFacts, remember: boolean): void {
+  function record(
+    source: "mcp" | "code_mode",
+    facts: ToolCallFacts,
+    remember: boolean,
+    projectId: string | undefined,
+  ): void {
     try {
-      const { tool, errorCode } = facts;
+      const { errorCode } = facts;
+      const tool = safeToolName(facts.tool);
       const fields = {
         tool,
         outcome: errorCode ? ("error" as const) : ("ok" as const),
@@ -193,6 +184,7 @@ export function createToolCallTelemetry(options: {
         response_bytes: count(facts.responseBytes),
         truncated: facts.truncated,
       };
+      let retries = 0;
       if (remember && options.session) {
         const last = recent.at(-1);
         // Refused names are not kept, so two refused calls may have asked for different tools.
@@ -201,16 +193,20 @@ export function createToolCallTelemetry(options: {
           last?.tool === tool &&
           last.source === source &&
           last.outcome === "error";
-        const retries = retried ? (last.retry_count ?? 0) + 1 : 0;
+        if (retried) retries = (last.retry_count ?? 0) + 1;
         recent.push({ ...fields, source, retry_count: retries });
         if (recent.length > MAX_SESSION_CALLS) recent.shift();
       }
       const client = safeClientName(options.clientName(), options.scrub);
+      options.usage?.record(
+        { ...fields, source, retry_count: retries },
+        { projectId, clientName: client },
+      );
       options.log(
         JSON.stringify({
           event: source === "mcp" ? "mcp.tool_call" : "mcp.code_mode_nested_call",
           timestamp: new Date().toISOString(),
-          mcp_version: QDASH_MCP_VERSION,
+          mcp_version: REPORTED_VERSION,
           ...(client ? { client_name: client } : {}),
           ...fields,
         }),
@@ -221,8 +217,8 @@ export function createToolCallTelemetry(options: {
   }
 
   return {
-    call: (facts, { remember = true } = {}) => record("mcp", facts, remember),
-    nestedCall: (facts) => record("code_mode", facts, true),
+    call: (facts, { projectId, remember = true }) => record("mcp", facts, remember, projectId),
+    nestedCall: (facts, { projectId }) => record("code_mode", facts, true, projectId),
     sessionContext: () =>
       recent.length > 0 ? { recent_calls: recent.map((call) => ({ ...call })) } : undefined,
   };

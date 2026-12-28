@@ -31,6 +31,7 @@ export const ALLOWED_TOOL_NAMES = [
   "qdash_get_flow",
   "qdash_get_forum_post",
   "qdash_get_calibration_catalog",
+  "qdash_get_mcp_usage_summary",
   "qdash_get_provenance_stats",
   "qdash_get_task_figures",
   "qdash_get_task_knowledge",

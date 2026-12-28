@@ -50,7 +50,8 @@ Environment:
                        QDASH_MCP_FEEDBACK=0
   QDASH_MCP_CODE_MODE  0 or false leaves out qdash_search and qdash_execute
   QDASH_MCP_FEEDBACK   0 or false leaves out qdash_give_feedback, the only write kept read-only
-  QDASH_MCP_TELEMETRY  0 or false logs no JSON line per tool call
+  QDASH_MCP_TELEMETRY  0 or false logs no JSON line per tool call and reports no calls to QDash's
+                       usage counts
 `;
 
 export interface ServeConfig {

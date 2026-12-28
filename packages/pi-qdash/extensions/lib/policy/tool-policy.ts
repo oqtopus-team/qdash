@@ -136,6 +136,7 @@ export const NESTED_READ_TOOL_NAMES = [
   "qdash_get_flow",
   "qdash_get_forum_post",
   "qdash_get_calibration_catalog",
+  "qdash_get_mcp_usage_summary",
   "qdash_get_provenance_stats",
   "qdash_get_task_knowledge",
   "qdash_get_task_result",
@@ -221,6 +222,8 @@ export const DEFERRED_TOOL_NAMES = [
   "qdash_update_forum_post",
   "qdash_create_forum_evidence_reply",
   "qdash_create_forum_image_reply",
+  // How agents use these tools, for the project's owners.
+  "qdash_get_mcp_usage_summary",
   // Task result diagnosis: one result joined with its execution, target, and a named cooldown.
   "qdash_get_task_result_evidence",
   // Figure evidence packaging and numeric figure analysis.

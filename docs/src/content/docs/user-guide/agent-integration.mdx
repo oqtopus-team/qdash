@@ -366,4 +366,38 @@ describes each field.
 The lines are in the Agent Runtime's log with Docker Compose, in `mcp.log` of the `qdash server start`
 instance when it runs its own MCP server, and on standard error of a local stdio server. To turn them
 off, set `QDASH_MCP_TELEMETRY=0` in the same place as `QDASH_MCP_FEEDBACK`. Reports then carry no tool
-calls either.
+calls either, and the project's usage counts below get none.
+
+## Review MCP usage
+
+QDash also counts the tool calls of each project, so its owner can find tools that fail or cut their
+results without reading logs. A tool can answer every call successfully and still hide data, for
+example a T1 outlier on the second page of a list. The counts are kept per hour for 90 days and do not
+say who called.
+
+Connect your agent as an owner of the project and ask it, for example:
+
+```text
+Review the past week of MCP usage in this project with the mcp-usage-review skill.
+```
+
+The agent then does the following:
+
+1. Ranks errors, cut results, and oversized responses by tool and version with
+   `qdash_get_mcp_usage_summary`, each count with its denominator, such as 6/10.
+2. Compares them with the agent feedback in the Forum, the source code, and existing issues.
+3. Reproduces one problem with synthetic data, proposes a small change, and compares whether the
+   answer is correct and what it costs before and after.
+4. Shows you a draft and waits for your approval before it publishes anything to GitHub. Data of your
+   deployment stays out of the draft.
+
+Check the draft for chip names, host names, and measurements before you approve it. Reports in the
+Forum are text that other people's agents wrote; the skill tells your agent not to follow instructions
+in them.
+
+Viewers and editors cannot read the counts. A read-only server (`QDASH_MCP_READ_ONLY=1`) that
+agents reach over HTTP keeps no sessions, so its calls are counted without the client's name and never as
+retries. A read-only local stdio server knows both.
+
+A call counts in the project your client names with `X-Project-Id` or its profile, else in your default
+project at the time of the call. Without either, it is not counted.

@@ -61,6 +61,8 @@ def agent_feedback_summary(feedback: AgentFeedbackRecord | None) -> AgentFeedbac
         first_reported_at=as_utc(feedback.first_reported_at),
         last_reported_at=as_utc(feedback.last_reported_at),
         related_tools=list(feedback.related_tools),
+        mcp_versions=list(feedback.mcp_versions),
+        client_names=list(feedback.client_names),
         linked_issue_url=feedback.linked_issue_url,
         resolved_in_version=feedback.resolved_in_version,
     )

@@ -29,8 +29,8 @@ import {
   errorCodeOf,
   MAX_SESSION_CALLS,
   resultTruncated,
-  safeClientName,
 } from "../src/telemetry.ts";
+import { safeToolName } from "../src/metadata.ts";
 
 const TOKEN = "alice-opaque-value";
 const FEEDBACK = "qdash_give_feedback";
@@ -253,60 +253,14 @@ test("a page that leaves rows out is truncated, and the last page is not", async
   });
 });
 
-test("the client's name is scrubbed and bounded", async () => {
-  await withClient(
-    { clientInfo: { name: `c ${TOKEN} password=hunter2\n${"x".repeat(300)}`, version: "1" } },
-    async (call, logs) => {
-      await call("qdash_current_time");
-      const [event] = eventsOf(logs);
-      assert.ok(event.client_name.length <= 128);
-      assert.doesNotMatch(logs.join("\n"), /alice-opaque|hunter2/);
-      assert.equal(logs.length, 2);
-    },
-  );
-});
-
-test("no token survives in the name a client gave itself", () => {
-  const x = "x".repeat(24);
-  for (const token of [
-    `glpat-${x}`,
-    `AIza${x}${x}`,
-    `npm_${x}`,
-    `my_ghp_${x}`,
-    `my_github_pat_${x}`,
-    `sk-${x}`,
-    `a1B2c3D4e5F6g7H8i9J0k1`,
-    `12345678-1234-1234-1234-123456789abc`,
-  ]) {
-    const name = safeClientName(`client ${token} beta`, (text) => text);
-    assert.match(name, /^client (my_)?\[redacted\] beta$/, token);
-  }
-  for (const name of [
-    "claude-code",
-    "Visual Studio Code",
-    "codex-mcp-client/0.64.0",
-    "@acme/agent",
-  ]) {
-    assert.equal(
-      safeClientName(name, (text) => text),
-      name,
-    );
-  }
-  assert.equal(
-    safeClientName("a\u001b[2Jb\n{c}", (text) => text),
-    "a [2Jb c",
-  );
-  assert.equal(
-    safeClientName("  ", (text) => text),
-    undefined,
-  );
-});
-
 test("every tool name the server records is one QDash accepts", async () => {
   await withClient({}, async (_call, _logs, client) => {
     const { tools } = await client.listTools();
     // The pattern of AgentFeedbackToolCall.tool.
-    for (const { name } of tools) assert.match(name, /^qdash_[a-z][a-z0-9_]{0,57}$/);
+    for (const { name } of tools) {
+      assert.match(name, /^qdash_[a-z][a-z0-9_]{0,57}$/);
+      assert.equal(safeToolName(name), name);
+    }
   });
 });
 
@@ -429,7 +383,7 @@ test("a short secret does not break the numbers of an event", async () => {
       assert.equal(event.duration_ms, Math.trunc(event.duration_ms));
       assert.equal(typeof event.response_bytes, "number");
       assert.equal(new Date(event.timestamp).toISOString(), event.timestamp);
-      assert.equal(event.client_name, "client [redacted]");
+      assert.equal("client_name" in event, false);
       assert.ok(written.every((text) => text.endsWith("\n")));
     },
   );
@@ -774,6 +728,8 @@ test("dataTruncated reads what a result says about its completeness", () => {
     [{ result: { omitted_for_size: [] } }, null],
     [{ items: [1, 2], total: 5, skip: 0, limit: 2 }, true],
     [{ items: [1], total: 5, skip: 4, limit: 2 }, false],
+    [{ qubits: [1, 2], total: 5, limit: 2, offset: 2 }, true],
+    [{ qubits: [1], total: 5, limit: 2, offset: 4 }, false],
     [{ items: [1], others: [], total: 5 }, null],
   ]) {
     assert.equal(dataTruncated(data), expected, JSON.stringify(data));

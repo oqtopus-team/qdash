@@ -64,6 +64,7 @@ from qdash.dbmodel.workspace.forum import (
     ForumLabelDocument,
     ForumPostDocument,
 )
+from qdash.dbmodel.workspace.mcp_usage import McpToolUsageBucketDocument
 from qdash.dbmodel.workspace.metric_script import MetricScriptDocument
 from qdash.dbmodel.workspace.notification import NotificationDocument
 from qdash.dbmodel.workspace.tag import TagDocument
@@ -109,6 +110,7 @@ def document_models() -> list[Any]:
         BackendDocument,
         FlowDocument,
         AgentFeedbackQuotaDocument,
+        McpToolUsageBucketDocument,
         ForumCategoryDocument,
         ForumPostDocument,
         ForumCounterDocument,

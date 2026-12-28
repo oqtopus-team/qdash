@@ -385,6 +385,12 @@ class AgentFeedbackSummary(BaseModel):
     related_tools: list[str] = Field(
         default_factory=list, description="Names of the tools involved"
     )
+    mcp_versions: list[str] = Field(
+        default_factory=list, description="Versions of the QDash MCP server that reported it"
+    )
+    client_names: list[str] = Field(
+        default_factory=list, description="Agent clients that reported it"
+    )
     linked_issue_url: str | None = Field(default=None, description="Issue that tracks it")
     resolved_in_version: str | None = Field(
         default=None, description="QDash version that resolved it"

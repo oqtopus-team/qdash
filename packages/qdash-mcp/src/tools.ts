@@ -42,12 +42,8 @@ import { argumentProblems, remoteArguments, remoteInputSchema } from "./argument
 import { scrubValue } from "./code-mode-answer.ts";
 import { createCodeMode, type CodeModeOptions } from "./code-mode.ts";
 import type { FeedbackSession } from "./feedback.ts";
-import {
-  errorCodeOf,
-  resultTruncated,
-  safeClientName,
-  type ToolCallObserver,
-} from "./telemetry.ts";
+import { safeClientName } from "./metadata.ts";
+import { errorCodeOf, resultTruncated, type ToolCallObserver } from "./telemetry.ts";
 
 /** The host name pi-qdash reports for calls of this server (`qdash_current_time` names it). */
 export const REMOTE_HOST_NAME = "qdash-mcp";

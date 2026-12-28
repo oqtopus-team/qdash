@@ -272,6 +272,12 @@ script rewrote `.env`, restore the backup file it printed (`.env.bak` or a times
   script are separate events. A feedback report from an MCP session carries the same facts about its
   latest calls. `QDASH_MCP_TELEMETRY=0` turns both off. See
   [Tool call telemetry](https://oqtopus-team.github.io/qdash/user-guide/agent-integration/#tool-call-telemetry).
+- QDash counts the MCP tool calls of each project per hour for 90 days, without who called, unless
+  `QDASH_MCP_TELEMETRY=0`. A project's owners can ask their agent to review them with the
+  `mcp-usage-review` skill: the read-only `qdash_get_mcp_usage_summary` (`GET /mcp-usage/summary`)
+  ranks tools by errors, truncated results, and oversized responses, and `qdash_list_forum_posts` can
+  list only agents' reports. See
+  [Review MCP usage](https://oqtopus-team.github.io/qdash/user-guide/agent-integration/#review-mcp-usage).
 - Releases after v1.12 attach `qdash-deploy_X.Y.Z.tar.gz` and its checksums to the GitHub Release: the
   Compose files, an `.env.example` that pins `QDASH_VERSION` to the release, and the Quantum Machines,
   Qibocal, and Tergite overlays. The host needs only Docker with Compose. To update, extract the new

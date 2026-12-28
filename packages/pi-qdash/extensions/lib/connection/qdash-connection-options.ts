@@ -223,10 +223,26 @@ export interface RecalibrationRecommendationsOptions {
 
 export interface ForumPostListOptions {
   category?: string;
+  /** A workflow status, or `all`; the API lists open threads by default. */
   status?: string;
+  /** Only threads opened by this source: `agent_feedback` for agents' reports about QDash. */
+  source?: "agent_feedback";
+  label?: string;
+  /** Text to search for in the title, content, number, target, assignee, or status. */
+  q?: string;
   chipId?: string;
   targetType?: string;
   targetId?: string;
   skip?: number;
+  limit?: number;
+}
+
+/** Window, filters, and ranking of `GET /mcp-usage/summary`. */
+export interface McpUsageSummaryOptions {
+  days?: number;
+  source?: QDashApi.GetMcpUsageSummaryRequestSource;
+  mcpVersion?: string;
+  tool?: string;
+  sortBy?: QDashApi.GetMcpUsageSummaryRequestSortBy;
   limit?: number;
 }

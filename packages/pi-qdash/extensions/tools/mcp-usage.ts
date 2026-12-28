@@ -1,0 +1,123 @@
+/** `qdash_get_mcp_usage_summary`: which MCP tools fail, answer at length, or cut their results. */
+
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { QDashApi } from "@oqtopus-team/qdash-sdk";
+import { Type } from "typebox";
+
+import { sdkStatusCode } from "../lib/connection/errors.js";
+import type { McpUsageSummaryOptions } from "../lib/connection/qdash-connection-options.js";
+import { makeClient } from "../lib/connection/qdash-client.js";
+import { toTextToolResult } from "../lib/query/results.js";
+import { connectionParams } from "../lib/query/tool-params.js";
+import { textComponent } from "../lib/render/render.js";
+
+const NAME = "qdash_get_mcp_usage_summary";
+const SOURCES = ["all", "mcp", "code_mode"] as const;
+const MAX_LIMIT = 100;
+const SORTS = ["errors", "truncation", "oversized", "calls", "max_response_bytes"] as const;
+
+/** `4/20 (20.0%)`: a count never goes without its denominator. */
+export function countOf(count: number, of: number): string {
+  return `${count}/${of} (${of > 0 ? `${((100 * count) / of).toFixed(1)}%` : "n/a"})`;
+}
+
+function byteText(bytes: number | null): string {
+  if (bytes === null) return "n/a";
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  const kib = bytes / 1024;
+  return kib < 1024 ? `${kib.toFixed(1)} KiB` : `${(kib / 1024).toFixed(1)} MiB`;
+}
+
+const millisecondText = (value: number | null) => (value === null ? "n/a" : `${Math.round(value)} ms`);
+
+function countLines(counts: QDashApi.McpUsageTotals, oversizedBytes: number): string[] {
+  const { call_count: calls, truncation_known_count: known } = counts;
+  const codes = Object.entries(counts.error_counts)
+    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b))
+    .map(([code, count]) => `${code} ${count}`);
+  return [
+    `errors: ${countOf(counts.error_count, calls)}${codes.length > 0 ? `: ${codes.join(", ")}` : ""}`,
+    `truncated: ${countOf(counts.truncated_count, known)}${known < calls ? `, unknown for ${calls - known} of ${calls} calls` : ""}`,
+    `oversized (${byteText(oversizedBytes)} or more): ${countOf(counts.oversized_count, calls)}`,
+    `retries: ${countOf(counts.retry_count, calls)}`,
+    `response: avg ${byteText(counts.avg_response_bytes)}, max ${byteText(counts.max_response_bytes)}`,
+    `duration: avg ${millisecondText(counts.avg_duration_ms)}, max ${millisecondText(counts.max_duration_ms)}`,
+  ];
+}
+
+export function mcpUsageLines(summary: QDashApi.McpUsageSummaryResponse, sortBy: string = SORTS[0]): string[] {
+  const { items, totals, oversized_threshold_bytes: oversizedBytes } = summary;
+  // At the largest limit, only a narrower question shows the rest.
+  const more = items.length < MAX_LIMIT ? "raise limit" : "narrow tool, mcpVersion, source, or days";
+  const indent = (line: string) => `   ${line}`;
+  return [
+    `QDash MCP usage from ${summary.window_start} to ${summary.window_end}`,
+    `Total calls: ${totals.call_count}`,
+    ...countLines(totals, oversizedBytes).map(indent),
+    "",
+    items.length > 0
+      ? `Tools by ${sortBy} (${items.length} of ${summary.total_items}${summary.has_more ? `; ${more} for the rest` : ""})`
+      : "No tool calls in this window.",
+    ...items.flatMap((item, index) => [
+      `${index + 1}. ${item.tool} | source ${item.source} | version ${item.mcp_version} | calls ${item.call_count}`,
+      ...countLines(item, oversizedBytes).map(indent),
+      indent(`clients: ${item.client_names.length > 0 ? item.client_names.join(", ") : "unknown"}`),
+    ]),
+  ];
+}
+
+export function registerMcpUsageTool(pi: Pick<ExtensionAPI, "registerTool">): void {
+  pi.registerTool({
+    name: NAME,
+    label: "QDash Get MCP Usage Summary",
+    description: [
+      "Rank the QDash MCP tools of the project by failed calls, cut results (truncation), oversized responses, calls, or largest response, by tool, source, and server version. Every count comes with its denominator.",
+      "For the project's owners who maintain QDash or its tools: QDash refuses anyone else (403). It holds counts per hour of the last 90 days, never arguments, results, or who called.",
+      "source code_mode counts calls of qdash_execute scripts, which happen within that tool's own mcp call: do not add the two up as round trips.",
+    ].join(" "),
+    promptSnippet: "Rank QDash MCP tools by errors, truncation, or response size",
+    promptGuidelines: [
+      "When you report qdash_get_mcp_usage_summary results, give each count with its denominator, as in 4/20, and say how many calls have unknown truncation.",
+    ],
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    parameters: Type.Object({
+      ...connectionParams,
+      days: Type.Optional(Type.Integer({ minimum: 1, maximum: 90, description: "Days up to now (default 7)." })),
+      source: Type.Optional(
+        Type.Union(
+          SOURCES.map((source) => Type.Literal(source)),
+          { description: "mcp for calls of clients, code_mode for calls of scripts, all (default) for both." },
+        ),
+      ),
+      mcpVersion: Type.Optional(Type.String({ maxLength: 64, description: "Only this MCP server version." })),
+      tool: Type.Optional(
+        Type.String({ maxLength: 64, description: "Only this tool; (refused) for names no server offers." }),
+      ),
+      sortBy: Type.Optional(
+        Type.Union(
+          SORTS.map((sort) => Type.Literal(sort)),
+          { description: "What ranks the tools, largest first (default errors)." },
+        ),
+      ),
+      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_LIMIT, description: "Most rows (default 50)." })),
+    }),
+    async execute(
+      _toolCallId,
+      params: { profile?: string; configPath?: string; useEnv?: boolean } & McpUsageSummaryOptions,
+    ) {
+      const client = await makeClient(params);
+      let summary: QDashApi.McpUsageSummaryResponse;
+      try {
+        summary = await client.getMcpUsageSummary(params);
+      } catch (error) {
+        if (sdkStatusCode(error) !== 403) throw error;
+        throw new Error("Only an owner of the QDash project can read its MCP usage (403).", { cause: error });
+      }
+      return toTextToolResult(mcpUsageLines(summary, params.sortBy).join("\n"), summary, { tool: NAME });
+    },
+    renderResult(result, _options, theme) {
+      const text = result.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
+      return textComponent(text.split("\n"), theme, true);
+    },
+  });
+}

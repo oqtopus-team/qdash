@@ -17,6 +17,15 @@ export interface QDashUpstream {
   readonly fetch?: typeof fetch;
 }
 
+/** `base` whose every request, a sign-in included, `signal` cancels as well. */
+export function cancellableFetch(base: typeof fetch, signal: AbortSignal): typeof fetch {
+  return (input, init) =>
+    base(input, {
+      ...init,
+      signal: init?.signal ? AbortSignal.any([init.signal, signal]) : signal,
+    });
+}
+
 /** A connection factory acting as `caller`, for `runInQDashConnectionScope`. */
 export function callerConnection(
   upstream: QDashUpstream,
@@ -33,7 +42,8 @@ export function callerConnection(
 }
 
 export type VerifyResult =
-  | { ok: true }
+  /** `defaultProjectId` is the user's own, whatever project the request names. */
+  | { ok: true; defaultProjectId?: string }
   | { ok: false; failure: AuthFailure }
   | { ok: false; unavailable: true };
 
@@ -50,13 +60,13 @@ export async function verifyCaller(
 ): Promise<VerifyResult> {
   try {
     const connection = await connect();
-    await connection.getCurrentUser();
+    const { default_project_id: defaultProjectId } = await connection.getCurrentUser();
     if (projectId !== undefined) {
       await connection.qdash.read((options) =>
         connection.api.projects.getProject({ project_id: projectId }, options),
       );
     }
-    return { ok: true };
+    return { ok: true, ...(defaultProjectId ? { defaultProjectId } : {}) };
   } catch (error) {
     const status = sdkStatusCode(error);
     if (status === 401) {

@@ -31,6 +31,7 @@ import type {
   ExecutionResponseDetail,
   ForumPostListOptions,
   ListExecutionsOptions,
+  McpUsageSummaryOptions,
   PollOptions,
   RecalibrationRecommendationsOptions,
   RecentChangesOptions,
@@ -44,8 +45,8 @@ export * from "./qdash-connection-options.js";
  * The QDash operations of pi-qdash on one SDK session. Creating it sends no request.
  *
  * The session plumbing and catalog reads live in `QDashConnectionCore`, the agent-session
- * routes in `QDashAgentSessionConnection`; this class adds executions, forum, provenance, and
- * calibration sessions.
+ * routes in `QDashAgentSessionConnection`; this class adds executions, forum, MCP usage,
+ * provenance, and calibration sessions.
  */
 export class QDashConnection extends QDashAgentSessionConnection {
   /** A connection to `projectId` with this session's fetch and sign-in; this one is unchanged. */
@@ -141,6 +142,9 @@ export class QDashConnection extends QDashAgentSessionConnection {
         defined({
           category: options.category,
           status: options.status,
+          source: options.source,
+          label: options.label,
+          q: options.q,
           chip_id: options.chipId,
           target_type: options.targetType,
           target_id: options.targetId,
@@ -187,6 +191,23 @@ export class QDashConnection extends QDashAgentSessionConnection {
 
   getForumPostReplies(postId: string): Promise<QDashApi.ForumPostResponse[]> {
     return this.read((o) => this.api.forum.getForumPostReplies({ post_id: postId }, o));
+  }
+
+  /** The project's MCP tool calls by tool, source, and server version; its owners only (403). */
+  getMcpUsageSummary(options: McpUsageSummaryOptions = {}): Promise<QDashApi.McpUsageSummaryResponse> {
+    return this.read((o) =>
+      this.api.mcpUsage.getMcpUsageSummary(
+        defined({
+          days: options.days,
+          source: options.source,
+          mcp_version: options.mcpVersion,
+          tool: options.tool,
+          sort_by: options.sortBy,
+          limit: options.limit,
+        }),
+        o,
+      ),
+    );
   }
 
   uploadForumImage(image: Blob, filename: string): Promise<QDashApi.ForumImageUploadResponse> {

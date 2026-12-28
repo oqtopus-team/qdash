@@ -11,7 +11,8 @@
  * own MCP server instance, so no state, token, or project is shared between requests, and GET
  * and DELETE are answered 405, as the transport specification allows. Feedback is then limited
  * by QDash alone: an instance answers one request, so it never reaches its own limit, knows neither
- * the client's name nor its earlier calls, and adds none of them to a report or a log line.
+ * the client's name nor its earlier calls, and adds none of them to a report or a log line. Its
+ * usage report (usage.ts) is sent once the response is.
  */
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -29,10 +30,12 @@ import { callerConnection, verifyCaller, type QDashUpstream } from "./connection
 import { admittedWhileDraining, readJsonBody } from "./draining.ts";
 import type { CodeModeOptions } from "./code-mode.ts";
 import { MAX_ENVIRONMENT_LENGTH, parseEnvironmentName } from "./instance-identity.ts";
+import { verifiedAuth } from "./invocation.ts";
 import { createQDashMcpServer } from "./mcp-server.ts";
 import { loadSkillResources, type SkillResources } from "./resources.ts";
 import { McpSessionStore, type McpSession } from "./sessions.ts";
 import { remoteToolCatalog } from "./tools.ts";
+import { createUsageReporter } from "./usage.ts";
 
 export const MCP_PATH = "/mcp";
 const DEFAULT_MAX_BODY_BYTES = 4 * 1024 * 1024;
@@ -80,8 +83,13 @@ export interface QDashMcpOptions extends QDashUpstream {
   readonly enableCodeMode?: boolean;
   /** Offer `qdash_give_feedback` (default true), read-only as well (feedback.ts). */
   readonly enableFeedback?: boolean;
-  /** Log a JSON line per tool call (default true); telemetry.ts says what it holds. */
+  /**
+   * Log a JSON line per tool call and count the calls in the caller's project (default true);
+   * telemetry.ts says what a line holds, usage.ts what QDash gets.
+   */
   readonly enableTelemetry?: boolean;
+  /** How long a session's calls are collected before QDash counts them (default 10 s). */
+  readonly usageReportIntervalMs?: number;
   /** Code Mode's limits and sandbox loader (code-mode.ts); read only with `enableCodeMode`. */
   readonly codeMode?: CodeModeOptions;
   /** Most sessions open at once with writes enabled (default 64). */
@@ -109,7 +117,10 @@ export interface QDashMcpHandler {
    * calls (an approval, a cancellation) and its DELETE are admitted (draining.ts).
    */
   drain(): void;
-  /** End every session and stop the idle sweep, for a shutdown. */
+  /**
+   * End every session and stop the idle sweep, for a shutdown. Waits a second at most for the
+   * last usage reports.
+   */
   close(): Promise<void>;
 }
 
@@ -198,10 +209,28 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     ? setInterval(() => store.sweep(), Math.min(store.idleTtlMs, 60_000))
     : undefined;
   sweeper?.unref?.();
+  /** The last usage reports of closed servers, still on their way. */
+  const lastReports = new Set<Promise<void>>();
 
+  /** An MCP server acting as `caller`; call `endReports` once it is closed. */
   function serverFor(caller: RemoteCaller) {
-    return createQDashMcpServer(catalog, skills, {
-      connect: callerConnection(upstream, caller),
+    const connect = callerConnection(upstream, caller);
+    const usage =
+      options.enableTelemetry !== false
+        ? createUsageReporter({
+            connect,
+            ...(options.usageReportIntervalMs !== undefined
+              ? { flushIntervalMs: options.usageReportIntervalMs }
+              : {}),
+          })
+        : undefined;
+    const endReports = () => {
+      if (!usage) return;
+      const last = usage.close().finally(() => lastReports.delete(last));
+      lastReports.add(last);
+    };
+    const mcp = createQDashMcpServer(catalog, skills, {
+      connect,
       scrub: (text) => withoutSecret(text, caller),
       ...(webUrl ? { webUrl } : {}),
       ...(environment ? { environment } : {}),
@@ -212,7 +241,9 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       session: enableWrites,
       ...(options.waitProgressMs ? { waitProgressMs: options.waitProgressMs } : {}),
       ...(options.approvalTimeoutMs ? { approvalTimeoutMs: options.approvalTimeoutMs } : {}),
+      ...(usage ? { usage } : {}),
     });
+    return { mcp, endReports };
   }
 
   async function answerOwned(
@@ -285,7 +316,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       });
       return;
     }
-    const mcp = serverFor(caller);
+    const { mcp, endReports } = serverFor(caller);
     let reserved = true;
     const release = () => {
       if (reserved) store.release();
@@ -304,6 +335,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     transport.onclose = () => {
       store.remove(transport.sessionId);
       void mcp.close();
+      endReports();
     };
     res.once("close", () => {
       release();
@@ -351,6 +383,8 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
           sendRpcError(res, 502, -32000, "QDash could not be reached to check the bearer token.");
         return;
       }
+      // The transport hands it to the calls of this request, which then need not ask again.
+      Object.assign(req, { auth: verifiedAuth(auth.caller.token, verified.defaultProjectId) });
     }
     const caller = auth.caller;
     if (draining) {
@@ -361,7 +395,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       await answerInSession(req, res, caller);
       return;
     }
-    const mcp = serverFor(caller);
+    const { mcp, endReports } = serverFor(caller);
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined,
       enableJsonResponse: true,
@@ -370,6 +404,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     res.once("close", () => {
       void transport.close();
       void mcp.close();
+      endReports();
     });
     await mcp.connect(transport);
     await transport.handleRequest(req, res);
@@ -388,6 +423,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     async close() {
       if (sweeper) clearInterval(sweeper);
       await store.closeAll();
+      await Promise.all(lastReports);
     },
     async handle(req, res) {
       // A GET stream stays open for the session's notifications: it holds no work to drain.

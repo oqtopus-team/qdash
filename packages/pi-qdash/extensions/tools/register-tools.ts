@@ -38,6 +38,7 @@ import { registerExecutionTriageTool } from "./execution-triage.js";
 import { registerFigureAndEvidenceTools } from "./figures-and-evidence.js";
 import { registerFlowAuthoringTools } from "./flow-authoring.js";
 import { registerFeedbackTool, registerForumTools } from "./forum.js";
+import { registerMcpUsageTool } from "./mcp-usage.js";
 import { registerMetricScriptTools } from "./metric-scripts.js";
 import { registerPluginTools } from "./plugin-tools.js";
 import { registerQueryTools, registerRawGetTool } from "./query.js";
@@ -134,6 +135,7 @@ export function registerQDashTools(pi: QDashToolRegistrar, options: { feedback?:
   registerAgentSessionTools(pi);
   registerForumTools(pi);
   if (options.feedback !== false) registerFeedbackTool(pi);
+  registerMcpUsageTool(pi);
   registerAgentCandidateCommitTools(pi);
   registerFigureAndEvidenceTools(pi);
   registerCalibrationReportTools(pi);

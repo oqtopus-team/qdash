@@ -448,7 +448,7 @@ thread in the project's Forum. Two switches control it:
 | `auto` | Lists the tool | Posts the report without asking, also for clients without elicitation |
 
 Feedback is the only write a read-only server (`QDASH_MCP_READ_ONLY=1`) offers, and it can only call
-`POST /forum/agent-feedback`. Ordinary Forum writes and hardware operations stay unavailable
+`POST /forum/agent-feedback`. (The server itself also sends [usage counts](#usage-counts).) Ordinary Forum writes and hardware operations stay unavailable
 there, and keep their per-call approval otherwise. The read-only remote endpoint has no sessions, so
 it cannot ask: `ask` returns a draft there, and `auto` posts.
 
@@ -481,8 +481,8 @@ their other messages.
 | --- | --- |
 | `event` | `mcp.tool_call` for a call of the client, one MCP round trip; `mcp.code_mode_nested_call` for a call a `qdash_execute` script made |
 | `timestamp` | When the call ended, in UTC |
-| `mcp_version` | Version of this server; `dev` from a checkout |
-| `client_name` | Name the client gave in `initialize`, without secrets and token-like parts; left out when unknown |
+| `mcp_version` | Version of this server; `dev` from a checkout, `unknown` when it is not of the form `1.13.0` or `1.13.0-rc.1` |
+| `client_name` | Name the client gave in `initialize`, if it is a product's name and perhaps its version, such as `codex` or `claude-code/2.1`. Any other text, such as one with an address, a path, or a credential, is left out whole |
 | `tool` | One of the server's tools, or `(refused)` for any other name |
 | `outcome` | `ok` or `error`; also `error` for feedback that was not recorded, although the agent gets no error |
 | `error_code` | Category of the failure; left out for `ok` |
@@ -512,8 +512,43 @@ A line never holds arguments, results, scripts, credentials, or error text. The 
 endpoint is stateless, so its lines never name the client.
 
 `QDASH_MCP_TELEMETRY=0` (or `false`, any case) in the environment of the stdio server,
-`qdash-mcp serve`, or the Agent Runtime turns telemetry off: no JSON lines, and no session calls in
-feedback. The plain line stays. In code, pass `enableTelemetry: false`.
+`qdash-mcp serve`, or the Agent Runtime turns telemetry off: no JSON lines, no session calls in
+feedback, and no [usage counts](#usage-counts). The plain line stays. In code, pass
+`enableTelemetry: false`.
+
+### Usage counts
+
+With telemetry on, the server also reports each call to QDash (`POST /mcp-usage/events`), as the
+caller. A call counts in the project it worked in: the connection's own (`X-Project-Id`, or the
+profile's), else the user's default. The default is settled once, before the tool runs, and every
+request of the call, those of a Code Mode script included, names it, so choosing another default
+meanwhile splits neither the call nor its report. The remote endpoint learns it from the token check it
+makes anyway; the stdio server asks `GET /auth/me` first, for 2 seconds at most, a sign-in included. When the default is not
+known, the call runs without one settled and is not reported. The project is settled with telemetry
+off too; nothing is reported then.
+
+A report holds the `tool`, `source`, `outcome`, `error_code`, `duration_ms`, `response_bytes`,
+`truncated`, and `retry_count` of each call, this server's version, and the client's name. QDash adds them to hourly counts, keeps those for 90 days, and does not
+store who called.
+
+Reports never fail a call, and sending them delays none. A session collects its calls for 10 seconds and sends the rest
+when it closes; the read-only remote endpoint sends one report per request, after the response, without
+a client name or retries. A report that fails or takes longer than 3 seconds is dropped, without a log
+line. When QDash answers 403, 404, or 405, such as a QDash older than the route, the session stops
+reporting for that project. At most 500 calls wait at a time. Closing waits at most a second, then
+cancels the requests still open.
+
+`createQDashMcpHandler` reports by itself. `createQDashStdioServer` reports only to the `usage` it is
+given: create it with `createUsageReporter`, and call its `close()` after the server closed, as the
+`qdash-mcp` command does.
+
+The project's owners read the counts with `qdash_get_mcp_usage_summary`, also on a read-only server and
+from a Code Mode script; anyone else gets an error (403 from QDash). It ranks tools by errors,
+truncation, oversized responses (64 KiB or more), calls, or largest response, per source and server
+version, each count with its denominator. The `mcp-usage-review` skill
+(`qdash://skills/mcp-usage-review`) turns the counts and the agents' reports in the Forum
+(`qdash_list_forum_posts` with `source: "agent_feedback"`) into one reproduced problem and a verified
+change.
 
 ## Code Mode
 
