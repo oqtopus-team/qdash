@@ -12,77 +12,14 @@ every item below before updating; the
 [System Updates](https://oqtopus-team.github.io/qdash/user-guide/system-updates/) guide covers the
 general update procedures.
 
-### Upgrading a `task deploy` checkout from v1.12.x
+### Upgrading from v1.12.x
 
-This release changes the default host data directories, splits source builds into
-`deploy/compose.build.yaml`, and runs irreversible MongoDB startup migrations. Update an existing
-v1.12.x `task deploy` deployment in this order:
-
-1. **Wait for active calibrations to finish and stop the stack:**
-
-   ```bash
-   docker compose ps
-   docker compose --profile tunnel down
-   ```
-
-2. **Back up the MongoDB data directory** before running startup migrations (the default host path
-   in v1.12.x is `./mongo_data/data/db` when `MONGO_DATA_PATH` is unset):
-
-   ```bash
-   mkdir -p backups
-   cp -a ./mongo_data/data/db "backups/mongo_$(date +%Y%m%d_%H%M%S)"
-   ```
-
-   Use `sudo cp -a` if container file ownership blocks the copy.
-
-3. **Pull the release:**
-
-   ```bash
-   git fetch origin
-   git pull --ff-only
-   ```
-
-4. **Check `.env` and `compose.override.yaml`:**
-   - Run `bash scripts/check-upgrade.sh` (or `task check-upgrade`) for a read-only report on
-     `.env`, data directories, and `compose.override.yaml`.
-   - Keep `ENV` unchanged so Compose keeps using existing named volumes (such as
-     `agent-runtime-state`).
-   - Keep `MONGO_VERSION` at the running MongoDB release.
-   - If `.env` or the shell sets `COMPOSE_FILE`, add `deploy/compose.build.yaml` after
-     `compose.yaml`.
-   - If `compose.override.yaml` builds from the removed `src/qdash/api/Dockerfile` or
-     `src/qdash/workflow/Dockerfile`, or overrides `command:` with `python start_worker.py` or
-     `gunicorn main:app`, update it for the root `Dockerfile` (`target: api` / `target: worker`).
-
-5. **Migrate legacy host data directories to `./data/` and `./config.d/`** (if `./mongo_data`,
-   `./postgres_data`, `./calib_data`, `./config.local`, or `./config/qubex-config` still hold
-   files and their path variables are unset):
-
-   ```bash
-   bash scripts/migrate-layout.sh --dry-run
-   bash scripts/migrate-layout.sh --execute
-   ```
-
-   If permission errors stop a move, run the printed `sudo mv` commands and rerun `--execute`. To
-   keep the legacy paths instead, skip the script and set `MONGO_DATA_PATH`, `POSTGRES_DATA_PATH`,
-   `CALIB_DATA_PATH`, `QDASH_CONFIG_OVERRIDE_DIR`, and `QUBEX_CONFIG_PATH` explicitly in `.env`.
-
-6. **Deploy** (this validates the configuration, builds from source, starts the stack, and runs
-   pending database migrations automatically):
-
-   ```bash
-   task deploy
-   ```
-
-7. **Verify the containers and migration ledger:**
-
-   ```bash
-   python3 scripts/source_compose.py ps
-   python3 scripts/source_compose.py exec -T mongo sh -c \
-     'mongosh --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --eval "db.getSiblingDB(\"${MONGO_DB_NAME:-qdash}\").migration_ledger.find({}, {_id: 0, migration_id: 1, status: 1, stats: 1}).forEach(printjson)"'
-   ```
-
-   Confirm every entry reports `status: "completed"`.
+This release unifies host data under `./data/` and `./config.d/`, splits source builds into
+`deploy/compose.build.yaml`, and runs irreversible MongoDB startup migrations. Follow the
+step-by-step [Upgrade to v1.13](https://oqtopus-team.github.io/qdash/user-guide/upgrade-v1-13/)
+guide before running `task deploy` (it covers stopping the stack, backing up MongoDB, running
+`bash scripts/check-upgrade.sh`, migrating directories with `bash scripts/migrate-layout.sh`, and
+verifying the migration ledger).
 
 ### Breaking changes and upgrade requirements
 
