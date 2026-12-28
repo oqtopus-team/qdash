@@ -264,6 +264,12 @@ def _replace_unique_index(
     collection.create_index(desired_keys, unique=True)
 
 
+def _replace_execution_counter_index(database: Database[Any]) -> None:
+    """Index the retired per-chip counters where they exist, without creating the collection."""
+    if "execution_counter" in database.list_collection_names():
+        _replace_unique_index(database, "execution_counter", ("project_id", "date", "chip_id"))
+
+
 def migrate_project_scoped_calibration(
     database: Database[Any], *, dry_run: bool = True
 ) -> dict[str, Any]:
@@ -272,13 +278,14 @@ def migrate_project_scoped_calibration(
     Losing documents are copied verbatim to ``migration_archive`` before deletion.
     Re-running the migration is safe; completed migrations return immediately.
     """
-    _ensure_migration_archive_index(database)
+    if not dry_run:
+        _ensure_migration_archive_index(database)
     ledger = database["migration_ledger"]
     if ledger.find_one({"migration_id": MIGRATION_ID, "status": "completed"}):
         if not dry_run:
             for collection_name, keys in _SHARED_COLLECTIONS.items():
                 _replace_unique_index(database, collection_name, keys)
-            _replace_unique_index(database, "execution_counter", ("project_id", "date", "chip_id"))
+            _replace_execution_counter_index(database)
         return {"migration_id": MIGRATION_ID, "already_completed": True, "collections": {}}
 
     stats: dict[str, Any] = {
@@ -436,7 +443,7 @@ def migrate_project_scoped_calibration(
                     upsert=True,
                 )
             counters.delete_many({"_id": {"$in": [doc["_id"] for doc in losers]}})
-        _replace_unique_index(database, "execution_counter", ("project_id", "date", "chip_id"))
+        _replace_execution_counter_index(database)
 
         ledger.update_one(
             {"migration_id": MIGRATION_ID},
@@ -655,7 +662,8 @@ def migrate_calibration_files(
     allow_missing: bool = False,
 ) -> dict[str, Any]:
     """Copy legacy user artifacts to project-chip paths without deleting sources."""
-    _ensure_migration_archive_index(database)
+    if not dry_run:
+        _ensure_migration_archive_index(database)
     stats: dict[str, Any] = {
         "copied": 0,
         "moved": 0,

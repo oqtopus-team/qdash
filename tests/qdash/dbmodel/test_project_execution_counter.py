@@ -6,7 +6,6 @@ from threading import RLock
 
 import pytest
 
-from qdash.dbmodel.execution.execution_counter import ExecutionCounterDocument
 from qdash.dbmodel.execution.project_execution_counter import ProjectExecutionCounterDocument
 from qdash.repository.execution_counter import MongoExecutionCounterRepository
 
@@ -49,24 +48,15 @@ def test_parallel_first_allocations_share_one_counter(init_db):
     assert init_db.project_execution_counter.count_documents({}) == 1
 
 
-@pytest.mark.parametrize("highest_source", ["counter", "execution_history", "task_result_history"])
-def test_upgrade_continues_above_all_legacy_ids(init_db, highest_source):
-    init_db.execution_counter.insert_many(
-        [
-            {
-                "project_id": "project",
-                "date": "20261027",
-                "chip_id": chip,
-                "index": index,
-                "username": "alice",
-            }
-            for chip, index in [("chip-a", 3), ("chip-b", 12)]
-        ]
+@pytest.mark.parametrize("highest_source", ["execution_history", "task_result_history"])
+def test_first_allocation_continues_above_the_ids_in_history(init_db, highest_source):
+    # The retired per-chip counters are neither read nor dropped.
+    init_db.execution_counter.insert_one(
+        {"project_id": "project", "date": "20261027", "chip_id": "chip-a", "index": 5000}
     )
-    if highest_source != "counter":
-        init_db[highest_source].insert_one(
-            {"project_id": "project", "execution_id": "20261027-1000", "chip_id": "chip-c"}
-        )
+    init_db[highest_source].insert_one(
+        {"project_id": "project", "execution_id": "20261027-1000", "chip_id": "chip-c"}
+    )
     # Other projects/dates and malformed IDs must not influence this allocation.
     init_db.task_result_history.insert_many(
         [
@@ -75,22 +65,18 @@ def test_upgrade_continues_above_all_legacy_ids(init_db, highest_source):
             {"project_id": "project", "execution_id": "20261027-invalid", "task_id": "invalid"},
         ]
     )
-    expected = 13 if highest_source == "counter" else 1001
     with ThreadPoolExecutor(max_workers=4) as pool:
         values = list(pool.map(lambda i: allocate(f"chip-{i}"), range(12)))
-    assert sorted(values) == list(range(expected, expected + 12))
-    assert init_db.execution_counter.count_documents({}) == 2
+    assert sorted(values) == list(range(1001, 1013))
+    assert init_db.execution_counter.count_documents({}) == 1
 
 
-def test_chip_dates_include_legacy_and_shared_counters(init_db, monkeypatch):
-    init_db.execution_counter.insert_one(
-        {
-            "project_id": "project",
-            "date": "20261026",
-            "chip_id": "chip-a",
-            "index": 2,
-            "username": "alice",
-        }
+def test_chip_dates_include_history_older_than_the_shared_counter(init_db, monkeypatch):
+    init_db.execution_history.insert_many(
+        [
+            {"project_id": "project", "chip_id": "chip-a", "execution_id": execution_id}
+            for execution_id in ("20261026-000", "20261026-001", "imported")
+        ]
     )
     monkeypatch.setattr(
         MongoExecutionCounterRepository, "_user_id_for_username", staticmethod(lambda _: "user")
@@ -104,8 +90,23 @@ def test_chip_dates_include_legacy_and_shared_counters(init_db, monkeypatch):
     assert repo.get_dates_for_chip("project", "unused") == []
 
 
-def test_legacy_entry_point_uses_shared_allocator(init_db):
-    assert (
-        ExecutionCounterDocument.get_next_index("20261027", "alice", "chip-a", "project", "u") == 0
+def test_chip_dates_skip_malformed_execution_ids(init_db):
+    init_db.execution_history.insert_many(
+        [
+            {"project_id": "project", "chip_id": "chip-a", "execution_id": execution_id}
+            for execution_id in (
+                "20260230-000",
+                "20261345-000",
+                "20261345-invalid",
+                "20260505-",
+                "20260506-001x",
+                "20261229-1",
+                "20261230-001",
+                "20261231-1000",
+            )
+        ]
     )
-    assert allocate("chip-b") == 1
+
+    dates = MongoExecutionCounterRepository().get_dates_for_chip("project", "chip-a")
+
+    assert dates == ["20261229", "20261230", "20261231"]

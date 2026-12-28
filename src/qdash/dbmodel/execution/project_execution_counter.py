@@ -8,7 +8,6 @@ from pydantic import Field
 from pymongo import ASCENDING, IndexModel, ReturnDocument
 from pymongo.errors import DuplicateKeyError
 
-from qdash.dbmodel.execution.execution_counter import ExecutionCounterDocument
 from qdash.dbmodel.odm import Document
 
 
@@ -37,7 +36,7 @@ class ProjectExecutionCounterDocument(Document):
         project_id: str,
         user_id: str | None = None,
     ) -> int:
-        """Atomically increment a shared counter, preserving legacy high-water marks.
+        """Atomically increment a shared counter, starting above the IDs in stored history.
 
         Upgrade all ID producers together: old workers still allocate chip-local IDs.
         Existing history is left untouched, including previously colliding IDs.
@@ -45,10 +44,7 @@ class ProjectExecutionCounterDocument(Document):
         collection = cls.get_collection()
         key = {"project_id": project_id, "date": date}
         if collection.find_one(key, {"_id": 1}) is None:
-            legacy = ExecutionCounterDocument.get_collection()
-            highest = legacy.find_one(key, {"index": 1}, sort=[("index", -1)])
-            initial_index = int(highest["index"]) if highest is not None else -1
-            # Also account for retained history if legacy counters were removed.
+            initial_index = -1
             pattern = rf"^{re.escape(date)}-([0-9]+)$"
             for name in ("execution_history", "task_result_history"):
                 for record in collection.database[name].find(

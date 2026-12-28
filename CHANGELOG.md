@@ -249,10 +249,22 @@ topics linked to a chip, qubit, coupling, or task result instead. Cryostat and c
   `note_event` collections and the note fields on stored records stay in MongoDB, unread. Copy
   anything you still need before upgrading.
 
+#### Agent chat collections renamed and per-chip execution counters retired
+
+- The `rename-agent-chat-collections-v1` startup migration renames `copilot_chat_session` to
+  `agent_chat_session`, `copilot_chat_turn` to `agent_chat_turn`, `copilot_store_teardown` to
+  `agent_chat_store_teardown`, and `copilot_store_generation` to `agent_chat_store_generation`
+  (unless `--skip-migrations` is passed). Stop old API and worker processes before upgrading and
+  back up MongoDB beforehand; older releases do not read the renamed collections after rollback.
+- Allocating execution IDs and listing the dates of a chip no longer read the `execution_counter`
+  collection, which `project_execution_counter` replaced in 1.10.0; both use the project-wide
+  counter and the stored history. Migrations for data of earlier releases still process
+  `execution_counter` where it exists. QDash neither creates nor drops it.
+
 #### Rolling back
 
-Database migrations of 1.13.0 (including `rename-calibration-run-collections-v1` and
-`rename-quel3-capture-delay-ns-v1`) are not reversed by checking out an earlier tag. To return to
+Database migrations of 1.13.0 (including `rename-calibration-run-collections-v1`,
+`rename-agent-chat-collections-v1`, and `rename-quel3-capture-delay-ns-v1`) are not reversed by checking out an earlier tag. To return to
 v1.12.x, restore the MongoDB backup taken before the update; if you ran
 `scripts/migrate-layout.sh`, move migrated directories back to their earlier paths and, when the
 script rewrote `.env`, restore the backup file it printed (`.env.bak` or a timestamped copy).
