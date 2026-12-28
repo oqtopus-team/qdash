@@ -12,7 +12,7 @@ Install the repository package and run its checks from the repository root:
 
 ```bash
 uv sync --all-groups
-task test-client
+mise run test-client
 ```
 
 The package has two layers:
@@ -23,8 +23,8 @@ The package has two layers:
 | `src/qdash/client/rest/` | Generated low-level HTTP transport |
 
 `src/qdash/client/services/models.py` is generated from `docs/oas/openapi.json`; regenerate it
-with `task generate` (or `task generate-python-schema` for the models alone) and never edit it by
-hand. Keep client-side models that the OpenAPI document does not describe, or that the client
+with `mise run generate` (or `mise run generate-python-schema` for the models alone) and never edit
+it by hand. Keep client-side models that the OpenAPI document does not describe, or that the client
 validates more leniently, in `src/qdash/client/services/client_models.py`.
 
 Add application-facing operations to `QDashClient`. Keep raw request and generated transport

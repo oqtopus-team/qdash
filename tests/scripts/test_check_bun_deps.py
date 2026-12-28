@@ -169,7 +169,7 @@ def test_devcontainer_guidance_drops_the_mise_prefix(repo: Path) -> None:
     assert "ui: react (installed 18.0.0, lockfile 19.2.0)" in result.stderr
     assert result.stderr.splitlines()[-2:] == [
         "  bun install --frozen-lockfile",
-        "  task check",
+        "  ./scripts/ci.sh check",
     ]
 
 
@@ -279,7 +279,7 @@ def test_failing_check_with_stale_deps_keeps_its_error_and_ends_with_the_hint(
     assert error < hint
     assert "  mise exec -- bun install --frozen-lockfile" in lines[hint:]
     assert lines[-1] == (
-        "Inside the DevContainer, drop the 'mise exec --' prefix and run 'task check'."
+        "Inside the DevContainer, drop the 'mise exec --' prefix and run './scripts/ci.sh check'."
     )
 
 

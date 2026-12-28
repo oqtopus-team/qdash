@@ -10,9 +10,9 @@ Use focused Vitest tests for behavior and the UI checks for shared or production
 From the repository root:
 
 ```bash
-task test-ui
-task ci-ui
-task ci-ui-build
+mise run test-ui
+mise run ci-ui
+mise run ci-ui-build
 ```
 
 `ci-ui` includes tests, route tree generation, TypeScript, lint, formatting, unused-code checks,
@@ -76,7 +76,7 @@ it("keeps the open dialog accessible", async () => {
 
 `src/components/ui/__tests__/primitives.a11y.test.tsx` covers the shared Radix primitives.
 Add a check to a feature's existing test when you add a dialog, form, icon-only button, or
-other interactive structure. The check runs in `task test-ui` and frontend CI.
+other interactive structure. The check runs in `mise run test-ui` and frontend CI.
 
 The helper skips checks that happy-dom cannot evaluate, so it does not replace a check in a
 real browser:

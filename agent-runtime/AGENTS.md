@@ -45,12 +45,12 @@ repository-root `AGENTS.md` for shared policies, checks, and commits. Read
 - Install dependencies from the repository root; the runtime shares a Bun workspace with the
   pi packages, `packages/agent-ui-spec/`, `clients/typescript/`, and `sdks/typescript/`. Import
   them by package name, never by a relative path outside `agent-runtime/`.
-- Run `task build-client-ts` before running the runtime or its tests directly. Rebuild the
+- Run `mise run build-client-ts` before running the runtime or its tests directly. Rebuild the
   runtime after changing a pi extension or skill so it bundles the new version.
-- `task build-agent-runtime-binary` compiles `qdash-agent-runtime`, which `qdash server start` runs
+- `mise run build-agent-runtime-binary` compiles `qdash-agent-runtime`, which `qdash server start` runs
   without Bun or a checkout. What `server.ts` reads from `packages/`, `config/agent/`, or
   `node_modules` at run time does not exist there: `binary.ts` embeds it through
   `src/config/runtime-assets.ts`, and `test/binary.test.mjs` compares both servers.
-- Run `task ci-agent-runtime` for tests and typecheck, and `task ci-pi-packages` when a change
-  also touches a pi package. Run `task lint-ts` to format and lint the runtime and the pi
-  packages with the root `vite.config.ts` settings; `task check` fails on unformatted files.
+- Run `mise run ci-agent-runtime` for tests and typecheck, and `mise run ci-pi-packages` when a change
+  also touches a pi package. Run `mise run lint-ts` to format and lint the runtime and the pi
+  packages with the root `vite.config.ts` settings; `mise run check` fails on unformatted files.

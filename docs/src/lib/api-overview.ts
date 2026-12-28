@@ -1,6 +1,6 @@
 /**
  * Prepares the generated OpenAPI document for the API reference without
- * editing docs/oas/openapi.json, which `task generate` owns: it adds the
+ * editing docs/oas/openapi.json, which `mise run generate` owns: it adds the
  * default local server, so request samples show a usable URL, and an
  * overview for the reference's home page.
  */

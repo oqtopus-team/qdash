@@ -1248,24 +1248,6 @@ wheels = [
 ]
 
 [[package]]
-name = "go-task-bin"
-version = "3.55.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/db/f8/94bf34f1f216b50be0dfccd20548c4be5c6de5645db282e89d848be51f33/go_task_bin-3.55.0.tar.gz", hash = "sha256:5e401aef463f0027818c386e8bff6fb69896c128fbc9fd487f714df9125eee01", size = 869677, upload-time = "2026-12-02T01:09:23.015Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/38/ec/b1c08cffda86599523212e4e7a056899d37117ca753a4f432874021cee1c/go_task_bin-3.55.0-py3-none-android_33_arm64_v8a.whl", hash = "sha256:c8b815790b5d6dd3019b2b3c69ecd0af3ac6a91ec3a3d8fb5feca0d3c1678d9b", size = 17356537, upload-time = "2026-12-02T01:09:00.178Z" },
-    { url = "https://files.pythonhosted.org/packages/a8/5f/9bbddc8633afea371e52c3d57fa74d001a28e1e26ba7c28860449108b750/go_task_bin-3.55.0-py3-none-macosx_13_0_arm64.whl", hash = "sha256:c223332213e9cca633557b6bea8488340cd19e92bab5e03d3c4517ba579cf13c", size = 17082556, upload-time = "2026-12-02T01:09:02.43Z" },
-    { url = "https://files.pythonhosted.org/packages/de/b6/bc1315c0eca3338aba8dc99942f399eb23dec99f9b15b481856d814ede3e/go_task_bin-3.55.0-py3-none-macosx_13_0_x86_64.whl", hash = "sha256:398d163ab0bd2d92835baa39a13c393b9ae045f2a6d31413be085641a2c4b817", size = 18533535, upload-time = "2026-12-02T01:09:04.985Z" },
-    { url = "https://files.pythonhosted.org/packages/7d/ba/21ab53b92289cbbd11e9b8163762110687c3940fbd6f55bd2d3ef2b4480b/go_task_bin-3.55.0-py3-none-manylinux_2_28_aarch64.musllinux_1_2_aarch64.whl", hash = "sha256:ed851a8e416604bfe337b40e436b7668b9c7f7e6c2c6b5f715b4e989ce3c6763", size = 16222862, upload-time = "2026-12-02T01:09:07.316Z" },
-    { url = "https://files.pythonhosted.org/packages/d4/3d/5f0da39c8ef118b96b0807fa282abadfb2a1ad575d39160c50feefa30bd3/go_task_bin-3.55.0-py3-none-manylinux_2_28_ppc64le.musllinux_1_2_ppc64le.whl", hash = "sha256:904fab87f5c134030d554444c48e44967e280d20de1b43e53c9b23a5a342325b", size = 16281417, upload-time = "2026-12-02T01:09:09.473Z" },
-    { url = "https://files.pythonhosted.org/packages/cd/6b/d7496e1068e2df4038266a6c3b1b4bd31e7862481a6eb4ad24b061c30a6f/go_task_bin-3.55.0-py3-none-manylinux_2_28_riscv64.musllinux_1_2_riscv64.whl", hash = "sha256:62f912a7cc1ca4fc96d4802e9bb9c253b8262f84c049ea601f65c31d2c79aea5", size = 17251071, upload-time = "2026-12-02T01:09:11.789Z" },
-    { url = "https://files.pythonhosted.org/packages/aa/01/802266d7053a735a8dd8ab75be5329b0ddaefdd3c2c23409c2b338c27b39/go_task_bin-3.55.0-py3-none-manylinux_2_28_s390x.musllinux_1_2_s390x.whl", hash = "sha256:a53c6690307df4b5d277fc20427e11526c25808b548a83decbeb5058c6409606", size = 17801390, upload-time = "2026-12-02T01:09:14.321Z" },
-    { url = "https://files.pythonhosted.org/packages/d8/5d/8afc2d7146af3d91bd35f2645e704a0d05f4dd8ee8eceea7ae6c253559a5/go_task_bin-3.55.0-py3-none-manylinux_2_28_x86_64.musllinux_1_2_x86_64.whl", hash = "sha256:dd87d546801db307817956eca05f5d93aec4c1cbf6225e32d61570a7e75cc4e8", size = 18099831, upload-time = "2026-12-02T01:09:16.705Z" },
-    { url = "https://files.pythonhosted.org/packages/6d/56/6546026424b55ddfd33369a7b870cef641092de96eccbb86768fc65bf009/go_task_bin-3.55.0-py3-none-win_amd64.whl", hash = "sha256:9d17b28db5a3346aaab05a2cfa006fc9b2f657359c388ea08afcd5dbd5bd101f", size = 18517011, upload-time = "2026-12-02T01:09:18.881Z" },
-    { url = "https://files.pythonhosted.org/packages/2b/23/290a72757a2f020c1f33ddfce9044bd016aab23fc6e37b90cb9e89a3e78b/go_task_bin-3.55.0-py3-none-win_arm64.whl", hash = "sha256:6298c07c518199c01854ad2b0ad86e562c5fdd2384c3471f58990e084911c878", size = 16393737, upload-time = "2026-12-02T01:09:20.992Z" },
-]
-
-[[package]]
 name = "googleapis-common-protos"
 version = "1.76.0"
 source = { registry = "https://pypi.org/simple" }
@@ -3665,7 +3647,6 @@ slack = [
 [package.dev-dependencies]
 dev = [
     { name = "datamodel-code-generator", extra = ["black", "isort"] },
-    { name = "go-task-bin" },
     { name = "httpx2" },
     { name = "mongomock" },
     { name = "prompt-toolkit" },
@@ -3732,7 +3713,6 @@ provides-extras = ["emulator", "otel", "qubex", "slack"]
 [package.metadata.requires-dev]
 dev = [
     { name = "datamodel-code-generator", extras = ["black", "isort"], specifier = "==0.98.0" },
-    { name = "go-task-bin", specifier = ">=3.41.0" },
     { name = "httpx2", specifier = "==2.18.0" },
     { name = "mongomock", specifier = "==4.3.0" },
     { name = "prompt-toolkit", specifier = ">=3.0.50" },

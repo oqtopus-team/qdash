@@ -235,12 +235,12 @@ QDASH_BASE_URL=http://127.0.0.1:5714/api qdash-mcp serve [--host 127.0.0.1] [--p
 for links, and `QDASH_MCP_READ_ONLY` and `QDASH_MCP_CODE_MODE` work as below. The server holds no
 credential: every request carries its caller's QDash token.
 
-`task build-mcp-binary` compiles the command, its skills, and the Code Mode sandbox into
+`mise run build-mcp-binary` compiles the command, its skills, and the Code Mode sandbox into
 `packages/qdash-mcp/dist/qdash-mcp`, which needs neither Bun nor a checkout. A source checkout or a
 beta of QDash has no released binary, so build one for it:
 
 ```sh
-task build-mcp-binary
+mise run build-mcp-binary
 qdash server start --mcp-path packages/qdash-mcp/dist/qdash-mcp
 ```
 
@@ -516,11 +516,11 @@ set, schemas, and output scrubbing, but connects as the profile it was started w
 Install from the repository root, then:
 
 ```sh
-task build-client-ts
+mise run build-client-ts
 bun run --filter '@oqtopus-team/qdash-mcp' check
 bun run --filter '@oqtopus-team/qdash-mcp' test
 ```
 
-`task ci-pi-packages` runs both. The tests start a fake QDash API and talk to the server
+`mise run ci-pi-packages` runs both. The tests start a fake QDash API and talk to the server
 with the MCP SDK's own client, over HTTP, over stdio against a temporary `config.toml`, and
 in memory; no QDash or hardware is needed.

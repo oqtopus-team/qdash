@@ -8,7 +8,7 @@ runs do not require AI.
 
 An installation created from `deploy/compose.yaml` runs the Agent only with the `agent` Compose
 profile: set `COMPOSE_PROFILES=agent` in `.env` and run `docker compose up -d`. The source
-stack of a checkout (`task deploy-local`) always runs it. In a checkout, first
+stack of a checkout (`./scripts/deploy.sh` or `mise run deploy-local`) always runs it. In a checkout, first
 [name the source files in `.env`](/user-guide/setup/#run-from-a-source-checkout), so the
 `docker compose` commands below keep using it.
 
@@ -108,5 +108,6 @@ model, and send a short message to verify chat. For figure evaluation, open a co
 a successful chat does not verify the separate evaluation endpoint.
 
 To supply shared task knowledge, set `KNOWLEDGE_REPO_URL` in `.env` and run
-`task knowledge-pull` (requires Go Task and read access to that repository). Confirm the tasks
+`mise run knowledge-pull` (requires read access to that repository; `./scripts/deploy.sh` also runs
+it automatically). Confirm the tasks
 appear on **Knowledge** before relying on their guidance.

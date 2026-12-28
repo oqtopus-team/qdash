@@ -1,4 +1,4 @@
-"""scripts/ci.sh runs the CI, mise, and Taskfile tasks without Go Task."""
+"""scripts/ci.sh runs the tasks of the CI workflows and mise.toml."""
 
 import importlib.util
 import os
@@ -21,10 +21,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/ci.sh"
-WORKFLOWS = sorted(
-    path for path in (ROOT / ".github/workflows").iterdir() if path.suffix in {".yml", ".yaml"}
-)
-WRAPPER = '"{{.ROOT_DIR}}/scripts/ci.sh" '
 
 # Logs its command line, then fails when that contains $FAIL. /bin/sleep keeps parallel jobs
 # overlapping long enough to notice.
@@ -74,6 +70,7 @@ def _listed() -> list[str]:
 
 
 LISTED = _listed()
+MISE: dict[str, dict[str, Any]] = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
 
 
 @dataclass
@@ -157,7 +154,7 @@ def sandbox(tmp_path: Path) -> Sandbox:
 
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
-    for name in ("uv", "bun", "node", "hadolint", "lefthook", "git", "stub"):
+    for name in ("uv", "bun", "bunx", "node", "hadolint", "lefthook", "git", "stub"):
         (bin_dir / name).write_text(STUB)
         (bin_dir / name).chmod(0o755)
     (bin_dir / "python3").write_text(PYTHON_STUB)
@@ -220,6 +217,67 @@ def test_done_skips_the_build_of_a_dependent(sandbox: Sandbox) -> None:
         "bun run docs:lint",
         "bun run docs:typecheck",
     ]
+
+
+@pytest.mark.parametrize(
+    ("task", "commands"),
+    [
+        ("test-api", ["uv run pytest tests/qdash/api/ -v"]),
+        ("test-sdk", ["uv run --package qdash-sdk pytest sdks/python/tests/ -v"]),
+        ("test-ui", ["bun run test:run"]),
+        ("knip-fix", ["bun run knip:fix"]),
+        ("check-locks", ["uv lock --check"]),
+        ("check-affected", ["python3 scripts/check_fast.py --push container"]),
+        (
+            "check-docs-mermaid",
+            [
+                "bun run docs:build",
+                "bunx playwright install --only-shell chromium",
+                "bun run docs:check-mermaid",
+            ],
+        ),
+        (
+            "update-plugin-sdk-api-baseline",
+            ["uv run python scripts/check_plugin_sdk_api.py --update-baseline"],
+        ),
+    ],
+)
+def test_developer_tasks_run_their_commands(
+    sandbox: Sandbox, task: str, commands: list[str]
+) -> None:
+    assert sandbox.run(task).returncode == 0
+    assert sandbox.commands() == commands
+
+
+@pytest.mark.parametrize(
+    ("task", "flags"),
+    [
+        ("test", "-p no:xdist -v"),
+        ("test-fast", "-p no:xdist -v -x --tb=short"),
+        ("test-parallel", "-v -n auto --dist loadgroup"),
+        ("test-coverage", "--cov-report=term --cov-report=html"),
+    ],
+)
+def test_python_suites_cover_every_workspace_package(
+    sandbox: Sandbox, task: str, flags: str
+) -> None:
+    assert sandbox.run(task, QDASH_PYTEST_WORKERS="1").returncode == 0
+    [command] = sandbox.commands()
+    assert command.startswith("uv run pytest tests/ clients/python/tests/ sdks/python/tests/ ")
+    assert " plugins/qdash-slack/tests/ " in command
+    assert command.endswith(flags)
+
+
+def test_check_affected_forwards_its_arguments(sandbox: Sandbox) -> None:
+    planned = "python3 scripts/check_fast.py --push container --dry-run"
+
+    assert sandbox.run("check-affected", "--dry-run").returncode == 0
+    assert sandbox.commands() == [planned]
+    assert sandbox.run("knip", "check-affected", "--dry-run").returncode == 0
+    assert sandbox.commands() == ["bun run knip", planned]
+    # Only check-affected takes arguments.
+    assert sandbox.run("knip", "--dry-run").returncode == 2
+    assert sandbox.commands() == []
 
 
 def test_tasks_run_in_order_from_any_directory_and_stop_at_a_failure(
@@ -513,62 +571,61 @@ def test_check_fast_and_the_ci_plan_name_only_listed_tasks(
 
     assert {"scan-leaks-local", "ci-typecheck", "ci-ui", "check-docs", "ci-pi-packages"} <= names
     assert names <= set(LISTED)
-    assert not any(step.command[0] == "task" for step in steps)
 
 
-def test_taskfile_wraps_the_script_without_repeating_it() -> None:
-    tasks: dict[str, Any] = yaml.safe_load((ROOT / "Taskfile.yaml").read_text())["tasks"]
-    wrapped = {
-        name: task["cmds"]
-        for name, task in tasks.items()
-        if "scripts/ci.sh" in yaml.safe_dump(task)
+def test_mise_tasks_call_the_script_task_of_their_own_name() -> None:
+    called = {
+        name: re.findall(r"\./scripts/ci\.sh (?:--done \S+ )?(\S+)", task["run"])
+        for name, task in MISE.items()
     }
 
-    assert set(wrapped) == set(LISTED) & set(tasks)
-    for name, commands in wrapped.items():
-        assert len(commands) == 1, name
-        assert commands[0].startswith(WRAPPER), name
-        arguments = re.sub(r"\{\{if .*?\{\{end\}\}|--done \S+ ", "", commands[0])
-        assert arguments == WRAPPER + name
+    assert {name for names in called.values() for name in names} <= set(LISTED)
+    renamed = {"setup": ["setup-core"], "check-full": ["check"]}
+    # check-affected is the DevContainer's variant of the mise task check.
+    assert MISE["check"]["run"] == "python3 scripts/check_fast.py --push host"
+    for name in (set(LISTED) & set(MISE)) - {"check"}:
+        done = "".join(f"--done {build} " for build in MISE[name].get("depends", []))
+        assert MISE[name]["run"] == f"./scripts/ci.sh {done}{name}", name
+    for name, tasks in renamed.items():
+        assert called[name] == tasks
 
 
-def test_workflows_and_mise_run_the_script_instead_of_go_task() -> None:
-    scripts = {}
-    for path in WORKFLOWS:
-        text = path.read_text()
-        assert "arduino/setup-task" not in text, path.name
-        for job in yaml.safe_load(text)["jobs"].values():
+def test_mise_tasks_that_read_a_build_share_it() -> None:
+    """Tasks started together, as in `mise run a ::: b`, must not write one directory at once."""
+    depends = {name: task["depends"] for name, task in MISE.items() if "depends" in task}
+    assert depends == {
+        **dict.fromkeys(("check-docs", "check-docs-links", "check-docs-mermaid"), ["build-docs"]),
+        **dict.fromkeys(
+            (
+                "build-agent-runtime-binary",
+                "build-mcp-binary",
+                "ci-agent-runtime",
+                "ci-pi-packages",
+                "pi-local",
+                "validate-agent-fake-loop",
+            ),
+            ["build-client-ts"],
+        ),
+    }
+    # The full check builds inside its lock.
+    assert MISE["check-full"]["lock"]
+
+
+def test_ci_workflows_run_the_script() -> None:
+    names = []
+    for workflow in ("backend-ci.yml", "frontend-ci.yml"):
+        config = yaml.safe_load((ROOT / ".github/workflows" / workflow).read_text())
+        for job in config["jobs"].values():
             for step in job.get("steps", []):
-                assert not re.search(r"^\s*task\s", step.get("run", ""), re.MULTILINE), path.name
-                scripts.setdefault(path.name, []).append(step.get("run", ""))
-    assert "arduino/setup-task" not in (ROOT / ".github/workflows/actions.lock").read_text()
-
-    mise = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
-    commands = [
-        *scripts["backend-ci.yml"],
-        *scripts["frontend-ci.yml"],
-        *(mise[name]["run"] for name in ("setup", "setup-plugins", "check-core", "check-full")),
-    ]
-    names = re.findall(r"\./scripts/ci\.sh ([a-z-]+)", "\n".join(commands))
-    assert sorted(names) == [
-        "check",
-        "check-core",
-        "ci-lint",
-        "ci-typecheck",
-        "ci-ui-build",
-        "knip",
-        "setup-core",
-        "setup-plugins",
-    ]
-    for name in ("backend-ci.yml", "frontend-ci.yml"):
+                names += re.findall(r"\./scripts/ci\.sh ([a-z-]+)", step.get("run", ""))
         # PyYAML reads the key `on` as true.
-        triggers = yaml.safe_load((ROOT / ".github/workflows" / name).read_text())[True]
         for event in ("push", "pull_request"):
-            assert "scripts/ci.sh" in triggers[event]["paths"], (name, event)
+            assert "scripts/ci.sh" in config[True][event]["paths"], (workflow, event)
+    assert sorted(names) == ["ci-lint", "ci-typecheck", "ci-ui-build", "knip"]
 
 
-def test_the_script_calls_neither_go_task_nor_mise() -> None:
-    """Both call the script, so calling them back could recurse."""
+def test_the_script_does_not_call_mise() -> None:
+    """mise tasks call the script, so calling them back could recurse."""
     code = [line for line in SCRIPT.read_text().splitlines() if not line.lstrip().startswith("#")]
-    pattern = re.compile(r"^\s*(?:run |run_in \S+ )?(?:task|mise)\s")
+    pattern = re.compile(r"^\s*(?:run |run_in \S+ )?mise\s")
     assert [line for line in code if pattern.search(line)] == []

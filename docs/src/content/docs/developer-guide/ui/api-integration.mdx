@@ -8,9 +8,9 @@ Use the generated TanStack Query client for backend requests.
 ## Generation Boundary
 
 `ui/orval.config.cjs` generates `ui/src/client/` and `ui/src/schemas/` from OpenAPI.
-Do not edit those directories. After a backend contract change, run `task generate` at the
+Do not edit those directories. After a backend contract change, run `mise run generate` at the
 repository root and review both generated surfaces. To regenerate only the UI client from the
-committed `docs/oas/openapi.json`, run `task generate-ui-client` (`bun run generate:api` in `ui/`).
+committed `docs/oas/openapi.json`, run `mise run generate-ui-client` (`bun run generate:api` in `ui/`).
 The UI is a member of the root Bun workspace, so dependency `overrides` live in the root
 `package.json` and apply to every workspace, including Orval.
 
@@ -101,4 +101,4 @@ each prefetching route against the app's route tree.
 
 Put multi-query composition in a focused hook under `ui/src/hooks/`. Keep transport and schema
 ownership in the generated client. Test request construction and invalidation; for contract
-changes run `task generate`, `task test-ui`, and `task ci-ui`.
+changes run `mise run generate`, `mise run test-ui`, and `mise run ci-ui`.

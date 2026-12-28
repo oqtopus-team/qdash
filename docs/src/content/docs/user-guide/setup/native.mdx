@@ -43,8 +43,8 @@ digest. Later starts reuse them, so they work offline. On a host without interne
 MongoDB 9.0, Caddy, `qdash-mcp`, and `qdash-agent-runtime` from your own mirror and pass their
 binaries with `--mongod-path`, `--caddy-path` (or `QDASH_CADDY_PATH`), `--mcp-path` (or
 `QDASH_MCP_PATH`), and `--agent-path` (or `QDASH_AGENT_RUNTIME_PATH`) instead. In a source
-checkout without a matching release, build them with `task build-mcp-binary` or
-`task build-agent-runtime-binary` and pass `--mcp-path` / `--agent-path`, or start with `--no-mcp`
+checkout without a matching release, build them with `mise run build-mcp-binary` or
+`mise run build-agent-runtime-binary` and pass `--mcp-path` / `--agent-path`, or start with `--no-mcp`
 / `--no-agent`. To run without Caddy, see [Start Without the Proxy](#start-without-the-proxy).
 
 ## Install QDash

@@ -64,7 +64,7 @@ deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `
 - Custom tasks outside the package load from `CALIB_TASKS_EXTRA_PATHS` through
   `calibtasks/extensions.py`; keep its override and naming rules in step with
   `src/qdash/api/lib/task_catalog/overlay.py`.
-- Run `task generate-task-catalog` after editing declarations and review the plugins'
+- Run `mise run generate-task-catalog` after editing declarations and review the plugins'
   `task_catalog.json` files, such as `plugins/qdash-qubex/src/qdash_qubex/task_catalog.json`;
   a drift test fails until you do.
 - Declare Qubex inputs and outputs with `inputs(...)` and `outputs(...)` from
@@ -98,4 +98,4 @@ deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `
 - Tests run under pytest-xdist `--dist loadgroup`. A test module that uses a `scope="module"`
   fixture sets `pytestmark = pytest.mark.xdist_group("<name>")`.
 
-Run `task test-workflow` while iterating and follow the root pre-push procedure before pushing.
+Run `mise run test-workflow` while iterating and follow the root pre-push procedure before pushing.

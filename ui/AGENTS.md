@@ -9,7 +9,7 @@ repository-root `AGENTS.md` for shared policies, generated-code rules, checks, a
 
 - Use Bun here. Install from the repository root (`bun install --frozen-lockfile`); the UI shares
   the root `bun.lock`, and dependency `overrides` belong in the root `package.json`.
-- Never edit `src/client/` or `src/schemas/`; run `task generate` from the repository root
+- Never edit `src/client/` or `src/schemas/`; run `mise run generate` from the repository root
   after API contract changes.
 - DaisyUI owns visuals, themes, and semantic colors; use the `daisyui` skill when writing
   markup. Use the Radix wrappers in `src/components/ui/` only for focus, keyboard,
@@ -54,5 +54,5 @@ repository-root `AGENTS.md` for shared policies, generated-code rules, checks, a
 or a translucent tint with `text-base-content`, narrow types instead of casting, and lower
 the file's baseline entry when you shrink or split it. Keep `knip` clean without suppressions.
 
-Run `task test-ui` while iterating, then `task ci-ui` (tests, typecheck, lint, format,
-`knip`, audit) and `task ci-ui-build` for build-affecting changes.
+Run `mise run test-ui` while iterating, then `mise run ci-ui` (tests, typecheck, lint, format,
+`knip`, audit) and `mise run ci-ui-build` for build-affecting changes.

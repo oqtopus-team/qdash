@@ -419,7 +419,7 @@ const nimbusConfig = defineNimbusConfig({
     scope: "section",
   },
   // The API reference, served where its route file is (src/pages/api/ → /api).
-  // The spec stays at docs/oas/openapi.json, where `task generate` writes it.
+  // The spec stays at docs/oas/openapi.json, where `mise run generate` writes it.
   // `tags` is a reserved top-level segment, so listTags gets its own route.
   // Every operation must keep an operationId: an operation the convention
   // cannot route uses it as its slug, so it pins today's URLs.

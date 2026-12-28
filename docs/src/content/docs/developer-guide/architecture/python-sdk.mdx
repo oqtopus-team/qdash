@@ -118,12 +118,12 @@ compatible.
   wrappers, and targets Python 3.11. To share one enum across models intentionally, declare a Python
   `Enum` subclass in the server schema so OpenAPI emits a named component schema.
 
-To update after server schema changes, run `task generate` (or `task generate-python-sdk` for the
+To update after server schema changes, run `mise run generate` (or `mise run generate-python-sdk` for the
 SDK alone); both require Node.js (`npx`) and Docker. New endpoints appear on `qdash.api`
 automatically; add handwritten helpers only for QDash-specific composition or behavior.
 
-- `task check-python-sdk-generated` regenerates and checks for drift (also runs in `ci-lint`).
-- `task check-sdk-codegen-quality` runs `scripts/codegen/validate_sdk.py --check` without Docker.
+- `mise run check-python-sdk-generated` regenerates and checks for drift (also runs in `ci-lint`).
+- `mise run check-sdk-codegen-quality` runs `scripts/codegen/validate_sdk.py --check` without Docker.
   It fails on numbered collision names such as `ExecutionMode1` (domain names like `CheckT1` and
   `ZX90` pass), any `RootModel` in `_authoring.py`, private or numbered exports in `__all__`, or
   any import coupling between either SDK and `qdash-client`.
@@ -138,5 +138,5 @@ the shared release pipeline.
 
 - SDK runtime and shared definitions: `sdks/python/src/qdash/sdk/`, `sdks/python/src/qdash/calibration/`
 - Code generation and quality checks: `scripts/generate_python_sdk.py`, `scripts/codegen/`
-- Verification: run `task test-sdk` (tests in `sdks/python/tests/`) and `task check-sdk-codegen-quality`
+- Verification: run `mise run test-sdk` (tests in `sdks/python/tests/`) and `mise run check-sdk-codegen-quality`
   from the repository root.

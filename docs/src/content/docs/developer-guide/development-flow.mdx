@@ -55,8 +55,8 @@ without a previous test run. The planner combines the suites for mixed changes.
 | Change | Additional checks |
 | --- | --- |
 | Root README, AGENTS, CHANGELOG or CONTRIBUTING Markdown files | None |
-| Markdown and MDX pages in `docs/src/content/docs/` | Docs build, checks and links. Run `task check-docs-mermaid` for diagram changes. |
-| UI sources outside the generated client and schemas | `task ci-ui` |
+| Markdown and MDX pages in `docs/src/content/docs/` | Docs build, checks and links. Run `mise run check-docs-mermaid` for diagram changes. |
+| UI sources outside the generated client and schemas | `mise run ci-ui` |
 | Python runtime, API services, workflow engine or tests in those suites | Ruff, ty, the affected Python suites and matching infrastructure checks. Workflow also checks the plugin SDK API and compatibility. |
 | Other Core Python code outside the API, plugin registry and backend adapters | Ruff, ty, the plugin SDK API check and all suites under `tests/` |
 | Qubex or Qubex Emulator sources or tests | Both suites and the task catalog. The emulator imports Qubex and Qubex tests use the emulator. |
@@ -68,20 +68,23 @@ Changes to plugin packaging, the plugin SDK, `common/plugins/`, `workflow/backen
 dependency locks, API routers, schemas, `conftest.py` or unclassified paths
 select the full check. Use `mise run check-full` when a change affects more than its directory
 suggests. Only full checks share a mise lock across linked worktrees. Affected checks default
-to the `low` resource profile. In a DevContainer use `task check-affected` or `task check`
-for the full suite. Direct Task commands bypass the mise lock.
+to the `low` resource profile. In a DevContainer use `./scripts/ci.sh check-affected` or
+`./scripts/ci.sh check` for the full suite. Calling `./scripts/ci.sh check` directly bypasses the
+mise lock.
 
-`task check` applies auto-fixes, runs independent checks in parallel, and then runs the leak scan.
+`mise run check-full` (`./scripts/ci.sh check`) applies auto-fixes, runs independent checks in
+parallel, and then runs the leak scan.
 Output is grouped by task, so long-running tests stay quiet until they finish. Use
-`task check-lanes` for focused troubleshooting of parallel checks; it does not replace `task check`.
+`mise run check-lanes` for focused troubleshooting of parallel checks; it does not replace
+`mise run check-full`.
 If a check fails because installed Bun packages differ from `bun.lock`, run the printed
 `bun install --frozen-lockfile` command and rerun (see
 [Install Dependencies](/developer-guide/setup/#refresh-dependencies)).
 
 While developing, run the app with `mise run dev` and check with `mise run check-core` or
-`task check-fast`; these run in parallel across worktrees (see the
+`mise run check-fast`; these run in parallel across worktrees (see the
 [Recommended Workflow](/developer-guide/setup/#recommended-workflow)). After a Core-only setup,
-run `mise run setup-plugins` before pushing. `task check-fast` checks only
+run `mise run setup-plugins` before pushing. `mise run check-fast` checks only
 changed files (staged, unstaged, and untracked) in seconds. Pass `-- --dry-run` to preview checks or `-- --base origin/main` to compare
 against another branch.
 
@@ -95,10 +98,10 @@ step.
 
 Python tests run across multiple pytest-xdist workers (`--dist loadgroup`), so tests must not
 depend on execution order or shared process state. Modules with a `scope="module"` fixture must
-declare `pytestmark = pytest.mark.xdist_group("<name>")`. Run `task ci-test` locally when you need
+declare `pytestmark = pytest.mark.xdist_group("<name>")`. Run `mise run ci-test` locally when you need
 coverage instrumentation.
 
-`task check` scales concurrency to the host's CPUs and RAM automatically. Override the budget with:
+`mise run check-full` scales concurrency to the host's CPUs and RAM automatically. Override the budget with:
 
 | Variable | Values | Effect |
 | --- | --- | --- |
@@ -108,12 +111,13 @@ coverage instrumentation.
 | `QDASH_VITEST_WORKERS` | Integer `>= 1` | Vitest worker count |
 | `QDASH_AGENT_RUNTIME_WORKERS` | Integer `>= 1` | Concurrent `bun test` processes for agent-runtime |
 
-To force cached SDK generation or build checks to rerun, pass `--force` (for example
-`task --force check-python-sdk-generated`).
+To force cached SDK generation or build checks to rerun, pass `-- --force` (for example
+`mise run check-python-sdk-generated -- --force`, or `./scripts/ci.sh --force check-python-sdk-generated`
+in the DevContainer).
 
 1. Stage intended new files so the leak scan includes them.
 2. Fetch the PR target and run the pre-push check from the repository root with mise (run
-   `task check-affected` directly inside the DevContainer):
+   `./scripts/ci.sh check-affected` directly inside the DevContainer):
 
    ```bash
    git fetch origin develop
@@ -141,15 +145,15 @@ and put its `codeql` directory on `PATH`. The bundle is distributed under the Gi
 and Conditions, so mise and the DevContainer do not install it. Then run:
 
 ```bash
-task code-quality-local
+mise run code-quality-local
 ```
 
 The command analyzes Git-tracked files (including local edits), writes SARIF to
 `.cache/codeql/results/`, and prints findings grouped by rule. It is an inspection command (exits 0
-even when findings exist) and is not part of `task check`.
+even when findings exist) and is not part of `mise run check`.
 
-- `LANGS=python` or `LANGS=javascript` restricts analysis to one language.
-- `EXTENDED=true` runs the `*-code-quality-extended` suites.
+- `-- --languages python` or `-- --languages javascript` restricts analysis to one language.
+- `-- --extended` runs the `*-code-quality-extended` suites.
 - `-- --show-generated` includes findings in generated directories (`ui/src/client/`, SDK
   `_generated/`).
 

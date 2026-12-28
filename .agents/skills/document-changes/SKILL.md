@@ -83,6 +83,6 @@ page only when the change introduces a distinct reader goal that has no suitable
 Keep generated files on their generation path rather than editing them by hand.
 
 Run checks proportional to the edit. At minimum, resolve changed internal links and verify every
-documented path, symbol, label, default, and example against the code. Run `task build-docs` for
-documentation changes, and run `task check-docs-links` when Lychee is available and links or
+documented path, symbol, label, default, and example against the code. Run `mise run build-docs` for
+documentation changes, and run `mise run check-docs-links` when Lychee is available and links or
 anchors changed. Report any check that could not run and why.

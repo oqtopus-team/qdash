@@ -31,7 +31,7 @@ def main() -> int:
     text = contract_text()
     if args.check:
         if not OUTPUT.is_file() or OUTPUT.read_text(encoding="utf-8") != text:
-            sys.stderr.write(f"{OUTPUT} is stale; run `task generate-triage-report-contract`\n")
+            sys.stderr.write(f"{OUTPUT} is stale; run `mise run generate-triage-report-contract`\n")
             return 1
         return 0
     OUTPUT.write_text(text, encoding="utf-8")

@@ -69,10 +69,10 @@ docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 [Operations](https://oqtopus-team.github.io/qdash/user-guide/operations/) covers updates, logs, and
 stopping the stack.
 
-With Python 3.10+, `./scripts/deploy.sh` (or `mise run deploy-local` / `task deploy-local`) runs
+With Python 3.10+, `./scripts/deploy.sh` (or `mise run deploy-local`) runs
 the same stack after checking the configuration and pulling the configured knowledge repository, and
 adds `compose.override.yaml` when that file exists. `./scripts/deploy.sh --tunnel` (or
-`mise run deploy` / `task deploy`) also starts the `tunnel` profile for
+`mise run deploy`) also starts the `tunnel` profile for
 [remote access](https://oqtopus-team.github.io/qdash/user-guide/setup/#enable-remote-access).
 
 Open http://localhost:5714 and sign in with `QDASH_ADMIN_USERNAME` and `QDASH_ADMIN_PASSWORD`

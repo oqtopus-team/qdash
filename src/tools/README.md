@@ -1,7 +1,7 @@
 # QDash Tools
 
 These are ad-hoc operator and calibration utilities, run by hand against a deployment, chip
-data, or configuration. Repository automation that Taskfile, CI, or hooks run lives in
+data, or configuration. Repository automation that mise, CI, or hooks run lives in
 [`scripts/`](../../scripts/README.md) instead.
 
 Run these scripts from the repository root with `uv run python src/tools/<script>.py`.

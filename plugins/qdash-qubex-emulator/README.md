@@ -81,4 +81,5 @@ mise exec -- uv run --no-sync ruff check plugins/qdash-qubex-emulator
 mise exec -- sh -c 'cd plugins/qdash-qubex-emulator && uv run --project ../.. ty check src tests'
 ```
 
-`task test`, `task ci-test`, and `task ci-typecheck` include these tests and the type check.
+`mise run test`, `mise run ci-test`, and `mise run ci-typecheck` include these tests and the type
+check.

@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Pick a CPU and memory budget for `task check` from the host and its container limits.
+"""Pick a CPU and memory budget for `scripts/ci.sh check` from the host and its container limits.
 
-Stdlib only, so scripts/ci.sh and the Taskfile can call it with any `python3` before `uv` syncs
-anything.
+Stdlib only, so scripts/ci.sh can call it with any `python3` before `uv` syncs anything.
 """
 
 from __future__ import annotations
@@ -223,7 +222,7 @@ def _profile_budget(
 ) -> tuple[int, int, int, int]:
     """Return (lane_concurrency, pytest_workers, vitest_workers, agent_runtime_workers).
 
-    ``lanes`` sizes the workers for task check's lanes, which run side by side.
+    ``lanes`` sizes the workers for the lanes of ci.sh check, which run side by side.
     """
     if profile == "low":
         # Each xdist worker imports the full app, roughly 1-2 GiB at peak; keep 4 GiB for the OS.
@@ -231,7 +230,7 @@ def _profile_budget(
         return 1, max(1, min(cpus, 4, ram_cap)), max(1, min(cpus // 2 or 1, 2)), 1
     if profile == "standard":
         return 2, max(2, min(cpus // 2, 6)), max(2, min(cpus // 2, 4)), 2
-    # In task check's lanes, pytest and Vitest together get about three quarters of the CPUs:
+    # In the lanes of ci.sh check, pytest and Vitest together get about 3/4 of the CPUs:
     # on a 32-core host 14 and 10 workers finished the check in 38 s, against 42-43 s for 12
     # and 16, which left pytest waiting on CPU. Alone, Vitest scales to about 16 workers.
     # agent-runtime's slowest suite takes about 6 s alone, so more than 6 workers gains nothing.
@@ -289,7 +288,7 @@ def pytest_xdist_args(budget: Budget) -> str:
 def summary(budget: Budget) -> str:
     lanes = "unlimited" if budget.lane_concurrency == 0 else str(budget.lane_concurrency)
     return (
-        f"task check budget: profile={budget.profile} "
+        f"check budget: profile={budget.profile} "
         f"(cpus={budget.cpus}, memory={budget.memory_gib:g} GiB) "
         f"concurrency={lanes} pytest_workers={budget.pytest_workers} "
         f"vitest_workers={budget.vitest_workers} "
@@ -319,7 +318,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         cpus, memory_gib = detect()
-        # The exports are for task check's lanes; the other modes size a task run on its own.
+        # The exports are for the lanes of ci.sh check; the other modes size a task run on its own.
         budget = compute(cpus, memory_gib, os.environ, lanes=args.shell)
     except ResourceError as exc:
         print(f"check_resources: {exc}", file=sys.stderr)

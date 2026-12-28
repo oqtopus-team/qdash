@@ -3,7 +3,7 @@ title: "Upgrade to v1.13"
 description: "Step-by-step upgrade procedure from QDash v1.12.x to v1.13.0 for Docker Compose deployments."
 ---
 
-Upgrade an existing v1.12.x Docker Compose checkout (`task deploy`) to v1.13.0 in six steps. For a
+Upgrade an existing v1.12.x Docker Compose checkout to v1.13.0 in six steps. For a
 prebuilt release bundle installation, follow
 [Update a Prebuilt Installation](/user-guide/system-updates/#update-a-prebuilt-installation)
 instead.
@@ -25,7 +25,7 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
 1. **Stop running calibrations and shut down the stack**
 
    Wait for active calibrations to finish, then stop every running container—including services
-   started with optional profiles such as `tunnel` (`task deploy` / `mise run deploy`)—from the
+   started with optional profiles such as `tunnel`—from the
    repository root:
 
    ```bash
@@ -179,20 +179,18 @@ builds into `deploy/compose.build.yaml`, and runs automatic MongoDB startup migr
 
 6. **Deploy and verify**
 
-   Start the stack. `task deploy` (or `mise run deploy` / `./scripts/deploy.sh --tunnel`) validates
+   Start the stack. `./scripts/deploy.sh --tunnel` (or `mise run deploy`) validates
    the configuration, pulls knowledge, builds from source, starts the containers with the `tunnel`
    profile, and runs pending MongoDB migrations automatically:
 
    ```bash
-   task deploy
-   # or without go-task:
-   mise run deploy
-   # or directly with Python 3.10+:
    ./scripts/deploy.sh --tunnel
+   # or with mise:
+   mise run deploy
    ```
 
-   If your deployment does not use the `tunnel` profile, run `task deploy-local`,
-   `mise run deploy-local`, or `./scripts/deploy.sh` instead.
+   If your deployment does not use the `tunnel` profile, run `./scripts/deploy.sh` or
+   `mise run deploy-local` instead.
 
    Running `docker compose` directly in a checkout now uses published images rather than building
    from source (unless `COMPOSE_FILE` includes `deploy/compose.build.yaml`). Use
@@ -246,6 +244,8 @@ its own `mongod` (`data/mongo/qdash-mongod.json`), generated credentials
    **before the first upgrade edit** to `.env`—typically `.env.bak`, or the first backup path
    printed if `.env.bak` already existed beforehand (when both scripts rewrite `.env`, the second
    writes a timestamped backup of the intermediate file).
-4. Start the previous release with `task deploy`.
+4. Start the previous release from the checked-out v1.12.x tree (for example,
+   `docker compose --profile tunnel up -d --build`, or omit `--profile tunnel` when you do not use
+   the tunnel).
 
 </Collapsible>

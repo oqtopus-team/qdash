@@ -65,7 +65,7 @@ describe("highlightCode with Highlights", () => {
       ["sql", "sql", "SELECT * FROM task WHERE id = 1;"],
       ["bash", "sh", 'echo "$HOME" | grep q # x'],
       ["bash", "zsh", "export A=1"],
-      ["bash", "console", "task check  # all checks"],
+      ["bash", "console", "mise run check-full  # all checks"],
       ["typescript", "ts", "const t: number = 1;"],
       ["typescript", "tsx", "const a = <A b={1} />;"],
       ["javascript", "js", "let a = 1; // n"],

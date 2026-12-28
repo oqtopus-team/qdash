@@ -1,7 +1,7 @@
 """pi-qdash's triage report contract is exactly what the Python datamodel exports.
 
 ``src/qdash/datamodel/triage_report.py`` is the single source of the vocabularies, their
-definitions, and the bounds; ``task generate`` writes them to the JSON file the submit tool
+definitions, and the bounds; ``mise run generate`` writes them to the JSON file the submit tool
 imports. A stale or hand-edited file fails here.
 """
 

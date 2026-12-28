@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Report Bun packages in node_modules that differ from the versions in the committed lockfile.
 
-`task check` runs this after a failure so that a stale install, rather than the change under
-test, is named as the likely cause. Stdlib only and strictly read-only: it never runs Bun and
-never writes to the tree.
+`scripts/ci.sh check` runs this after a failure so that a stale install, rather than the change
+under test, is named as the likely cause. Stdlib only and strictly read-only: it never runs Bun
+and never writes to the tree.
 """
 
 from __future__ import annotations
@@ -183,7 +183,7 @@ def check_scopes(root: Path) -> list[tuple[Scope, list[Mismatch]]]:
 
 def format_guidance(stale: list[tuple[Scope, list[Mismatch]]], in_devcontainer: bool) -> str:
     prefix = "" if in_devcontainer else "mise exec -- "
-    check = "task check" if in_devcontainer else "mise run check"
+    check = "./scripts/ci.sh check" if in_devcontainer else "mise run check"
     lines = ["Installed Bun dependencies differ from the committed lockfile:"]
     for scope, mismatches in stale:
         lines.append(f"  {scope.label} ({scope.lockfile}):")
@@ -195,7 +195,8 @@ def format_guidance(stale: list[tuple[Scope, list[Mismatch]]], in_devcontainer: 
     lines.append(f"  {check}")
     if not in_devcontainer:
         lines.append(
-            "Inside the DevContainer, drop the 'mise exec --' prefix and run 'task check'."
+            "Inside the DevContainer, drop the 'mise exec --' prefix and run "
+            "'./scripts/ci.sh check'."
         )
     return "\n".join(lines)
 

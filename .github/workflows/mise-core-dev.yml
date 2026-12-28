@@ -8,7 +8,6 @@ on:
     paths:
       - "mise.toml"
       - "mise.lock"
-      - "Taskfile.yaml"
       - "pyproject.toml"
       - "uv.lock"
       - "package.json"
@@ -27,7 +26,6 @@ on:
     paths:
       - "mise.toml"
       - "mise.lock"
-      - "Taskfile.yaml"
       - "pyproject.toml"
       - "uv.lock"
       - "package.json"
@@ -131,7 +129,6 @@ jobs:
           mise exec -- uv --version
           mise exec -- node --version
           mise exec -- bun --version
-          mise exec -- task --version
           mise exec -- lefthook version
           mise exec -- lychee --version
           mise exec -- trufflehog --version

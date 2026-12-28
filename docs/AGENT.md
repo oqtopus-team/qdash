@@ -9,7 +9,7 @@ Astro-based docs. The `nimbus-docs` package handles content schemas, sidebar/TOC
 ```
 astro.config.ts              # imports nimbus + defineNimbusConfig; QDash sidebar and redirects
 nimbus.json                  # records the last reviewed Nimbus package version
-oas/openapi.json             # the OpenAPI spec the API reference is generated from (`task generate` writes it)
+oas/openapi.json             # the OpenAPI spec the API reference is generated from (`mise run generate` writes it)
 diagrams/*.svg               # QDash diagrams, inlined by src/components/Diagram.astro
 scripts/check-mermaid.ts     # renders every Mermaid diagram of the build in Chromium
 scripts/prepare-versions.ts  # generates the frozen docs versions from release tags (gitignored output)
@@ -111,7 +111,7 @@ Everything else: <https://nimbus-docs.com/navigation/sidebar/>.
 
 The reference at `/api` is generated from `oas/openapi.json`, an OpenAPI 3.x spec, through the `api` entry in `astro.config.ts` and the route `src/pages/api/[...slug].astro`. Its pages, Markdown versions, search entries and `llms.txt` follow the spec: change the spec, not the pages.
 
-- Replace the spec: run `task generate` from the repository root, which rewrites `oas/openapi.json`, then build. Do not edit the spec by hand.
+- Replace the spec: run `mise run generate` from the repository root, which rewrites `oas/openapi.json`, then build. Do not edit the spec by hand.
 - Add a version, link an operation from prose with `api.ref:`, or change the reference's URLs: <https://nimbus-docs.com/api-reference/>.
 - Its components in `src/components/ui/` came from the registry; upgrade them like any registry component.
 - `src/lib/api-overview.ts` adds the local server and the home page's overview (base URL, authentication, project header, SDKs) at build time, through the integration's `api.transform`. Edit it there, not in the spec.

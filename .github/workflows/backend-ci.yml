@@ -5,6 +5,7 @@ on:
     branches: [main, develop]
     paths:
       - "src/qdash/**"
+      - "scripts/generate.sh"
       - "scripts/generate_plugin_catalog.py"
       - "scripts/generate_task_catalog.py"
       - "scripts/generate_deploy_bundle.py"
@@ -44,7 +45,7 @@ on:
       - "tests/**"
       - "pyproject.toml"
       - "uv.lock"
-      - "Taskfile.yaml"
+      - "mise.toml"
       - "compose.yaml"
       - "deploy/compose.yaml"
       - "deploy/compose.build.yaml"
@@ -62,6 +63,7 @@ on:
     branches: [main, develop]
     paths:
       - "src/qdash/**"
+      - "scripts/generate.sh"
       - "scripts/generate_plugin_catalog.py"
       - "scripts/generate_task_catalog.py"
       - "scripts/generate_deploy_bundle.py"
@@ -101,7 +103,7 @@ on:
       - "tests/**"
       - "pyproject.toml"
       - "uv.lock"
-      - "Taskfile.yaml"
+      - "mise.toml"
       - "compose.yaml"
       - "deploy/compose.yaml"
       - "deploy/compose.build.yaml"

@@ -121,16 +121,17 @@ when shortening a page. Never remove backup, access-control, hardware, or migrat
 just to meet a length target.
 
 ```bash
-task check-docs
-task check-docs-links
+mise run check-docs
+mise run check-docs-links
 ```
 
-`task check-docs` builds the site, then runs `docs:check` (Nimbus's configuration, frontmatter,
+`mise run check-docs` builds the site, then runs `docs:check` (Nimbus's configuration, frontmatter,
 MDX, and link checks), `docs:lint` (Nimbus's `Authoring` findings for every `.mdx` page), and
-`docs:typecheck`. CI runs the same steps. `task check-docs-links` checks the links of every page
-in the built site.
+`docs:typecheck`. CI runs the same steps. `mise run check-docs-links` checks the links of every page
+in the built site. In the DevContainer, run `./scripts/ci.sh check-docs` and
+`./scripts/ci.sh check-docs-links`.
 
-`task check-docs-mermaid` renders the Mermaid diagrams that remain in older docs versions.
+`mise run check-docs-mermaid` renders the Mermaid diagrams that remain in older docs versions.
 The mise toolchain and the DevContainer both include Lychee, the link checker.
 
 ## Sidebar

@@ -1,7 +1,7 @@
 """Resolve the ``qdash-agent-runtime`` binary for the local runtime.
 
 ``qdash server start`` runs the standalone Agent Runtime, the AI features and ``/mcp``, that every
-QDash release attaches (``agent-runtime``, compiled by ``task build-agent-runtime-binary``); see
+QDash release attaches (``agent-runtime``, compiled by ``mise run build-agent-runtime-binary``); see
 :mod:`qdash.runtime.local.agent_runtime`. The binary is ``--agent-path`` or
 ``QDASH_AGENT_RUNTIME_PATH``, else that of the release ``QDASH_AGENT_RUNTIME_VERSION`` or the
 installed ``qdash-app`` names, cached under ``$XDG_CACHE_HOME/qdash/agent-runtime/``, as

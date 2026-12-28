@@ -45,8 +45,8 @@ Use `@pytest.mark.asyncio` for direct async calls. Router tests can remain synch
 
 ```bash
 uv run pytest tests/qdash/api/routers/test_chip.py -v
-task test-api
+mise run test-api
 ```
 
-Run `task test` when shared models, repositories, or workflow code also change. For public
+Run `mise run test` when shared models, repositories, or workflow code also change. For public
 contract changes, regenerate and test clients as described in [API Contracts](/developer-guide/api/contracts/).

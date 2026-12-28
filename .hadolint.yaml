@@ -1,4 +1,4 @@
-# Repository-wide hadolint policy for every tracked Dockerfile (`task lint-dockerfiles`).
+# Repository-wide hadolint policy for every tracked Dockerfile (`mise run lint-dockerfiles`).
 # Prefer fixing a finding, or an inline `# hadolint ignore=<rule>` with a reason next to a
 # deliberate exception; list a rule here only when it is a policy for all images.
 ignored:

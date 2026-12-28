@@ -28,10 +28,10 @@ Run from the repository root:
 
 ```bash
 bun install --frozen-lockfile
-task test-client-ts
-task build-client-ts
+mise run test-client-ts
+mise run build-client-ts
 ```
 
-After API changes, run `task generate`; never edit `src/generated/` manually.
+After API changes, run `mise run generate`; never edit `src/generated/` manually.
 Client, SDK, and pi packages share QDash's release version. See
 [package releases](https://oqtopus-team.github.io/qdash/developer-guide/agent/packages/).

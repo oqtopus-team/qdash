@@ -1,4 +1,4 @@
-"""The Compose files the source tasks of the Taskfile run (scripts/source_compose.py)."""
+"""The Compose files the source tasks of mise.toml run (scripts/source_compose.py)."""
 
 import importlib.util
 import os
@@ -9,9 +9,9 @@ import sys
 import tomllib
 from pathlib import Path
 from types import ModuleType
+from typing import Any, cast
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/source_compose.py"
@@ -217,56 +217,39 @@ def test_the_script_runs_docker_compose_from_the_repository_root(
     assert ("warning: COMPOSE_FILE=compose.yaml" in result.stderr) is warns
 
 
-SOURCE_TASKS = (
-    "restart-api",
-    "restart-worker",
-    "build-api",
-    "build-workflow",
-    "deploy-local-emulator",
-    "deploy-local-emulator-down",
+MISE_TASKS = cast(
+    "dict[str, dict[str, Any]]", tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
 )
 
 
 def test_the_source_tasks_run_the_source_stack() -> None:
     """A bare `docker compose` would run compose.yaml alone and pull the published images."""
-    tasks = yaml.safe_load((ROOT / "Taskfile.yaml").read_text())["tasks"]
-    for name in SOURCE_TASKS:
-        commands = [command for command in tasks[name]["cmds"] if isinstance(command, str)]
-        assert not any("docker compose" in command for command in commands), name
-        assert any("scripts/source_compose.py" in command for command in commands), name
-    assert tasks["deploy"]["cmds"] == ['"{{.ROOT_DIR}}/scripts/deploy.sh" --tunnel']
-    assert tasks["deploy-local"]["cmds"] == ['"{{.ROOT_DIR}}/scripts/deploy.sh"']
-    assert (
-        "docker compose --project-directory . -f deploy/compose.yaml up -d"
-        in (tasks["deploy-image"]["cmds"])
-    )
+    recreate = "./scripts/compose.sh up -d --build --force-recreate"
+    build = "./scripts/ci.sh check-locks && ./scripts/compose.sh build --no-cache"
+    expected = {
+        "compose": "./scripts/compose.sh",
+        "build": "./scripts/compose.sh build",
+        "build-api": f"{build} api",
+        "build-workflow": f"{build} user-flow-worker",
+        "restart-api": f"{recreate} api",
+        "restart-worker": f"{recreate} user-flow-worker",
+        "deploy": "./scripts/deploy.sh --tunnel",
+        "deploy-local": "./scripts/deploy.sh",
+        "deploy-local-emulator": "./scripts/deploy.sh",
+        "deploy-local-emulator-down": "./scripts/compose.sh down",
+    }
+    assert {name: MISE_TASKS[name]["run"] for name in expected} == expected
 
 
 def test_only_deploy_image_calls_docker_compose_directly() -> None:
-    tasks = yaml.safe_load((ROOT / "Taskfile.yaml").read_text())["tasks"]
-    direct = {name for name, task in tasks.items() if "docker compose" in yaml.safe_dump(task)}
+    direct = {name for name, task in MISE_TASKS.items() if "docker compose" in task["run"]}
     assert direct == {"deploy-image"}
 
 
-def test_the_mise_tasks_reach_the_source_stack_without_recursion() -> None:
-    mise = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
-    recreate = "./scripts/compose.sh up -d --build --force-recreate"
-    assert mise["compose"]["run"] == "./scripts/compose.sh"
-    assert mise["build"]["run"] == "./scripts/compose.sh build"
-    assert mise["restart-api"]["run"] == f"{recreate} api"
-    assert mise["restart-worker"]["run"] == f"{recreate} user-flow-worker"
-    assert mise["deploy"]["run"] == "./scripts/deploy.sh --tunnel"
-    assert mise["deploy-local"]["run"] == "./scripts/deploy.sh"
-    # Nothing the Taskfile runs may start a mise task, which could call the Taskfile again.
-    tasks = yaml.safe_load((ROOT / "Taskfile.yaml").read_text())["tasks"]
-    for name, task in tasks.items():
-        commands = [
-            command if isinstance(command, str) else str(command.get("cmd", ""))
-            for command in task.get("cmds", [])
-        ]
-        assert not any(
-            re.search(r"^\s*mise (run|r)\b", command, re.MULTILINE) for command in commands
-        ), name
+def test_the_emulator_tasks_share_one_compose_project() -> None:
+    up, down = (MISE_TASKS[f"deploy-local-emulator{suffix}"]["env"] for suffix in ("", "-down"))
+    assert up == {"DEFAULT_BACKEND": "qubex_emulator", "ENV": "dev-fake"}
+    assert down == {"ENV": up["ENV"]}
 
 
 PROFILES_COMPOSE = """\
@@ -336,10 +319,9 @@ REVISION_STUB = '#!/bin/sh\necho "$* revision=${QDASH_BUILD_REVISION-unset}"\n'
 
 @pytest.fixture
 def checkout(tmp_path: Path) -> Path:
-    """The Taskfile and its deploy scripts in a directory of their own, with a stub docker."""
+    """The deploy scripts in a directory of their own, with a stub docker."""
     project = tmp_path / "checkout"
     (project / "scripts").mkdir(parents=True)
-    shutil.copy(ROOT / "Taskfile.yaml", project)
     for name in (
         "check_deploy_config.py",
         "ci.sh",
@@ -359,11 +341,10 @@ def checkout(tmp_path: Path) -> Path:
 
 
 def _task(checkout: Path, name: str, shell: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    task = shutil.which("task")
-    if task is None:
-        pytest.skip("Go Task is not installed")
-    return subprocess.run(  # noqa: S603 - the repository Taskfile with a stub docker
-        [task, name],
+    """Run the command of a mise task as mise does, with the task's env over the shell's."""
+    task = MISE_TASKS[name]
+    return subprocess.run(  # noqa: S603 - a repository command with a stub docker
+        ["/bin/sh", "-c", task["run"]],
         capture_output=True,
         text=True,
         check=False,
@@ -372,6 +353,7 @@ def _task(checkout: Path, name: str, shell: dict[str, str]) -> subprocess.Comple
             "PATH": f"{checkout.parent / 'bin'}{os.pathsep}/usr/bin:/bin",
             "HOME": str(checkout.parent),
             **shell,
+            **task.get("env", {}),
         },
     )
 
@@ -414,10 +396,17 @@ def test_the_deploy_tasks_check_the_env_files_compose_reads(
     assert (UP in result.stdout) is ok
 
 
+def test_the_emulator_deploy_replaces_the_configured_backend(checkout: Path) -> None:
+    (checkout / ".env").write_text("DEFAULT_BACKEND=fake\n")
+    result = _task(checkout, "deploy-local-emulator", {"DEFAULT_BACKEND": "fake"})
+    assert result.returncode == 0, result.stderr
+    assert result.stdout.splitlines()[-2:] == [UP, "profiles= backend=qubex_emulator"]
+
+
 def _deploy(
     checkout: Path, *arguments: str, shell: dict[str, str] | None = None
 ) -> subprocess.CompletedProcess[str]:
-    """Run deploy.sh from another directory, with neither task nor mise on PATH."""
+    """Run deploy.sh from another directory, without mise on PATH."""
     return subprocess.run(  # noqa: S603 - the script under test with a stub docker
         [str(checkout / "scripts/deploy.sh"), *arguments],
         capture_output=True,
@@ -920,18 +909,18 @@ def test_a_missing_git_builds_without_a_revision(
 
 
 def test_mise_run_forwards_arguments_to_the_source_stack(checkout: Path) -> None:
-    """`mise run build` and `mise run deploy` run the files `task deploy-local` runs."""
-    mise, task = shutil.which("mise"), shutil.which("task")
-    if mise is None or task is None:
-        pytest.skip("mise and Go Task are not installed")
-    tasks = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
+    """`mise run build` and `mise run deploy` run the files `mise run deploy-local` runs."""
+    mise = shutil.which("mise")
+    if mise is None:
+        pytest.skip("mise is not installed")
     # The tasks alone: the tools of mise.toml would be installed first.
     (checkout / "mise.toml").write_text(
-        "".join(f"[tasks.{name}]\nrun = '{tasks[name]['run']}'\n" for name in ("build", "deploy"))
+        "".join(
+            f"[tasks.{name}]\nrun = '{MISE_TASKS[name]['run']}'\n" for name in ("build", "deploy")
+        )
     )
     (checkout / ".env").write_text("DEFAULT_BACKEND=qubex\n")
     bin_dir = checkout.parent / "bin"
-    (bin_dir / "task").symlink_to(task)
 
     def run(*arguments: str) -> list[str]:
         result = subprocess.run(  # noqa: S603 - the mise tasks with a stub docker

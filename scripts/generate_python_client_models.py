@@ -46,7 +46,7 @@ def main() -> None:
     rendered = render_models(args.input)
     if args.check:
         if not output.is_file() or output.read_text(encoding="utf-8") != rendered:
-            raise SystemExit(f"{output} is stale; run: task generate-python-schema")
+            raise SystemExit(f"{output} is stale; run: mise run generate-python-schema")
         return
 
     output.parent.mkdir(parents=True, exist_ok=True)

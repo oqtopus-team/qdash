@@ -2,7 +2,8 @@
 # this checkout and adds the mounts only a checkout has. Run it from the repository root, with
 # compose.yaml first so the relative paths below resolve from there:
 #   docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
-# `task deploy-local` and `task deploy` run it, followed by compose.override.yaml when present.
+# `mise run deploy-local` and `mise run deploy` run it, followed by compose.override.yaml when
+# present.
 #
 # `pull_policy: build` rebuilds on every `up` (cached when unchanged), so the local tags are
 # never pulled and `git pull && up -d` never runs stale code.
@@ -34,7 +35,7 @@ services:
 
   api:
     # The installed qdash wheels: no importable source is mounted, so new code needs a rebuild
-    # (`task restart-api`); for hot reload, run the API on the host (`mise run dev`).
+    # (`mise run restart-api`); for hot reload, run the API on the host (`mise run dev`).
     image: qdash-api:${QDASH_LOCAL_IMAGE_TAG:-local}
     pull_policy: build
     build:

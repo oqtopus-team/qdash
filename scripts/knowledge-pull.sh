@@ -1,5 +1,5 @@
 #!/bin/sh
-# Clone or update config/task-knowledge from KNOWLEDGE_REPO_URL (`task knowledge-pull`).
+# Clone or update config/task-knowledge from KNOWLEDGE_REPO_URL (`mise run knowledge-pull`).
 # GITHUB_USER and GITHUB_TOKEN, when both are set, authenticate it.
 set -e
 

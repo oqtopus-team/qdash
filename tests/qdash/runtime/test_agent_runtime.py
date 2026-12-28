@@ -34,7 +34,7 @@ WAYS = (
     "--agent-path",
     "QDASH_AGENT_RUNTIME_PATH",
     "--no-agent",
-    "task build-agent-runtime-binary",
+    "mise run build-agent-runtime-binary",
 )
 
 

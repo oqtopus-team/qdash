@@ -110,12 +110,12 @@ response. Keep regression coverage for expected errors and successful calls.
 After changing a route, parameter, schema, status, or operation ID:
 
 ```bash
-task generate
-task test-api
-task test-client-ts
-task test-sdk
-task test-sdk-ts
-task check-sdk-codegen-quality
+mise run generate
+mise run test-api
+mise run test-client-ts
+mise run test-sdk
+mise run test-sdk-ts
+mise run check-sdk-codegen-quality
 ```
 
 Run generation with `npx` and a running Docker engine for the two Fern SDK generators.

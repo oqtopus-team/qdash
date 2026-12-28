@@ -1,4 +1,4 @@
-"""Resource budget that sizes task check's parallelism to the host."""
+"""Resource budget that sizes the parallelism of ci.sh check to the host."""
 
 import importlib.util
 import sys

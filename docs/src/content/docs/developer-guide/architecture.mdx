@@ -21,7 +21,7 @@ The Pi Agent Runtime in `agent-runtime/` runs the chat planner with the tools in
 context, renders prompts, and holds the contracts shared with the API. It runs no model.
 
 MongoDB stores application records. Prefect orchestrates runs and uses PostgreSQL.
-API contract changes require `task generate` to update OpenAPI and the generated clients.
+API contract changes require `mise run generate` to update OpenAPI and the generated clients.
 
 ## Calibration Flow
 

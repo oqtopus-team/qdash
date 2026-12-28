@@ -247,9 +247,9 @@ docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build
 ```
 
 The same commands serve real hardware and the emulator. `./scripts/deploy.sh` (requires Python
-3.10+), `mise run deploy-local`, and `task deploy-local` also refuse outdated settings and pull the
-configured knowledge repository; use `./scripts/deploy.sh --tunnel`, `mise run deploy`, or
-`task deploy` to include the `tunnel` profile.
+3.10+) and `mise run deploy-local` also refuse outdated settings and pull the
+configured knowledge repository; use `./scripts/deploy.sh --tunnel` or `mise run deploy` to
+include the `tunnel` profile.
 
 Add `-f compose.override.yaml` last when you have that file; Compose does not load it by itself
 once you pass `-f`.
@@ -263,8 +263,8 @@ the `docker compose` commands of these guides on the source stack, name its file
 COMPOSE_FILE=compose.yaml:deploy/compose.build.yaml
 ```
 
-Append `:compose.override.yaml` when you have that file. The `task` and `mise run` commands follow
-this setting.
+Append `:compose.override.yaml` when you have that file. `./scripts/compose.sh`,
+`./scripts/deploy.sh`, and the `mise run` Compose commands follow this setting.
 </Aside>
 
 [System Updates](/user-guide/system-updates/) covers updating a checkout deployment.
@@ -398,4 +398,4 @@ TUNNEL_TOKEN=<cloudflare-tunnel-token>
 COMPOSE_PROFILES=tunnel
 ```
 
-Apply with `docker compose up -d`; in a checkout, use `task deploy`.
+Apply with `docker compose up -d`; in a checkout, use `./scripts/deploy.sh --tunnel` or `mise run deploy`.

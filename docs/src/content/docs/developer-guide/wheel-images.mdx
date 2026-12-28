@@ -96,8 +96,8 @@ the build is cached.
 
 `compose.yaml` runs the published images, and `deploy/compose.build.yaml` over it builds them from
 the checkout. No importable source is mounted into the `api` and `user-flow-worker` containers, so
-they run the installed wheels, and a source change needs a rebuild: `task deploy-local`, or
-`task restart-api` for the API and the services it depends on. For hot reload,
+they run the installed wheels, and a source change needs a rebuild: `./scripts/deploy.sh` (or
+`mise run deploy-local`), or `mise run restart-api` for the API and the services it depends on. For hot reload,
 [run QDash natively](/developer-guide/setup/#run-natively-without-docker) with `mise run dev`.
 
 The worker imports the built-in calibration tasks from its installed packages. Custom tasks load

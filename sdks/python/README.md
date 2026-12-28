@@ -70,9 +70,9 @@ From the repository root:
 
 ```bash
 uv sync --all-groups --all-packages
-task test-sdk
+mise run test-sdk
 ```
 
 Sources are in `src/qdash/sdk/`; generated code lives in `_generated/`.
-Regenerate with `task generate-python-sdk` (requires Node.js and Docker).
+Regenerate with `mise run generate-python-sdk` (requires Node.js and Docker).
 See [generation and packaging](https://oqtopus-team.github.io/qdash/developer-guide/architecture/python-sdk/).

@@ -40,7 +40,7 @@ GENERATED_PREFIXES = (
     "docs/oas/openapi.json",
 )
 
-LOCAL_COMMAND = "task code-quality-local"
+LOCAL_COMMAND = "mise run code-quality-local"
 HINT = (
     "Install the GitHub CodeQL CLI bundle "
     "(codeql-bundle-* from https://github.com/github/codeql-action/releases), put its codeql "

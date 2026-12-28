@@ -82,7 +82,7 @@ def main() -> None:
         )
         if stale:
             raise SystemExit(
-                f"Task catalogs {', '.join(stale)} are stale; run: task generate-task-catalog"
+                f"Task catalogs {', '.join(stale)} are stale; run: mise run generate-task-catalog"
             )
         return
 

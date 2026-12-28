@@ -63,7 +63,7 @@ judgments belong to [Calibration Evaluation](/developer-guide/agent/evaluation/)
 ## Developing a pi extension against the runtime
 
 Follow [package setup](/developer-guide/agent/packages/#development) before editing the bundled packages.
-Run `task ci-pi-packages` and `task ci-agent-runtime`, then rebuild:
+Run `mise run ci-pi-packages` and `mise run ci-agent-runtime`, then rebuild:
 
 ```bash
 docker compose -f compose.yaml -f deploy/compose.build.yaml up -d --build agent-runtime
