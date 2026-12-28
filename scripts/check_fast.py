@@ -28,6 +28,8 @@ from typing import cast
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_BASE = "origin/develop"
+# Runs the named tasks from the repository root, the cwd of every step that uses it.
+CI = "./scripts/ci.sh"
 QUBEX = {"qdash-qubex", "qdash-qubex-emulator"}
 WORKSPACE_PLUGINS = QUBEX | {"qdash-slack"}
 # Backend CI runs these outside the uv workspace, each with its own pytest configuration.
@@ -38,7 +40,7 @@ OFFLINE_PLUGINS = {
     "qdash-laboneq",
     "qdash-qblox",
 }
-# The paths task ci-typecheck passes to ty; test_check_fast keeps them in step.
+# The paths ci-typecheck in scripts/ci.sh passes to ty; test_check_fast keeps them in step.
 TYPECHECK_ROOTS = (
     "src/qdash/common",
     "src/qdash/datamodel",
@@ -88,7 +90,7 @@ TS_LINT_PREFIXES = ("agent-runtime/", "clients/typescript/", "sdks/typescript/",
 TS_LINT_CONFIG = "vite.config.ts"
 # hadolint reads this repository-wide policy; changing it lints every Dockerfile.
 HADOLINT_CONFIG = ".hadolint.yaml"
-# The git pathspecs task lint-dockerfiles lints; `*` also matches `/` in a git pathspec.
+# The git pathspecs lint-dockerfiles in scripts/ci.sh lints; `*` also matches `/` in a git pathspec.
 DOCKERFILE_PATHSPECS = ("Dockerfile", "Dockerfile.*", "*/Dockerfile", "*/Dockerfile.*")
 # Files Vitest can trace imports of; others, such as package.json, make it run every test.
 VITEST_SOURCES = (".ts", ".tsx", ".js", ".jsx", ".mts", ".cts", ".mjs", ".cjs")
@@ -156,7 +158,7 @@ def changed_files(
 
 
 def tracked_dockerfiles(git: Git) -> list[str]:
-    """Return the tracked Dockerfiles that task lint-dockerfiles lints.
+    """Return the tracked Dockerfiles that lint-dockerfiles in scripts/ci.sh lints.
 
     Raises:
         GitError: when git ls-files fails.
@@ -294,7 +296,7 @@ def build_plan(
     for prefix, names in PACKAGE_TASKS:
         if any(path.startswith(prefix) for path in files):
             tasks.extend(name for name in names if name not in tasks)
-    steps.extend(Step(f"task {name}", ("task", name)) for name in tasks)
+    steps.extend(Step(name, (CI, name)) for name in tasks)
     return Plan(tuple(steps), tuple(notes))
 
 
@@ -437,10 +439,10 @@ def push_area(path: str) -> str | None:
 
 
 def docs_steps() -> tuple[Step, ...]:
-    # The full Taskfile gate does not build the documentation site.
+    # The full check does not build the documentation site.
     return (
         Step("Docs dependencies", ("bun", "install", "--frozen-lockfile"), "docs"),
-        Step("Docs", ("task", "check-docs", "check-docs-links")),
+        Step("Docs", (CI, "check-docs", "check-docs-links")),
     )
 
 
@@ -572,7 +574,7 @@ def python_suites(areas: set[str]) -> list[str]:
 
 
 def affected_plan(areas: set[str]) -> Plan:
-    steps = [Step("Secret scan", ("task", "scan-leaks-local"))]
+    steps = [Step("Secret scan", (CI, "scan-leaks-local"))]
     suites = python_suites(areas)
     if API_TESTS in suites:
         selected = related_api_tests(api_changes(areas))
@@ -588,12 +590,12 @@ def affected_plan(areas: set[str]) -> Plan:
         )
     if suites:
         if areas & {"core", "workflow"}:
-            steps.append(Step("Plugin SDK API", ("task", "check-plugin-sdk-api")))
+            steps.append(Step("Plugin SDK API", (CI, "check-plugin-sdk-api")))
         steps.extend(
             (
                 Step("Lint", ("uv", "run", "ruff", "check", ".")),
                 Step("Format", ("uv", "run", "ruff", "format", "--check", ".")),
-                Step("Types", ("task", "ci-typecheck")),
+                Step("Types", (CI, "ci-typecheck")),
                 Step(
                     "Python tests", ("uv", "run", "pytest", *PYTEST_FLAGS, *_xdist_args(), *suites)
                 ),
@@ -602,12 +604,12 @@ def affected_plan(areas: set[str]) -> Plan:
     steps.extend(offline_steps(areas))
     tasks = frontend_tasks(areas)
     if tasks:
-        steps.append(Step("TypeScript packages", ("task", "ci-ts-lint", *tasks)))
+        steps.append(Step("TypeScript packages", (CI, "ci-ts-lint", *tasks)))
     mode, sources = ui_scope(areas)
     if mode == "all":
-        steps.append(Step("UI", ("task", "ci-ui")))
+        steps.append(Step("UI", (CI, "ci-ui")))
     elif mode == "related":
-        steps.append(Step("UI static checks", ("task", "ci-ui-static")))
+        steps.append(Step("UI static checks", (CI, "ci-ui-static")))
         steps.append(
             Step(
                 "UI related tests",
@@ -650,7 +652,7 @@ def check_push(*, host: bool, dry_run: bool) -> int:
         else:
             areas.add(area)
     if unknown:
-        full = ("mise", "run", "check-full") if host else ("task", "check")
+        full = ("mise", "run", "check-full") if host else (CI, "check")
         extra = docs_steps() if "docs" in areas else ()
         plan = Plan((Step(f"Full check for {unknown[0]}", full), *offline_steps(areas), *extra), ())
         return run(plan, _run_step, dry_run=dry_run)

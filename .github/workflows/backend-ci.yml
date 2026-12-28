@@ -11,6 +11,7 @@ on:
       - "scripts/generate_python_client_models.py"
       - "scripts/generate_python_sdk.py"
       - "scripts/codegen/**"
+      - "scripts/ci.sh"
       - "scripts/check_resources.py"
       - "tach.toml"
       - "scripts/check_fast.py"
@@ -67,6 +68,7 @@ on:
       - "scripts/generate_python_client_models.py"
       - "scripts/generate_python_sdk.py"
       - "scripts/codegen/**"
+      - "scripts/ci.sh"
       - "scripts/check_resources.py"
       - "tach.toml"
       - "scripts/check_fast.py"
@@ -142,12 +144,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "**/uv.lock"
 
-      - name: Install Go Task
-        uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Set up Python
         run: uv python install 3.11
 
@@ -162,7 +158,7 @@ jobs:
           node-version: 24
 
       - name: Run lint check
-        run: task ci-lint
+        run: ./scripts/ci.sh ci-lint
 
       # The plugin system is experimental, so pull requests are not blocked by the base-commit
       # checks (check_plugin_sdk_api.py --base-ref, check_frozen_plugin_fixtures.py). ci-lint
@@ -186,12 +182,6 @@ jobs:
           enable-cache: true
           cache-dependency-glob: "**/uv.lock"
 
-      - name: Install Go Task
-        uses: arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611 # v2.0.0
-        with:
-          version: 3.x
-          repo-token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Set up Python
         run: uv python install 3.11
 
@@ -199,7 +189,7 @@ jobs:
         run: uv sync --all-packages --all-groups --all-extras
 
       - name: Run type check
-        run: task ci-typecheck
+        run: ./scripts/ci.sh ci-typecheck
 
   test:
     name: Test (Python ${{ matrix.python-version }}, shard ${{ matrix.shard }}/2)

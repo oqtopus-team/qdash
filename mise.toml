@@ -41,11 +41,11 @@ UV_PYTHON_DOWNLOADS = "never"
 
 [tasks.setup]
 description = "Install the Core development environment (no plugins, no Docker)"
-run = "task setup-core"
+run = "./scripts/ci.sh setup-core"
 
 [tasks.setup-plugins]
 description = "Install every workspace package and extra, including the Qubex and Slack plugins"
-run = "task setup-plugins"
+run = "./scripts/ci.sh setup-plugins"
 
 # Rerun after pulling. First-time setup calls the script directly, before mise trusts this file.
 [tasks.sync]
@@ -55,18 +55,18 @@ run = "./scripts/bootstrap.sh"
 [tasks.check-core]
 description = "Run the Docker-free Core checks in a Core-only environment"
 # No lock: focused checks in different worktrees may run at the same time.
-run = "task check-core"
+run = "./scripts/ci.sh check-core"
 
 [tasks.check]
 description = "Check affected areas before push, falling back to check-full"
 run = "python3 scripts/check_fast.py --push host"
 
 [tasks.check-full]
-description = "Run the full pre-push check (task check), one worktree at a time"
+description = "Run the full pre-push check, one worktree at a time"
 # Worktrees of one repository share this lock, so full checks take turns instead of
-# competing for CPU and RAM. Calling task check directly bypasses it.
+# competing for CPU and RAM. Calling scripts/ci.sh check or task check directly bypasses it.
 lock = true
-run = "task check"
+run = "./scripts/ci.sh check"
 
 # Each invocation has its own temporary home and ports, so worktrees can run in parallel.
 [tasks.dev]

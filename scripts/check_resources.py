@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Pick a CPU and memory budget for `task check` from the host and its container limits.
 
-Stdlib only, so the Taskfile can call it with any `python3` before `uv` syncs anything.
+Stdlib only, so scripts/ci.sh and the Taskfile can call it with any `python3` before `uv` syncs
+anything.
 """
 
 from __future__ import annotations

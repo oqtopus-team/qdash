@@ -1,6 +1,7 @@
 """check-fast picks the checks and tests that the changed files can affect."""
 
 import importlib.util
+import subprocess
 import sys
 import tomllib
 from pathlib import Path
@@ -92,7 +93,7 @@ def test_python_changes_run_ruff_ty_and_their_tests_in_one_process() -> None:
 
     assert commands["Ruff lint"] == ("uv", "run", "ruff", "check", "--force-exclude", *files)
     assert commands["Ruff format"][-3:] == ("--check", "--force-exclude", *files)[-3:]
-    # scripts/ is not type-checked by task ci-typecheck either.
+    # scripts/ is not type-checked by ci-typecheck either.
     assert commands["ty"] == (
         "uv",
         "run",
@@ -174,11 +175,11 @@ def test_typescript_package_changes_run_the_package_task(path: str, tasks: list[
     assert list(commands) == [
         "TypeScript packages format",
         "TypeScript packages lint",
-        *(f"task {name}" for name in tasks),
+        *tasks,
     ]
     assert commands["TypeScript packages format"] == ("bun", "run", "fmt:ts:check")
     assert commands["TypeScript packages lint"] == ("bun", "run", "lint:ts")
-    assert all(commands[f"task {name}"] == ("task", name) for name in tasks)
+    assert all(commands[name] == ("./scripts/ci.sh", name) for name in tasks)
 
 
 def test_root_vite_config_changes_run_the_typescript_package_lint() -> None:
@@ -213,7 +214,7 @@ def test_a_mixed_change_runs_each_check_once() -> None:
         "UI related tests",
         "TypeScript packages format",
         "TypeScript packages lint",
-        "task ci-pi-packages",
+        "ci-pi-packages",
     ]
 
 
@@ -244,16 +245,15 @@ def test_a_hadolint_policy_change_lints_every_tracked_and_changed_dockerfile() -
     }
 
 
-def test_tracked_dockerfiles_use_the_pathspecs_of_task_lint_dockerfiles() -> None:
+def test_tracked_dockerfiles_use_the_pathspecs_of_lint_dockerfiles() -> None:
     git = _git(
         {"ls-files -z -- " + " ".join(cf.DOCKERFILE_PATHSPECS): (0, "Dockerfile\0ui/Dockerfile\0")}
     )
 
     assert cf.tracked_dockerfiles(git) == ["Dockerfile", "ui/Dockerfile"]
-    taskfile = (ROOT / "Taskfile.yaml").read_text()
+    script = (ROOT / "scripts/ci.sh").read_text()
     assert (
-        " ".join(f"'{spec}'" if "*" in spec else spec for spec in cf.DOCKERFILE_PATHSPECS)
-        in taskfile
+        " ".join(f"'{spec}'" if "*" in spec else spec for spec in cf.DOCKERFILE_PATHSPECS) in script
     )
 
 
@@ -353,10 +353,10 @@ def test_a_deleted_ui_file_is_left_out_of_the_vitest_files() -> None:
 @pytest.mark.parametrize(
     ("path", "task"),
     [
-        ("agent-runtime/src/gone.ts", "task ci-agent-runtime"),
-        ("clients/typescript/src/gone.ts", "task test-client-ts"),
-        ("sdks/typescript/src/gone.ts", "task check-sdk-ts-package"),
-        ("packages/pi-qcaleval/extensions/gone.ts", "task ci-pi-packages"),
+        ("agent-runtime/src/gone.ts", "ci-agent-runtime"),
+        ("clients/typescript/src/gone.ts", "test-client-ts"),
+        ("sdks/typescript/src/gone.ts", "check-sdk-ts-package"),
+        ("packages/pi-qcaleval/extensions/gone.ts", "ci-pi-packages"),
     ],
 )
 def test_a_deleted_package_file_still_runs_the_package_task(path: str, task: str) -> None:
@@ -393,7 +393,7 @@ def test_dry_run_prints_every_command_and_runs_none(capsys: pytest.CaptureFixtur
     assert status == 0
     assert ran == []
     assert "==> UI typecheck: (cd ui && bun run typecheck)" in out
-    assert "==> task ci-agent-runtime: task ci-agent-runtime" in out
+    assert "==> ci-agent-runtime: ./scripts/ci.sh ci-agent-runtime" in out
 
 
 def test_a_failing_step_fails_the_run_after_the_others_finish(
@@ -413,12 +413,20 @@ def test_a_failing_step_fails_the_run_after_the_others_finish(
     assert "Failed: UI lint" in capsys.readouterr().out
 
 
-def test_typecheck_roots_match_task_ci_typecheck() -> None:
-    taskfile = (ROOT / "Taskfile.yaml").read_text(encoding="utf-8")
-    block = taskfile[taskfile.index("  ci-typecheck:") :]
-    command = next(line for line in block.splitlines() if "uv run ty check" in line)
+def test_typecheck_roots_match_ci_typecheck(tmp_path: Path) -> None:
+    uv = tmp_path / "uv"
+    uv.write_text('#!/bin/sh\necho "$*"\n')
+    uv.chmod(0o755)
+    result = subprocess.run(  # noqa: S603 - the repository script with a stub uv
+        [ROOT / "scripts/ci.sh", "ci-typecheck"],
+        env={"PATH": f"{tmp_path}:{Path(sys.executable).parent}:/usr/bin:/bin"},
+        capture_output=True,
+        text=True,
+        check=True,
+    )
 
-    assert tuple(command.split("uv run ty check", 1)[1].split()) == cf.TYPECHECK_ROOTS
+    command = result.stdout.splitlines()[0]
+    assert command == " ".join(("run ty check", *cf.TYPECHECK_ROOTS))
 
 
 def test_every_package_the_qdash_wheel_ships_beside_qdash_is_type_checked() -> None:
@@ -452,12 +460,12 @@ def test_any_unknown_path_selects_the_locked_full_check(
     assert cf.main(["--push", "host", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "mise run check-full" in out
-    assert "task ci-ui" not in out
+    assert "ci.sh ci-ui" not in out
     tasks = tomllib.loads((ROOT / "mise.toml").read_text())["tasks"]
     assert not tasks["check"].get("lock")
-    assert tasks["check-full"]["lock"] and tasks["check-full"]["run"] == "task check"
+    assert tasks["check-full"]["lock"] and tasks["check-full"]["run"] == "./scripts/ci.sh check"
     assert cf.main(["--push", "container", "--dry-run"]) == 0
-    assert "task check" in capsys.readouterr().out
+    assert "./scripts/ci.sh check\n" in capsys.readouterr().out
 
 
 def test_push_unions_branch_index_and_worktree_and_scans_once(
@@ -482,16 +490,16 @@ def test_push_unions_branch_index_and_worktree_and_scans_once(
     out = capsys.readouterr().out
     assert "plugins/" not in out
     for command in (
-        "task scan-leaks-local",
-        "task ci-typecheck",
+        "./scripts/ci.sh scan-leaks-local",
+        "./scripts/ci.sh ci-typecheck",
         "uv run pytest",
         "tests/qdash/runtime",
         "tests/qdash/api",
         "tests/qdash/workflow",
         "tests/compatibility",
-        "task check-plugin-sdk-api",
-        "task ci-ui",
-        "task check-docs check-docs-links",
+        "./scripts/ci.sh check-plugin-sdk-api",
+        "./scripts/ci.sh ci-ui",
+        "./scripts/ci.sh check-docs check-docs-links",
     ):
         assert out.count(command) == 1
 
@@ -512,7 +520,7 @@ def test_readme_push_propagates_scan_failure(monkeypatch: pytest.MonkeyPatch) ->
 
     monkeypatch.setattr(cf, "_run_step", fail)
     assert cf.main(["--push", "host"]) == 1
-    assert ran == [("task", "scan-leaks-local")]
+    assert ran == [("./scripts/ci.sh", "scan-leaks-local")]
 
 
 def test_full_gate_still_checks_changed_docs(
@@ -523,8 +531,8 @@ def test_full_gate_still_checks_changed_docs(
     assert cf.main(["--push", "host", "--dry-run"]) == 0
     out = capsys.readouterr().out
     assert "mise run check-full" in out
-    assert "task check-docs check-docs-links" in out
-    assert "task scan-leaks-local" not in out
+    assert "./scripts/ci.sh check-docs check-docs-links" in out
+    assert "./scripts/ci.sh scan-leaks-local" not in out
 
 
 @pytest.mark.parametrize("path", ["src/qdash/cli/main.py", "src/qdash/runtime/server.py"])
@@ -562,7 +570,7 @@ def test_shared_core_covers_other_core_suites_once_without_plugin_tests(
     monkeypatch.setenv("QDASH_CHECK_PROFILE", "low")
     assert cf.main(["--push", "host", "--dry-run"]) == 0
     out = capsys.readouterr().out
-    assert "task check-plugin-sdk-api" in out
+    assert "./scripts/ci.sh check-plugin-sdk-api" in out
     assert "check-full" not in out
     assert "plugins/" not in out
     assert "tests/qdash/workflow" not in out
@@ -644,9 +652,15 @@ def test_feature_plan_includes_unchanged_siblings_and_restores_ui_after_deletion
 def test_mixed_typescript_and_ui_plan_keeps_both_areas() -> None:
     plan = cf.affected_plan({"ui", "runtime-ts", "sdk-ts"})
     assert [step.command for step in plan.steps] == [
-        ("task", "scan-leaks-local"),
-        ("task", "ci-ts-lint", "check-sdk-ts-package", "ci-pi-packages", "ci-agent-runtime"),
-        ("task", "ci-ui"),
+        ("./scripts/ci.sh", "scan-leaks-local"),
+        (
+            "./scripts/ci.sh",
+            "ci-ts-lint",
+            "check-sdk-ts-package",
+            "ci-pi-packages",
+            "ci-agent-runtime",
+        ),
+        ("./scripts/ci.sh", "ci-ui"),
     ]
 
 

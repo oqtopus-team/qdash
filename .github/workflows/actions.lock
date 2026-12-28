@@ -9,7 +9,6 @@ workflows:
     '.github/workflows/backend-ci.yml':
         - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
         - 'actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38'
-        - 'arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611'
         - 'astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78'
         - 'codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f'
     '.github/workflows/code-quality-weekly.yml':
@@ -40,7 +39,6 @@ workflows:
         - 'actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9'
         - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
         - 'actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38'
-        - 'arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611'
         - 'oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6'
     '.github/workflows/git-pr-release.yaml':
         - 'actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803'
@@ -169,11 +167,6 @@ dependencies:
         repo_id: 496012378
         uses:
             - 'actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f'
-    'arduino/setup-task@b91d5d2c96a56797b48ac1e0e89220bf64044611':
-        ref: 'v2.0.0'
-        commit: 'sha1-b91d5d2c96a56797b48ac1e0e89220bf64044611'
-        owner_id: 379109
-        repo_id: 363589806
     'astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78':
         ref: 'v7.6.0'
         commit: 'sha1-37802adc94f370d6bfd71619e3f0bf239e1f3b78'

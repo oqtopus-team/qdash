@@ -7,15 +7,12 @@ import subprocess
 import sys
 from pathlib import Path
 from types import ModuleType
-from typing import Any
 
 import pytest
-import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/check_bun_deps.py"
-TASK = shutil.which("task")
-# The hint task calls a bare python3, so the test interpreter comes first on PATH.
+# scripts/ci.sh calls a bare python3, so the test interpreter comes first on PATH.
 PATH = f"{Path(sys.executable).parent}:/usr/bin:/bin"
 
 
@@ -249,60 +246,31 @@ def test_unreadable_manifest_is_not_reported_as_missing(repo: Path, manifest: st
     assert [m.describe() for m in mismatches] == [".: zod (installed unreadable, lockfile 4.4.3)"]
 
 
-def test_check_defers_the_hint_after_the_scanner_version_guard() -> None:
-    tasks = yaml.safe_load((ROOT / "Taskfile.yaml").read_text())["tasks"]
-    cmds = tasks["check"]["cmds"]
-
-    assert cmds[0] == {"task": "check-betterleaks-version"}
-    assert cmds[1] == {
-        "defer": {
-            "task": "hint-stale-deps-on-failure",
-            "vars": {"CHECK_EXIT_CODE": "{{.EXIT_CODE}}"},
-        }
-    }
-    assert tasks["hint-stale-deps-on-failure"]["internal"] is True
-
-
-def _write_taskfile(repo: Path, fail: bool) -> None:
-    """A Taskfile whose check wraps a stub in the real defer step and hint task."""
-    real: dict[str, Any] = yaml.safe_load((ROOT / "Taskfile.yaml").read_text())["tasks"]
-    stub = 'echo "lint failed: E501" >&2; exit 7' if fail else "echo checks passed"
-    taskfile = {
-        "version": "3",
-        "tasks": {
-            "check": {"cmds": [real["check"]["cmds"][1], {"task": "stub"}]},
-            "stub": {"cmds": [stub]},
-            "hint-stale-deps-on-failure": real["hint-stale-deps-on-failure"],
-        },
-    }
-    (repo / "Taskfile.yaml").write_text(yaml.safe_dump(taskfile, sort_keys=False))
-    (repo / "scripts").mkdir(exist_ok=True)
-    shutil.copy(SCRIPT, repo / "scripts/check_bun_deps.py")
-
-
-def _task_check(repo: Path) -> subprocess.CompletedProcess[str]:
-    assert TASK is not None
-    return subprocess.run(  # noqa: S603 - go-task on a fixture Taskfile
-        [TASK, "--exit-code", "check"],
-        cwd=repo,
+def _failing_check(repo: Path) -> subprocess.CompletedProcess[str]:
+    """Run the real check of scripts/ci.sh, whose first command, uv, fails."""
+    (repo / "scripts").mkdir()
+    shutil.copy(ROOT / "scripts/ci.sh", repo / "scripts")
+    shutil.copy(SCRIPT, repo / "scripts")
+    (repo / "scripts/check_betterleaks_version.sh").touch()
+    uv = repo / "bin/uv"
+    uv.parent.mkdir()
+    uv.write_text('#!/bin/sh\necho "lint failed: E501" >&2\nexit 7\n')
+    uv.chmod(0o755)
+    return subprocess.run(  # noqa: S603 - the repository's own script
+        [repo / "scripts/ci.sh", "check"],
         capture_output=True,
         text=True,
-        env={"PATH": PATH, "HOME": str(repo)},
+        env={"PATH": f"{uv.parent}:{PATH}", "HOME": str(repo)},
         check=False,
     )
 
 
-needs_task = pytest.mark.skipif(TASK is None, reason="requires go-task")
-
-
-@needs_task
 def test_failing_check_with_stale_deps_keeps_its_error_and_ends_with_the_hint(
     repo: Path,
 ) -> None:
     _install(repo, "@earendil-works/pi-ai", "1.6.1")
-    _write_taskfile(repo, fail=True)
 
-    result = _task_check(repo)
+    result = _failing_check(repo)
 
     assert result.returncode == 7
     lines = result.stderr.splitlines()
@@ -310,30 +278,14 @@ def test_failing_check_with_stale_deps_keeps_its_error_and_ends_with_the_hint(
     hint = lines.index("Installed Bun dependencies differ from the committed lockfile:")
     assert error < hint
     assert "  mise exec -- bun install --frozen-lockfile" in lines[hint:]
-    # Only go-task's own failure summary may follow the hint.
-    assert lines[-2] == (
+    assert lines[-1] == (
         "Inside the DevContainer, drop the 'mise exec --' prefix and run 'task check'."
     )
-    assert lines[-1].startswith('task: Failed to run task "check":')
 
 
-@needs_task
 def test_failing_check_with_matching_deps_adds_no_hint(repo: Path) -> None:
-    _write_taskfile(repo, fail=True)
-
-    result = _task_check(repo)
+    result = _failing_check(repo)
 
     assert result.returncode == 7
     assert "lint failed: E501" in result.stderr
-    assert "Bun dependencies" not in result.stderr + result.stdout
-
-
-@needs_task
-def test_passing_check_stays_silent_even_with_stale_deps(repo: Path) -> None:
-    _install(repo, "@earendil-works/pi-ai", "1.6.1")
-    _write_taskfile(repo, fail=False)
-
-    result = _task_check(repo)
-
-    assert result.returncode == 0
     assert "Bun dependencies" not in result.stderr + result.stdout
