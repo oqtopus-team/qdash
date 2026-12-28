@@ -32,6 +32,8 @@ interface NewScriptFormProps {
 function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
   const id = useId();
   const blankRadioRef = useRef<HTMLInputElement>(null);
+  // Batched notifications delay the pending render; the lock survives success while the dialog closes.
+  const creatingRef = useRef(false);
   const navigate = useNavigate();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -75,7 +77,8 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
 
   /**
    * Create the validated script and open it after success. A selected template that is not
-   * listed blocks the request and moves focus to the template choices.
+   * listed blocks the request and moves focus to the template choices. Submissions during a
+   * request or after success are ignored.
    */
   const submit = (data: NewMetricScriptFormData) => {
     setError(null);
@@ -83,6 +86,8 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
       blankRadioRef.current?.focus();
       return;
     }
+    if (creatingRef.current) return;
+    creatingRef.current = true;
     createMutation.mutate(
       { data: toMetricScriptCreateRequest(data) },
       {
@@ -92,8 +97,10 @@ function NewScriptForm({ onCancel, onCreated }: NewScriptFormProps) {
           onCreated();
           void navigate({ href: `/dashboards/scripts/${response.data.script_id}` });
         },
-        onError: (mutationError) =>
-          setError(getApiErrorMessage(mutationError, "Failed to create the script")),
+        onError: (mutationError) => {
+          creatingRef.current = false;
+          setError(getApiErrorMessage(mutationError, "Failed to create the script"));
+        },
       },
     );
   };

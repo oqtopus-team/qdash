@@ -26,6 +26,22 @@ vi.mock("@/client/metric-script/metric-script", () => ({
 
 vi.mock("@/components/ui/Toast", () => ({ useToast: () => ({ success: mocks.success }) }));
 
+interface MutationOptions {
+  onSuccess: (response: { data: { script_id: string } }) => void;
+  onError: (error: unknown) => void;
+  onSettled?: () => void;
+}
+
+/** Invoke mutation callbacks in the same order as the query client. */
+function settleMutation(options: MutationOptions, outcome: "success" | "error") {
+  if (outcome === "success") {
+    options.onSuccess({ data: { script_id: "ms_new" } });
+  } else {
+    options.onError({ response: { status: 409, data: { detail: "Script already exists" } } });
+  }
+  options.onSettled?.();
+}
+
 /** Render the dialog with its query client and router. */
 function renderDialog() {
   const onOpenChange = vi.fn();
@@ -142,10 +158,56 @@ describe("NewMetricScriptDialog", () => {
     });
   });
 
+  it("blocks duplicate submissions until the request settles", async () => {
+    const { rerender, client, onOpenChange } = renderDialog();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Script" } });
+    const form = screen.getByRole("button", { name: "Create script" }).closest("form");
+    if (!form) throw new Error("Form not found");
+    await act(async () => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+    rerender(
+      <QueryClientProvider client={client}>
+        <NewMetricScriptDialog open onOpenChange={onOpenChange} />
+      </QueryClientProvider>,
+    );
+    await act(async () => fireEvent.submit(form));
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks another submission after success while the form remains mounted", async () => {
+    mocks.mutate.mockImplementationOnce((_variables: unknown, options: MutationOptions) =>
+      settleMutation(options, "success"),
+    );
+    renderDialog();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Script" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create script" }));
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "Create script" })));
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+  });
+
+  it("blocks an in-flight request and allows retry after it fails", async () => {
+    renderDialog();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Script" } });
+    const form = screen.getByRole("button", { name: "Create script" }).closest("form");
+    if (!form) throw new Error("Form not found");
+    await act(async () => fireEvent.submit(form));
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+    const options: MutationOptions = mocks.mutate.mock.calls[0][1];
+    await act(async () => fireEvent.submit(form));
+    expect(mocks.mutate).toHaveBeenCalledTimes(1);
+    act(() => settleMutation(options, "error"));
+    expect(screen.getByRole("alert")).toHaveTextContent("Script already exists");
+    await act(async () => fireEvent.submit(form));
+    expect(mocks.mutate).toHaveBeenCalledTimes(2);
+  });
+
   it("clears an API error when a valid submission is retried", async () => {
-    mocks.mutate.mockImplementationOnce(
-      (_variables: unknown, options: { onError: (error: unknown) => void }) =>
-        options.onError({ response: { status: 409, data: { detail: "Script already exists" } } }),
+    mocks.mutate.mockImplementationOnce((_variables: unknown, options: MutationOptions) =>
+      settleMutation(options, "error"),
     );
     renderDialog();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Script" } });
@@ -157,9 +219,8 @@ describe("NewMetricScriptDialog", () => {
   });
 
   it("retains the name and displays an API error separately", async () => {
-    mocks.mutate.mockImplementation(
-      (_variables: unknown, options: { onError: (error: unknown) => void }) =>
-        options.onError({ response: { status: 409, data: { detail: "Script already exists" } } }),
+    mocks.mutate.mockImplementation((_variables: unknown, options: MutationOptions) =>
+      settleMutation(options, "error"),
     );
     renderDialog();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "ZX90" } });
@@ -171,11 +232,8 @@ describe("NewMetricScriptDialog", () => {
   });
 
   it("closes and navigates after success", async () => {
-    mocks.mutate.mockImplementation(
-      (
-        _variables: unknown,
-        options: { onSuccess: (response: { data: { script_id: string } }) => void },
-      ) => options.onSuccess({ data: { script_id: "ms_new" } }),
+    mocks.mutate.mockImplementation((_variables: unknown, options: MutationOptions) =>
+      settleMutation(options, "success"),
     );
     const { onOpenChange, navigate, client } = renderDialog();
     const invalidateQueries = vi.spyOn(client, "invalidateQueries");
@@ -317,9 +375,8 @@ describe("NewMetricScriptDialog", () => {
   });
 
   it("clears an API error when submission is blocked by an unavailable template", async () => {
-    mocks.mutate.mockImplementationOnce(
-      (_variables: unknown, options: { onError: (error: unknown) => void }) =>
-        options.onError({ response: { status: 409, data: { detail: "Script already exists" } } }),
+    mocks.mutate.mockImplementationOnce((_variables: unknown, options: MutationOptions) =>
+      settleMutation(options, "error"),
     );
     const { rerender, client, onOpenChange } = renderDialog();
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Script" } });
@@ -377,7 +434,7 @@ describe("NewMetricScriptDialog", () => {
     });
   });
 
-  it("accepts maximum lengths and trims surrounding spaces before validating", async () => {
+  it("accepts values at the maximum lengths", async () => {
     renderDialog();
     const name = "x".repeat(120);
     const description = "d".repeat(2000);
@@ -386,13 +443,19 @@ describe("NewMetricScriptDialog", () => {
     fireEvent.click(screen.getByRole("button", { name: "Create script" }));
     await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
     expect(mocks.mutate.mock.calls[0][0].data).toMatchObject({ name, description });
+  });
+
+  it("trims surrounding spaces before validating maximum lengths", async () => {
+    renderDialog();
+    const name = "x".repeat(120);
+    const description = "d".repeat(2000);
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: ` ${name} ` } });
     fireEvent.change(screen.getByLabelText("Description"), {
       target: { value: ` ${description} ` },
     });
     fireEvent.click(screen.getByRole("button", { name: "Create script" }));
-    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(2));
-    expect(mocks.mutate.mock.calls[1][0].data).toMatchObject({ name, description });
+    await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
+    expect(mocks.mutate.mock.calls[0][0].data).toMatchObject({ name, description });
   });
 
   it("refuses an overlong description and associates the error", async () => {
@@ -408,9 +471,8 @@ describe("NewMetricScriptDialog", () => {
   });
 
   it("clears a previous API error on an invalid submission", async () => {
-    mocks.mutate.mockImplementation(
-      (_variables: unknown, options: { onError: (error: unknown) => void }) =>
-        options.onError({ response: { status: 409, data: { detail: "Script already exists" } } }),
+    mocks.mutate.mockImplementation((_variables: unknown, options: MutationOptions) =>
+      settleMutation(options, "error"),
     );
     renderDialog();
     const name = screen.getByLabelText("Name");
