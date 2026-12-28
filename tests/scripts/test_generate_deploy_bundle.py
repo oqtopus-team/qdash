@@ -25,7 +25,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = "scripts/generate_deploy_bundle.py"
 OVERLAYS = ("qm", "qibocal-emulator", "tergite-emulator")
 GENERATED = ["compose.yaml", *(f"compose.{name}.yaml" for name in OVERLAYS)]
-BUNDLE = {".env.example", "README.md", "compose.mcp-access.yaml", *GENERATED}
+BUNDLE = {".env.example", "README.md", *GENERATED}
 RELEASE = "1.13.0"
 QM_SETTINGS = {"QM_HOST": "qop.example", "QM_CLUSTER_NAME": "lab", "QM_STATE_DIR": "./quam"}
 CORE_IMAGES = {"qdash-ui", "qdash-api", "qdash-workflow", "qdash-metric-runner"}
@@ -228,21 +228,20 @@ def test_the_bundle_pins_the_release_and_holds_no_secret(installation: Path) -> 
     assert values == {"", "change-me"}
 
 
-def test_mcp_access_overlay_is_loopback_only(installation: Path) -> None:
-    compose = render(
-        installation,
-        "-f",
-        "compose.yaml",
-        "-f",
-        "compose.mcp-access.yaml",
-        QDASH_CF_MCP_HOST="mcp.example.org",
-        CLIENT_URL="https://lab.example.org",
-    )
-    service = compose["services"]["mcp-access"]
-    assert service["image"] == f"ghcr.io/oqtopus-team/qdash-agent-runtime:{RELEASE}"
-    assert service["ports"][0]["host_ip"] == "127.0.0.1"
-    assert service["environment"]["QDASH_MCP_ACCESS_HOST"] == "mcp.example.org"
-    assert "QDASH_API_TOKEN" not in service["environment"]
+def test_remote_mcp_reuses_the_agent_profile_and_web_origin(installation: Path) -> None:
+    settings = {
+        "CLIENT_URL": "https://lab.example.org",
+        "QDASH_CF_ISSUER": "https://lab.cloudflareaccess.com",
+        "QDASH_CF_WEB_AUD": "a" * 64,
+        "QDASH_CF_MCP_AUD": "b" * 64,
+    }
+    services = render(installation, "--profile", "agent", **settings)["services"]
+    api = services["api"]["environment"]
+    runtime = services["agent-runtime"]
+    assert settings.items() <= api.items()
+    assert runtime["environment"]["QDASH_WEB_URL"] == settings["CLIENT_URL"]
+    assert runtime["environment"]["QDASH_CF_MCP_AUD"] == settings["QDASH_CF_MCP_AUD"]
+    assert not runtime.get("ports")
 
 
 def test_the_pinned_version_is_a_tag_the_release_publishes() -> None:

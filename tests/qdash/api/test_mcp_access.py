@@ -28,9 +28,9 @@ def signing_key(monkeypatch: pytest.MonkeyPatch) -> Iterator[rsa.RSAPrivateKey]:
         "ISSUER": ISSUER,
         "WEB_AUD": WEB,
         "MCP_AUD": MCP,
-        "MCP_HOST": "mcp.example.org",
     }.items():
         monkeypatch.setenv("QDASH_CF_" + key, value)
+    monkeypatch.setenv("CLIENT_URL", "https://lab.example.org/")
     private = rsa.generate_private_key(public_exponent=65537, key_size=2048)
     with patch.object(cloudflare_access, "_keys") as keys:
         keys.return_value.get_signing_key_from_jwt.return_value.key = private.public_key()
@@ -46,6 +46,21 @@ def assertion(key: rsa.RSAPrivateKey, audience: str, **changes: Any) -> str:
         "exp": 4102444800,
     }
     return jwt.encode({**claims, **changes}, key, algorithm="RS256")
+
+
+def test_access_uses_existing_public_origin(
+    signing_key: rsa.RSAPrivateKey, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    config = cloudflare_access.access_config()
+    assert config and config.host == "lab.example.org"
+    for invalid in [
+        "",
+        "http://lab.example.org",
+        "https://u@lab.example.org",
+        "https://lab.example.org/path",
+    ]:
+        monkeypatch.setenv("CLIENT_URL", invalid)
+        assert cloudflare_access.access_config() is None
 
 
 def test_only_verified_user_for_a_single_application(

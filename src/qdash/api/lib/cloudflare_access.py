@@ -22,18 +22,19 @@ class AccessConfig:
 
 def access_config() -> AccessConfig | None:
     """Incomplete configuration disables both enrollment and delegated access."""
-    issuer, web, mcp, host = (
-        os.getenv("QDASH_CF_" + key, "").strip()
-        for key in ("ISSUER", "WEB_AUD", "MCP_AUD", "MCP_HOST")
+    issuer, web, mcp = (
+        os.getenv("QDASH_CF_" + key, "").strip() for key in ("ISSUER", "WEB_AUD", "MCP_AUD")
     )
+    public_url = os.getenv("CLIENT_URL", "").strip().lower()
+    origin = re.fullmatch(r"https://([a-z0-9-]+(?:\.[a-z0-9-]+)+)/?", public_url)
     if (
         not re.fullmatch(r"https://[a-z0-9-]+\.cloudflareaccess\.com", issuer)
         or not all(re.fullmatch("[a-f0-9]{64}", aud) for aud in (web, mcp))
         or web == mcp
-        or not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", host)
+        or not origin
     ):
         return None
-    return AccessConfig(issuer, web, mcp, host)
+    return AccessConfig(issuer, web, mcp, origin[1])
 
 
 @lru_cache(maxsize=4)

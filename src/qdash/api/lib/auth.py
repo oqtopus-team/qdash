@@ -156,7 +156,7 @@ def _authenticated_user(
     if token.startswith(MCP_PREFIX):
         # Recheck expiry, account status and revocation on every delegated read.
         identity = verified_identity(token.removeprefix(MCP_PREFIX), web=False)
-        record = MongoUserRepository().find_one({"mcp_access_identity": identity.key})
+        record = MongoUserRepository().find_one({"cloudflare_access_identity": identity.key})
         if record is None or record.must_change_password:
             raise HTTPException(
                 status_code=403, detail="Link your account in Settings > Agent Integration"

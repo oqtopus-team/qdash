@@ -3,7 +3,7 @@ import type { AddressInfo } from "node:net";
 
 import {
   codeModeByEnv,
-  createQDashMcpHandler,
+  createRuntimeMcpHandler,
   feedbackByEnv,
   isMcpRequestTarget,
   isWebUrl,
@@ -56,7 +56,7 @@ const runtime = await SharedRuntime.create();
 console.log(`[agent-runtime] tools: ${runtime.listToolNames().join(", ")}`);
 
 // The remote MCP endpoint (packages/qdash-mcp). Its callers are QDash users: each request
-// carries the user's own QDash bearer token, which QDash at QDASH_BASE_URL checks. The
+// carries a QDash bearer at /mcp or an Access assertion at /mcp/<project-id>. The
 // runtime bearer secret is neither required nor accepted there.
 const QDASH_BASE_URL = process.env.QDASH_BASE_URL?.trim();
 // QDASH_WEB_URL, the browser-facing address, is read once here for links in tool results;
@@ -78,8 +78,9 @@ const MCP_ENABLE_FEEDBACK = feedbackByEnv(process.env);
 // opts out.
 const MCP_ENABLE_TELEMETRY = telemetryByEnv(process.env);
 const mcp = QDASH_BASE_URL
-  ? createQDashMcpHandler({
+  ? createRuntimeMcpHandler({
       baseUrl: QDASH_BASE_URL,
+      enableAccess: Boolean(process.env.QDASH_CF_MCP_AUD?.trim()),
       ...(MCP_WEB_URL_VALID ? { webUrl: QDASH_WEB_URL } : {}),
       ...(MCP_ENVIRONMENT.environment ? { environment: MCP_ENVIRONMENT.environment } : {}),
       enableWrites: MCP_ENABLE_WRITES,
@@ -241,14 +242,14 @@ function handleMcp(req: IncomingMessage, res: ServerResponse): void {
 }
 
 // Health and the remote MCP endpoint are the only routes open without the runtime
-// bearer; /mcp requires the caller's own QDash bearer instead. Every other route is
+// bearer; MCP authenticates the caller through the QDash API. Every other route is
 // refused before its body is read when the runtime bearer is missing or wrong.
 const server = createServer((req, res) => {
   if (req.method === "GET" && req.url === "/health") {
     sendHealth(res);
     return;
   }
-  if (isMcpRequestTarget(req.url)) {
+  if (isMcpRequestTarget(req.url) || req.url?.startsWith("/mcp/")) {
     handleMcp(req, res);
     return;
   }

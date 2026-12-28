@@ -16,11 +16,11 @@ runs in two modes:
   QDash client configuration, the same `~/.config/qdash/config.toml` profiles pi CLI and the SDKs
   use.
 
-For browser login in Codex, see the [Cloudflare Managed OAuth overlay](../../deploy/README.md#optional-read-only-mcp-with-cloudflare-managed-oauth).
-It runs a separate `serve` process with `QDASH_MCP_ACCESS_HOST` set. On this listener,
-`/mcp/<project-id>` selects a project and `/mcp` uses the account default. Both accept
-only a Cloudflare assertion verified by the private QDash API. The regular bearer endpoint
-and local stdio configuration below are independent of that listener.
+For browser login in Codex, see [Cloudflare Managed OAuth](../../deploy/README.md#optional-read-only-mcp-with-cloudflare-managed-oauth).
+The Agent Runtime serves a read-only catalog at `/mcp/<project-id>` on the existing web host.
+The private QDash API verifies the signed Access assertion and checks project membership.
+The exact `/mcp` path keeps its regular QDash bearer authentication. Standalone `serve` and
+local stdio do not use this OAuth integration.
 
 The server keeps no tool code of its own. It offers the tools of
 [`@oqtopus-team/pi-qdash`](../pi-qdash/), the same definitions and handlers that pi CLI and

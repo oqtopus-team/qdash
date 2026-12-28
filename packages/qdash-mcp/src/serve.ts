@@ -44,7 +44,6 @@ Serve QDash's MCP tools and skills over Streamable HTTP at /mcp, with a health c
 
 Environment:
   QDASH_BASE_URL       The QDash API, such as http://127.0.0.1:5714/api (required)
-  QDASH_MCP_ACCESS_HOST  Dedicated Cloudflare Access hostname (assertions only, read-only)
   QDASH_WEB_URL        The QDash web UI, for links in tool results
   ENV                  The name of this QDash environment, such as staging, shown to clients
   QDASH_MCP_READ_ONLY  1 or true offers the read-only tools, plus qdash_give_feedback unless
@@ -60,7 +59,6 @@ export interface ServeConfig {
   readonly port: number;
   readonly baseUrl: string;
   readonly webUrl?: string;
-  readonly accessHost?: string;
   readonly environment?: string;
   readonly enableWrites: boolean;
   readonly enableCodeMode: boolean;
@@ -84,10 +82,6 @@ export function parseServeArgs(argv: readonly string[], env: Environment): Serve
   // The messages name the variable only: a value may hold a credential pasted by mistake.
   const baseUrl = env.QDASH_BASE_URL?.trim();
   if (!baseUrl) return error("QDASH_BASE_URL is required: set it to the QDash API's address");
-  const accessHost = env.QDASH_MCP_ACCESS_HOST?.trim();
-  if (accessHost && !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/.test(accessHost)) {
-    return error("QDASH_MCP_ACCESS_HOST must be a hostname");
-  }
   const webUrl = env.QDASH_WEB_URL?.trim();
   if (!isHttpUrl(baseUrl)) {
     return error("QDASH_BASE_URL must be an http:// or https:// URL without credentials");
@@ -109,13 +103,12 @@ export function parseServeArgs(argv: readonly string[], env: Environment): Serve
       host: listenArgs.host ?? DEFAULT_SERVE_HOST,
       port: listenArgs.port ?? DEFAULT_SERVE_PORT,
       baseUrl,
-      ...(accessHost ? { accessHost } : {}),
       ...(webUrl ? { webUrl } : {}),
       ...(environment ? { environment } : {}),
-      enableWrites: !accessHost && !readOnlyByEnv(env),
+      enableWrites: !readOnlyByEnv(env),
       enableCodeMode: codeModeByEnv(env),
-      enableFeedback: !accessHost && feedbackByEnv(env),
-      enableTelemetry: !accessHost && telemetryByEnv(env),
+      enableFeedback: feedbackByEnv(env),
+      enableTelemetry: telemetryByEnv(env),
     },
   };
 }
@@ -159,39 +152,16 @@ export async function startServer(
     baseUrl: config.baseUrl,
     ...(config.webUrl ? { webUrl: config.webUrl } : {}),
     ...(config.environment ? { environment: config.environment } : {}),
-    enableWrites: !config.accessHost && config.enableWrites,
+    enableWrites: config.enableWrites,
     enableCodeMode: config.enableCodeMode,
-    enableFeedback: !config.accessHost && config.enableFeedback,
-    enableTelemetry: !config.accessHost && config.enableTelemetry,
+    enableFeedback: config.enableFeedback,
+    enableTelemetry: config.enableTelemetry,
     ...options.assets,
     log,
     ...(options.logEvent ? { logEvent: options.logEvent } : {}),
   });
   let stopping: Promise<void> | undefined;
   const server = createServer((req, res) => {
-    if (config.accessHost && req.url !== "/health") {
-      // The client bearer is opaque. Only the signed assertion belongs at the API,
-      // which verifies the issuer, MCP audience and active account on each read.
-      const path = /^\/mcp(?:\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127}))?$/.exec(req.url ?? "");
-      if (!path || req.headers.host !== config.accessHost) {
-        res.writeHead(404).end();
-        return;
-      }
-      const assertion = req.headers["cf-access-jwt-assertion"];
-      if (
-        typeof assertion !== "string" ||
-        !/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+$/.test(assertion)
-      ) {
-        res.writeHead(401).end();
-        return;
-      }
-      req.headers.authorization = `Bearer cfmcp.${assertion}`;
-      delete req.headers["cf-access-jwt-assertion"];
-      delete req.headers.cookie;
-      delete req.headers["x-project-id"];
-      if (path[1]) req.headers["x-project-id"] = path[1];
-      req.url = "/mcp";
-    }
     if (isMcpRequestTarget(req.url)) {
       void mcp.handle(req, res);
       return;

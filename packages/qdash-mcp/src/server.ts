@@ -446,3 +446,67 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     },
   };
 }
+
+/** Serve both authentication modes on the existing runtime port, with separate tool catalogs. */
+export function createRuntimeMcpHandler(
+  options: QDashMcpOptions & { enableAccess: boolean },
+): QDashMcpHandler {
+  const standard = createQDashMcpHandler(options);
+  const host = options.webUrl
+    ?.match(/^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)\/?$/i)?.[1]
+    ?.toLowerCase();
+  const access =
+    options.enableAccess && host
+      ? createQDashMcpHandler({
+          ...options,
+          verifyCaller: true,
+          enableWrites: false,
+          enableFeedback: false,
+          enableTelemetry: false,
+        })
+      : undefined;
+  return {
+    get active() {
+      return standard.active + (access?.active ?? 0);
+    },
+    get sessions() {
+      return standard.sessions;
+    },
+    drain() {
+      standard.drain();
+      access?.drain();
+    },
+    async close() {
+      await Promise.all([standard.close(), access?.close()]);
+    },
+    async handle(req, res) {
+      if (isMcpRequestTarget(req.url)) {
+        if (/^Bearer +cfmcp\./i.test(req.headers.authorization ?? "")) {
+          res.writeHead(403).end();
+          return;
+        }
+        return standard.handle(req, res);
+      }
+      const project = /^\/mcp\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/.exec(req.url ?? "")?.[1];
+      if (!access || !project || req.headers.host?.toLowerCase() !== host) {
+        res.writeHead(404).end();
+        return;
+      }
+      // Only the private API verifies this assertion. Ignore client credentials and project headers.
+      const assertion = req.headers["cf-access-jwt-assertion"];
+      if (
+        typeof assertion !== "string" ||
+        !/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+$/.test(assertion)
+      ) {
+        res.writeHead(401).end();
+        return;
+      }
+      req.headers.authorization = `Bearer cfmcp.${assertion}`;
+      delete req.headers["cf-access-jwt-assertion"];
+      delete req.headers.cookie;
+      req.headers["x-project-id"] = project;
+      req.url = MCP_PATH;
+      return access.handle(req, res);
+    },
+  };
+}

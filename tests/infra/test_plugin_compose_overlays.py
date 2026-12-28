@@ -163,7 +163,7 @@ def test_every_plugin_overlay_is_covered() -> None:
 
 def test_deploy_holds_exactly_the_published_overlays() -> None:
     shipped = {path.name for path in DEPLOY_DIR.glob("compose.*.yaml")} - {"compose.build.yaml"}
-    assert shipped == {"compose.mcp-access.yaml", *(f"compose.{name}.yaml" for name in PUBLISHED)}
+    assert shipped == {f"compose.{name}.yaml" for name in PUBLISHED}
 
 
 @pytest.mark.parametrize("name", PUBLISHED)

@@ -151,7 +151,6 @@ def bundle_files(root: Path, version: str | None) -> dict[str, str]:
         env_example = _replace_once(env_example, UNPINNED_VERSION, pinned, ENV_EXAMPLE)
     return {
         **compose_files(root),
-        "compose.mcp-access.yaml": _read(root, "deploy/compose.mcp-access.yaml"),
         ".env.example": env_example,
         "README.md": _read(root, README),
     }

@@ -27,6 +27,7 @@ export {
 export { getQDashPrompt, promptTexts, QDASH_PROMPTS } from "./prompts.ts";
 export {
   createQDashMcpHandler,
+  createRuntimeMcpHandler,
   isMcpRequestTarget,
   MCP_PATH,
   type QDashMcpHandler,

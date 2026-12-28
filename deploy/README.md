@@ -8,7 +8,6 @@ bundle, `qdash-deploy_X.Y.Z.tar.gz`:
 | File | Purpose |
 | --- | --- |
 | `compose.yaml` | The QDash services, all from published images |
-| `compose.mcp-access.yaml` | Optional read-only MCP listener for Cloudflare Managed OAuth |
 | `.env.example` | Settings to copy to `.env`, with `QDASH_VERSION` pinned to the release |
 | `compose.qm.yaml`, `compose.qibocal-emulator.yaml`, `compose.tergite-emulator.yaml` | Optional [emulator](#try-an-emulator-plugin-backend) and [Quantum Machines](#connect-a-quantum-machines-cluster) backends |
 | `README.md` | This guide |
@@ -158,44 +157,40 @@ Without the `agent` profile, QDash runs normally; only the Agent features are un
 
 ## Optional read-only MCP with Cloudflare Managed OAuth
 
-Use the bundled `compose.mcp-access.yaml` overlay with a matching QDash API, UI and agent
-runtime image. Keep the existing web application and service-token policies unchanged.
+Keep the existing HTTPS origin, DNS, Tunnel, published port and Caddy routes. The Agent
+Runtime serves both the existing bearer endpoint at `/mcp` and a separate, stateless read-only
+tool catalog at `/mcp/<project-id>`. Users need a browser and an OAuth-capable MCP client.
+They do not install QDash or configure API tokens or Cloudflare service credentials.
 
-1. Protect the web host and a separate MCP host with **two different** Cloudflare Access
-   applications in the same Zero Trust account. Reuse your email allow policy on the MCP
-   application. Enable [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/)
-   and localhost and loopback callbacks for Codex there. Keep device authorization off.
-2. Set these public identifiers in the deployment's `.env`. Use each application's own AUD tag.
-   Use distinct applications for each QDash instance.
+1. Keep the web Access application and its policies. In the same Cloudflare account, create
+   a second self-hosted application for **only** `<existing-host>/mcp/*`. Explicitly attach
+   the existing user Allow policy. More specific [Access paths](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)
+   do not inherit the parent policy. Enable [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/)
+   and localhost and loopback callbacks for Codex on this application. Preserve the Host and
+   signed assertion headers. Keep the API private and allow it to fetch the issuer's signing keys.
+2. Keep the existing `ENV` and `CLIENT_URL` (an HTTPS origin such as `https://lab.example.org`).
+   Include `agent` in the existing `COMPOSE_PROFILES`. Add three public identifiers to the
+   same `.env` for each instance. Use distinct web and MCP applications for each instance.
 
-   | Variable | Example or value |
-   | --- | --- |
-   | `QDASH_CF_ISSUER` | `https://your-team.cloudflareaccess.com` |
-   | `QDASH_CF_WEB_AUD` | Web Access application's AUD |
-   | `QDASH_CF_MCP_AUD` | MCP Access application's AUD |
-   | `QDASH_CF_MCP_HOST` | `lab-mcp.example.org` |
-   | `CLIENT_URL` | `https://lab-qdash.example.org` |
-
-3. Include the overlay on Compose commands. For a checkout build, also use the build
-   overlay and set `QDASH_MCP_ACCESS_IMAGE` to your local agent runtime image.
-
-   ```bash
-   docker compose -f compose.yaml -f compose.mcp-access.yaml up -d api caddy mcp-access
+   ```dotenv
+   QDASH_CF_ISSUER=https://your-team.cloudflareaccess.com
+   QDASH_CF_WEB_AUD=<web-application-audience>
+   QDASH_CF_MCP_AUD=<mcp-application-audience>
    ```
 
-4. Route the protected MCP hostname through the host-network Tunnel to
-   `http://127.0.0.1:18765` (override with `QDASH_CF_MCP_PORT`). Preserve the public Host header
-   and the signed Access assertion. Keep the API private to the Compose network. Allow the
-   API to fetch the team's HTTPS signing keys. Never log assertions or authentication headers.
-5. In **Settings → Agent Integration**, link an existing account and verify the project with
-   Codex. Test denial with an unlinked account and after disconnecting.
+3. Run the usual `mise run deploy` from a checkout, or `docker compose up -d` with matching
+   published images. No extra Compose file is needed.
+4. Before rollout, check that unauthenticated requests to `/mcp/<project-id>` receive an OAuth
+   challenge (401 with discovery metadata), that discovery succeeds and that a current service
+   client can still use the exact `/mcp` path. In **Settings → Agent Integration**, link the
+   signed-in account, copy the command and approve Codex in the browser with a regular member's
+   email. Check a chip read, project denial and revocation. Never log assertions or tokens.
 
-The API verifies the web audience for linking and the MCP audience for reads. The unique
-user index binds the verified issuer and subject. No email matching, API token export or new
-QDash account is involved. The MCP listener exposes read-only tools without feedback or usage
-reporting. Each API read checks the account link and the existing project permissions.
-To disable, remove the MCP route, stop `mcp-access`, unset the four `QDASH_CF_*` identifiers
-and recreate the API. Existing links remain stored until disconnected.
+The API links a verified web issuer and subject to one QDash user. Each delegated read verifies
+the MCP audience, link, account and project access. The client cannot override the project with
+a header. Feedback, usage reporting and write tools are disabled on this route. To disable OAuth,
+unset the three identifiers and redeploy, then remove the path application. Existing links remain
+stored until disconnected.
 
 ## Try an Emulator Plugin Backend
 

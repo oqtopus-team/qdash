@@ -63,24 +63,24 @@ class MongoUserRepository:
         """
         return UserDocument.find_one(query).run()
 
-    def link_mcp_identity(self, user_id: str, identity: str) -> bool:
+    def link_cloudflare_identity(self, user_id: str, identity: str) -> bool:
         """Atomic, idempotent assignment. The partial unique index prevents double claims."""
         try:
             result = UserDocument.get_collection().update_one(
                 {
                     "user_id": user_id,
                     "disabled": {"$ne": True},
-                    "mcp_access_identity": {"$in": [None, identity]},
+                    "cloudflare_access_identity": {"$in": [None, identity]},
                 },
-                {"$set": {"mcp_access_identity": identity}},
+                {"$set": {"cloudflare_access_identity": identity}},
             )
         except DuplicateKeyError:
             return False
         return bool(result.matched_count)
 
-    def unlink_mcp_identity(self, user_id: str) -> None:
+    def unlink_cloudflare_identity(self, user_id: str) -> None:
         UserDocument.get_collection().update_one(
-            {"user_id": user_id}, {"$unset": {"mcp_access_identity": ""}}
+            {"user_id": user_id}, {"$unset": {"cloudflare_access_identity": ""}}
         )
 
     def get_default_project_id(self, username: str) -> str | None:
