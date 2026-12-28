@@ -163,6 +163,17 @@ export function buildPiPrompt(connection: AgentConnection): string {
   );
 }
 
+/** Prompt that checks a finished setup, in Pi or in an MCP client, with reads only. */
+export function buildVerifyPrompt(): string {
+  return [
+    "Check that this agent is connected to QDash. Only read: make no writes, change no configuration, and print no tokens or secrets.",
+    "",
+    "1. Check that the QDash skills are available. In Pi, confirm that the qdash skill is loaded. In an MCP client, read the resource qdash://skills/qdash.",
+    "2. Make a single read-only qdash_list_chips call.",
+    "3. Report whether each step worked and which chips you found. If a step failed, show the error and suggest a fix, but do not apply it.",
+  ].join("\n");
+}
+
 /** The steps that run `qdash-mcp` over stdio from the desktop client's `configPath`. */
 function stdioSteps(connection: AgentConnection, configPath: string): string {
   const { apiUrl, projectId, mode } = connection;
@@ -189,30 +200,6 @@ function stdioSteps(connection: AgentConnection, configPath: string): string {
 
 /** The Remote MCP and local stdio clients, in tab order. */
 export const MCP_AGENTS = [
-  {
-    id: "claude-code",
-    label: "Claude Code",
-    transport: "Streamable HTTP",
-    configPath: ".mcp.json",
-    note: "Claude Code expands environment variables in the headers when it connects, so the file holds only their names.",
-    buildPrompt: (connection) =>
-      paragraphs(
-        'Add the QDash Remote MCP server to Claude Code as "qdash".',
-        connectionSection(connection, `MCP endpoint (Streamable HTTP): ${connection.mcpUrl}`),
-        SECRET_RULES,
-        `Merge this entry into the project's .mcp.json:\n\n${json({
-          mcpServers: {
-            qdash: {
-              type: "http",
-              url: connection.mcpUrl,
-              headers: headerReferences(connection, (name) => `\${${name}}`),
-            },
-          },
-        })}`,
-        "If you use `claude mcp add --transport http --scope project` instead, put each --header in single quotes so the shell does not replace ${QDASH_API_TOKEN} with its value.",
-        MCP_VERIFY,
-      ),
-  },
   {
     id: "codex",
     label: "Codex (CLI & App)",
@@ -241,6 +228,30 @@ export const MCP_AGENTS = [
         MCP_VERIFY,
       );
     },
+  },
+  {
+    id: "claude-code",
+    label: "Claude Code",
+    transport: "Streamable HTTP",
+    configPath: ".mcp.json",
+    note: "Claude Code expands environment variables in the headers when it connects, so the file holds only their names.",
+    buildPrompt: (connection) =>
+      paragraphs(
+        'Add the QDash Remote MCP server to Claude Code as "qdash".',
+        connectionSection(connection, `MCP endpoint (Streamable HTTP): ${connection.mcpUrl}`),
+        SECRET_RULES,
+        `Merge this entry into the project's .mcp.json:\n\n${json({
+          mcpServers: {
+            qdash: {
+              type: "http",
+              url: connection.mcpUrl,
+              headers: headerReferences(connection, (name) => `\${${name}}`),
+            },
+          },
+        })}`,
+        "If you use `claude mcp add --transport http --scope project` instead, put each --header in single quotes so the shell does not replace ${QDASH_API_TOKEN} with its value.",
+        MCP_VERIFY,
+      ),
   },
   {
     id: "opencode",

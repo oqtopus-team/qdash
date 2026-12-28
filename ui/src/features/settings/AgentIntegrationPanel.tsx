@@ -13,6 +13,7 @@ import { copyText } from "@/lib/utils/clipboard";
 
 import {
   buildPiPrompt,
+  buildVerifyPrompt,
   isRemoteHttpsOrigin,
   MCP_AGENTS,
   resolveEndpoints,
@@ -66,24 +67,31 @@ function CopyButton({ text, label, ariaLabel, className }: CopyButtonProps) {
   );
 }
 
-/** A read-only setup prompt with its copy button. */
-function SetupPrompt({ agent, prompt }: { agent: string; prompt: string }) {
+interface PromptBlockProps {
+  title: string;
+  /** Who or what the prompt is for, which tells the prompts of the page apart. */
+  subject: string;
+  prompt: string;
+}
+
+/** A read-only prompt with its copy button. */
+function PromptBlock({ title, subject, prompt }: PromptBlockProps) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-medium">Setup prompt</h3>
+        <h3 className="text-sm font-medium">{title}</h3>
         {/* Keyed, so a changed prompt does not keep the confirmation of the previous one. */}
         <CopyButton
           key={prompt}
           text={prompt}
           label="Copy prompt"
-          ariaLabel={`Copy prompt for ${agent}`}
+          ariaLabel={`Copy prompt for ${subject}`}
           className="btn-primary btn-sm"
         />
       </div>
       <pre
         role="region"
-        aria-label={`Setup prompt for ${agent}`}
+        aria-label={`${title} for ${subject}`}
         // Focusable, so the keyboard can scroll it.
         tabIndex={0}
         className="max-h-80 overflow-auto rounded-box border border-base-300 bg-base-100 p-4 font-mono text-xs whitespace-pre-wrap break-words"
@@ -140,7 +148,7 @@ function PiCard({ connection }: { connection: AgentConnection }) {
           skills automatically, and asks you to approve writes in the terminal. It does not need
           MCP.
         </p>
-        <SetupPrompt agent="Pi" prompt={buildPiPrompt(connection)} />
+        <PromptBlock title="Setup prompt" subject="Pi" prompt={buildPiPrompt(connection)} />
         <a
           href={PI_DOCS_URL}
           target="_blank"
@@ -156,7 +164,7 @@ function PiCard({ connection }: { connection: AgentConnection }) {
 
 function RemoteMcpCard({ connection }: { connection: AgentConnection }) {
   const mcp = useFeatureAvailability("mcp");
-  const [agentId, setAgentId] = useState<McpAgentId>("claude-code");
+  const [agentId, setAgentId] = useState<McpAgentId>("codex");
   const panelId = useId();
   const endpointId = useId();
   const agent = MCP_AGENTS.find((item) => item.id === agentId) ?? MCP_AGENTS[0];
@@ -227,10 +235,19 @@ function RemoteMcpCard({ connection }: { connection: AgentConnection }) {
             </p>
             <p>{agent.note}</p>
           </div>
-          <SetupPrompt agent={agent.label} prompt={agent.buildPrompt(connection)} />
+          <PromptBlock
+            title="Setup prompt"
+            subject={agent.label}
+            prompt={agent.buildPrompt(connection)}
+          />
         </div>
 
         <ul className="list-disc space-y-1 pl-4 text-xs text-base-content/60">
+          <li>
+            To connect to multiple QDash environments, register each one under a distinct server
+            name (for example <code>qdash-prod</code> and <code>qdash-staging</code>) with its own
+            token environment variable.
+          </li>
           <li>
             QDash workflow skills are served as MCP resources (<code>qdash://skills/...</code>).
             Reviewed write tools need a client that supports MCP Form Elicitation.
@@ -241,6 +258,27 @@ function RemoteMcpCard({ connection }: { connection: AgentConnection }) {
             not OAuth 2.1.
           </li>
         </ul>
+      </div>
+    </section>
+  );
+}
+
+function VerifyCard() {
+  return (
+    <section className="card bg-base-200 shadow-sm" aria-labelledby="agent-integration-verify">
+      <div className="card-body gap-4">
+        <h2 id="agent-integration-verify" className="card-title">
+          Verify connection
+        </h2>
+        <p className="text-sm text-base-content/70">
+          After setup, paste this read-only prompt into Pi or your MCP client to check that it
+          reaches QDash.
+        </p>
+        <PromptBlock
+          title="Verification prompt"
+          subject="connection check"
+          prompt={buildVerifyPrompt()}
+        />
       </div>
     </section>
   );
@@ -342,6 +380,7 @@ export function AgentIntegrationPanel({ onOpenApiTokenTab }: AgentIntegrationPan
 
       <PiCard connection={connection} />
       <RemoteMcpCard connection={connection} />
+      <VerifyCard />
     </div>
   );
 }

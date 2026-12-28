@@ -71,6 +71,43 @@ QDash address (for example `https://qdash.example.com`) and `<project ID>` with 
 copy the pre-filled version from **Settings → Agent Integration**.
 
 <Tabs>
+<TabItem label="Codex (CLI & App)">
+
+Codex CLI and the Codex desktop app share `~/.codex/config.toml` and read tokens and optional
+Cloudflare Access headers directly from environment variables.
+
+```toml title="~/.codex/config.toml"
+[mcp_servers.qdash]
+url = "<QDash URL>/mcp"
+bearer_token_env_var = "QDASH_API_TOKEN"
+http_headers = { "X-Project-Id" = "<project ID>" }
+```
+
+<Collapsible title="Behind Cloudflare Access">
+
+```toml title="~/.codex/config.toml"
+[mcp_servers.qdash]
+url = "<QDash URL>/mcp"
+bearer_token_env_var = "QDASH_API_TOKEN"
+http_headers = { "X-Project-Id" = "<project ID>" }
+env_http_headers = { "CF-Access-Client-Id" = "CF_ACCESS_CLIENT_ID", "CF-Access-Client-Secret" = "CF_ACCESS_CLIENT_SECRET" }
+```
+
+</Collapsible>
+
+Or paste this prompt into Codex:
+
+```text
+Add the QDash Remote MCP server as "qdash" in ~/.codex/config.toml using Streamable HTTP at
+<QDash URL>/mcp, with bearer_token_env_var = "QDASH_API_TOKEN" and
+http_headers = { "X-Project-Id" = "<project ID>" }. If this instance is behind Cloudflare Access,
+also set env_http_headers for CF-Access-Client-Id ("CF_ACCESS_CLIENT_ID") and
+CF-Access-Client-Secret ("CF_ACCESS_CLIENT_SECRET"). Never write token or secret values into any
+file. Reload MCP, read the qdash://skills/qdash resource, and verify access with one read-only
+qdash_list_chips call. Make no writes.
+```
+
+</TabItem>
 <TabItem label="Claude Code">
 
 Claude Code connects directly to `<QDash URL>/mcp` over Streamable HTTP and expands `${VAR}` in
@@ -120,43 +157,6 @@ Add the QDash Remote MCP server as "qdash" in this project's .mcp.json using Str
 "X-Project-Id: <project ID>". If this instance is behind Cloudflare Access, also send
 "CF-Access-Client-Id: ${CF_ACCESS_CLIENT_ID}" and
 "CF-Access-Client-Secret: ${CF_ACCESS_CLIENT_SECRET}". Never write token or secret values into any
-file. Reload MCP, read the qdash://skills/qdash resource, and verify access with one read-only
-qdash_list_chips call. Make no writes.
-```
-
-</TabItem>
-<TabItem label="Codex (CLI & App)">
-
-Codex CLI and the Codex desktop app share `~/.codex/config.toml` and read tokens and optional
-Cloudflare Access headers directly from environment variables.
-
-```toml title="~/.codex/config.toml"
-[mcp_servers.qdash]
-url = "<QDash URL>/mcp"
-bearer_token_env_var = "QDASH_API_TOKEN"
-http_headers = { "X-Project-Id" = "<project ID>" }
-```
-
-<Collapsible title="Behind Cloudflare Access">
-
-```toml title="~/.codex/config.toml"
-[mcp_servers.qdash]
-url = "<QDash URL>/mcp"
-bearer_token_env_var = "QDASH_API_TOKEN"
-http_headers = { "X-Project-Id" = "<project ID>" }
-env_http_headers = { "CF-Access-Client-Id" = "CF_ACCESS_CLIENT_ID", "CF-Access-Client-Secret" = "CF_ACCESS_CLIENT_SECRET" }
-```
-
-</Collapsible>
-
-Or paste this prompt into Codex:
-
-```text
-Add the QDash Remote MCP server as "qdash" in ~/.codex/config.toml using Streamable HTTP at
-<QDash URL>/mcp, with bearer_token_env_var = "QDASH_API_TOKEN" and
-http_headers = { "X-Project-Id" = "<project ID>" }. If this instance is behind Cloudflare Access,
-also set env_http_headers for CF-Access-Client-Id ("CF_ACCESS_CLIENT_ID") and
-CF-Access-Client-Secret ("CF_ACCESS_CLIENT_SECRET"). Never write token or secret values into any
 file. Reload MCP, read the qdash://skills/qdash resource, and verify access with one read-only
 qdash_list_chips call. Make no writes.
 ```
@@ -267,6 +267,39 @@ your desktop app's MCP configuration. Behind Cloudflare Access, export `QDASH_BA
 
 </TabItem>
 </Tabs>
+
+### Multiple QDash Environments
+
+Each QDash instance exposes its own `/mcp` endpoint. To connect to more than one environment (for
+example production and staging), register each instance under a distinct server name with its own
+URL and token environment variable:
+
+```toml title="~/.codex/config.toml"
+[mcp_servers.qdash-prod]
+url = "https://qdash-prod.example.com/mcp"
+bearer_token_env_var = "QDASH_PROD_TOKEN"
+
+[mcp_servers.qdash-staging]
+url = "https://qdash-staging.example.com/mcp"
+bearer_token_env_var = "QDASH_STAGING_TOKEN"
+```
+
+The same pattern applies to Claude Code (`.mcp.json`) and OpenCode (`opencode.json`). Your MCP
+client namespaces tools by server name, so the agent can query each environment separately. If you
+switch between many environments frequently, Pi (`~/.config/qdash/config.toml` profiles) avoids
+registering duplicate MCP servers.
+
+## Verify Your Connection
+
+After configuring Pi or MCP, paste this read-only prompt into your agent to confirm upstream access
+and skill discovery without changing any data:
+
+```text
+Check my QDash connection with read-only calls only:
+1. List the available chips using qdash_list_chips and report their chip IDs.
+2. Confirm that QDash calibration skills are available (for MCP, read qdash://skills/qdash).
+Make no writes and do not print any token or secret values.
+```
 
 ## Skills, Code Mode, and Write Approvals
 

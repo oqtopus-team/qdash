@@ -7,6 +7,7 @@ import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities
 import { AgentIntegrationPanel } from "../AgentIntegrationPanel";
 import {
   buildPiPrompt,
+  buildVerifyPrompt,
   isRemoteHttpsOrigin,
   MCP_AGENTS,
   resolveEndpoints,
@@ -70,7 +71,7 @@ describe("AgentIntegrationPanel", () => {
 
     expect(
       screen.getAllByRole("heading", { level: 2 }).map((heading) => heading.textContent),
-    ).toEqual(["Agent Integration", "Pi", "Remote MCP"]);
+    ).toEqual(["Agent Integration", "Pi", "Remote MCP", "Verify connection"]);
     expect(screen.getByText("Recommended")).toHaveClass("badge-primary");
     expect(promptOf("Pi")).toBe(buildPiPrompt(STANDARD));
     expect(screen.getByRole("link", { name: "Pi CLI guide" })).toHaveAttribute(
@@ -105,7 +106,7 @@ describe("AgentIntegrationPanel", () => {
     fireEvent.change(input, { target: { value: "" } });
     expect(input).toHaveValue("");
     expect(promptOf("Pi")).not.toContain("project_id");
-    expect(promptOf("Claude Code")).not.toContain("X-Project-Id");
+    expect(promptOf("Codex (CLI & App)")).not.toContain("X-Project-Id");
   });
 
   it("shows the endpoint when Remote MCP is available", async () => {
@@ -119,6 +120,15 @@ describe("AgentIntegrationPanel", () => {
     expect(mocks.copyText).toHaveBeenCalledWith("https://qdash.example.com/mcp");
   });
 
+  it("explains how to register multiple QDash environments", () => {
+    renderPanel();
+
+    const card = screen.getByRole("region", { name: "Remote MCP" });
+    expect(card).toHaveTextContent(
+      /multiple QDash environments.*qdash-prod and qdash-staging.*own token environment variable/,
+    );
+  });
+
   it("explains an unavailable Remote MCP and keeps the prompts", async () => {
     setFeatureUnavailable("mcp", "MCP is disabled here.");
     const { container } = renderPanel();
@@ -127,15 +137,20 @@ describe("AgentIntegrationPanel", () => {
     expect(screen.getByText("MCP is disabled here.")).toBeTruthy();
     expect(screen.queryByText("Available")).toBeNull();
     expect(screen.queryByLabelText("MCP endpoint")).toBeNull();
-    expect(promptOf("Claude Code")).toContain("https://qdash.example.com/mcp");
+    expect(promptOf("Codex (CLI & App)")).toContain("https://qdash.example.com/mcp");
     await expectNoA11yViolations(container);
   });
 
-  it("switches between all agent tabs", async () => {
+  it("starts on Codex and switches between all agent tabs", async () => {
     const { container } = renderPanel();
-    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(
-      MCP_AGENTS.map((agent) => agent.label),
-    );
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Codex (CLI & App)",
+      "Claude Code",
+      "OpenCode",
+      "Antigravity",
+      "Claude Desktop (Local stdio)",
+    ]);
+    expect(screen.getByRole("tab", { selected: true })).toHaveTextContent("Codex (CLI & App)");
 
     for (const agent of MCP_AGENTS) {
       const tab = screen.getByRole("tab", { name: agent.label });
@@ -163,7 +178,7 @@ describe("AgentIntegrationPanel", () => {
     expect(note).toHaveTextContent(/Ask your QDash administrator for a Cloudflare Access service/);
     expect(note).toHaveTextContent(/CF_ACCESS_CLIENT_ID and CF_ACCESS_CLIENT_SECRET/);
     expect(promptOf("Pi")).toBe(buildPiPrompt(CLOUDFLARE));
-    expect(promptOf("Claude Code")).toBe(MCP_AGENTS[0].buildPrompt(CLOUDFLARE));
+    expect(promptOf("Codex (CLI & App)")).toBe(MCP_AGENTS[0].buildPrompt(CLOUDFLARE));
     await expectNoA11yViolations(container);
   });
 
@@ -176,12 +191,12 @@ describe("AgentIntegrationPanel", () => {
 
   it("copies the shown prompt and drops the confirmation when the prompt changes", async () => {
     renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "Copy prompt for Claude Code" }));
+    fireEvent.click(screen.getByRole("button", { name: "Copy prompt for Codex (CLI & App)" }));
 
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Copy prompt for Claude Code" })).toHaveTextContent(
-        "Copied!",
-      ),
+      expect(
+        screen.getByRole("button", { name: "Copy prompt for Codex (CLI & App)" }),
+      ).toHaveTextContent("Copied!"),
     );
     expect(mocks.copyText).toHaveBeenCalledWith(MCP_AGENTS[0].buildPrompt(STANDARD));
     expect(screen.getByRole("button", { name: "Copy prompt for Pi" })).toHaveTextContent(
@@ -192,6 +207,24 @@ describe("AgentIntegrationPanel", () => {
     expect(screen.getByRole("button", { name: "Copy prompt for OpenCode" })).toHaveTextContent(
       "Copy prompt",
     );
+  });
+
+  it("offers a read-only verification prompt", async () => {
+    const { container } = renderPanel();
+    const prompt = buildVerifyPrompt();
+    expect(
+      screen.getByRole("region", { name: "Verification prompt for connection check" }).textContent,
+    ).toBe(prompt);
+    expect(prompt).toContain("qdash_list_chips");
+    expect(prompt).toContain("qdash://skills/qdash");
+    expect(prompt).toMatch(/make no writes/);
+    expect(prompt).toMatch(/print no tokens or secrets/);
+
+    const copy = screen.getByRole("button", { name: "Copy prompt for connection check" });
+    fireEvent.click(copy);
+    await waitFor(() => expect(copy).toHaveTextContent("Copied!"));
+    expect(mocks.copyText).toHaveBeenCalledWith(prompt);
+    await expectNoA11yViolations(container);
   });
 
   it("reports a failed copy", async () => {
@@ -233,7 +266,7 @@ describe("agent setup prompts", () => {
   });
 
   it("uses each client's own way to read headers from the environment", () => {
-    const [claudeCode, codex, openCode] = MCP_AGENTS.map((agent) => agent.buildPrompt(CLOUDFLARE));
+    const [codex, claudeCode, openCode] = MCP_AGENTS.map((agent) => agent.buildPrompt(CLOUDFLARE));
 
     expect(claudeCode).toContain('"Authorization": "Bearer ${QDASH_API_TOKEN}"');
     expect(claudeCode).toContain('"CF-Access-Client-Secret": "${CF_ACCESS_CLIENT_SECRET}"');

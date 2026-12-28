@@ -68,6 +68,15 @@ You need a QDash API token from **Settings → API Token**. Every request sends 
 `Authorization: Bearer <token>`; add `X-Project-Id: <project ID>` to read a project other
 than your default one.
 
+Codex CLI and App (`~/.codex/config.toml`):
+
+```toml
+[mcp_servers.qdash]
+url = "https://qdash.example.com/mcp"
+bearer_token_env_var = "QDASH_API_TOKEN"
+http_headers = { "X-Project-Id" = "<project ID>" }
+```
+
 Claude Code (`.mcp.json`, keeping the token in `QDASH_API_TOKEN`):
 
 ```json
@@ -83,15 +92,6 @@ Claude Code (`.mcp.json`, keeping the token in `QDASH_API_TOKEN`):
     }
   }
 }
-```
-
-Codex CLI and App (`~/.codex/config.toml`):
-
-```toml
-[mcp_servers.qdash]
-url = "https://qdash.example.com/mcp"
-bearer_token_env_var = "QDASH_API_TOKEN"
-http_headers = { "X-Project-Id" = "<project ID>" }
 ```
 
 OpenCode (`opencode.json`; V2 uses `mcp.servers`, while V1 places `qdash` directly under `mcp`):
