@@ -1,12 +1,12 @@
 /**
  * Conversation compaction sized to the chat's model.
  *
- * Pi durable's built-in summarizer (pi-durable 1.7.0, `harness/compaction.js`)
- * sends the summary request with the conversation's thinking level and caps
- * its output at `min(0.8 * reserveTokens, model.maxTokens)`. Reasoning and the
- * summary share that cap. On a local reasoning model such as qwen with a 64k
- * window and 8k output, the reasoning over a long tool-heavy transcript can
- * spend the whole cap. The request then stops with `length`, and the turn
+ * Pi durable's built-in summarizer (pi-durable 1.12.0, `harness/compaction.js`)
+ * sends the summary request with the conversation's thinking level and sets no
+ * output cap, so the provider applies the model's own output limit. Reasoning
+ * and the summary share that limit. On a local reasoning model such as qwen
+ * with a 64k window and 8k output, the reasoning over a long tool-heavy
+ * transcript can spend all of it. The request then stops with `length`, and the turn
  * fails with "Compaction failed: Summarization hit the token limit".
  *
  * This `beforeCompact` hook, the documented way to supply a summary, writes

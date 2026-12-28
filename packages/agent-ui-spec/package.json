@@ -9,7 +9,7 @@
     ".": "./src/index.ts"
   },
   "dependencies": {
-    "@json-render/core": "0.22.0",
+    "@json-render/core": "0.24.0",
     "zod": "^4.4.3"
   }
 }

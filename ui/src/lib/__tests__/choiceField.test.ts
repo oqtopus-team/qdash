@@ -3,8 +3,10 @@ import { join, relative, resolve } from "node:path";
 
 import tailwindcss from "@tailwindcss/postcss";
 import postcss, { type AtRule, type Node, type Rule } from "postcss";
-import ts from "typescript";
+import * as ts from "typescript/ast";
 import { describe, expect, it } from "vite-plus/test";
+
+import { parseTsx } from "@/test/parseTsx";
 
 const UI_DIR = resolve(__dirname, "../../..");
 const SRC_DIR = resolve(UI_DIR, "src");
@@ -35,7 +37,7 @@ function sourceFiles(dir: string): string[] {
  * rule, and every `choice-field` label that the rule cannot lay out.
  */
 function auditChoiceFields(file: string, source: string): string[] {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const sf = parseTsx(file, source);
   const opening = (node: JsxNode) => (ts.isJsxElement(node) ? node.openingElement : node);
   const tag = (node: JsxNode) => opening(node).tagName.getText(sf);
   const attributes = (node: JsxNode) =>
@@ -80,7 +82,7 @@ function auditChoiceFields(file: string, source: string): string[] {
         problems.push(`${location(node)} wrap this control in a choice-field label or name it`);
       }
     }
-    ts.forEachChild(node, (child) => visit(child, label, node));
+    node.forEachChild((child) => visit(child, label, node));
   };
   visit(sf, null, null);
   return problems;

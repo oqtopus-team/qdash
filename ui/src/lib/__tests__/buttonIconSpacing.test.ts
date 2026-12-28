@@ -3,8 +3,11 @@ import { join, relative, resolve } from "node:path";
 
 import tailwindcss from "@tailwindcss/postcss";
 import postcss, { type Rule } from "postcss";
-import ts from "typescript";
+import * as ts from "typescript/ast";
+import { createJsxExpression } from "typescript/ast/factory";
 import { describe, expect, it } from "vite-plus/test";
+
+import { parseTsx } from "@/test/parseTsx";
 
 const UI_DIR = resolve(__dirname, "../../..");
 const SRC_DIR = resolve(UI_DIR, "src");
@@ -34,7 +37,7 @@ function sourceFiles(dir: string): string[] {
  * `data-icon` hook, and every hook placed where the shared spacing rule cannot apply.
  */
 function auditButtonIcons(file: string, source: string): string[] {
-  const sf = ts.createSourceFile(file, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+  const sf = parseTsx(file, source);
   const lucideNames = new Set<string>();
   const otherImports = new Set<string>();
   for (const statement of sf.statements) {
@@ -133,7 +136,7 @@ function auditButtonIcons(file: string, source: string): string[] {
               ? variants(value.children)
               : ts.isJsxElement(value) || ts.isJsxSelfClosingElement(value)
                 ? [[value]]
-                : [[ts.factory.createJsxExpression(undefined, value)]];
+                : [[createJsxExpression(undefined, value)]];
           });
         }
       }
@@ -196,7 +199,7 @@ function auditButtonIcons(file: string, source: string): string[] {
         }
       }
     }
-    ts.forEachChild(node, visit);
+    node.forEachChild(visit);
   };
   visit(sf);
   return [...new Set(problems)];

@@ -696,8 +696,6 @@ task_ci_ui_static() {
   # routes:generate writes src/routeTree.gen.ts, which the typecheck reads; Vitest does not
   # import it.
   run_in ui bun run routes:generate
-  # tsgo, the native TypeScript compiler preview, checks the same project several times faster
-  # than tsc.
   run_in ui bun run typecheck
   run_in ui bun run lint
   run_in ui bun run fmt:check

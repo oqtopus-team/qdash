@@ -118,6 +118,7 @@ describe("highlightCode with Highlights", () => {
     const html = plugin.highlight({
       code,
       language: "python",
+      meta: "",
       isIncomplete: false,
     })!;
     for (const line of html.split("\n")) {
@@ -137,12 +138,14 @@ describe("highlightCode with Highlights", () => {
     const first = session.highlightLines!({
       code: "x = 1\ny = 2\n",
       language: "py",
+      meta: "",
       isIncomplete: true,
     })!;
     expect(first.html).toContain("--qd-code-number");
     const next = session.highlightLines!({
       code: "x = 1\ny = 2\nz = 'three'\n",
       language: "py",
+      meta: "",
       isIncomplete: true,
     })!;
     // Finished lines are kept; highlighting resumes at the last line with content.
@@ -153,6 +156,7 @@ describe("highlightCode with Highlights", () => {
       session.highlightLines!({
         code: "x",
         language: "nope",
+        meta: "",
         isIncomplete: true,
       }),
     ).toBeNull();

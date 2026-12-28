@@ -1,19 +1,25 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
-import test from "node:test";
+import test, { after } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import ts from "typescript";
+import * as ts from "typescript/ast";
+import { API } from "typescript/sync";
 
 const extensionsDir = fileURLToPath(new URL("../extensions/", import.meta.url));
 const guardedDirs = ["lib/connection", "lib/context"].map((dir) => join(extensionsDir, dir));
 
+const api = new API();
+after(() => api.close());
+
 // Type-only imports count too: they keep the modules coupled even though they vanish at run time.
 function staticSpecifiers(file) {
-  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, false, ts.ScriptKind.TS);
+  const parsed = api.createSourceFile(file, readFileSync(file, "utf8"), { scriptKind: ts.ScriptKind.TS });
+  // The syntax tree is held in this process; only the native copy is released.
+  parsed.dispose();
   const specifiers = [];
-  for (const statement of source.statements) {
+  for (const statement of parsed.sourceFile.statements) {
     if (
       (ts.isImportDeclaration(statement) || ts.isExportDeclaration(statement)) &&
       statement.moduleSpecifier &&

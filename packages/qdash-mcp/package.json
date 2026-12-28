@@ -17,20 +17,20 @@
     "bun": ">=1.4.0"
   },
   "scripts": {
-    "check": "tsgo --noEmit",
+    "check": "tsc --noEmit",
     "test": "bun test"
   },
   "dependencies": {
-    "@earendil-works/pi-codemode": "1.11.0",
-    "@earendil-works/pi-schema": "1.11.0",
+    "@earendil-works/pi-codemode": "1.12.0",
+    "@earendil-works/pi-schema": "1.12.0",
     "@modelcontextprotocol/sdk": "1.32.3",
     "@oqtopus-team/pi-qdash": "workspace:*",
     "@oqtopus-team/qdash-sdk": "workspace:*",
     "quickjs-wasi": "3.6.2"
   },
   "devDependencies": {
-    "@earendil-works/pi-coding-agent": "1.11.0",
+    "@earendil-works/pi-coding-agent": "1.12.0",
     "@types/node": "^22.0.0",
-    "@typescript/native-preview": "7.0.0-dev.20260707.2"
+    "typescript": "^7.1.2"
   }
 }

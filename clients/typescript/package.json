@@ -39,7 +39,7 @@
   },
   "scripts": {
     "build": "vp pack",
-    "check": "tsgo --noEmit && vp test",
+    "check": "tsc --noEmit && vp test",
     "generate": "orval --config ./orval.config.cjs",
     "prepack": "bun run build",
     "test": "vp test"
@@ -51,9 +51,8 @@
   "devDependencies": {
     "@types/ini": "^4.1.1",
     "@types/node": "^24.0.0",
-    "@typescript/native-preview": "7.0.0-dev.20260707.2",
     "orval": "8.22.0",
-    "typescript": "^5.8.0",
-    "vite-plus": "1.10.0"
+    "typescript": "^7.1.2",
+    "vite-plus": "1.12.0"
   }
 }
