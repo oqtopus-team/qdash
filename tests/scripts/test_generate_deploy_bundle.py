@@ -228,6 +228,22 @@ def test_the_bundle_pins_the_release_and_holds_no_secret(installation: Path) -> 
     assert values == {"", "change-me"}
 
 
+def test_remote_mcp_reuses_the_agent_profile_and_web_origin(installation: Path) -> None:
+    settings = {
+        "CLIENT_URL": "https://lab.example.org",
+        "QDASH_CF_ISSUER": "https://lab.cloudflareaccess.com",
+        "QDASH_CF_WEB_AUD": "a" * 64,
+        "QDASH_CF_MCP_AUD": "b" * 64,
+    }
+    services = render(installation, "--profile", "agent", **settings)["services"]
+    api = services["api"]["environment"]
+    runtime = services["agent-runtime"]
+    assert settings.items() <= api.items()
+    assert runtime["environment"]["QDASH_WEB_URL"] == settings["CLIENT_URL"]
+    assert runtime["environment"]["QDASH_CF_MCP_AUD"] == settings["QDASH_CF_MCP_AUD"]
+    assert not runtime.get("ports")
+
+
 def test_the_pinned_version_is_a_tag_the_release_publishes() -> None:
     """publish-images.yml tags the images of Git tag vX.Y.Z through imageTags()."""
     if shutil.which("node") is None:

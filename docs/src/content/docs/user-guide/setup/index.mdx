@@ -294,6 +294,98 @@ Run the `docker compose` commands below in the installation directory, or in a c
 
 Follow [AI Setup](/user-guide/setup/ai/) for chat, evaluations, classifiers, and endpoint authentication.
 
+### Enable Remote MCP with Cloudflare Access
+
+Use this option when researchers already sign in to QDash through Cloudflare Access and
+want to connect Codex without handling service credentials. The OAuth route uses the existing
+web origin, Tunnel, Caddy and Agent Runtime. Keep the exact `/mcp`
+endpoint for clients that send a QDash API token.
+
+#### Configure Access for one instance
+
+1. In **Zero Trust → Access controls → Applications**, keep the web application for
+   `lab.example.org` and its policies. Record its application audience (AUD) and the team's
+   issuer URL. Replace the example host with your instance's public hostname.
+2. Add a **Self-hosted** application in the same account for `lab.example.org/mcp/*`.
+   Set the host to the existing web host and the path to `/mcp/*`. Keep the wildcard after
+   the slash so the existing `/mcp` endpoint stays on the web application.
+3. Attach the existing **Allow** policy for the researchers' email list. A more specific
+   [Access path](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)
+   has its own policies. Keep the same email sign-in method as the web application.
+4. On the new application, open **Advanced settings**, enable
+   [Managed OAuth](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/)
+   and allow localhost and loopback callbacks for Codex. Save and record this application's AUD.
+   Leave the web application's OAuth settings unchanged.
+
+#### Deploy on the existing host
+
+Keep `ENV`, the HTTPS origin in `CLIENT_URL` (for example `https://lab.example.org`), and the
+current public port. Include `agent` in `COMPOSE_PROFILES` alongside any existing profiles.
+Add these public identifiers to the same `.env` on the server.
+
+| Variable | Value |
+| --- | --- |
+| `QDASH_CF_ISSUER` | Team issuer such as `https://your-team.cloudflareaccess.com` |
+| `QDASH_CF_WEB_AUD` | Existing web application's AUD for account linking |
+| `QDASH_CF_MCP_AUD` | New path application's AUD for MCP requests |
+
+Use a distinct pair of applications per instance. Keep the API private and allow it to fetch
+the issuer's signing keys over HTTPS. Preserve the public Host and `Cf-Access-Jwt-Assertion`
+through the proxy. Never log these credentials or copy them into a configuration file.
+
+Run `mise run deploy` for a checkout with the bundled Tunnel. For other installations, use
+the [usual start command](/user-guide/operations/#start-qdash) with matching API, UI and
+Agent Runtime versions. No additional DNS record, Tunnel route or Compose overlay is required.
+
+#### Link existing accounts
+
+When a signed-in user selects **Link account and copy command**, QDash verifies the web
+application's signed assertion and saves the issuer and subject (`iss` and `sub`) on the
+current QDash user. The email helps the user check their identity. QDash never links by
+email alone. If the Cloudflare sign-in changes after the page shows the account, QDash refuses
+the link until the user reviews the new account. Each identity can link to one account per instance. If the wrong account
+is linked, disconnect it from that account before signing in with the intended one.
+
+#### Choose the write policy
+
+Both MCP endpoints follow the Agent Runtime's existing settings. By default, the linked
+user can use the same MCP tools as a bearer client. QDash checks project permissions on
+each operation. A Viewer can post in the forum. Running a calibration requires Editor or
+Owner access. The client must show an approval form for each forum post or calibration run.
+If it cannot, MCP refuses that operation. Other tools, including plan creation and
+session-granted writes, follow their existing rules.
+
+For a read-only rollout, set both `QDASH_MCP_READ_ONLY=1` and `QDASH_MCP_FEEDBACK=0` in
+the server's `.env` before deploying. This affects the existing bearer endpoint too.
+
+#### Verify before inviting researchers
+
+1. Confirm a current service client can still read from the exact `/mcp` URL.
+2. Check the project URL without credentials. Replace the example host and project ID.
+   This command prints only the status and the presence of the OAuth challenge.
+
+   ```bash
+   curl -sS -o /dev/null -D - https://lab.example.org/mcp/PROJECT_ID \
+     | awk '/^HTTP/ {print $2} tolower($0) ~ /^www-authenticate:.*resource_metadata/ {print "OAuth discovery advertised"}'
+   ```
+
+   Expect `401` and `OAuth discovery advertised`. A browser redirect suggests the web
+   application handled the request. Check the path and Managed OAuth settings.
+3. With a regular member's account, follow [Connect Codex](/user-guide/agent-integration/#connect-codex-with-cloudflare).
+   Verify the selected instance and project, then read the chip list. If the card is missing,
+   check `CLIENT_URL`, the issuer and the two distinct AUD values. If sign-in succeeds but
+   reads fail, check the linked identity and project membership.
+4. If writes are enabled, ask for a test forum post and decline the approval. Confirm no
+   post appears. Use a test project for approved writes. Do not dispatch a hardware run
+   to check connectivity.
+5. On a test account, confirm a project outside its membership is denied. Disconnect the
+   link in Settings and verify the next read fails. Link again to resume access.
+
+To roll back, unset the three `QDASH_CF_*` identifiers above and redeploy. Verify project
+URLs no longer serve MCP before removing the path application. Keep the web application
+and the existing Tunnel. Stored account links survive this change. Disconnect them in
+Settings before disabling the feature if they should be revoked.
+
 ### Set the Default Color Theme
 
 Set `DEFAULT_THEME` in `.env` to a supported theme (such as `light` or `dark`), then restart

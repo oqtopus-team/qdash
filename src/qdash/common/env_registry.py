@@ -139,6 +139,12 @@ def _specs() -> tuple[EnvVarSpec, ...]:
         s("QDASH_MANAGED_PROXY", "public", ("api", "runtime"), kind="bool", host_only=True,
           description="Whether the managed instance runs its Caddy; the instance sets it"),
         # Remote MCP: in the Agent Runtime, or qdash-mcp beside a managed instance
+        s("QDASH_CF_ISSUER", "public", ("api",), kind="url",
+          description="Cloudflare Access team issuer for Remote MCP"),
+        s("QDASH_CF_WEB_AUD", "public", ("api",),
+          description="Access audience for account linking on the web application"),
+        s("QDASH_CF_MCP_AUD", "public", ("api", "agent-runtime"),
+          description="Distinct Access audience for /mcp/<project-id>"),
         s("QDASH_MANAGED_MCP", "public", ("api", "runtime"), kind="bool", host_only=True,
           description="Whether the managed instance serves /mcp with its qdash-mcp or Agent "
           "Runtime; the instance sets it"),

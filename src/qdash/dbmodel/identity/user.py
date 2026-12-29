@@ -1,7 +1,8 @@
-from typing import Annotated, ClassVar
+from typing import Annotated, Any, ClassVar
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
+from typing_extensions import override
 
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import (
@@ -46,6 +47,7 @@ class UserDocument(Document):
     avatar_key: Annotated[
         str | None, Field(default=None, description="The selected avatar preset key")
     ]
+    cloudflare_access_identity: str | None = Field(default=None, repr=False)
     agent_instructions: str | None = Field(
         default=None,
         # Legacy stored field name from the Copilot era, so saved instructions stay readable.
@@ -81,6 +83,20 @@ class UserDocument(Document):
         populate_by_name=True,
     )
 
+    @override
+    def to_bson(self, *, include_id: bool) -> dict[str, Any]:
+        """The stored form, with the Cloudflare identity only when inserting a linked user.
+
+        Updates of a stored user (``include_id=False``) never carry the identity: a document
+        loaded before the user unlinked would restore the revoked access when saved. Only
+        ``MongoUserRepository.link_cloudflare_identity`` and ``unlink_cloudflare_identity``
+        change it.
+        """
+        row = super().to_bson(include_id=include_id)
+        if not include_id or self.cloudflare_access_identity is None:
+            row.pop("cloudflare_access_identity", None)
+        return row
+
     class Settings:
         """Settings for the document."""
 
@@ -91,6 +107,12 @@ class UserDocument(Document):
                 unique=True,
                 partialFilterExpression={"user_id": {"$type": "string"}},
                 name="user_id_unique_idx",
+            ),
+            IndexModel(
+                [("cloudflare_access_identity", ASCENDING)],
+                unique=True,
+                partialFilterExpression={"cloudflare_access_identity": {"$type": "string"}},
+                name="cloudflare_access_identity_unique",
             ),
             IndexModel([("username", ASCENDING)], unique=True),
             IndexModel([("access_token", ASCENDING)], unique=True),

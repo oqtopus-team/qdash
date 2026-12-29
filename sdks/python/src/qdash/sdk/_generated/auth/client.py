@@ -4,6 +4,7 @@ import typing
 
 from ..core.client_wrapper import AsyncClientWrapper, SyncClientWrapper
 from ..core.request_options import RequestOptions
+from ..types.mcp_access_status import McpAccessStatus
 from ..types.password_reset_response import PasswordResetResponse
 from ..types.success_response import SuccessResponse
 from ..types.token_response import TokenResponse
@@ -414,6 +415,97 @@ class AuthClient:
         )
         """
         _response = self._raw_client.reset_password(username=username, request_options=request_options)
+        return _response.data
+
+    def get_mcp_access(self, *, request_options: typing.Optional[RequestOptions] = None) -> McpAccessStatus:
+        """
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        McpAccessStatus
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.auth.get_mcp_access()
+        """
+        _response = self._raw_client.get_mcp_access(request_options=request_options)
+        return _response.data
+
+    def link_mcp_access(
+        self, *, expected_confirmation_id: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> McpAccessStatus:
+        """
+        Link the Cloudflare account the user reviewed to the current QDash user.
+
+        Returns 409 when Cloudflare now signs in a different account than the reviewed one, or
+        when the QDash user or the Cloudflare account already has another link.
+
+        Parameters
+        ----------
+        expected_confirmation_id : str
+            The confirmation_id of the MCP access status shown to the user
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        McpAccessStatus
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.auth.link_mcp_access(
+            expected_confirmation_id="expected_confirmation_id",
+        )
+        """
+        _response = self._raw_client.link_mcp_access(
+            expected_confirmation_id=expected_confirmation_id, request_options=request_options
+        )
+        return _response.data
+
+    def unlink_mcp_access(self, *, request_options: typing.Optional[RequestOptions] = None) -> None:
+        """
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        None
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.auth.unlink_mcp_access()
+        """
+        _response = self._raw_client.unlink_mcp_access(request_options=request_options)
         return _response.data
 
 
@@ -880,4 +972,119 @@ class AsyncAuthClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.reset_password(username=username, request_options=request_options)
+        return _response.data
+
+    async def get_mcp_access(self, *, request_options: typing.Optional[RequestOptions] = None) -> McpAccessStatus:
+        """
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        McpAccessStatus
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.auth.get_mcp_access()
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_mcp_access(request_options=request_options)
+        return _response.data
+
+    async def link_mcp_access(
+        self, *, expected_confirmation_id: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> McpAccessStatus:
+        """
+        Link the Cloudflare account the user reviewed to the current QDash user.
+
+        Returns 409 when Cloudflare now signs in a different account than the reviewed one, or
+        when the QDash user or the Cloudflare account already has another link.
+
+        Parameters
+        ----------
+        expected_confirmation_id : str
+            The confirmation_id of the MCP access status shown to the user
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        McpAccessStatus
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.auth.link_mcp_access(
+                expected_confirmation_id="expected_confirmation_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.link_mcp_access(
+            expected_confirmation_id=expected_confirmation_id, request_options=request_options
+        )
+        return _response.data
+
+    async def unlink_mcp_access(self, *, request_options: typing.Optional[RequestOptions] = None) -> None:
+        """
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        None
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.auth.unlink_mcp_access()
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.unlink_mcp_access(request_options=request_options)
         return _response.data

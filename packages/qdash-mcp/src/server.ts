@@ -21,12 +21,18 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 
 import {
   callerFromHeaders,
+  SessionCredential,
   withoutSecret,
   wwwAuthenticate,
   type AuthFailure,
   type RemoteCaller,
 } from "./auth.ts";
-import { callerConnection, verifyCaller, type QDashUpstream } from "./connection.ts";
+import {
+  callerConnection,
+  currentTokenFetch,
+  verifyCaller,
+  type QDashUpstream,
+} from "./connection.ts";
 import { admittedWhileDraining, readJsonBody } from "./draining.ts";
 import type { CodeModeOptions } from "./code-mode.ts";
 import { MAX_ENVIRONMENT_LENGTH, parseEnvironmentName } from "./instance-identity.ts";
@@ -176,6 +182,10 @@ function sendRpcError(
 
 /** Build the handler of the MCP endpoint; the tools and skills are indexed once, here. */
 export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler {
+  return createHandler(options, false);
+}
+
+function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHandler {
   const upstream: QDashUpstream = {
     baseUrl: new URL(options.baseUrl).href.replace(/\/+$/, ""),
     ...(options.fetch ? { fetch: options.fetch } : {}),
@@ -214,7 +224,16 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
 
   /** An MCP server acting as `caller`; call `endReports` once it is closed. */
   function serverFor(caller: RemoteCaller) {
-    const connect = callerConnection(upstream, caller);
+    // A signed Access assertion can rotate between requests, including during elicitation.
+    // Never use the initialize request's assertion as a long-lived credential.
+    const credential = delegated ? new SessionCredential(caller) : undefined;
+    const base = upstream.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    const connect = callerConnection(
+      credential
+        ? { ...upstream, fetch: currentTokenFetch(base, () => credential.token) }
+        : upstream,
+      caller,
+    );
     const usage =
       options.enableTelemetry !== false
         ? createUsageReporter({
@@ -231,7 +250,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
     };
     const mcp = createQDashMcpServer(catalog, skills, {
       connect,
-      scrub: (text) => withoutSecret(text, caller),
+      scrub: (text) => (credential ? credential.scrub(text) : withoutSecret(text, caller)),
       ...(webUrl ? { webUrl } : {}),
       ...(environment ? { environment } : {}),
       ...(caller.projectId ? { projectId: caller.projectId } : {}),
@@ -243,15 +262,18 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       ...(options.approvalTimeoutMs ? { approvalTimeoutMs: options.approvalTimeoutMs } : {}),
       ...(usage ? { usage } : {}),
     });
-    return { mcp, endReports };
+    return { mcp, endReports, credential };
   }
 
   async function answerOwned(
     session: McpSession,
+    caller: RemoteCaller,
     req: IncomingMessage,
     res: ServerResponse,
     parsedBody?: unknown,
   ): Promise<void> {
+    // Before the message is handled: an approval's answer resumes a call that then writes.
+    session.credential?.renew(caller);
     // A GET stream only carries notifications: it keeps the session alive for its idle TTL
     // from when it opened, not forever.
     const done = store.begin(session, req.method !== "GET");
@@ -277,7 +299,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       return;
     }
     if (req.method === "DELETE") {
-      await answerOwned(session, req, res);
+      await answerOwned(session, caller, req, res);
       return;
     }
     const read = await readJsonBody(req, maxBody);
@@ -285,7 +307,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       refuse();
       return;
     }
-    await answerOwned(session, req, res, read.body);
+    await answerOwned(session, caller, req, res, read.body);
   }
 
   /** Answer a request with writes enabled: within its session, or creating one. */
@@ -303,7 +325,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
         sendRpcError(res, 404, -32001, "Session not found");
         return;
       }
-      await answerOwned(session, req, res);
+      await answerOwned(session, caller, req, res);
       return;
     }
     if (req.method !== "POST") {
@@ -316,7 +338,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       });
       return;
     }
-    const { mcp, endReports } = serverFor(caller);
+    const { mcp, endReports, credential } = serverFor(caller);
     let reserved = true;
     const release = () => {
       if (reserved) store.release();
@@ -329,7 +351,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       maxRequestBodySize: maxBody,
       onsessioninitialized: (id) => {
         release();
-        store.add(id, transport, mcp, caller);
+        store.add(id, transport, mcp, caller, credential);
       },
     });
     transport.onclose = () => {
@@ -372,6 +394,7 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       );
       return;
     }
+    let caller = auth.caller;
     if (verify) {
       const verified = await verifyCaller(
         callerConnection(upstream, auth.caller),
@@ -383,10 +406,20 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
           sendRpcError(res, 502, -32000, "QDash could not be reached to check the bearer token.");
         return;
       }
+      if (delegated) {
+        if (!verified.userId) {
+          sendRpcError(res, 403, -32000, "Missing linked account");
+          return;
+        }
+        caller = { ...caller, accessUserId: verified.userId };
+      }
       // The transport hands it to the calls of this request, which then need not ask again.
       Object.assign(req, { auth: verifiedAuth(auth.caller.token, verified.defaultProjectId) });
     }
-    const caller = auth.caller;
+    await dispatch(req, res, caller);
+  }
+
+  async function dispatch(req: IncomingMessage, res: ServerResponse, caller: RemoteCaller) {
     if (draining) {
       await answerWhileDraining(req, res, caller);
       return;
@@ -443,6 +476,64 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
       } finally {
         if (res.writableEnded) release();
       }
+    },
+  };
+}
+
+/** Serve both authentication modes on the existing runtime port, with isolated sessions. */
+export function createRuntimeMcpHandler(
+  options: QDashMcpOptions & { enableAccess: boolean },
+): QDashMcpHandler {
+  const standard = createQDashMcpHandler(options);
+  const host = options.webUrl
+    ?.match(/^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)\/?$/i)?.[1]
+    ?.toLowerCase();
+  const access =
+    options.enableAccess && host
+      ? createHandler({ ...options, verifyCaller: true, enableTelemetry: false }, true)
+      : undefined;
+  return {
+    get active() {
+      return standard.active + (access?.active ?? 0);
+    },
+    get sessions() {
+      return standard.sessions + (access?.sessions ?? 0);
+    },
+    drain() {
+      standard.drain();
+      access?.drain();
+    },
+    async close() {
+      await Promise.all([standard.close(), access?.close()]);
+    },
+    async handle(req, res) {
+      if (isMcpRequestTarget(req.url)) {
+        if (/^Bearer +cfmcp\./i.test(req.headers.authorization ?? "")) {
+          res.writeHead(403).end();
+          return;
+        }
+        return standard.handle(req, res);
+      }
+      const project = /^\/mcp\/([A-Za-z0-9][A-Za-z0-9._:-]{0,127})$/.exec(req.url ?? "")?.[1];
+      if (!access || !project || req.headers.host?.toLowerCase() !== host) {
+        res.writeHead(404).end();
+        return;
+      }
+      // Only the private API verifies this assertion. Ignore client credentials and project headers.
+      const assertion = req.headers["cf-access-jwt-assertion"];
+      if (
+        typeof assertion !== "string" ||
+        !/^[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+\.[a-zA-Z0-9_-]+$/.test(assertion)
+      ) {
+        res.writeHead(401).end();
+        return;
+      }
+      req.headers.authorization = `Bearer cfmcp.${assertion}`;
+      delete req.headers["cf-access-jwt-assertion"];
+      delete req.headers.cookie;
+      req.headers["x-project-id"] = project;
+      req.url = MCP_PATH;
+      return access.handle(req, res);
     },
   };
 }

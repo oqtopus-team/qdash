@@ -26,6 +26,21 @@ export function cancellableFetch(base: typeof fetch, signal: AbortSignal): typeo
     });
 }
 
+/**
+ * `base` sending the token `token()` returns as each request leaves, in place of the one its
+ * connection was built with. A connection may outlive its token: a call keeps one while its user
+ * answers an approval, or while it waits for a run.
+ */
+export function currentTokenFetch(base: typeof fetch, token: () => string): typeof fetch {
+  return (input, init) => {
+    const headers = new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    );
+    if (headers.has("authorization")) headers.set("authorization", `Bearer ${token()}`);
+    return base(input, { ...init, headers });
+  };
+}
+
 /** A connection factory acting as `caller`, for `runInQDashConnectionScope`. */
 export function callerConnection(
   upstream: QDashUpstream,
@@ -43,7 +58,7 @@ export function callerConnection(
 
 export type VerifyResult =
   /** `defaultProjectId` is the user's own, whatever project the request names. */
-  | { ok: true; defaultProjectId?: string }
+  | { ok: true; userId?: string; defaultProjectId?: string }
   | { ok: false; failure: AuthFailure }
   | { ok: false; unavailable: true };
 
@@ -60,13 +75,18 @@ export async function verifyCaller(
 ): Promise<VerifyResult> {
   try {
     const connection = await connect();
-    const { default_project_id: defaultProjectId } = await connection.getCurrentUser();
+    const { user_id: userId, default_project_id: defaultProjectId } =
+      await connection.getCurrentUser();
     if (projectId !== undefined) {
       await connection.qdash.read((options) =>
         connection.api.projects.getProject({ project_id: projectId }, options),
       );
     }
-    return { ok: true, ...(defaultProjectId ? { defaultProjectId } : {}) };
+    return {
+      ok: true,
+      ...(userId ? { userId } : {}),
+      ...(defaultProjectId ? { defaultProjectId } : {}),
+    };
   } catch (error) {
     const status = sdkStatusCode(error);
     if (status === 401) {

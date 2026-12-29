@@ -16,10 +16,19 @@ import {
 } from "../agentIntegrationPrompts";
 
 const mocks = vi.hoisted(() => ({
+  access: vi.fn(),
+  link: vi.fn(),
+  unlink: vi.fn(),
   copyText: vi.fn(),
   error: vi.fn(),
   project: { projectId: "proj-1" as string | null },
 }));
+vi.mock("@/client/auth/auth", () => ({
+  useGetMcpAccess: mocks.access,
+  linkMcpAccess: mocks.link,
+  unlinkMcpAccess: mocks.unlink,
+}));
+vi.mock("@/contexts/AuthContext", () => ({ useAuth: () => ({ username: "alice" }) }));
 // AgentFeedbackSettings.test.tsx covers this section.
 vi.mock("../AgentFeedbackSettings", () => ({
   AgentFeedbackSettings: () => <h2>Agent feedback</h2>,
@@ -59,6 +68,7 @@ function stubOrigin(origin: string) {
 
 beforeEach(() => {
   vi.stubEnv("VITE_ENV", "");
+  mocks.access.mockReturnValue({});
   mocks.project.projectId = "proj-1";
   mocks.copyText.mockResolvedValue(undefined);
   stubOrigin("https://qdash.example.com");
@@ -73,6 +83,123 @@ afterEach(() => {
 });
 
 describe("AgentIntegrationPanel", () => {
+  it("links the signed-in account and copies a project-scoped command", async () => {
+    const status = {
+      host: "lobster-qdash.example.org",
+      email: "member@example.org",
+      linked: false,
+      matches: false,
+      confirmation_id: "reviewed-account",
+    };
+    const refetch = vi.fn();
+    mocks.access.mockReturnValue({ data: { data: status }, refetch });
+    mocks.link.mockResolvedValue({ data: { ...status, linked: true, matches: true } });
+    vi.stubEnv("VITE_ENV", "Lobster");
+    const { container } = renderPanel();
+    expect(screen.getByText(/Codex uses your QDash project permissions/)).toBeInTheDocument();
+    expect(mocks.link).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Link account and copy command" }));
+    await waitFor(() =>
+      expect(mocks.copyText).toHaveBeenCalledWith(
+        "codex mcp add qdash-lobster-proj-1 --url https://lobster-qdash.example.org/mcp/proj-1",
+      ),
+    );
+    expect(mocks.link).toHaveBeenCalledExactlyOnceWith({
+      expected_confirmation_id: "reviewed-account",
+    });
+    await expectNoA11yViolations(container);
+  });
+
+  it("shows why a changed Cloudflare account was not linked and reloads the status", async () => {
+    const refetch = vi.fn();
+    mocks.access.mockReturnValue({
+      data: {
+        data: {
+          host: "mcp.example.org",
+          email: "member@example.org",
+          linked: false,
+          matches: false,
+          confirmation_id: "reviewed-account",
+        },
+      },
+      refetch,
+    });
+    const detail =
+      "Your Cloudflare sign-in changed. Reload the page and confirm the account to link.";
+    mocks.link.mockRejectedValue({ response: { status: 409, data: { detail } } });
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Link account and copy command" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(detail);
+    await waitFor(() => expect(refetch).toHaveBeenCalledOnce());
+    expect(mocks.copyText).not.toHaveBeenCalled();
+  });
+
+  it("names a server after the whole project ID", () => {
+    mocks.access.mockReturnValue({
+      data: {
+        data: {
+          host: "mcp.example.org",
+          email: "member@example.org",
+          linked: true,
+          matches: true,
+          confirmation_id: "reviewed-account",
+        },
+      },
+      refetch: vi.fn(),
+    });
+    const names = [
+      "shared-prefix-a",
+      "shared-prefix-b",
+      "team.a",
+      "team:a",
+      "team_a",
+      "team-a",
+    ].map((projectId) => {
+      mocks.project.projectId = projectId;
+      const { unmount } = renderPanel();
+      const command = screen.getByText(/^codex mcp add/).textContent ?? "";
+      unmount();
+      expect(command).toMatch(new RegExp(`/mcp/${projectId}$`));
+      return command.split(" ")[3];
+    });
+    expect(names[0]).toBe("qdash-mcp-example-org-shared-prefix-a");
+    expect(new Set(names).size).toBe(names.length);
+    for (const name of names) expect(name).toMatch(/^[A-Za-z0-9_-]+$/);
+  });
+
+  it("reports a failed status check with a retry instead of hiding browser sign-in", async () => {
+    const refetch = vi.fn();
+    mocks.access.mockReturnValue({ isError: true, refetch });
+    const { container } = renderPanel();
+    expect(screen.getByRole("alert")).toHaveTextContent(/Could not check whether browser sign-in/);
+    expect(screen.getByRole("heading", { name: "Remote MCP" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    expect(refetch).toHaveBeenCalledOnce();
+    await expectNoA11yViolations(container);
+  });
+
+  it("shows no error when browser sign-in is not configured", () => {
+    mocks.access.mockReturnValue({ data: { data: { linked: false, matches: false } } });
+    renderPanel();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.queryByRole("heading", { name: "Connect Codex" })).toBeNull();
+  });
+
+  it("never copies a command for a mismatched identity and supports revocation", async () => {
+    const refetch = vi.fn();
+    mocks.access.mockReturnValue({
+      data: {
+        data: { host: "mcp.example.org", email: "other@example.org", linked: true, matches: false },
+      },
+      refetch,
+    });
+    renderPanel();
+    expect(screen.queryByRole("button", { name: "Copy command" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Disconnect Cloudflare/ }));
+    await waitFor(() => expect(refetch).toHaveBeenCalledOnce());
+    expect(mocks.unlink).toHaveBeenCalledOnce();
+  });
+
   it("recommends Pi first with a prompt for this QDash", async () => {
     const { container } = renderPanel();
 

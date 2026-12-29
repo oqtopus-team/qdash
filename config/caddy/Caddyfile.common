@@ -41,6 +41,13 @@ redir /knowledge/files /knowledge{?query} 307
 @taskKnowledgeTopic path_regexp taskKnowledge ^/task-knowledge/([A-Za-z0-9._~-]+)$
 redir @taskKnowledgeTopic /knowledge/{re.taskKnowledge.1}{?query} 308
 
+# The delegated bearer belongs only on the private Access MCP to API hop.
+# Never accept one from a client on the public API or the ordinary MCP endpoint.
+@delegated header_regexp Authorization (?i)^bearer[[:space:]]+cfmcp[.]
+handle @delegated {
+	respond 403
+}
+
 @api path /api /api/*
 handle @api {
 	# The API keeps the /api prefix: its root_path removes it for routing and
@@ -65,6 +72,10 @@ handle @mcp {
 handle @prefect {
 	# `route` keeps this order: authorize first, then rewrite and proxy.
 	route {
+		# The cookie becomes the bearer below; a delegated MCP credential never opens Prefect.
+		@delegatedCookie vars_regexp {http.request.cookie.access_token} ^\s*cfmcp[.]
+		respond @delegatedCookie 403
+
 		# Every Prefect request needs a QDash sign-in. The API answers 2xx to
 		# continue, or the denial that is returned to the browser as is.
 		reverse_proxy {$QDASH_API_UPSTREAM} {

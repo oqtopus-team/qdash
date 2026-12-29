@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 import { ExternalLink, Info, KeyRound } from "lucide-react";
 
+import { useGetMcpAccess } from "@/client/auth/auth";
 import { CopyFeedbackIcon } from "@/components/ui/CopyFeedbackIcon";
 import { FeatureUnavailableNotice } from "@/components/ui/FeatureUnavailableNotice";
 import { useToast } from "@/components/ui/Toast";
@@ -19,6 +20,7 @@ import {
   suggestedEnvironment,
   validEnvironment,
 } from "./mcpInstance";
+import { McpAccessCard } from "./McpAccessCard";
 import { AgentFeedbackSettings } from "./AgentFeedbackSettings";
 import {
   buildPiPrompt,
@@ -345,9 +347,8 @@ function RemoteMcpCard({
               Reviewed write tools need a client that supports MCP Form Elicitation.
             </li>
             <li>
-              Cloud-hosted connectors that only support OAuth, such as the standard ChatGPT and
-              Claude.ai web connectors, are not supported yet: QDash Remote MCP uses Bearer tokens,
-              not OAuth 2.1.
+              These manual settings require bearer tokens. Use Connect Codex above when your
+              administrator has enabled browser login.
             </li>
           </ul>
         </div>
@@ -385,6 +386,7 @@ interface AgentIntegrationPanelProps {
 /** Setup guidance for external AI agents: Pi first, then MCP clients. */
 export function AgentIntegrationPanel({ onOpenApiTokenTab }: AgentIntegrationPanelProps) {
   const { projectId: currentProjectId } = useProject();
+  const access = useGetMcpAccess({ query: { retry: false, staleTime: 0, gcTime: 0 } });
   // Null until edited, so the field follows the current project while it loads.
   const [editedProjectId, setEditedProjectId] = useState<string | null>(null);
   const [mode, setMode] = useState<ConnectionMode>("standard");
@@ -398,8 +400,8 @@ export function AgentIntegrationPanel({ onOpenApiTokenTab }: AgentIntegrationPan
 
   const validProject =
     !connection.projectId || /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(connection.projectId);
-  return (
-    <div className="space-y-6">
+  const manual = (
+    <>
       <section
         className="card bg-base-200 shadow-sm"
         aria-labelledby="agent-integration-connection"
@@ -479,7 +481,42 @@ export function AgentIntegrationPanel({ onOpenApiTokenTab }: AgentIntegrationPan
 
       {validProject && <PiCard connection={connection} />}
       <RemoteMcpCard connection={connection} validProject={validProject} />
-
+    </>
+  );
+  const status = access.data?.data;
+  return (
+    <div className="space-y-6">
+      {access.isError && (
+        <div role="alert" className="alert alert-error alert-vertical text-sm sm:alert-horizontal">
+          <span>
+            Could not check whether browser sign-in for Codex is available. Retry, or use the manual
+            setup.
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void access.refetch()}
+            disabled={access.isFetching}
+          >
+            Retry
+          </button>
+        </div>
+      )}
+      {access.isLoading ? (
+        <p role="status">Checking connection options…</p>
+      ) : status?.host ? (
+        <>
+          <McpAccessCard key={currentProjectId} status={status} refresh={access.refetch} />
+          <details>
+            <summary className="cursor-pointer text-sm font-medium">
+              Other clients and manual setup
+            </summary>
+            <div className="mt-4 space-y-6">{manual}</div>
+          </details>
+        </>
+      ) : (
+        manual
+      )}
       <AgentFeedbackSettings />
     </div>
   );

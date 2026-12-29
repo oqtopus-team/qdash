@@ -28,6 +28,8 @@ import type {
   BodyLogin,
   DefaultProjectUpdate,
   HTTPValidationError,
+  McpAccessLinkRequest,
+  McpAccessStatus,
   PasswordChange,
   PasswordReset,
   PasswordResetResponse,
@@ -692,4 +694,226 @@ export const useResetPassword = <TError = void | HTTPValidationError,
         TContext
       > => {
       return useMutation(getResetPasswordMutationOptions(options), queryClient);
+    }
+    /**
+ * @summary Show MCP account linking status
+ */
+export const getMcpAccess = (
+
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<McpAccessStatus>(
+      {url: `/auth/me/mcp-access`, method: 'GET', signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetMcpAccessQueryKey = () => {
+    return [
+    `/auth/me/mcp-access`
+    ] as const;
+    }
+
+
+export const getGetMcpAccessQueryOptions = <TData = Awaited<ReturnType<typeof getMcpAccess>>, TError = void>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMcpAccess>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMcpAccessQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMcpAccess>>> = ({ signal }) => getMcpAccess(requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMcpAccess>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetMcpAccessQueryResult = NonNullable<Awaited<ReturnType<typeof getMcpAccess>>>
+export type GetMcpAccessQueryError = void
+
+
+export function useGetMcpAccess<TData = Awaited<ReturnType<typeof getMcpAccess>>, TError = void>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMcpAccess>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMcpAccess>>,
+          TError,
+          Awaited<ReturnType<typeof getMcpAccess>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMcpAccess<TData = Awaited<ReturnType<typeof getMcpAccess>>, TError = void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMcpAccess>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMcpAccess>>,
+          TError,
+          Awaited<ReturnType<typeof getMcpAccess>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMcpAccess<TData = Awaited<ReturnType<typeof getMcpAccess>>, TError = void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMcpAccess>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Show MCP account linking status
+ */
+
+export function useGetMcpAccess<TData = Awaited<ReturnType<typeof getMcpAccess>>, TError = void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMcpAccess>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetMcpAccessQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Link the Cloudflare account the user reviewed to the current QDash user.
+ *
+ * Returns 409 when Cloudflare now signs in a different account than the reviewed one, or
+ * when the QDash user or the Cloudflare account already has another link.
+ * @summary Link the signed-in Cloudflare user to QDash
+ */
+export const linkMcpAccess = (
+    mcpAccessLinkRequest: McpAccessLinkRequest,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<McpAccessStatus>(
+      {url: `/auth/me/mcp-access`, method: 'PUT',
+      headers: {'Content-Type': 'application/json', },
+      data: mcpAccessLinkRequest, signal
+    },
+      options);
+    }
+
+
+
+
+export const getLinkMcpAccessMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkMcpAccess>>, TError,{data: McpAccessLinkRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof linkMcpAccess>>, TError,{data: McpAccessLinkRequest}, TContext> => {
+
+const mutationKey = ['linkMcpAccess'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof linkMcpAccess>>, {data: McpAccessLinkRequest}> = (props) => {
+          const {data} = props ?? {};
+
+          return  linkMcpAccess(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type LinkMcpAccessMutationResult = NonNullable<Awaited<ReturnType<typeof linkMcpAccess>>>
+    export type LinkMcpAccessMutationBody = McpAccessLinkRequest
+    export type LinkMcpAccessMutationError = void | HTTPValidationError
+
+    /**
+ * @summary Link the signed-in Cloudflare user to QDash
+ */
+export const useLinkMcpAccess = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkMcpAccess>>, TError,{data: McpAccessLinkRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof linkMcpAccess>>,
+        TError,
+        {data: McpAccessLinkRequest},
+        TContext
+      > => {
+      return useMutation(getLinkMcpAccessMutationOptions(options), queryClient);
+    }
+    /**
+ * @summary Revoke the current MCP identity link
+ */
+export const unlinkMcpAccess = (
+
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<void>(
+      {url: `/auth/me/mcp-access`, method: 'DELETE', signal
+    },
+      options);
+    }
+
+
+
+
+export const getUnlinkMcpAccessMutationOptions = <TError = void,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unlinkMcpAccess>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof unlinkMcpAccess>>, TError,void, TContext> => {
+
+const mutationKey = ['unlinkMcpAccess'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof unlinkMcpAccess>>, void> = () => {
+
+
+          return  unlinkMcpAccess(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UnlinkMcpAccessMutationResult = NonNullable<Awaited<ReturnType<typeof unlinkMcpAccess>>>
+
+    export type UnlinkMcpAccessMutationError = void
+
+    /**
+ * @summary Revoke the current MCP identity link
+ */
+export const useUnlinkMcpAccess = <TError = void,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof unlinkMcpAccess>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof unlinkMcpAccess>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getUnlinkMcpAccessMutationOptions(options), queryClient);
     }
