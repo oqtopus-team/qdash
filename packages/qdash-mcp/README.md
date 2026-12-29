@@ -20,7 +20,8 @@ For browser login in Codex, see [Cloudflare Managed OAuth](../../deploy/README.m
 The Agent Runtime serves `/mcp/<project-id>` on the existing web host with the same
 [writes and approval](#writes-and-approval) rules as `/mcp`. OAuth sessions belong to the
 verified QDash account and URL project. Each request supplies its current signed assertion.
-The OAuth endpoint does not submit usage reports.
+Both endpoints follow `QDASH_MCP_TELEMETRY` for [usage counts](#usage-counts).
+OAuth calls count toward the project in the URL.
 The private QDash API verifies the signed Access assertion and checks project membership.
 The exact `/mcp` path keeps its regular QDash bearer authentication. Standalone `serve` and
 local stdio do not use this OAuth integration.

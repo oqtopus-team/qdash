@@ -13,9 +13,8 @@ import { QDashConnection } from "@oqtopus-team/pi-qdash/extensions/lib/connectio
 import { QDash, QDashConfig } from "@oqtopus-team/qdash-sdk";
 
 import {
-  createQDashMcpHandler,
+  createRuntimeMcpHandler,
   createUsageReporter,
-  isMcpRequestTarget,
   resolveLocalQDash,
   runStdio,
 } from "../src/index.ts";
@@ -105,17 +104,29 @@ const connect = async () =>
   new QDashConnection(new QDash(new QDashConfig({ baseUrl, apiToken: TOKEN }), { env: {} }));
 
 /** Run `run(call, logs, handler)` with a client of a remote endpoint built with `options`. */
-async function withRemote({ headers = { "X-Project-Id": "p-a" }, ...options }, run) {
+async function withRemote(
+  { access = false, headers = { "X-Project-Id": "p-a" }, ...options },
+  run,
+) {
   const logs = [];
-  const handler = createQDashMcpHandler({ baseUrl, log: (line) => logs.push(line), ...options });
+  const handler = createRuntimeMcpHandler({
+    baseUrl,
+    enableAccess: access,
+    webUrl: "https://lab.example.org",
+    log: (line) => logs.push(line),
+    ...options,
+  });
   const server = createServer((req, res) => {
-    if (isMcpRequestTarget(req.url)) void handler.handle(req, res);
-    else res.writeHead(404).end();
+    if (access) {
+      req.headers.host = "lab.example.org";
+      req.headers["cf-access-jwt-assertion"] = "test.only.fixture";
+    }
+    void handler.handle(req, res);
   });
   const url = await listen(server);
   const client = new Client({ name: "remote-client", version: "3" });
   await client.connect(
-    new StreamableHTTPClientTransport(new URL(`${url}/mcp`), {
+    new StreamableHTTPClientTransport(new URL(access ? `${url}/mcp/p-a` : `${url}/mcp`), {
       requestInit: { headers: { Authorization: `Bearer ${TOKEN}`, ...headers } },
     }),
   );
@@ -127,6 +138,30 @@ async function withRemote({ headers = { "X-Project-Id": "p-a" }, ...options }, r
     server.closeAllConnections();
     await new Promise((resolve) => server.close(resolve));
   }
+}
+
+for (const enableWrites of [true, false]) {
+  test(`OAuth reports tool usage by default and respects opt-out (writes: ${enableWrites})`, async () => {
+    const options = { access: true, enableWrites, headers: { "X-Project-Id": "spoofed" } };
+    await withRemote(options, async (call) => {
+      assert.notEqual((await call("qdash_list_chips")).isError, true);
+    });
+    assert.equal(reports.length, 1);
+    const [report] = reports;
+    assert.equal(report.project, "p-a");
+    assert.equal(report.authorization, "Bearer cfmcp.test.only.fixture");
+    assert.deepEqual(
+      report.body.events.map((event) => event.tool),
+      ["qdash_list_chips"],
+    );
+    assert.doesNotMatch(JSON.stringify(report.body), /fixture|alice|private-chip|spoofed/);
+
+    reports = [];
+    await withRemote({ ...options, enableTelemetry: false }, async (call) => {
+      assert.notEqual((await call("qdash_list_chips")).isError, true);
+    });
+    assert.deepEqual(reports, []);
+  });
 }
 
 test("a session's calls are reported together as its caller, when the server closes", async () => {

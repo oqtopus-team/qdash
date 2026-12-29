@@ -190,7 +190,8 @@ the MCP audience, link, account and project access. The client cannot override t
 a header. Both paths use the same tool policy and QDash permissions. Forum posts and calibration
 runs require an explicit approval form for each call. Keep `QDASH_MCP_READ_ONLY=1` and
 `QDASH_MCP_FEEDBACK=0` in the Agent Runtime environment to restrict both paths to reads.
-The OAuth route does not submit usage reports. To disable OAuth,
+Both routes report tool usage by default. Set `QDASH_MCP_TELEMETRY=0` in the Agent Runtime
+environment to disable reporting for both. To disable OAuth,
 unset the three identifiers and redeploy, then remove the path application. Existing links remain
 stored until disconnected.
 
