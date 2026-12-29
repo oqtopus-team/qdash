@@ -136,6 +136,11 @@ export class QDashConnection extends QDashAgentSessionConnection {
         ),
     );
   }
+  async listForumCategories(): Promise<QDashApi.ForumCategoryResponse[]> {
+    const { categories } = await this.read((o) => this.api.forum.listForumCategories({}, o));
+    return categories.filter((category) => !category.is_archived);
+  }
+
   listForumPosts(options: ForumPostListOptions = {}): Promise<QDashApi.ListForumPostsResponse> {
     return this.read((o) =>
       this.api.forum.listForumPosts(

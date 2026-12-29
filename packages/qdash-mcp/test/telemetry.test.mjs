@@ -73,6 +73,7 @@ async function fakeQDash(req, res) {
     }));
     return json(200, { items, total: 60, skip, limit, status_counts: {} });
   }
+  if (url.pathname === "/forum/categories") return json(200, { categories: [{ key: "system" }] });
   if (url.pathname === "/forum/agent-feedback/policy") {
     return json(200, { mode, user_mode: mode, deployment_enabled: true });
   }
@@ -523,6 +524,27 @@ test("a call refused for its size reports the size QDash returned", async () => 
     // The answer's trace counts what the script received.
     assert.equal(JSON.parse(textOf(result)).calls[0].bytes, 0);
   });
+});
+
+test("an unavailable forum default is a validation failure before approval", async () => {
+  let asked = false;
+  await withClient(
+    {
+      elicit: () => {
+        asked = true;
+        return { action: "decline" };
+      },
+    },
+    async (call, logs) => {
+      const result = await call("qdash_create_forum_post", {
+        request: { title: "Title", content: "Content" },
+      });
+      assert.equal(result.isError, true);
+      assert.match(textOf(result), /Active category keys: system/);
+      assert.equal(eventsOf(logs)[0].error_code, "validation_error");
+      assert.equal(asked, false);
+    },
+  );
 });
 
 test("a declined or unavailable approval is not an internal error", async () => {

@@ -158,6 +158,7 @@ export const NESTED_READ_TOOL_NAMES = [
   "qdash_list_cryostats",
   "qdash_list_executions",
   "qdash_list_flows",
+  "qdash_list_forum_categories",
   "qdash_list_forum_posts",
   "qdash_list_forum_replies",
   "qdash_list_task_results",
@@ -215,6 +216,7 @@ export const DEFERRED_TOOL_NAMES = [
   "qdash_compare_executions",
   "qdash_get_provenance_stats",
   // Forum.
+  "qdash_list_forum_categories",
   "qdash_list_forum_posts",
   "qdash_get_forum_post",
   "qdash_list_forum_replies",

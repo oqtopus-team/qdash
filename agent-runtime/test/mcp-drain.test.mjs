@@ -21,6 +21,8 @@ async function fakeQDash() {
     res.writeHead(ok ? 200 : 401, { "Content-Type": "application/json" });
     if (!ok) return void res.end(JSON.stringify({ detail: "Not authenticated" }));
     if (req.url.startsWith("/auth/me")) return void res.end(JSON.stringify({ username: "alice" }));
+    if (req.url === "/forum/categories")
+      return void res.end(JSON.stringify({ categories: [{ key: "other" }] }));
     if (req.url === "/forum/posts" && req.method === "POST") {
       return void res.end(JSON.stringify({ id: "post-1", title: "t", content: "c" }));
     }
