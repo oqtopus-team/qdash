@@ -191,10 +191,13 @@ for (const enableWrites of [true, false]) {
         idempotentHint: false,
         openWorldHint: false,
       });
-      assert.match(
-        client.getInstructions(),
-        /report it once with qdash_give_feedback if it is offered/,
-      );
+      const instructions = client.getInstructions();
+      assert.match(instructions, /Only consider feedback if qdash_give_feedback is listed/);
+      assert.match(instructions, /finish the task first/);
+      assert.match(instructions, /at most once per session.*project Forum, edit it, or skip it/);
+      assert.match(instructions, /explicit consent to the final draft, even in auto mode/);
+      assert.match(instructions, /measurement data even from drafts/);
+      assert.match(instructions, /report it once with qdash_give_feedback if it is offered/);
       const result = await give();
       assert.notEqual(result.isError, true, textOf(result));
       assert.match(textOf(result), /Feedback recorded: .*\/forum\/post-1/);
@@ -286,7 +289,7 @@ for (const enableWrites of [true, false]) {
       const { tools } = await client.listTools();
       assert.ok(!tools.some(({ name }) => name === TOOL));
       const overview = client.getInstructions().split("\n\n")[0];
-      assert.doesNotMatch(overview, /qdash_give_feedback/);
+      assert.doesNotMatch(overview, /qdash_give_feedback|one-sentence draft/);
       const refused = await give();
       assert.equal(refused.isError, true);
       assert.match(textOf(refused), /turned off on this server/);

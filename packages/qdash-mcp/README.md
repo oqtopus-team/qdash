@@ -446,7 +446,10 @@ Approval messages, progress messages, and errors are scrubbed like tool results.
 ## Feedback
 
 `qdash_give_feedback` lets an agent report a problem with QDash itself, or with these tools, as a
-thread in the project's Forum. Two switches control it:
+thread in the project's Forum. The MCP instructions distinguish problems the agent encounters
+from suggestions it offers to share on a researcher's behalf. For the latter, the agent should
+finish the task, offer a draft at most once per session, and wait for agreement even in `auto`.
+The client follows this guidance. The server enforces the two switches below.
 
 - **Deployment.** `QDASH_MCP_FEEDBACK=0` (or `false`, any case) turns it off for everyone: the tool
   is not listed and a direct call is refused. Set it for the stdio server, `qdash-mcp serve`, or the
