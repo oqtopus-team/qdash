@@ -163,7 +163,7 @@ the built-in catalog; add the task name to `config/app/plugins.yaml` to enable i
 
 ## Load tasks from an installed package
 
-Installed packages register tasks through `BackendSpec.task_modules`, `TaskSpec.modules`, or
+Installed packages provide tasks through `BackendSpec.task_modules`, `TaskSpec.modules`, or
 `task_modules` in `config/app/plugins.yaml`. The worker imports each backend's sources lazily on
 first use, applies `inherits_tasks_from` (such as `qubex_emulator` borrowing `qubex` tasks), and
 lets site-local `CALIB_TASKS_EXTRA_PATHS` win. The API lists the same tasks in the same order

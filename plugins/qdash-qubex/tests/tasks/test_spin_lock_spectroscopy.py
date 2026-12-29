@@ -10,7 +10,8 @@ import plotly.graph_objects as go
 import pytest
 import qubex.contrib
 
-from qdash.plugin_sdk import BaseTask, InputParameterModel, RunResult
+from qdash.plugin_sdk import InputParameterModel, RunResult
+from qdash_qubex.tasks import ALL_TASKS
 from qdash_qubex.tasks.measurement.check_spin_lock_spectroscopy import (
     CheckSpinLockSpectroscopy,
     SpinLockSpectroscopyData,
@@ -296,8 +297,6 @@ def test_extract_raw_data_round_trips_all_reanalysis_inputs(tmp_path) -> None:
 
 
 def test_task_default_frequency_range_and_registration() -> None:
-    import qdash_qubex.tasks  # noqa: F401
-
     spec = CheckSpinLockSpectroscopy.run_spec["spin_lock_frequency_range"]
     assert spec.value_type == "np.linspace"
     assert spec.default == (0.004, 0.1, 25)
@@ -311,4 +310,4 @@ def test_task_default_frequency_range_and_registration() -> None:
         "drag_hpi_duration",
         "drag_hpi_beta",
     } & set(CheckSpinLockSpectroscopy.input_spec)
-    assert BaseTask.registry["qubex"]["CheckSpinLockSpectroscopy"] is CheckSpinLockSpectroscopy
+    assert CheckSpinLockSpectroscopy in ALL_TASKS

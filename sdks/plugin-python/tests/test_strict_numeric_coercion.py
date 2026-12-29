@@ -18,21 +18,11 @@ from qdash.plugin_sdk import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
-
     from qdash.plugin_sdk import BaseBackend
 
 
-@pytest.fixture
-def restore_registry() -> Iterator[None]:
-    saved = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
-    yield
-    BaseTask.registry.clear()
-    BaseTask.registry.update(saved)
-
-
 class _CoercionTask(BaseTask):
-    """An empty name keeps it out of the registry."""
+    """An intermediate base without a name."""
 
     name = ""
     task_type = "qubit"
@@ -126,7 +116,6 @@ def test_an_integral_input_override_is_accepted_as_an_int(value: Any, expected: 
     assert type(coerced) is int
 
 
-@pytest.mark.usefixtures("restore_registry")
 def test_the_catalog_publishes_a_default_float_value_type() -> None:
     probe = type("Probe", (_CoercionTask,), {"name": "Probe", "backend": "coercion_lab"})
     entry = task_catalog_entry_from_task(probe)

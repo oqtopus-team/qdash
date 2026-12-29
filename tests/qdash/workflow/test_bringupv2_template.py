@@ -5,7 +5,7 @@ from __future__ import annotations
 import importlib
 import json
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pytest
@@ -13,14 +13,16 @@ import pytest
 from qdash.api.lib.flow_metadata import declared_session_name
 from qdash.api.services.flow.validation import validate_flow_code
 from qdash.common.config.plugins import get_tasks
-from qdash.plugin_sdk import BaseTask
-from qdash.workflow.calibtasks.instances import generate_task_instances, is_mux_task
+from qdash.workflow.calibtasks import backend_tasks, generate_task_instances, is_mux_task
 from qdash.workflow.engine.task_parameters import normalize_task_settings, validate_task_settings
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
 )
 from tests.qdash.workflow.task_call_helpers import effective_settings, names, settings
+
+if TYPE_CHECKING:
+    from qdash.plugin_sdk import BaseTask
 
 bringupv2_module = importlib.import_module("qdash_qubex.templates.bringupv2")
 bringup_module = importlib.import_module("qdash_qubex.templates.bringup")
@@ -43,11 +45,11 @@ MULTIPLEX_PARAMETERS = {
 
 
 def _instances(calls: Any) -> dict[str, BaseTask]:
-    registry = BaseTask.registry["qubex"]
+    tasks = backend_tasks("qubex")
     instances = {}
     for call, (task_name, task_settings) in zip(calls, effective_settings(calls), strict=True):
         normalized = normalize_task_settings(task_name, task_settings)
-        validate_task_settings(registry[task_name], task_name, normalized, source=call.name)
+        validate_task_settings(tasks[task_name], task_name, normalized, source=call.name)
         instances.update(
             generate_task_instances(
                 [task_name],

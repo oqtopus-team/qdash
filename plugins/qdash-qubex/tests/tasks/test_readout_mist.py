@@ -19,7 +19,8 @@ from qubex.contrib.experiment.readout_mist import (
 )
 
 from qdash.common.config.plugins import is_task_available
-from qdash.plugin_sdk import BaseTask, InputParameterModel, RunResult
+from qdash.plugin_sdk import InputParameterModel, RunResult
+from qdash_qubex.tasks import ALL_TASKS
 from qdash_qubex.tasks.measurement.check_readout_mist import (
     CheckReadoutMIST,
     ReadoutMISTData,
@@ -369,8 +370,6 @@ def test_postprocess_rejects_failed_requested_fits(
 
 
 def test_task_dependencies_defaults_and_registration() -> None:
-    import qdash_qubex.tasks  # noqa: F401
-
     assert set(CheckReadoutMIST.run_spec) == {
         "cycle_gap",
         "measure_reference",
@@ -392,5 +391,5 @@ def test_task_dependencies_defaults_and_registration() -> None:
     assert CheckReadoutMIST.output_spec == {}
     assert CheckReadoutMIST().get_progress_plan().minimum_phases == 2
     assert CheckReadoutMIST().get_progress_plan().maximum_phases == 2
-    assert BaseTask.registry["qubex"]["CheckReadoutMIST"] is CheckReadoutMIST
+    assert CheckReadoutMIST in ALL_TASKS
     assert is_task_available("CheckReadoutMIST", "qubex")

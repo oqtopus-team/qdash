@@ -227,6 +227,34 @@ still import them fail to load; migrate those flows to `CalibrationSession` and 
   only `ParamsUpdater`. When a GitHub push narrows to configured `params_file_names`, publication
   includes `target_files()` for a `VerifiedParamsUpdater`, whereas for a minimal `ParamsUpdater`
   it knows only the files returned by `update()`.
+- `BaseTask.registry` is removed from `qdash-plugin-sdk`: defining or importing a task class no
+  longer registers it, so an import cannot change which task a run uses. `PluginSpec`,
+  `BackendSpec.task_modules`, `TaskSpec`, `CALIB_TASKS_EXTRA_PATHS`, and their precedence are
+  unchanged, and most plugins need no change. Check these cases:
+  - Replace `BaseTask.registry[...]` in a plugin's scripts or tests with the task classes
+    themselves, such as the package's `ALL_TASKS`.
+  - When a task package defines `ALL_TASKS` as a list or tuple of task classes, the worker loads
+    exactly those and logs a warning for a task it leaves out. Any other task module contributes
+    the task classes its attributes hold, directly or in a list, tuple, or dict, and a package
+    without `ALL_TASKS` also those of all its submodules. The worker now imports every submodule of
+    such a package, including ones the package does not import; it logs and leaves out one that
+    fails. Define `ALL_TASKS` when the package holds drafts, scripts, or tests. Bind a generated
+    class, or a class from a module outside the declared package, to a name there.
+  - Two unrelated classes with the same task name in one module, or in one `ALL_TASKS`, now raise
+    `ValueError` instead of the later one winning; in a `CALIB_TASKS_EXTRA_PATHS` directory the
+    module is logged and left out. A subclass still replaces the task it extends.
+  - A custom module under one backend's directory that defines a task for another backend adds
+    the task to that backend but no longer replaces a task that backend already defines. The
+    result no longer depends on the order in which backends load.
+  - A `TaskSpec` with a `catalog` that repeats a module of an earlier source next to a new one
+    now loads all its modules at its own position, as the API lists them. Without a `catalog`, a
+    repeated module still loads only at its first position.
+  - A task class whose `name` is not a string, `None` included, raises `ValueError` when it is
+    defined. A base class that is not a task itself keeps the default `name = ""`.
+  - An `on_tasks_loaded(backend)` hook can no longer read or change the loaded tasks. A task class
+    it adds to its module still joins the backend's tasks.
+  - `assert_task_conforms` no longer checks registration, and `isolated_task_registry` only
+    forgets imported modules.
 - `qdash.plugin_sdk.quality_warnings` is removed from `qdash-plugin-sdk`. Its
   `frequency_edge_warning` is a Qubex CW spectroscopy heuristic and now lives in the
   `qdash-qubex` plugin; a plugin that imported it defines its own edge check.

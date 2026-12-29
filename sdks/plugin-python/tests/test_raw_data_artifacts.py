@@ -21,7 +21,7 @@ from qdash.plugin_sdk import (
 )
 from qdash.plugin_sdk.raw_data import normalize_raw_data_extension
 from qdash.plugin_sdk.stability import get_api_stability
-from qdash.plugin_sdk.testing import assert_task_conforms, isolated_task_registry
+from qdash.plugin_sdk.testing import assert_task_conforms
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -217,36 +217,34 @@ class _NetCDFMissingOtherModule:
 
 
 def _run_with_raw_data(raw_data: list[Any]) -> None:
-    with isolated_task_registry():
+    class RawTask(BaseTask):
+        name = "RawTask"
+        backend = "raw_kit"
+        task_type = "qubit"
 
-        class RawTask(BaseTask):
-            name = "RawTask"
-            backend = "raw_kit"
-            task_type = "qubit"
+        @override
+        def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+            pass
 
-            @override
-            def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
-                pass
+        @override
+        def run(self, backend: BaseBackend, qid: str) -> RunResult:
+            return RunResult(raw_result=None)
 
-            @override
-            def run(self, backend: BaseBackend, qid: str) -> RunResult:
-                return RunResult(raw_result=None)
+        @override
+        def extract_raw_data(
+            self, backend: BaseBackend, qid: str, run_result: RunResult
+        ) -> list[Any]:
+            return raw_data
 
-            @override
-            def extract_raw_data(
-                self, backend: BaseBackend, qid: str, run_result: RunResult
-            ) -> list[Any]:
-                return raw_data
+        @override
+        def postprocess(
+            self, backend: BaseBackend, qid: str, run_result: RunResult
+        ) -> PostProcessResult:
+            return PostProcessResult(output_parameters={})
 
-            @override
-            def postprocess(
-                self, backend: BaseBackend, qid: str, run_result: RunResult
-            ) -> PostProcessResult:
-                return PostProcessResult(output_parameters={})
-
-        backend = _Backend()
-        backend.connect()
-        assert_task_conforms(RawTask, backend=backend)
+    backend = _Backend()
+    backend.connect()
+    assert_task_conforms(RawTask, backend=backend)
 
 
 def test_conformance_accepts_artifacts_qdash_can_save() -> None:

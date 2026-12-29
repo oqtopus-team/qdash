@@ -126,7 +126,6 @@ except ImportError:
 
 print(json.dumps({
     "namespace": [str(Path(entry).resolve()) for entry in qdash.__path__],
-    "registered": sorted(sdk.BaseTask.registry["isolated"]),
     "delays": list(task.run_parameters["delays"].get_value()),
     "catalog": [entry["name"] for entry in catalog["backends"]["isolated"]],
     "converted": sdk.convert_unit(25.5, "us", "ns"),
@@ -184,7 +183,6 @@ def test_plugin_sdk_imports_without_the_server_or_its_dependencies() -> None:
     report = json.loads(completed.stdout)
     assert report == {
         "namespace": [str((SDK_SRC / "qdash").resolve())],
-        "registered": ["IsolatedTask"],
         "delays": [0, 5],
         "catalog": ["IsolatedTask"],
         "converted": 25500.0,

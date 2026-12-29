@@ -61,6 +61,9 @@ deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `
   through `src/qdash/api/lib/task_catalog/`. Keep task names, `TaskDocumentation`, and
   parameter specs as literal declarations or recognized helper calls. Moving them behind an
   unrecognized factory silently drops them from the catalog.
+- Look up tasks only with `backend_tasks(backend)` from `qdash.workflow.calibtasks`; defining or
+  importing a `BaseTask` subclass registers it nowhere. `common/plugins/task_sources.py` orders
+  the plugin task sources for the worker and the API; change precedence there, not in a caller.
 - Custom tasks outside the package load from `CALIB_TASKS_EXTRA_PATHS` through
   `calibtasks/extensions.py`; keep its override and naming rules in step with
   `src/qdash/api/lib/task_catalog/overlay.py`.

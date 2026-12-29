@@ -113,7 +113,7 @@ def s21_figure(
 
 
 class TergiteEmulatorTask(BaseTask):
-    """Base class of the ``tergite_emulator`` backend's tasks; registers no task itself.
+    """Base class of the ``tergite_emulator`` backend's tasks; not a task itself.
 
     A subclass implements ``run``, which runs its :attr:`node` on the qid with
     :meth:`tergite_inputs`. The inputs replace whatever an earlier task supplied for the

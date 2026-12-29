@@ -305,8 +305,8 @@ The package has two subpackages. `qdash_qibocal_emulator/backend/` holds the QDa
 `qdash_qibocal_emulator/tasks/` holds the tasks, grouped in category packages named after the
 Qubex task categories; the four tasks here are in `tasks/one_qubit_coarse/`. `tasks/registry.py`
 imports each category package and lists its tasks in `ONE_QUBIT_COARSE_TASKS` and `ALL_TASKS`,
-and `tasks/__init__.py`, the plugin's task module, imports the registry so that
-loading the package registers every task. The tasks share their base class (`base.py`) and the
+and `tasks/__init__.py`, the plugin's task module, publishes `ALL_TASKS`, the list the
+worker loads. The tasks share their base class (`base.py`) and the
 fit and parameter helpers only the tasks use (`fits.py` and `params.py`). Unit conversion both
 sides share lives in `qdash_qibocal_emulator/units.py`. To add a task category, create its
 package under `tasks/` and add it to `tasks/registry.py`. `qdash_qibocal_emulator/manifest.py`

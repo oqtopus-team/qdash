@@ -2,36 +2,20 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 import pytest
 
 from qdash.plugin_sdk import BaseTask
-
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-
-
-@pytest.fixture(autouse=True)
-def restore_registry() -> Iterator[None]:
-    saved = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
-    yield
-    BaseTask.registry.clear()
-    BaseTask.registry.update(saved)
 
 
 def test_base_task_has_no_default_backend() -> None:
     assert BaseTask.backend == ""
 
 
-def test_intermediate_base_without_backend_is_not_registered() -> None:
-    before = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
-
+def test_intermediate_base_may_leave_the_backend_unset() -> None:
     class IntermediateBase(BaseTask):
         name = ""
 
     assert IntermediateBase.backend == ""
-    assert BaseTask.registry == before
 
 
 def test_concrete_task_without_backend_is_rejected() -> None:
@@ -44,13 +28,26 @@ def test_concrete_task_with_non_string_backend_is_rejected() -> None:
         type("MyTask", (BaseTask,), {"name": "MyTask", "backend": None, "task_type": "qubit"})
 
 
-def test_concrete_task_registers_under_its_backend() -> None:
+@pytest.mark.parametrize("name", [["MyTask"], None, False, 0, [], {}])
+def test_a_name_that_is_not_a_string_is_rejected(name: object) -> None:
+    with pytest.raises(ValueError, match=r"MyTask must define its 'name' .* as a string"):
+        type("MyTask", (BaseTask,), {"name": name, "backend": "lab", "task_type": "qubit"})
+
+
+def test_defining_a_task_registers_it_nowhere() -> None:
+    before = dict(vars(BaseTask))
+
     class MyTask(BaseTask):
         name = "MyTask"
         backend = "my_backend"
         task_type = "qubit"
 
-    assert BaseTask.registry["my_backend"]["MyTask"] is MyTask
+    assert MyTask.backend == "my_backend"
+    assert (
+        vars(BaseTask).items()
+        >= {name: value for name, value in before.items() if not name.startswith("_abc")}.items()
+    )
+    assert not hasattr(BaseTask, "registry")
 
 
 def test_concrete_task_inherits_backend_from_its_base() -> None:
@@ -62,4 +59,4 @@ def test_concrete_task_inherits_backend_from_its_base() -> None:
         name = "Probe"
         task_type = "qubit"
 
-    assert BaseTask.registry["lab_backend"]["Probe"] is Probe
+    assert Probe.backend == "lab_backend"

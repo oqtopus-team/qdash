@@ -9,7 +9,8 @@ import pytest
 import qubex.contrib
 
 from qdash.common.config.metrics import load_metrics_config
-from qdash.plugin_sdk import BaseTask, InputParameterModel, RunResult
+from qdash.plugin_sdk import InputParameterModel, RunResult
+from qdash_qubex.tasks import ALL_TASKS
 from qdash_qubex.tasks.measurement.check_thermal_excitation import (
     CheckThermalExcitation,
 )
@@ -177,9 +178,7 @@ def test_task_uses_ge_hpi_and_ef_pi_without_classifier_dependency() -> None:
 
 
 def test_qubex_package_registers_thermal_excitation_task() -> None:
-    import qdash_qubex.tasks  # noqa: F401
-
-    assert BaseTask.registry["qubex"]["CheckThermalExcitation"] is CheckThermalExcitation
+    assert CheckThermalExcitation in ALL_TASKS
 
 
 def test_thermal_excitation_probability_is_registered_as_metric() -> None:

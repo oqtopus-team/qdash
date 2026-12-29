@@ -251,13 +251,12 @@ def test_batch_capable_tasks_reads_the_task_registry() -> None:
 
 
 def test_fake_batch_preflight_rejects_a_task_without_a_batch_runner() -> None:
-    import qdash_qubex_emulator.tasks  # noqa: F401 - registers the emulator tasks
-    from qdash.plugin_sdk import BaseTask
+    from qdash.workflow.calibtasks import backend_tasks
     from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
         batch_capable_tasks,
     )
 
-    bring_up = BaseTask.registry["qubex_emulator"]["QubexEmulatorBringUp"]
+    bring_up = backend_tasks("qubex_emulator")["QubexEmulatorBringUp"]
     assert bring_up.supports_batch_run() is False
     assert batch_capable_tasks("qubex_emulator")["QubexEmulatorBringUp"] is False
     runner = OneQubitStageRunner(_session("qubex_emulator"))

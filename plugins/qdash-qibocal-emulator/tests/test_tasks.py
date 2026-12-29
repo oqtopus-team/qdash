@@ -9,8 +9,6 @@ import fake_emulator
 import plotly.graph_objects as go
 import pytest
 
-from qdash.plugin_sdk import BaseTask
-from qdash_qibocal_emulator.tasks.base import QibocalEmulatorTask
 from qdash_qibocal_emulator.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
@@ -35,20 +33,11 @@ def execute(task_class, backend, store, qid=QID, params=None):
     return task, result
 
 
-def test_importing_the_tasks_registers_them_under_the_qibocal_emulator_backend():
-    registered = BaseTask.registry["qibocal_emulator"]
-    for task_class in CHAIN:
-        assert registered[task_class.name] is task_class
-        assert task_class.backend == "qibocal_emulator"
-    assert "" not in registered
-    assert QibocalEmulatorTask not in registered.values()
-
-
-def test_the_registry_lists_every_registered_task_by_category():
+def test_the_registry_lists_every_task_by_category():
     assert ONE_QUBIT_COARSE_TASKS == CHAIN
     assert ALL_TASKS == CHAIN
-    assert set(BaseTask.registry["qibocal_emulator"].values()) == set(ALL_TASKS)
     for task_class in ONE_QUBIT_COARSE_TASKS:
+        assert task_class.backend == "qibocal_emulator"
         assert task_class.__module__.startswith("qdash_qibocal_emulator.tasks.one_qubit_coarse.")
 
 

@@ -11,22 +11,22 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from qdash.common.config.plugins import get_tasks
-from qdash.plugin_sdk import BaseTask
-from qdash.workflow.calibtasks import ensure_backend_tasks_loaded
+from qdash.workflow.calibtasks import backend_tasks
 from qdash_qubex_emulator.templates.qubex_emulator import QUBEX_EMULATOR_CALIBRATION_TASKS
 
 CHAIN = [call.name for call in QUBEX_EMULATOR_CALIBRATION_TASKS]
 
 if TYPE_CHECKING:
-    from qdash.plugin_sdk import InputParameterSpec
+    from collections.abc import Mapping
+
+    from qdash.plugin_sdk import BaseTask, InputParameterSpec
 
 # Tasks the emulator package implements itself; everything else must be the qubex class.
 EMULATOR_ONLY_TASKS = {"QubexEmulatorBringUp"}
 
 
-def _registries() -> tuple[dict[str, type[BaseTask]], dict[str, type[BaseTask]]]:
-    ensure_backend_tasks_loaded("qubex_emulator")
-    return BaseTask.registry["qubex_emulator"], BaseTask.registry["qubex"]
+def _registries() -> tuple[Mapping[str, type[BaseTask]], Mapping[str, type[BaseTask]]]:
+    return backend_tasks("qubex_emulator"), backend_tasks("qubex")
 
 
 def _required_names(spec: InputParameterSpec, key: str) -> set[str]:

@@ -276,12 +276,10 @@ def _demo_task_classes() -> list[type[BaseTask]]:
     if problem is not None:
         raise BootstrapError(problem)
     from qdash.common.config.plugins import resolve_tasks
-    from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+    from qdash.workflow.calibtasks.loader import backend_tasks
 
-    ensure_backend_tasks_loaded(DEMO_BACKEND)
-    registry = BaseTask.registry.get(DEMO_BACKEND, {})
-    return [registry[name] for name in resolve_tasks(DEMO_BACKEND, registry) if name in registry]
+    tasks = backend_tasks(DEMO_BACKEND)
+    return [tasks[name] for name in resolve_tasks(DEMO_BACKEND, tasks) if name in tasks]
 
 
 def _ensure_demo_config(report: BootstrapReport) -> None:

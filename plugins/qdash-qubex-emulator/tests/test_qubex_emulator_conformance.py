@@ -16,7 +16,7 @@ import math
 
 import pytest
 
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BaseTask, ChipSetupSpec, ConfigTreeSpec
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, ChipSetupSpec, ConfigTreeSpec
 from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
 from qdash.plugin_sdk.testing import (
     ConformanceReport,
@@ -138,8 +138,7 @@ def test_task_catalog_lists_own_and_inherited_qubex_tasks() -> None:
     )
     with isolated_task_registry("qdash_qubex.tasks", TASK_PACKAGE):
         own = {task.name for task in importlib.import_module(TASK_PACKAGE).ALL_TASKS}
-        importlib.import_module("qdash_qubex.tasks")
-        qubex = set(BaseTask.registry["qubex"])
+        qubex = {task.name for task in importlib.import_module("qdash_qubex.tasks").ALL_TASKS}
 
     assert task_catalog_path().is_file()
     assert len(listed) == len(set(listed))

@@ -5,12 +5,10 @@ from qdash.plugin_sdk.qubit import qid_to_label
 class QubexEmulatorTask(BaseTask):
     """Base class of the tasks the ``qubex_emulator`` backend implements itself.
 
-    Concrete subclasses with a ``name`` register under ``BaseTask.registry["qubex_emulator"]``.
+    The base itself has no ``name``, so it is not a task.
     """
 
     backend: str = "qubex_emulator"
-    # name is empty to prevent registration in BaseTask.registry
-    # Only concrete subclasses with a name should be registered
 
     def get_label(self, qid: str, num_qubits: int = 64) -> str:
         """Convert qubit ID to label.

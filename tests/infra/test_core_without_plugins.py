@@ -71,13 +71,12 @@ from qdash.api.lib.backend_manifest import get_backend_manifest, list_registered
 from qdash.common.plugins import discover_plugins, emit_event
 from qdash.plugin_sdk import BackendManifest
 from qdash.workflow.backends.registry import available_backends
-from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+from qdash.workflow.calibtasks.loader import backend_tasks
 from qdash.workflow.engine.scheduler.registry import available_scheduler_plugins
-from qdash.plugin_sdk import BaseTask, TaskFailedEvent
+from qdash.plugin_sdk import TaskFailedEvent
 
 explicit = get_backend_manifest("custom_lab")
 default = get_backend_manifest()
-ensure_backend_tasks_loaded("custom_lab")
 dispatch = emit_event(TaskFailedEvent(task_name="CheckT1", qid="0", error="boom"))
 
 print(json.dumps({
@@ -92,7 +91,7 @@ print(json.dumps({
     "manifests": sorted(list_registered_backend_manifests()),
     "backends": list(available_backends()),
     "schedulers": list(available_scheduler_plugins()),
-    "tasks": sorted(BaseTask.registry.get("custom_lab", {})),
+    "tasks": sorted(backend_tasks("custom_lab")),
     "hooks_invoked": dispatch.invoked,
     "hook_errors": len(dispatch.errors),
     "loaded": sorted(

@@ -86,11 +86,9 @@ def validate_task_names(task_parameters: Mapping[str, Any], backend_name: str) -
 
     Settings under a misspelled task name would otherwise never reach a task.
     """
-    from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+    from qdash.workflow.calibtasks.loader import backend_tasks
 
-    ensure_backend_tasks_loaded(backend_name)
-    registered = BaseTask.registry.get(backend_name, {})
+    registered = backend_tasks(backend_name)
     unknown = [name for name in task_parameters if name not in registered]
     if not unknown:
         return
@@ -180,13 +178,11 @@ def resolve_task_instance_params(
         ValueError: If a setting names a parameter the task does not declare in
             the matching spec, or a value does not fit its declared type.
     """
-    from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+    from qdash.workflow.calibtasks.loader import backend_tasks
 
-    ensure_backend_tasks_loaded(backend_name)
+    task_class = backend_tasks(backend_name).get(task_name)
     explicit = normalize_task_settings(task_name, parameters)
     configured = normalize_task_settings(task_name, task_parameters.get(task_name))
-    task_class = BaseTask.registry.get(backend_name, {}).get(task_name)
     if task_class is not None:
         validate_task_settings(
             task_class, task_name, configured, source=f"task_parameters[{task_name!r}]"

@@ -182,7 +182,7 @@ def sweep_bounds(
 
 
 class QibocalEmulatorTask(BaseTask):
-    """Base class of the ``qibocal_emulator`` backend's tasks; registers no task itself.
+    """Base class of the ``qibocal_emulator`` backend's tasks; not a task itself.
 
     A subclass implements :meth:`build_request`, which checks its run parameters and returns
     the :class:`ProtocolRequest` of its :attr:`protocol`, ``run``, which runs that request

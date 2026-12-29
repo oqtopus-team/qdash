@@ -80,16 +80,12 @@ def test_build_catalog_refuses_unreadable_documentation(tmp_path: Path) -> None:
 
 
 def test_static_documentation_matches_the_runtime_declaration() -> None:
-    import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
+    from qdash_qubex.tasks import ALL_TASKS
 
     catalog = build_task_catalog(ROOT / "src/qdash/workflow/calibtasks", bundled_task_directories())
     entries = {task["name"]: task for task in catalog["backends"]["qubex"]}
 
-    documented = {
-        name: cls
-        for name, cls in BaseTask.registry["qubex"].items()
-        if cls.documentation is not None
-    }
+    documented = {cls.name: cls for cls in ALL_TASKS if cls.documentation is not None}
     assert {"CheckChevron", "CheckRabi", "CheckRamsey", "CheckT1"} <= documented.keys()
     for name, cls in documented.items():
         assert cls.documentation is not None
@@ -98,15 +94,14 @@ def test_static_documentation_matches_the_runtime_declaration() -> None:
 
 
 def test_static_parameters_match_the_runtime_declaration() -> None:
-    import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
+    from qdash_qubex.tasks import ALL_TASKS
 
     catalog = build_task_catalog(ROOT / "src/qdash/workflow/calibtasks", bundled_task_directories())
     entries = {task["name"]: task for task in catalog["backends"]["qubex"]}
 
     mismatches: list[str] = []
-    for name, cls in BaseTask.registry["qubex"].items():
-        if not cls.__module__.startswith("qdash_qubex.tasks."):
-            continue  # registered by another test module
+    for cls in ALL_TASKS:
+        name = cls.name
         entry = entries[name]
         static_inputs = entry["input_parameters"]
         assert isinstance(static_inputs, dict)

@@ -1,8 +1,7 @@
 """Every task of the ``qubex`` backend, grouped by category.
 
-Importing this module imports each task module, and defining a task class registers it
-under ``BaseTask.registry["qubex"]``. A new task adds its import and joins the tuple of its
-category, which ``ALL_TASKS`` collects.
+The QDash task loader loads exactly the tasks of ``ALL_TASKS``. A new task adds its import and
+joins the tuple of its category, which ``ALL_TASKS`` collects.
 """
 
 from __future__ import annotations

@@ -626,7 +626,7 @@ Qibocal. Sharing one `prepare_run` across a backend's tasks looks like this:
 
 ```python title="my_lab/tasks/base.py"
 class MyLabTask(BaseTask):
-    name = ""  # registers no task itself
+    name = ""  # not a task itself
     backend = "my_backend"
 
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:
@@ -647,10 +647,10 @@ class CheckT1(MyLabTask):
 ```
 
 To publish one task per protocol of a third-party calibration library, create the subclasses at
-run time with `type(name, (MyLabTask,), namespace)` and bind each to a module attribute. The
-worker registers the `BaseTask` subclasses that a task module's attributes name again after
-import, in definition order, and rolls them back when the module fails to import. Put
-`"__module__": __name__` in the namespace: `BaseTask` uses `ABCMeta`, which otherwise records
-`abc` as the class's module, so the worker would not register the class again. The source parser cannot see
-generated classes, so list them in a
+run time with `type(name, (MyLabTask,), namespace)`. Bind each to a module attribute, or collect
+them in a list or tuple such as `ALL_TASKS`: the worker runs only
+[the classes a task module holds](/developer-guide/workflow/plugins/manifest-and-resources/#tasks-a-module-contributes).
+Put `"__module__": __name__` in the namespace, because `BaseTask` uses `ABCMeta`, which otherwise
+records `abc` as the class's module in logs and errors. The source parser cannot see generated
+classes, so list them in a
 [declared task catalog](/developer-guide/workflow/plugins/manifest-and-resources/#list-tasks-the-source-parser-cannot-see).

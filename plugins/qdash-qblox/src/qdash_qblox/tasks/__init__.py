@@ -1,11 +1,11 @@
 """Calibration tasks of the ``qblox`` backend.
 
-This package is the task module of the ``qblox`` backend in the plugin spec. Importing it
-imports :mod:`~qdash_qblox.tasks.registry`, which registers every task under
-``BaseTask.registry["qblox"]``; a new task or category changes only the registry, never
-this module. The plugin names :data:`TASK_CATALOG` as the backend's declared ``task_catalog``,
-so the QDash API lists the live task classes instead of parsing source files. The API imports
-this module only when it lists the backend's tasks.
+This package is the task module of the ``qblox`` backend in the plugin spec. The QDash
+task loader loads the tasks :data:`ALL_TASKS` lists, which
+:mod:`~qdash_qblox.tasks.registry` collects; a new task or category changes only the
+registry, never this module. The plugin names :data:`TASK_CATALOG` as the backend's declared
+``task_catalog``, so the QDash API lists the live task classes instead of parsing source files.
+The API imports this module only when it lists the backend's tasks.
 
 Each task module defines its own native Qblox Scheduler schedule builder.
 """

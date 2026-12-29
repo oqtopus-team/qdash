@@ -205,13 +205,11 @@ def execute_mux_qubits_with_session(
 
 def batch_capable_tasks(backend_name: str) -> dict[str, bool]:
     """Task name -> whether the task provides a ``batch_runner`` on this backend."""
-    from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+    from qdash.workflow.calibtasks.loader import backend_tasks
 
-    ensure_backend_tasks_loaded(backend_name)
     return {
         name: task_class.supports_batch_run()
-        for name, task_class in BaseTask.registry.get(backend_name, {}).items()
+        for name, task_class in backend_tasks(backend_name).items()
     }
 
 

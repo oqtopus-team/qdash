@@ -40,7 +40,6 @@ from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
     BackendManifest,
     BackendSpec,
-    BaseTask,
     PluginSpec,
     TaskSpec,
     build_plugin_task_catalog,
@@ -156,7 +155,6 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
     root.mkdir()
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
     monkeypatch.syspath_prepend(str(root))
-    registry = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
     environment = Env(root, config_dir / "app")
     clear_plugin_registry_cache()
     clear_backend_manifest_cache()
@@ -167,8 +165,6 @@ def env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Env]:
     clear_backend_manifest_cache()
     clear_declared_catalog_cache()
     clear_cache()
-    BaseTask.registry.clear()
-    BaseTask.registry.update(registry)
     for name in [name for name in sys.modules if name.startswith(PREFIX)]:
         del sys.modules[name]
 

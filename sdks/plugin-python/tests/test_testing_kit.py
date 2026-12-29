@@ -537,57 +537,37 @@ def test_backend_check_compares_the_declared_name() -> None:
 
 
 def test_conforming_task_runs_its_lifecycle() -> None:
-    with isolated_task_registry():
+    class GoodTask(_GoodTaskBase):
+        name = "GoodTask"
 
-        class GoodTask(_GoodTaskBase):
-            name = "GoodTask"
-
-        assert assert_task_conforms(GoodTask) is None
-        post = assert_task_conforms(GoodTask, backend=connected(GoodBackend()))
+    assert assert_task_conforms(GoodTask) is None
+    post = assert_task_conforms(GoodTask, backend=connected(GoodBackend()))
 
     assert post is not None
     assert post.output_parameters["t1"].value == 2.0
 
 
-def test_task_check_rejects_a_shadowed_registration() -> None:
-    with isolated_task_registry():
-
-        class FirstTask(_GoodTaskBase):
-            name = "Shadowed"
-
-        class SecondTask(_GoodTaskBase):
-            name = "Shadowed"
-
-        with pytest.raises(AssertionError, match="SecondTask replaced it"):
-            assert_task_conforms(FirstTask)
-        assert_task_conforms(SecondTask)
-
-
 def test_task_check_rejects_an_unknown_task_type() -> None:
-    with isolated_task_registry():
+    class OddTask(_GoodTaskBase):
+        name = "OddTask"
+        task_type = "qubits"
 
-        class OddTask(_GoodTaskBase):
-            name = "OddTask"
-            task_type = "qubits"
-
-        with pytest.raises(AssertionError, match="task_type 'qubits' is not one of"):
-            assert_task_conforms(OddTask)
+    with pytest.raises(AssertionError, match="task_type 'qubits' is not one of"):
+        assert_task_conforms(OddTask)
 
 
 def test_task_check_rejects_a_wrong_postprocess_result() -> None:
-    with isolated_task_registry():
+    class WrongResultTask(_GoodTaskBase):
+        name = "WrongResultTask"
 
-        class WrongResultTask(_GoodTaskBase):
-            name = "WrongResultTask"
+        @override
+        def postprocess(  # ty: ignore[incompatible-method-override]
+            self, backend: BaseBackend, qid: str, run_result: RunResult
+        ) -> dict[str, float]:
+            return {"t1": 1.0}
 
-            @override
-            def postprocess(  # ty: ignore[incompatible-method-override]
-                self, backend: BaseBackend, qid: str, run_result: RunResult
-            ) -> dict[str, float]:
-                return {"t1": 1.0}
-
-        with pytest.raises(AssertionError, match="postprocess\\(\\) returned dict"):
-            assert_task_conforms(WrongResultTask, backend=connected(GoodBackend()))
+    with pytest.raises(AssertionError, match="postprocess\\(\\) returned dict"):
+        assert_task_conforms(WrongResultTask, backend=connected(GoodBackend()))
 
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 8
@@ -604,18 +584,16 @@ class SavefigLike:
 
 
 def run_with_figures(figures: list[object]) -> PostProcessResult | None:
-    with isolated_task_registry():
+    class FigureTask(_GoodTaskBase):
+        name = "FigureTask"
 
-        class FigureTask(_GoodTaskBase):
-            name = "FigureTask"
+        @override
+        def postprocess(
+            self, backend: BaseBackend, qid: str, run_result: RunResult
+        ) -> PostProcessResult:
+            return PostProcessResult(output_parameters={}, figures=figures)
 
-            @override
-            def postprocess(
-                self, backend: BaseBackend, qid: str, run_result: RunResult
-            ) -> PostProcessResult:
-                return PostProcessResult(output_parameters={}, figures=figures)
-
-        return assert_task_conforms(FigureTask, backend=connected(GoodBackend()))
+    return assert_task_conforms(FigureTask, backend=connected(GoodBackend()))
 
 
 @pytest.mark.parametrize(
@@ -705,30 +683,26 @@ def test_task_check_rejects_an_object_only_shaped_like_a_figure_artifact() -> No
 
 
 def test_task_check_reports_a_rejected_result() -> None:
-    with isolated_task_registry():
+    class RejectingTask(_GoodTaskBase):
+        name = "RejectingTask"
 
-        class RejectingTask(_GoodTaskBase):
-            name = "RejectingTask"
+        @override
+        def postprocess(
+            self, backend: BaseBackend, qid: str, run_result: RunResult
+        ) -> PostProcessResult:
+            return PostProcessResult(output_parameters={}, validation_error="no signal")
 
-            @override
-            def postprocess(
-                self, backend: BaseBackend, qid: str, run_result: RunResult
-            ) -> PostProcessResult:
-                return PostProcessResult(output_parameters={}, validation_error="no signal")
-
-        with pytest.raises(AssertionError, match="rejected its result on qid '3': no signal"):
-            assert_task_conforms(RejectingTask, backend=connected(GoodBackend()), qid="3")
+    with pytest.raises(AssertionError, match="rejected its result on qid '3': no signal"):
+        assert_task_conforms(RejectingTask, backend=connected(GoodBackend()), qid="3")
 
 
 def test_task_check_rejects_a_backend_that_does_not_persist_the_task() -> None:
-    with isolated_task_registry():
+    class ForeignTask(_GoodTaskBase):
+        name = "ForeignTask"
+        backend = "elsewhere"
 
-        class ForeignTask(_GoodTaskBase):
-            name = "ForeignTask"
-            backend = "elsewhere"
-
-        with pytest.raises(AssertionError, match="whose results backend 'good' does not persist"):
-            assert_task_conforms(ForeignTask, backend=connected(GoodBackend()))
+    with pytest.raises(AssertionError, match="whose results backend 'good' does not persist"):
+        assert_task_conforms(ForeignTask, backend=connected(GoodBackend()))
 
 
 def test_manifest_check(tmp_path: Path) -> None:
@@ -846,12 +820,14 @@ def test_run_plugin_conformance_rejects_task_modules_without_tasks(kit_lab: Path
     spec = _spec(
         backends=(
             BackendSpec(
-                name="kit_lab", adapter="kit_lab.backend:KitBackend", task_modules=("kit_lab",)
+                name="kit_lab",
+                adapter="kit_lab.backend:KitBackend",
+                task_modules=("kit_lab.backend",),
             ),
         )
     )
 
-    with pytest.raises(AssertionError, match="register no task for backend 'kit_lab'"):
+    with pytest.raises(AssertionError, match="define no task for backend 'kit_lab'"):
         run_plugin_conformance(spec, backend_factories={"kit_lab": KitBackend})
 
 
@@ -860,15 +836,21 @@ def test_run_plugin_conformance_checks_the_entry_point_publishes_the_spec(kit_la
         run_plugin_conformance(_spec(), entry_point="kit_lab.plugin:PLUGIN")
 
 
-def test_isolated_task_registry_restores_registry_and_forgets_modules(kit_lab: Path) -> None:
-    before = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
+def test_run_plugin_conformance_rejects_two_tasks_with_one_name(kit_lab: Path) -> None:
+    path = kit_lab / "kit_lab" / "tasks.py"
+    source = path.read_text(encoding="utf-8")
+    path.write_text(source + "\n\n" + source.replace("KitTask(", "OtherKitTask("), encoding="utf-8")
+    plugin = kit_lab_attr("plugin", "PLUGIN")
+    KitBackend = kit_lab_attr("backend", "KitBackend")
 
+    with pytest.raises(AssertionError, match=r"defines task 'KitTask' .* more than once"):
+        run_plugin_conformance(plugin, backend_factories={"kit_lab": KitBackend})
+
+
+def test_isolated_task_registry_forgets_modules(kit_lab: Path) -> None:
     with isolated_task_registry("kit_lab.tasks"):
         importlib.import_module("kit_lab.tasks")
 
-        assert "KitTask" in BaseTask.registry["kit_lab"]
-
-    assert BaseTask.registry == before
     assert "kit_lab.tasks" not in sys.modules
 
 
@@ -886,17 +868,14 @@ def test_isolated_task_registry_reimports_a_submodule_of_a_kept_package(kit_lab:
             from kit_lab import tasks  # ty: ignore[import-not-found]
 
             modules.append(tasks)
-            assert BaseTask.registry["kit_lab"]["KitTask"] is tasks.KitTask
         assert not hasattr(package, "tasks")
 
     with pytest.raises(RuntimeError, match="boom"):
         import_tasks_then_fail()
     assert not hasattr(package, "tasks")
-    assert "kit_lab" not in BaseTask.registry
 
     with isolated_task_registry("kit_lab.tasks"):
         from kit_lab import tasks  # ty: ignore[import-not-found]
 
-        assert BaseTask.registry["kit_lab"]["KitTask"] is tasks.KitTask
         assert tasks is not modules[0]
     assert modules[0] is not modules[1]

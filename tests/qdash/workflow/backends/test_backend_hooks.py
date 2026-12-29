@@ -361,11 +361,12 @@ class _BatchTask(_StubBatchTask):
 
 
 def test_batch_capability_is_read_from_the_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    from qdash.workflow.calibtasks import loader
     from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
         batch_capable_tasks,
     )
 
-    monkeypatch.setitem(BaseTask.registry, "lab", {"Single": _StubBatchTask, "Batch": _BatchTask})
+    monkeypatch.setitem(loader._published, "lab", {"Single": _StubBatchTask, "Batch": _BatchTask})
 
     assert BaseTask.supports_batch_run() is False
     assert batch_capable_tasks("lab") == {"Single": False, "Batch": True}

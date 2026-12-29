@@ -1,8 +1,7 @@
 """Every task the ``qubex_emulator`` backend implements itself.
 
-Importing this module imports each task module, and defining a task class registers it
-under ``BaseTask.registry["qubex_emulator"]``. The backend borrows its other tasks from
-``qubex`` through its manifest's ``inherits_tasks_from``.
+The QDash task loader loads exactly the tasks of ``ALL_TASKS``. The backend borrows its other
+tasks from ``qubex`` through its manifest's ``inherits_tasks_from``.
 """
 
 from __future__ import annotations

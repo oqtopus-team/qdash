@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 
 class {{cls}}Task(BaseTask):
-    """Base class of the ``{{backend}}`` tasks; registers no task itself.
+    """Base class of the ``{{backend}}`` tasks; not a task itself.
 
     Tasks keep the SDK's default ``resolve_inputs``, which resolves each ``input_spec``
     declaration from the qubit's stored calibration. A subclass implements

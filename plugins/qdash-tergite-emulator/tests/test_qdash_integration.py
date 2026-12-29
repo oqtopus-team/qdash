@@ -17,7 +17,6 @@ from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.plugins import clear_cache
 from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
 from qdash.common.plugins import registry as plugin_registry
-from qdash.plugin_sdk import BaseTask
 from qdash.workflow.backends.factory import create_backend
 from qdash.workflow.backends.registry import available_backends, backend_class
 from qdash.workflow.calibtasks import loader
@@ -67,7 +66,7 @@ def tergite_emulator_deployment(tmp_path, monkeypatch):
         encoding="utf-8",
     )
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
-    monkeypatch.setattr(loader, "_loaded_backends", set())
+    monkeypatch.setattr(loader, "_published", {})
     clear_cache()
     yield
     clear_cache()
@@ -106,9 +105,8 @@ def test_a_run_cannot_switch_to_real_hardware():
 
 
 @pytest.mark.usefixtures("tergite_emulator_deployment")
-def test_the_task_loader_registers_the_task_module():
-    loader.ensure_backend_tasks_loaded("tergite_emulator")
-    assert set(BaseTask.registry["tergite_emulator"]) >= TASK_NAMES
+def test_the_task_loader_loads_the_task_module():
+    assert set(loader.backend_tasks("tergite_emulator")) >= TASK_NAMES
 
 
 @pytest.mark.usefixtures("tergite_emulator_deployment")

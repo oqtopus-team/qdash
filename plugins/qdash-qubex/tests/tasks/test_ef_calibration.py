@@ -331,10 +331,9 @@ def test_ef_readout_classification_builds_three_state_classifier(
 
 
 def test_qubex_package_registers_all_ef_calibration_tasks() -> None:
-    import qdash_qubex.tasks  # noqa: F401
-    from qdash.plugin_sdk import BaseTask
+    from qdash_qubex.tasks import ALL_TASKS
 
-    assert BaseTask.registry["qubex"]["CheckEFRabi"] is CheckEFRabi
-    assert BaseTask.registry["qubex"]["CreateEFHPIPulse"] is CreateEFHPIPulse
-    assert BaseTask.registry["qubex"]["CreateEFPIPulse"] is CreateEFPIPulse
-    assert BaseTask.registry["qubex"]["EFReadoutClassification"] is EFReadoutClassification
+    assert CheckEFRabi in ALL_TASKS
+    assert CreateEFHPIPulse in ALL_TASKS
+    assert CreateEFPIPulse in ALL_TASKS
+    assert EFReadoutClassification in ALL_TASKS

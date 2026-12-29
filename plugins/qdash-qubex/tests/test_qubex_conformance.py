@@ -25,7 +25,6 @@ from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
     BackendCapability,
-    BaseTask,
     CalibrationNoteCapability,
     ConfigSyncCapability,
     ParameterExportCapability,
@@ -117,19 +116,14 @@ def test_flow_templates_are_indexed_for_this_backend() -> None:
         assert f"def {entry['function_name']}(" in source
 
 
-def test_task_catalog_lists_exactly_the_registered_tasks() -> None:
+def test_task_catalog_lists_exactly_the_enumerated_tasks() -> None:
     listed = assert_task_catalog_conforms("qdash_qubex.manifest:task_catalog_path", backend="qubex")
     with isolated_task_registry(TASK_PACKAGE):
-        importlib.import_module(TASK_PACKAGE)
-        registered = {
-            name
-            for name, task_cls in BaseTask.registry["qubex"].items()
-            if task_cls.__module__.startswith(f"{TASK_PACKAGE}.")
-        }
+        enumerated = {task.name for task in importlib.import_module(TASK_PACKAGE).ALL_TASKS}
 
     assert task_catalog_path().is_file()
     assert len(listed) == len(set(listed))
-    assert set(listed) == registered
+    assert set(listed) == enumerated
 
 
 def _label(qid: int) -> str:

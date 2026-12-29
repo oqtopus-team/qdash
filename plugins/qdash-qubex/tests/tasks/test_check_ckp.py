@@ -146,7 +146,6 @@ def test_progress_uses_qubex_default_rough_search_plan(filtered_ckp: SimpleNames
 
 
 def test_qubex_package_registers_filtered_ckp_task() -> None:
-    import qdash_qubex.tasks  # noqa: F401
-    from qdash.plugin_sdk import BaseTask
+    from qdash_qubex.tasks import ALL_TASKS
 
-    assert BaseTask.registry["qubex"]["CheckCKP"] is CheckCKP
+    assert CheckCKP in ALL_TASKS
