@@ -108,6 +108,40 @@ export async function approveReviewedWrite(
   if (!options.approve) return refused(elicitationRequiredMessage(toolName), "not_approved");
   if (signal?.aborted) return refused(cancelledApprovalMessage(toolName), "cancelled");
 
+  const snapshot = JSON.parse(canonical) as Record<string, unknown>;
+  if (toolName === "qdash_create_forum_post") {
+    const request = snapshot.request as {
+      category?: string;
+      parent_id?: string | null;
+      title?: string | null;
+    };
+    if (!request.parent_id && !request.title)
+      return refused("A new forum thread requires a title.", "validation_error");
+    try {
+      const connection = await options.connect();
+      if (request.parent_id) {
+        const parent = await connection.getForumPost(request.parent_id);
+        if (request.category !== undefined && request.category !== parent.category)
+          return refused(
+            "Replies inherit the parent category. Omit category for a reply.",
+            "validation_error",
+          );
+        request.category = parent.category;
+      } else {
+        const keys = (await connection.listForumCategories()).map(({ key }) => key);
+        const category = request.category ?? "other";
+        if (!keys.includes(category))
+          return refused(
+            `Forum category "${category}" is not active. Active category keys: ${keys.join(", ") || "(none)"}.`,
+            "validation_error",
+          );
+        request.category = category;
+      }
+    } catch (error) {
+      return refused(`${toolName} was not run: ${errorText(error)}`, errorCodeOf(error, signal));
+    }
+  }
+
   let preview: ApprovalPreview | undefined;
   if (needsApprovalPreview(toolName, JSON.parse(canonical))) {
     try {
@@ -126,7 +160,7 @@ export async function approveReviewedWrite(
   const decision = await options.approve({
     toolName,
     message: isForumCreation(toolName)
-      ? forumReview(toolName, JSON.parse(canonical))
+      ? forumReview(toolName, snapshot)
       : gateDialogMessage(toolName, canonical, preview),
     ...(signal ? { signal } : {}),
   });
@@ -139,7 +173,7 @@ export async function approveReviewedWrite(
   }
   return {
     ok: true,
-    params: deepFrozen(JSON.parse(canonical) as Record<string, unknown>),
+    params: deepFrozen(snapshot),
     approval: { toolCallId, toolName, ...(preview ? { preview } : {}) },
   };
 }

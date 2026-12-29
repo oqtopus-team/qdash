@@ -38,15 +38,15 @@ test("real pi-qdash reads and approved writes keep concurrent users isolated", a
   const requests = [];
   let denyWrites = false;
   const server = createServer(async (req, res) => {
-    for await (const _chunk of req) {
-      /* drain */
-    }
+    let body = "";
+    for await (const chunk of req) body += chunk;
     await new Promise((resolve) => setTimeout(resolve, 5));
     requests.push({
       token: req.headers.authorization,
       project: req.headers["x-project-id"],
       path: req.url,
       method: req.method,
+      body,
     });
     if (denyWrites && req.method === "POST") {
       res.writeHead(403, { "Content-Type": "application/json" });
@@ -101,8 +101,7 @@ test("real pi-qdash reads and approved writes keep concurrent users isolated", a
       const requested = await write.execute(
         {
           ...override,
-          title: "Question",
-          content: "Details",
+          request: { category: "other", title: "Question", content: "Details" },
           confirmWrite: true,
         },
         { callId: "write" },
@@ -120,7 +119,13 @@ test("real pi-qdash reads and approved writes keep concurrent users isolated", a
     const own = requests.filter((request) => request.token === `Bearer ${user}-token`);
     assert.equal(own.length, 2);
     assert.ok(own.every((request) => request.project === `${user}-project`));
-    assert.equal(own.filter((request) => request.method === "POST").length, 1);
+    const posts = own.filter((request) => request.method === "POST");
+    assert.equal(posts.length, 1);
+    assert.deepEqual(JSON.parse(posts[0].body), {
+      category: "other",
+      title: "Question",
+      content: "Details",
+    });
   }
   assert.equal(requests.length, 4);
   assert.equal(process.env.QDASH_API_TOKEN, "ambient-admin");
@@ -134,7 +139,7 @@ test("real pi-qdash reads and approved writes keep concurrent users isolated", a
       id: "denied",
       tool: "qdash_create_forum_post",
       label: "Create post",
-      args: { title: "Question", content: "Details" },
+      args: { request: { category: "other", title: "Question", content: "Details" } },
     }),
     /403|Insufficient permissions/,
   );

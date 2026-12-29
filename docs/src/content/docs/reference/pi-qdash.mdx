@@ -50,6 +50,7 @@ state. Calibration run and saved-workflow launch tools never report unknown outc
 | `qdash_list_flows`, `qdash_get_flow` | Saved flows. |
 | `qdash_list_executions`, `qdash_get_execution`, `qdash_wait_execution`, `qdash_compare_executions` | Execution history, status, and comparison. |
 | `qdash_get_provenance_stats` | Provenance statistics. |
+| `qdash_list_forum_categories` | List active category keys, names and descriptions for this project. Choose a key before drafting a post. |
 | `qdash_list_forum_posts`, `qdash_get_forum_post`, `qdash_list_forum_replies` | Forum posts and replies. The list filters by `source` (`agent_feedback` for agents' reports about QDash), `label`, and text (`q`). |
 | `qdash_get_admin_mcp_usage_summary`, `qdash_get_admin_mcp_usage_timeseries` | System administrators can rank calls or read UTC counts by hour or day. Set `projectId` to one ID or `"all"` for combined counts. Both are deferred reads available in scripts. |
 | `qdash_get_mcp_usage_summary` | MCP tool calls of the project ranked by errors, truncation, oversized responses, calls, or largest response, for its owners. Deferred, read-only, available in scripts. |
@@ -286,7 +287,7 @@ replaces the entire list. HTTP 409 means a concurrent save: reload before editin
 | `qdash_build_qcal_evidence` | Assemble task context and figures for evaluation |
 | `qdash_preview_forum_evidence_reply`, `qdash_preview_forum_image_reply` | Preview a reply without publishing |
 | `qdash_create_forum_evidence_reply`, `qdash_create_forum_image_reply` | Publish after confirmation |
-| `qdash_create_forum_post`, `qdash_update_forum_post` | Create or update a post after confirmation |
+| `qdash_create_forum_post`, `qdash_update_forum_post` | Create or update a post after confirmation. For new threads, supply a title, Markdown content and an active category key. MCP checks the key before approval and defaults to `other` only when active. Replies inherit the parent category. |
 | `qdash_give_feedback` | Report a problem with QDash or its tools as a Forum thread, as your [agent feedback mode](/user-guide/agent-integration/#agent-feedback) allows |
 
 Image replies accept at most eight PNG, JPEG, GIF, or WebP files, at most 5 MB each.

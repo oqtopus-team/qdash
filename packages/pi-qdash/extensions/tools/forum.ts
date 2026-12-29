@@ -1,7 +1,7 @@
 /** QDash forum tools: reading posts and replies, and approved posts and evidence replies. */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
-import { Type } from "typebox";
+import { Type, type Static } from "typebox";
 
 import { forumDetailComponent, forumDetailLines, forumListLines } from "../lib/forum/forum-render.js";
 import {
@@ -20,7 +20,52 @@ import { connectionParams } from "../lib/query/tool-params.js";
 import { requireWriteApproval } from "../lib/approval/write-approval.js";
 import { throwIfWriteCancelled } from "../lib/connection/abort.js";
 
+const optionalText = Type.Optional(Type.Union([Type.String(), Type.Null()]));
+const forumPost = Type.Object({
+  category: Type.Optional(
+    Type.String({
+      description:
+        "Active key from qdash_list_forum_categories. MCP can infer the parent category or use active other for new threads.",
+      pattern: "^[a-z0-9][a-z0-9_-]{0,63}$",
+    }),
+  ),
+  title: Type.Optional(
+    Type.Union([Type.String({ maxLength: 200 }), Type.Null()], { description: "Required for new threads." }),
+  ),
+  content: Type.String({ minLength: 1, maxLength: 8000, description: "Markdown body." }),
+  content_blocks: Type.Optional(Type.Array(Type.Record(Type.String(), Type.Unknown()))),
+  parent_id: Type.Optional(
+    Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "Root post ID for replies." }),
+  ),
+  labels: Type.Optional(Type.Array(Type.String())),
+  assignee_username: optionalText,
+  status: Type.Optional(
+    Type.Union((["open", "investigating", "identified", "resolved"] as const).map((s) => Type.Literal(s))),
+  ),
+  chip_id: optionalText,
+  target_type: optionalText,
+  target_id: optionalText,
+  cooldown_id: optionalText,
+  task_id: optionalText,
+});
+
 export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void {
+  pi.registerTool({
+    name: "qdash_list_forum_categories",
+    label: "QDash List Forum Categories",
+    description: "List active forum category keys, names and descriptions for the current project before posting.",
+    parameters: Type.Object({ ...connectionParams }),
+    async execute(_id, params) {
+      const client = await makeClient(params);
+      const categories = (await client.listForumCategories()).map(({ key, name, description }) => ({
+        key,
+        name,
+        description,
+      }));
+      return toToolResult({ categories }, { tool: "qdash_list_forum_categories" });
+    },
+  });
+
   pi.registerTool({
     name: "qdash_list_forum_posts",
     label: "QDash List Forum Posts",
@@ -160,16 +205,17 @@ export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void
   pi.registerTool({
     name: "qdash_create_forum_post",
     label: "QDash Create Forum Post",
-    description: "Create a QDash forum post. This is a write operation and requires confirmation.",
+    description:
+      "Create a QDash forum post after confirmation. Choose an active category key from qdash_list_forum_categories before drafting.",
     promptSnippet: "Create a QDash forum post after explicit user confirmation",
     promptGuidelines: ["Use qdash_create_forum_post only after the user confirms the exact post contents."],
     parameters: Type.Object({
       ...connectionParams,
-      request: Type.Any({ description: "ForumPostCreate request body accepted by QDash." }),
+      request: forumPost,
     }),
     async execute(
       toolCallId,
-      params: { profile?: string; configPath?: string; useEnv?: boolean; request: unknown },
+      params: { profile?: string; configPath?: string; useEnv?: boolean; request: Static<typeof forumPost> },
       signal,
       _onUpdate,
       ctx,
@@ -180,7 +226,11 @@ export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void
       });
       const client = await makeClient(params);
       throwIfWriteCancelled(signal, "qdash_create_forum_post");
-      return toToolResult(await client.createForumPost(params.request as never), { tool: "qdash_create_forum_post" });
+      const { category } = params.request;
+      if (!category) throw new Error("Choose an active category key with qdash_list_forum_categories.");
+      return toToolResult(await client.createForumPost({ ...params.request, category }), {
+        tool: "qdash_create_forum_post",
+      });
     },
   });
 

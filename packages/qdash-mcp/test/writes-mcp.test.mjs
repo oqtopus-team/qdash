@@ -83,6 +83,15 @@ async function fakeQDash(req, res) {
     if (!members.includes(user)) return json(403, { detail: "forbidden" });
     return json(200, { project_id: project[1], name: project[1] });
   }
+  if (path === "/forum/categories")
+    return json(200, {
+      categories: [
+        { key: "qubit", name: "Qubit" },
+        { key: "other", name: "Other" },
+        { key: "general", name: "Retired", is_archived: true },
+      ],
+    });
+  if (path === "/forum/posts/p1") return json(200, { category: "qubit" });
   if (path === "/forum/posts" && req.method === "POST") {
     const post = JSON.parse(body);
     // A QDash error that quotes the caller's credential back.
@@ -273,6 +282,28 @@ test("by default: the listing with writes, its annotations, and the tools that s
   }
 });
 
+test("forum discovery and validation use active keys before asking for approval", async () => {
+  const elicit = elicitations(ACCEPT);
+  const { client, close } = await connectInMemory({ elicit });
+  try {
+    const before = writes().length;
+    const list = await client.callTool({ name: "qdash_list_forum_categories", arguments: {} });
+    assert.match(textOf(list), /qubit/);
+    assert.doesNotMatch(textOf(list), /general/);
+    const post = (request) =>
+      client.callTool({ name: "qdash_create_forum_post", arguments: { request } });
+    const invalid = await post({ title: "t", content: "c", category: "general" });
+    assert.equal(invalid.isError, true);
+    assert.match(textOf(invalid), /Active category keys: qubit, other/);
+    assert.equal((await post({ content: "missing title" })).isError, true);
+    assert.equal((await post({ title: "missing body" })).isError, true);
+    assert.equal(elicit.asked.length, 0);
+    assert.equal(writes().length, before);
+  } finally {
+    await close();
+  }
+});
+
 test("a reviewed write runs once, only after the user approves it through elicitation", async () => {
   const elicit = elicitations(ACCEPT);
   const { client, close } = await connectInMemory({ elicit });
@@ -294,7 +325,12 @@ test("a reviewed write runs once, only after the user approves it through elicit
       sent.map((request) => [request.method, request.path]),
       [["POST", "/forum/posts"]],
     );
-    assert.deepEqual(JSON.parse(sent[0].body), { title: "Rabi drift", content: "Q0 drifted" });
+    assert.match(asked.message, /Category: other/);
+    assert.deepEqual(JSON.parse(sent[0].body), {
+      category: "other",
+      title: "Rabi drift",
+      content: "Q0 drifted",
+    });
   } finally {
     await close();
   }
@@ -324,6 +360,7 @@ test("forum approval preserves multiline replies and extra fields, and leaves ed
       arguments: { postId: "p1", request: { content } },
     });
     const [reply, evidence] = elicit.asked;
+    assert.match(reply.message, /Category: qubit/);
     assert.deepEqual(
       elicit.asked.map((form) => form.requestedSchema.properties.approve.default),
       [true, true, false],
