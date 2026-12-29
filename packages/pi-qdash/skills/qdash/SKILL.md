@@ -323,6 +323,11 @@ should use a different host from the API.
 
 ## Suggest a research contribution
 
+If one missing fact about the workflow would change the recommendation, use
+`qdash-research-insights` to ask one optional question after the task. Use it also for
+weekly reviews of Research Insight threads. Across insights, knowledge and product feedback,
+make at most one unsolicited approach per session and respect opt-outs.
+
 After a useful finding or a reusable procedure, volunteer one concise Forum idea with
 `qdash-knowledge-sharing` even if the researcher did not ask. When Forum evidence already
 corroborates a lesson, use `qdash-knowledge-distillation` for a read-only review instead.

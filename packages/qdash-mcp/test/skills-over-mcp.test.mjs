@@ -149,6 +149,26 @@ async function assertIntegrity(client) {
 }
 
 for (const endpoint of ["stateless", "sessions"]) {
+  test(`remote (${endpoint}): research questions and review guidance reach the client`, async () => {
+    await withRemote(endpoint, async (client) => {
+      const read = async (uri) => (await client.readResource({ uri })).contents[0].text;
+      assert.match(
+        client.getInstructions(),
+        /at most one unsolicited question or suggestion per session/,
+      );
+      assert.match(await read("qdash://skills/qdash"), /qdash-research-insights/);
+      const uri = "skill://qdash-research-insights/SKILL.md";
+      const { skill } = await getSkill(client, { uri });
+      const guide = await read(uri);
+      assert.equal(guide, await read("qdash://skills/qdash-research-insights"));
+      assert.match(guide, /An answer is not consent to publish/);
+      assert.match(guide, /count each root once per need/);
+      const example = new URL("references/examples.md", uri).href;
+      assert.ok(skill.resources.some((file) => file.uri === example));
+      assert.match(await read(example), /three qualifying posts/);
+    });
+  });
+
   test(`remote (${endpoint}): knowledge suggestions lead to the guides and examples`, async () => {
     await withRemote(endpoint, async (client) => {
       const read = async (uri) => (await client.readResource({ uri })).contents[0].text;

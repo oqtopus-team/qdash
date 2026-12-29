@@ -93,6 +93,8 @@ const CODE_MODE = [
 ].join(" ");
 const KNOWLEDGE =
   "After answering, proactively suggest one useful contribution from evidence already in view: a Forum draft for a new finding or reusable workflow (qdash-knowledge-sharing), or a read-only review for corroborated Forum lessons (qdash-knowledge-distillation). Skip routine results, ongoing troubleshooting, repeated or competing prompts. Suggestions stay in chat unless the user requests publication.";
+const RESEARCH_INSIGHTS =
+  "If missing workflow context would change the recommendation, use qdash-research-insights after finishing the task for one optional question. Choose at most one unsolicited question or suggestion per session across research insights, knowledge sharing, distillation and product feedback. Respect opt-outs. An answer never authorizes posting.";
 const RESOURCES =
   "Workflow guidance for QDash calibration is offered as resources under qdash://skills/; read qdash://skills/qdash first. Prompts (prompts/list) start common read-only diagnoses.";
 
@@ -131,6 +133,9 @@ export function serverInstructions(
     ...(options.enableCodeMode !== false ? [CODE_MODE] : []),
     ...(enableFeedback ? [FEEDBACK] : []),
     ...(hasKnowledgeSkills ? [KNOWLEDGE] : []),
+    ...(skills.some(({ uri }) => uri === "qdash://skills/qdash-research-insights")
+      ? [RESEARCH_INSIGHTS]
+      : []),
     RESOURCES,
   ].join(" ");
   const guide = toolRoutingGuide(toolNames);
