@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import { hashKey } from "@tanstack/react-query";
 import { MessageSquare, X } from "lucide-react";
@@ -20,11 +20,12 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { ErrorCard } from "@/components/ui/ErrorCard";
 import { RefreshErrorAlert } from "@/components/ui/RefreshErrorAlert";
 import { Select } from "@/components/ui/Select";
-import { USAGE_RANGES, rangeStart, type UsageRange } from "@/features/admin/mcpUsage";
+import { USAGE_RANGES, rangeStart } from "@/features/admin/mcpUsage";
 import { McpUsageCharts } from "@/features/admin/McpUsageCharts";
 import { McpUsageKpis } from "@/features/admin/McpUsageKpis";
-import { McpUsageToolTable, type McpUsageSort } from "@/features/admin/McpUsageToolTable";
+import { McpUsageToolTable } from "@/features/admin/McpUsageToolTable";
 import { useAllProjects } from "@/features/admin/useAllProjects";
+import { useAdminUrlState } from "@/hooks/url-state";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 
 interface AdminMcpUsagePanelProps {
@@ -47,11 +48,8 @@ const LABEL_CLASS = "mb-1 block text-xs text-base-content/80";
 /** MCP tool usage of one project or all: totals, charts over time, and a breakdown by tool. */
 export function AdminMcpUsagePanel({ projects, totalProjects }: AdminMcpUsagePanelProps) {
   const allProjects = useAllProjects(projects, totalProjects);
-  const [projectId, setProjectId] = useState(ALL_PROJECTS.value);
-  const [range, setRange] = useState<UsageRange>("7d");
-  const [source, setSource] = useState<SourceFilter>("all");
-  const [sortBy, setSortBy] = useState<McpUsageSort>("errors");
-  const [tool, setTool] = useState<string | null>(null);
+  const { search, update } = useAdminUrlState();
+  const { projectId, range, source, sortBy, tool = null } = search;
 
   const projectOptions = useMemo(
     () => [
@@ -105,7 +103,7 @@ export function AdminMcpUsagePanel({ projects, totalProjects }: AdminMcpUsagePan
             id="mcp-usage-project"
             options={projectOptions}
             value={projectId}
-            onValueChange={(value) => setProjectId(value ?? ALL_PROJECTS.value)}
+            onValueChange={(value) => update({ projectId: value ?? ALL_PROJECTS.value })}
           />
         </div>
         <div className="w-full sm:w-40">
@@ -118,7 +116,7 @@ export function AdminMcpUsagePanel({ projects, totalProjects }: AdminMcpUsagePan
             value={range}
             onValueChange={(value) => {
               const next = USAGE_RANGES.find((option) => option.value === value);
-              if (next) setRange(next.value);
+              if (next) update({ range: next.value });
             }}
           />
         </div>
@@ -132,7 +130,7 @@ export function AdminMcpUsagePanel({ projects, totalProjects }: AdminMcpUsagePan
             value={source}
             onValueChange={(value) => {
               const next = SOURCES.find((option) => option.value === value);
-              if (next) setSource(next.value);
+              if (next) update({ source: next.value });
             }}
           />
         </div>
@@ -180,7 +178,7 @@ export function AdminMcpUsagePanel({ projects, totalProjects }: AdminMcpUsagePan
                       type="button"
                       className="btn btn-ghost btn-circle btn-xs"
                       aria-label={`Clear tool filter ${tool}`}
-                      onClick={() => setTool(null)}
+                      onClick={() => update({ tool: undefined })}
                     >
                       <X className="size-3" aria-hidden="true" />
                     </button>
@@ -211,9 +209,9 @@ export function AdminMcpUsagePanel({ projects, totalProjects }: AdminMcpUsagePan
                 totalItems={summary.total_items}
                 sortBy={sortBy}
                 isSorting={summaryQuery.isPlaceholderData}
-                onSortChange={setSortBy}
+                onSortChange={(sortBy) => update({ sortBy })}
                 selectedTool={tool}
-                onToolSelect={setTool}
+                onToolSelect={(selected) => update({ tool: selected ?? undefined })}
               />
             </div>
           )}

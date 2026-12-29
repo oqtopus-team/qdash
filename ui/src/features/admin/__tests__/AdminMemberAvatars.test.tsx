@@ -7,6 +7,8 @@ import { AdminUsersPanel } from "@/features/admin/AdminUsersPanel";
 import { glyphAvatarDataUri, resolveAvatarSpec } from "@/lib/avatar/glyphAvatar";
 import { SystemRole, type MemberItem, type ProjectListItem, type UserListItem } from "@/schemas";
 
+import { renderAdmin } from "./renderAdmin";
+
 const admin = vi.hoisted(() => ({
   addMember: vi.fn(),
   removeMember: vi.fn(),
@@ -160,6 +162,33 @@ describe("AdminUsersPanel avatars", () => {
   });
 });
 
+it("restores user filters and replaces the URL while typing", async () => {
+  admin.users = [user("alice"), user("alex", { default_project_id: "p1" }), user("bob")];
+  const { urlUpdates, router, back } = await renderAdmin(
+    <QueryClientProvider client={new QueryClient()}>
+      <AdminPageContent />
+    </QueryClientProvider>,
+    "/admin?q=al&role=user&defaultProject=without",
+  );
+  const input = screen.getByRole("textbox", { name: "Search users" });
+  expect(input).toHaveValue("al");
+  expect(screen.getByRole("heading", { name: "alice" })).toBeDefined();
+  expect(screen.getByText("Showing 1 of 3 users")).toBeDefined();
+  fireEvent.change(input, { target: { value: "bob" } });
+  await waitFor(() => expect(screen.getByRole("heading", { name: "bob" })).toBeDefined());
+  expect(urlUpdates[urlUpdates.length - 1]?.history).toBe("replace");
+  expect(router.state.location.search).toMatchObject({
+    q: "bob",
+    role: "user",
+    defaultProject: "without",
+  });
+  fireEvent.click(screen.getByRole("tab", { name: /projects/i }));
+  await waitFor(() => expect(router.state.location.search.tab).toBe("projects"));
+  await back();
+  expect(screen.getByRole("textbox", { name: "Search users" })).toHaveValue("bob");
+  expect(router.state.location.search).not.toHaveProperty("tab");
+});
+
 describe("Admin project members modal avatars", () => {
   const project: ProjectListItem = {
     project_id: "proj-1",
@@ -179,12 +208,12 @@ describe("Admin project members modal avatars", () => {
     admin.addMember.mockResolvedValue(undefined);
     admin.removeMember.mockResolvedValue(undefined);
 
-    render(
+    await renderAdmin(
       <QueryClientProvider client={new QueryClient()}>
         <AdminPageContent />
       </QueryClientProvider>,
+      "/admin?tab=projects",
     );
-    fireEvent.click(screen.getByRole("tab", { name: /projects/i }));
     fireEvent.click(screen.getAllByRole("button", { name: "Members" })[0]);
     return screen.findByRole("dialog");
   }

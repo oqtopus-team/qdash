@@ -6,6 +6,8 @@ import { PluginsDiagnosticsCard } from "@/features/admin/PluginsDiagnosticsCard"
 import type { ListPluginsResponse, PluginAgentToolInfo, PluginInfo } from "@/schemas";
 import { expectNoA11yViolations } from "@/test/a11y";
 
+import { renderAdmin } from "./renderAdmin";
+
 type QueryState = { isLoading: boolean; isError: boolean; isFetching: boolean };
 
 const mocks = vi.hoisted(() => ({
@@ -449,20 +451,20 @@ describe("AdminPageContent plugins tab", () => {
       plugins: [plugin({})],
       issues: [{ severity: "error", code: "load-failed", message: "Import failed" }],
     });
-    render(<AdminPageContent />);
+    await renderAdmin(<AdminPageContent />);
 
     const tab = screen.getByRole("tab", { name: "Plugins (1) has errors" });
     fireEvent.click(tab);
+    expect(await screen.findByRole("heading", { name: "Plugins" })).toBeTruthy();
 
     expect(tab.getAttribute("aria-selected")).toBe("true");
-    expect(screen.getByRole("heading", { name: "Plugins" })).toBeTruthy();
     expect(screen.getByText("Import failed")).toBeTruthy();
     await expectNoA11yViolations();
   });
 
-  it("omits the error flag when the plugins are healthy", () => {
+  it("omits the error flag when the plugins are healthy", async () => {
     mocks.report = report();
-    render(<AdminPageContent />);
+    await renderAdmin(<AdminPageContent />);
 
     expect(screen.getByRole("tab", { name: "Plugins (0)" })).toBeTruthy();
   });

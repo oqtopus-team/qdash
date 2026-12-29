@@ -472,6 +472,11 @@ or **Last 90 days**), and **Source** (**All**, **mcp**, or **code_mode**) to vie
 time-series charts, and a sortable **Tool breakdown** table. Select a tool row to filter the charts
 to that tool, or open **Agent Feedback in Forum** from the same panel.
 
+Copy the Admin URL to reopen the same tab, filters, sort order, and selected tool.
+For example, `/admin?tab=mcp-usage&range=30d&source=mcp` shows the last 30 days of MCP calls
+relative to when you open the link. Clear any **Users** search text before sharing the URL
+if you want to keep it private.
+
 A read-only server (`QDASH_MCP_READ_ONLY=1`) that
 agents reach over HTTP keeps no sessions, so its calls are counted without the client's name and never as
 retries. A read-only local stdio server knows both.

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider, hashKey } from "@tanstack/react-query";
-import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { getGetAdminMcpUsageSummaryQueryKey } from "@/client/admin/admin";
@@ -16,7 +16,8 @@ import type {
 } from "@/schemas";
 import { expectNoA11yViolations } from "@/test/a11y";
 import { stubCanvas2d } from "@/test/canvas2d";
-import { renderWithRouter } from "@/test/router";
+
+import { renderAdmin } from "./renderAdmin";
 
 interface QueryState<T> {
   data?: { data: T };
@@ -160,7 +161,8 @@ const panelOf = (totalProjects = PROJECTS.length) => (
     <AdminMcpUsagePanel projects={PROJECTS} totalProjects={totalProjects} />
   </QueryClientProvider>
 );
-const renderPanel = (totalProjects?: number) => renderWithRouter(panelOf(totalProjects));
+const renderPanel = (totalProjects?: number) =>
+  renderAdmin(panelOf(totalProjects), "/admin?tab=mcp-usage");
 const kpi = (title: string) => {
   const list = screen.getByRole("list", { name: "MCP usage totals" });
   const item = within(list)
@@ -176,30 +178,56 @@ const rowOf = (tool: string) => {
     .map(({ textContent }) => textContent);
 };
 
+async function clickToolButton(name: string) {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name }));
+  });
+}
+
 // The chart legends have buttons with the same names.
 const sortTableBy = (label: string) =>
   fireEvent.click(within(screen.getByRole("table")).getByRole("button", { name: label }));
 
 // Base UI commits a mouse click on an item only after a pointerdown on that item.
-function pickOption(name: string) {
+async function pickOption(name: string) {
   const option = screen.getByRole("option", { name });
   fireEvent.pointerDown(option, { pointerType: "mouse" });
-  fireEvent.click(option);
+  await act(async () => {
+    fireEvent.click(option);
+  });
 }
 
 const openProjects = () => fireEvent.click(screen.getByRole("button", { name: "Show options" }));
 const pickRange = (name: string) => {
   fireEvent.click(screen.getByRole("combobox", { name: "Time range" }));
-  pickOption(name);
+  return pickOption(name);
 };
 const pickSource = (name: string) => {
   fireEvent.click(screen.getByRole("combobox", { name: "Source" }));
-  pickOption(name);
+  return pickOption(name);
 };
 
 describe("AdminMcpUsagePanel", () => {
-  it("asks for the past week of every project, from the same hour for totals and charts", () => {
-    renderPanel();
+  it("restores the usage scope, chart filter and ranking from a shared link", async () => {
+    const { router, back } = await renderAdmin(
+      panelOf(),
+      "/admin?project=p1&tab=mcp-usage&projectId=p2&range=24h&source=mcp&sortBy=calls&tool=qdash_get_flow#charts",
+    );
+    const scope = { project_id: "p2", source: "mcp", since: "2026-12-28T12:00:00.000Z" };
+    expect(mocks.summaryParams).toHaveBeenLastCalledWith(
+      expect.objectContaining({ ...scope, sort_by: "calls" }),
+    );
+    expect(mocks.timeseriesParams).toHaveBeenLastCalledWith({ ...scope, tool: "qdash_get_flow" });
+    await clickToolButton("Clear tool filter qdash_get_flow");
+    expect(router.state.location.search).not.toHaveProperty("tool");
+    expect(router.state.location.search).toMatchObject({ project: "p1", projectId: "p2" });
+    expect(router.state.location.hash).toBe("charts");
+    await back();
+    expect(screen.getByRole("button", { name: "Clear tool filter qdash_get_flow" })).toBeDefined();
+  });
+
+  it("asks for the past week of every project, from the same hour for totals and charts", async () => {
+    await renderPanel();
 
     const since = "2026-12-22T12:00:00.000Z";
     expect(mocks.summaryParams).toHaveBeenLastCalledWith({
@@ -211,8 +239,8 @@ describe("AdminMcpUsagePanel", () => {
     expect(mocks.timeseriesParams).toHaveBeenLastCalledWith({ since });
   });
 
-  it("shows each rate with the counts it comes from", () => {
-    renderPanel();
+  it("shows each rate with the counts it comes from", async () => {
+    await renderPanel();
 
     expect(kpi("Total calls")).toBe("1,200Mean duration 250 ms");
     expect(kpi("Error rate")).toBe("2.5%30 of 1,200 calls");
@@ -222,15 +250,15 @@ describe("AdminMcpUsagePanel", () => {
     expect(kpi("Max response size")).toBe("1.5 MiBMean 2 KiB");
   });
 
-  it("shows no truncation rate when no call was checked", () => {
+  it("shows no truncation rate when no call was checked", async () => {
     mocks.summary = loaded(summaryOf({ truncated_count: 0, truncation_known_count: 0 }));
-    renderPanel();
+    await renderPanel();
 
     expect(kpi("Truncation rate")).toBe("—No calls checked");
   });
 
-  it("draws both charts from the time series", () => {
-    renderPanel();
+  it("draws both charts from the time series", async () => {
+    await renderPanel();
 
     expect(
       screen.getByRole("img", { name: /^Calls per UTC day, all tools\. 4 of 4 series shown/ }),
@@ -242,7 +270,7 @@ describe("AdminMcpUsagePanel", () => {
     ).toBeDefined();
   });
 
-  it("keeps the canvases, and so their zoom, when only the table changes", () => {
+  it("keeps the canvases, and so their zoom, when only the table changes", async () => {
     stubCanvas2d(600);
     vi.stubGlobal(
       "ResizeObserver",
@@ -252,18 +280,20 @@ describe("AdminMcpUsagePanel", () => {
         disconnect() {}
       },
     );
-    const { container } = renderPanel();
+    const { container } = await renderPanel();
     const before = [...container.querySelectorAll("canvas")];
     expect(before).toHaveLength(2);
 
-    sortTableBy("Calls");
+    await act(async () => {
+      sortTableBy("Calls");
+    });
 
     expect([...container.querySelectorAll("canvas")]).toEqual(before);
     expect(before.every((canvas) => canvas.isConnected)).toBe(true);
   });
 
-  it("breaks the usage down by tool", () => {
-    renderPanel();
+  it("breaks the usage down by tool", async () => {
+    await renderPanel();
 
     expect(rowOf("qdash_list_chips")).toEqual([
       "qdash_list_chipsmcp",
@@ -282,16 +312,16 @@ describe("AdminMcpUsagePanel", () => {
     expect(flow[8]).toBe("1.13.0Unknown client");
   });
 
-  it("says when the table leaves rows out", () => {
+  it("says when the table leaves rows out", async () => {
     mocks.summary = loaded({ ...summaryOf(), total_items: 120, has_more: true });
-    renderPanel();
+    await renderPanel();
 
     expect(screen.getByText(/Showing the first 2 of 120 rows/)).toBeDefined();
   });
 
-  it("limits the charts to the selected tool until the filter is cleared", () => {
-    renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "qdash_get_flow" }));
+  it("limits the charts to the selected tool until the filter is cleared", async () => {
+    await renderPanel();
+    await clickToolButton("qdash_get_flow");
 
     expect(mocks.timeseriesParams).toHaveBeenLastCalledWith(
       expect.objectContaining({ tool: "qdash_get_flow" }),
@@ -301,36 +331,36 @@ describe("AdminMcpUsagePanel", () => {
     const tool = screen.getByRole("button", { name: "qdash_get_flow" });
     expect(tool.getAttribute("aria-pressed")).toBe("true");
 
-    fireEvent.click(screen.getByRole("button", { name: "Clear tool filter qdash_get_flow" }));
+    await clickToolButton("Clear tool filter qdash_get_flow");
 
     expect(mocks.timeseriesParams.mock.lastCall?.[0]).not.toHaveProperty("tool");
     expect(screen.queryByText("Charts show only")).toBeNull();
   });
 
-  it("applies the project to both requests", () => {
-    renderPanel();
+  it("applies the project to both requests", async () => {
+    await renderPanel();
     openProjects();
-    pickOption("Second (bob)");
+    await pickOption("Second (bob)");
 
     const expected = expect.objectContaining({ project_id: "p2" });
     expect(mocks.summaryParams).toHaveBeenLastCalledWith(expected);
     expect(mocks.timeseriesParams).toHaveBeenLastCalledWith(expected);
 
     openProjects();
-    pickOption("All projects");
+    await pickOption("All projects");
 
     expect(mocks.summaryParams.mock.lastCall?.[0]).not.toHaveProperty("project_id");
     expect(mocks.timeseriesParams.mock.lastCall?.[0]).not.toHaveProperty("project_id");
   });
 
-  it("keeps the selected tool when the project, time range, or source changes", () => {
-    renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "qdash_get_flow" }));
+  it("keeps the selected tool when the project, time range, or source changes", async () => {
+    await renderPanel();
+    await clickToolButton("qdash_get_flow");
 
     openProjects();
-    pickOption("Second (bob)");
-    pickRange("Last 24 hours");
-    pickSource("code_mode");
+    await pickOption("Second (bob)");
+    await pickRange("Last 24 hours");
+    await pickSource("code_mode");
 
     expect(mocks.timeseriesParams).toHaveBeenLastCalledWith({
       since: "2026-12-28T12:00:00.000Z",
@@ -341,8 +371,8 @@ describe("AdminMcpUsagePanel", () => {
     expect(screen.getByRole("button", { name: "Clear tool filter qdash_get_flow" })).toBeDefined();
   });
 
-  it("requests no more projects when the first page has them all", () => {
-    renderPanel();
+  it("requests no more projects when the first page has them all", async () => {
+    await renderPanel();
     openProjects();
 
     expect(screen.getAllByRole("option")).toHaveLength(3);
@@ -358,7 +388,7 @@ describe("AdminMcpUsagePanel", () => {
     mocks.listAllProjects.mockImplementation(({ skip, limit }: { skip: number; limit: number }) =>
       Promise.resolve({ data: { projects: all.slice(skip, skip + limit), total: all.length } }),
     );
-    renderPanel(all.length);
+    await renderPanel(all.length);
     await waitFor(() => expect(mocks.listAllProjects).toHaveBeenCalledTimes(2));
     expect(mocks.listAllProjects.mock.calls.map(([params]) => params)).toEqual([
       { skip: 2, limit: 100 },
@@ -367,7 +397,7 @@ describe("AdminMcpUsagePanel", () => {
 
     openProjects();
     expect(await screen.findByRole("option", { name: "Project 3 (alice)" })).toBeDefined();
-    pickOption("Project 105 (alice)");
+    await pickOption("Project 105 (alice)");
 
     expect(mocks.summaryParams).toHaveBeenLastCalledWith(
       expect.objectContaining({ project_id: "p105" }),
@@ -376,7 +406,7 @@ describe("AdminMcpUsagePanel", () => {
 
   it("says that the project list is incomplete when the other pages fail", async () => {
     mocks.listAllProjects.mockRejectedValueOnce(new Error("offline"));
-    renderPanel(3);
+    await renderPanel(3);
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("The project list is incomplete");
@@ -393,7 +423,7 @@ describe("AdminMcpUsagePanel", () => {
   it("drops a project from beyond the first page once the first page has them all", async () => {
     const third = { ...PROJECTS[0], project_id: "p3", name: "Third" };
     mocks.listAllProjects.mockResolvedValue({ data: { projects: [third], total: 3 } });
-    const { rerender } = renderPanel(3);
+    const { rerender } = await renderPanel(3);
     openProjects();
     expect(await screen.findByRole("option", { name: "Third (alice)" })).toBeDefined();
 
@@ -406,7 +436,7 @@ describe("AdminMcpUsagePanel", () => {
 
   it("drops the warning about missing projects once the first page has them all", async () => {
     mocks.listAllProjects.mockRejectedValue(new Error("offline"));
-    const { rerender } = renderPanel(3);
+    const { rerender } = await renderPanel(3);
     expect(await screen.findByRole("alert")).toBeDefined();
 
     rerender(panelOf(2));
@@ -414,8 +444,8 @@ describe("AdminMcpUsagePanel", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
-  it("marks a pending sort without fading the numbers", () => {
-    const { rerender } = renderPanel();
+  it("marks a pending sort without fading the numbers", async () => {
+    const { rerender } = await renderPanel();
     expect(screen.queryByRole("status")).toBeNull();
 
     mocks.summary = { ...mocks.summary, isPlaceholderData: true };
@@ -428,8 +458,8 @@ describe("AdminMcpUsagePanel", () => {
     expect(kpi("Total calls")).toContain("1,200");
   });
 
-  it("keeps the previous numbers on screen only while the order changes", () => {
-    renderPanel();
+  it("keeps the previous numbers on screen only while the order changes", async () => {
+    await renderPanel();
     const params: GetAdminMcpUsageSummaryParams = mocks.summaryParams.mock.lastCall?.[0];
     const keptFrom = (previous: GetAdminMcpUsageSummaryParams) =>
       mocks.placeholderData?.("previous", {
@@ -443,10 +473,10 @@ describe("AdminMcpUsagePanel", () => {
     expect(mocks.placeholderData?.(undefined, undefined)).toBeUndefined();
   });
 
-  it("applies the time range and the source to both requests", () => {
-    renderPanel();
-    pickRange("Last 24 hours");
-    pickSource("code_mode");
+  it("applies the time range and the source to both requests", async () => {
+    await renderPanel();
+    await pickRange("Last 24 hours");
+    await pickSource("code_mode");
 
     const expected = expect.objectContaining({
       since: "2026-12-28T12:00:00.000Z",
@@ -461,13 +491,15 @@ describe("AdminMcpUsagePanel", () => {
     ["Truncated", "truncation"],
     ["Oversized", "oversized"],
     ["Max size", "max_response_bytes"],
-  ])("ranks the table by %s", (label, sortBy) => {
-    renderPanel();
+  ])("ranks the table by %s", async (label, sortBy) => {
+    await renderPanel();
     expect(screen.getByRole("columnheader", { name: "Errors" }).getAttribute("aria-sort")).toBe(
       "descending",
     );
 
-    sortTableBy(label);
+    await act(async () => {
+      sortTableBy(label);
+    });
 
     expect(mocks.summaryParams).toHaveBeenLastCalledWith(
       expect.objectContaining({ sort_by: sortBy }),
@@ -480,41 +512,41 @@ describe("AdminMcpUsagePanel", () => {
     ).toBeNull();
   });
 
-  it("links to the Forum", () => {
-    renderPanel();
+  it("links to the Forum", async () => {
+    await renderPanel();
 
     const link = screen.getByRole("link", { name: "Agent Feedback in Forum" });
     expect(link.getAttribute("href")).toBe("/forum");
   });
 
-  it("shows an empty state instead of empty axes without calls", () => {
+  it("shows an empty state instead of empty axes without calls", async () => {
     mocks.summary = loaded(summaryOf({ call_count: 0 }, []));
     mocks.timeseries = loaded(timeseriesOf([{ ...POINT, calls: 0 }]));
-    renderPanel();
+    await renderPanel();
 
     expect(screen.getByText("No MCP tool calls")).toBeDefined();
     expect(screen.queryByRole("img", { name: /per UTC day/ })).toBeNull();
     expect(screen.queryByRole("table")).toBeNull();
   });
 
-  it("says so when the selected tool has no calls in the window", () => {
-    renderPanel();
+  it("says so when the selected tool has no calls in the window", async () => {
+    await renderPanel();
     mocks.timeseries = loaded(timeseriesOf([{ ...POINT, calls: 0 }]));
-    fireEvent.click(screen.getByRole("button", { name: "qdash_get_flow" }));
+    await clickToolButton("qdash_get_flow");
 
     expect(screen.getAllByText("No calls of qdash_get_flow in this window")).toHaveLength(2);
   });
 
-  it("shows that it is loading", () => {
+  it("shows that it is loading", async () => {
     mocks.summary = { isError: false, isFetching: true, isPlaceholderData: false };
-    renderPanel();
+    await renderPanel();
 
     expect(screen.getByRole("status").textContent).toBe("Loading MCP usage");
   });
 
-  it("reports a failed summary and retries it", () => {
+  it("reports a failed summary and retries it", async () => {
     mocks.summary = failed();
-    renderPanel();
+    await renderPanel();
 
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("Failed to load MCP usage");
@@ -523,9 +555,9 @@ describe("AdminMcpUsagePanel", () => {
     expect(mocks.refetchSummary).toHaveBeenCalledOnce();
   });
 
-  it("keeps the totals and the table when only the time series fails", () => {
+  it("keeps the totals and the table when only the time series fails", async () => {
     mocks.timeseries = failed();
-    renderPanel();
+    await renderPanel();
 
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("Failed to load usage over time");
@@ -534,9 +566,9 @@ describe("AdminMcpUsagePanel", () => {
     expect(mocks.refetchTimeseries).toHaveBeenCalledOnce();
   });
 
-  it("warns above the charts when their refresh fails and they show older data", () => {
+  it("warns above the charts when their refresh fails and they show older data", async () => {
     mocks.timeseries = { ...mocks.timeseries, isError: true };
-    renderPanel();
+    await renderPanel();
 
     const alert = screen.getByRole("alert");
     expect(alert.textContent).toContain("The charts may be out of date");
@@ -546,17 +578,17 @@ describe("AdminMcpUsagePanel", () => {
     expect(mocks.refetchSummary).not.toHaveBeenCalled();
   });
 
-  it("keeps the last numbers when a refresh fails", () => {
+  it("keeps the last numbers when a refresh fails", async () => {
     mocks.summary = { ...loaded(summaryOf()), isError: true };
-    renderPanel();
+    await renderPanel();
 
     expect(screen.getByRole("alert").textContent).toContain("may be out of date");
     expect(kpi("Total calls")).toContain("1,200");
   });
 
   it("is accessible with a tool selected", async () => {
-    renderPanel();
-    fireEvent.click(screen.getByRole("button", { name: "qdash_get_flow" }));
+    await renderPanel();
+    await clickToolButton("qdash_get_flow");
 
     await expectNoA11yViolations();
   });

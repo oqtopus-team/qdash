@@ -1,6 +1,7 @@
 import type { UserListItem } from "@/schemas";
 
 import { UserAvatar } from "@/components/ui/UserAvatar";
+import { useSearchTextInput } from "@/hooks/url-state/useSearchTextInput";
 
 type UserRoleFilter = "all" | "admin" | "user";
 type UserProjectFilter = "all" | "with" | "without";
@@ -83,6 +84,7 @@ export function AdminUsersPanel({
   onEditUser,
   onDeleteUser,
 }: AdminUsersPanelProps) {
+  const searchInput = useSearchTextInput(userSearch, onSearchChange);
   return (
     <section className="card card-border bg-base-100">
       <div className="card-body gap-5 p-5 sm:p-6">
@@ -108,8 +110,7 @@ export function AdminUsersPanel({
             <input
               type="text"
               className="grow"
-              value={userSearch}
-              onChange={(event) => onSearchChange(event.target.value)}
+              {...searchInput}
               placeholder="Search username, display name, organization"
               aria-label="Search users"
             />

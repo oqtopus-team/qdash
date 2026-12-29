@@ -10,7 +10,7 @@ import {
   formatRate,
 } from "@/features/admin/mcpUsage";
 
-export type McpUsageSort = NonNullable<GetAdminMcpUsageSummarySortBy>;
+type McpUsageSort = NonNullable<GetAdminMcpUsageSummarySortBy>;
 
 interface McpUsageToolTableProps {
   items: McpUsageItem[];
