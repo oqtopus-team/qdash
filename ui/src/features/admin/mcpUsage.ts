@@ -15,7 +15,7 @@ export const USAGE_RANGES = [
   { value: "30d", label: "Last 30 days", hours: 30 * 24 },
   { value: "90d", label: "Last 90 days", hours: 90 * 24 },
 ] as const;
-export type UsageRange = (typeof USAGE_RANGES)[number]["value"];
+type UsageRange = (typeof USAGE_RANGES)[number]["value"];
 
 /**
  * Start of a range that ends now, at the full hour the API counts from. It changes once an hour,

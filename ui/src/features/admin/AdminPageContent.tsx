@@ -46,6 +46,7 @@ import { PageContainer } from "@/components/ui/PageContainer";
 import { PageHeader } from "@/components/ui/PageHeader";
 import { AdminPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { useAuth } from "@/contexts/AuthContext";
+import { useAdminUrlState } from "@/hooks/url-state";
 
 const NO_PROJECTS: ProjectListItem[] = [];
 
@@ -53,9 +54,13 @@ const NO_PROJECTS: ProjectListItem[] = [];
 export function AdminPageContent() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
-  const [activeTab, setActiveTab] = useState<
-    "users" | "projects" | "system" | "plugins" | "mcp-usage"
-  >("users");
+  const { search, update } = useAdminUrlState();
+  const {
+    tab: activeTab,
+    q: userSearch,
+    role: userRoleFilter,
+    defaultProject: userProjectFilter,
+  } = search;
   const [selectedUser, setSelectedUser] = useState<UserListItem | null>(null);
   const [selectedProject, setSelectedProject] = useState<ProjectListItem | null>(null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
@@ -65,9 +70,6 @@ export function AdminPageContent() {
   const [isDeleteProjectModalOpen, setIsDeleteProjectModalOpen] = useState(false);
   const [isMembersModalOpen, setIsMembersModalOpen] = useState(false);
   const [selectedUsernames, setSelectedUsernames] = useState<string[]>([]);
-  const [userSearch, setUserSearch] = useState("");
-  const [userRoleFilter, setUserRoleFilter] = useState<"all" | "admin" | "user">("all");
-  const [userProjectFilter, setUserProjectFilter] = useState<"all" | "with" | "without">("all");
   const [bulkDeleteTargets, setBulkDeleteTargets] = useState<UserListItem[]>([]);
   const [bulkAction, setBulkAction] = useState<"delete" | "create-project" | null>(null);
   const [bulkFeedback, setBulkFeedback] = useState<{
@@ -427,7 +429,7 @@ export function AdminPageContent() {
           role="tab"
           aria-selected={activeTab === "users"}
           className={`tab ${activeTab === "users" ? "tab-active" : ""}`}
-          onClick={() => setActiveTab("users")}
+          onClick={() => update({ tab: "users" })}
         >
           Users ({usersData?.data?.total || 0})
         </button>
@@ -436,7 +438,7 @@ export function AdminPageContent() {
           role="tab"
           aria-selected={activeTab === "projects"}
           className={`tab ${activeTab === "projects" ? "tab-active" : ""}`}
-          onClick={() => setActiveTab("projects")}
+          onClick={() => update({ tab: "projects" })}
         >
           Projects ({projectsData?.data?.total || 0})
         </button>
@@ -445,7 +447,7 @@ export function AdminPageContent() {
           role="tab"
           aria-selected={activeTab === "system"}
           className={`tab ${activeTab === "system" ? "tab-active" : ""}`}
-          onClick={() => setActiveTab("system")}
+          onClick={() => update({ tab: "system" })}
         >
           System
         </button>
@@ -454,7 +456,7 @@ export function AdminPageContent() {
           role="tab"
           aria-selected={activeTab === "plugins"}
           className={`tab gap-2 ${activeTab === "plugins" ? "tab-active" : ""}`}
-          onClick={() => setActiveTab("plugins")}
+          onClick={() => update({ tab: "plugins" })}
         >
           Plugins ({pluginsData?.data.plugins.length ?? 0})
           {pluginErrors ? (
@@ -469,7 +471,7 @@ export function AdminPageContent() {
           role="tab"
           aria-selected={activeTab === "mcp-usage"}
           className={`tab ${activeTab === "mcp-usage" ? "tab-active" : ""}`}
-          onClick={() => setActiveTab("mcp-usage")}
+          onClick={() => update({ tab: "mcp-usage" })}
         >
           MCP Usage
         </button>
@@ -491,9 +493,9 @@ export function AdminPageContent() {
           selectableFilteredUsersCount={selectableFilteredUsers.length}
           bulkAction={bulkAction}
           isCreatingProject={createProjectMutation.isPending}
-          onSearchChange={setUserSearch}
-          onRoleFilterChange={setUserRoleFilter}
-          onProjectFilterChange={setUserProjectFilter}
+          onSearchChange={(q) => update({ q })}
+          onRoleFilterChange={(role) => update({ role })}
+          onProjectFilterChange={(defaultProject) => update({ defaultProject })}
           onOpenBulkImport={() => setIsBulkImportModalOpen(true)}
           onOpenCreateUser={() => setIsCreateModalOpen(true)}
           onSetBulkDeleteTargets={setBulkDeleteTargets}
