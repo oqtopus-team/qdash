@@ -7,8 +7,8 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from tests.mise_tasks import MISE_TASKS, ROOT
 
-ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/check-upgrade.sh"
 CANARY = "SUPER_SECRET_TOKEN_12345"
 # The simulator needs no chip configuration; the tests of the Qubex tree select qubex.
@@ -578,6 +578,167 @@ def test_client_url_may_not_refer_to_the_earlier_port(tmp_path: Path, value: str
     assert findings(tmp_path, "CLIENT_URL=http://localhost:${UI_PORTAL}\n") == []
 
 
+ISSUER = "https://example-team.cloudflareaccess.com"
+WEB_AUD = "0a" * 32
+MCP_AUD = "1b" * 32
+CLOUDFLARE = {
+    "QDASH_CF_ISSUER": ISSUER,
+    "QDASH_CF_WEB_AUD": WEB_AUD,
+    "QDASH_CF_MCP_AUD": MCP_AUD,
+    "CLIENT_URL": "https://qdash.example.com",
+}
+
+
+def cloudflare(project: Path, source: str = "env", **changes: str) -> list[str]:
+    """The problems of ``CLOUDFLARE`` with ``changes``, none of which prints a value."""
+    settings = CLOUDFLARE | changes
+    env = "".join(f"{name}={value}\n" for name, value in settings.items())
+    if source == "shell":
+        # The shell wins over valid settings in the env file.
+        valid = "".join(f"{name}={value}\n" for name, value in CLOUDFLARE.items())
+        found = findings(project, valid, shell_env=settings)
+        output = run(project, shell_env=settings).stdout
+    else:
+        found = findings(project, env)
+        output = run(project).stdout
+    assert {(level, release) for level, release, _ in found} <= {("WARN", "v1.13")}
+    for value in settings.values():
+        # The advice itself shows https://qdash.example.com.
+        assert not value or value == CLOUDFLARE["CLIENT_URL"] or value not in output
+    return [problem for _, _, problem in found]
+
+
+@pytest.mark.parametrize("source", ["env", "shell"])
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {},
+        {"CLIENT_URL": "HTTPS://QDash.Example.com/"},
+        {"QDASH_CF_ISSUER": f'"  {ISSUER} "', "QDASH_CF_WEB_AUD": f"' {WEB_AUD} '"},
+        dict.fromkeys(["QDASH_CF_ISSUER", "QDASH_CF_WEB_AUD", "QDASH_CF_MCP_AUD"], ""),
+        {
+            "QDASH_CF_ISSUER": '"  "',
+            "QDASH_CF_WEB_AUD": "",
+            "QDASH_CF_MCP_AUD": "",
+            "CLIENT_URL": "",
+        },
+    ],
+)
+def test_valid_or_unset_cloudflare_settings_pass(
+    tmp_path: Path, source: str, changes: dict[str, str]
+) -> None:
+    if source == "shell":
+        changes = {name: value.strip("\"'") for name, value in changes.items()}
+    assert cloudflare(tmp_path, source, **changes) == []
+
+
+@pytest.mark.parametrize("source", ["env", "shell"])
+@pytest.mark.parametrize(
+    "missing",
+    [
+        ["QDASH_CF_ISSUER"],
+        ["QDASH_CF_WEB_AUD"],
+        ["QDASH_CF_MCP_AUD"],
+        ["QDASH_CF_ISSUER", "QDASH_CF_MCP_AUD"],
+        ["QDASH_CF_WEB_AUD", "QDASH_CF_MCP_AUD"],
+    ],
+)
+def test_partial_cloudflare_settings_name_what_is_missing(
+    tmp_path: Path, source: str, missing: list[str]
+) -> None:
+    [problem] = cloudflare(tmp_path, source, **dict.fromkeys(missing, ""))
+    assert f"is set without {', '.join(missing)}, so" in problem
+
+
+@pytest.mark.parametrize("source", ["env", "shell"])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("QDASH_CF_ISSUER", f"{ISSUER}/"),
+        ("QDASH_CF_ISSUER", ISSUER.replace("https", "http")),
+        ("QDASH_CF_ISSUER", ISSUER.replace("example", "Example")),
+        ("QDASH_CF_ISSUER", "https://team.example.net"),
+        ("QDASH_CF_ISSUER", "https://teamXcloudflareaccess.com"),
+        ("QDASH_CF_WEB_AUD", CANARY),
+        ("QDASH_CF_WEB_AUD", WEB_AUD[:-1]),
+        ("QDASH_CF_MCP_AUD", MCP_AUD + "0"),
+        ("QDASH_CF_MCP_AUD", MCP_AUD.upper()),
+        ("CLIENT_URL", ""),
+        ("CLIENT_URL", "http://qdash.example.com"),
+        ("CLIENT_URL", "https://localhost"),
+        ("CLIENT_URL", "https://lab.example.org:8443"),
+        ("CLIENT_URL", "https://lab.example.org/qdash"),
+    ],
+)
+def test_an_invalid_cloudflare_setting_is_a_warning(
+    tmp_path: Path, source: str, name: str, value: str
+) -> None:
+    [problem] = cloudflare(tmp_path, source, **{name: value})
+    assert problem.startswith(f"{name} ")
+    assert "stays off" in problem
+
+
+@pytest.mark.parametrize("source", ["env", "shell"])
+@pytest.mark.parametrize(
+    ("name", "value"),
+    [
+        ("QDASH_CF_ISSUER", f"{ISSUER}\n{CANARY}"),
+        ("QDASH_CF_WEB_AUD", f"{WEB_AUD}\n{CANARY}"),
+        ("QDASH_CF_WEB_AUD", f"\n{WEB_AUD}"),
+        ("QDASH_CF_MCP_AUD", f"{MCP_AUD}\n\n{CANARY}\n"),
+        ("CLIENT_URL", f"https://qdash.example.com\n{CANARY}"),
+        ("CLIENT_URL", f"\n{CANARY}"),
+    ],
+)
+@pytest.mark.parametrize("quote", ['"', "'"])
+def test_a_cloudflare_setting_on_several_lines_is_a_warning(
+    tmp_path: Path, source: str, name: str, value: str, quote: str
+) -> None:
+    settings = CLOUDFLARE | {name: value}
+    env = "".join(f"{key}={quote}{text}{quote} # x\n" for key, text in settings.items())
+    shell_env = settings if source == "shell" else None
+
+    message = one(tmp_path, "" if source == "shell" else env, shell_env=shell_env)
+
+    assert message.startswith(f"WARN v1.13 {name} (")
+    assert "spans several lines" in message
+    output = run(tmp_path, shell_env=shell_env).stdout
+    assert "on a single line" in output
+    assert not [text for text in (CANARY, ISSUER, WEB_AUD, MCP_AUD) if text in output]
+
+
+def test_a_blank_cloudflare_setting_on_several_lines_is_unset(tmp_path: Path) -> None:
+    assert findings(tmp_path, 'QDASH_CF_WEB_AUD="\n \n"\n') == []
+
+
+def test_the_cloudflare_audiences_must_differ(tmp_path: Path) -> None:
+    [problem] = cloudflare(tmp_path, QDASH_CF_MCP_AUD=f'" {WEB_AUD}"')
+    assert problem.startswith("QDASH_CF_WEB_AUD and QDASH_CF_MCP_AUD are the same")
+
+
+def test_every_cloudflare_problem_is_reported(tmp_path: Path) -> None:
+    problems = cloudflare(
+        tmp_path,
+        QDASH_CF_ISSUER="",
+        QDASH_CF_WEB_AUD=CANARY,
+        QDASH_CF_MCP_AUD=CANARY,
+        CLIENT_URL="",
+    )
+    assert [problem.split(" (")[0].split(" is ")[0].split(" are ")[0] for problem in problems] == [
+        "QDASH_CF_WEB_AUD",
+        "QDASH_CF_MCP_AUD",
+        "QDASH_CF_WEB_AUD, QDASH_CF_MCP_AUD",
+        "QDASH_CF_WEB_AUD and QDASH_CF_MCP_AUD",
+        "CLIENT_URL",
+    ]
+
+
+def test_a_cloudflare_reference_is_set_but_left_to_the_operator(tmp_path: Path) -> None:
+    env = "".join(f"{name}={value}\n" for name, value in CLOUDFLARE.items())
+    message = one(tmp_path, env + "QDASH_CF_ISSUER=https://${TEAM}.cloudflareaccess.com\n")
+    assert message.startswith("WARN general QDASH_CF_ISSUER (.env line 8) refers to another")
+
+
 @pytest.mark.parametrize(
     ("env", "warns"),
     [
@@ -713,6 +874,9 @@ def test_values_are_never_printed(tmp_path: Path, source: str) -> None:
         "QDASH_HOME",
         "COMPOSE_FILE",
         "CLIENT_URL",
+        "QDASH_CF_ISSUER",
+        "QDASH_CF_WEB_AUD",
+        "QDASH_CF_MCP_AUD",
     ]
     fill(tmp_path / "calib_data")
     fill(tmp_path / "deploy", "compose.build.yaml")
@@ -891,6 +1055,24 @@ def test_help(tmp_path: Path, flag: str) -> None:
 
     assert (result.returncode, result.stderr) == (0, "")
     assert result.stdout.startswith("Usage: check-upgrade.sh")
+    assert ".env.example" in result.stdout
+
+
+def test_the_mise_task_forwards_its_arguments(tmp_path: Path) -> None:
+    bash = shutil.which("bash")
+    assert bash is not None
+    command = f'{MISE_TASKS["check-upgrade"]["run"]} "$@"'
+
+    result = subprocess.run(  # noqa: S603 - bash and the repository script
+        [bash, "-c", command, "bash", "--help"],
+        capture_output=True,
+        check=False,
+        cwd=ROOT,
+        encoding="utf-8",
+    )
+
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout == run(tmp_path, "--help").stdout
 
 
 @pytest.mark.parametrize(
@@ -1533,6 +1715,252 @@ def test_a_traced_fix_prints_no_value(tmp_path: Path, options: str) -> None:
     assert result.returncode == 0
     assert f"QDASH_PORT={CANARY}\n" in (tmp_path / ".env").read_text()
     assert CANARY not in result.stdout + result.stderr
+
+
+HEADER = "# Added from .env.example by check-upgrade.sh --fix\n"
+CF_TEMPLATES = """\
+# QDASH_CF_ISSUER=https://your-team.cloudflareaccess.com
+# QDASH_CF_WEB_AUD=
+# QDASH_CF_MCP_AUD=
+"""
+
+
+def test_fix_appends_the_missing_templates_as_comments(tmp_path: Path) -> None:
+    (tmp_path / ".env.example").write_text(
+        "# Prose about QDASH_HOME, unset by default: http://localhost:$QDASH_PORT.\n"
+        'ENV="other"\n'
+        "OPENAI_API_KEY=\n"
+        f"{CF_TEMPLATES}"
+        f"  export NEW_TOKEN='{CANARY} $x' # note\r\n"
+        "#DEFAULT_THEME=light\n"
+        "NEW_TOKEN=again\n"
+        "GITHUB_USER=\n"
+        "LAST=1"
+    )
+    env = f"OPENAI_API_KEY={CANARY}\n  #export DEFAULT_THEME = dark\n# GITHUB_USER: x\n"
+    added = f"\n{HEADER}{CF_TEMPLATES}# export NEW_TOKEN='{CANARY} $x' # note\n# LAST=1\n"
+    actions = [
+        f"  append commented template for {name} from .env.example"
+        for name in (
+            "QDASH_CF_ISSUER",
+            "QDASH_CF_WEB_AUD",
+            "QDASH_CF_MCP_AUD",
+            "NEW_TOKEN",
+            "LAST",
+        )
+    ]
+
+    preview = fix(tmp_path, env, "--dry-run")
+
+    assert (preview.returncode, preview.stderr) == (0, "")
+    assert preview.stdout.splitlines() == [
+        "Planned fixes for .env (dry run, nothing was changed):",
+        *actions,
+        "Run again without --dry-run to apply the fixes.",
+    ]
+    assert (tmp_path / ".env").read_text() == CLEAN + env
+    assert not (tmp_path / ".env.bak").exists()
+
+    result = fix(tmp_path, env)
+
+    assert (result.returncode, result.stderr) == (0, "")
+    assert result.stdout.splitlines() == [
+        "Fixed .env (backup: .env.bak):",
+        *actions,
+        "",
+        "Remaining findings:",
+        READY,
+    ]
+    assert (tmp_path / ".env").read_text() == CLEAN + env + added
+    assert (tmp_path / ".env.bak").read_text() == CLEAN + env
+
+
+@pytest.mark.parametrize("example", [".env.example", "deploy/.env.example"])
+def test_a_second_fix_finds_every_template(tmp_path: Path, example: str) -> None:
+    shutil.copy(ROOT / example, tmp_path / ".env.example")
+
+    first = fixed(tmp_path, "UI_PORT=80\n")
+
+    assert first.startswith(f"QDASH_PORT=80\n\n{HEADER}")
+    assert CF_TEMPLATES in first
+    assert all(line.startswith("# ") for line in first.splitlines()[2:])
+    assert "# QDASH_PORT=" not in first
+    names = re.findall(r"^#? ?([A-Z_]+)=", (ROOT / example).read_text(), re.MULTILINE)
+    present = re.findall(r"^(?:# )?([A-Z_]+)=", CLEAN + first, re.MULTILINE)
+    assert sorted(present) == sorted(names)
+
+    (tmp_path / ".env.bak").unlink()
+    result = fix(tmp_path, first)
+    assert "No automatic fix applies to .env; it was not changed." in result.stdout
+    assert (tmp_path / ".env").read_text() == CLEAN + first
+    assert not (tmp_path / ".env.bak").exists()
+
+
+@pytest.mark.parametrize(("old", "new"), RENAMED.items())
+def test_fix_adds_no_template_for_either_name_of_a_rename(
+    tmp_path: Path, old: str, new: str
+) -> None:
+    # An outdated example may still hold the earlier name.
+    (tmp_path / ".env.example").write_text(f"{new}=1\n{old}=1\n# MONGO_PORT=1\n")
+    expected = f"{new}={CANARY}\n"
+
+    result = fix(tmp_path, f"{old}={CANARY}\nMONGO_PORT=1\n")
+
+    assert "commented template" not in result.stdout
+    assert (tmp_path / ".env").read_text() == CLEAN + expected
+    assert fixed(tmp_path, expected) == expected
+
+
+@pytest.mark.parametrize(
+    ("end", "separator"), [("A=1", "\n\n"), ("A=1\n", "\n"), ("A=1\n\n", ""), ("A=1\r\n", "\n")]
+)
+def test_templates_start_after_one_blank_line(tmp_path: Path, end: str, separator: str) -> None:
+    (tmp_path / ".env.example").write_text("NEW=1\n")
+
+    fix(tmp_path, end)
+
+    added = f"{separator}{HEADER}# NEW=1\n"
+    assert (tmp_path / ".env").read_bytes() == (CLEAN + end + added).encode()
+
+
+def test_a_comment_inside_a_quoted_value_is_not_a_template(tmp_path: Path) -> None:
+    (tmp_path / ".env.example").write_text("NEW=1\n")
+    env = f'NOTE="{CANARY}\n# NEW=2\n"\n'
+
+    assert fixed(tmp_path, env) == f"{env}\n{HEADER}# NEW=1\n"
+
+
+def test_templates_go_to_the_selected_env_file(tmp_path: Path) -> None:
+    (tmp_path / ".env.example").write_text("NEW=1\n")
+    fill(tmp_path / "conf", "site.env", CLEAN)
+
+    result = fix(tmp_path, "", "--env-file", "conf/site.env")
+
+    assert "Fixed conf/site.env (backup: conf/site.env.bak)" in result.stdout
+    assert (tmp_path / "conf/site.env").read_text() == f"{CLEAN}\n{HEADER}# NEW=1\n"
+    assert (tmp_path / ".env").read_text() == CLEAN
+
+
+def test_fix_adds_no_template_for_an_outdated_name(tmp_path: Path) -> None:
+    # Earlier examples also held model settings that the check does not report.
+    models = ["OLLAMA_MODEL", "OLLAMA_URL", "VLLM_MODEL"]
+    names = [*OUTDATED, "CONFIG_PATH", "CALIBTASKS_PATH", *models]
+    (tmp_path / ".env.example").write_text(
+        "".join(f"{name}=x\n# {name}=y\n" for name in names) + "NEW=1\n"
+    )
+
+    assert fixed(tmp_path, "") == f"\n{HEADER}# NEW=1\n"
+
+
+def test_templates_use_the_assignment_syntax_of_compose(tmp_path: Path) -> None:
+    (tmp_path / ".env.example").write_text(
+        "\ufeffFIRST=1\nSPACED = abc\n# OPTION = x\nCOLON: xyz\n  export BOTH : 'a b' # c\n"
+        '# Note: prose\n# Note: "more" prose\n'
+    )
+    added = "# FIRST=1\n# SPACED = abc\n# OPTION = x\n# COLON: xyz\n# export BOTH : 'a b' # c\n"
+
+    assert fixed(tmp_path, "") == f"\n{HEADER}{added}"
+    assert fixed(tmp_path, added) == added
+
+
+# Base64 of a private key, whose padding makes a line of it look like an assignment.
+SENTINEL = "QUJDREVGR0hJSktMTU5PUA"
+
+
+def templates(project: Path, example: str) -> str:
+    """The output of --fix for ``example``, which holds the sentinel only inside quoted values."""
+    (project / ".env.example").write_text(example)
+    preview = fix(project, "", "--dry-run")
+    result = fix(project, "")
+    for output in (preview, result):
+        assert (output.returncode, output.stderr) == (0, "")
+        assert SENTINEL not in output.stdout
+    assert SENTINEL not in (project / ".env").read_text()
+    return result.stdout
+
+
+@pytest.mark.parametrize("quote", ['"', "'"])
+@pytest.mark.parametrize(
+    "value",
+    [
+        "PRIVATE_KEY={q}prefix\n{s}==\nend{q}\n",
+        "\ufeffPRIVATE_KEY={q}prefix\r\n{s}==\r\nend{q} # note\r\n",
+        "export PRIVATE_KEY : {q}\n{s}==\n{q}\n",
+        "# PRIVATE_KEY={q}prefix\n# {s}==\n# end{q}\n",
+        "# PRIVATE_KEY={q}prefix\n{s}==\nend{q}\n",
+        "# PRIVATE_KEY: {q}prefix\n# {s}==\n# end{q}\n",
+        "PRIVATE_KEY={q}a\\{q}\n{s}==\n{q}\n",
+        # Skipping a variable the env file has must not skip its quotes.
+        "ENV={q}prefix\n{s}==\nend{q}\n",
+    ],
+)
+def test_a_template_that_spans_lines_is_skipped(tmp_path: Path, value: str, quote: str) -> None:
+    output = templates(tmp_path, value.format(q=quote, s=SENTINEL) + "NEW=1\n")
+
+    assert (tmp_path / ".env").read_text() == f"{CLEAN}\n{HEADER}# NEW=1\n"
+    assert "Notes:" not in output
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        f"KEY='prefix\n{SENTINEL}==\n",
+        f"KEY='prefix\n{SENTINEL}==\nit's open\n{SENTINEL}==\n",
+        f"KEY='a' 'prefix\n{SENTINEL}==\nend'\n",
+    ],
+)
+def test_an_unclear_quote_in_the_example_ends_the_comparison(tmp_path: Path, value: str) -> None:
+    output = templates(tmp_path, f"NEW=1\n{value}LATER=1\n")
+
+    assert (tmp_path / ".env").read_text() == f"{CLEAN}\n{HEADER}# NEW=1\n"
+    assert ".env.example from line 2 on were not compared" in output
+
+
+@pytest.mark.parametrize("target", ["other", ".env", "missing"])
+def test_a_symlinked_example_is_not_read(tmp_path: Path, target: str) -> None:
+    (tmp_path / "other").write_text(f"{SENTINEL}==\n")
+    (tmp_path / ".env.example").symlink_to(target)
+
+    for args in (["--dry-run"], []):
+        result = fix(tmp_path, "", *args)
+        assert (result.returncode, result.stderr) == (0, "")
+        assert "No automatic fix applies to .env" in result.stdout
+        assert SENTINEL not in result.stdout
+    assert (tmp_path / ".env").read_text() == CLEAN
+
+
+def test_a_check_without_fix_ignores_the_example(tmp_path: Path) -> None:
+    (tmp_path / ".env.example").write_text("NEW=1\n")
+    assert findings(tmp_path) == []
+    assert (tmp_path / ".env").read_text() == CLEAN
+
+
+@pytest.mark.parametrize(
+    ("env", "reason"),
+    [
+        (f"\ufeffKEY={CANARY}\n".encode(), "byte order mark"),
+        (f"KEY=\0{CANARY}\n".encode(), "not plain text"),
+        (f"KEY='{CANARY}\n", "never closes"),
+        (f'KEY="a" {CANARY}\n', "line 4 has a quoted value whose end is ambiguous"),
+    ],
+)
+def test_fix_refuses_to_append_to_an_unclear_file(
+    tmp_path: Path, env: str | bytes, reason: str
+) -> None:
+    (tmp_path / ".env.example").write_text("NEW=1\n")
+    assert reason in refused(tmp_path, env)
+
+
+def test_fix_refuses_to_append_through_a_symlink(tmp_path: Path) -> None:
+    (tmp_path / ".env.example").write_text("NEW=1\n")
+    fill(tmp_path / "conf", "env", CLEAN)
+    (tmp_path / ".env").symlink_to("conf/env")
+
+    for args in (["--fix", "--dry-run"], ["--fix"]):
+        result = run(tmp_path, *args)
+        assert (result.returncode, result.stdout) == (1, "")
+        assert ".env is a symlink" in result.stderr
+    assert (tmp_path / "conf/env").read_text() == CLEAN
 
 
 def test_the_script_is_executable() -> None:

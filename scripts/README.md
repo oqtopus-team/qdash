@@ -24,7 +24,7 @@ or `mise exec -- ./scripts/generate.sh <name>`. The DevContainer has no mise, so
 | `source_compose.py` | `compose.sh` (stdlib only; `docker compose` on the source-build stack, with the checked-out commit as `QDASH_BUILD_REVISION`) |
 | `compose.sh` | `deploy.sh`, `mise run compose`, `mise run build`, or by hand (wrapper around `source_compose.py`) |
 | `knowledge-pull.sh`, `run_with_compose_env.py` | `deploy.sh`, or by hand (`python3 scripts/run_with_compose_env.py KNOWLEDGE_REPO_URL GITHUB_USER GITHUB_TOKEN -- sh scripts/knowledge-pull.sh`); the second runs the first with the settings it needs from the env files Compose reads |
-| `check-upgrade.sh` | By hand before an upgrade (`bash scripts/check-upgrade.sh`; bash only; read-only unless `--fix` is passed to rewrite safe `.env` changes) |
+| `check-upgrade.sh` | `mise run check-upgrade`, or by hand before an upgrade (`bash scripts/check-upgrade.sh`; bash only; read-only unless `--fix` is passed to rewrite safe `.env` changes and append the variables missing from `.env.example` as comments) |
 | `migrate-layout.sh` | By hand in a checkout or a prebuilt `deploy/` directory (`bash scripts/migrate-layout.sh`; bash only) |
 | `dist_manifest.py` | `ci.sh` build tasks |
 | `pytest_shard.py` | Backend CI test shards |
