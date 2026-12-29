@@ -207,6 +207,44 @@ def test_task_registers_and_overrides_are_validated() -> None:
         StubTask({"run": {"unknown": 1}})
 
 
+def test_task_params_apply_shared_run_values_run_and_input() -> None:
+    task = StubTask(
+        {
+            "run_parameters": {"shots": {"value": 256}, "other_task_setting": {"value": 1}},
+            "run": {},
+            "input": {"qubit_frequency": {"value": 5.2}},
+        }
+    )
+
+    assert task.run_parameters["shots"].value == 256
+    assert task.run_overrides == {}
+    assert "other_task_setting" not in task.run_parameters
+    assert task.input_overrides == {"qubit_frequency": 5.2}
+
+    explicit = StubTask({"run_parameters": {"shots": {"value": 256}}, "run": {"shots": 64}})
+
+    assert explicit.run_parameters["shots"].value == 64
+    assert explicit.run_overrides == {"shots": 64}
+
+
+@pytest.mark.parametrize(
+    ("params", "replacements"),
+    [
+        ({"input_parameters": {"shots": {"value": 64}}}, "input_parameters -> run_parameters"),
+        ({"calibration_inputs": {"qubit_frequency": 5.2}}, "calibration_inputs -> input"),
+        ({"input_parameters": {}, "run_parameters": {}}, "input_parameters -> run_parameters"),
+        ({"calibration_inputs": {}, "input": {}}, "calibration_inputs -> input"),
+        (
+            {"input_parameters": {}, "calibration_inputs": {}},
+            "input_parameters -> run_parameters; calibration_inputs -> input",
+        ),
+    ],
+)
+def test_task_params_reject_removed_keys(params: dict[str, Any], replacements: str) -> None:
+    with pytest.raises(ValueError, match=f"no longer accept .*: {replacements}$"):
+        StubTask(params)
+
+
 def test_backend_reads_no_calibration_until_a_provider_is_bound() -> None:
     backend = StubBackend()
 
