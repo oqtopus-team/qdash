@@ -90,6 +90,8 @@ const UNLINKED = {
   confirmation_id: "reviewed-account",
 };
 const LINKED = { ...UNLINKED, linked: true, matches: true };
+/** Linked earlier, but this browser session carries no verified Cloudflare email. */
+const LINKED_WITHOUT_EMAIL = { host: "mcp.example.org", linked: true, matches: false };
 
 function mockAccess(status: object) {
   const refetch = vi.fn();
@@ -115,6 +117,19 @@ const SIGN_IN_CLIENTS = [
     setup:
       "claude mcp add --transport http qdash-lobster-proj-1 https://mcp.example.org/mcp/proj-1",
     instruction: "Run in a terminal, then run /mcp in Claude Code to sign in with your browser.",
+  },
+  {
+    label: "OpenCode",
+    noun: "command",
+    setup: "opencode mcp add qdash-lobster-proj-1 --url https://mcp.example.org/mcp/proj-1",
+    instruction: "Run in a terminal, then run opencode mcp auth to sign in with your browser.",
+  },
+  {
+    label: "Antigravity",
+    noun: "command",
+    setup: "agy mcp add --type http qdash-lobster-proj-1 https://mcp.example.org/mcp/proj-1",
+    instruction:
+      "Run in a terminal and approve browser sign-in when Antigravity connects to this server.",
   },
   {
     label: "Other MCP",
@@ -217,8 +232,21 @@ describe("browser sign-in", () => {
     mocks.copyText.mockRejectedValue(new Error("denied"));
     const { card } = renderCard();
     fireEvent.click(card.getByRole("button", { name: "Copy command" }));
-    expect(await card.findByRole("alert")).toHaveTextContent(/copy it manually/);
+    expect(await card.findByRole("alert")).toHaveTextContent(
+      "Could not copy. Select the text above and copy it manually.",
+    );
     expect(card.queryByRole("button", { name: "Copied!" })).toBeNull();
+  });
+
+  it("reports the new link when only the copy after it fails", async () => {
+    mockAccess(UNLINKED);
+    mocks.link.mockResolvedValue({ data: LINKED });
+    mocks.copyText.mockRejectedValue(new Error("denied"));
+    const { card } = renderCard();
+    fireEvent.click(card.getByRole("button", { name: "Link account and copy command" }));
+    expect(await card.findByRole("alert")).toHaveTextContent(
+      "Account linked, but copying failed. Select the text above and copy it manually.",
+    );
   });
 
   it("drops the copied feedback when the client changes", async () => {
@@ -336,14 +364,39 @@ describe("browser sign-in", () => {
     expect(mocks.unlink).toHaveBeenCalledOnce();
   });
 
-  it.each([true, false])(
-    "asks for a Cloudflare sign-in without an email (linked: %s)",
-    (linked) => {
-      mockAccess({ host: "mcp.example.org", linked, matches: false });
-      const { card } = renderCard();
-      expect(card.getByText(/Open QDash through Cloudflare Access/)).toBeInTheDocument();
-      expect(card.queryByRole("tablist")).toBeNull();
-      expect(card.queryAllByRole("button", { name: /^Disconnect/ })).toHaveLength(linked ? 1 : 0);
+  it("asks for a Cloudflare sign-in when an unlinked account has no email", () => {
+    mockAccess({ ...LINKED_WITHOUT_EMAIL, linked: false });
+    const { card } = renderCard();
+    expect(card.getByText(/Open QDash through Cloudflare Access/)).toBeInTheDocument();
+    expect(card.queryByRole("tablist")).toBeNull();
+    expect(card.queryByRole("button", { name: /copy/i })).toBeNull();
+    expect(card.queryByRole("button", { name: /^Disconnect/ })).toBeNull();
+  });
+
+  it.each(SIGN_IN_CLIENTS)(
+    "copies the $noun for $label for a linked account without an email",
+    async ({ label, noun, setup }) => {
+      mockAccess(LINKED_WITHOUT_EMAIL);
+      const { card, container } = renderCard();
+      expect(card.getByText("Linked")).toHaveClass("badge-success");
+      expect(card.getByText("alice").closest("p")).toHaveTextContent(
+        "QDash account alice is already linked to a Cloudflare account.",
+      );
+      expect(card.queryByText(/Open QDash through Cloudflare Access/)).toBeNull();
+      expect(card.getByRole("button", { name: /^Disconnect/ })).toBeInTheDocument();
+      expect(card.getByRole("heading", { name: "Connect another client" })).toBeInTheDocument();
+      expect(card.getAllByRole("tab").map((tab) => tab.textContent)).toEqual(
+        SIGN_IN_CLIENTS.map((client) => client.label),
+      );
+
+      fireEvent.click(card.getByRole("tab", { name: label }));
+      expect(card.getByText(setup)).toBeInTheDocument();
+      fireEvent.click(card.getByRole("button", { name: `Copy ${noun}` }));
+
+      expect(await card.findByRole("button", { name: "Copied!" })).toBeInTheDocument();
+      expect(mocks.copyText).toHaveBeenCalledExactlyOnceWith(setup);
+      expect(mocks.link).not.toHaveBeenCalled();
+      await expectNoA11yViolations(container);
     },
   );
 
