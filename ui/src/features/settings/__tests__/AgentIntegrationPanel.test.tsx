@@ -146,6 +146,7 @@ describe("browser sign-in", () => {
       expect(panel).toHaveTextContent(instruction);
       expect(within(panel).getByText(setup)).toBeInTheDocument();
       expect(card.queryByText("Linked")).toBeNull();
+      expect(card.queryByRole("heading", { name: "Connect another client" })).toBeNull();
       expect(mocks.link).not.toHaveBeenCalled();
       fireEvent.click(card.getByRole("button", { name: `Link account and copy ${noun}` }));
 
@@ -165,6 +166,7 @@ describe("browser sign-in", () => {
       mockAccess(LINKED);
       const { card, container } = renderCard();
       expect(card.getByText("Linked")).toHaveClass("badge-success");
+      expect(card.getByRole("heading", { name: "Connect another client" })).toBeInTheDocument();
       expect(card.getByText("member@example.org")).toBeInTheDocument();
       expect(card.getByText("alice")).toBeInTheDocument();
       fireEvent.click(card.getByRole("tab", { name: label }));
@@ -292,6 +294,7 @@ describe("browser sign-in", () => {
       const { card, unmount } = renderCard();
       expect(card.getByText("Select a project to get the connection command.")).toBeInTheDocument();
       expect(card.queryByRole("tablist")).toBeNull();
+      expect(card.queryByRole("heading", { name: "Connect another client" })).toBeNull();
       expect(card.queryByRole("button", { name: /Copy/ })).toBeNull();
       unmount();
     }

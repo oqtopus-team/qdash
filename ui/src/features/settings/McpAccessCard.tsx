@@ -227,6 +227,15 @@ export function McpAccessCard({ status, refresh }: Props) {
           !conflict &&
           (server ? (
             <>
+              {status.matches && (
+                <div className="space-y-1">
+                  <h3 className="text-base font-semibold">Connect another client</h3>
+                  <p className="text-sm">
+                    Sign in to each client with the same Cloudflare account. Your existing clients
+                    stay connected.
+                  </p>
+                </div>
+              )}
               <ViewSwitch
                 items={SIGN_IN_CLIENTS.map(({ id, label }) => ({ value: id, label }))}
                 value={client.id}
