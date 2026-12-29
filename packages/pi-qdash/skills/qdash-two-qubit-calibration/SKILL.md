@@ -100,3 +100,8 @@ Use a calibration run in place of a template only after checking that it preserv
 configuration, session boundaries, target selection, failure filtering, and coupling schedule
 semantics. Validate the resulting spec with `qdash_validate_calibration_spec` before execution. If those
 semantics cannot be represented, use the saved template flow.
+
+## Workflow feedback
+
+If the researcher says reconstructing the order of directed pairs by hand
+is tedious in QDash, finish the task first. Follow `qdash-feedback` only if feedback is available.

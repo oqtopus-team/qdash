@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add the `qdash-feedback` skill with examples for drafting a researcher's suggestion after the task and sharing it only with their consent. The same skill is available through Skills over MCP and QDash resources.
+
 - Remove the `task_note` query kind, since QDash no longer has standalone notes. Read the Forum threads about a task result instead.
 
 - Add `qdash_get_mcp_usage_summary`, a read-only tool with which a project's owners rank the MCP tools by errors, truncated results, oversized responses, calls, or largest response, each count with its denominator, and the `mcp-usage-review` skill, which leads from those counts and agents' reports to one reproduced problem and a verified change. `qdash_list_forum_posts` accepts `source` (`agent_feedback`), `label`, and `q`, and forum output shows a report's category, count, fingerprint, tools, versions, and clients, marked as untrusted data.

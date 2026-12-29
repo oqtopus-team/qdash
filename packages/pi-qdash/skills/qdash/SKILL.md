@@ -64,6 +64,7 @@ Prefer the dedicated tool that matches the question. Use `qdash_query` only as a
    - `qdash_list_agent_interventions` — read why a session stopped for a person and the expert's decision and guidance
    - `qdash_list_agent_action_candidates`, `qdash_get_agent_candidate_commit`, `qdash_wait_agent_candidate_apply` — inspect candidates and apply status
 5. Feedback about QDash itself:
+   - For a researcher's own QDash suggestion, follow the `qdash-feedback` skill after the task. Offer to share only if `qdash_give_feedback` is available. Wait for consent to the final draft even in auto mode.
    - `qdash_give_feedback` — report a QDash bug, missing capability, or misleading tool or document once, then continue the task; the user's agent feedback mode decides whether it is posted, asked about, or refused
    - `qdash_give_feedback` is not for routine tasks or normal hardware and calibration failures, and never carries secrets, personal information, or measurement data
    - `qdash_get_mcp_usage_summary` — for a project's owners: rank MCP tools by errors, truncation, or response size; follow the `mcp-usage-review` skill
