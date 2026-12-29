@@ -490,7 +490,7 @@ export function createRuntimeMcpHandler(
     ?.toLowerCase();
   const access =
     options.enableAccess && host
-      ? createHandler({ ...options, verifyCaller: true, enableTelemetry: false }, true)
+      ? createHandler({ ...options, verifyCaller: true }, true)
       : undefined;
   return {
     get active() {
