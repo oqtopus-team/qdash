@@ -167,6 +167,36 @@ for (const endpoint of ["stateless", "sessions"]) {
   });
 }
 
+test("a remote client can follow the feedback skill from a workflow to its examples", async () => {
+  await withRemote("sessions", async (client) => {
+    const read = async (uri) => (await client.readResource({ uri })).contents[0].text;
+    for (const name of [
+      "qdash",
+      "qdash-chip-bringup",
+      "qdash-one-qubit-calibration",
+      "qdash-two-qubit-calibration",
+      "qdash-characterization",
+      "qdash-timeseries-diagnosis",
+      "qdash-metric-scripts",
+    ]) {
+      assert.match(await read(`skill://${name}/SKILL.md`), /`qdash-feedback`/, name);
+    }
+    const { skills } = await listSkills(client);
+    const entry = skills.find(({ frontmatter }) => frontmatter.name === "qdash-feedback");
+    assert.ok(entry);
+    const { skill } = await getSkill(client, { uri: entry.uri });
+    const guide = await read(skill.uri);
+    assert.match(guide, /at most once per session/);
+    assert.match(guide, /explicit consent[^.]+even in auto mode/);
+    assert.equal(guide, await read("qdash://skills/qdash-feedback"));
+    const example = "references/conversation-examples.md";
+    assert.ok(guide.includes(`](${example})`));
+    const uri = new URL(example, skill.uri).href;
+    assert.ok(skill.resources.some((file) => file.uri === uri));
+    assert.equal(await read(uri), await read(`qdash://skills/qdash-feedback/${example}`));
+  });
+});
+
 test("skills/list returns the extension's fields and refuses any cursor", async () => {
   await withRemote("stateless", async (client) => {
     const result = await listSkills(client, {});

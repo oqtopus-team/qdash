@@ -186,3 +186,8 @@ history reads are capped at 5,000 records per call, 2,000 data requests per eval
 
 The import filter is a guardrail for trusted project editors, not a sandbox. Do not try to
 work around it; if a script needs something it blocks, tell the user.
+
+## Workflow feedback
+
+If the researcher says rebuilding the same aggregation for each dashboard
+is tedious in QDash, finish the task first. Follow `qdash-feedback` only if feedback is available.

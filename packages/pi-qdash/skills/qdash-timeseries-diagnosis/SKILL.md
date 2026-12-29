@@ -155,3 +155,8 @@ Include:
 7. strongest association statement
 8. causal alternatives still open
 9. next measurement that best discriminates those alternatives
+
+## Workflow feedback
+
+If the researcher says manually aligning sensor logs with metric timestamps
+is tedious in QDash, finish the task first. Follow `qdash-feedback` only if feedback is available.
