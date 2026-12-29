@@ -225,7 +225,7 @@ function stdioSteps(connection: AgentConnection, configPath: string): string {
 export const MCP_AGENTS = [
   {
     id: "codex",
-    label: "Codex (CLI & App)",
+    label: "Codex",
     transport: "Streamable HTTP",
     configPath: "~/.codex/config.toml",
     note: "The CLI and the app share this file, which names the environment variables to read.",
@@ -316,7 +316,7 @@ export const MCP_AGENTS = [
   },
   {
     id: "claude-desktop",
-    label: "Claude Desktop (Local stdio)",
+    label: "Claude Desktop",
     transport: "Local stdio (qdash-mcp)",
     configPath: "claude_desktop_config.json",
     note: "For desktop apps that cannot read HTTP headers from environment variables. The server runs on your machine and needs Bun and a QDash checkout.",

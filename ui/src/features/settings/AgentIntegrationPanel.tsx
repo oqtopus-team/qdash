@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ExternalLink, Info, KeyRound } from "lucide-react";
 
 import { useGetMcpAccess } from "@/client/auth/auth";
@@ -31,6 +31,7 @@ import {
   resolveWebOrigin,
   type AgentConnection,
   type ConnectionMode,
+  type McpAgent,
   type McpAgentId,
 } from "./agentIntegrationPrompts";
 
@@ -45,7 +46,7 @@ const CONNECTION_MODES: readonly { value: ConnectionMode; label: string }[] = [
 interface CopyButtonProps {
   text: string;
   label: string;
-  /** Accessible name; starts with `label`, which a copy replaces for a moment. */
+  /** Accessible name; starts with `label`. After a copy, "Copied!" precedes it, as shown. */
   ariaLabel: string;
   className: string;
 }
@@ -70,7 +71,7 @@ function CopyButton({ text, label, ariaLabel, className }: CopyButtonProps) {
       type="button"
       className={`btn ${copied ? "btn-success" : className}`}
       onClick={handleCopy}
-      aria-label={ariaLabel}
+      aria-label={copied ? `Copied! — ${ariaLabel}` : ariaLabel}
     >
       <CopyFeedbackIcon copied={copied} tone="current" data-icon="inline-start" />
       {copied ? "Copied!" : label}
@@ -83,29 +84,34 @@ interface PromptBlockProps {
   /** Who or what the prompt is for, which tells the prompts of the page apart. */
   subject: string;
   prompt: string;
+  /** Shown before the copy button. */
+  actions?: ReactNode;
 }
 
 /** A read-only prompt with its copy button. */
-function PromptBlock({ title, subject, prompt }: PromptBlockProps) {
+function PromptBlock({ title, subject, prompt, actions }: PromptBlockProps) {
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-medium">{title}</h3>
-        {/* Keyed, so a changed prompt does not keep the confirmation of the previous one. */}
-        <CopyButton
-          key={prompt}
-          text={prompt}
-          label="Copy prompt"
-          ariaLabel={`Copy prompt for ${subject}`}
-          className="btn-primary btn-sm"
-        />
+        <div className="flex flex-wrap items-center gap-2">
+          {actions}
+          {/* Keyed, so a changed prompt does not keep the confirmation of the previous one. */}
+          <CopyButton
+            key={prompt}
+            text={prompt}
+            label="Copy prompt"
+            ariaLabel={`Copy prompt for ${subject}`}
+            className="btn-primary btn-sm"
+          />
+        </div>
       </div>
       <pre
         role="region"
         aria-label={`${title} for ${subject}`}
         // Focusable, so the keyboard can scroll it.
         tabIndex={0}
-        className="max-h-80 overflow-auto rounded-box border border-base-300 bg-base-100 p-4 font-mono text-xs whitespace-pre-wrap break-words"
+        className="max-h-64 overflow-auto rounded-box border border-base-300 bg-base-100 p-4 font-mono text-xs whitespace-pre-wrap break-words"
       >
         {prompt}
       </pre>
@@ -121,10 +127,9 @@ function CloudflareAccessNotice({ mode, origin }: { mode: ConnectionMode; origin
         <div className="min-w-0 text-left text-base-content">
           <p className="font-medium">Cloudflare Access needs a service token</p>
           <p>
-            Interactive Cloudflare Access browser login does not work for CLI and MCP clients. Ask
-            your QDash administrator for a Cloudflare Access service token (
-            <code>CF-Access-Client-Id</code> and <code>CF-Access-Client-Secret</code>), then use the
-            variable names shown for your client.
+            Browser login does not work with manual setup. Ask your QDash administrator for a
+            Cloudflare Access service token (<code>CF-Access-Client-Id</code> and{" "}
+            <code>CF-Access-Client-Secret</code>).
           </p>
         </div>
       </div>
@@ -132,288 +137,199 @@ function CloudflareAccessNotice({ mode, origin }: { mode: ConnectionMode; origin
   }
   if (!isRemoteHttpsOrigin(origin)) return null;
   return (
-    <p role="note" className="flex items-start gap-2 text-xs text-base-content/60">
-      <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-      <span>
-        If this QDash is protected by Cloudflare Access (for example behind a Cloudflare Tunnel),
-        switch to Cloudflare Access and ask your administrator for a Cloudflare Access service
-        token.
-      </span>
+    <p role="note" className="text-xs text-base-content/80">
+      If Cloudflare Access protects this QDash, switch to Cloudflare Access mode.
     </p>
   );
 }
 
-function PiCard({ connection }: { connection: AgentConnection }) {
+type SetupClientId = "pi" | McpAgentId;
+
+const SETUP_CLIENTS: readonly { value: SetupClientId; label: string }[] = [
+  { value: "pi", label: "Pi" },
+  ...MCP_AGENTS.map(({ id, label }) => ({ value: id, label })),
+];
+
+/**
+ * The choices of the manual setup. The panel holds them, because a new check of the browser
+ * sign-in unmounts the card.
+ */
+function useManualSetup() {
+  const { projectId: currentProjectId } = useProject();
+  const { env } = useRuntimeConfig();
+  const [clientId, setClientId] = useState<SetupClientId>("pi");
+  const [mode, setMode] = useState<ConnectionMode>("standard");
+  // Null until edited, so the field follows the current project while it loads.
+  const [editedProjectId, setEditedProjectId] = useState<string | null>(null);
+  const [editedEnvironment, setEditedEnvironment] = useState<string | null>(null);
+  const origin = resolveWebOrigin();
+  const endpoints = resolveEndpoints(origin, API_BASE_URL);
+  return {
+    origin,
+    endpoints,
+    clientId,
+    setClientId,
+    mode,
+    setMode,
+    projectId: editedProjectId ?? currentProjectId ?? "",
+    setProjectId: setEditedProjectId,
+    environment: editedEnvironment ?? suggestedEnvironment(endpoints.mcpUrl, env),
+    setEnvironment: setEditedEnvironment,
+  };
+}
+
+function PiSetup({ connection }: { connection: AgentConnection | null }) {
   return (
-    <section className="card bg-base-200 shadow-sm" aria-labelledby="agent-integration-pi">
-      <div className="card-body gap-4">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 id="agent-integration-pi" className="card-title">
-            Pi
-          </h2>
-          <span className="badge badge-primary">Recommended</span>
-          <code className="text-xs text-base-content/60">@oqtopus-team/pi-qdash</code>
-        </div>
-        <p className="text-sm text-base-content/70">
-          The native QDash extension for the Pi CLI has the full set of QDash tools, loads QDash
-          skills automatically, and asks you to approve writes in the terminal. It does not need
-          MCP.
+    <>
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-base-content/80">
+        <span className="badge badge-primary badge-sm">Recommended</span>
+        <p className="grow-0">
+          Native extension <code>@oqtopus-team/pi-qdash</code> with every QDash tool, no MCP needed.
         </p>
-        <PromptBlock title="Setup prompt" subject="Pi" prompt={buildPiPrompt(connection)} />
         <a
           href={PI_DOCS_URL}
           target="_blank"
           rel="noopener noreferrer"
-          className="link link-primary w-fit text-sm"
+          className="link link-primary"
         >
           Pi CLI guide
         </a>
       </div>
-    </section>
-  );
-}
-
-function RemoteMcpCard({
-  connection: base,
-  validProject,
-}: {
-  connection: AgentConnection;
-  validProject: boolean;
-}) {
-  const { env } = useRuntimeConfig();
-  const [environment, setEnvironment] = useState(() => suggestedEnvironment(base.mcpUrl, env));
-  const connection = { ...base, environment };
-  const instance = validEnvironment(environment) ? mcpInstance(connection) : null;
-  const envId = useId();
-  const mcp = useFeatureAvailability("mcp");
-  const [agentId, setAgentId] = useState<McpAgentId>("codex");
-  const panelId = useId();
-  const endpointId = useId();
-  const agent = MCP_AGENTS.find((item) => item.id === agentId) ?? MCP_AGENTS[0];
-
-  return (
-    <>
-      <section className="card bg-base-200 shadow-sm" aria-labelledby="agent-integration-mcp">
-        <div className="card-body gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 id="agent-integration-mcp" className="card-title">
-              Remote MCP
-            </h2>
-            {mcp.available && <span className="badge badge-success badge-soft">Available</span>}
-          </div>
-          <p className="text-sm text-base-content/70">
-            Connect any other agent that supports the Model Context Protocol (MCP). Remote MCP (
-            <code>/mcp</code>) is the recommended MCP option: it stays in sync with this QDash and
-            needs no local build. Use local stdio as a fallback.
-          </p>
-
-          {mcp.available ? (
-            <div className="flex flex-col gap-1">
-              <label htmlFor={endpointId} className="text-sm font-medium">
-                MCP endpoint
-              </label>
-              <div className="flex gap-2">
-                <input
-                  id={endpointId}
-                  type="text"
-                  readOnly
-                  value={connection.mcpUrl}
-                  className="input min-w-0 flex-1 font-mono text-sm"
-                />
-                <CopyButton
-                  text={connection.mcpUrl}
-                  label="Copy"
-                  ariaLabel="Copy MCP endpoint"
-                  className="btn-neutral"
-                />
-              </div>
-            </div>
-          ) : (
-            <FeatureUnavailableNotice title="Remote MCP is not available" reason={mcp.reason}>
-              Remote MCP is currently unavailable on this QDash instance. You can still prepare a
-              client with the prompts below, or use the local stdio server.
-            </FeatureUnavailableNotice>
-          )}
-
-          <div className="flex flex-col gap-1">
-            <label htmlFor={envId} className="text-sm font-medium">
-              1. Environment name
-            </label>
-            <input
-              className="input input-sm w-full"
-              id={envId}
-              value={environment}
-              autoCapitalize="none"
-              spellCheck={false}
-              onChange={(event) => setEnvironment(event.target.value)}
-              aria-invalid={!instance}
-              aria-describedby={envId + "-help"}
-            />
-            <p id={envId + "-help"} className="text-xs text-base-content/70">
-              {instance ? (
-                <>
-                  Server <code>{instance.name}</code>. Choose a unique name for each instance or
-                  project.
-                </>
-              ) : (
-                "Use lowercase letters and digits separated by single hyphens, e.g. lobster-lab."
-              )}
-            </p>
-          </div>
-          <h3 className="text-sm font-medium">2. Choose your client</h3>
-          <div className="overflow-x-auto">
-            <ViewSwitch
-              items={MCP_AGENTS.map(({ id, label }) => ({ value: id, label }))}
-              value={agent.id}
-              onValueChange={setAgentId}
-              ariaLabel="MCP client"
-              size="sm"
-              className="max-w-none"
-              panelId={panelId}
-            />
-          </div>
-          <div
-            role="tabpanel"
-            id={panelId}
-            aria-labelledby={viewSwitchTabId(panelId, agent.id)}
-            className="flex flex-col gap-4"
-          >
-            <div className="text-sm text-base-content/70">
-              <p>
-                {agent.transport} · <code className="break-all">{agent.configPath}</code>
-              </p>
-              <p>{agent.note}</p>
-            </div>
-            {instance && validProject && (
-              <>
-                <div className="space-y-2 text-sm">
-                  <h3 className="font-medium">3. Prepare credentials</h3>
-                  <p>
-                    Use a new environment name if these variables already belong to another
-                    instance. Get the API token from Settings → API Token. Never paste values into
-                    chat.
-                  </p>
-                  <ul className="space-y-1 font-mono text-xs break-all">
-                    {instance.variables.map((variable) => (
-                      <li key={variable}>{variable}</li>
-                    ))}
-                  </ul>
-                  <details>
-                    <summary className="cursor-pointer">macOS and Linux setup</summary>
-                    <p className="mt-2">
-                      Use your secret manager to export these variables into the shell that launches
-                      the CLI. For desktop apps, fully quit and reopen the app from the same
-                      environment. A Dock or launcher shortcut may use a different environment.
-                    </p>
-                    <p className="mt-2">
-                      For one Bash or Zsh session, run these lines in a terminal. Enter each value
-                      at the hidden prompt. Existing variables are kept. Start the client from that
-                      terminal.
-                    </p>
-                    <pre className="mt-2 whitespace-pre-wrap break-all text-xs">
-                      {credentialCommands(connection)}
-                    </pre>
-                  </details>
-                </div>
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h3 className="text-sm font-medium">4. Connect {instance.name}</h3>
-                  {agent.id === "codex" && (
-                    <CopyButton
-                      key={codexToml(connection)}
-                      text={codexToml(connection)}
-                      label="Copy TOML"
-                      ariaLabel="Copy TOML for Codex"
-                      className="btn-sm"
-                    />
-                  )}
-                </div>
-                <PromptBlock
-                  title="Setup prompt"
-                  subject={agent.label}
-                  prompt={agent.buildPrompt(connection)}
-                />
-              </>
-            )}
-          </div>
-
-          <ul className="list-disc space-y-1 pl-4 text-xs text-base-content/60">
-            <li>
-              To connect to multiple QDash environments, register each one under a distinct server
-              name (for example <code>qdash-prod</code> and <code>qdash-staging</code>) with its own
-              token environment variable.
-            </li>
-            <li>
-              QDash workflow skills are served as MCP resources (<code>qdash://skills/...</code>).
-              Reviewed write tools need a client that supports MCP Form Elicitation.
-            </li>
-            <li>
-              These manual settings require bearer tokens. Use Connect Codex above when your
-              administrator has enabled browser login.
-            </li>
-          </ul>
-        </div>
-      </section>
-      {instance && validProject && <VerifyCard connection={connection} />}
+      {connection && (
+        <PromptBlock title="Setup prompt" subject="Pi" prompt={buildPiPrompt(connection)} />
+      )}
     </>
   );
 }
 
-function VerifyCard({ connection }: { connection: AgentConnection }) {
+function McpEndpoint({ url }: { url: string }) {
+  const id = useId();
+  const mcp = useFeatureAvailability("mcp");
+  if (!mcp.available) {
+    return (
+      <FeatureUnavailableNotice title="Remote MCP is not available" reason={mcp.reason}>
+        You can still prepare a client with the prompt below, or use the local stdio server.
+      </FeatureUnavailableNotice>
+    );
+  }
   return (
-    <section className="card bg-base-200 shadow-sm" aria-labelledby="agent-integration-verify">
-      <div className="card-body gap-4">
-        <h2 id="agent-integration-verify" className="card-title">
-          Verify connection
-        </h2>
-        <p className="text-sm text-base-content/70">
-          After restarting your MCP client, verify only <code>{mcpInstance(connection).name}</code>.
-          Skip this step if setup already verified the connection.
-        </p>
-        <PromptBlock
-          title="Verification prompt"
-          subject="connection check"
-          prompt={buildVerifyPrompt(connection)}
+    <div className="flex flex-col gap-1">
+      <label htmlFor={id} className="text-sm font-medium">
+        MCP endpoint
+      </label>
+      <div className="flex gap-2">
+        <input
+          id={id}
+          type="text"
+          readOnly
+          value={url}
+          className="input input-sm min-w-0 flex-1 font-mono"
         />
+        <CopyButton text={url} label="Copy" ariaLabel="Copy MCP endpoint" className="btn-sm" />
       </div>
-    </section>
+    </div>
   );
 }
 
-interface AgentIntegrationPanelProps {
+function McpCredentials({ connection }: { connection: AgentConnection }) {
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <h3 className="font-medium">Credentials</h3>
+      <p className="text-base-content/80">
+        Set these variables in the environment that starts the client. Never paste their values into
+        chat.
+      </p>
+      <ul className="flex flex-col gap-1 text-xs">
+        {mcpInstance(connection).variables.map((variable) => (
+          <li key={variable}>
+            <code className="break-all">{variable}</code>
+          </li>
+        ))}
+      </ul>
+      <details>
+        <summary className="w-fit cursor-pointer">macOS and Linux shell export</summary>
+        <p className="mt-2 text-base-content/80">
+          Run this in Bash or Zsh, enter each value at the hidden prompt, then start the client from
+          that terminal. Fully quit a desktop app first. Existing variables are kept.
+        </p>
+        <pre className="mt-2 rounded-box border border-base-300 bg-base-100 p-3 text-xs whitespace-pre-wrap break-all">
+          {credentialCommands(connection)}
+        </pre>
+      </details>
+    </div>
+  );
+}
+
+function McpSetup({ agent, connection }: { agent: McpAgent; connection: AgentConnection | null }) {
+  return (
+    <>
+      <div className="text-sm text-base-content/80">
+        <p>
+          {agent.transport} · <code className="break-all">{agent.configPath}</code>
+        </p>
+        <p>{agent.note}</p>
+      </div>
+      {connection && (
+        <>
+          <McpCredentials connection={connection} />
+          <PromptBlock
+            title="Setup prompt"
+            subject={agent.label}
+            prompt={agent.buildPrompt(connection)}
+            actions={
+              agent.id === "codex" && (
+                <CopyButton
+                  key={codexToml(connection)}
+                  text={codexToml(connection)}
+                  label="Copy TOML"
+                  ariaLabel="Copy TOML for Codex"
+                  className="btn-sm"
+                />
+              )
+            }
+          />
+          <details>
+            <summary className="w-fit cursor-pointer text-sm">
+              Verify connection after restart
+            </summary>
+            <div className="mt-3">
+              <PromptBlock
+                title="Verification prompt"
+                subject="connection check"
+                prompt={buildVerifyPrompt(connection)}
+              />
+            </div>
+          </details>
+        </>
+      )}
+    </>
+  );
+}
+
+interface ManualSetupCardProps {
+  title: string;
+  setup: ReturnType<typeof useManualSetup>;
   onOpenApiTokenTab: () => void;
 }
 
-/** Setup guidance for external AI agents: Pi first, then MCP clients. */
-export function AgentIntegrationPanel({ onOpenApiTokenTab }: AgentIntegrationPanelProps) {
-  const { projectId: currentProjectId } = useProject();
-  const access = useGetMcpAccess({ query: { retry: false, staleTime: 0, gcTime: 0 } });
-  // Null until edited, so the field follows the current project while it loads.
-  const [editedProjectId, setEditedProjectId] = useState<string | null>(null);
-  const [mode, setMode] = useState<ConnectionMode>("standard");
-  const projectId = editedProjectId ?? currentProjectId ?? "";
-  const origin = resolveWebOrigin();
-  const connection: AgentConnection = {
-    ...resolveEndpoints(origin, API_BASE_URL),
-    projectId: projectId.trim(),
-    mode,
-  };
+/** Token-based setup of one client at a time: Pi first, then the MCP clients. */
+function ManualSetupCard({ title, setup, onOpenApiTokenTab }: ManualSetupCardProps) {
+  const id = useId();
+  const panelId = `${id}-panel`;
+  const agent = MCP_AGENTS.find((item) => item.id === setup.clientId);
+  const { mode, environment } = setup;
+  const projectId = setup.projectId.trim();
+  const validProject = !projectId || /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(projectId);
+  const validName = validEnvironment(environment);
+  const base: AgentConnection = { ...setup.endpoints, projectId, mode };
 
-  const validProject =
-    !connection.projectId || /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/.test(connection.projectId);
-  const manual = (
-    <>
-      <section
-        className="card bg-base-200 shadow-sm"
-        aria-labelledby="agent-integration-connection"
-      >
-        <div className="card-body gap-4">
-          <h2 id="agent-integration-connection" className="card-title">
-            Agent Integration
+  return (
+    <section className="card bg-base-200 shadow-sm" aria-labelledby={`${id}-title`}>
+      <div className="card-body gap-5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 id={`${id}-title`} className="card-title">
+            {title}
           </h2>
-          <p className="text-sm text-base-content/70">
-            Choose your project and connection mode, then prepare credentials for Pi or MCP before
-            copying a setup prompt.
-          </p>
           <div className="flex flex-wrap items-center gap-2">
             <button type="button" className="btn btn-sm" onClick={onOpenApiTokenTab}>
               <KeyRound data-icon="inline-start" aria-hidden="true" />
@@ -429,36 +345,59 @@ export function AgentIntegrationPanel({ onOpenApiTokenTab }: AgentIntegrationPan
               <ExternalLink data-icon="inline-end" aria-hidden="true" />
             </a>
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
+        </div>
+
+        <div className="overflow-x-auto">
+          <ViewSwitch
+            items={SETUP_CLIENTS}
+            value={setup.clientId}
+            onValueChange={setup.setClientId}
+            ariaLabel="Client"
+            size="sm"
+            className="max-w-none [&_.tab:not(.tab-active)]:text-base-content/80"
+            panelId={panelId}
+          />
+        </div>
+
+        <div
+          role="tabpanel"
+          id={panelId}
+          aria-labelledby={viewSwitchTabId(panelId, setup.clientId)}
+          className="flex flex-col gap-5"
+        >
+          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
             <div className="flex flex-col gap-1">
-              <label htmlFor="agent-integration-project-id" className="text-sm font-medium">
+              <label htmlFor={`${id}-project`} className="text-sm font-medium">
                 Project ID
               </label>
               <input
-                id="agent-integration-project-id"
+                id={`${id}-project`}
                 type="text"
-                className="input w-full font-mono text-sm"
+                className="input input-sm w-full font-mono"
                 placeholder="project-id"
                 spellCheck={false}
                 autoComplete="off"
-                aria-describedby="agent-integration-project-id-help"
+                aria-describedby={`${id}-project-help`}
                 aria-invalid={!validProject}
-                value={projectId}
-                onChange={(event) => setEditedProjectId(event.target.value)}
+                value={setup.projectId}
+                onChange={(event) => setup.setProjectId(event.target.value)}
               />
-              <p id="agent-integration-project-id-help" className="text-xs text-base-content/60">
+              <p
+                id={`${id}-project-help`}
+                className={`text-xs ${validProject ? "text-base-content/80" : "text-error"}`}
+              >
                 {validProject
                   ? "Leave empty to use your default project"
-                  : "Enter a valid project ID from Settings → Project."}
+                  : "Enter a valid project ID from Settings → Project"}
               </p>
             </div>
             <div className="flex flex-col gap-1">
-              <span id="agent-integration-mode" className="text-sm font-medium">
+              <span id={`${id}-mode`} className="text-sm font-medium">
                 Connection mode
               </span>
               <div
                 role="group"
-                aria-labelledby="agent-integration-mode"
+                aria-labelledby={`${id}-mode`}
                 className="tabs tabs-box tabs-sm w-fit"
               >
                 {CONNECTION_MODES.map(({ value, label }) => (
@@ -466,31 +405,81 @@ export function AgentIntegrationPanel({ onOpenApiTokenTab }: AgentIntegrationPan
                     key={value}
                     type="button"
                     aria-pressed={mode === value}
-                    className={`tab ${mode === value ? "tab-active" : ""}`}
-                    onClick={() => setMode(value)}
+                    className={`tab ${mode === value ? "tab-active" : "text-base-content/80"}`}
+                    onClick={() => setup.setMode(value)}
                   >
                     {label}
                   </button>
                 ))}
               </div>
             </div>
+            {agent && (
+              <div className="flex flex-col gap-1">
+                <label htmlFor={`${id}-environment`} className="text-sm font-medium">
+                  Environment name
+                </label>
+                <input
+                  id={`${id}-environment`}
+                  type="text"
+                  className="input input-sm w-full font-mono"
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  spellCheck={false}
+                  aria-describedby={`${id}-environment-help`}
+                  aria-invalid={!validName}
+                  value={environment}
+                  onChange={(event) => setup.setEnvironment(event.target.value)}
+                />
+                <p
+                  id={`${id}-environment-help`}
+                  className={`text-xs ${validName ? "text-base-content/80" : "text-error"}`}
+                >
+                  {validName ? (
+                    <>
+                      Server <code className="break-all">{`qdash-${environment}`}</code>. Choose a
+                      distinct name for each instance and project.
+                    </>
+                  ) : (
+                    "Use lowercase letters and digits separated by single hyphens, e.g. lobster-lab"
+                  )}
+                </p>
+              </div>
+            )}
           </div>
-          <CloudflareAccessNotice mode={mode} origin={origin} />
+          <CloudflareAccessNotice mode={mode} origin={setup.origin} />
+          {agent ? (
+            <>
+              <McpEndpoint url={base.mcpUrl} />
+              <McpSetup
+                agent={agent}
+                connection={validProject && validName ? { ...base, environment } : null}
+              />
+            </>
+          ) : (
+            <PiSetup connection={validProject ? base : null} />
+          )}
         </div>
-      </section>
-
-      {validProject && <PiCard connection={connection} />}
-      <RemoteMcpCard connection={connection} validProject={validProject} />
-    </>
+      </div>
+    </section>
   );
+}
+
+interface AgentIntegrationPanelProps {
+  onOpenApiTokenTab: () => void;
+}
+
+/** Setup guidance for external AI agents: browser sign-in when configured, then manual setup. */
+export function AgentIntegrationPanel({ onOpenApiTokenTab }: AgentIntegrationPanelProps) {
+  const { projectId } = useProject();
+  const access = useGetMcpAccess({ query: { retry: false, staleTime: 0, gcTime: 0 } });
+  const setup = useManualSetup();
   const status = access.data?.data;
   return (
     <div className="space-y-6">
       {access.isError && (
         <div role="alert" className="alert alert-error alert-vertical text-sm sm:alert-horizontal">
           <span>
-            Could not check whether browser sign-in for Codex is available. Retry, or use the manual
-            setup.
+            Could not check whether browser sign-in is available. Retry, or use the manual setup.
           </span>
           <button
             type="button"
@@ -506,16 +495,26 @@ export function AgentIntegrationPanel({ onOpenApiTokenTab }: AgentIntegrationPan
         <p role="status">Checking connection options…</p>
       ) : status?.host ? (
         <>
-          <McpAccessCard key={currentProjectId} status={status} refresh={access.refetch} />
+          <McpAccessCard key={projectId} status={status} refresh={access.refetch} />
           <details>
-            <summary className="cursor-pointer text-sm font-medium">
-              Other clients and manual setup
+            <summary className="w-fit cursor-pointer text-sm font-medium">
+              Manual setup &amp; other clients
             </summary>
-            <div className="mt-4 space-y-6">{manual}</div>
+            <div className="mt-4">
+              <ManualSetupCard
+                title="Manual setup"
+                setup={setup}
+                onOpenApiTokenTab={onOpenApiTokenTab}
+              />
+            </div>
           </details>
         </>
       ) : (
-        manual
+        <ManualSetupCard
+          title="Agent Integration"
+          setup={setup}
+          onOpenApiTokenTab={onOpenApiTokenTab}
+        />
       )}
       <AgentFeedbackSettings />
     </div>
