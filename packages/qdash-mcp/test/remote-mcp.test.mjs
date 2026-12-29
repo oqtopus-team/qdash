@@ -337,7 +337,7 @@ test("tool parity: the offered tools are pi-qdash's own definitions, selected by
       if (CODE_MODE_TOOL_NAMES.includes(tool.name)) continue;
       assert.equal(
         tool.description,
-        describeRemoteTool(definition, (name) => isRemoteAllowedTool(name)),
+        describeRemoteTool(definition, (name) => expected.includes(name)),
         tool.name,
       );
       assert.ok(tool.description.startsWith(definition.description.trimEnd()), tool.name);

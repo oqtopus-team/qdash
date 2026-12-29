@@ -576,10 +576,13 @@ unchanged. Use the same ISO 8601 `since` and exclusive `until` on both reads. Se
 
 ## Code Mode
 
-Code Mode lets a client answer a question that needs many reads, such as T1 drift over every
-qubit of a chip, with one tool call that returns only the analysis. Both modes offer it by
-default, with writes or read-only, because its scripts only read and run in a sandbox. Turn it
-off with any of:
+Prefer Code Mode for a single large result, statistics, or an analysis that combines several
+reads. For example, to find median T1 across a chip, call `qdash_get_chip_metrics` inside
+`qdash_execute` and return only the median and the number of valid measurements. The full
+result stays in the sandbox and must fit the [per-call limit](#limits). Use direct tools for
+small lookups.
+
+Both transports offer Code Mode by default, including on read-only servers. Turn it off with any of:
 
 - `QDASH_MCP_CODE_MODE=0` (or `false`, any case) in the environment of the stdio server or the
   Agent Runtime; any other value, or none, keeps it on;
@@ -588,9 +591,10 @@ off with any of:
   `remoteToolCatalog`. The `codeMode` option sets its limits.
 
 Off, `qdash_search` and `qdash_execute` are not listed, a call to either is refused with
-`isError: true`, and the instructions leave out their paragraph. On or off, every dedicated tool
-and the write approvals stay as they are. The stdio server and the Agent Runtime log at startup
-whether Code Mode is on. With Code Mode on, two more tools are listed, both annotated
+`isError: true`, and the instructions leave out their paragraph. With Code Mode on, the chip metrics,
+time series, and task result tools suggest processing large responses in the sandbox. Write
+approvals stay the same. The stdio server and the Agent Runtime log at startup whether Code Mode
+is on. With Code Mode on, two more tools are listed, both annotated
 `readOnlyHint: true`, `destructiveHint: false`, `idempotentHint: true`, `openWorldHint: false`:
 
 - **`qdash_search`** `{ query?, toolNames?, limit? }` shows the tools a script can call: an
