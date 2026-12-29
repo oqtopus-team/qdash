@@ -28,8 +28,9 @@ import re
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from decimal import Decimal
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -60,9 +61,11 @@ __all__ = [
     "TaskRun",
     "analyze_feasibility",
     "canonical_json",
+    "check_measurement",
     "check_ttl",
     "content_key",
     "freeze_value",
+    "measurement_problem",
 ]
 
 ParamKey = tuple[str, str]
@@ -252,6 +255,61 @@ def canonical_json(value: Any) -> Any:
 def content_key(value: Any) -> str:
     """Canonical JSON text of a frozen value, for content equality and hashing."""
     return json.dumps(canonical_json(value), sort_keys=True, separators=(",", ":"), default=repr)
+
+
+def _is_bool(value: object) -> bool:
+    cls = type(value)
+    return isinstance(value, bool) or (
+        cls.__module__.startswith("numpy") and cls.__name__ in ("bool", "bool_")
+    )
+
+
+def measurement_problem(value: object) -> str | None:
+    """Why a measured scalar is unacceptable, or ``None``.
+
+    Bools (Python or NumPy), non-finite numbers of any numeric type (``float``,
+    ``np.floating``, ``Decimal``), numbers that are not real, and strings that parse to a
+    non-finite number are refused, as the SDK's ``ParameterModel`` refuses them.
+    """
+    if value is None:
+        return None
+    if _is_bool(value):
+        return "a bool"
+    if isinstance(value, str):
+        try:
+            parsed = float(value)
+        except ValueError:
+            return None
+        return None if math.isfinite(parsed) else "a string that parses to a non-finite number"
+    complex_type = type(value).__module__.startswith("numpy") and "complex" in type(value).__name__
+    if complex_type or (isinstance(value, numbers.Complex) and not isinstance(value, numbers.Real)):
+        return "not a real number"
+    if isinstance(value, numbers.Number | Decimal) or type(value).__module__.startswith("numpy"):
+        try:
+            numeric = float(cast("Any", value))
+        except (TypeError, ValueError, OverflowError):
+            return "not a real number"
+        return None if math.isfinite(numeric) else "not finite"
+    return None
+
+
+def check_measurement(value: Any, where: str) -> None:
+    """Raise if a frozen value holds an unacceptable scalar anywhere: a bool, a non-finite
+    or non-real number, or a string parsing to a non-finite number, at any depth."""
+    if isinstance(value, Mapping):
+        for name in value:
+            check_measurement(value[name], f"{where}[{name!r}]")
+        return
+    if isinstance(value, tuple | frozenset):
+        for item in value:
+            check_measurement(item, where)
+        return
+    if _is_numpy(value, "ndarray"):
+        check_measurement(freeze_value(value.tolist()), where)
+        return
+    problem = measurement_problem(value)
+    if problem is not None:
+        raise ValueError(f"{where} is {problem}: {value!r}")
 
 
 def check_ttl(ttl_s: float | None, owner: str) -> None:

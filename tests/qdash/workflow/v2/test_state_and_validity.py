@@ -85,7 +85,7 @@ def test_read_modify_write_does_not_invalidate_itself():
     )
     assert hit == ()
     assert store.is_valid(FREQ, 2.0)
-    assert record.dependency_versions == {FREQ: 1}
+    assert record.dependency_versions == {}
 
 
 def test_explicit_invalidation_propagates_once():
@@ -128,3 +128,71 @@ def test_dependency_tracker_matches_batch_derivation_and_handles_barriers():
     assert batch["free"] == {"fence"}
     assert batch["w2"] == {"fence", "w", "r"}
     assert tracker.writer_of(k) == "w2"
+
+
+def test_commit_many_writes_siblings_without_invalidating_each_other():
+    freq, amp, derived = ("0", "qubit_frequency"), ("0", "control_amplitude"), ("0", "z")
+    store = ParamStore()
+    store.commit(freq, 5.0, at=0.0, source_op_id="bring_up")
+    store.commit(amp, 0.1, at=0.0, source_op_id="bring_up")
+    store.commit(derived, 1.0, at=0.5, source_op_id="p", dependency_versions={freq: 1})
+    records, hit = store.commit_many(
+        {freq: 5.5, amp: 0.2},
+        at=1.0,
+        source_op_id="chevron",
+        dependency_versions={freq: 1, amp: 1, ("0", "readout"): 3},
+    )
+    assert records[freq].dependency_versions == {("0", "readout"): 3}
+    assert records[amp].dependency_versions == {("0", "readout"): 3}
+    assert store.is_valid(freq, 2.0)
+    assert store.is_valid(amp, 2.0)
+    assert hit == (derived,)
+    assert not store.is_valid(derived, 2.0)
+
+
+def test_a_commit_never_invalidates_its_own_outputs_through_a_dependency_cycle():
+    freq, rabi, t2 = ("0", "qubit_frequency"), ("0", "rabi_amplitude"), ("0", "t2_star")
+    store = ParamStore()
+    store.commit(freq, 5.0, at=0.0, source_op_id="chevron")
+    store.commit(rabi, 0.5, at=1.0, source_op_id="rabi", dependency_versions={freq: 1})
+    records, hit = store.commit_many(
+        {freq: 5.01, t2: 20.0},
+        at=2.0,
+        source_op_id="ramsey",
+        dependency_versions={freq: 1, rabi: 1},
+    )
+    assert hit == (rabi,)
+    assert not store.is_valid(rabi, 3.0)
+    for key in (freq, t2):
+        record = store.current(key)
+        assert record is not None and record.invalidated_by is None
+    assert records[freq].dependency_versions == {rabi: 1}
+
+
+def _graph() -> ParamStore:
+    """X -> A -> Y -> B, and A -> C -> D (each arrow: the right depends on the left)."""
+    x, a, y, b, c, d = (("0", n) for n in "xaybcd")
+    store = ParamStore()
+    store.commit(x, 1.0, at=0.0, source_op_id="op")
+    store.commit(a, 1.0, at=0.0, source_op_id="op", dependency_versions={x: 1})
+    store.commit(y, 1.0, at=0.0, source_op_id="op", dependency_versions={a: 1})
+    store.commit(b, 1.0, at=0.0, source_op_id="op", dependency_versions={y: 1})
+    store.commit(c, 1.0, at=0.0, source_op_id="op", dependency_versions={a: 1})
+    store.commit(d, 1.0, at=0.0, source_op_id="op", dependency_versions={c: 1})
+    return store
+
+
+@pytest.mark.parametrize(
+    ("tolerance", "b_valid"), [(None, False), (0.1, True)], ids=["no-tolerance", "within"]
+)
+def test_tolerance_is_judged_per_key_within_one_commit(tolerance, b_valid):
+    x, a, y, b, c, d = (("0", n) for n in "xaybcd")
+    store = _graph()
+    _, hit = store.commit_many(
+        {x: 2.0, y: 1.01}, at=1.0, source_op_id="update", tolerance=tolerance
+    )
+    for key in (a, c, d):
+        assert not store.is_valid(key, 2.0)
+    assert store.is_valid(x, 2.0) and store.is_valid(y, 2.0)
+    assert store.is_valid(b, 2.0) is b_valid
+    assert set(hit) == ({a, c, d} if b_valid else {a, c, d, b})

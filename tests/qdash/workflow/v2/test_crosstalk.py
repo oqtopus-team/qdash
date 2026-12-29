@@ -163,7 +163,13 @@ def test_additive_budget_ignores_expired_and_future_measurements():
     assert not model.admissible(victim, active, future.view(6.0))
 
 
-@pytest.mark.parametrize("measured", [math.nan, -0.6, math.inf, "0.0", True])
+@pytest.mark.parametrize("measured", [math.nan, math.inf, True])
+def test_the_store_refuses_measurements_a_budget_could_misread(measured):
+    with pytest.raises(ValueError, match="crosstalk"):
+        ParamStore().commit(("0-1", "crosstalk"), measured, at=0.0, source_op_id="xt")
+
+
+@pytest.mark.parametrize("measured", [-0.6, "0.0"])
 def test_additive_budget_falls_back_on_invalid_measurements(measured):
     model = CrosstalkBudget({("0", "1"): 1.0}, {"T": 0.5})
     store = ParamStore()

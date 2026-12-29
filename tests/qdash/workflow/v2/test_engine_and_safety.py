@@ -309,3 +309,22 @@ def test_probing_inside_a_selection_keeps_the_selection():
     assert [batch.op_ids for batch in tx.batches()] == [("a",)]
     engine.rollback()
     assert view.can_admit(Batch("probe", (b,)))
+
+
+def test_a_read_modify_write_of_several_outputs_keeps_them_all_valid():
+    freq, amp = ("0", "qubit_frequency"), ("0", "control_amplitude")
+    store = ParamStore()
+    store.commit(freq, 5.0, at=0.0, source_op_id="bring_up")
+    store.commit(amp, 0.1, at=0.0, source_op_id="bring_up")
+    chevron = op("chevron", ["0"], reads=[freq, amp], writes=[freq, amp])
+    rabi = op("rabi", ["0"], reads=[freq, amp], writes=[("0", "rabi")])
+    kernel = engine_for([chevron, rabi], store=store)
+    kernel.admit(Batch("b1", (chevron,)), 1.0)
+    kernel.finish_hardware("b1", 2.0)
+    kernel.start_analyses(2.0)
+    kernel.finish_analyze("chevron", 2.0, outputs={freq: 5.5, amp: 0.2})
+    assert kernel.commit("chevron", 2.0)
+    for key in (freq, amp):
+        record = store.current(key)
+        assert record is not None and record.invalidated_by is None
+    assert kernel.can_admit(Batch("b2", (rabi,)), 3.0)

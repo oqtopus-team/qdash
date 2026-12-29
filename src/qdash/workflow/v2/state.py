@@ -15,7 +15,14 @@ from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol
 
-from qdash.workflow.v2.model import ParamKey, TaskRun, check_ttl, content_key, freeze_value
+from qdash.workflow.v2.model import (
+    ParamKey,
+    TaskRun,
+    check_measurement,
+    check_ttl,
+    content_key,
+    freeze_value,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping
@@ -44,6 +51,9 @@ class ParamValue:
     dependency_versions: Mapping[ParamKey, int]
     source_op_id: str
     invalidated_by: str | None = None
+    commit_id: int = 0
+    """Identifies the commit that wrote this version; sibling outputs of one commit share
+    it, and no two commits do, whatever the clock resolution."""
 
     def is_valid(self, at_time: float) -> bool:
         if self.invalidated_by is not None or at_time < self.valid_from:
@@ -85,6 +95,7 @@ class ParamStore:
     def __init__(self) -> None:
         self._history: dict[ParamKey, list[ParamValue]] = {}
         self._dependents: dict[ParamKey, set[ParamKey]] = {}
+        self._commits = 0
 
     def current(self, key: ParamKey) -> ParamValue | None:
         history = self._history.get(key)
@@ -125,30 +136,89 @@ class ParamStore:
         frozen (:func:`~qdash.workflow.v2.model.freeze_value`), so no reader can change a
         committed fact in place without a new version.
         """
-        check_ttl(ttl_s, f"commit of {key!r}")
-        value = freeze_value(value)
-        previous = self.current(key)
-        deps = MappingProxyType(dict(dependency_versions or {}))
-        record = ParamValue(
-            key=key,
-            value=value,
-            version=(previous.version if previous else 0) + 1,
-            valid_from=at,
-            valid_until=None if ttl_s is None else at + ttl_s,
-            dependency_versions=deps,
+        records, invalidated = self.commit_many(
+            {key: value},
+            at=at,
             source_op_id=source_op_id,
+            ttl_s=ttl_s,
+            dependency_versions=dependency_versions,
+            tolerance=tolerance,
         )
-        if previous is not None:
-            for dep in previous.dependency_versions:
-                self._dependents.get(dep, set()).discard(key)
-        self._history.setdefault(key, []).append(record)
-        for dep in deps:
-            if dep != key:
+        return records[key], invalidated
+
+    def commit_many(
+        self,
+        values: Mapping[ParamKey, Any],
+        *,
+        at: float,
+        source_op_id: str,
+        ttl_s: float | None = None,
+        dependency_versions: Mapping[ParamKey, int] | None = None,
+        tolerance: float | None = None,
+    ) -> tuple[dict[ParamKey, ParamValue], tuple[ParamKey, ...]]:
+        """Write several values produced together by one op, as one atomic step.
+
+        Every value is frozen and checked first (a bool, a non-finite or non-real number, or
+        a string parsing to one is refused at any depth), and every tolerance decision is
+        made, before anything changes: a failure leaves the store exactly as it was. All the
+        new records share one fresh ``commit_id``.
+
+        The new records depend on ``dependency_versions`` minus the keys written here: an
+        op's outputs come from its inputs as they were before it ran, never from the old
+        versions this very commit replaces. Invalidation runs only after every record is
+        in place and never reaches the commit's own records, even through a chain (a new
+        frequency invalidates the Rabi fit it was refined from, which the new frequency
+        depends on).
+
+        Tolerance is judged per key. A key replaced *within* ``tolerance`` is confirmed
+        unchanged, so its dependents stay valid, even when an ancestor of its old version is
+        invalidated by another key of the same commit; a key replaced beyond it invalidates
+        its dependents, transitively, as :meth:`commit` does. Returns the new records and
+        the keys invalidated.
+        """
+        check_ttl(ttl_s, f"commit of {sorted(values)!r}")
+        frozen = {key: freeze_value(values[key]) for key in sorted(values)}
+        for key, value in frozen.items():
+            check_measurement(value, f"value of {key!r}")
+        deps = MappingProxyType(
+            {k: v for k, v in (dependency_versions or {}).items() if k not in frozen}
+        )
+        commit_id = self._commits + 1
+        previous = {key: self.current(key) for key in frozen}
+        changed = {
+            key: before is not None and not _within(before.value, frozen[key], tolerance)
+            for key, before in previous.items()
+        }
+        records = {
+            key: ParamValue(
+                key=key,
+                value=value,
+                version=(before.version if before is not None else 0) + 1,
+                valid_from=at,
+                valid_until=None if ttl_s is None else at + ttl_s,
+                dependency_versions=deps,
+                source_op_id=source_op_id,
+                commit_id=commit_id,
+            )
+            for (key, value), before in zip(frozen.items(), previous.values(), strict=True)
+        }
+        self._commits = commit_id
+        for key, record in records.items():
+            before = previous[key]
+            if before is not None:
+                for dep in before.dependency_versions:
+                    self._dependents.get(dep, set()).discard(key)
+            self._history.setdefault(key, []).append(record)
+            for dep in deps:
                 self._dependents.setdefault(dep, set()).add(key)
-        invalidated: tuple[ParamKey, ...] = ()
-        if previous is not None and not _within(previous.value, value, tolerance):
-            invalidated = self._invalidate_dependents(key, record.version, source_op_id)
-        return record, invalidated
+        protected = frozenset(records)
+        invalidated: list[ParamKey] = []
+        for key, record in records.items():
+            if changed[key]:
+                invalidated.extend(
+                    self._invalidate_dependents(key, record.version, source_op_id, protected)
+                )
+        return records, tuple(dict.fromkeys(invalidated))
 
     def invalidate(self, key: ParamKey, by: str) -> tuple[ParamKey, ...]:
         """Invalidate ``key`` and everything computed from it; returns the keys hit."""
@@ -159,13 +229,23 @@ class ParamStore:
         return (key, *self._invalidate_dependents(key, record.version + 1, by))
 
     def _invalidate_dependents(
-        self, key: ParamKey, below_version: int, by: str
+        self,
+        key: ParamKey,
+        below_version: int,
+        by: str,
+        protected: frozenset[ParamKey] = frozenset(),
     ) -> tuple[ParamKey, ...]:
+        """Invalidate, transitively, whatever depends on a version of ``key`` older than
+        ``below_version``. ``protected`` keys (the fresh records of the commit causing this)
+        are neither invalidated nor passed through: an op's new outputs were computed from
+        inputs that were valid when it ran, and its own commit cannot revoke them."""
         hit: list[ParamKey] = []
         stack = [(key, below_version)]
         while stack:
             source, version = stack.pop()
             for dependent in sorted(self._dependents.get(source, ())):
+                if dependent in protected:
+                    continue
                 record = self.current(dependent)
                 if record is None or record.invalidated_by is not None:
                     continue

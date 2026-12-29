@@ -680,6 +680,10 @@ class Engine:
         """Input values ``op_id`` was bound to at admission."""
         return dict(self._ops[op_id].bound_values)
 
+    def bound_versions(self, op_id: str) -> dict[ParamKey, int]:
+        """Store versions ``op_id`` was bound to at admission (0 for a missing input)."""
+        return dict(self._ops[op_id].bound)
+
     def outputs(self, op_id: str) -> dict[ParamKey, Any]:
         return dict(self._ops[op_id].outputs)
 
@@ -1145,21 +1149,20 @@ class Engine:
                 self._set(state, "ready")
                 self.revision += 1
             return False
-        invalidated: list[ParamKey] = []
         # Only the inputs that decided the result: a shadowed alias it never read must not
-        # invalidate it later.
+        # invalidate it later. The outputs are written together, so none depends on, or is
+        # invalidated by, the old version of a sibling this commit replaces.
         dependencies = {key: state.bound.get(key, 0) for key in self._bound_relevant(state)}
-        for key in sorted(state.outputs):
-            _record, hit = self.store.commit(
-                key,
-                state.outputs[key],
+        invalidated: tuple[ParamKey, ...] = ()
+        if state.outputs:
+            _records, invalidated = self.store.commit_many(
+                state.outputs,
                 at=now,
                 source_op_id=op_id,
                 ttl_s=state.op.validity_ttl_s,
                 dependency_versions=dependencies,
                 tolerance=state.op.tolerance,
             )
-            invalidated.extend(hit)
         detail = repr(sorted(invalidated)) if invalidated else ""
         self._finish(op_id, "committed", now, detail)
         return True

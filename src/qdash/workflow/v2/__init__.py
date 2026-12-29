@@ -41,7 +41,7 @@ from qdash.workflow.v2.policy import (
     StepPolicy,
     WavefrontPolicy,
 )
-from qdash.workflow.v2.runner import Runner, RunSummary
+from qdash.workflow.v2.runner import Runner, RunObserver, RunSummary
 from qdash.workflow.v2.state import ParamStore
 
 __all__ = [
@@ -59,6 +59,7 @@ __all__ = [
     "PlanBuilder",
     "Policy",
     "PriorityPolicy",
+    "RunObserver",
     "RunSummary",
     "Runner",
     "SerialPolicy",

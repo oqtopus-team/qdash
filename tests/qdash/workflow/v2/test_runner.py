@@ -29,14 +29,16 @@ from qdash.workflow.v2 import (
     HardwareProfile,
     ParamStore,
     Runner,
+    RunObserver,
     SerialPolicy,
     TaskCall,
+    TaskRun,
     WavefrontPolicy,
     device_from_backend,
     plan_from_calls,
     task_spec_from_base_task,
 )
-from qdash.workflow.v2.model import CHIP_SCOPE, Claim
+from qdash.workflow.v2.model import CHIP_SCOPE, Batch, Claim, ParamKey
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -442,3 +444,102 @@ def test_policies_reach_the_same_store():
         finals.append(summary.final_values)
     assert finals[0] == finals[1] == finals[2]
     assert finals[0][("2", "amplitude")] == 0.75
+
+
+class Recorder(RunObserver):
+    """Records every callback it receives."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[Any, ...]] = []
+
+    @override
+    def on_batch_start(self, batch: Batch, now: float) -> None:
+        self.calls.append(("batch", batch.op_ids))
+
+    @override
+    def on_task_result(
+        self,
+        op: TaskRun,
+        target: str,
+        result: PostProcessResult,
+        committed: Mapping[ParamKey, Any],
+        now: float,
+    ) -> None:
+        self.calls.append(("result", op.op_id, target, dict(committed), type(result).__name__))
+
+    @override
+    def on_task_error(
+        self, op: TaskRun, target: str, error: str, *, ambiguous: bool, now: float
+    ) -> None:
+        self.calls.append(("error", op.op_id, ambiguous))
+
+    @override
+    def on_quarantine(self, resources: tuple[str, ...], reason: str, now: float) -> None:
+        self.calls.append(("quarantine", resources))
+
+
+class Broken(RunObserver):
+    @override
+    def on_task_result(
+        self,
+        op: TaskRun,
+        target: str,
+        result: PostProcessResult,
+        committed: Mapping[ParamKey, Any],
+        now: float,
+    ) -> None:
+        raise RuntimeError("database down")
+
+    @override
+    def on_quarantine(self, resources: tuple[str, ...], reason: str, now: float) -> None:
+        raise RuntimeError("ui down")
+
+
+def test_observers_see_batches_results_and_unstored_measurements():
+    recorder = Recorder()
+    runner = make_runner(FakeBackend(), store=seeded_store(q0=5.0), observers=[recorder])
+    calls = [
+        TaskCall("CheckFreq", call_id="stored", run={"detuning": 0.5}),
+        TaskCall("CheckFreq", call_id="probe", run={"detuning": 1.0}, update_params=False),
+    ]
+    summary = runner.run(plan_from_calls(["0"], calls, REGISTRY))
+    assert recorder.calls == [
+        ("batch", ("step:stored@0",)),
+        ("result", "step:stored@0", "0", {("0", FREQ): 5.5}, "PostProcessResult"),
+        ("batch", ("step:probe@0",)),
+        ("result", "step:probe@0", "0", {}, "PostProcessResult"),
+    ]
+    assert summary.final_values[("0", FREQ)] == 5.5
+    assert summary.measured["step:probe@0"] == {FREQ: 6.5}
+
+
+def test_observers_see_failures_blocks_and_quarantine():
+    recorder = Recorder()
+    runner = make_runner(FakeBackend(), store=seeded_store(q0=5.0, q2=5.0), observers=[recorder])
+    runner.run(plan_from_calls(["0"], [TaskCall("Rejecting"), TaskCall("CheckFreq")], REGISTRY))
+    runner.run(plan_from_calls(["2"], [TaskCall("Crashing")], REGISTRY))
+    errors = [c for c in recorder.calls if c[0] in ("error", "quarantine")]
+    assert errors[0] == ("error", "step:Rejecting@0", False)
+    assert errors[1] == ("error", "step:CheckFreq@0", False)
+    assert errors[2] == ("error", "step:Crashing@2", True)
+    assert errors[3][0] == "quarantine"
+    assert "module:read_out:R22B" in errors[3][1]
+    assert not any(c[0] == "result" for c in recorder.calls)
+
+
+def test_a_broken_observer_never_changes_the_run():
+    backend = FakeBackend()
+    previous = object()
+    backend._calibration_data_provider = previous  # ty: ignore[invalid-assignment]
+    recorder = Recorder()
+    runner = make_runner(backend, store=seeded_store(q0=5.0), observers=[Broken(), recorder])
+    stored = runner.run(plan_from_calls(["0"], [TaskCall("CheckFreq")], REGISTRY))
+    crashed = runner.run(plan_from_calls(["2"], [TaskCall("Crashing")], REGISTRY))
+    assert stored.status_counts == {"committed": 1}
+    assert stored.observer_errors == ("Broken: RuntimeError('database down')",)
+    assert crashed.observer_errors == ("Broken: RuntimeError('ui down')",)
+    assert ("result", "step:CheckFreq@0", "0", {("0", FREQ): 5.0}, "PostProcessResult") in (
+        recorder.calls
+    )
+    assert "module:read_out:R22B" in runner.quarantined
+    assert backend._calibration_data_provider is previous
