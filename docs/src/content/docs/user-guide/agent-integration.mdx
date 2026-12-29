@@ -30,9 +30,14 @@ access to both Cloudflare applications.
 3. Select **Link account and copy command** (or **Link account and copy URL** for **Other MCP**).
    If your account is already linked, select **Copy command** or **Copy URL**.
 4. Complete the sign-in in your client:
-   - **Codex**: Run the command in a terminal, approve Codex in your browser with the same email
-     (entering the emailed code if prompted), and restart Codex. If Codex skips login, run
-     `codex mcp login <server-name>`.
+   - **Codex app** — Run the copied command in a terminal to register the server. Complete any
+     browser prompts. In the app, open **Settings → MCP Servers**, find the server named in the
+     command and select **Authenticate** (**認証をする**) if shown. Approve the browser request
+     with the same email. If the app reports `Auth required` even after a successful CLI login,
+     authenticate from this screen. You do not need to add the server again.
+   - **Codex CLI** — Run the command in a terminal and approve browser sign-in with the same
+     email. If the browser does not open, run `codex mcp login <server-name>` using the name
+     from the copied command. Enter the emailed code if prompted.
    - **Claude Code**: Run the command in a terminal, then run `/mcp` in Claude Code to complete
      browser sign-in.
    - **Other MCP**: Paste the copied Streamable HTTP URL into any MCP client that supports OAuth.

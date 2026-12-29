@@ -372,7 +372,10 @@ the server's `.env` before deploying. This affects the existing bearer endpoint 
    Expect `401` and `OAuth discovery advertised`. A browser redirect suggests the web
    application handled the request. Check the path and Managed OAuth settings.
 3. With a regular member's account, follow [Connect with Browser Sign-In](/user-guide/agent-integration/#connect-with-browser-sign-in-cloudflare).
-   Verify the selected instance and project, then read the chip list. If the card is missing,
+   Verify the selected instance and project, then read the chip list from the client researchers
+   will use. For the Codex app, test in an app chat even if the CLI works. If the app reports
+   `Auth required`, select **Authenticate** for the server under **Settings → MCP Servers**.
+   If the QDash sign-in card is missing,
    check `CLIENT_URL`, the issuer and the two distinct AUD values. If sign-in succeeds but
    reads fail, check the linked identity and project membership.
 4. If writes are enabled, ask for a test forum post and decline the approval. Confirm no
