@@ -56,6 +56,7 @@ export const ALLOWED_TOOL_NAMES = [
   "qdash_list_executions",
   "qdash_list_flows",
   "qdash_list_forum_categories",
+  "qdash_list_forum_labels",
   "qdash_list_forum_posts",
   "qdash_list_forum_replies",
   "qdash_list_source_roots",

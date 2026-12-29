@@ -141,6 +141,11 @@ export class QDashConnection extends QDashAgentSessionConnection {
     return categories.filter((category) => !category.is_archived);
   }
 
+  async listForumLabels(): Promise<QDashApi.ForumLabelResponse[]> {
+    const { labels } = await this.read((o) => this.api.forum.listForumLabels(o));
+    return labels;
+  }
+
   listForumPosts(options: ForumPostListOptions = {}): Promise<QDashApi.ListForumPostsResponse> {
     return this.read((o) =>
       this.api.forum.listForumPosts(

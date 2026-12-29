@@ -37,7 +37,11 @@ const forumPost = Type.Object({
   parent_id: Type.Optional(
     Type.Union([Type.String({ minLength: 1 }), Type.Null()], { description: "Root post ID for replies." }),
   ),
-  labels: Type.Optional(Type.Array(Type.String())),
+  labels: Type.Optional(
+    Type.Array(Type.String(), {
+      description: "Approved label keys from qdash_list_forum_labels for a new thread only. Omit for replies.",
+    }),
+  ),
   assignee_username: optionalText,
   status: Type.Optional(
     Type.Union((["open", "investigating", "identified", "resolved"] as const).map((s) => Type.Literal(s))),
@@ -63,6 +67,23 @@ export function registerForumTools(pi: Pick<ExtensionAPI, "registerTool">): void
         description,
       }));
       return toToolResult({ categories }, { tool: "qdash_list_forum_categories" });
+    },
+  });
+
+  pi.registerTool({
+    name: "qdash_list_forum_labels",
+    label: "QDash List Forum Labels",
+    description:
+      "List available forum label keys, names and descriptions for the current project before proposing thread labels.",
+    parameters: Type.Object({ ...connectionParams }),
+    async execute(_id, params) {
+      const client = await makeClient(params);
+      const labels = (await client.listForumLabels()).map(({ key, name, description }) => ({
+        key,
+        name,
+        description,
+      }));
+      return toToolResult({ labels }, { tool: "qdash_list_forum_labels" });
     },
   });
 

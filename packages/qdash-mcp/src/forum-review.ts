@@ -31,6 +31,7 @@ export function forumReview(toolName: string, args: Record<string, unknown>): st
         target_type: "Target type",
         target_id: "Target ID",
         category: "Category",
+        labels: "Labels",
         parent_id: "Parent post",
         task_id: "Task",
         title: "Title",
