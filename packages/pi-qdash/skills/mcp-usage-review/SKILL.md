@@ -1,6 +1,6 @@
 ---
 name: mcp-usage-review
-description: Review how agents used QDash's MCP tools in a project, from usage counts and agent feedback, to find recurring errors, cut (truncated) results, and oversized responses, reproduce one with a synthetic fixture, and propose a small, verified change. Use when a maintainer who owns the project asks to review MCP usage, tool friction, or agent feedback ("review the past week of MCP usage"), or whether a tool change helped; not for calibration results.
+description: Review how agents used QDash's MCP tools in one project or, for a system administrator, across projects, from usage counts and agent feedback, to find recurring errors, cut (truncated) results, and oversized responses, reproduce one with a synthetic fixture, and propose a small, verified change. Use when a project owner or system administrator asks to review MCP usage, tool friction, or agent feedback ("review the past week of MCP usage"), or whether a tool change helped; not for calibration results.
 license: Apache-2.0
 ---
 
@@ -10,11 +10,26 @@ A tool can answer `ok` on every call and still mislead an agent, for example by 
 page of a longer list. Usage counts show that without anyone reporting it. This review goes from the
 counts to one verified change. It only reads QDash; a person decides what is published.
 
-Follow the four steps in order. Default to the past 7 days unless the user names a window.
+For a full review, follow the four steps in order. For a counts or trend question, answer it
+from step 1 alone. Default to the past 7 days unless the user names a window.
 
 ## 1. Rank the friction
 
-Call `qdash_get_mcp_usage_summary` once per question:
+For the active project's owner, use `qdash_get_mcp_usage_summary`. For a system administrator
+requesting another project, combined usage or trends, use these read-only tools:
+
+- `qdash_get_admin_mcp_usage_summary` ranks tools for a project ID or, only on an explicit
+  request for combined totals, `projectId: "all"`. For comparisons, call once per requested
+  project ID with identical `since` and `until`. The combined result has no project breakdown.
+- `qdash_get_admin_mcp_usage_timeseries` takes the same explicit scope and time bounds.
+  Choose `granularity: "day"` or `"hour"` (at most 14 days for hourly data). Use complete UTC
+  boundaries to compare equal periods. Report the returned window and any partial buckets.
+  Sum counts before dividing, preserve empty buckets and show zero denominators as unavailable.
+  Example: compare the last two complete UTC weeks for `source: "mcp"`. For each week show
+  errors/calls and truncated/checked, the number unchecked, and changes in percentage points.
+
+Do not guess the project scope. On 403 stop and explain the permission required. Never retry
+with a broader scope or another endpoint. For a ranking, choose the relevant sort:
 
 - `sortBy: "errors"`: which tools fail, and with which error categories.
 - `sortBy: "truncation"`: which tools leave data out of their results.
@@ -34,8 +49,9 @@ Then narrow with `tool`, `mcpVersion`, or `source`.
 - A retry is a call right after a failed one of the same tool in a session. Read-only HTTP servers
   have no sessions, so their retries are not counted.
 
-Only an owner of the project can read the counts. If QDash answers 403, tell the user and stop: do
-not look for the numbers elsewhere.
+Usage events measure tool behavior. They cannot identify people, establish research goals
+or tell whether a task succeeded. For a combined review, label any Forum evidence with the
+project it covers. A single project's Forum cannot explain all projects' counts.
 
 ## 2. Cross-check the findings
 

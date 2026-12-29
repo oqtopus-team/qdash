@@ -1,4 +1,4 @@
-/** `qdash_get_mcp_usage_summary`: which MCP tools fail, answer at length, or cut their results. */
+/** Project-owner and system-admin reads of MCP usage. */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import type { QDashApi } from "@oqtopus-team/qdash-sdk";
@@ -66,6 +66,27 @@ export function mcpUsageLines(summary: QDashApi.McpUsageSummaryResponse, sortBy:
   ];
 }
 
+const summaryFilters = {
+  days: Type.Optional(Type.Integer({ minimum: 1, maximum: 90, description: "Days up to now (default 7)." })),
+  source: Type.Optional(
+    Type.Union(
+      SOURCES.map((source) => Type.Literal(source)),
+      { description: "mcp for calls of clients, code_mode for calls of scripts, all (default) for both." },
+    ),
+  ),
+  mcpVersion: Type.Optional(Type.String({ maxLength: 64, description: "Only this MCP server version." })),
+  tool: Type.Optional(
+    Type.String({ maxLength: 64, description: "Only this tool; (refused) for names no server offers." }),
+  ),
+  sortBy: Type.Optional(
+    Type.Union(
+      SORTS.map((sort) => Type.Literal(sort)),
+      { description: "What ranks the tools, largest first (default errors)." },
+    ),
+  ),
+  limit: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_LIMIT, description: "Most rows (default 50)." })),
+};
+
 export function registerMcpUsageTool(pi: Pick<ExtensionAPI, "registerTool">): void {
   pi.registerTool({
     name: NAME,
@@ -82,24 +103,7 @@ export function registerMcpUsageTool(pi: Pick<ExtensionAPI, "registerTool">): vo
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
     parameters: Type.Object({
       ...connectionParams,
-      days: Type.Optional(Type.Integer({ minimum: 1, maximum: 90, description: "Days up to now (default 7)." })),
-      source: Type.Optional(
-        Type.Union(
-          SOURCES.map((source) => Type.Literal(source)),
-          { description: "mcp for calls of clients, code_mode for calls of scripts, all (default) for both." },
-        ),
-      ),
-      mcpVersion: Type.Optional(Type.String({ maxLength: 64, description: "Only this MCP server version." })),
-      tool: Type.Optional(
-        Type.String({ maxLength: 64, description: "Only this tool; (refused) for names no server offers." }),
-      ),
-      sortBy: Type.Optional(
-        Type.Union(
-          SORTS.map((sort) => Type.Literal(sort)),
-          { description: "What ranks the tools, largest first (default errors)." },
-        ),
-      ),
-      limit: Type.Optional(Type.Integer({ minimum: 1, maximum: MAX_LIMIT, description: "Most rows (default 50)." })),
+      ...summaryFilters,
     }),
     async execute(
       _toolCallId,
@@ -118,6 +122,124 @@ export function registerMcpUsageTool(pi: Pick<ExtensionAPI, "registerTool">): vo
     renderResult(result, _options, theme) {
       const text = result.content.map((block) => (block.type === "text" ? block.text : "")).join("\n");
       return textComponent(text.split("\n"), theme, true);
+    },
+  });
+  registerAdminUsageTools(pi);
+}
+
+const ADMIN_SUMMARY = "qdash_get_admin_mcp_usage_summary";
+const ADMIN_SERIES = "qdash_get_admin_mcp_usage_timeseries";
+const adminWindow = {
+  projectId: Type.String({
+    minLength: 1,
+    description: 'One project ID, or "all" only for an explicitly requested cross-project aggregate.',
+  }),
+  since: Type.Optional(Type.String({ description: "ISO 8601 start, UTC if no offset. Retention is 90 days." })),
+  until: Type.Optional(Type.String({ description: "Exclusive ISO 8601 end, defaults to now." })),
+};
+
+interface AdminWindow {
+  projectId: string;
+  since?: string;
+  until?: string;
+}
+
+function usageScope({ projectId, since, until }: AdminWindow) {
+  if (!projectId?.trim() || projectId !== projectId.trim()) throw new Error('Specify a project ID or "all".');
+  return { project_id: projectId === "all" ? undefined : projectId, since, until };
+}
+
+async function adminRead<T>(read: () => Promise<T>): Promise<T> {
+  try {
+    return await read();
+  } catch (error) {
+    if (sdkStatusCode(error) !== 403) throw error;
+    throw new Error("Only a QDash system administrator can read admin MCP usage (403).", { cause: error });
+  }
+}
+
+const adminGuidance =
+  "For system administrators only (403 otherwise). Choose a project ID or explicitly request all projects combined. Client calls (mcp) include the outer call of code_mode scripts. Count them separately when measuring round trips.";
+
+function registerAdminUsageTools(pi: Pick<ExtensionAPI, "registerTool">): void {
+  pi.registerTool({
+    name: ADMIN_SUMMARY,
+    label: "QDash Admin MCP Usage Summary",
+    description:
+      "Rank MCP tools by errors, truncation, oversized responses, calls or response size. An explicit since overrides days. " +
+      adminGuidance,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    parameters: Type.Object({ ...connectionParams, ...summaryFilters, ...adminWindow }),
+    async execute(_id, params) {
+      const scope = usageScope(params);
+      const client = await makeClient(params);
+      const summary = await adminRead(() =>
+        client.getAdminMcpUsageSummary({
+          ...scope,
+          days: params.days,
+          source: params.source,
+          tool: params.tool,
+          mcp_version: params.mcpVersion,
+          sort_by: params.sortBy,
+          limit: params.limit,
+        }),
+      );
+      const title = `Project: ${scope.project_id ?? "all projects combined"} | Source: ${params.source ?? "all"}`;
+      return toTextToolResult([title, ...mcpUsageLines(summary, params.sortBy)].join("\n"), summary, {
+        tool: ADMIN_SUMMARY,
+      });
+    },
+  });
+
+  pi.registerTool({
+    name: ADMIN_SERIES,
+    label: "QDash Admin MCP Usage Timeseries",
+    description:
+      "Inspect UTC hourly or daily MCP usage counts, including empty buckets. Defaults to the last seven days. " +
+      adminGuidance,
+    annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+    parameters: Type.Object({
+      ...connectionParams,
+      ...adminWindow,
+      tool: summaryFilters.tool,
+      source: summaryFilters.source,
+      granularity: Type.Optional(
+        Type.Union([Type.Literal("hour"), Type.Literal("day")], {
+          description: "Hourly for at most 14 days. Defaults to hour through 48 hours and day thereafter.",
+        }),
+      ),
+    }),
+    async execute(_id, params) {
+      const scope = usageScope(params);
+      const client = await makeClient(params);
+      const series = await adminRead(() =>
+        client.getAdminMcpUsageTimeseries({
+          ...scope,
+          tool: params.tool,
+          source: params.source === "all" ? undefined : params.source,
+          granularity: params.granularity,
+        }),
+      );
+      const lines = [
+        `Project: ${scope.project_id ?? "all projects combined"} | Source: ${params.source ?? "all"} | Tool: ${params.tool ?? "all"}`,
+        `MCP usage per UTC ${series.granularity} from ${series.window.start} to ${series.window.end}`,
+        "UTC start | calls | errors | truncated/checked | unknown | oversized | retries | mean ms | max bytes",
+        ...series.points.map((p) =>
+          [
+            p.bucket_start,
+            p.calls,
+            p.errors,
+            `${p.truncated}/${p.truncation_checked}`,
+            p.calls - p.truncation_checked,
+            p.oversized,
+            p.retry_count,
+            p.mean_duration_ms ?? "n/a",
+            p.max_response_bytes,
+          ].join(" | "),
+        ),
+      ];
+      if (!series.points.length) lines.push("No buckets in this window.");
+      return toTextToolResult(lines.join("\n"), series, { tool: ADMIN_SERIES });
     },
   });
 }

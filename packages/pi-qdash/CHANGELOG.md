@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- System administrators can rank MCP tool calls and review trends for one project or all projects with `qdash_get_admin_mcp_usage_summary` and `qdash_get_admin_mcp_usage_timeseries`. Both reads require an explicit scope.
+
 - Add the `qdash-feedback` skill with examples for drafting a researcher's suggestion after the task and sharing it only with their consent. The same skill is available through Skills over MCP and QDash resources.
 
 - Remove the `task_note` query kind, since QDash no longer has standalone notes. Read the Forum threads about a task result instead.

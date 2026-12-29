@@ -68,6 +68,7 @@ Prefer the dedicated tool that matches the question. Use `qdash_query` only as a
    - `qdash_give_feedback` — report a QDash bug, missing capability, or misleading tool or document once, then continue the task; the user's agent feedback mode decides whether it is posted, asked about, or refused
    - `qdash_give_feedback` is not for routine tasks or normal hardware and calibration failures, and never carries secrets, personal information, or measurement data
    - `qdash_get_mcp_usage_summary` — for a project's owners: rank MCP tools by errors, truncation, or response size; follow the `mcp-usage-review` skill
+   - `qdash_get_admin_mcp_usage_summary`, `qdash_get_admin_mcp_usage_timeseries` — system administrators only. Specify the requested project ID or explicitly choose `projectId: "all"` for combined usage.
 6. `qdash_query` — fallback for read-only operations without a dedicated tool.
 7. `qdash_raw_get` — last-resort read-only GET for an uncovered endpoint.
 
