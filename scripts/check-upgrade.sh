@@ -28,8 +28,10 @@ Options:
   --env-file PATH  Env file to inspect, instead of those Docker Compose selects: the files
                    COMPOSE_ENV_FILES lists, or .env unless COMPOSE_DISABLE_ENV_FILE is true.
   --fix            First rename the variables of the env file that have a new name and remove
-                   those QDash no longer reads, then run the check. The original is kept as
-                   .env.bak, or .env.bak.TIMESTAMP when that exists. Directories, Slack
+                   those QDash no longer reads, then run the check. When the current directory
+                   has a .env.example, also append the variables the env file lacks, always
+                   commented out, so none takes effect until you uncomment it. The original is
+                   kept as .env.bak, or .env.bak.TIMESTAMP when that exists. Directories, Slack
                    credentials, and every other finding are left to you.
   --dry-run        With --fix: print the planned changes and exit without changing anything.
   -h, --help       Show this help.
@@ -37,6 +39,9 @@ Options:
 --fix leaves a variable alone when the shell sets it, when its new name is set too, or when
 another setting or a Compose override still uses it. It refuses to rewrite an env file that is one
 of several, disabled, a symlink, not writable, or written in a syntax it cannot edit safely.
+
+In a checkout, mise run check-upgrade runs this script from the repository root; put the options
+after --, as in mise run check-upgrade -- --fix --dry-run.
 
 Findings:
   [ERROR]  Fix it before you deploy.
@@ -120,10 +125,12 @@ env_literal=() # 1 for a single-quoted value, in which Compose expands no $
 env_colon=() # 1 for the NAME: value form
 env_more=()  # the further lines of a quoted value that spans lines
 env_bom=0
+env_commented=" " # the names of the commented-out assignments, each between spaces
 env_doubt=0 # the first line where Compose may see another end of a quoted value than this script
 
 # Compose accepts NAME=value and NAME: value, with an optional export.
 assignment_re='^[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_.-]*)[[:space:]]*([=:])[[:space:]]*(.*)$'
+commented_re='^[[:space:]]*#[[:space:]]*(export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_.-]*)[[:space:]]*[=:]'
 double_quoted_re='^"(([^"\\]|\\.)*)"'
 single_quoted_re="^'(([^'\\\\]|\\\\.)*)'"
 # The end of a quoted value on a later line. A backslash escapes either quote, as in Compose.
@@ -166,7 +173,12 @@ read_env_file() {
       fi
       continue
     fi
-    [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
+    if [[ $line =~ ^[[:space:]]*(#|$) ]]; then
+      if [[ $line =~ $commented_re ]]; then
+        env_commented="$env_commented${BASH_REMATCH[2]} "
+      fi
+      continue
+    fi
     [[ $line =~ $assignment_re ]] || continue
     name="${BASH_REMATCH[2]}"
     env_colon[env_count]=0
@@ -280,16 +292,19 @@ load_env() {
 }
 
 # lookup_file NAME: set value, where (for messages), and literal from the last assignment of NAME in
-# the env files. Returns 1 when the value is unset or empty.
+# the env files, and more to the further lines of a value that spans lines. Returns 1 when the value,
+# without those lines, is unset or empty.
 lookup_file() {
   local index=$env_count
   value=""
+  more=""
   where=""
   literal=1
   while [ "$index" -gt 0 ]; do
     index=$((index - 1))
     if [ "${env_names[index]}" = "$1" ]; then
       value="${env_values[index]}"
+      more="${env_more[index]}"
       where="${env_files[index]} line ${env_lines[index]}"
       literal="${env_literal[index]}"
       break
@@ -305,6 +320,7 @@ lookup() {
   # variable that is set here came from the shell.
   if [ -n "${!name+set}" ]; then
     value="${!name}"
+    more=""
     where="in the shell"
     literal=1
     [ -n "$value" ]
@@ -785,6 +801,77 @@ check_client_url() {
   fi
 }
 
+# lookup_trimmed NAME: lookup of the whole value, with all its lines, but without the whitespace
+# around it, as the API reads it. Sets multiline to 1 when it was written on several lines.
+lookup_trimmed() {
+  local from_quote=$'["\']*'
+  lookup "$1" || [ -n "$more" ] || return 1
+  # The further lines still hold the closing quote and what follows it.
+  # shellcheck disable=SC2295 # a pattern
+  value="$value${more%$from_quote}"
+  multiline=0
+  [[ $value != *"$nl"* ]] || multiline=1
+  value="${value#"${value%%[![:space:]]*}"}"
+  value="${value%"${value##*[![:space:]]}"}"
+  [ -n "$value" ]
+}
+
+# on_one_line NAME: whether the value of lookup_trimmed was on one line; warn when it was not.
+on_one_line() {
+  [ "$multiline" = 1 ] || return 0
+  warn v1.13 "$1 ($where) spans several lines, which can keep Remote MCP through Cloudflare Access off." \
+    "Put the whole value on a single line."
+  return 1
+}
+
+# The API turns Cloudflare Managed OAuth off without a message unless every setting is valid. Keep
+# these rules the same as access_config in src/qdash/api/lib/cloudflare_access.py.
+check_cloudflare_mcp() {
+  local name found="" missing="" web="" mcp="" off="so Remote MCP through Cloudflare Access stays off"
+  local issuer_re='^https://[a-z0-9-]+\.cloudflareaccess\.com$' aud_re='^[a-f0-9]{64}$'
+  # The API ignores the case of CLIENT_URL.
+  local url_re='^[Hh][Tt][Tt][Pp][Ss]://[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+/?$'
+  for name in QDASH_CF_ISSUER QDASH_CF_WEB_AUD QDASH_CF_MCP_AUD; do
+    if ! lookup_trimmed "$name"; then
+      missing="${missing}${missing:+, }$name"
+      continue
+    fi
+    found="${found}${found:+, }$name"
+    # Both warn when they fail.
+    on_one_line "$name" || continue
+    expand_value "$name" || continue
+    case "$name" in
+    QDASH_CF_ISSUER)
+      [[ $value =~ $issuer_re ]] ||
+        warn v1.13 "$name ($where) is not a Cloudflare Access team address, $off." \
+          "Write it as https://your-team.cloudflareaccess.com, in lower case and without a trailing slash or path."
+      continue
+      ;;
+    QDASH_CF_WEB_AUD) web="$value" ;;
+    QDASH_CF_MCP_AUD) mcp="$value" ;;
+    esac
+    [[ $value =~ $aud_re ]] ||
+      warn v1.13 "$name ($where) is not an Application Audience (AUD) tag, $off." \
+        "Copy the tag of the Cloudflare Access application: 64 characters, only 0-9 and a-f."
+  done
+  [ -n "$found" ] || return 0
+  if [ -n "$missing" ]; then
+    warn v1.13 "$found is set without $missing, $off." \
+      "Set QDASH_CF_ISSUER, QDASH_CF_WEB_AUD, and QDASH_CF_MCP_AUD in $env_target, or remove all three."
+  fi
+  if [ -n "$web" ] && [ "$web" = "$mcp" ]; then
+    warn v1.13 "QDASH_CF_WEB_AUD and QDASH_CF_MCP_AUD are the same, $off." \
+      "Use two Cloudflare Access applications, one for the web UI and one for MCP, and set the AUD tag of each."
+  fi
+  if ! lookup_trimmed CLIENT_URL; then
+    warn v1.13 "CLIENT_URL is not set, but the QDASH_CF_* settings need it, $off." \
+      "Set CLIENT_URL in $env_target to the public address of QDash, such as https://qdash.example.com."
+  elif on_one_line CLIENT_URL && expand_value CLIENT_URL && ! [[ $value =~ $url_re ]]; then
+    warn v1.13 "CLIENT_URL ($where) is not a public HTTPS address, which the QDASH_CF_* settings need, $off." \
+      "Write it as https://qdash.example.com: https, a full host name, and no port or path."
+  fi
+}
+
 check_compose_file() {
   local separator=":" entry path has_root=0 has_build=0 files
   [ -f deploy/compose.build.yaml ] || return 0
@@ -895,12 +982,19 @@ fixes="QDASH_COPILOT_PROFILE:QDASH_AGENT_PROFILE COPILOT_CONFIG_PATH:AGENT_CONFI
   NEXT_ALLOWED_DEV_ORIGINS: SLACK_APP_TOKEN: SLACK_FORUM_CHANNEL_ID: SLACK_FORUM_NOTIFICATION:
   SLACK_AGENT_NOTIFICATION:"
 
+# The other names QDash no longer reads, which the operator migrates by hand, besides every OLLAMA_*
+# and VLLM_* name.
+manual_names="CALTASKS_PATH CALIBTASKS_PATH
+  SLACK_BOT_TOKEN SLACK_CHANNEL_ID SLACK_AGENT_CHANNEL_ID SLACK_WEBHOOK_URL"
+
 fix_target=""  # the env file to rewrite, as a path that no command takes for an option
 fix_label=""   # its name in messages, which is not the path when COMPOSE_ENV_FILES gave it
 fix_planned="" # the chosen entries of fixes, each between spaces
 fix_actions=""
 fix_notes=""
 fix_content=""
+fix_templates="" # the commented lines to append from .env.example
+fix_template_actions=""
 fix_tmp=""
 fix_backup=""
 add_fix_note() { fix_notes="${fix_notes}  - $1${nl}"; }
@@ -1048,6 +1142,86 @@ choose_fixes() {
   done
 }
 
+# choose_templates: the variables of ./.env.example that the env file neither sets nor mentions in a
+# comment. Each is appended commented out, so that --fix never turns a setting on. A value that spans
+# lines is skipped, commented out or not: none of its lines may pass for a name, which is printed.
+choose_templates() {
+  local line number=0 text name raw prose quote quoted_re open_quote="" open_line=0 seen=" " bom=$'\xef\xbb\xbf'
+  local template_re='^[[:space:]]*(#[[:space:]]*)?((export[[:space:]]+)?([A-Za-z_][A-Za-z0-9_.-]*)[[:space:]]*([=:])[[:space:]]*(.*))$'
+  local env_doubt=0 # check_quote_end sets this one, not that of the env file
+  [ ! -L .env.example ] && [ -f .env.example ] && [ -r .env.example ] || return 0
+  while IFS= read -r line || [ -n "$line" ]; do
+    number=$((number + 1))
+    line="${line%$'\r'}"
+    [ "$number" != 1 ] || line="${line#"$bom"}"
+    if [ -n "$open_quote" ]; then
+      quoted_re="$double_closing_re"
+      [ "$open_quote" = '"' ] || quoted_re="$single_closing_re"
+      [[ $line =~ $quoted_re ]] || continue
+      check_quote_end "$number" "$open_quote" "$line" "${line:${#BASH_REMATCH[0]}}"
+      [ "$env_doubt" = 0 ] || break
+      open_quote=""
+      continue
+    fi
+    [[ $line =~ $template_re ]] || continue
+    text="${BASH_REMATCH[2]}"
+    name="${BASH_REMATCH[4]}"
+    raw="${BASH_REMATCH[6]}"
+    # A comment such as "Note: ..." is prose, not a template.
+    prose=0
+    [ -z "${BASH_REMATCH[1]}" ] || [ "${BASH_REMATCH[5]}" = "=" ] || prose=1
+    quote=""
+    case "$raw" in
+    \"*) quote='"' quoted_re="$double_quoted_re" ;;
+    \'*) quote="'" quoted_re="$single_quoted_re" ;;
+    esac
+    if [ -n "$quote" ] && ! [[ $raw =~ $quoted_re ]]; then
+      open_quote="$quote"
+      open_line="$number"
+      continue
+    fi
+    [ "$prose" = 0 ] || continue
+    if [ -n "$quote" ]; then
+      open_line="$number"
+      check_quote_end "$number" "$quote" "$raw" "${raw:${#BASH_REMATCH[0]}}"
+      [ "$env_doubt" = 0 ] || break
+    fi
+    case "$seen$env_commented" in
+    *" $name "*) continue ;;
+    esac
+    # An outdated example may still hold a name that QDash no longer reads.
+    case "$name" in
+    OLLAMA_* | VLLM_*) continue ;;
+    esac
+    case " $fixes $manual_names " in
+    *[[:space:]]"$name"[:[:space:]]*) continue ;;
+    esac
+    # The new name of a variable that this run renames.
+    case "$fix_planned" in
+    *":$name "*) continue ;;
+    esac
+    ! in_env_file "$name" || continue
+    seen="$seen$name "
+    fix_templates="$fix_templates# $text$nl"
+    fix_template_actions="$fix_template_actions  append commented template for $name from .env.example$nl"
+  done <.env.example
+  if [ -n "$open_quote" ] || [ "$env_doubt" != 0 ]; then
+    add_fix_note "The variables of .env.example from line $open_line on were not compared: the end of the quoted value there is unclear."
+  fi
+}
+
+# append_templates: add the chosen templates to the end of fix_content.
+append_templates() {
+  [ -n "$fix_templates" ] || return 0
+  case "$fix_content" in
+  "" | *"$nl$nl") ;;
+  *"$nl") fix_content="$fix_content$nl" ;;
+  *) fix_content="$fix_content$nl$nl" ;;
+  esac
+  fix_content="$fix_content# Added from .env.example by check-upgrade.sh --fix$nl$fix_templates"
+  fix_actions="$fix_actions$fix_template_actions"
+}
+
 # write_fixes: the new text of the env file in fix_content, and what changes in fix_actions.
 write_fixes() {
   local line end number=0 index=0 name new text original="" part head tail
@@ -1186,9 +1360,11 @@ fix_env() {
   # It reports a file that is missing or cannot be read, and exits.
   load_env
   choose_fixes
-  if [ "$fix_planned" != " " ]; then
+  choose_templates
+  if [ "$fix_planned" != " " ] || [ -n "$fix_templates" ]; then
     check_fix_safety
     write_fixes
+    append_templates
     find_home
     note_path CONFIG_PATH QUBEX_CONFIG_PATH "Qubex configuration tree" data/plugins/qubex \
       config/qubex-config qubex-config
@@ -1279,6 +1455,7 @@ check_qubex_config_path
 renamed v1.13 UI_PORT QDASH_PORT
 renamed v1.13 QDASH_CONFIG_OVERRIDE_PATH QDASH_CONFIG_OVERRIDE_DIR
 check_client_url
+check_cloudflare_mcp
 check_compose_file
 check_compose_override
 check_workflow_yaml

@@ -17,3 +17,7 @@ run = "./scripts/deploy.sh --tunnel"
 [deploy-local]
 description = "Check the configuration, then build and start the Docker Compose stack of this checkout"
 run = "./scripts/deploy.sh"
+
+[check-upgrade]
+description = "Check (and optionally --fix) .env, data directories, and Compose overrides before an upgrade"
+run = "bash ./scripts/check-upgrade.sh"
