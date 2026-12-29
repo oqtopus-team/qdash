@@ -2,6 +2,8 @@ import os
 import shutil
 import tempfile
 import zipfile
+from contextlib import nullcontext
+from datetime import timedelta
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +17,7 @@ from qdash.api.lib.backend_manifest import (
 )
 from qdash.api.lib.errors import (
     AppError,
+    ConflictError,
     NotFoundError,
     OperationFailedError,
     ValidationError,
@@ -22,6 +25,12 @@ from qdash.api.lib.errors import (
 from qdash.api.services.file_service import FileService
 from qdash.common.config.loader import ConfigLoader
 from qdash.plugin_sdk import ConfigTreeSpec
+from qdash.repository.backend_apply_lease import (
+    LeaseHolder,
+    LeaseMode,
+    MongoBackendApplyLeaseStore,
+    ResourceClaim,
+)
 from tests.qdash._config_remote import (
     PARAMS,
     TOKEN,
@@ -732,6 +741,74 @@ def test_pull_resets_an_existing_checkout_to_the_configured_branch(
     assert (workspace / PARAMS).read_text() == "branch: pushed\n"
     assert not (workspace / "untracked.yaml").exists()
     assert service.get_git_status().has_remote_updates is False
+
+
+def _take_checkout(mode: LeaseMode, resource: str = "config-repository") -> object:
+    return MongoBackendApplyLeaseStore().try_acquire(
+        ResourceClaim(resource, mode),
+        LeaseHolder("run", "a starting session"),
+        timedelta(minutes=1),
+    )
+
+
+def test_a_pull_is_refused_while_the_checkout_is_in_use(
+    init_db: Any, tmp_path: Path, config_remote: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("qdash.api.lib.backend_leases.REQUEST_WAIT_SECONDS", 0.0)
+    workspace = tmp_path / "workspace"
+    Repo.clone_from(config_remote.as_uri(), str(workspace), branch="calibration", depth=1).close()
+    (workspace / PARAMS).write_text("calibrated\n", encoding="utf-8")
+    service = FileService(config_base_path=workspace, lease_checkout=True)
+    assert _take_checkout("shared") is not None
+
+    with pytest.raises(ConflictError, match="a starting session") as refused:
+        service.git_pull_config()
+
+    assert refused.value.status_code == 409
+    assert (workspace / PARAMS).read_text() == "calibrated\n"
+
+    MongoBackendApplyLeaseStore().release_holder("run")
+    service.git_pull_config()
+    assert (workspace / PARAMS).read_text() == "branch: calibration\n"
+    assert _take_checkout("exclusive") is not None
+
+
+@pytest.mark.parametrize(
+    ("resource", "mode", "refused"),
+    [
+        ("config-repository", "exclusive", True),
+        ("config-repository", "shared", False),
+        ("chip:64Q", "exclusive", True),
+        ("chip:16Q", "exclusive", False),
+    ],
+)
+def test_a_save_is_refused_only_while_its_chip_or_the_whole_checkout_is_changed(
+    init_db: Any,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    resource: str,
+    mode: LeaseMode,
+    refused: bool,
+) -> None:
+    monkeypatch.setattr("qdash.api.lib.backend_leases.REQUEST_WAIT_SECONDS", 0.0)
+    path = tmp_path / "64Q" / "params" / "t1.yaml"
+    path.parent.mkdir(parents=True)
+    path.write_text("before\n", encoding="utf-8")
+    service = FileService(config_base_path=tmp_path, lease_checkout=True)
+    assert _take_checkout(mode, resource) is not None
+
+    with pytest.raises(ConflictError) if refused else nullcontext():
+        service.save_file_content("64Q/params/t1.yaml", "after\n")
+
+    assert path.read_text() == ("before\n" if refused else "after\n")
+
+
+def test_the_config_page_services_lease_the_checkout() -> None:
+    from qdash.api.dependencies.config import get_config_file_service, get_file_service
+
+    default = get_file_service()
+    assert default._lease_checkout is True
+    assert get_config_file_service(default, "qubex")._lease_checkout is True
 
 
 def test_pull_clones_the_configured_branch_without_storing_the_token(

@@ -56,7 +56,7 @@ records and Prefect alone.
 
 The same sweep then reconciles the execution lock of every locked project
 (``ExecutionService.reconcile_project_locks``) and every unsettled agent backend apply
-(``reconcile_unsettled_applies``), so a lock claim or chip apply lease whose run died without
+(``reconcile_unsettled_applies``), so a lock claim or chip apply reservation whose run died without
 releasing it is freed even when no one reads it or launches on it.
 
 The sweeper loop (``run_lifecycle_sweeper``) also starts post-run Agent triages
@@ -232,7 +232,7 @@ class CalibrationSessionLifecycle:
         """Check the ``limit`` open automatic sessions checked least recently.
 
         Every locked project's stale execution locks and every unsettled agent backend
-        apply are then reconciled too, so a lock or chip apply lease whose run died without
+        apply are then reconciled too, so a lock or chip apply reservation whose run died without
         releasing it is freed even when nobody reads it.
         """
         try:
@@ -242,7 +242,7 @@ class CalibrationSessionLifecycle:
             self.sweep_agent_applies(stop=stop)
 
     def sweep_agent_applies(self, *, stop: threading.Event | None = None) -> None:
-        """Fail agent backend applies whose flow run died, releasing their chip leases."""
+        """Fail agent backend applies whose flow run died, releasing their chips."""
         if _stopping(stop):
             return
         from qdash.api.services.calibration_session.apply_reconciliation import (

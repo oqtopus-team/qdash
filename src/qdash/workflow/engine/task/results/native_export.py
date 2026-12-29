@@ -598,8 +598,9 @@ def export_parameters(
     """Export ``parameters`` of ``qid`` once and verify them when ``updater`` can.
 
     A parameter without a finite value is left out: a missing measurement never overwrites a
-    native value. ``verify_first`` leaves out the values the backend already holds. ``before_write`` runs just before the exporter writes, and an error it returns
-    stops the export. Never raises an ``Exception``.
+    native value. ``verify_first`` leaves out the values the backend already holds.
+    ``before_write`` runs just before the exporter writes, and an error it returns stops the
+    export. Raises no ``Exception`` other than one ``before_write`` raises.
     """
     exportable = {name: item for name, item in parameters.items() if _has_value(item)}
     missing = outcomes_of(

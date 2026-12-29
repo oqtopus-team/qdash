@@ -30,8 +30,9 @@ from typing import TYPE_CHECKING
 
 from qdash.common.config.plugins import get_default_backend
 from qdash.common.plugins import iter_backend_specs, plugin_origin, validate_backend_name
-from qdash.plugin_sdk import BackendManifest
+from qdash.plugin_sdk import BackendManifest, ConfigSyncCapability
 from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility
+from qdash.repository.backend_apply_lease import in_config_repository
 from qdash.repository.plugin_services import ensure_server_services
 
 if TYPE_CHECKING:
@@ -43,6 +44,7 @@ __all__ = [
     "clear_backend_manifest_cache",
     "get_backend_manifest",
     "list_registered_backend_manifests",
+    "manifest_in_config_repository",
     "register_backend_manifest",
 ]
 
@@ -125,6 +127,14 @@ def clear_backend_manifest_cache() -> None:
     """
     with _registry_lock:
         _registered.clear()
+
+
+def manifest_in_config_repository(manifest: BackendManifest) -> bool:
+    """Whether the backend keeps its parameter files in the configuration checkout.
+
+    The workflow applies the same rule to the backend class.
+    """
+    return in_config_repository(manifest.get_capability(ConfigSyncCapability), manifest.config_tree)
 
 
 def list_registered_backend_manifests() -> dict[str, BackendManifest]:

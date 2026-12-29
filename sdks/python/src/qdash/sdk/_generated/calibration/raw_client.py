@@ -11,10 +11,12 @@ from ..core.parse_error import ParsingError
 from ..core.pydantic_utilities import parse_obj_as
 from ..core.request_options import RequestOptions
 from ..core.serialization import convert_and_respect_annotation_metadata
+from ..errors.conflict_error import ConflictError
 from ..errors.unprocessable_entity_error import UnprocessableEntityError
 from ..types.calibration_git_hub_sync import CalibrationGitHubSync
 from ..types.calibration_note_response import CalibrationNoteResponse
 from ..types.calibration_parameter_delete_response import CalibrationParameterDeleteResponse
+from ..types.detail import Detail
 from ..types.manual_correction_point import ManualCorrectionPoint
 from ..types.manual_edits_response import ManualEditsResponse
 from ..types.manual_parameter_update_response import ManualParameterUpdateResponse
@@ -515,6 +517,17 @@ class RawCalibrationClient:
                     ),
                 )
                 return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 422:
                 raise UnprocessableEntityError(
                     headers=dict(_response.headers),
@@ -1140,6 +1153,17 @@ class AsyncRawCalibrationClient:
                     ),
                 )
                 return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 409:
+                raise ConflictError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 422:
                 raise UnprocessableEntityError(
                     headers=dict(_response.headers),

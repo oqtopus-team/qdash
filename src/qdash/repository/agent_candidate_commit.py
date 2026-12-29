@@ -380,7 +380,7 @@ class MongoAgentCandidateCommitRepository:
         )
         return int(result.modified_count) == 1
 
-    def holds_lease(
+    def holds_reservation(
         self,
         project_id: object,
         commit_id: object,

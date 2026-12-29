@@ -17,11 +17,13 @@ from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
 from qdash.plugin_sdk import ParameterModel
 from qdash.repository.calibration_state import (
+    CalibrationState,
     CalibrationTarget,
     CalibrationWriteOptions,
     InMemoryCalibrationStateStore,
     MongoCalibrationStateStore,
     StoredParameter,
+    TargetRevision,
 )
 from qdash.repository.calibration_state._atomic import _MAX_ATTEMPTS
 from qdash.repository.daily_history import create_qubit_history
@@ -397,6 +399,95 @@ def test_compare_and_set_refuses_a_value_written_after_the_read(
 
     assert result.applied is False
     assert harness.data(QUBIT) == {"a": {"value": 5.0}}
+
+
+def _revision(harness: Harness, target: CalibrationTarget) -> TargetRevision:
+    state = harness.store.read_state(target)
+    assert state is not None
+    return state.revision
+
+
+def test_every_write_reports_the_revision_a_read_then_returns(harness: Harness) -> None:
+    created = harness.store.apply_parameters(
+        QUBIT,
+        {"a": {"value": 0}, "b": {"value": None}},
+        CalibrationWriteOptions(username="alice", source="seed_import", create_if_missing=True),
+    )
+    assert created.revision is not None
+    assert created.revision.number == 1
+    assert created.revision == _revision(harness, QUBIT)
+
+    updated = harness.store.apply_parameters(QUBIT, {"a": {"value": 2}}, WORKFLOW)
+    assert updated.revision == TargetRevision(created.revision.document_id, 2)
+
+    deleted = harness.store.delete_parameter(QUBIT, "a", WORKFLOW)
+    assert deleted.revision == TargetRevision(created.revision.document_id, 3)
+    state = harness.store.read_state(QUBIT)
+    assert state is not None
+    assert state.parameters == {"b": {"value": None}}
+    assert state.revision == deleted.revision
+
+
+def test_the_state_of_a_missing_target_is_none(harness: Harness) -> None:
+    assert harness.store.read_state(QUBIT) is None
+
+
+def test_a_refused_write_reports_the_revision_it_found(harness: Harness) -> None:
+    harness.seed(QUBIT, {"a": {"value": 1}})
+    found = _revision(harness, QUBIT)
+
+    result = harness.store.apply_parameters(
+        QUBIT,
+        {"a": {"value": 2}},
+        CalibrationWriteOptions(
+            username="agent",
+            source="agent_commit",
+            expected_parameters={"a": StoredParameter(True, {"value": 9})},
+        ),
+    )
+
+    assert result.applied is False
+    assert result.revision == found
+
+
+def test_a_pending_write_reads_as_unsettled_until_its_snapshot(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness.seed(QUBIT, {"a": {"value": 1}, "b": {"value": 1}})
+    during: list[CalibrationState | None] = []
+    before = _revision(harness, QUBIT)
+    with monkeypatch.context() as patch:
+        _fail_history_after(
+            patch, harness.store, lambda: during.append(harness.store.read_state(QUBIT))
+        )
+        with pytest.raises(RuntimeError, match="history failed"):
+            harness.store.apply_parameters(QUBIT, {"a": {"value": 2}}, WORKFLOW)
+
+    pending = during[0]
+    assert pending is not None
+    assert pending.parameters["a"] == {"value": 2}
+    assert pending.unsettled == {"a"}
+    rolled_back = harness.store.read_state(QUBIT)
+    assert rolled_back is not None
+    assert rolled_back.parameters["a"] == {"value": 1}
+    assert rolled_back.unsettled == frozenset()
+    # Neither the pending nor the earlier revision is ever seen again.
+    assert len({before, pending.revision, rolled_back.revision}) == 3
+
+    harness.store.apply_parameters(QUBIT, {"a": {"value": 3}}, WORKFLOW)
+    settled = harness.store.read_state(QUBIT)
+    assert settled is not None
+    assert settled.unsettled == frozenset()
+
+
+def test_a_recreated_target_has_another_revision(harness: Harness) -> None:
+    harness.seed(QUBIT, {"a": {"value": 1}})
+    first = _revision(harness, QUBIT)
+    harness.remove(QUBIT)
+    harness.seed(QUBIT, {"a": {"value": 1}})
+    second = _revision(harness, QUBIT)
+    assert second.number == first.number
+    assert second != first
 
 
 def test_a_failed_history_snapshot_reverts_only_this_writes_fields(

@@ -183,7 +183,8 @@ identify occurrences within a sequence, not globally across the Run.
 | `agent_actions` | `AgentActionDocument` | `calibration/agent_session.py` |
 | `agent_candidate_commits` | `AgentCandidateCommitDocument` | `calibration/agent_session.py` |
 | `agent_candidate_set_commits` | `AgentCandidateSetCommitDocument` | `calibration/agent_session.py` |
-| `agent_backend_apply_locks` | `AgentBackendApplyLockDocument` | `calibration/agent_session.py` |
+| `agent_backend_apply_locks` | `AgentBackendApplyLockDocument` (reservation that admits one agent apply per chip) | `calibration/agent_session.py` |
+| `backend_apply_leases` | `BackendApplyLeaseDocument` (leases on one backend parameter resource) | `calibration/backend_apply_lease.py` |
 | `agent_interventions` | `AgentInterventionDocument` | `calibration/agent_session.py` |
 | `agent_decisions` | `AgentDecisionDocument` | `calibration/agent_session.py` |
 | `calibration_sessions` | `CalibrationSessionDocument` | `calibration/calibration_session.py` |

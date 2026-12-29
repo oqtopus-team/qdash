@@ -90,6 +90,41 @@ def parameter_matches(stored: StoredParameter | None, expected: StoredParameter)
 
 
 @dataclass(frozen=True)
+class TargetRevision:
+    """One state of a target's parameters: the stored document and its ``data_revision``.
+
+    ``number`` grows with every change of the parameters, including a rollback, and is never
+    reused by the same document. ``document_id`` tells apart a target deleted and recreated,
+    whose numbers start over.
+    """
+
+    document_id: str
+    number: int
+
+
+@dataclass(frozen=True)
+class CalibrationState:
+    """A target's parameters and their revision, read atomically together.
+
+    Attributes
+    ----------
+    parameters
+        Every parameter as stored, unsettled ones included.
+    revision
+        Changes whenever a parameter does, a rollback included.
+    unsettled
+        The parameters whose latest write has not recorded its history snapshot yet. It is
+        rolled back when that fails, so such a value must not be published. A writer that died
+        in between leaves its parameter unsettled until the next write of it settles.
+
+    """
+
+    parameters: dict[str, Any]
+    revision: TargetRevision
+    unsettled: frozenset[str] = frozenset()
+
+
+@dataclass(frozen=True)
 class CalibrationWriteOptions:
     """How one write is attributed, recorded, and guarded.
 
@@ -139,6 +174,9 @@ class CalibrationWriteResult:
     updated_values
         The touched parameters as this write stored them (after merging); empty for a
         deletion or when nothing was applied.
+    revision
+        The target's revision as of this write. When nothing was applied, the revision as
+        found, or None when the target does not exist.
 
     """
 
@@ -146,6 +184,7 @@ class CalibrationWriteResult:
     created: bool
     previous_values: dict[str, Any] = field(default_factory=dict)
     updated_values: dict[str, Any] = field(default_factory=dict)
+    revision: TargetRevision | None = None
 
 
 class CalibrationStateStore(Protocol):
@@ -155,6 +194,10 @@ class CalibrationStateStore(Protocol):
         self, target: CalibrationTarget, names: Sequence[str] | None = None
     ) -> dict[str, Any] | None:
         """The stored parameters (only ``names`` when given), or None when the target is absent."""
+        ...
+
+    def read_state(self, target: CalibrationTarget) -> CalibrationState | None:
+        """The stored parameters with their revision, or None when the target is absent."""
         ...
 
     def apply_parameters(

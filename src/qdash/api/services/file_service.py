@@ -12,9 +12,11 @@ import logging
 import os
 import re
 import zipfile
+from contextlib import nullcontext
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, ClassVar
+from uuid import uuid4
 
 import yaml
 from fastapi import BackgroundTasks
@@ -22,6 +24,7 @@ from fastapi.responses import FileResponse
 from git import Repo
 from git.exc import GitCommandError
 
+from qdash.api.lib.backend_leases import hold_for_request
 from qdash.api.lib.backend_manifest import (
     get_backend_manifest,
     list_registered_backend_manifests,
@@ -66,9 +69,13 @@ from qdash.common.infrastructure.config_github import (
 )
 from qdash.common.plugins import validate_backend_name
 from qdash.common.utils.datetime import now_iso
+from qdash.repository.backend_apply_lease import LeaseHolder, chip_claims, repository_claim
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+    from contextlib import AbstractContextManager
+
+    from qdash.repository.backend_apply_lease import ResourceClaim
 
 logger = logging.getLogger(__name__)
 
@@ -151,6 +158,7 @@ class FileService:
         push_exclude: tuple[str, ...] = (),
         branch: str | None = None,
         backend: str | None = None,
+        lease_checkout: bool = False,
     ) -> None:
         """Initialize the service.
 
@@ -175,6 +183,10 @@ class FileService:
         backend : str | None
             Backend whose configuration tree is the workspace when ``config_base_path`` is
             not given; see :func:`_config_tree_for_backend`.
+        lease_checkout : bool
+            Whether the workspace is the configuration checkout that calibration runs, manual
+            edits, and agent applies use too. A save then shares it and leases the chip whose
+            directory it writes to; a pull leases the whole checkout.
 
         Raises
         ------
@@ -189,6 +201,7 @@ class FileService:
         self._after_pull = after_pull
         self._push_exclude = set(push_exclude)
         self._branch = branch
+        self._lease_checkout = lease_checkout
 
     @property
     def label(self) -> str:
@@ -630,9 +643,10 @@ class FileService:
         file_path = validate_relative_path(path, self._base_path)
 
         try:
-            file_path.parent.mkdir(parents=True, exist_ok=True)
-            file_path.write_text(content, encoding="utf-8")
-            self._match_owner(file_path)
+            with self._leased(self._save_claims(file_path), f"the save of {path}"):
+                file_path.parent.mkdir(parents=True, exist_ok=True)
+                file_path.write_text(content, encoding="utf-8")
+                self._match_owner(file_path)
             logger.info("File saved successfully: %s", file_path)
         except (OSError, UnicodeError) as e:
             raise OperationFailedError(
@@ -640,6 +654,24 @@ class FileService:
             ) from e
         self._run_hook(self._after_save, "save")
         return SaveFileResponse(message="File saved successfully", path=path)
+
+    def _save_claims(self, file_path: Path) -> tuple[ResourceClaim, ...]:
+        """The checkout, shared, and the chip whose ``<chip_id>/`` directory holds the file."""
+        parts = file_path.resolve().relative_to(self._base_path.resolve()).parts
+        if len(parts) > 1:
+            return chip_claims(parts[0], repository="shared")
+        return repository_claim("shared")
+
+    def _leased(
+        self, claims: tuple[ResourceClaim, ...], description: str
+    ) -> AbstractContextManager[object]:
+        """Hold ``claims`` when the workspace is the configuration checkout.
+
+        Raises ``ConflictError`` when another transaction does not finish in time.
+        """
+        if not self._lease_checkout:
+            return nullcontext()
+        return hold_for_request(claims, LeaseHolder(f"config-page:{uuid4().hex}", description))
 
     def validate_file_content(self, content: str, file_type: str) -> ValidateFileResponse:
         """Validate YAML or JSON content.
@@ -748,10 +780,15 @@ class FileService:
             Pull operation result.
 
         """
-        import shutil
-
         github_token, repo_url = self._github_settings()
         branch = self._remote_branch()
+
+        with self._leased(repository_claim("exclusive"), "a pull from the Config page"):
+            return self._pull(github_token, repo_url, branch)
+
+    def _pull(self, github_token: str, repo_url: str, branch: str) -> GitPullResponse:
+        """Replace the workspace with the remote branch."""
+        import shutil
 
         try:
             if (self._base_path / ".git").exists():

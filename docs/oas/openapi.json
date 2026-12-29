@@ -5649,6 +5649,16 @@
               }
             }
           },
+          "409": {
+            "description": "Another edit, an agent apply, or a configuration pull or push is changing the chip's parameter files; the edit was not applied, retry it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
           "422": {
             "description": "Validation Error",
             "content": {
@@ -22218,6 +22228,16 @@
               }
             }
           },
+          "409": {
+            "description": "A calibration run or another writer is using the files; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
           "500": {
             "description": "The file could not be saved or applying the save failed",
             "content": {
@@ -22508,6 +22528,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/GitPullResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A calibration run or another writer is using the files; retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
                 }
               }
             }

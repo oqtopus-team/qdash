@@ -21,10 +21,12 @@ from qdash.plugin_sdk import (
     BaseBackend,
     BeforeTaskRunHook,
     ConfigSyncCapability,
+    ConfigTreeSpec,
     ParameterExportCapability,
     SharedResourceCapability,
     WiringCapability,
 )
+from qdash.repository.backend_apply_lease import in_config_repository
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -35,6 +37,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ExecutionConfigView",
     "backend_config_sync",
+    "backend_in_config_repository",
     "backend_params_updater",
     "backend_shared_resource",
     "resolve_backend_capability",
@@ -135,6 +138,17 @@ def backend_config_sync(backend_cls: type[BaseBackend]) -> ConfigSyncCapability 
     if config_sync is None or config_sync.synced_config_root() is None:
         return None
     return config_sync
+
+
+def backend_in_config_repository(backend_cls: type[BaseBackend]) -> bool:
+    """Whether ``backend_cls`` keeps its parameter files in the configuration checkout.
+
+    The API applies the same rule to the backend's manifest.
+    """
+    return in_config_repository(
+        resolve_backend_class_capability(backend_cls, ConfigSyncCapability),
+        resolve_backend_class_capability(backend_cls, ConfigTreeSpec),
+    )
 
 
 def resource_wiring_path(chip_id: str, backend_name: str | None = None) -> Path | None:

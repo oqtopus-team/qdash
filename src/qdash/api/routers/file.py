@@ -153,6 +153,10 @@ def _workspace_router(
         operation_id=f"save{operation_prefix}FileContent",
         responses={
             400: {"model": Detail, "description": "The path is outside the workspace"},
+            409: {
+                "model": Detail,
+                "description": "A calibration run or another writer is using the files; retry",
+            },
             500: {
                 "model": OperationErrorDetail,
                 "description": "The file could not be saved or applying the save failed",
@@ -197,6 +201,10 @@ def _workspace_router(
         summary=f"Pull the latest {label} from its Git repository",
         operation_id=f"gitPull{title}",
         responses={
+            409: {
+                "model": Detail,
+                "description": "A calibration run or another writer is using the files; retry",
+            },
             500: {
                 "model": OperationErrorDetail,
                 "description": "The repository is not configured or could not be pulled",

@@ -48,10 +48,12 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.dbmodel.odm import encode_bson
 from qdash.repository.calibration_state.types import (
+    CalibrationState,
     CalibrationTarget,
     CalibrationWriteOptions,
     CalibrationWriteResult,
     StoredParameter,
+    TargetRevision,
     parameter_matches,
 )
 from qdash.repository.calibration_state.validation import (
@@ -113,6 +115,10 @@ class StoredTarget:
         return SnapshotSource(
             document_id=self.document_id, created_at=self.created_at, revision=revision
         )
+
+    def target_revision(self, revision: int) -> TargetRevision:
+        """The revision a receipt or a read reports for this document at ``revision``."""
+        return TargetRevision(document_id=self.document_id, number=revision)
 
 
 @dataclass(frozen=True)
@@ -305,6 +311,25 @@ class AtomicCalibrationStateStore(ABC):
     ) -> dict[str, Any] | None:
         """The stored parameters (only ``names`` when given), or None when the target is absent."""
 
+    def read_state(self, target: CalibrationTarget) -> CalibrationState | None:
+        """The parameters and their revision; see ``CalibrationStateStore.read_state``."""
+        check_target(target)
+        if target.project_id is None:
+            raise ValueError("Only a calibration target in a project can be read")
+        # The username only selects a target without a project.
+        stored = self._find(target, username="")
+        if stored is None:
+            return None
+        return CalibrationState(
+            parameters=stored.state.data,
+            revision=stored.target_revision(stored.state.revision),
+            unsettled=frozenset(
+                name
+                for name, record in stored.state.unsettled.items()
+                if (entry := Unsettled.from_record(record)) is not None and entry.pending
+            ),
+        )
+
     def apply_parameters(
         self,
         target: CalibrationTarget,
@@ -333,7 +358,10 @@ class AtomicCalibrationStateStore(ABC):
             data = stored.state.data
             if not self._expected_match(data, expected):
                 return CalibrationWriteResult(
-                    applied=False, created=False, previous_values=_present(data, values)
+                    applied=False,
+                    created=False,
+                    previous_values=_present(data, values),
+                    revision=stored.target_revision(stored.state.revision),
                 )
             written = {
                 name: StoredParameter(
@@ -363,6 +391,7 @@ class AtomicCalibrationStateStore(ABC):
                 created=False,
                 previous_values=_present(before.data, written),
                 updated_values={name: deepcopy(p.value) for name, p in written.items()},
+                revision=stored.target_revision(before.revision + 1),
             )
         raise RuntimeError(_contended_message(target))
 
@@ -386,7 +415,10 @@ class AtomicCalibrationStateStore(ABC):
                 )
             if not self._expected_match(data, expected):
                 return CalibrationWriteResult(
-                    applied=False, created=False, previous_values=_present(data, (name,))
+                    applied=False,
+                    created=False,
+                    previous_values=_present(data, (name,)),
+                    revision=stored.target_revision(stored.state.revision),
                 )
             written = {name: StoredParameter(False)}
             before = self._write(stored, expected, written, attribution, options)
@@ -395,7 +427,10 @@ class AtomicCalibrationStateStore(ABC):
             after = {key: value for key, value in before.data.items() if key != name}
             self._settle_or_roll_back(target, stored, before, after, written, options, attribution)
             return CalibrationWriteResult(
-                applied=True, created=False, previous_values=_present(before.data, (name,))
+                applied=True,
+                created=False,
+                previous_values=_present(before.data, (name,)),
+                revision=stored.target_revision(before.revision + 1),
             )
         raise RuntimeError(_contended_message(target))
 
@@ -489,7 +524,12 @@ class AtomicCalibrationStateStore(ABC):
             options,
             attribution,
         )
-        return CalibrationWriteResult(applied=True, created=True, updated_values=deepcopy(values))
+        return CalibrationWriteResult(
+            applied=True,
+            created=True,
+            updated_values=deepcopy(values),
+            revision=created.target_revision(created.state.revision),
+        )
 
     def _settle_or_roll_back(
         self,

@@ -805,7 +805,7 @@ export const gitPullConfig = (
 
 
 
-export const getGitPullConfigMutationOptions = <TError = HTTPValidationError | OperationErrorDetail,
+export const getGitPullConfigMutationOptions = <TError = Detail | HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof gitPullConfig>>, TError,{params?: GitPullConfigParams}, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof gitPullConfig>>, TError,{params?: GitPullConfigParams}, TContext> => {
 
@@ -834,12 +834,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type GitPullConfigMutationResult = NonNullable<Awaited<ReturnType<typeof gitPullConfig>>>
 
-    export type GitPullConfigMutationError = HTTPValidationError | OperationErrorDetail
+    export type GitPullConfigMutationError = Detail | HTTPValidationError | OperationErrorDetail
 
     /**
  * @summary Pull the latest config from its Git repository
  */
-export const useGitPullConfig = <TError = HTTPValidationError | OperationErrorDetail,
+export const useGitPullConfig = <TError = Detail | HTTPValidationError | OperationErrorDetail,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof gitPullConfig>>, TError,{params?: GitPullConfigParams}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof gitPullConfig>>,

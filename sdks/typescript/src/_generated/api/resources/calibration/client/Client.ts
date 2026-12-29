@@ -506,6 +506,7 @@ export class CalibrationClient {
      * @param {QDashApi.ManualParameterUpdateRequest} request
      * @param {CalibrationClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.ConflictError}
      * @throws {@link QDashApi.UnprocessableEntityError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
@@ -567,6 +568,8 @@ export class CalibrationClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 409:
+                    throw new QDashApi.ConflictError(_response.error.body as QDashApi.Detail, _response.rawResponse);
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
                 default:

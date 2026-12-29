@@ -26,7 +26,7 @@ def get_config_service() -> ConfigService:
 @cached_dependency_provider
 def get_file_service() -> FileService:
     """Get the file service instance."""
-    return FileService()
+    return FileService(lease_checkout=True)
 
 
 def get_config_file_service(
@@ -44,4 +44,4 @@ def get_config_file_service(
     """Get the config workspace service of ``backend``, or the default workspace's."""
     if backend is None or backend.strip() == "":
         return default_service
-    return FileService(backend=backend)
+    return FileService(backend=backend, lease_checkout=True)

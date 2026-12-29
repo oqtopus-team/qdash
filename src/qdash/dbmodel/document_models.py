@@ -9,6 +9,7 @@ from qdash.dbmodel.calibration.agent_session import (
     AgentInterventionDocument,
     AgentSessionDocument,
 )
+from qdash.dbmodel.calibration.backend_apply_lease import BackendApplyLeaseDocument
 from qdash.dbmodel.calibration.calibration_plan import CalibrationPlanDocument
 from qdash.dbmodel.calibration.calibration_session import (
     CalibrationDecisionDocument,
@@ -76,6 +77,7 @@ def document_models() -> list[Any]:
         AgentActionDocument,
         AgentCandidateCommitDocument,
         AgentBackendApplyLockDocument,
+        BackendApplyLeaseDocument,
         AgentCandidateSetCommitDocument,
         AgentDecisionDocument,
         AgentInterventionDocument,

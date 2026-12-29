@@ -1,7 +1,7 @@
 """MongoDB access for the worker-side apply of a gated agent candidate commit.
 
 The workflow's ``agent_candidate_apply`` flow claims, fences and settles one commit record,
-holds the chip's backend apply lease, and compares the stored parameter with the committed
+holds the chip's apply reservation, and compares the stored parameter with the committed
 value. This module keeps those reads and writes behind one repository so the flow does not
 touch the documents directly.
 """
@@ -69,7 +69,7 @@ class AgentCandidateCommitRecord(Protocol):
 
 
 class MongoAgentCandidateApplyRepository:
-    """Commit records, apply leases and stored parameters used by a backend apply."""
+    """Commit records, apply reservations and stored parameters used by a backend apply."""
 
     def find_commit(self, query: Mapping[str, Any]) -> AgentCandidateCommitDocument | None:
         """The candidate commit matching ``query`` exactly, or None."""
@@ -101,7 +101,7 @@ class MongoAgentCandidateApplyRepository:
     def acquire_apply_lock(
         self, *, project_id: str, chip_id: str, session_id: str, commit_id: str, token: str
     ) -> str | None:
-        """Take the chip's apply lease; None when taken, else the commit holding it."""
+        """Reserve the chip; None when reserved, else the commit it is reserved for."""
         return agent_parameter_state.acquire_backend_apply_lock(
             project_id=project_id,
             chip_id=chip_id,
@@ -111,9 +111,9 @@ class MongoAgentCandidateApplyRepository:
         )
 
     def holds_apply_lock(self, chip_id: str, commit_id: str, token: str | None) -> bool:
-        """Whether the apply of ``commit_id`` with ``token`` holds the chip's lease."""
+        """Whether the chip is reserved for the apply of ``commit_id`` with ``token``."""
         return agent_parameter_state.holds_backend_apply_lock(chip_id, commit_id, token)
 
     def release_apply_lock(self, chip_id: str, commit_id: str, token: str | None) -> None:
-        """Release the chip's lease if the apply of ``commit_id`` with ``token`` holds it."""
+        """Release the chip's reservation if it is the apply's of ``commit_id`` with ``token``."""
         agent_parameter_state.release_backend_apply_lock(chip_id, commit_id, token)

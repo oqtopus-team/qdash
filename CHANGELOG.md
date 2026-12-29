@@ -332,6 +332,21 @@ script rewrote `.env`, restore the backup file it printed (`.env.bak` or a times
 
 ### Deployment and runtime highlights
 
+- Superseded calibration values no longer overwrite newer ones in backend parameter files. The sync
+  before a GitHub push writes the values the calibration database holds now. It withholds the file of a
+  published parameter that could not be exported, is no longer stored, has no value, or is still being
+  written, and every parameter file when the task results of the execution cannot be read. The push
+  result reports this as `error`. An exporter with only `update()` is trusted when the call succeeds;
+  one that can verify is read back. Publishing a manual edit, at once or as a retry, pushes the stored
+  values of the edited parameters, not whatever the file holds. A reviewed agent candidate apply is
+  refused, as a session-granted one already was, when the stored value changed after the commit.
+- Agent applies, manual edits, Config page saves, and configuration pulls and pushes no longer change
+  the same parameter files at the same time, and a calibration session no longer starts while the
+  checkout is rewritten. They use expiring leases in the new `backend_apply_leases` collection, which
+  needs no migration. A manual edit, save, or Config page pull that cannot start within 10 seconds
+  returns HTTP 409 and changes nothing, and so does an edit whose lease expired before it wrote. Update the API and the workers together: an older process
+  takes no lease. See
+  [Calibration Data Lifecycle](https://oqtopus-team.github.io/qdash/developer-guide/workflow/calibration-data-lifecycle/#multi-step-writes-of-native-parameters).
 - Task results now persist durable native parameter export state in `native_export`
   (`NativeExportRecord` / `NativeExportStatus`), separating authoritative calibration database
   publication (`database_updated`) from backend-native file synchronization without claiming an

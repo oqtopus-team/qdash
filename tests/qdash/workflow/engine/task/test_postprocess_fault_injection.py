@@ -41,7 +41,12 @@ from qdash.plugin_sdk import (
     RunResult,
     TaskWarning,
 )
-from qdash.repository.calibration_state import CalibrationWriteResult
+from qdash.repository.backend_apply_lease import LeaseHolder, hold_backend_resources
+from qdash.repository.calibration_state import (
+    CalibrationState,
+    CalibrationWriteResult,
+    TargetRevision,
+)
 from qdash.repository.filesystem import FIGURE_SAVE_FAILED
 from qdash.repository.inmemory import InMemoryExecutionRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
@@ -171,8 +176,9 @@ class _CalibrationDb:
         self,
         target: CalibrationTarget,
         parameters: Mapping[str, Any],
-        _options: CalibrationWriteOptions,
+        options: CalibrationWriteOptions,
     ) -> CalibrationWriteResult:
+        del options
         if target.qid in self.fail_for:
             raise RuntimeError(f"database unavailable for qid {target.qid}")
         stored = self.data.setdefault(target.qid, {})
@@ -187,6 +193,14 @@ class _CalibrationDb:
     ) -> dict[str, Any] | None:
         stored = self.data.get(target.qid, {})
         return {name: item for name, item in stored.items() if names is None or name in names}
+
+    def read_state(self, target: CalibrationTarget) -> CalibrationState:
+        return CalibrationState(dict(self.data.get(target.qid, {})), TargetRevision("doc", 1))
+
+    def delete_parameter(
+        self, target: CalibrationTarget, name: str, options: CalibrationWriteOptions
+    ) -> CalibrationWriteResult:
+        raise AssertionError("a workflow never deletes a parameter")
 
 
 class _Notes:
@@ -513,8 +527,10 @@ class _Harness:
             execution_id=EXECUTION_ID,
             push_config=GitHubPushConfig(),
             github_integration=None,
+            calibration_state=self.db,
         )
-        sync_backend_params_before_push(context, logging.getLogger(__name__))
+        resources = hold_backend_resources((), LeaseHolder("test", "a test"), wait_seconds=0)
+        sync_backend_params_before_push(context, logging.getLogger(__name__), resources)
         return {qid: params.get(PARAM) for qid, params in files.synced.items()}
 
     def assert_failed_without_outputs(self, qid: str) -> None:
