@@ -415,15 +415,30 @@ test("enableCodeMode: false leaves out qdash_search and qdash_execute, and calli
   );
 });
 
-test("Code Mode adds two read-only tools and leaves every dedicated tool and write unchanged", async () => {
+test("Code Mode adds two read-only tools and only changes guidance for large reads", async () => {
   for (const enableWrites of [false, true]) {
     const plain = remoteToolCatalog(undefined, { enableWrites, enableCodeMode: false });
     const withCode = remoteToolCatalog(undefined, { enableWrites });
     assert.equal(withCode.enableCodeMode, true);
-    assert.deepEqual(
-      withCode.tools.filter((tool) => !["qdash_search", "qdash_execute"].includes(tool.name)),
-      plain.tools,
-    );
+    const largeReads = new Set([
+      "qdash_get_chip_metrics",
+      "qdash_get_timeseries",
+      "qdash_list_task_results",
+    ]);
+    assert.equal(withCode.tools.length, plain.tools.length + 2);
+    for (const [index, tool] of plain.tools.entries()) {
+      const listed = withCode.tools[index];
+      if (largeReads.delete(tool.name)) {
+        assert.doesNotMatch(tool.description, /\bqdash_execute\b/);
+        assert.ok(isCodeModeScriptTool(tool.name));
+        assert.match(listed.description, /prefer qdash_execute even for one call/);
+        assert.deepEqual({ ...listed, description: tool.description }, tool);
+      } else {
+        assert.deepEqual(listed, tool);
+      }
+    }
+    assert.equal(largeReads.size, 0);
+    assert.match(withCode.tools.at(-1).description, /single large result/);
     assert.deepEqual(
       withCode.tools.slice(-2).map((tool) => tool.name),
       ["qdash_search", "qdash_execute"],
@@ -438,7 +453,8 @@ test("Code Mode adds two read-only tools and leaves every dedicated tool and wri
     const off = serverInstructions(names, { enableWrites, enableCodeMode: false });
     const on = serverInstructions(names, { enableWrites });
     assert.equal(on, serverInstructions(names, { enableWrites, enableCodeMode: true }));
-    assert.match(on, /qdash_search.*qdash_execute/s);
+    assert.match(on, /Prefer qdash_execute for bulk reads, statistics/);
+    assert.match(on, /qdash_search.*qdash_execute.*qdash_get_chip_metrics/s);
     assert.doesNotMatch(off, /\bqdash_(search|execute)\b|Code Mode/);
     const paragraph = /Code Mode is enabled.*?never as empty or cut-short data\. /s;
     assert.match(on, paragraph);

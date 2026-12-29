@@ -374,7 +374,7 @@ export function createCodeMode(
       name: CODE_MODE_EXECUTE_TOOL,
       title: "QDash Code Mode Execute",
       description: [
-        "Run one read-only JavaScript analysis over many QDash reads in a sandbox and return only its result, to save round trips and context on large data.",
+        "Use this read-only JavaScript sandbox to filter or aggregate a single large result or combine multiple QDash reads. Return only the requested values or statistics.",
         "The code is the body of an async function: call tools as `const page = await tools.qdash_list_task_results({ chipId, limit: 100, skip })`, filter, join, and count in the script, then `return` a small summary (text() and console.log() also report). Each call resolves to the tool's structured data (the JSON its text summarizes, not truncated) and rejects with an Error on failure.",
         "Look up tools and signatures with qdash_search first. Only script-callable read tools exist in `tools`; there is no fetch, process, require, import, timer, or file access.",
         `Limits: ${limits.maxToolCalls} tool calls, ${limits.maxCallResultBytes} bytes per call result, ${limits.maxTotalInputBytes} bytes of results in total, ${limits.maxOutputBytes} bytes of answer, ${limits.defaultTimeoutMs} ms default deadline (timeoutMs up to ${limits.maxTimeoutMs}). Breaching one fails the call with isError; nothing is cut short silently. Return null, not NaN or Infinity, for a missing value: a non-finite number in the returned value is an error.`,

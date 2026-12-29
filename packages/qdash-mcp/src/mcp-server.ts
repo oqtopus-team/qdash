@@ -88,7 +88,8 @@ const WRITES = [
   "Wait tools report progress when the request carries a progressToken, and stop when the call is cancelled.",
 ].join(" ");
 const CODE_MODE = [
-  "Code Mode is enabled: for analyses over many reads (drift across every qubit, statistics over many result pages), find script-callable read tools and their signatures with qdash_search, then run one read-only JavaScript analysis with qdash_execute, which calls them as `await tools.<name>(args)` in an isolated sandbox and returns only what the script returns.",
+  "Code Mode is enabled. Prefer qdash_execute for bulk reads, statistics, filtering large results, and combining multiple read tools, even when a single call returns all the data. Use direct tools for small lookups.",
+  "Find script-callable reads and signatures with qdash_search, then call them as `await tools.<name>(args)` in a read-only qdash_execute JavaScript sandbox. For example, compute median T1 over qdash_get_chip_metrics inside the script and return only the median and valid qubit count.",
   "Scripts can only read: writes, approvals, plan proposals, waits, figures, and raw API access stay direct tool calls. Every limit breach or failed call is reported as an error, never as empty or cut-short data.",
 ].join(" ");
 const KNOWLEDGE =

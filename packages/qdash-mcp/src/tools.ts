@@ -40,7 +40,12 @@ import {
 import { approveReviewedWrite, type WriteApprover } from "./approval.ts";
 import { argumentProblems, remoteArguments, remoteInputSchema } from "./arguments.ts";
 import { scrubValue } from "./code-mode-answer.ts";
-import { createCodeMode, type CodeModeOptions } from "./code-mode.ts";
+import {
+  CODE_MODE_EXECUTE_TOOL,
+  createCodeMode,
+  isCodeModeScriptTool,
+  type CodeModeOptions,
+} from "./code-mode.ts";
 import type { FeedbackSession } from "./feedback.ts";
 import { safeClientName } from "./metadata.ts";
 import { errorCodeOf, resultTruncated, type ToolCallObserver } from "./telemetry.ts";
@@ -163,12 +168,27 @@ export function remoteGuidelines(
     );
 }
 
+const LARGE_READS = new Set([
+  "qdash_get_chip_metrics",
+  "qdash_get_timeseries",
+  "qdash_list_task_results",
+]);
+
 /** `description` with the tool's usable guidelines appended as a "Guidance:" list. */
 export function describeRemoteTool(
   definition: QDashToolDefinition,
   offered: (name: string) => boolean = isRemoteReadTool,
 ): string {
   const guidelines = remoteGuidelines(definition.promptGuidelines, offered);
+  if (
+    LARGE_READS.has(definition.name) &&
+    offered(CODE_MODE_EXECUTE_TOOL) &&
+    isCodeModeScriptTool(definition.name)
+  ) {
+    guidelines.unshift(
+      "This result can be large. For filtering, ranking, or statistics, prefer qdash_execute even for one call. Call this tool inside the script and return only the requested values or summary.",
+    );
+  }
   if (guidelines.length === 0) return definition.description;
   return [
     definition.description.trimEnd(),
@@ -336,7 +356,10 @@ export function remoteToolCatalog(
     if (!definitions.has(name))
       throw new Error(`pi-qdash does not register the remote tool ${name}`);
   }
-  const allowed = (name: string) => isRemoteAllowedTool(name, policy);
+  const codeMode =
+    options.enableCodeMode !== false ? createCodeMode(definitions, options.codeMode) : undefined;
+  const allowed = (name: string) =>
+    isRemoteAllowedTool(name, policy) || codeMode?.has(name) === true;
   const offered = new Map<string, RemoteTool & { kind: RemoteToolKind }>();
   for (const [name, definition] of definitions) {
     const kind = remoteToolKind(name, policy);
@@ -359,8 +382,6 @@ export function remoteToolCatalog(
       }),
     });
   }
-  const codeMode =
-    options.enableCodeMode !== false ? createCodeMode(definitions, options.codeMode) : undefined;
   const tools = [...offered.values()].map((tool) => tool.listing);
   if (codeMode) tools.push(...codeMode.tools);
 
