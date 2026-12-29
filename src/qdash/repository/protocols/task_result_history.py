@@ -5,7 +5,12 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar, runtime_checkable
 
 from qdash.datamodel.execution import ExecutionModel
-from qdash.datamodel.task import BaseTaskResultModel
+from qdash.datamodel.task import (
+    RECOVERABLE_NATIVE_EXPORT_STATUSES,
+    BaseTaskResultModel,
+    NativeExportRecord,
+    NativeExportStatus,
+)
 from qdash.plugin_sdk import Unit
 from qdash.repository.types import MetricAggregates
 
@@ -42,6 +47,63 @@ class TaskResultHistoryRepository(Protocol):
         self, *, project_id: str | None, task_id: str, raw_data_path: list[str]
     ) -> None:
         """Store the task's saved raw data paths before postprocessing runs."""
+        ...
+
+    def update_native_export(
+        self,
+        *,
+        project_id: str | None,
+        task_id: str,
+        native_export: NativeExportRecord,
+        expected: NativeExportRecord | None = None,
+        unclaimed_at: datetime | None = None,
+    ) -> bool:
+        """Store the task's native export record and return whether it was stored.
+
+        Only while the stored record is the revision ``expected``, or there is none when it
+        is omitted; with ``unclaimed_at``, also only when no worker holds an unexpired claim
+        on it at that time.
+        """
+        ...
+
+    def find_native_export(
+        self, *, project_id: str | None, task_id: str
+    ) -> tuple[bool, NativeExportRecord | None]:
+        """Whether the task result exists, and its native export record if it has one."""
+        ...
+
+    def insert_task_result_if_absent(
+        self, task: BaseTaskResultModel, execution_model: ExecutionModel
+    ) -> bool:
+        """Atomically insert the task result; False when one with its task ID is stored."""
+        ...
+
+    def mark_native_export_resync_requested(
+        self,
+        *,
+        project_id: str | None,
+        task_id: str,
+        published_parameters: Sequence[str],
+        claimed_at: datetime | None = None,
+    ) -> bool:
+        """Queue published parameters on a record a worker is exporting, leaving it the claim.
+
+        Only the names are queued: the database holds the values, and requests may arrive in
+        another order than the values were published. Applies only while a claim is unexpired
+        at ``claimed_at`` (now by default); the worker then leaves the record pending. Returns
+        whether it applied.
+        """
+        ...
+
+    def list_pending_native_exports(
+        self,
+        *,
+        project_id: str | None,
+        chip_id: str | None = None,
+        execution_id: str | None = None,
+        statuses: Sequence[NativeExportStatus] = RECOVERABLE_NATIVE_EXPORT_STATUSES,
+    ) -> list[Any]:
+        """Task results whose native export is in one of ``statuses``, oldest first."""
         ...
 
     def find_latest_by_chip_and_qids(

@@ -21,7 +21,13 @@ from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.common.plugins import clear_event_bus
-from qdash.datamodel.task import BaseTaskResultModel, CalibDataModel, TaskStatusModel
+from qdash.datamodel.task import (
+    BaseTaskResultModel,
+    CalibDataModel,
+    NativeExportRecord,
+    NativeExportStatus,
+    TaskStatusModel,
+)
 from qdash.plugin_sdk import (
     BatchRunner,
     CalibrationNoteCapability,
@@ -58,6 +64,7 @@ from tests.qdash.workflow.engine.task.batch_fakes import MethodBatchRunner
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator, Mapping, Sequence
+    from datetime import datetime
 
     from qdash.repository.calibration_state import CalibrationTarget, CalibrationWriteOptions
 
@@ -74,6 +81,7 @@ class _RecordingHistoryRepo:
 
     def __init__(self) -> None:
         self.saved: list[BaseTaskResultModel] = []
+        self.native_exports: list[NativeExportStatus] = []
 
     def save(self, task: BaseTaskResultModel, execution_model: object) -> None:
         self.saved.append(task.model_copy(deep=True))
@@ -88,6 +96,32 @@ class _RecordingHistoryRepo:
 
     def update_raw_data_path(self, **_kwargs: Any) -> None:
         return None
+
+    def update_native_export(
+        self,
+        *,
+        project_id: str | None,
+        task_id: str,
+        native_export: NativeExportRecord,
+        expected: NativeExportRecord | None = None,
+        unclaimed_at: datetime | None = None,
+    ) -> bool:
+        self.native_exports.append(native_export.status)
+        return True
+
+    def find_native_export(
+        self, *, project_id: str | None, task_id: str
+    ) -> tuple[bool, NativeExportRecord | None]:
+        return any(task.task_id == task_id for task in self.saved), None
+
+    def insert_task_result_if_absent(
+        self, task: BaseTaskResultModel, execution_model: object
+    ) -> bool:
+        self.save(task, execution_model)
+        return True
+
+    def mark_native_export_resync_requested(self, **_kwargs: Any) -> bool:
+        return False
 
     def last(self, qid: str) -> BaseTaskResultModel:
         return next(t for t in reversed(self.saved) if cast("Any", t).qid == qid)
@@ -147,6 +181,12 @@ class _CalibrationDb:
         return CalibrationWriteResult(
             applied=True, created=False, previous_values=previous, updated_values=dict(parameters)
         )
+
+    def read_parameters(
+        self, target: CalibrationTarget, names: Sequence[str] | None = None
+    ) -> dict[str, Any] | None:
+        stored = self.data.get(target.qid, {})
+        return {name: item for name, item in stored.items() if names is None or name in names}
 
 
 class _Notes:
@@ -945,6 +985,59 @@ def test_batch_backend_params_export_failure_warns_only_its_qid(
     _assert_export_failure_warning(harness, "1")
     assert export.exported == {"0": {PARAM: 5.3}}
     assert batch_run_calls == [["0", "1"]]
+
+
+def _cancelled(_qid: str, _params: dict[str, Any]) -> set[str]:
+    raise asyncio.CancelledError
+
+
+def test_interrupted_backend_params_export_stays_pending_in_history(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, ["0"])
+    export = _FailingExport(fail_for=set())
+    monkeypatch.setattr(export, "update", _cancelled)
+    harness.backend = _ExportingBackend(harness.notes, export)
+
+    with pytest.raises(asyncio.CancelledError):
+        harness.execute(_Task({"0": _result(value=5.3)}, r2={"0": 0.99}), "0")
+    harness.runner.fail_running_tasks(
+        TASK, "qubit", ["0"], TimeoutError("task timed out"), harness.record
+    )
+
+    # Claimed when published, and again for the write that was cancelled.
+    assert harness.history.native_exports == [NativeExportStatus.PENDING] * 2
+    # The run is recorded as failed without outputs, yet the database holds what it published.
+    last = harness.history.last("0")
+    assert last.status == TaskStatusModel.FAILED
+    assert last.output_parameters == {}
+    assert last.native_export is not None
+    assert last.native_export.status == NativeExportStatus.PENDING
+    assert last.native_export.parameter_versions[PARAM]["value"] == 5.3
+    assert _value(harness.db.data["0"][PARAM]) == 5.3
+
+
+def test_mux_member_export_is_checkpointed_before_its_run_is_recorded(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    harness = _Harness(monkeypatch, ["0", "1"], mux_mapping=MuxMapping.from_groups({0: ["0", "1"]}))
+    harness.backend = _ExportingBackend(harness.notes, _FailingExport(fail_for=set()))
+    task = _Task(
+        {"0": _result(value=5.3), "1": _result(value=6.5)},
+        r2={"0": 0.99, "1": 0.99},
+        is_mux_level=True,
+    )
+
+    harness.execute(task, "0")
+
+    first, *_, last = [t for t in harness.history.saved if cast("Any", t).qid == "1"]
+    assert first.status == TaskStatusModel.RUNNING
+    assert first.output_parameters == {}
+    assert first.native_export is not None
+    assert first.native_export.status == NativeExportStatus.PENDING
+    assert last.status == TaskStatusModel.COMPLETED
+    assert last.native_export is not None
+    assert last.native_export.status == NativeExportStatus.COMPLETED
 
 
 class _DeferredMissingInputTask(_Task):

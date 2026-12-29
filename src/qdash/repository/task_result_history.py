@@ -6,11 +6,12 @@ history persistence operations.
 
 import logging
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Annotated, Any, ClassVar, Literal, TypeAlias, TypeVar
 
 from pydantic import BaseModel, Field, field_validator
+from pymongo.errors import DuplicateKeyError
 
 from qdash.common.config.path_resolver import to_portable_calib_data_paths
 from qdash.common.units.metrics import (
@@ -19,11 +20,15 @@ from qdash.common.units.metrics import (
     is_compatible_metric_unit,
     merge_unit_average_buckets,
 )
+from qdash.common.utils.datetime import now
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.field_types import ElapsedSeconds, TimezoneAwareDatetime
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import (
+    RECOVERABLE_NATIVE_EXPORT_STATUSES,
     BaseTaskResultModel,
+    NativeExportRecord,
+    NativeExportStatus,
     TaskResultInputParameter,
     TaskResultOutputParameter,
     validate_task_result_input_parameters,
@@ -31,15 +36,13 @@ from qdash.datamodel.task import (
 )
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
-from qdash.dbmodel.odm import SortDirection
+from qdash.dbmodel.odm import SortDirection, encode_bson
 from qdash.plugin_sdk import TaskWarning
 from qdash.repository.lookups import current_cooldown_id, user_id_for_username
 from qdash.repository.metric_pipeline import FINITE_METRIC_VALUE_STAGE
 from qdash.repository.types import MetricAggregateResult, MetricAggregates
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from qdash.plugin_sdk import Unit
 
 logger = logging.getLogger(__name__)
@@ -392,6 +395,30 @@ def _metric_match_stage(
     return match_stage
 
 
+def _unclaimed(at: datetime) -> dict[str, Any]:
+    """Matches a task result whose export no worker holds an unexpired claim on at ``at``."""
+    return {
+        "$or": [
+            {"native_export.claim_expires_at": None},
+            {"native_export.claim_expires_at": {"$lte": at}},
+        ]
+    }
+
+
+def _new_document(
+    task: BaseTaskResultModel, execution_model: ExecutionModel
+) -> TaskResultHistoryDocument:
+    """The document of a task result that is not stored yet."""
+    return TaskResultHistoryDocument.from_datamodel(
+        task=task,
+        execution_model=execution_model,
+        user_id=user_id_for_username(execution_model.username),
+        cooldown_id=current_cooldown_id(
+            project_id=execution_model.project_id, chip_id=execution_model.chip_id
+        ),
+    )
+
+
 def upsert_task_result(
     task: BaseTaskResultModel, execution_model: ExecutionModel
 ) -> TaskResultHistoryDocument:
@@ -400,14 +427,7 @@ def upsert_task_result(
         {"project_id": execution_model.project_id, "task_id": task.task_id}
     ).run()
     if doc is None:
-        doc = TaskResultHistoryDocument.from_datamodel(
-            task=task,
-            execution_model=execution_model,
-            user_id=user_id_for_username(execution_model.username),
-            cooldown_id=current_cooldown_id(
-                project_id=execution_model.project_id, chip_id=execution_model.chip_id
-            ),
-        )
+        doc = _new_document(task, execution_model)
         doc.save()
         return doc
     doc.project_id = execution_model.project_id
@@ -449,8 +469,28 @@ def upsert_task_result(
         project_id=execution_model.project_id,
         chip_id=execution_model.chip_id,
     )
-    doc.save()
-    return doc
+    if task.native_export is not None:
+        # Another worker may have advanced the record since this task last stored it, or may
+        # be exporting right now, so only a later revision replaces it, and never a claim.
+        revision = task.native_export.revision
+        earlier: list[dict[str, Any]] = [{"native_export.revision": {"$lt": revision}}]
+        if revision > 0:
+            # A record stored before revisions existed has none, which counts as 0.
+            earlier.append({"native_export.revision": None})
+        TaskResultHistoryDocument.get_collection().update_one(
+            {
+                "_id": doc.id,
+                "$or": [
+                    {"native_export": None},
+                    {"$and": [{"$or": earlier}, _unclaimed(now())]},
+                ],
+            },
+            {"$set": {"native_export": encode_bson(task.native_export)}},
+        )
+    # Everything but the export record, which only the update above may replace.
+    fields = doc.to_bson(include_id=False)
+    fields.pop("native_export", None)
+    return doc.set(fields)
 
 
 class MongoTaskResultHistoryRepository:
@@ -524,6 +564,126 @@ class MongoTaskResultHistoryRepository:
             {"project_id": project_id, "task_id": task_id},
             {"$set": {"raw_data_path": to_portable_calib_data_paths(raw_data_path)}},
         )
+
+    def update_native_export(
+        self,
+        *,
+        project_id: str | None,
+        task_id: str,
+        native_export: NativeExportRecord,
+        expected: NativeExportRecord | None = None,
+        unclaimed_at: datetime | None = None,
+    ) -> bool:
+        """Store the task's native export record without touching the rest of its result.
+
+        The write is a compare-and-set: it applies only while the stored record still has the
+        revision, claim, status, and attempts of ``expected``, or, without ``expected``, while
+        the result has no record. With ``unclaimed_at``, it also applies only when no worker
+        holds an unexpired claim on the record at that time. Returns whether the record was
+        stored; False when the task result does not exist or a condition did not hold.
+        """
+        query: dict[str, Any] = {"project_id": project_id, "task_id": task_id}
+        if expected is None:
+            # No record is no claim either.
+            query["native_export"] = None
+        else:
+            query["native_export.status"] = expected.status.value
+            query["native_export.attempts"] = expected.attempts
+            query["native_export.claim_id"] = expected.claim_id
+            # A record stored before revisions existed has none.
+            query["native_export.revision"] = (
+                expected.revision if expected.revision > 0 else {"$in": [0, None]}
+            )
+            if unclaimed_at is not None:
+                query |= _unclaimed(unclaimed_at)
+        result = TaskResultHistoryDocument.get_collection().update_one(
+            query, {"$set": {"native_export": encode_bson(native_export)}}
+        )
+        return result.matched_count > 0
+
+    def find_native_export(
+        self, *, project_id: str | None, task_id: str
+    ) -> tuple[bool, NativeExportRecord | None]:
+        """Whether the task result exists, and its native export record if it has one."""
+        row = TaskResultHistoryDocument.get_collection().find_one(
+            {"project_id": project_id, "task_id": task_id}, {"native_export": 1}
+        )
+        if row is None:
+            return False, None
+        stored = row.get("native_export")
+        return True, None if stored is None else NativeExportRecord.model_validate(stored)
+
+    def insert_task_result_if_absent(
+        self, task: BaseTaskResultModel, execution_model: ExecutionModel
+    ) -> bool:
+        """Atomically insert the task result; False when one with its task ID is stored."""
+        document = _new_document(task, execution_model).to_bson(include_id=False)
+        # The equality conditions of an upsert already set the fields they name.
+        key = {name: document.pop(name) for name in ("project_id", "task_id")}
+        try:
+            result = TaskResultHistoryDocument.get_collection().update_one(
+                key, {"$setOnInsert": document}, upsert=True
+            )
+        except DuplicateKeyError:
+            # Another upsert inserted it between this one's lookup and insert.
+            return False
+        return result.upserted_id is not None
+
+    def mark_native_export_resync_requested(
+        self,
+        *,
+        project_id: str | None,
+        task_id: str,
+        published_parameters: Sequence[str],
+        claimed_at: datetime | None = None,
+    ) -> bool:
+        """Queue published parameters on a record a worker is exporting, leaving it the claim.
+
+        Only the names are queued: the database holds the values, and requests may arrive in
+        another order than the values were published. Applies only while a claim is unexpired
+        at ``claimed_at`` (now by default); the worker then leaves the record pending. Returns
+        whether it applied.
+        """
+        result = TaskResultHistoryDocument.get_collection().update_one(
+            {
+                "project_id": project_id,
+                "task_id": task_id,
+                "native_export.claim_id": {"$type": "string"},
+                "native_export.claim_expires_at": {"$gt": claimed_at or now()},
+            },
+            {
+                "$set": {"native_export.resync_requested": True},
+                "$addToSet": {
+                    "native_export.published_parameters": {"$each": list(published_parameters)},
+                    "native_export.resync_parameters": {"$each": list(published_parameters)},
+                },
+                "$inc": {"native_export.revision": 1},
+            },
+        )
+        return result.matched_count > 0
+
+    def list_pending_native_exports(
+        self,
+        *,
+        project_id: str | None,
+        chip_id: str | None = None,
+        execution_id: str | None = None,
+        statuses: Sequence[NativeExportStatus] = RECOVERABLE_NATIVE_EXPORT_STATUSES,
+    ) -> list[TaskResultHistoryDocument]:
+        """Task results whose native export is in one of ``statuses``, oldest first.
+
+        The task's own status does not matter: an interrupted task is recorded as failed
+        although the database holds the values it published.
+        """
+        query: dict[str, Any] = {
+            "project_id": project_id,
+            "native_export.status": {"$in": [status.value for status in statuses]},
+        }
+        if chip_id is not None:
+            query["chip_id"] = chip_id
+        if execution_id is not None:
+            query["execution_id"] = execution_id
+        return self.find(query, sort=[("start_at", SortDirection.ASCENDING)])
 
     def find_latest_by_chip_and_qids(
         self,
@@ -765,8 +925,6 @@ class MongoTaskResultHistoryRepository:
             Number of tasks that were finalized
 
         """
-        from qdash.common.utils.datetime import now
-
         end_time = now()
 
         # Use bulk update for better performance instead of individual saves
@@ -821,8 +979,6 @@ class MongoTaskResultHistoryRepository:
             Number of tasks that were updated
 
         """
-        from qdash.common.utils.datetime import now
-
         end_time = now()
 
         result = (

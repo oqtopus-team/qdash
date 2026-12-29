@@ -56,7 +56,7 @@ from qdash.workflow.engine.task.types import (
 from tests.qdash.workflow.engine.task.batch_fakes import MethodBatchRunner
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Iterator, Mapping, Sequence
 
     from qdash.repository.calibration_state import CalibrationTarget, CalibrationWriteOptions
 
@@ -90,6 +90,12 @@ class _CalibrationDb:
         return CalibrationWriteResult(
             applied=True, created=False, previous_values=previous, updated_values=dict(parameters)
         )
+
+    def read_parameters(
+        self, target: CalibrationTarget, names: Sequence[str] | None = None
+    ) -> dict[str, Any] | None:
+        stored = self.data.get(target.qid, {})
+        return {name: item for name, item in stored.items() if names is None or name in names}
 
 
 class _DataSaver:

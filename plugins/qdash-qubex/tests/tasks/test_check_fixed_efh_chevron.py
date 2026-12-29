@@ -19,7 +19,7 @@ from qubex.experiment.models.calibration_note import CalibrationNote
 from qubex.experiment.models.result import Result
 
 from qdash.datamodel.task import TaskStatusModel
-from qdash.plugin_sdk import CalibrationNoteCapability, RunResult
+from qdash.plugin_sdk import CalibrationNoteCapability, ParamsUpdater, RunResult
 from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.engine.task.results.result_saver import ResultSaver
@@ -275,7 +275,9 @@ def test_accepted_results_support_optional_calibration_writeback(
 
     state = MagicMock()
     state.get_task.return_value = SimpleNamespace(
-        output_parameters=result.output_parameters, status=TaskStatusModel.RUNNING
+        output_parameters=result.output_parameters,
+        native_export=None,
+        status=TaskStatusModel.RUNNING,
     )
     execution: Any = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="p1")
     target = CalibrationTarget("p1", "chip-1", "0", "qubit")
@@ -289,7 +291,9 @@ def test_accepted_results_support_optional_calibration_writeback(
         update_calibration_parameters=writeback,
         calibration_state=store,
     )
-    with patch.object(backend, "create_params_updater") as updater:
+    exporter = MagicMock(spec=ParamsUpdater)
+    exporter.update.return_value = set()
+    with patch.object(backend, "create_params_updater", return_value=exporter) as updater:
         saver.save(task, execution, "0", backend)
 
     backend.update_note.assert_not_called()

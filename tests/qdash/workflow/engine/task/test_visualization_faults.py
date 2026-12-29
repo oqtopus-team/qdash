@@ -69,6 +69,20 @@ class _HistoryRepository:
     def update_raw_data_path(self, **_kwargs: Any) -> None:
         return None
 
+    def update_native_export(self, **_kwargs: Any) -> bool:
+        return True
+
+    def find_native_export(self, **_kwargs: Any) -> tuple[bool, None]:
+        return True, None
+
+    def insert_task_result_if_absent(
+        self, task: BaseTaskResultModel, execution_model: ExecutionModel
+    ) -> bool:
+        return False
+
+    def mark_native_export_resync_requested(self, **_kwargs: Any) -> bool:
+        return False
+
     def last(self, qid: str) -> BaseTaskResultModel:
         return [record for record in self.records if _qid(record) == qid][-1]
 

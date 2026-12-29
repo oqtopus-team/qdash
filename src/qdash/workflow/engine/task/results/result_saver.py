@@ -10,12 +10,45 @@ from __future__ import annotations
 
 import logging
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final
+from uuid import uuid4
 
-from qdash.datamodel.task import TaskResultOutputParameter, TaskStatusModel
+from qdash.common.utils.datetime import now
+from qdash.common.utils.redaction import error_diagnostic
+from qdash.datamodel.task import (
+    NativeExportRecord,
+    NativeExportStatus,
+    TaskResultOutputParameter,
+    TaskStatusModel,
+)
 from qdash.plugin_sdk import CalibrationNoteCapability, TaskWarning
 from qdash.workflow.backends.adapters import backend_params_updater, resolve_backend_capability
+from qdash.workflow.engine.task.results.native_export import (
+    CHECKPOINT_FAILED,
+    HANDED_OVER,
+    INTERRUPTED,
+    NATIVE_EXPORT_CLAIM_TTL,
+    NOT_EXPORTED,
+    SUPERSEDED,
+    UNVERIFIABLE,
+    can_verify,
+    claimed,
+    dequeued,
+    export_current,
+    failed_export,
+    given_already,
+    keep_exported_versions,
+    mark_superseded,
+    may_have_run,
+    next_revision,
+    outcomes_of,
+    parameter_version,
+    record_result,
+    same_version,
+    settled_status,
+    superseded_parameters,
+)
 from qdash.workflow.engine.task.results.publication import (
     OutputParameterMap,
     PublishTargets,
@@ -25,14 +58,24 @@ from qdash.workflow.engine.task.results.publication import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from datetime import timedelta
 
-    from qdash.datamodel.task import BaseTaskResultModel
+    from qdash.datamodel.task import BaseTaskResultModel, NativeExportParameterOutcome
     from qdash.plugin_sdk import BaseBackend
-    from qdash.repository.calibration_state import CalibrationStateStore, CalibrationTargetType
+    from qdash.repository.calibration_state import (
+        CalibrationStateStore,
+        CalibrationTargetType,
+        CalibrationWriteResult,
+    )
     from qdash.workflow.engine.execution.record import ExecutionRecord
+    from qdash.workflow.engine.task.results.native_export import NativeExportResult
     from qdash.workflow.engine.task.state import TaskState
     from qdash.workflow.engine.task.types import TaskProtocol
+
+    ExportCheckpoint = Callable[
+        [BaseTaskResultModel, ExecutionRecord, NativeExportRecord | None], bool
+    ]
 
 logger = logging.getLogger(__name__)
 
@@ -91,6 +134,14 @@ def _published_dict(_output_name: str, parameter: Any, target: str) -> dict[str,
     return published
 
 
+def _merged_outcomes(
+    earlier: Iterable[NativeExportParameterOutcome], later: Iterable[NativeExportParameterOutcome]
+) -> list[NativeExportParameterOutcome]:
+    """One outcome for each parameter, the later one where there are two."""
+    merged = {outcome.parameter_name: outcome for outcome in (*earlier, *later)}
+    return list(merged.values())
+
+
 class ResultSaver:
     """Persists accepted calibration task results and records rejected ones' notes.
 
@@ -118,6 +169,14 @@ class ResultSaver:
         database and backend. Task history, figures and raw data are saved either way.
     calibration_state : CalibrationStateStore | None, default=None
         The store the outputs are written to; None writes to MongoDB.
+    export_checkpoint : ExportCheckpoint | None
+        Persists the task's ``native_export`` as it changes while the task still runs, over
+        the record given as its last argument, and returns whether it did; nothing is
+        exported when it did not. That argument is None for the first record of an export,
+        which the callback may renumber to follow an earlier one. None leaves the record to the task's final
+        save.
+    export_claim_ttl : timedelta
+        How long the export is reserved for this worker; see ``NATIVE_EXPORT_CLAIM_TTL``.
     """
 
     def __init__(
@@ -128,6 +187,8 @@ class ResultSaver:
         task_manager_id: str,
         update_calibration_parameters: bool = True,
         calibration_state: CalibrationStateStore | None = None,
+        export_checkpoint: ExportCheckpoint | None = None,
+        export_claim_ttl: timedelta = NATIVE_EXPORT_CLAIM_TTL,
     ) -> None:
         self._state = state
         self._username = username
@@ -135,6 +196,8 @@ class ResultSaver:
         self._task_manager_id = task_manager_id
         self._update_calibration_parameters = update_calibration_parameters
         self._calibration_state = calibration_state
+        self._export_checkpoint = export_checkpoint
+        self._export_claim_ttl = export_claim_ttl
 
     def save(
         self,
@@ -162,12 +225,31 @@ class ResultSaver:
                 task_name,
             )
             self._mark_database_not_updated(task_model, plan)
+            task_model.native_export = next_revision(
+                self._new_export_record(task, execution_record, qid, backend, {}),
+                task_model.native_export,
+            )
             return
 
-        self._persist_to_calibration_db(task, execution_record, qid, task_model, plan)
+        stored = self._persist_to_calibration_db(task, execution_record, qid, task_model, plan)
         # The database write above already refused (and logged) a failed task.
-        if task_model.status != TaskStatusModel.FAILED:
-            self._maybe_update_backend_params(task, execution_record, qid, backend, plan)
+        if task_model.status == TaskStatusModel.FAILED:
+            return
+        record = next_revision(
+            self._new_export_record(task, execution_record, qid, backend, stored),
+            task_model.native_export,
+        )
+        task_model.native_export = record
+        if stored and task.is_qubit_task():
+            self._update_backend_params(
+                task,
+                backend,
+                execution_record,
+                qid,
+                task_model,
+                record,
+                plan.persisted_parameters,
+            )
 
     def record_rejected_note(
         self,
@@ -219,22 +301,25 @@ class ResultSaver:
         qid: str,
         task_model: BaseTaskResultModel,
         plan: PersistencePlan,
-    ) -> None:
+    ) -> dict[str, Any]:
         """Write qubit or coupling outputs to the authoritative calibration database.
 
-        Staged runs and failed tasks never reach the database.
+        Returns the published parameters as stored, empty when nothing was written. Staged
+        runs and failed tasks never reach the database.
         """
         if (
             not plan.output_parameters
             or not self._update_calibration_parameters
             or not _is_publishable_task(task_model)
         ):
-            return
+            return {}
         target_type = self._calibration_target_type(task)
         if target_type is None:
-            return
-        previous_values = self._write_calibration_db(target_type, execution_record, qid, plan)
-        self._attach_previous_database_values(task_model, plan, previous_values)
+            return {}
+        written = self._write_calibration_db(target_type, execution_record, qid, plan)
+        self._attach_previous_database_values(task_model, plan, written.previous_values)
+        # The stored form also holds fields merged from the parameter it replaced.
+        return {**plan.persisted_parameters, **written.updated_values}
 
     @staticmethod
     def _calibration_target_type(task: TaskProtocol) -> CalibrationTargetType | None:
@@ -258,15 +343,15 @@ class ResultSaver:
         execution_record: ExecutionRecord,
         qid: str,
         plan: PersistencePlan,
-    ) -> dict[str, Any]:
-        """Write published outputs and return the stored values they replaced.
+    ) -> CalibrationWriteResult:
+        """Write published outputs and return the values stored and the ones they replaced.
 
         The replaced values come from the write itself, so a concurrent writer between a
         read and the write can never be reported as the previous value.
         """
         from qdash.repository.calibration_state import CalibrationTarget, CalibrationWriteOptions
 
-        result = self._calibration_store().apply_parameters(
+        return self._calibration_store().apply_parameters(
             CalibrationTarget(
                 project_id=execution_record.project_id,
                 chip_id=execution_record.chip_id,
@@ -276,20 +361,30 @@ class ResultSaver:
             plan.persisted_parameters,
             CalibrationWriteOptions(username=self._username, source="workflow"),
         )
-        return result.previous_values
 
-    def _maybe_update_backend_params(
+    def _new_export_record(
         self,
         task: TaskProtocol,
         execution_record: ExecutionRecord,
         qid: str,
         backend: BaseBackend,
-        plan: PersistencePlan,
-    ) -> None:
-        """Sync accepted qubit outputs to backend params."""
-        if not plan.output_parameters or not task.is_qubit_task():
-            return
-        self._update_backend_params(task, backend, execution_record, qid, plan.persisted_parameters)
+        stored: Mapping[str, Any],
+    ) -> NativeExportRecord:
+        """The export record of the ``stored`` parameters, before any export runs.
+
+        Only published qubit parameters are exported, so any other record is final.
+        """
+        exports = bool(stored) and task.is_qubit_task()
+        return NativeExportRecord(
+            status=NativeExportStatus.PENDING if exports else NativeExportStatus.NOT_APPLICABLE,
+            backend=backend.name,
+            chip_id=execution_record.chip_id,
+            qid=qid,
+            target_type=self._calibration_target_type(task),
+            published_parameters=sorted(stored),
+            parameter_versions={name: parameter_version(item) for name, item in stored.items()},
+            updated_at=now(),
+        )
 
     @staticmethod
     def _build_persistence_plan(
@@ -324,50 +419,188 @@ class ResultSaver:
         backend: BaseBackend,
         execution_record: ExecutionRecord,
         qid: str,
-        output_parameters: dict[str, Any],
+        task_model: BaseTaskResultModel,
+        pending: NativeExportRecord,
+        parameters: dict[str, Any],
     ) -> None:
-        """Update backend parameters using the params updater.
+        """Export one qid's published outputs to the backend and record how it went.
 
         The calibration database already holds the outputs, and the measurement is not
-        repeated, so an export failure neither rolls them back nor fails the task: it
-        becomes a ``backend_params_export_failed`` warning on the task result, so the
-        backend files' drift from the database stays visible in task history.
+        repeated, so an export failure neither rolls them back nor fails the task. It is
+        recorded in the task result's ``native_export``, which a reconciliation can retry,
+        and as a ``backend_params_export_failed`` warning.
 
-        Parameters
-        ----------
-        task : TaskProtocol
-            The task whose result the outputs belong to
-        backend : BaseBackend
-            The backend
-        execution_record : ExecutionRecord
-            The execution record
-        qid : str
-            The qubit ID
-        output_parameters : dict[str, Any]
-            Published output parameters to update
+        The pending record is checkpointed before the exporter is created, so an
+        interruption from there on leaves a durable trace of what was published. Nothing is
+        exported when that record cannot be stored. It also claims the export, so a
+        reconciliation leaves it alone while this worker is alive.
+
+        When a worker still exports what an interrupted run of this task published, nothing
+        is exported here either: the publication was added to that worker's record, which a
+        reconciliation then picks up.
         """
-        updater = backend_params_updater(backend, execution_record.chip_id)
-        if updater is None:
-            return
-        try:
-            updater.update(qid, output_parameters)
-        except Exception as exc:
-            logger.warning("Failed to update backend params for qid=%s: %s", qid, exc)
-            self._record_export_failure(task, backend.name, qid, exc)
+        claim_id = uuid4().hex
+        claim = claimed(pending, self._export_claim_ttl, claim_id)
+        stored = self._checkpoint(task_model, execution_record, claim, expected=None)
+        # The checkpoint numbers the record after the one it replaces, and carries over what
+        # that one still had to export.
+        first = held = task_model.native_export or claim
 
-    def _record_export_failure(
-        self, task: TaskProtocol, backend_name: str, qid: str, error: Exception
+        def renew_claim(names: Iterable[str]) -> str | None:
+            """Give each write the whole claim period, and record what it is about to write."""
+            nonlocal held
+            writing = outcomes_of(names, NativeExportStatus.UNKNOWN, INTERRUPTED)
+            started = first.model_copy(
+                update={"parameter_outcomes": _merged_outcomes(first.parameter_outcomes, writing)}
+            )
+            renewed = next_revision(claimed(started, self._export_claim_ttl, claim_id), held)
+            if not self._checkpoint(task_model, execution_record, renewed, expected=held):
+                return CHECKPOINT_FAILED
+            held = task_model.native_export or renewed
+            return None
+
+        versions: Mapping[str, dict[str, Any]] = {}
+        if stored:
+            result, versions = self._export(
+                backend, execution_record, qid, pending, first, parameters, renew_claim=renew_claim
+            )
+        else:
+            result = failed_export(HANDED_OVER if first.resync_requested else CHECKPOINT_FAILED)
+        if result.error is not None:
+            logger.warning("Failed to update backend params for qid=%s: %s", qid, result.error)
+            self._warn_export_failure(task_model, task.get_name(), backend.name, result.error)
+        if first.parameter_outcomes:
+            news = keep_exported_versions(result.outcomes, first.parameter_outcomes)
+            outcomes = tuple(_merged_outcomes(first.parameter_outcomes, news))
+            status = result.status if result.error is not None else settled_status(outcomes)
+            result = replace(result, outcomes=outcomes, status=status)
+        if first.resync_requested:
+            # The stored record belongs to the other worker; this one is only the task's own.
+            task_model.native_export = record_result(first, result)
+            return
+        # Over this worker's own claim only. Without one, nothing was exported, and the failure
+        # is recorded as a new publication. If this is not stored, a claimed record stays
+        # pending, which is still recoverable.
+        final = next_revision(dequeued(record_result(first, result), versions), held)
+        self._checkpoint(task_model, execution_record, final, expected=held if stored else None)
+
+    def _export(
+        self,
+        backend: BaseBackend,
+        execution_record: ExecutionRecord,
+        qid: str,
+        pending: NativeExportRecord,
+        first: NativeExportRecord,
+        parameters: dict[str, Any],
+        *,
+        renew_claim: Callable[[Iterable[str]], str | None],
+    ) -> tuple[NativeExportResult, dict[str, dict[str, Any]]]:
+        """Export the parameters ``pending`` published; never raises.
+
+        Creating the exporter can take long enough for another task to publish, so the
+        database is read again right before the write, and by the export after it. A value
+        replaced meanwhile is left to its publisher, unless the parameter is queued on the
+        claimed record ``first``: then the stored value is exported, whichever run of this
+        task published it. Also returns the stored versions that were found.
+        """
+        try:
+            updater = backend_params_updater(backend, execution_record.chip_id)
+            if updater is None:
+                return NOT_EXPORTED, {}
+            read = self._stored_reader(execution_record, qid, pending)
+            stored = read(pending.published_parameters)
+            versions = {name: parameter_version(item) for name, item in stored.items()}
+            queued = pending.model_copy(update={"resync_parameters": first.resync_parameters})
+            superseded = superseded_parameters(queued, stored)
+            earlier = {outcome.parameter_name: outcome for outcome in first.parameter_outcomes}
+            settled: list[NativeExportParameterOutcome] = []
+            current: dict[str, Any] = {}
+            for name, item in parameters.items():
+                if name in superseded:
+                    continue
+                outcome = earlier.get(name)
+                if outcome is not None and not can_verify(updater):
+                    # Another run of this task may have written this parameter already. That
+                    # includes the very value this run published: equal versions do not tell
+                    # which of the two runs wrote it.
+                    given = given_already(outcome, versions[name])
+                    if given is not None:
+                        settled.append(given)
+                        continue
+                    if may_have_run(first, name):
+                        settled += outcomes_of([name], NativeExportStatus.UNKNOWN, UNVERIFIABLE)
+                        continue
+                own = same_version(pending.parameter_versions[name], versions[name])
+                current[name] = item if own else stored[name]
+            result, replaced = NOT_EXPORTED, frozenset[str]()
+            if current:
+                result, replaced = export_current(
+                    updater,
+                    qid,
+                    current,
+                    read=read,
+                    versions={name: versions[name] for name in current},
+                    before_write=lambda: renew_claim(current),
+                    verify_first=False,
+                )
+            result = replace(result, outcomes=(*settled, *result.outcomes))
+        except Exception as error:
+            return failed_export(error), {}
+        followed = replaced - set(first.resync_parameters)
+        reasons = superseded | dict.fromkeys(followed, SUPERSEDED)
+        return mark_superseded(result, reasons), versions
+
+    def _stored_reader(
+        self, execution_record: ExecutionRecord, qid: str, pending: NativeExportRecord
+    ) -> Callable[[Sequence[str]], Mapping[str, Any]]:
+        """Reads the qubit's current parameters.
+
+        The stored values of a legacy execution without a project cannot be read, so its
+        published ones are taken as current.
+        """
+        if execution_record.project_id is None:
+            return lambda _names: pending.parameter_versions
+        from qdash.repository.calibration_state import CalibrationTarget
+
+        target = CalibrationTarget(
+            project_id=execution_record.project_id,
+            chip_id=execution_record.chip_id,
+            qid=qid,
+            target_type="qubit",
+        )
+        store = self._calibration_store()
+        return lambda names: store.read_parameters(target, names=names) or {}
+
+    def _checkpoint(
+        self,
+        task_model: BaseTaskResultModel,
+        execution_record: ExecutionRecord,
+        record: NativeExportRecord,
+        *,
+        expected: NativeExportRecord | None,
+    ) -> bool:
+        """Set and persist the task's export record before its run ends; False on failure."""
+        task_model.native_export = record
+        if self._export_checkpoint is None:
+            return True
+        try:
+            return self._export_checkpoint(task_model, execution_record, expected)
+        except Exception as error:
+            logger.warning("Native export checkpoint failed: %s", error_diagnostic(error))
+            return False
+
+    @staticmethod
+    def _warn_export_failure(
+        task_model: BaseTaskResultModel, task_name: str, backend_name: str, diagnostic: str
     ) -> None:
-        """Append a ``backend_params_export_failed`` warning to the qid's task result."""
-        task_model = self._state.get_task(task.get_name(), task.get_task_type(), qid)
+        """Append a ``backend_params_export_failed`` warning to the task result."""
         task_model.warnings = [
             *task_model.warnings,
             TaskWarning(
                 code=BACKEND_PARAMS_EXPORT_FAILED,
                 message=(
-                    f"Outputs of {task.get_name()} were saved to the calibration database but "
-                    f"not exported to the {backend_name} parameter files "
-                    f"({type(error).__name__}: {error})"
+                    f"Outputs of {task_name} were saved to the calibration database but "
+                    f"not exported to the {backend_name} parameter files ({diagnostic})"
                 ),
             ),
         ]

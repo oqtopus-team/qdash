@@ -111,7 +111,7 @@ backend without a capability gets the behavior in the Default column.
 | `WiringCapability.wiring_config_path(chip_id)` | Schedulers and manual rounds when no wiring path is given | `None` (schedulers group by chip MUXes alone; manual rounds raise `FileNotFoundError`; a missing declared path raises `FileNotFoundError` when loaded) |
 | `WiringCapability.resource_wiring_path(chip_id)` | Execution locks for runs on this backend (must match `BackendManifest.wiring_path()`) | `None`; a run with MUX targets reserves the whole chip |
 | `ConfigSyncCapability.config_root`, `supports_sync`, `synced_config_root()`, `files_for_sync(...)` | `GitHubPolicy.from_deployment` and GitHub pull/push tasks | No checkout; GitHub sync is skipped |
-| `ParameterExportCapability.create_params_updater(chip_id)` | `ResultSaver`, parameter sync, publication, and (when returning a `VerifiedParamsUpdater`) agent candidate apply | `None`, so no params files are written |
+| `ParameterExportCapability.create_params_updater(chip_id)` | `ResultSaver`, `NativeExportReconciler`, parameter sync, publication, and (when returning a `VerifiedParamsUpdater`) agent candidate apply | `None`, so no params files are written |
 | `SessionModeCapability.default_mode` | `build_execution_config` when the run sets no layout | `None` |
 | `SessionModeCapability.task_mode(task_name)` | Single-task runs | `None` |
 | `BeforeTaskRunHook.before_task_run(task_name, qid)` | `TaskRunner`, just before a task measures; raising refuses the run | No check |
@@ -139,7 +139,11 @@ minimal `ParamsUpdater`. A backend that also supports applying agent candidates 
 `@runtime_checkable` `VerifiedParamsUpdater(ParamsUpdater, Protocol)`, which adds
 `target_files`, `apply`, `rollback`, and `verify`; agent candidate apply refuses a backend whose
 updater implements only `ParamsUpdater`, and publication also reads `target_files()` when
-available so files already written at task time are still pushed.
+available so files already written at task time are still pushed. `ResultSaver` and
+`NativeExportReconciler` also use `VerifiedParamsUpdater` to verify writes and skip already-current
+files on retry, whereas a minimal `ParamsUpdater` records `verified=False` and refuses blind
+reconciliation of an unsettled export without `allow_unverified_retry=True`; see
+[Native export status](/developer-guide/workflow/calibration-data-lifecycle/#native-export-status).
 
 The base
 fields of `WiringCapability`, `ConfigSyncCapability`, and `SharedResourceCapability` are

@@ -458,13 +458,14 @@ class TestResultSaverPublication:
     def _save(output_parameters: dict[str, Any]) -> SimpleNamespace:
         state = MagicMock()
         state.get_task.return_value = SimpleNamespace(
-            output_parameters=output_parameters, status=TaskStatusModel.RUNNING
+            output_parameters=output_parameters, native_export=None, status=TaskStatusModel.RUNNING
         )
         execution_record = cast(
             "ExecutionRecord",
             SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1"),
         )
         backend = MagicMock()
+        backend.name = "probe"
         # The mock serves as each of its own capabilities, so it records the note update.
         backend.get_capability.side_effect = lambda _capability_type: backend
         target = CalibrationTarget("proj-1", "chip-1", "0", "qubit")

@@ -116,6 +116,19 @@ that measured the result, and task result responses report it as `reanalyzable`.
 written before the field existed have no `backend` and read as `None`; no migration or backfill
 is required, and an update that does not know the backend keeps the stored value.
 
+### Native Parameter Export State
+
+`task_result_history.native_export` stores an optional `NativeExportRecord` tracking how far
+published qubit values reached the backend's native parameter files (`status`,
+`published_parameters`, `parameter_versions`, `changed_files`, `verified_files`,
+`unmapped_parameters`, `parameter_outcomes` including `exported_version`, `verified`, `attempts`,
+`error`, `updated_at`, `revision`, `claim_expires_at`, `claim_id`, `resync_requested`, and
+`resync_parameters`).
+Documents written before the field existed and results that were not accepted have no
+`native_export` and read as `None`; no migration or backfill is required. See
+[Native export status](/developer-guide/workflow/calibration-data-lifecycle/#native-export-status)
+for status semantics and reconciliation.
+
 ### Step Execution Metadata
 
 New step executions add optional fields to `execution_history.note`. Existing documents, IDs,
