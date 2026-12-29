@@ -25,6 +25,7 @@ from qdash.plugin_sdk import (
     ParamsUpdater,
     PluginCompatibilityError,
     TaskDescriptorProtocol,
+    VerifiedParamsUpdater,
     WiringCapability,
 )
 
@@ -79,18 +80,12 @@ class _Task:
 
 @dataclass
 class _MemoryParamsUpdater:
-    """A ``ParamsUpdater`` that keeps one params file per parameter name in memory."""
+    """A ``VerifiedParamsUpdater`` that keeps one params file per parameter name in memory."""
 
     files: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def target_files(self, output_parameters: dict[str, Any]) -> set[str]:
         return {f"{name}.yaml" for name in output_parameters}
-
-    def snapshot(self, qid: str, output_parameters: dict[str, Any]) -> dict[str, bytes | None]:
-        return {
-            name: repr(self.files[name]).encode() if name in self.files else None
-            for name in self.target_files(output_parameters)
-        }
 
     def update(self, qid: str, output_parameters: dict[str, Any]) -> set[str]:
         return self.apply(qid, output_parameters, ParamsApplyRecord())
@@ -128,13 +123,15 @@ class _MemoryParamsUpdater:
         return {
             f"{name}.yaml"
             for name, value in output_parameters.items()
-            if self.files.get(f"{name}.yaml", {}).get(qid) != value
+            if self.files.get(f"{name}.yaml", {}).get(qid) == value
         }
 
-    def restore(self, snapshot: dict[str, bytes | None]) -> None:
-        for file_name, content in snapshot.items():
-            if content is None:
-                self.files.pop(file_name, None)
+
+class _MinimalParamsUpdater:
+    """Exports parameters without being able to verify or undo a write."""
+
+    def update(self, qid: str, output_parameters: dict[str, Any]) -> set[str]:
+        return {f"{name}.yaml" for name in output_parameters}
 
 
 @dataclass(frozen=True)
@@ -180,7 +177,6 @@ class _PairedBackend(BaseBackend):
         pass
 
     @property
-    @override
     def is_connected(self) -> bool:
         return False
 
@@ -188,7 +184,6 @@ class _PairedBackend(BaseBackend):
     def version(self) -> str:
         return "paired-1"
 
-    @override
     def get_instance(self) -> object:
         return object()
 
@@ -270,14 +265,33 @@ def test_backend_returns_a_params_updater_that_rolls_back() -> None:
     assert params is not None
     assert backend.get_capability(ConfigSyncCapability) is None
     updater = params.create_params_updater("chip-1")
-    assert updater is not None
+    assert isinstance(updater, VerifiedParamsUpdater)
     record = ParamsApplyRecord()
 
     written = updater.apply("0", {"qubit_frequency": 7.5}, record)
 
     assert written == {"qubit_frequency.yaml"}
-    assert updater.verify("0", {"qubit_frequency": 7.5}) == set()
+    assert updater.verify("0", {"qubit_frequency": 7.5}) == written
     assert record.files["qubit_frequency.yaml"].fields["0"].written == 7.5
     result = updater.rollback(record)
     assert result.removed_files == ("qubit_frequency.yaml",)
-    assert updater.verify("0", {"qubit_frequency": 7.5}) == {"qubit_frequency.yaml"}
+    assert updater.verify("0", {"qubit_frequency": 7.5}) == set()
+
+
+def test_a_params_updater_needs_only_update() -> None:
+    updater: ParamsUpdater = _MinimalParamsUpdater()
+
+    assert isinstance(updater, ParamsUpdater)
+    assert not isinstance(updater, VerifiedParamsUpdater)
+    assert _MemoryParams(updater).create_params_updater("chip-1") is updater
+    assert updater.update("0", {"t1": 42.0}) == {"t1.yaml"}
+
+
+@pytest.mark.parametrize("missing", ["target_files", "apply", "rollback", "verify"])
+def test_verified_changes_need_every_operation(missing: str) -> None:
+    operations = {"update", "target_files", "apply", "rollback", "verify"} - {missing}
+    partial = type("Partial", (), dict.fromkeys(operations, lambda self: None))()
+
+    assert isinstance(partial, ParamsUpdater)
+    assert not isinstance(partial, VerifiedParamsUpdater)
+    assert isinstance(_MemoryParamsUpdater(), VerifiedParamsUpdater)

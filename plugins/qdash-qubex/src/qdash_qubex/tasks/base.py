@@ -2,7 +2,7 @@ import math
 import numbers
 from collections.abc import Generator, Mapping
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
 from typing_extensions import override
@@ -119,6 +119,9 @@ class QubexTask(BaseTask):
     # legitimately take hours, and a timeout cannot interrupt a blocking hardware
     # call anyway; it only abandons the run while the hardware keeps measuring.
     timeout = None
+    # A task that only restores temporary pulse inputs into the session sets this to False, so
+    # QubexCalibrationNotes does not publish those values to the calibration note.
+    persist_calibration_note: ClassVar[bool] = True
     # name is empty to prevent registration in BaseTask.registry
     # Only concrete subclasses with a name should be registered
 

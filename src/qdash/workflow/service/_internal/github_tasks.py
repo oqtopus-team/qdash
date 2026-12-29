@@ -25,22 +25,28 @@ from qdash.common.infrastructure.config_github import (
     repo_relative_path,
     sync_local_checkout,
 )
-from qdash.workflow.backends.adapters import backend_synced_config_layout
+from qdash.workflow.backends.adapters import backend_config_sync
 from qdash.workflow.backends.registry import backend_class
 
 if TYPE_CHECKING:
     import logging
 
-    from qdash.plugin_sdk import ConfigRepositoryLayout
+    from qdash.plugin_sdk import ConfigSyncCapability
 
 
-def synced_config_layout(backend_name: str | None = None) -> ConfigRepositoryLayout | None:
-    """The configuration repository layout ``backend_name`` syncs with GitHub.
+def synced_config_capability(backend_name: str | None = None) -> ConfigSyncCapability | None:
+    """How ``backend_name`` syncs its configuration files with GitHub.
 
     ``backend_name`` defaults to the deployment's default backend. Returns ``None``
     when the backend syncs no configuration.
     """
-    return backend_synced_config_layout(backend_class(backend_name))
+    return backend_config_sync(backend_class(backend_name))
+
+
+def synced_config_root(backend_name: str | None = None) -> Path | None:
+    """The configuration repository checkout ``backend_name`` syncs, or ``None`` without one."""
+    config_sync = synced_config_capability(backend_name)
+    return None if config_sync is None else config_sync.synced_config_root()
 
 
 @task(task_run_name="Pull GitHub")
@@ -65,10 +71,10 @@ def pull_github(target_dir: str | Path | None = None, branch: str | None = None)
 
     """
     if target_dir is None:
-        layout = synced_config_layout()
-        if layout is None:
+        config_root = synced_config_root()
+        if config_root is None:
             raise RuntimeError("The default backend does not sync configuration with GitHub")
-        target = layout.config_base
+        target = config_root
     else:
         target = Path(target_dir)
     logger = get_run_logger()
@@ -114,10 +120,9 @@ def sync_local_repo(
     with what was just pushed.
     """
     if local_repo_path is None:
-        layout = synced_config_layout()
-        if layout is None:
+        local_repo_path = synced_config_root()
+        if local_repo_path is None:
             return
-        local_repo_path = layout.config_base
 
     try:
         if sync_local_checkout(local_repo_path, branch):

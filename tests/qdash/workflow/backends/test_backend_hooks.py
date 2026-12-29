@@ -8,7 +8,7 @@ or the run settings would fail them.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
@@ -20,7 +20,6 @@ from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
     BatchRunner,
-    ConfigRepositoryLayout,
     ConfigSyncCapability,
     MuxMappingProtocol,
     ParameterExportCapability,
@@ -30,13 +29,16 @@ from qdash.plugin_sdk import (
 )
 from qdash.workflow.backends import registry
 from qdash.workflow.backends.adapters import (
-    backend_synced_config_layout,
+    backend_config_sync,
     resolve_backend_class_capability,
 )
 from qdash.workflow.backends.registry import backend_class, register_backend
 from qdash.workflow.service._internal.execution.steps_runner import run_steps
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
@@ -61,7 +63,6 @@ class _Session(BaseBackend):
         pass
 
     @property
-    @override
     def is_connected(self) -> bool:
         return False
 
@@ -69,7 +70,6 @@ class _Session(BaseBackend):
     def version(self) -> str:
         return "0"
 
-    @override
     def get_instance(self) -> object:
         return None
 
@@ -108,8 +108,8 @@ class UnsyncedConfig(ConfigSyncCapability):
 
     @property
     @override
-    def layout(self) -> ConfigRepositoryLayout:
-        return get_qubex_paths()
+    def config_root(self) -> Path:
+        return get_qubex_paths().config_base
 
 
 class UnsyncedLabBackend(_Session):
@@ -140,7 +140,7 @@ def test_a_backend_without_capabilities_has_no_qubex_files() -> None:
         SessionModeCapability,
     ):
         assert resolve_backend_class_capability(LabBackend, capability_type) is None
-    assert backend_synced_config_layout(LabBackend) is None
+    assert backend_config_sync(LabBackend) is None
 
 
 def test_capability_defaults_describe_a_backend_without_qubex_files() -> None:
@@ -153,8 +153,8 @@ def test_capability_defaults_describe_a_backend_without_qubex_files() -> None:
     assert wiring.validate_mux_mapping(mapping) is None
     assert wiring.wiring_config_path("chip-1") is None
     assert wiring.resource_wiring_path("chip-1") is None
-    assert config_sync.layout is None
-    assert config_sync.synced_layout() is None
+    assert config_sync.config_root is None
+    assert config_sync.synced_config_root() is None
     assert session_mode.default_mode is None
     assert session_mode.task_mode("CheckEFChevron") is None
 
@@ -175,8 +175,8 @@ def test_qubex_backend_declares_its_files_layout_and_modes(
         wiring.validate_mux_mapping(MuxMapping.from_groups(PAIRED_LAYOUT))
     assert wiring.wiring_config_path("chip-1") == get_qubex_paths().wiring_yaml("chip-1")
     assert wiring.resource_wiring_path("chip-1") == qubex_wiring_path("chip-1")
-    assert config_sync.layout is get_qubex_paths()
-    assert backend_synced_config_layout(QubexBackend) is get_qubex_paths()
+    assert config_sync.config_root == get_qubex_paths().config_base
+    assert backend_config_sync(QubexBackend) is config_sync
     # Only an instance writes params files, so the class offers no parameter export.
     assert resolve_backend_class_capability(QubexBackend, ParameterExportCapability) is None
     assert session_mode.default_mode == "ge-ef-cr"
@@ -284,7 +284,7 @@ def test_pipeline_applies_the_custom_mux_check_before_reserving(
     runner.assert_not_called()
 
 
-def test_github_sync_follows_the_backend_layout(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_github_sync_follows_the_backend_capability(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.common.config.loader import ConfigLoader
     from qdash.workflow.service._internal.settings import GitHubPolicy
 
@@ -306,8 +306,6 @@ def test_github_integration_skips_a_backend_without_a_config_repository(
 
     assert integration.pull_config() is None
     assert integration.push_files(push) == {}
-    with pytest.raises(RuntimeError, match="'lab' does not sync configuration"):
-        _ = integration.layout
 
 
 def test_single_task_layout_comes_from_the_backend(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -402,7 +400,7 @@ def test_pipeline_resolves_targets_through_the_runtime_backend(
     assert seen == ["lab"]
 
 
-def test_a_layout_without_config_sync_skips_every_sync_path(
+def test_a_checkout_without_config_sync_skips_every_sync_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from qdash.common.config.loader import ConfigLoader
@@ -423,19 +421,17 @@ def test_a_layout_without_config_sync_skips_every_sync_path(
         enabled=True, file_types=[ConfigFileType.CALIB_NOTE, ConfigFileType.ALL_PARAMS]
     )
 
-    assert backend_synced_config_layout(UnsyncedLabBackend) is None
+    assert backend_config_sync(UnsyncedLabBackend) is None
     assert GitHubPolicy.from_deployment("unsynced_lab") == GitHubPolicy.disabled()
     assert integration.pull_config() is None
     assert integration.push_files(push_config) == {}
-    with pytest.raises(RuntimeError, match="'unsynced_lab' does not sync configuration"):
-        _ = integration.layout
     pull.assert_not_called()
     push.assert_not_called()
 
     # The GitHub tasks' default checkout follows the same rule for the default backend.
     monkeypatch.setenv("DEFAULT_BACKEND", "unsynced_lab")
-    assert github_tasks.synced_config_layout() is None
+    assert github_tasks.synced_config_root() is None
     with pytest.raises(RuntimeError, match="does not sync configuration"):
         pull_task()
     monkeypatch.setenv("DEFAULT_BACKEND", "qubex")
-    assert github_tasks.synced_config_layout() is get_qubex_paths()
+    assert github_tasks.synced_config_root() == get_qubex_paths().config_base

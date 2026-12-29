@@ -73,7 +73,6 @@ class MinimalLabBackend(BaseBackend):
             session.close()
 
     @property
-    @override
     def is_connected(self) -> bool:
         return self._session is not None
 
@@ -81,7 +80,6 @@ class MinimalLabBackend(BaseBackend):
     def version(self) -> str:
         return f"{BACKEND_NAME} {__version__}"
 
-    @override
     def get_instance(self) -> MinimalLabSession:
         return self._open_session()
 

@@ -61,7 +61,6 @@ class StubBackend(BaseBackend):
         self.connected = False
 
     @property
-    @override
     def is_connected(self) -> bool:
         return self.connected
 
@@ -69,7 +68,6 @@ class StubBackend(BaseBackend):
     def version(self) -> str:
         return "stub 1.0"
 
-    @override
     def get_instance(self) -> object:
         return self
 

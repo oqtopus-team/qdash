@@ -255,7 +255,6 @@ class TergiteEmulatorBackend(BaseBackend):
                 session.close()
 
     @property
-    @override
     def is_connected(self) -> bool:
         return self._session is not None
 
@@ -269,7 +268,6 @@ class TergiteEmulatorBackend(BaseBackend):
         except metadata.PackageNotFoundError:
             return "tergite-tuner (not installed)"
 
-    @override
     def get_instance(self) -> TergiteSession:
         """Return the live session, connecting first when needed."""
         with PROCESS_LOCK:

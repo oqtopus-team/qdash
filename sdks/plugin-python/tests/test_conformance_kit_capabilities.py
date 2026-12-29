@@ -37,7 +37,6 @@ class LabBackend(BaseBackend):
         self.instance = None
 
     @property
-    @override
     def is_connected(self) -> bool:
         return self.instance is not None
 
@@ -45,7 +44,6 @@ class LabBackend(BaseBackend):
     def version(self) -> str:
         return "lab 1"
 
-    @override
     def get_instance(self) -> object:
         return self.instance
 
@@ -115,7 +113,7 @@ def test_a_failing_metrics_resolver_is_rejected() -> None:
 
 
 @pytest.mark.parametrize("backend", [LabBackend(), CapableBackend()])
-def test_a_backend_with_or_without_capabilities_conforms(backend: BaseBackend) -> None:
+def test_a_backend_with_or_without_capabilities_conforms(backend: LabBackend) -> None:
     assert_backend_conforms(backend)
 
     assert not backend.is_connected

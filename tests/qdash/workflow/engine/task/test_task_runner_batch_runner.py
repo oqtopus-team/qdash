@@ -86,7 +86,6 @@ class RecordingRunner(BatchRunner):
 class RunnerTask:
     """A task with a runner that records the task hooks a batch calls."""
 
-    persist_calibration_note = True
     is_mux_level = False
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}

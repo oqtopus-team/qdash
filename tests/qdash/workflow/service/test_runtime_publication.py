@@ -8,6 +8,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from qdash.plugin_sdk import ParamsUpdater, VerifiedParamsUpdater
 from qdash.workflow.service._internal.runtime.publication import (
     PublicationContext,
     merge_task_result_calib_data_before_push,
@@ -38,13 +39,26 @@ def _context(
     )
 
 
+class _VerifiedUpdater:
+    """The part of a ``VerifiedParamsUpdater`` publication uses, with the Qubex file mapping."""
+
+    def target_files(self, params):
+        return resolve_param_yaml_file_names(params)
+
+    def apply(self, qid, params, record):
+        raise AssertionError("publication never applies a candidate")
+
+    def verify(self, qid, params):
+        raise AssertionError("publication never verifies a candidate")
+
+    def rollback(self, record):
+        raise AssertionError("publication never rolls back")
+
+
 def test_sync_backend_params_filters_configured_push_files_to_touched_files(monkeypatch):
     """Only configured params files touched by this calibration should be batch-pushed."""
 
     class FakeUpdater:
-        def target_files(self, params):
-            return set()
-
         def update(self, qid, params):
             assert qid == "0"
             assert params == {"t1": {"value": 12.0}}
@@ -68,13 +82,41 @@ def test_sync_backend_params_filters_configured_push_files_to_touched_files(monk
     logger.info.assert_called_once()
 
 
+def test_sync_backend_params_needs_only_a_minimal_updater(monkeypatch):
+    """An updater with only ``update`` is synced, and a failing qubit does not stop the rest."""
+
+    class MinimalUpdater:
+        def __init__(self) -> None:
+            self.updated: list[str] = []
+
+        def update(self, qid: str, output_parameters: dict[str, Any]) -> set[str]:
+            if qid == "0":
+                raise OSError("read-only")
+            self.updated.append(qid)
+            return {f"{name}.yaml" for name in output_parameters}
+
+    updater = MinimalUpdater()
+    assert isinstance(updater, ParamsUpdater)
+    assert not isinstance(updater, VerifiedParamsUpdater)
+    record = MockExecutionRecord()
+    record.calib_data.qubit = {"0": {"t2_echo": {"value": 9.0}}, "1": {"t1": {"value": 12.0}}}
+    context = _context(
+        record, push_config=GitHubPushConfig(params_file_names=["t1.yaml", "t2_echo.yaml"])
+    )
+    monkeypatch.setattr(context.backend, "create_params_updater", lambda _chip_id=None: updater)
+    logger = MagicMock()
+
+    push_config = sync_backend_params_before_push(context, logger)
+
+    assert updater.updated == ["1"]
+    assert push_config.params_file_names == ["t1.yaml"]
+    logger.warning.assert_called_once()
+
+
 def test_sync_backend_params_does_not_narrow_later_pipeline_steps(monkeypatch):
     """A step that touches no params must not empty the allowlist for later steps."""
 
     class FakeUpdater:
-        def target_files(self, params):
-            return set()
-
         def update(self, qid, params):
             return {"capture_delay.yaml"} if params else set()
 
@@ -101,10 +143,7 @@ def test_sync_backend_params_does_not_narrow_later_pipeline_steps(monkeypatch):
 def test_sync_backend_params_keeps_touched_files_when_already_updated(monkeypatch):
     """Task-time params updates should still be batch-pushed on finish."""
 
-    class FakeUpdater:
-        def target_files(self, params):
-            return resolve_param_yaml_file_names(params)
-
+    class FakeUpdater(_VerifiedUpdater):
         def update(self, qid, params):
             assert qid == "0"
             assert params == {"t1": {"value": 12.0}}
@@ -153,10 +192,7 @@ def test_sync_backend_params_pushes_publish_target_files(monkeypatch):
         publish_targets={"fh_frequency": ("fh_frequency", "control_frequency_fh")},
     )
 
-    class FakeUpdater:
-        def target_files(self, params):
-            return resolve_param_yaml_file_names(params)
-
+    class FakeUpdater(_VerifiedUpdater):
         def update(self, qid, params):
             assert set(params) == {"fh_frequency", "control_frequency_fh"}
             return set()
@@ -361,9 +397,6 @@ class _SyncedParams:
 
     def __init__(self) -> None:
         self.updates: dict[str, dict[str, Any]] = {}
-
-    def target_files(self, params):
-        return set()
 
     def update(self, qid, params):
         self.updates[qid] = dict(params)

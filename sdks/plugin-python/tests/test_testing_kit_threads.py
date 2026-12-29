@@ -39,7 +39,6 @@ class ThreadSafeBackend(BaseBackend):
         self.instance = None
 
     @property
-    @override
     def is_connected(self) -> bool:
         return self.instance is not None
 
@@ -47,7 +46,6 @@ class ThreadSafeBackend(BaseBackend):
     def version(self) -> str:
         return "threads 1"
 
-    @override
     def get_instance(self) -> object:
         return self.instance
 
@@ -181,6 +179,7 @@ def test_exercise_runs_on_each_connected_worker_backend() -> None:
     lock = threading.Lock()
 
     def exercise(backend: BaseBackend) -> None:
+        assert isinstance(backend, ThreadSafeBackend)
         with lock:
             seen.append((threading.current_thread().name, backend.is_connected))
 

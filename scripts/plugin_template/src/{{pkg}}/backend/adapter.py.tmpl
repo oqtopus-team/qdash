@@ -44,7 +44,11 @@ if TYPE_CHECKING:
 {{#calibration_note}}
     from collections.abc import Mapping
 
-    from qdash.plugin_sdk import BackendCapability, BackendSessionConfig
+    from qdash.plugin_sdk import (
+        BackendCapability,
+        BackendSessionConfig,
+        TaskDescriptorProtocol,
+    )
 {{/calibration_note}}
 {{^calibration_note}}
     from qdash.plugin_sdk import BackendSessionConfig
@@ -105,7 +109,6 @@ class {{cls}}Backend(BaseBackend):
             session.close()
 
     @property
-    @override
     def is_connected(self) -> bool:
         return self._session is not None
 
@@ -113,7 +116,6 @@ class {{cls}}Backend(BaseBackend):
     def version(self) -> str:
         return f"{BACKEND_NAME} {__version__}"
 
-    @override
     def get_instance(self) -> {{cls}}Session:
         return self._open_session()
 
@@ -164,18 +166,6 @@ class {{cls}}CalibrationNotes(CalibrationNoteCapability):
     backend: {{cls}}Backend
 
     @override
-    def save_note(
-        self,
-        username: str,
-        chip_id: str,
-        calib_dir: str,
-        execution_id: str,
-        task_manager_id: str,
-        project_id: str | None = None,
-    ) -> None:
-        self.backend.save_note(note_path(calib_dir, task_manager_id))
-
-    @override
     def update_note(
         self,
         username: str,
@@ -185,6 +175,7 @@ class {{cls}}CalibrationNotes(CalibrationNoteCapability):
         task_manager_id: str,
         project_id: str | None = None,
         qid: str | None = None,
+        task: TaskDescriptorProtocol | None = None,
     ) -> None:
         self.backend.save_note(note_path(calib_dir, task_manager_id))
 {{/calibration_note}}

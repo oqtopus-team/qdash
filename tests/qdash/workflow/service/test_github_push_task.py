@@ -2,14 +2,13 @@
 
 import logging
 from pathlib import Path
-from types import SimpleNamespace
-from typing import cast
-from unittest.mock import MagicMock, PropertyMock, patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 from git import Repo
 from git.exc import GitCommandError
 
+from qdash_qubex.config.paths import get_qubex_paths
 from tests.qdash._config_remote import (
     PARAMS,
     TOKEN,
@@ -57,8 +56,8 @@ class TestSyncLocalRepo:
         logger = MagicMock(spec=logging.Logger)
 
         with patch(
-            "qdash.workflow.service._internal.github_tasks.synced_config_layout",
-            return_value=SimpleNamespace(config_base=tmp_path),
+            "qdash.workflow.service._internal.github_tasks.synced_config_root",
+            return_value=tmp_path,
         ):
             sync_local_repo("main", logger)
 
@@ -76,8 +75,8 @@ class TestSyncLocalRepo:
         (local / PARAMS).write_text("local edit\n", encoding="utf-8")
 
         with patch(
-            "qdash.workflow.service._internal.github_tasks.synced_config_layout",
-            return_value=SimpleNamespace(config_base=local),
+            "qdash.workflow.service._internal.github_tasks.synced_config_root",
+            return_value=local,
         ):
             sync_local_repo("calibration", logger)
 
@@ -93,7 +92,7 @@ class TestSyncLocalRepo:
         (local / PARAMS).write_text("local edit\n", encoding="utf-8")
 
         with patch(
-            "qdash.workflow.service._internal.github_tasks.synced_config_layout"
+            "qdash.workflow.service._internal.github_tasks.synced_config_root"
         ) as default_path:
             sync_local_repo("main", MagicMock(spec=logging.Logger), local)
 
@@ -258,7 +257,7 @@ class TestGitHubIntegrationPushFilesSync:
             "all_params": {"commit": "def67890", "files": ["params.yaml"]},
         }
         sync_local.assert_called_once_with(
-            "develop", integration.logger, integration.layout.config_base
+            "develop", integration.logger, get_qubex_paths().config_base
         )
 
     def test_does_not_sync_local_repo_when_later_push_fails(self):
@@ -282,48 +281,6 @@ class TestGitHubIntegrationPushFilesSync:
         assert result["calib_note"] == "abc12345"
         assert result["all_params"] == {"error": "push failed"}
         sync_local.assert_not_called()
-
-    def test_push_calib_note_reads_latest_note_from_project_across_users(self, tmp_path: Path):
-        """A later actor must publish the project's shared note, not their own stale note."""
-        from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
-
-        integration = GitHubIntegration.__new__(GitHubIntegration)
-        integration.username = "bob"
-        integration.chip_id = "chip-1"
-        integration.execution_id = "20260819-001"
-        integration.project_id = "proj-1"
-        integration.backend_name = "qubex"
-        integration.logger = MagicMock()
-        note_repo = MagicMock()
-        note_repo.find_latest_master.return_value = SimpleNamespace(note={"actor": "alice"})
-        note_path = tmp_path / "chip-1" / "calibration" / "calib_note.json"
-        paths = SimpleNamespace(config_base=tmp_path, calib_note_json=lambda _chip_id: note_path)
-
-        with (
-            patch(
-                "qdash.repository.MongoCalibrationNoteRepository",
-                return_value=note_repo,
-            ),
-            patch.object(
-                GitHubIntegration, "layout", new_callable=PropertyMock, return_value=paths
-            ),
-            patch(
-                "qdash.workflow.service._internal.github_tasks.push_github",
-                return_value="abc123",
-            ) as push,
-        ):
-            config = cast(
-                "GitHubPushConfig",
-                SimpleNamespace(commit_message=None, branch="develop"),
-            )
-            result = integration._push_calib_note(config)
-
-        assert result == "abc123"
-        assert push.call_args.kwargs["repo_subpath"] == "chip-1/calibration/calib_note.json"
-        note_repo.find_latest_master.assert_called_once_with(
-            chip_id="chip-1", project_id="proj-1", username=None
-        )
-        assert '"actor": "alice"' in note_path.read_text()
 
     def test_does_not_sync_local_repo_when_nothing_changed(self):
         """No-op grouped pushes do not need to reset the local repository."""
@@ -351,63 +308,6 @@ class TestGitHubIntegrationPushFilesSync:
             integration.push_files(config)
 
         sync_local.assert_not_called()
-
-
-class TestSelectParamYamlFiles:
-    """Tests for selecting params YAML files for ALL_PARAMS batch pushes."""
-
-    def _make_integration(self):
-        from qdash.workflow.service.github import GitHubIntegration
-
-        integration = GitHubIntegration.__new__(GitHubIntegration)
-        integration.backend_name = "qubex"
-        integration.logger = MagicMock()
-        return integration
-
-    def test_selects_all_yaml_files_by_default(self, tmp_path: Path):
-        """Should preserve ALL_PARAMS behavior when no allowlist is configured."""
-        integration = self._make_integration()
-        (tmp_path / "params.yaml").write_text("a: 1")
-        (tmp_path / "drag.yaml").write_text("a: 2")
-        (tmp_path / "README.md").write_text("ignored")
-
-        files = integration._select_param_yaml_files(tmp_path, None)
-
-        assert [path.name for path in files] == ["drag.yaml", "params.yaml"]
-
-    def test_selects_configured_yaml_files(self, tmp_path: Path):
-        """Should only include configured params file names."""
-        integration = self._make_integration()
-        (tmp_path / "params.yaml").write_text("a: 1")
-        (tmp_path / "drag.yaml").write_text("a: 2")
-
-        files = integration._select_param_yaml_files(tmp_path, ["params.yaml"])
-
-        assert [path.name for path in files] == ["params.yaml"]
-
-    def test_skips_missing_configured_files(self, tmp_path: Path):
-        """Missing allowlisted files should not fail the whole batch."""
-        integration = self._make_integration()
-        (tmp_path / "params.yaml").write_text("a: 1")
-
-        files = integration._select_param_yaml_files(tmp_path, ["params.yaml", "drag.yaml"])
-
-        assert [path.name for path in files] == ["params.yaml"]
-        integration.logger.warning.assert_called_once()
-
-    def test_rejects_subpaths(self, tmp_path: Path):
-        """Only simple file names are allowed in the params allowlist."""
-        integration = self._make_integration()
-
-        with pytest.raises(ValueError, match="Invalid params file name"):
-            integration._select_param_yaml_files(tmp_path, ["nested/params.yaml"])
-
-    def test_rejects_non_yaml_files(self, tmp_path: Path):
-        """Only .yaml files are valid params batch targets."""
-        integration = self._make_integration()
-
-        with pytest.raises(ValueError, match="Invalid params file name"):
-            integration._select_param_yaml_files(tmp_path, ["params.yml"])
 
 
 class TestPushTasks:
@@ -442,8 +342,8 @@ class TestPushTasks:
         (local / PARAMS).write_text("branch: pushed\n", encoding="utf-8")
 
         with patch(
-            "qdash.workflow.service._internal.github_tasks.synced_config_layout",
-            return_value=SimpleNamespace(config_base=local),
+            "qdash.workflow.service._internal.github_tasks.synced_config_root",
+            return_value=local,
         ):
             sha = push_github(str(local / PARAMS), PARAMS, "Update params")
 

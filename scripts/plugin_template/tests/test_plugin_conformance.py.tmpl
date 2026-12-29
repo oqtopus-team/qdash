@@ -256,7 +256,7 @@ def test_the_calibration_note_is_saved_per_execution(tmp_path: Path) -> None:
         if isinstance(capability, CalibrationNoteCapability)
     ]
 
-    notes.save_note("user", "chip", str(tmp_path), "execution", "task-manager")
+    notes.update_note("user", "chip", str(tmp_path), "execution", "task-manager", qid="0")
 
     saved = tmp_path / "calib_note" / "task-manager.json"
     assert json.loads(saved.read_text(encoding="utf-8")) == {"0": {"t1": 42.0}}

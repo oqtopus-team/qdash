@@ -199,7 +199,6 @@ class QibocalEmulatorBackend(BaseBackend):
             session.close()
 
     @property
-    @override
     def is_connected(self) -> bool:
         return self._session is not None
 
@@ -212,7 +211,6 @@ class QibocalEmulatorBackend(BaseBackend):
         except metadata.PackageNotFoundError:
             return "qibocal (not installed)"
 
-    @override
     def get_instance(self) -> QibocalSession:
         """Return the live session, connecting first when needed."""
         self.connect()

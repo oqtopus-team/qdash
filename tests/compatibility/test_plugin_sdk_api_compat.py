@@ -164,8 +164,8 @@ BREAKING: list[tuple[str, Mutation, str, str]] = [
     ),
     (
         "removed property",
-        lambda s: _symbol(s, "BaseBackend")["properties"].pop("is_connected"),
-        "BaseBackend",
+        lambda s: _symbol(s, "ConfigSyncCapability")["properties"].pop("config_root"),
+        "ConfigSyncCapability",
         "removed-property",
     ),
     (
@@ -222,10 +222,10 @@ BREAKING: list[tuple[str, Mutation, str, str]] = [
     ),
     (
         "optional parameter became required",
-        lambda s: _param(_params(s, "CalibrationNoteCapability", "save_note"), "project_id").update(
-            required=True
-        ),
-        "CalibrationNoteCapability.save_note",
+        lambda s: _param(
+            _params(s, "CalibrationNoteCapability", "update_note"), "project_id"
+        ).update(required=True),
+        "CalibrationNoteCapability.update_note",
         "parameter-became-required",
     ),
     (

@@ -34,7 +34,7 @@ from qdash.workflow.engine.task_parameters import (
     normalize_default_run_parameters,
     normalize_task_parameters,
 )
-from qdash.workflow.service._internal.github_tasks import synced_config_layout
+from qdash.workflow.service._internal.github_tasks import synced_config_root
 from qdash.workflow.service.github import ConfigFileType, GitHubPushConfig
 
 
@@ -96,13 +96,13 @@ class GitHubPolicy(BaseModel):
 
         Reads ``github.enabled`` (default ``true``) and ``github.branch``
         (default ``"main"``) from ``config/app/workflow.yaml``. Only a backend
-        with a synced ``ConfigSyncCapability`` layout reads and writes the configuration
+        whose ``ConfigSyncCapability`` names a synced checkout reads and writes the configuration
         repository, so every other backend, such as ``qubex_emulator``, gets :meth:`disabled`.
         """
         github_settings = config_github_settings()
         if github_settings.get("enabled", True) is not True:
             return cls.disabled()
-        if synced_config_layout(backend_name) is None:
+        if synced_config_root(backend_name) is None:
             return cls.disabled()
         return cls.pull_and_push(branch=configured_branch(github_settings))
 

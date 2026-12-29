@@ -103,3 +103,22 @@ def test_master_note_store_scopes_the_merge_to_the_execution(
         },
         calib_note={"x": {"Q00": 1}},
     )
+
+
+def test_latest_master_note_is_scoped_to_a_project_or_a_user(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    repository = MagicMock()
+    monkeypatch.setattr(plugin_services, "MongoCalibrationNoteRepository", repository)
+    find = repository.return_value.find_latest_master
+    find.return_value = MagicMock(note={"a": 1})
+    notes = ServerServices().calibration_notes
+
+    assert notes.latest_master_note(project_id="p", chip_id="c") == {"a": 1}
+    find.assert_called_with(chip_id="c", project_id="p", username=None)
+    assert notes.latest_master_note(project_id=None, chip_id="c", username="alice") == {"a": 1}
+    find.assert_called_with(chip_id="c", project_id=None, username="alice")
+    find.reset_mock()
+    with pytest.raises(ValueError, match="project_id or a username"):
+        notes.latest_master_note(project_id=None, chip_id="c")
+    find.assert_not_called()

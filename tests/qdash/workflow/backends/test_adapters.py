@@ -65,7 +65,6 @@ class LabBackend(BaseBackend):
     def connect(self) -> None:
         pass
 
-    @override
     def get_instance(self) -> object:
         return object()
 

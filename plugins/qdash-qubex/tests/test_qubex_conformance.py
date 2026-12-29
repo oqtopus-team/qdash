@@ -310,9 +310,9 @@ def test_backend_conforms_on_a_stand_in_experiment(
     assert experiment.kwargs["chip_id"] == "conformance-chip"
     assert not experiment.connected
     assert not backend.is_connected
-    # The kit saved and published the note through the backend's note capability.
+    # The kit published the note through the backend's note capability.
     store = cast("MagicMock", backend.calibration_note_store)
-    store.create_master_note.assert_called_once()
+    store.create_master_note.assert_not_called()
     store.merge_master_note.assert_called_once()
     assert store.merge_master_note.call_args.kwargs["note"] == {
         "rabi_params": {"Q00": {"r2": 0.98}}

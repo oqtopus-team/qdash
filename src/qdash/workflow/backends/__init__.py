@@ -8,9 +8,8 @@ Components
 BaseBackend (``qdash.plugin_sdk``)
     Abstract base class defining the backend interface; import it from
     ``qdash.plugin_sdk``, not from this package.
-    All backends must implement connect() and get_instance(). Optional hooks
-    with defaults:
-    - disconnect() / is_connected / version(): Connection lifecycle and version
+    A backend must set name and implement connect(). Optional hooks with defaults:
+    - disconnect() / version(): Connection lifecycle and version
     - load_wiring_ir() and the default scheduler plugins: Hardware-neutral scheduling
     - prepare_for_execution(): Prepare state before the execution connects
     - accepts_task(): Decide whether to persist a task's outputs
@@ -22,10 +21,11 @@ Opt-in capabilities (``qdash.plugin_sdk.capabilities``)
     - WiringCapability: MUX layout checks and the chip's wiring.yaml for the
       schedulers and execution locks
     - ParameterExportCapability: The writer for backend params files
-    - ConfigSyncCapability: Files synced with the GitHub config repo and whether sync runs
+    - ConfigSyncCapability: The GitHub config repo checkout, the files to push, and whether
+      sync runs
     - SessionModeCapability: Control layouts
     - BeforeTaskRunHook: A check just before each task measures
-    - CalibrationNoteCapability: Save or update the calibration note
+    - CalibrationNoteCapability: Update the calibration note after a task
 
 QubexBackend (``qdash_qubex.backend``)
     Real hardware backend using the qubex library, shipped by the default workspace
@@ -73,8 +73,8 @@ Backend Interface
             # Release hardware connection
             pass
 
-        def get_instance(self) -> Any:
-            # Return experiment session
+        def session(self) -> MySession:
+            # The backend's own typed API for its tasks; QDash never calls it
             return self._session
 
         def get_capabilities(self) -> tuple[BackendCapability, ...]:
@@ -93,7 +93,6 @@ Usage Example
 ...     },
 ... )
 >>> backend.connect()
->>> session = backend.get_instance()
 
 Adding a New Backend
 --------------------

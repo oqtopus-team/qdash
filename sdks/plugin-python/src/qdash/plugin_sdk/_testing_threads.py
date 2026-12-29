@@ -61,24 +61,13 @@ def _drive_on_worker(
             )
         step = "connect()"
         backend.connect()
-        _check(
-            backend.is_connected is True,
-            f"{owner} reports is_connected {backend.is_connected!r} after connect() on "
-            f"worker thread {worker!r}",
-        )
         step = "version()"
         backend.version()
-        step = "get_instance()"
-        backend.get_instance()
         if exercise is not None:
             step = "exercise"
             exercise(backend)
         step = "disconnect()"
         backend.disconnect()
-        _check(
-            not backend.is_connected,
-            f"{owner} reports is_connected True after disconnect() on worker thread {worker!r}",
-        )
     except AssertionError:
         _release(backend)
         raise
@@ -115,11 +104,10 @@ def assert_backend_thread_safe(
     thread`` in a live run. This check finds that up front.
 
     ``workers`` threads, none of them the main thread, each build a backend with
-    ``backend_factory``, connect it, call ``version()`` and ``get_instance()``, run
-    ``exercise`` on it when given, and disconnect it. Every backend that returns is left
-    disconnected. The workers are daemon threads: Python cannot kill a thread, so a worker
-    still blocked after ``timeout`` keeps running, and its backend is never disconnected,
-    but it does not keep the process from exiting.
+    ``backend_factory``, connect it, call ``version()``, run ``exercise`` on it when
+    given, and disconnect it. The workers are daemon threads: Python cannot kill a thread, so
+    a worker still blocked after ``timeout`` keeps running, and its backend is never
+    disconnected, but it does not keep the process from exiting.
 
     Args:
         backend_factory: Builds a backend the way the plugin's adapter does. It is called

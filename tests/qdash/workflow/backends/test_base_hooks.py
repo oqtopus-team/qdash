@@ -14,12 +14,13 @@ from qdash.plugin_sdk import (
     ParameterExportCapability,
     SessionModeCapability,
     SharedResourceCapability,
+    VerifiedParamsUpdater,
     WiringCapability,
 )
 from qdash.repository.plugin_services import ensure_server_services
 from qdash.workflow.backends.adapters import (
+    backend_config_sync,
     backend_params_updater,
-    backend_synced_config_layout,
     resolve_backend_capability,
     resolve_backend_class_capability,
 )
@@ -58,7 +59,6 @@ class _MinimalBackend(BaseBackend):
         pass
 
     @property
-    @override
     def is_connected(self) -> bool:
         return False
 
@@ -66,7 +66,6 @@ class _MinimalBackend(BaseBackend):
     def version(self) -> str:
         return "0"
 
-    @override
     def get_instance(self) -> object:
         return object()
 
@@ -124,7 +123,7 @@ def test_qubex_backend_binds_notes_and_params_files_to_the_instance() -> None:
     assert notes.backend is backend
     assert isinstance(parameter_export, QubexParameterExport)
     assert parameter_export.backend is backend
-    assert config_sync.synced_layout() is not None
+    assert config_sync.synced_config_root() is not None
     assert resolve_backend_capability(backend, BeforeTaskRunHook) is None
     # Notes need a connected instance, so the class offers none.
     assert resolve_backend_class_capability(QubexBackend, CalibrationNoteCapability) is None
@@ -148,7 +147,7 @@ def test_qubex_emulator_keeps_its_hook_behavior(monkeypatch: pytest.MonkeyPatch)
     assert session_mode.default_mode == "ge-ef-cr"
     assert session_mode.task_mode("CheckEFChevron") is None
     # Params files but no configuration repository sync, and no calibration note.
-    assert backend_synced_config_layout(QubexEmulatorBackend) is None
+    assert backend_config_sync(QubexEmulatorBackend) is None
     assert resolve_backend_capability(backend, CalibrationNoteCapability) is None
     assert resolve_backend_capability(backend, BeforeTaskRunHook) is not None
 
@@ -171,4 +170,7 @@ def test_qubex_compatible_backends_write_qubex_params(backend_class: type[BaseBa
     ensure_server_services()
     backend = cast("Any", backend_class)({"chip_id": "chip-1"})
 
-    assert isinstance(backend_params_updater(backend, "chip-1"), QubexParamsUpdater)
+    updater = backend_params_updater(backend, "chip-1")
+    assert isinstance(updater, QubexParamsUpdater)
+    # Agent candidate apply needs the verified-change operations.
+    assert isinstance(updater, VerifiedParamsUpdater)

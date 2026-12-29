@@ -192,14 +192,11 @@ class ResultSaver:
         qid: str,
         backend: BaseBackend,
     ) -> None:
-        """Publish the backend calibration note unless the task opts out.
+        """Let the backend update its calibration note for ``task``.
 
-        Some measurements restore pulse inputs into the session without producing
-        new calibration-note entries, so their temporary pulse values must not be
-        published. Backends without a ``CalibrationNoteCapability`` keep no note.
+        The backend decides what the task publishes, if anything. Backends without a
+        ``CalibrationNoteCapability`` keep no note.
         """
-        if not task.persist_calibration_note:
-            return
         notes = resolve_backend_capability(backend, CalibrationNoteCapability)
         if notes is None:
             return
@@ -212,6 +209,7 @@ class ResultSaver:
             task_manager_id=self._task_manager_id,
             project_id=execution_record.project_id,
             qid=note_qid,
+            task=task,
         )
 
     def _persist_to_calibration_db(

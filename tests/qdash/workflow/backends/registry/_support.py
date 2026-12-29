@@ -29,7 +29,6 @@ class CustomBackend(BaseBackend):
         pass
 
     @property
-    @override
     def is_connected(self) -> bool:
         return False
 
@@ -37,7 +36,6 @@ class CustomBackend(BaseBackend):
     def version(self) -> str:
         return "custom-1"
 
-    @override
     def get_instance(self) -> object:
         return object()
 

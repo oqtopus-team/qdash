@@ -55,11 +55,6 @@ class TaskProtocol(Protocol):
         """Whether one qid's result is fanned out to the members of its MUX."""
         ...
 
-    @property
-    def persist_calibration_note(self) -> bool:
-        """Whether qubex calibration-note values are published after the task."""
-        ...
-
     def get_name(self) -> str:
         """Get task name."""
         ...

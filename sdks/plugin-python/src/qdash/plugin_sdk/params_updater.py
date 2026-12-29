@@ -2,13 +2,13 @@
 
 A backend that keeps parameters in files returns a ``ParamsUpdater`` from
 ``ParameterExportCapability.create_params_updater``; the workflow and the API use only this
-contract.
+contract. An updater that also implements ``VerifiedParamsUpdater`` can apply agent candidates.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Protocol, runtime_checkable
 
 __all__ = [
     "ParamsApplyRecord",
@@ -16,6 +16,7 @@ __all__ = [
     "ParamsFileUndo",
     "ParamsRollbackResult",
     "ParamsUpdater",
+    "VerifiedParamsUpdater",
 ]
 
 
@@ -42,7 +43,7 @@ class ParamsFileUndo:
 class ParamsApplyRecord:
     """Undo information for the keys one apply wrote, per params file.
 
-    ``ParamsUpdater.apply`` fills the record as each write lands, so a caller
+    ``VerifiedParamsUpdater.apply`` fills the record as each write lands, so a caller
     still holds what was written when the apply fails part way.
     """
 
@@ -62,23 +63,54 @@ class ParamsRollbackResult:
     conflicts: tuple[str, ...] = ()
 
 
+@runtime_checkable
 class ParamsUpdater(Protocol):
-    """Protocol for backend-specific parameter updaters."""
+    """Writes accepted calibration outputs to a backend's parameter files.
+
+    This is all a backend needs to export parameters. One that can also verify and undo a
+    write implements :class:`VerifiedParamsUpdater`.
+    """
+
+    def update(self, qid: str, output_parameters: dict[str, Any]) -> set[str]:
+        """Write the parameters of ``qid`` and return the names of the files written.
+
+        Before a GitHub push limited to configured file names, QDash calls it again with
+        the execution's outputs and pushes only the files it returns. Return a file that
+        already held the values too, unless the updater reports it from
+        :meth:`VerifiedParamsUpdater.target_files`.
+        """
+        ...
+
+
+@runtime_checkable
+class VerifiedParamsUpdater(ParamsUpdater, Protocol):
+    """A :class:`ParamsUpdater` that can verify a write and undo exactly what it changed.
+
+    QDash requires it to apply an agent's committed candidate, and refuses the apply on a
+    backend whose updater offers only :meth:`~ParamsUpdater.update`.
+    """
 
     def target_files(self, output_parameters: dict[str, Any]) -> set[str]:
         """Return the params files the given parameters map to, changed or not."""
         ...
 
-    def snapshot(self, qid: str, output_parameters: dict[str, Any]) -> dict[str, bytes | None]: ...
-
-    def update(self, qid: str, output_parameters: dict[str, Any]) -> set[str]: ...
-
     def apply(
         self, qid: str, output_parameters: dict[str, Any], record: ParamsApplyRecord
-    ) -> set[str]: ...
+    ) -> set[str]:
+        """Write the parameters, filling ``record`` as each write lands.
 
-    def rollback(self, record: ParamsApplyRecord) -> ParamsRollbackResult: ...
+        Returns the names of the files the write changed.
+        """
+        ...
 
-    def verify(self, qid: str, output_parameters: dict[str, Any]) -> set[str]: ...
+    def rollback(self, record: ParamsApplyRecord) -> ParamsRollbackResult:
+        """Undo the writes in ``record`` that no other writer has changed since."""
+        ...
 
-    def restore(self, snapshot: dict[str, bytes | None]) -> None: ...
+    def verify(self, qid: str, output_parameters: dict[str, Any]) -> set[str]:
+        """Read the parameters back and return the names of the files that hold them.
+
+        Raises:
+            ValueError: A file does not hold the given value.
+        """
+        ...

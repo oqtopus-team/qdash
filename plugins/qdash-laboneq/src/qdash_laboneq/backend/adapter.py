@@ -223,7 +223,6 @@ class LabOneQBackend(BaseBackend):
                 self._setup = None
 
     @property
-    @override
     def is_connected(self) -> bool:
         session = self._session
         return session is not None and session.is_open
@@ -241,7 +240,6 @@ class LabOneQBackend(BaseBackend):
         except metadata.PackageNotFoundError:
             return f"laboneq (not installed, {self.mode})"
 
-    @override
     def get_instance(self) -> LabOneQSession:
         """Return the open LabOne Q session, connecting (or reconnecting) first when needed."""
         with self._lock:

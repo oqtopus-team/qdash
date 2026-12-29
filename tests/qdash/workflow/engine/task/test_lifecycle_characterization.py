@@ -130,7 +130,6 @@ class _Backend(BaseBackend):
         pass
 
     @property
-    @override
     def is_connected(self) -> bool:
         return True
 
@@ -138,7 +137,6 @@ class _Backend(BaseBackend):
     def version(self) -> str:
         return "0"
 
-    @override
     def get_instance(self) -> object:
         return object()
 
@@ -154,7 +152,6 @@ class _Backend(BaseBackend):
 class _Task:
     """A qubit task that logs each lifecycle call in ``events``."""
 
-    persist_calibration_note = True
     backend = "lifecycle"
     is_mux_level = False
     r2_threshold = 0.7

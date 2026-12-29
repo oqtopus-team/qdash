@@ -60,10 +60,12 @@ Between those points the execution's calibration data stays in memory:
 | Execution end | Leftover tasks in `task_result_history`, then `execution_history`; `finish()` also writes `chip_history` |
 
 Publication runs from postprocessing, before the task end record. When the backend provides
-`CalibrationNoteCapability` and the task keeps `persist_calibration_note`, the backend merges the
-master note with `update_one(..., upsert=True)` on dot-notation paths and does not read the
-chip-wide note back. The note is written even when `update_calibration_parameters` is false;
-`qubit` and `coupling` are not.
+`CalibrationNoteCapability`, `ResultSaver` calls `update_note(..., task=task)` and the capability
+decides whether the task publishes to the note; Qubex skips tasks whose
+`QubexTask.persist_calibration_note` is `False` and merges the master note with
+`update_one(..., upsert=True)` on dot-notation paths without reading the chip-wide note back. The
+note is written even when `update_calibration_parameters` is false; `qubit` and `coupling` are
+not.
 
 Daily history records use `Document.upsert_by`, one atomic `findAndModify` on the daily key.
 `qubit_history` and `coupling_history` key on project, chip, qid, and `recorded_date` with

@@ -305,7 +305,6 @@ class _RecordingBackend(BaseBackend):
     def disconnect(self) -> None: ...
 
     @property
-    @override
     def is_connected(self) -> bool:
         return False
 
@@ -313,7 +312,6 @@ class _RecordingBackend(BaseBackend):
     def version(self) -> str:
         return "recording"
 
-    @override
     def get_instance(self) -> object:
         return self
 

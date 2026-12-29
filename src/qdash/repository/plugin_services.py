@@ -34,10 +34,15 @@ _MASTER_TASK_ID = "master"
 class MongoCalibrationNoteStore:
     """The master calibration notes in the ``calibration_note`` collection."""
 
-    def latest_master_note(self, *, project_id: str, chip_id: str) -> dict[str, Any] | None:
+    def latest_master_note(
+        self, *, project_id: str | None, chip_id: str, username: str | None = None
+    ) -> dict[str, Any] | None:
         """The newest master note of the chip, or ``None`` when it has none."""
+        if project_id is None and username is None:
+            # A chip ID alone could match another project's note.
+            raise ValueError("latest_master_note needs a project_id or a username")
         latest = MongoCalibrationNoteRepository().find_latest_master(
-            chip_id=chip_id, project_id=project_id
+            chip_id=chip_id, project_id=project_id, username=username
         )
         return None if latest is None else dict(latest.note)
 

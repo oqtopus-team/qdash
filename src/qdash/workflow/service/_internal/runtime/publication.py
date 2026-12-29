@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from qdash.plugin_sdk import ParameterModel
+from qdash.plugin_sdk import ParameterModel, VerifiedParamsUpdater
 from qdash.workflow.backends.adapters import backend_params_updater
 from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
 
@@ -90,7 +90,9 @@ def sync_backend_params_before_push(context: PublicationContext, logger: Any) ->
         params = _publishable_params(context.execution_id, qid, all_params, published, logger)
         if not params:
             continue
-        push_candidate_files.update(updater_instance.target_files(params))
+        if isinstance(updater_instance, VerifiedParamsUpdater):
+            # Task-time updates may already have written these files, leaving no change to report.
+            push_candidate_files.update(updater_instance.target_files(params))
         try:
             push_candidate_files.update(updater_instance.update(qid, params))
         except Exception as exc:

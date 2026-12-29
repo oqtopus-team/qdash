@@ -192,12 +192,41 @@ still import them fail to load; migrate those flows to `CalibrationSession` and 
     fail with "R² value is missing" when the fit returns no R², instead of completing without
     updating parameters.
 - Backends written against an earlier `qdash-plugin-sdk` preview replace
-  `ConfigPersistenceCapability`, which is removed, with two capabilities. Implement
-  `create_params_updater` on a `ParameterExportCapability`, and move `layout` and
-  `supports_sync` to a `ConfigSyncCapability`. A backend that only writes parameter files the
-  configuration repository does not track offers a `ParameterExportCapability` alone, without
-  `supports_sync=False`. A backend that leases shared lab resources can report the lease as a
-  `SharedResourceCapability`.
+  `ConfigPersistenceCapability`, which is removed, with two capabilities: implement
+  `create_params_updater` on a `ParameterExportCapability`, and implement `config_root`,
+  `files_for_sync(...)`, and `supports_sync` on a `ConfigSyncCapability`. A backend that only
+  writes parameter files the configuration repository does not track offers a
+  `ParameterExportCapability` alone, without `supports_sync=False`. A backend that leases shared
+  lab resources can report the lease as a `SharedResourceCapability`.
+- `BaseBackend` drops abstract `get_instance()` and `is_connected` from the shared contract, so a
+  minimal backend implements only `name` and `connect()`. Concrete backends may keep their own
+  typed session accessors and `is_connected` properties internally; QDash never calls them. In
+  `qdash.plugin_sdk.testing`, `assert_backend_conforms` and `assert_backend_thread_safe` no longer
+  call `get_instance()` or check `is_connected`, and `assert_backend_conforms` checks idempotent
+  `disconnect()` and calls `CalibrationNoteCapability.update_note(..., task=None)`.
+- `ConfigSyncCapability` removes `ConfigRepositoryLayout`, `layout`, and `synced_layout()`.
+  Backends that sync configuration with GitHub override `config_root` and
+  `files_for_sync(*, chip_id, file_type, project_id=None, username=None, file_names=None) -> tuple[Path, ...]`,
+  and callers use `synced_config_root()` instead of `synced_layout()`. Core (`GitHubIntegration`)
+  handles Git transport, rejects paths or symlinks escaping `config_root` or targeting `.git`, and
+  enforces `params_file_names` allowlists against the resolved repository filename. Alongside this,
+  `CalibrationNoteStore.latest_master_note()` now takes `project_id: str | None` and an optional
+  `username: str | None = None` keyword argument (raising `ValueError` when both are `None`);
+  update custom `CalibrationNoteStore` implementations to accept `username=None`.
+- `CalibrationNoteCapability.save_note` and `BaseTask.persist_calibration_note` are removed from
+  the shared SDK contract (`persist_calibration_note` moves to `QubexTask` in `qdash-qubex`).
+  Initialize per-execution notes in `BaseBackend.prepare_for_execution`, and update
+  `CalibrationNoteCapability.update_note(...)` implementations to accept the optional
+  `task: TaskDescriptorProtocol | None = None` parameter so each capability owns task-level note
+  opt-out.
+- `ParamsUpdater` is narrowed to a `@runtime_checkable` protocol requiring only
+  `update(qid, output_parameters) -> set[str]`, and `snapshot` and `restore` are removed from the
+  shared SDK protocols (concrete exporters may keep them internally). A new `@runtime_checkable`
+  `VerifiedParamsUpdater(ParamsUpdater, Protocol)` adds `target_files`, `apply`, `rollback`, and
+  `verify` for agent-managed apply; agent candidate apply refuses backends whose updater implements
+  only `ParamsUpdater`. When a GitHub push narrows to configured `params_file_names`, publication
+  includes `target_files()` for a `VerifiedParamsUpdater`, whereas for a minimal `ParamsUpdater`
+  it knows only the files returned by `update()`.
 - `qdash.plugin_sdk.quality_warnings` is removed from `qdash-plugin-sdk`. Its
   `frequency_edge_warning` is a Qubex CW spectroscopy heuristic and now lives in the
   `qdash-qubex` plugin; a plugin that imported it defines its own edge check.

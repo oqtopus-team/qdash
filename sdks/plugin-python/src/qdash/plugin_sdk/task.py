@@ -92,9 +92,6 @@ class BaseTask(ABC):
     # A MUX-level task runs once for a MUX's representative qubit and QDash fans its
     # result out to the other members of the MUX.
     is_mux_level: ClassVar[bool] = False
-    # Tasks that only restore temporary pulse inputs set this to False so their
-    # values are not published to the calibration note.
-    persist_calibration_note: ClassVar[bool] = True
     timeout = 60 * 120  # Default timeout of 2 hours
     # Name of the backend that executes this task. Concrete tasks must set it,
     # usually by inheriting from their backend's task base class.

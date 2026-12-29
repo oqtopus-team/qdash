@@ -9,6 +9,10 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash_qubex.backend import QubexBackend
+from qdash_qubex.backend.capabilities import QubexCalibrationNotes
+from qdash_qubex.tasks.one_qubit_coarse.check_rabi import CheckRabi
+from qdash_qubex.tasks.one_qubit_fine.check_ef_chevron import CheckEFChevron
+from qdash_qubex.tasks.one_qubit_fine.check_fh_chevron import CheckFHChevron
 
 
 def test_update_note_keeps_base_and_transition_labels(
@@ -84,3 +88,19 @@ def test_prepare_for_execution_creates_the_qubex_directories(
 
     assert classifier_dir.is_dir()
     assert (calib_dir / "calib_note" / "manager.json").is_file()
+    # The backend creates the note its execution starts from; QDash only asks for updates.
+    store.create_master_note.assert_called_once()
+
+
+@pytest.mark.parametrize(
+    ("task", "published"),
+    [(None, True), (CheckRabi(), True), (CheckEFChevron(), False), (CheckFHChevron(), False)],
+)
+def test_a_task_that_only_restores_pulses_publishes_no_note(task: Any, published: bool) -> None:
+    backend = MagicMock()
+
+    QubexCalibrationNotes(backend=backend).update_note(
+        "alice", "chip", "/tmp/calib", "exec", "manager", project_id="project", qid="0", task=task
+    )
+
+    assert backend.update_note.called is published

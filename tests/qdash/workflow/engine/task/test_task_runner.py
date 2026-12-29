@@ -58,7 +58,6 @@ class _HardwareStateError(RuntimeError):
 class MockTask:
     """Mock task for testing."""
 
-    persist_calibration_note = True
     is_mux_level = False
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}

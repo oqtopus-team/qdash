@@ -341,8 +341,7 @@
     },
     "BaseBackend": {
       "abstract_methods": [
-        "connect",
-        "get_instance"
+        "connect"
       ],
       "bases": [],
       "class_attributes": {
@@ -454,11 +453,6 @@
             }
           ]
         },
-        "get_instance": {
-          "abstract": true,
-          "kind": "method",
-          "parameters": []
-        },
         "get_qubit_calibration_data": {
           "abstract": false,
           "kind": "method",
@@ -525,11 +519,7 @@
           "parameters": []
         }
       },
-      "properties": {
-        "is_connected": {
-          "abstract": false
-        }
-      },
+      "properties": {},
       "stability": "stable"
     },
     "BaseTask": {
@@ -559,10 +549,6 @@
           "value_present": true
         },
         "output_spec": {
-          "value_present": true
-        },
-        "persist_calibration_note": {
-          "value": true,
           "value_present": true
         },
         "r2_threshold": {
@@ -1229,7 +1215,6 @@
     },
     "CalibrationNoteCapability": {
       "abstract_methods": [
-        "save_note",
         "update_note"
       ],
       "bases": [
@@ -1242,42 +1227,6 @@
       "kind": "dataclass",
       "kw_only": false,
       "methods": {
-        "save_note": {
-          "abstract": true,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "username",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "chip_id",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "calib_dir",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "execution_id",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "task_manager_id",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "project_id",
-              "required": false
-            }
-          ]
-        },
         "update_note": {
           "abstract": true,
           "kind": "method",
@@ -1315,6 +1264,11 @@
             {
               "kind": "positional_or_keyword",
               "name": "qid",
+              "required": false
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "task",
               "required": false
             }
           ]
@@ -1587,71 +1541,6 @@
       "properties": {},
       "stability": "stable"
     },
-    "ConfigRepositoryLayout": {
-      "abstract_methods": [
-        "calib_note_json",
-        "config_base",
-        "params_dir",
-        "params_yaml",
-        "props_yaml"
-      ],
-      "bases": [],
-      "class_attributes": {},
-      "is_protocol": true,
-      "kind": "protocol",
-      "methods": {
-        "calib_note_json": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "chip_id",
-              "required": true
-            }
-          ]
-        },
-        "params_dir": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "chip_id",
-              "required": true
-            }
-          ]
-        },
-        "params_yaml": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "chip_id",
-              "required": true
-            }
-          ]
-        },
-        "props_yaml": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "chip_id",
-              "required": true
-            }
-          ]
-        }
-      },
-      "properties": {
-        "config_base": {
-          "abstract": false
-        }
-      },
-      "stability": "stable"
-    },
     "ConfigSyncCapability": {
       "abstract_methods": [],
       "bases": [
@@ -1671,14 +1560,45 @@
       "kind": "dataclass",
       "kw_only": true,
       "methods": {
-        "synced_layout": {
+        "files_for_sync": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "keyword_only",
+              "name": "chip_id",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "file_type",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "project_id",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "username",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "file_names",
+              "required": false
+            }
+          ]
+        },
+        "synced_config_root": {
           "abstract": false,
           "kind": "method",
           "parameters": []
         }
       },
       "properties": {
-        "layout": {
+        "config_root": {
           "abstract": false
         }
       },
@@ -3359,106 +3279,14 @@
     },
     "ParamsUpdater": {
       "abstract_methods": [
-        "apply",
-        "restore",
-        "rollback",
-        "snapshot",
-        "target_files",
-        "update",
-        "verify"
+        "update"
       ],
       "bases": [],
       "class_attributes": {},
       "is_protocol": true,
       "kind": "protocol",
       "methods": {
-        "apply": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "qid",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "output_parameters",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "record",
-              "required": true
-            }
-          ]
-        },
-        "restore": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "snapshot",
-              "required": true
-            }
-          ]
-        },
-        "rollback": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "record",
-              "required": true
-            }
-          ]
-        },
-        "snapshot": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "qid",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "output_parameters",
-              "required": true
-            }
-          ]
-        },
-        "target_files": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "output_parameters",
-              "required": true
-            }
-          ]
-        },
         "update": {
-          "abstract": false,
-          "kind": "method",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "qid",
-              "required": true
-            },
-            {
-              "kind": "positional_or_keyword",
-              "name": "output_parameters",
-              "required": true
-            }
-          ]
-        },
-        "verify": {
           "abstract": false,
           "kind": "method",
           "parameters": [
@@ -4691,6 +4519,100 @@
     "UnitLabel": {
       "alias_of": "annotated",
       "kind": "type_alias",
+      "stability": "stable"
+    },
+    "VerifiedParamsUpdater": {
+      "abstract_methods": [
+        "apply",
+        "rollback",
+        "target_files",
+        "update",
+        "verify"
+      ],
+      "bases": [
+        "ParamsUpdater"
+      ],
+      "class_attributes": {},
+      "is_protocol": true,
+      "kind": "protocol",
+      "methods": {
+        "apply": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "output_parameters",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "record",
+              "required": true
+            }
+          ]
+        },
+        "rollback": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "record",
+              "required": true
+            }
+          ]
+        },
+        "target_files": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "output_parameters",
+              "required": true
+            }
+          ]
+        },
+        "update": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "output_parameters",
+              "required": true
+            }
+          ]
+        },
+        "verify": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "output_parameters",
+              "required": true
+            }
+          ]
+        }
+      },
+      "properties": {},
       "stability": "stable"
     },
     "WiringCapability": {
