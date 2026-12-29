@@ -543,10 +543,10 @@ def test_batch_persistence_failure_outranks_an_earlier_unexpected_error(
     harness = _Harness(monkeypatch, ["0", "1", "2"])
     write = harness.db.apply_parameters
 
-    def apply_parameters(target: Any, parameters: Any, _options: Any) -> Any:
+    def apply_parameters(target: Any, parameters: Any, options: Any) -> Any:
         if target.qid == "1":
             raise OperationFailure("write conflict")
-        return write(target, parameters, _options)
+        return write(target, parameters, options)
 
     harness.db.apply_parameters = apply_parameters
     task = _Task(
@@ -676,10 +676,10 @@ def _fail_db_save_for(harness: _Harness, qid: str) -> None:
 
     write = harness.db.apply_parameters
 
-    def apply_parameters(target: Any, parameters: Any, _options: Any) -> Any:
+    def apply_parameters(target: Any, parameters: Any, options: Any) -> Any:
         if target.qid == failing:
             raise OperationFailure("write conflict")
-        return write(target, parameters, _options)
+        return write(target, parameters, options)
 
     failing = qid
     harness.db.apply_parameters = apply_parameters

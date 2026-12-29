@@ -371,6 +371,7 @@ export class FileClient {
      * @param {FileClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.BadRequestError}
+     * @throws {@link QDashApi.ConflictError}
      * @throws {@link QDashApi.UnprocessableEntityError}
      * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
@@ -434,6 +435,8 @@ export class FileClient {
             switch (_response.error.statusCode) {
                 case 400:
                     throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
+                case 409:
+                    throw new QDashApi.ConflictError(_response.error.body as QDashApi.Detail, _response.rawResponse);
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
                 case 500:
@@ -693,6 +696,7 @@ export class FileClient {
      * @param {QDashApi.GitPullConfigRequest} request
      * @param {FileClient.RequestOptions} requestOptions - Request-specific configuration.
      *
+     * @throws {@link QDashApi.ConflictError}
      * @throws {@link QDashApi.UnprocessableEntityError}
      * @throws {@link QDashApi.InternalServerError}
      * @throws {@link errors.ApiError}
@@ -748,6 +752,8 @@ export class FileClient {
 
         if (_response.error.reason === "status-code") {
             switch (_response.error.statusCode) {
+                case 409:
+                    throw new QDashApi.ConflictError(_response.error.body as QDashApi.Detail, _response.rawResponse);
                 case 422:
                     throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
                 case 500:

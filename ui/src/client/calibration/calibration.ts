@@ -29,6 +29,7 @@ import type {
   CalibrationNoteResponse,
   CalibrationParameterDeleteResponse,
   CompareSeedValuesParams,
+  Detail,
   GetManualEditsParams,
   HTTPValidationError,
   ManualEditsResponse,
@@ -612,7 +613,7 @@ export const updateCalibrationParameters = (
 
 
 
-export const getUpdateCalibrationParametersMutationOptions = <TError = HTTPValidationError,
+export const getUpdateCalibrationParametersMutationOptions = <TError = Detail | HTTPValidationError,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCalibrationParameters>>, TError,{data: ManualParameterUpdateRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
 ): UseMutationOptions<Awaited<ReturnType<typeof updateCalibrationParameters>>, TError,{data: ManualParameterUpdateRequest}, TContext> => {
 
@@ -641,12 +642,12 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type UpdateCalibrationParametersMutationResult = NonNullable<Awaited<ReturnType<typeof updateCalibrationParameters>>>
     export type UpdateCalibrationParametersMutationBody = ManualParameterUpdateRequest
-    export type UpdateCalibrationParametersMutationError = HTTPValidationError
+    export type UpdateCalibrationParametersMutationError = Detail | HTTPValidationError
 
     /**
  * @summary Manually update calibration parameters
  */
-export const useUpdateCalibrationParameters = <TError = HTTPValidationError,
+export const useUpdateCalibrationParameters = <TError = Detail | HTTPValidationError,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateCalibrationParameters>>, TError,{data: ManualParameterUpdateRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof updateCalibrationParameters>>,

@@ -192,12 +192,14 @@ class AgentCandidateCommitDocument(Document):
 
 
 class AgentBackendApplyLockDocument(Document):
-    """Lease that serializes agent candidate backend applies on one chip.
+    """Reservation that admits one agent candidate backend apply per chip.
 
     One record per chip exists while an apply holds it. Acquiring is an insert against the
     unique ``lock_key``, so two applies on a chip never write its parameter files at the same
     time. The holder releases it when its apply settles; a record whose holder already settled
     (its release crashed) is stale and is replaced. See ``qdash.repository.agent_parameter_state``.
+    It is held from the API request on, while the run is queued too; the worker takes a
+    ``BackendApplyLeaseDocument`` as well for the time it writes.
     """
 
     lock_key: str

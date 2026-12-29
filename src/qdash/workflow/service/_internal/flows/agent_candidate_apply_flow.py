@@ -3,7 +3,8 @@
 The flow runs one apply attempt as a fixed sequence of phases:
 
 1. claim the attempt by moving the commit from ``dispatching``/``queued`` to ``applying``;
-2. hold the chip's apply lease and check that a session-granted value is still stored;
+2. hold the chip's apply reservation and the leases on its backend parameters, and check that
+   the committed value is still stored;
 3. write and verify the backend parameter YAML files;
 4. optionally push the written files to GitHub;
 5. settle the commit as ``applied``, or roll the files back and settle it as ``failed``.
@@ -29,9 +30,18 @@ from qdash.repository.agent_candidate_apply import (
     StoredParameter,
     parameter_matches,
 )
+from qdash.repository.backend_apply_lease import (
+    HeldBackendResources,
+    LeaseMode,
+    MongoBackendApplyLeaseStore,
+    agent_apply_holder,
+    chip_claims,
+    hold_backend_resources,
+)
 from qdash.repository.initialize import initialize_repository
 from qdash.workflow.backends import create_backend
-from qdash.workflow.backends.adapters import backend_params_updater
+from qdash.workflow.backends.adapters import backend_in_config_repository, backend_params_updater
+from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.service._internal.runtime import read_flow_run_id_from_context
 
 if TYPE_CHECKING:
@@ -40,6 +50,8 @@ if TYPE_CHECKING:
     from qdash.workflow.service.github import GitHubIntegration
 
 
+# How long an apply waits for another transaction on the chip's backend parameters.
+_RESOURCE_WAIT_SECONDS = 60.0
 _UNSETTLED_BACKEND_STATUSES = ("dispatching", "queued", "applying")
 
 # Stateless; a module attribute so tests can replace the persistence of one apply.
@@ -98,7 +110,8 @@ class _ApplyAttempt:
 class _ApplyProgress:
     """What the apply has acquired or written so far, for the failure path to undo."""
 
-    lease_chip: str | None = None
+    reserved_chip: str | None = None
+    resources: HeldBackendResources | None = None
     updater: VerifiedParamsUpdater | None = None
     # Filled as each YAML write lands, so a failure part way still undoes what was written.
     params_record: ParamsApplyRecord = field(default_factory=ParamsApplyRecord)
@@ -195,12 +208,12 @@ def _claim_apply_attempt(
     return attempt
 
 
-def _hold_lease(project_id: str, session_id: str, commit: AgentCandidateCommitRecord) -> str:
-    """The chip whose apply lease this apply holds; raises when another apply holds it."""
+def _hold_reservation(project_id: str, session_id: str, commit: AgentCandidateCommitRecord) -> str:
+    """The chip this apply is the reserved one of; raises when another apply is."""
     chip_id = _commit_chip_id(project_id, session_id, commit)
     token = commit.backend_dispatch_token
     if not chip_id or token is None or token == "":
-        raise RuntimeError("The apply has no chip or dispatch reservation to hold a lease with")
+        raise RuntimeError("The apply has no chip or dispatch token to hold a reservation with")
     if _repository.holds_apply_lock(chip_id, commit.commit_id, token):
         return chip_id
     holder = _repository.acquire_apply_lock(
@@ -219,9 +232,7 @@ def _hold_lease(project_id: str, session_id: str, commit: AgentCandidateCommitRe
 
 
 def _require_stored(commit: AgentCandidateCommitRecord, chip_id: str, when: str) -> None:
-    """Refuse a session-granted apply whose value is no longer the stored one."""
-    if commit.backend_authority != "session_policy" or commit.after_snapshot is None:
-        return
+    """Refuse an apply whose value is no longer the stored one, whoever approved it."""
     stored = _repository.read_parameter(
         commit.project_id, chip_id, commit.qid, commit.parameter_name
     )
@@ -331,19 +342,30 @@ def _write_and_publish(
     session_id: str,
     push_to_github: bool,
 ) -> tuple[_BackendWrite, str | None]:
-    """Run the lease, write, verify and push phases of a claimed attempt.
+    """Run the reservation, write, verify and push phases of a claimed attempt.
 
     Every failure here, including the explicit raises, must reach the caller's rollback.
     """
     commit = attempt.commit
     if commit.after_snapshot is None:
         raise ValueError("Candidate commit has no authoritative after snapshot")
-    # Hold the chip's apply lease for the whole write, then check, under it, that a
-    # session-granted value is still the stored one before and after writing the files.
-    progress.lease_chip = _hold_lease(attempt.project_id, session_id, commit)
-    _require_stored(commit, progress.lease_chip, "before the write")
-
+    # Hold the chip's reservation and the leases on its files for the whole write, then check,
+    # under them, that the value is still the stored one before and after writing the files.
+    progress.reserved_chip = _hold_reservation(attempt.project_id, session_id, commit)
     backend_name = get_default_backend()
+    repository: LeaseMode | None = None
+    if push_to_github:
+        # The preflight pull and the push rewrite the whole checkout.
+        repository = "exclusive"
+    elif backend_in_config_repository(backend_class(backend_name)):
+        repository = "shared"
+    progress.resources = resources = hold_backend_resources(
+        chip_claims(progress.reserved_chip, repository=repository),
+        agent_apply_holder(commit.commit_id, attempt.token),
+        wait_seconds=_RESOURCE_WAIT_SECONDS,
+    )
+    _require_stored(commit, progress.reserved_chip, "before the write")
+
     # The preflight pull overwrites the checkout, so refuse an unsupported updater before it.
     progress.updater = _create_params_updater(commit, attempt.project_id, backend_name)
     integration: GitHubIntegration | None = None
@@ -351,10 +373,11 @@ def _write_and_publish(
     if push_to_github:
         integration, base_git_commit = _github_preflight(commit, attempt.project_id, backend_name)
 
+    resources.renew()
     target_files, changed_files = _write_backend_files(
         commit, commit.after_snapshot, progress.updater, progress.params_record
     )
-    _require_stored(commit, progress.lease_chip, "after the write")
+    _require_stored(commit, progress.reserved_chip, "after the write")
     write = _BackendWrite(
         backend_name=backend_name,
         base_git_commit=base_git_commit,
@@ -362,6 +385,7 @@ def _write_and_publish(
         changed_files=changed_files,
     )
     attempt.update_applying(write.record_fields())
+    resources.renew()
 
     git_commit = (
         _push_to_github(integration, commit, target_files) if integration is not None else None
@@ -416,6 +440,17 @@ def _rollback_backend_files(attempt: _ApplyAttempt, progress: _ApplyProgress, lo
         return ""
     if not _owns_rollback(attempt, logger):
         return ""
+    # Without the leases, a value equal to the one this apply wrote may be another writer's.
+    try:
+        if progress.resources is not None:
+            progress.resources.renew()
+    except Exception as lease_exc:
+        logger.warning(
+            "Agent candidate %s leaves its backend files as they are: %s",
+            attempt.commit_id,
+            lease_exc,
+        )
+        return f"; the backend files were left as they are, not rolled back: {lease_exc}"
     # Undo only the keys this apply wrote and that still hold its value; a value
     # another writer saved to the same file in the meantime stays in place.
     try:
@@ -435,7 +470,7 @@ def _rollback_backend_files(attempt: _ApplyAttempt, progress: _ApplyProgress, lo
 def _settle_failed(
     attempt: _ApplyAttempt, progress: _ApplyProgress, exc: BaseException, logger: Any
 ) -> None:
-    """Roll back the written files, fail the attempt and release its lease."""
+    """Roll back the written files, fail the attempt and release what it holds."""
     from qdash.common.utils.datetime import now
 
     rollback_error = _rollback_backend_files(attempt, progress, logger)
@@ -447,23 +482,30 @@ def _settle_failed(
             "backend_applied_at": now(),
         }
     )
-    if progress.lease_chip is not None:
-        _repository.release_apply_lock(progress.lease_chip, attempt.commit_id, attempt.token)
+    _release_resources(attempt, progress)
+
+
+def _release_resources(attempt: _ApplyAttempt, progress: _ApplyProgress) -> None:
+    """Release the leases on the backend parameters, then the chip's reservation."""
+    if progress.resources is not None:
+        progress.resources.release()
+    if progress.reserved_chip is not None:
+        _repository.release_apply_lock(progress.reserved_chip, attempt.commit_id, attempt.token)
 
 
 def _finalize_agent_candidate_apply_hook(
     hook_name: str, flow_run: _FlowRunLike, message: str
 ) -> None:
-    """Fail an apply its flow run left unsettled and release the chip's apply lease.
+    """Fail an apply its flow run left unsettled and release its reservation and leases.
 
     The flow's own ``except`` cannot run when the process is killed, so a crashed or
-    cancelled run would otherwise leave the commit ``applying`` and the chip's lease held
+    cancelled run would otherwise leave the commit ``applying`` and the chip reserved
     forever. Only an apply still unsettled is failed, and only the attempt this run was
     dispatched for: its ``dispatch_token``, or, for a deployment registered before the
     token parameter existed, the operation ID recorded when the run was dispatched. A
     newer retry with another token is never touched, and neither is a run of the same
     attempt that recorded itself as the operation (a duplicate run whose own transition
-    failed): the lease is released only when this run failed the apply or owns it.
+    failed): they are released only when this run failed the apply or owns it.
     """
     _logger = logging.getLogger(__name__)
     try:
@@ -509,9 +551,12 @@ def _finalize_agent_candidate_apply_hook(
         if failed != 1 and commit.backend_operation_id != flow_run_id:
             _logger.info("%s: commit %s is owned by another flow run", hook_name, commit_id)
             return
+        MongoBackendApplyLeaseStore().release_holder(
+            agent_apply_holder(commit_id, commit.backend_dispatch_token).holder_id
+        )
         chip_id = _commit_chip_id(project_id, session_id, commit)
         if chip_id:
-            # The lease is keyed by this attempt's token, so a newer retry's lease stays.
+            # The reservation names this attempt's token, so a newer retry's one stays.
             _repository.release_apply_lock(chip_id, commit_id, commit.backend_dispatch_token)
     except Exception:
         _logger.exception("%s failed", hook_name)
@@ -572,13 +617,12 @@ def agent_candidate_apply(
         )
         _settle_applied(attempt, write, git_commit)
     except BaseException as exc:
-        # A cancellation or termination signal also undoes the writes and frees the lease.
+        # A cancellation or termination signal also undoes the writes and frees the chip.
         _settle_failed(attempt, progress, exc, logger)
         logger.exception("Agent candidate backend apply failed")
         raise
 
-    if progress.lease_chip is not None:
-        _repository.release_apply_lock(progress.lease_chip, commit_id, attempt.token)
+    _release_resources(attempt, progress)
     logger.info(
         "Applied agent candidate commit=%s files=%s git=%s",
         commit_id,

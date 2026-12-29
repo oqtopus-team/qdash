@@ -190,6 +190,84 @@ Operational limits:
   visits those records because `partial` is recoverable, while `verify_first=True` avoids
   rewriting already-verified files.
 
+## Multi-step writes of native parameters
+
+Some operations change native parameter files in several steps. Each one holds leases from
+`qdash.repository.backend_apply_lease` for as long as it relies on the files:
+
+| Operation | `chip:<chip_id>` | `config-repository` | Wait | When the wait ends |
+| --- | --- | --- | --- | --- |
+| Agent candidate apply | Exclusive | Shared; exclusive with a GitHub push | 60 s | The apply fails |
+| Manual edit, until its GitHub publication ends | Exclusive | Shared | 10 s | HTTP 409, nothing recorded |
+| Retry of a manual publication | Exclusive | Shared | 10 s | The publication is `failed` |
+| Parameter sync and push of an execution | Exclusive | Exclusive | 120 s | No push; the error is returned |
+| Configuration pull of an execution | None | Exclusive | 60 s | The execution starts without the pull |
+| Session start, from `prepare_for_execution` through `connect` | None | Shared | 630 s | The session fails |
+| Config page save | Exclusive, for the chip directory it writes to | Shared | 10 s | HTTP 409 |
+| Config page pull | None | Exclusive | 10 s | HTTP 409 |
+
+`config-repository` is the configuration checkout. A pull, and the reset after a push, rewrite the
+files of every chip in it, so they hold it exclusively. Operations on single chips share it and do
+not wait for each other. A backend uses the checkout when its `ConfigSyncCapability` names one or,
+without that capability, when its manifest declares a configuration tree.
+
+A lease expires 10 minutes after its last renewal, so a killed holder does not block a resource
+for longer. A holder renews its leases before each step: a publication before each qubit, and a
+manual edit before it writes the files and again before it writes MongoDB. When
+another operation took a lease over, the former holder stops: it writes nothing more, pushes
+nothing, and does not roll its files back, because their values may be the new holder's. The same
+holds when a lease cannot be confirmed, such as while MongoDB is unavailable. A manual
+edit then returns HTTP 409 and is recorded as failed. Each acquisition increments the resource's `fence`.
+
+An agent apply is also reserved from the API request on, in `agent_backend_apply_locks`. The
+reservation admits one agent apply per chip, does not expire while the run is queued, and does not
+exclude other operations.
+
+### Values that are written and published
+
+- An agent apply, reviewed or session-granted, compares the stored parameter with the committed
+  value before and after its write, and is refused when they differ.
+- The sync before a push takes the parameters the execution published and writes the values stored
+  now. It reads each qubit again until its `data_revision` no longer changes, up to three writes.
+- Publishing a manual edit, at once or as a retry, writes the stored values of the edited parameters
+  again and reads the files for the push while the backend still keeps them locked. A session that
+  starts meanwhile cannot put an older value of these parameters into the push.
+
+The sync before a push withholds the files of a parameter that:
+
+- could not be read from MongoDB, or whose export failed;
+- is no longer stored, or is stored without a value (`None` or not finite), because its file still
+  holds an earlier one. A measured `0` is a value and is pushed;
+- kept changing;
+- is not settled. A write settles when its history snapshot is recorded, and is rolled back when that
+  fails (`CalibrationState.unsettled`).
+
+It withholds every parameter file when the task results of the execution cannot be read. It also does
+so when a file has to be withheld but cannot be singled out, because the exporter implements only
+`update()` or `params_file_names` is not configured. In each case the push result carries an `error`
+with the reason, and the calibration note is still pushed.
+
+How much is known about a pushed value depends on the exporter. A `VerifiedParamsUpdater` reads it
+back from the file. For an exporter with only `update()`, QDash relies on the call having succeeded.
+
+Operational limits:
+
+- **Running steps**: native files cannot check a fence, so a step that outlasts its lease is not
+  stopped. The next renewal notices it. What the step wrote stays in the files until the qubit's next
+  session start or export, even when the edit or apply is refused.
+- **Single exports**: the exports of single task results take no lease. They read MongoDB again after
+  each write, as described in [Output outcomes](#output-outcomes), so a file can hold an older value
+  for a moment. A push at that moment publishes it. An export that lands between a push and the reset
+  after it can be reverted in the local file until the qubit's next session start or export.
+- **Other values in a file**: a parameter file holds the values of all qubits. Only the parameters an
+  execution published, or a manual edit changed, are checked before it is pushed.
+- **Pending values**: a task export and the sync at a session start can write a value that is rolled
+  back right after. The next session start corrects it.
+- **Interrupted writes**: a process killed between a write and its history snapshot leaves the
+  parameter unsettled, and its files are withheld until the parameter is written again.
+- **Files of other chips**: a pull can replace them with older values from the repository. The next
+  session start of each qubit corrects them.
+
 ## Coherence Check example
 
 If CheckChevron measures 5.010 GHz while the accepted frequency is 5.000 GHz, a measurement-only

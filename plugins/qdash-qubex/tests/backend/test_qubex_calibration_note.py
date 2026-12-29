@@ -75,7 +75,7 @@ def test_prepare_for_execution_creates_the_qubex_directories(
     store.create_master_note.return_value = {}
     backend = QubexBackend({"classifier_dir": str(classifier_dir)}, calibration_note_store=store)
     monkeypatch.setattr(backend, "ensure_mux_mapping_compatible", MagicMock())
-    monkeypatch.setattr(backend, "_sync_qubit_params_from_db", MagicMock())
+    monkeypatch.setattr(backend, "sync_params_before_connect", MagicMock())
     config = SimpleNamespace(
         username="alice",
         chip_id="chip",

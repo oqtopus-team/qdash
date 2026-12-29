@@ -22,6 +22,7 @@ from qdash.api.schemas.calibration import (
     SeedImportRequest,
     SeedImportResponse,
 )
+from qdash.api.schemas.error import Detail
 from qdash.api.services.calibration_service import CalibrationService
 from qdash.api.services.manual_update_service import ManualUpdateService
 from qdash.api.services.seed_import_service import SeedImportService
@@ -246,6 +247,15 @@ def compare_seed_values(
     "/calibrations/parameters",
     summary="Manually update calibration parameters",
     operation_id="updateCalibrationParameters",
+    responses={
+        409: {
+            "model": Detail,
+            "description": (
+                "Another edit, an agent apply, or a configuration pull or push is changing the "
+                "chip's parameter files; the edit was not applied, retry it"
+            ),
+        }
+    },
 )
 def update_calibration_parameters(
     ctx: EditorProjectContextDep,

@@ -8,16 +8,14 @@ with provenance tracking for audit trail.
 from __future__ import annotations
 
 import logging
-import re
 import uuid
-from contextlib import AbstractContextManager, nullcontext
 from typing import TYPE_CHECKING, Any
 
 import plotly.graph_objects as go
 import plotly.io as pio
 from fastapi import HTTPException
 
-from qdash.api.lib.backend_manifest import chip_params_directory, get_backend_manifest
+from qdash.api.lib.backend_leases import hold_for_request
 from qdash.api.lib.errors import ValidationError
 from qdash.api.schemas.calibration import (
     CalibrationGitHubSync,
@@ -27,6 +25,7 @@ from qdash.api.schemas.calibration import (
     ManualParameterUpdateRequest,
     ManualParameterUpdateResponse,
 )
+from qdash.api.services.backend_parameter_files import BackendParameterFiles, calibration_target
 from qdash.api.services.calibration_github_service import CalibrationGitHubService
 from qdash.common.config.path_resolver import (
     PathOutsideCalibData,
@@ -35,21 +34,18 @@ from qdash.common.config.path_resolver import (
     resolve_served_calib_data_path,
     to_portable_calib_data_paths,
 )
-from qdash.common.config.plugins import get_default_backend
-from qdash.common.errors import AppError
+from qdash.common.errors import AppError, ConflictError
 from qdash.common.plugins import emit_event
 from qdash.common.utils.datetime import now
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.plugin_sdk import ParametersUpdatedEvent
-from qdash.plugin_sdk.qubit import qid_to_label
+from qdash.repository.backend_apply_lease import BackendApplyLeaseLostError, LeaseHolder
 from qdash.repository.calibration_state import (
     CalibrationStateStore,
-    CalibrationTarget,
     CalibrationWriteOptions,
     MongoCalibrationStateStore,
     check_parameters,
 )
-from qdash.repository.chip import MongoChipRepository
 from qdash.repository.filesystem import FilesystemCalibDataSaver
 from qdash.repository.provenance import (
     MongoActivityRepository,
@@ -66,6 +62,8 @@ from qdash.repository.task_result_record import MongoTaskResultRecordRepository
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from qdash.repository.backend_apply_lease import HeldBackendResources
+
 logger = logging.getLogger(__name__)
 
 # Operational parameters an operator may correct from each spectroscopy result.
@@ -75,16 +73,6 @@ _MANUALLY_CORRECTABLE_PARAMETERS: dict[str, frozenset[str]] = {
     "CheckResonatorSpectroscopy": frozenset({"readout_frequency", "readout_amplitude"}),
     "CheckQubitSpectroscopy": frozenset({"control_frequency", "coarse_control_amplitude"}),
 }
-
-
-def _calibration_target(project_id: str, chip_id: str, qid: str) -> CalibrationTarget:
-    """The qubit, or the coupling when ``qid`` names two qubits, a manual edit writes."""
-    return CalibrationTarget(
-        project_id=project_id,
-        chip_id=chip_id,
-        qid=qid,
-        target_type="coupling" if "-" in qid else "qubit",
-    )
 
 
 class ManualUpdateService:
@@ -117,8 +105,11 @@ class ManualUpdateService:
 
         ``backend`` selects the manifest whose configuration tree the edit is written to
         and published from; None means the deployment's default backend.
+
+        The leases on the parameter files are held from before the first record of the edit
+        until its publication, so nothing replaces the files in between. Raises
+        ``ConflictError``, with nothing recorded, when they are not free in time.
         """
-        is_coupling = "-" in request.qid
         source_doc = self._validate_source_task(request, project_id)
         try:
             check_parameters(request.parameters)
@@ -126,6 +117,48 @@ class ManualUpdateService:
             raise ValidationError(str(exc)) from exc
         execution_id = f"manual-edit-{uuid.uuid4().hex[:8]}"
         task_id = f"manual-edit-{uuid.uuid4().hex[:8]}"
+        files = BackendParameterFiles.find(
+            project_id=project_id,
+            chip_id=request.chip_id,
+            qid=request.qid,
+            parameters=request.parameters,
+            backend=backend,
+        )
+        if files is None:
+            return self._update_parameters(
+                request, project_id, username, backend, source_doc, execution_id, task_id
+            )
+        holder = LeaseHolder(
+            holder_id=f"manual-edit:{task_id}", description=f"the manual edit {task_id}"
+        )
+        with hold_for_request(files.claims(), holder) as resources:
+            return self._update_parameters(
+                request,
+                project_id,
+                username,
+                backend,
+                source_doc,
+                execution_id,
+                task_id,
+                files=files,
+                resources=resources,
+            )
+
+    def _update_parameters(
+        self,
+        request: ManualParameterUpdateRequest,
+        project_id: str,
+        username: str,
+        backend: str | None,
+        source_doc: TaskResultHistoryRecord,
+        execution_id: str,
+        task_id: str,
+        *,
+        files: BackendParameterFiles | None = None,
+        resources: HeldBackendResources | None = None,
+    ) -> ManualParameterUpdateResponse:
+        """Record, apply, and publish a validated edit, whose ``files`` are leased."""
+        is_coupling = "-" in request.qid
         start_time = now()
 
         # Create provenance activity
@@ -196,8 +229,7 @@ class ManualUpdateService:
 
             # Persist audit records before applying calibration values. Keep YAML locks held
             # through the database write so a failed commit can restore the original files.
-            with self._backend_update(request, project_id, output_parameters, backend):
-                self._persist_calibration_values(request, project_id, username, output_parameters)
+            self._apply_edit(request, project_id, username, output_parameters, files, resources)
         except Exception as exc:
             try:
                 activity.status = "failed"
@@ -277,7 +309,9 @@ class ManualUpdateService:
             task_id=task_id,
             execution_id=execution_id,
             provenance_activity_id=activity.activity_id,
-            github_sync=CalibrationGitHubService().sync(task_result, backend),
+            github_sync=CalibrationGitHubService(self._calibration_state).sync(
+                task_result, backend, resources=resources
+            ),
         )
 
     def _record_provenance(
@@ -351,7 +385,7 @@ class ManualUpdateService:
         """Delete one current calibration value while retaining historical snapshots."""
         try:
             self._calibration_state.delete_parameter(
-                _calibration_target(project_id, chip_id, qid),
+                calibration_target(project_id, chip_id, qid),
                 parameter_name,
                 CalibrationWriteOptions(username=username, source="manual"),
             )
@@ -382,7 +416,7 @@ class ManualUpdateService:
     def retry_github_sync(
         self, task_id: str, project_id: str, backend: str | None = None
     ) -> CalibrationGitHubSync:
-        """Retry publication of current YAML without applying another calibration edit."""
+        """Retry publication with the values stored now, without another calibration edit."""
         result = self._task_result_records.find_by_name_and_status(
             project_id=project_id,
             task_id=task_id,
@@ -391,30 +425,35 @@ class ManualUpdateService:
         )
         if result is None:
             raise HTTPException(status_code=404, detail="Completed manual edit not found")
-        return CalibrationGitHubService().sync(result, backend)
+        return CalibrationGitHubService(self._calibration_state).sync(result, backend)
 
-    @staticmethod
-    def _backend_update(
+    def _apply_edit(
+        self,
         request: ManualParameterUpdateRequest,
         project_id: str,
+        username: str,
         parameters: dict[str, Any],
-        backend: str | None = None,
-    ) -> AbstractContextManager[None]:
-        """Use the backend's YAML mapping and the same shared files as the workflow worker."""
-        manifest = get_backend_manifest(backend or get_default_backend())
-        if manifest.parameter_yaml_sync is None:
-            return nullcontext()
-        config_base = manifest.config_tree_base()
-        if config_base is None or not manifest.resolve_parameter_yaml_file_names(parameters):
-            return nullcontext()
-        if not re.fullmatch(r"[a-zA-Z0-9_-]+", request.chip_id):
-            raise HTTPException(status_code=400, detail="Invalid chip ID")
-        chip = MongoChipRepository().find_by_id(project_id=project_id, chip_id=request.chip_id)
-        if chip is None:
-            raise HTTPException(status_code=404, detail="Chip not found in this project")
-        label = "-".join(qid_to_label(qid, chip.size) for qid in request.qid.split("-"))
-        params_dir = chip_params_directory(manifest, config_base, request.chip_id)
-        return manifest.apply_parameter_yaml_update(params_dir, request.qid, label, parameters)
+        files: BackendParameterFiles | None,
+        resources: HeldBackendResources | None,
+    ) -> None:
+        """Write the edit to the backend's files, if any, and to the calibration database.
+
+        The leases are renewed right before each of the two writes. Raises ``ConflictError``
+        when another operation took them over: its values are newer than the ones this edit
+        was based on.
+        """
+        if files is None or resources is None:
+            self._persist_calibration_values(request, project_id, username, parameters)
+            return
+        try:
+            resources.renew()
+            with files.updated(parameters, resources):
+                resources.renew()
+                self._persist_calibration_values(request, project_id, username, parameters)
+        except BackendApplyLeaseLostError as exc:
+            raise ConflictError(
+                f"{exc}. The edit was not stored; review the current value and try again."
+            ) from exc
 
     def _persist_calibration_values(
         self,
@@ -425,7 +464,7 @@ class ManualUpdateService:
     ) -> None:
         """Write the edited values; the store reverts them if the history snapshot fails."""
         self._calibration_state.apply_parameters(
-            _calibration_target(project_id, request.chip_id, request.qid),
+            calibration_target(project_id, request.chip_id, request.qid),
             parameters,
             CalibrationWriteOptions(username=username, source="manual"),
         )

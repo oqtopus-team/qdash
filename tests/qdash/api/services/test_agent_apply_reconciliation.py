@@ -20,6 +20,12 @@ from qdash.dbmodel.calibration.agent_session import (
     AgentCandidateCommitDocument,
 )
 from qdash.repository.agent_parameter_state import acquire_backend_apply_lock
+from qdash.repository.backend_apply_lease import (
+    BACKEND_APPLY_LEASE_TTL,
+    MongoBackendApplyLeaseStore,
+    ResourceClaim,
+    agent_apply_holder,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -94,6 +100,12 @@ def test_the_sweep_settles_an_apply_whose_worker_was_oom_killed(init_db: Any) ->
     """Prefect reports the run crashed, but no hook ran: the sweep fails it and frees the chip."""
     flow_run_id = str(uuid4())
     _stuck_apply(backend_status="applying", operation_id=flow_run_id, requested_ago=600)
+    files = MongoBackendApplyLeaseStore()
+    commit = _saved()
+    holder = agent_apply_holder(commit.commit_id, commit.backend_dispatch_token)
+    assert (
+        files.try_acquire(ResourceClaim("chip:chip-1"), holder, BACKEND_APPLY_LEASE_TTL) is not None
+    )
 
     CalibrationSessionLifecycle(
         read_flow_states=_prefect({flow_run_id: "CRASHED"}),
@@ -106,6 +118,9 @@ def test_the_sweep_settles_an_apply_whose_worker_was_oom_killed(init_db: Any) ->
     assert "crashed" in saved.backend_error
     assert saved.backend_applied_at is not None
     assert _leases() == 0
+    assert (
+        files.try_acquire(ResourceClaim("chip:chip-1"), holder, BACKEND_APPLY_LEASE_TTL) is not None
+    )
 
 
 @pytest.mark.parametrize(
@@ -214,9 +229,11 @@ def test_a_lease_left_by_an_interrupted_release_is_freed_by_the_next_sweep(
 
 
 def test_a_lease_of_an_unsettled_apply_is_never_released_as_orphaned(init_db: Any) -> None:
-    from qdash.api.services.calibration_session.apply_reconciliation import release_orphaned_leases
+    from qdash.api.services.calibration_session.apply_reconciliation import (
+        release_orphaned_reservations,
+    )
 
     _stuck_apply(backend_status="applying", operation_id=str(uuid4()), requested_ago=0)
 
-    assert release_orphaned_leases() == []
+    assert release_orphaned_reservations() == []
     assert _leases() == 1

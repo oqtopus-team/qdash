@@ -7,10 +7,31 @@ import pytest
 
 from qdash.dbmodel.calibration.agent_session import AgentCandidateCommitDocument
 from qdash.plugin_sdk import VerifiedParamsUpdater
+from qdash.repository.backend_apply_lease import (
+    BACKEND_APPLY_LEASE_TTL,
+    LeaseHolder,
+    MongoBackendApplyLeaseStore,
+    ResourceClaim,
+    agent_apply_holder,
+)
 from qdash.workflow.backends.adapters import backend_params_updater
 from qdash.workflow.service._internal.flows import agent_candidate_apply_flow
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
+
+
+def _store_qubit(data: dict[str, object]) -> None:
+    from qdash.datamodel.system_info import SystemInfoModel
+    from qdash.dbmodel.hardware.qubit import QubitDocument
+
+    QubitDocument(
+        project_id="project-1",
+        username="tester",
+        qid="Q00",
+        chip_id="chip-1",
+        data=data,
+        system_info=SystemInfoModel(),
+    ).insert()
 
 
 @pytest.mark.parametrize("missing", [False, True])
@@ -18,6 +39,7 @@ def test_agent_candidate_apply_uses_audited_snapshot_and_verifies(
     init_db, monkeypatch, tmp_path, missing
 ) -> None:
     """The worker reads the committed value, updates mapped files, and records verification."""
+    _store_qubit({"drive_amplitude": {"value": 0.12}})
     commit = AgentCandidateCommitDocument(
         commit_id="commit-1",
         session_id="session-1",
@@ -90,6 +112,7 @@ def test_versioned_apply_fails_before_file_write_without_github_credentials(
     init_db, monkeypatch, tmp_path
 ) -> None:
     """Versioned production apply performs credential preflight before mutation."""
+    _store_qubit({"drive_amplitude": {"value": 0.12}})
     AgentCandidateCommitDocument(
         commit_id="commit-2",
         session_id="session-1",
@@ -197,6 +220,7 @@ def test_agent_candidate_apply_aborts_when_transition_guard_is_lost(init_db, mon
 def test_agent_candidate_apply_restores_yaml_when_verification_fails(
     init_db, monkeypatch, tmp_path
 ) -> None:
+    _store_qubit({"drive_amplitude": {"value": 0.12}})
     _insert_commit("commit-rollback", "queued")
     params_dir = tmp_path / "params"
     params_dir.mkdir()
@@ -255,17 +279,7 @@ SNAPSHOT = {"value": 0.12, "task_id": "task-1"}
 
 def _granted_apply_setup(monkeypatch, tmp_path, *, stored: dict[str, object] | None = None):
     """A queued session-granted apply whose value the qubit stores, and its params file."""
-    from qdash.datamodel.system_info import SystemInfoModel
-    from qdash.dbmodel.hardware.qubit import QubitDocument
-
-    QubitDocument(
-        project_id="project-1",
-        username="tester",
-        qid="Q00",
-        chip_id="chip-1",
-        data={"drive_amplitude": dict(stored if stored is not None else SNAPSHOT)},
-        system_info=SystemInfoModel(),
-    ).insert()
+    _store_qubit({"drive_amplitude": dict(stored if stored is not None else SNAPSHOT)})
     AgentCandidateCommitDocument(
         commit_id="commit-granted",
         session_id="session-1",
@@ -391,6 +405,111 @@ def test_a_granted_apply_of_a_value_no_longer_stored_writes_nothing(
     assert saved.backend_status == "failed"
     assert params_file.read_text() == "data:\n  Q00: 0.1\n"
     assert _lock_count() == 0
+
+
+def test_a_reviewed_apply_of_a_value_replaced_since_writes_nothing(
+    init_db, monkeypatch, tmp_path
+) -> None:
+    """A person's approval covers the committed value, not overwriting a newer one."""
+    _, params_file = _granted_apply_setup(
+        monkeypatch, tmp_path, stored={"value": 0.2, "task_id": "manual"}
+    )
+    AgentCandidateCommitDocument.get_collection().update_one(
+        {"commit_id": "commit-granted"}, {"$set": {"backend_authority": "reviewed"}}
+    )
+    with pytest.raises(RuntimeError, match="before the write"):
+        _run_granted()
+    assert _saved_granted().backend_status == "failed"
+    assert params_file.read_text() == "data:\n  Q00: 0.1\n"
+
+
+def _chip_is_free() -> bool:
+    lease = MongoBackendApplyLeaseStore().try_acquire(
+        ResourceClaim("chip:chip-1"), LeaseHolder("probe", "a probe"), BACKEND_APPLY_LEASE_TTL
+    )
+    return lease is not None
+
+
+def test_an_apply_waits_for_the_backend_parameters_and_then_fails(
+    init_db, monkeypatch, tmp_path
+) -> None:
+    _, params_file = _granted_apply_setup(monkeypatch, tmp_path)
+    monkeypatch.setattr(agent_candidate_apply_flow, "_RESOURCE_WAIT_SECONDS", 0.0)
+    MongoBackendApplyLeaseStore().try_acquire(
+        ResourceClaim("chip:chip-1"),
+        LeaseHolder("m", "the manual edit m-1"),
+        BACKEND_APPLY_LEASE_TTL,
+    )
+
+    with pytest.raises(RuntimeError, match="used by the manual edit m-1"):
+        _run_granted()
+
+    assert _saved_granted().backend_status == "failed"
+    assert params_file.read_text() == "data:\n  Q00: 0.1\n"
+    assert _lock_count() == 0
+    assert not _chip_is_free()
+
+
+def test_an_apply_whose_lease_was_taken_over_never_reverts_the_new_holders_value(
+    init_db, monkeypatch, tmp_path
+) -> None:
+    """The replacement accepts the very value the old apply wrote, so they look the same."""
+    backend, params_file = _granted_apply_setup(monkeypatch, tmp_path)
+
+    def expire_and_accept_the_same_value() -> None:
+        MongoBackendApplyLeaseStore().release_holder("agent-apply:commit-granted:token-granted")
+        assert _chip_is_free()
+        _ordinary_yaml_write(backend, "Q00", 0.12)
+
+    _interleave_after_apply(monkeypatch, backend, expire_and_accept_the_same_value)
+    with pytest.raises(RuntimeError, match="taken over"):
+        _run_granted()
+
+    saved = _saved_granted()
+    assert saved.backend_status == "failed"
+    assert "left as they are, not rolled back" in saved.backend_error
+    assert params_file.read_text() == "data:\n  Q00: 0.12\n"
+    # The failed apply leaves the new holder's lease alone.
+    assert not _chip_is_free()
+
+
+@pytest.mark.parametrize(("push", "mode"), [(False, "shared"), (True, "exclusive")])
+def test_an_apply_uses_the_whole_checkout_only_to_push(
+    init_db, monkeypatch, tmp_path, push, mode
+) -> None:
+    """Sessions of other chips keep starting while an apply writes one chip's files."""
+    _granted_apply_setup(monkeypatch, tmp_path)
+    claims: list[tuple[ResourceClaim, ...]] = []
+
+    def refuse(requested, _holder, **_kwargs):
+        claims.append(tuple(requested))
+        raise RuntimeError("stop here")
+
+    monkeypatch.setattr(agent_candidate_apply_flow, "hold_backend_resources", refuse)
+    with pytest.raises(RuntimeError, match="stop here"):
+        _run_granted(push_to_github=push)
+
+    assert claims == [(ResourceClaim("chip:chip-1"), ResourceClaim("config-repository", mode))]
+
+
+def test_a_finished_apply_frees_the_backend_parameters(init_db, monkeypatch, tmp_path) -> None:
+    _granted_apply_setup(monkeypatch, tmp_path)
+    _run_granted()
+    assert _chip_is_free()
+
+
+def test_a_terminal_hook_frees_the_backend_parameters_of_a_killed_apply(init_db) -> None:
+    _insert_commit("commit-stuck", "applying")
+    holder = agent_apply_holder("commit-stuck", "token-1")
+    MongoBackendApplyLeaseStore().try_acquire(
+        ResourceClaim("chip:chip-1"), holder, BACKEND_APPLY_LEASE_TTL
+    )
+
+    agent_candidate_apply_flow._on_apply_crashed(
+        None, _flow_run("commit-stuck", dispatch_token="token-1"), None
+    )
+
+    assert _chip_is_free()
 
 
 def _interleave_after_apply(monkeypatch, backend, write_between) -> None:

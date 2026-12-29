@@ -2,21 +2,40 @@
 
 An owner runtime publishes its Execution once it completes. Parallel strategies run
 isolated child sessions whose in-memory calib_data never reaches the owner, so the
-owner first rebuilds calib_data from completed task results, syncs it into the
-backend params YAML files, and pushes only the files this execution touched.
+owner first rebuilds calib_data from completed task results. That says which parameters this
+execution published; their values come from the calibration database, which may hold newer
+ones by now. The owner syncs them into the backend params YAML files and pushes only the files
+this execution touched, holding the backend's leases for both steps.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Final
 
-from qdash.plugin_sdk import ParameterModel, VerifiedParamsUpdater
+from qdash.plugin_sdk import ParameterModel
+from qdash.repository.backend_apply_lease import (
+    BackendApplyLeaseLostError,
+    BackendApplyLeaseStore,
+    HeldBackendResources,
+    LeaseHolder,
+    MongoBackendApplyLeaseStore,
+    chip_claims,
+    hold_backend_resources,
+)
+from qdash.repository.calibration_state import (
+    CalibrationStateStore,
+    MongoCalibrationStateStore,
+)
 from qdash.workflow.backends.adapters import backend_params_updater
-from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
+from qdash.workflow.service._internal.runtime.params_sync import ParamsSync
+from qdash.workflow.service.github import ConfigFileType, GitHubIntegration, GitHubPushConfig
 
 PublishedOutputKeys = set[tuple[str, str]]
 """``(task_id, published parameter name)`` of outputs a completed task wrote to the database."""
+
+# How long a publication waits for another transaction on the backend's parameters.
+_RESOURCE_WAIT_SECONDS: Final = 120.0
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import BaseBackend
@@ -39,80 +58,156 @@ class PublicationContext:
     execution_id: str | None
     push_config: GitHubPushConfig
     github_integration: GitHubIntegration | None
+    calibration_state: CalibrationStateStore = field(default_factory=MongoCalibrationStateStore)
+    leases: BackendApplyLeaseStore = field(default_factory=MongoBackendApplyLeaseStore)
 
 
 def push_to_github_if_configured(
     context: PublicationContext, logger: Any, push_to_github: bool | None
 ) -> GitHubPushResultsDict | None:
     """Push results to GitHub if configured."""
-    record = context.record
     should_push = push_to_github if push_to_github is not None else context.push_config.enabled
     if not should_push:
         return None
 
-    push_config = sync_backend_params_before_push(context, logger)
-    if GitHubIntegration.check_credentials() and context.github_integration is not None:
+    try:
+        # A push resets the whole checkout, so it excludes every other user of it.
+        resources = hold_backend_resources(
+            chip_claims(context.chip_id, repository="exclusive"),
+            LeaseHolder(
+                holder_id=f"publication:{context.execution_id}",
+                description=f"the publication of execution {context.execution_id}",
+            ),
+            wait_seconds=_RESOURCE_WAIT_SECONDS,
+            store=context.leases,
+        )
+    except Exception as e:
+        logger.exception("Skipping the GitHub push")
+        return {"error": str(e)}
+    with resources:
         try:
-            push_results = context.github_integration.push_files(push_config)
-            if push_results:
-                # ExecutionNote types this field as dict[str, Any], which a TypedDict is not.
-                record.note.github_push_results = dict(push_results)
-                record.save()
-                logger.info("GitHub push completed: %s", push_results)
-        except Exception as e:
-            logger.exception("Failed to push to GitHub")
+            synced = sync_backend_params_before_push(context, logger, resources)
+        except BackendApplyLeaseLostError as e:
+            logger.exception("Stopped the params sync and skipped the GitHub push")
             return {"error": str(e)}
-        return push_results
-    logger.warning("GitHub credentials not configured, skipping push")
-    return None
+        return _push(context, logger, resources, synced)
 
 
-def sync_backend_params_before_push(context: PublicationContext, logger: Any) -> GitHubPushConfig:
+def _push(
+    context: PublicationContext,
+    logger: Any,
+    resources: HeldBackendResources,
+    synced: SyncedPush,
+) -> GitHubPushResultsDict | None:
+    """Push the files ``synced`` allows, while ``resources`` are held."""
+    record = context.record
+    if not GitHubIntegration.check_credentials() or context.github_integration is None:
+        logger.warning("GitHub credentials not configured, skipping push")
+        return None
+    try:
+        resources.renew()
+        push_results = context.github_integration.push_files(synced.push_config)
+        if synced.problem is not None:
+            push_results["error"] = synced.problem
+        if push_results:
+            # ExecutionNote types this field as dict[str, Any], which a TypedDict is not.
+            record.note.github_push_results = dict(push_results)
+            record.save()
+            logger.info("GitHub push completed: %s", push_results)
+    except Exception as e:
+        logger.exception("Failed to push to GitHub")
+        return {"error": str(e)}
+    return push_results
+
+
+@dataclass(frozen=True)
+class SyncedPush:
+    """What may be pushed after a sync, and why something is withheld, if anything is."""
+
+    push_config: GitHubPushConfig
+    problem: str | None = None
+
+
+def sync_backend_params_before_push(
+    context: PublicationContext, logger: Any, resources: HeldBackendResources
+) -> SyncedPush:
     """Sync recent calibration results into backend YAML params prior to GitHub push.
 
-    Returns the push configuration for this execution. ``params_file_names`` is
-    narrowed to the files this execution touched on a copy, because run
-    steps share ``context.push_config``: narrowing it in place would leave
-    later steps with only the files an earlier step touched.
-    """
-    record = context.record
-    published = merge_task_result_calib_data_before_push(context, logger)
-    if context.backend is None:
-        return context.push_config
-    updater_instance = backend_params_updater(context.backend, context.chip_id)
-    if updater_instance is None:
-        return context.push_config
+    What this execution published decides which parameters are synced, and the calibration
+    database decides their values; see :class:`ParamsSync`. A file that may hold an outdated
+    value is withheld from the push. When it is unknown which ones may, or ``params_file_names``
+    is None and so names no file to leave out, every params file is.
 
-    push_candidate_files: set[str] = set()
-    for qid, all_params in record.calib_data.qubit.items():
+    ``params_file_names`` is narrowed to the files this execution touched on a copy, because
+    run steps share ``context.push_config``: narrowing it in place would leave later steps
+    with only the files an earlier step touched.
+
+    Raises
+    ------
+    BackendApplyLeaseLostError
+        ``resources`` were taken over during the sync, so nothing may be written or pushed.
+    """
+    push_config = context.push_config
+    published = merge_task_result_calib_data_before_push(context, logger)
+    if published is None and context.execution_id not in (None, ""):
+        # Without the history it is unknown which parameters the execution published.
+        problem = (
+            "Withheld every params file from the push: the task results of execution "
+            f"{context.execution_id} could not be read"
+        )
+        logger.warning(problem)
+        return SyncedPush(_without_params(push_config), problem)
+    if context.backend is None:
+        return SyncedPush(push_config)
+    updater = backend_params_updater(context.backend, context.chip_id)
+    if updater is None:
+        return SyncedPush(push_config)
+
+    publishable: dict[str, dict[str, Any]] = {}
+    for qid, all_params in context.record.calib_data.qubit.items():
         if "-" in qid:
             continue
         params = _publishable_params(context.execution_id, qid, all_params, published, logger)
-        if not params:
-            continue
-        if isinstance(updater_instance, VerifiedParamsUpdater):
-            # Task-time updates may already have written these files, leaving no change to report.
-            push_candidate_files.update(updater_instance.target_files(params))
-        try:
-            push_candidate_files.update(updater_instance.update(qid, params))
-        except Exception as exc:
-            logger.warning("Failed to sync params for qid=%s: %s", qid, exc)
+        if params:
+            publishable[qid] = params
+    result = ParamsSync(
+        context.calibration_state,
+        updater,
+        resources,
+        project_id=context.project_id,
+        chip_id=context.chip_id,
+    ).run(publishable)
 
-    configured_param_files = context.push_config.params_file_names
-    if configured_param_files is None:
-        return context.push_config
-    skipped_files = sorted(set(configured_param_files) - push_candidate_files)
-    if skipped_files:
-        logger.info(
-            "Skipping params files not touched by this calibration: %s",
-            ", ".join(skipped_files),
-        )
-    return context.push_config.model_copy(
+    problem: str | None = None
+    if result.every_file_withheld or result.withheld:
+        withheld = "every params file"
+        if not result.every_file_withheld and push_config.params_file_names is not None:
+            withheld = ", ".join(sorted(result.withheld))
+        problem = f"Withheld {withheld} from the push: {'; '.join(result.problems)}"
+        logger.warning(problem)
+    elif result.problems:
+        logger.warning("Not synced to any params file: %s", "; ".join(result.problems))
+
+    configured = push_config.params_file_names
+    if result.every_file_withheld or (configured is None and result.withheld):
+        return SyncedPush(_without_params(push_config), problem)
+    if configured is None:
+        return SyncedPush(push_config)
+    skipped = sorted(set(configured) - result.files - result.withheld)
+    if skipped:
+        logger.info("Skipping params files not touched by this calibration: %s", ", ".join(skipped))
+    names = [file_name for file_name in configured if file_name in result.files]
+    return SyncedPush(push_config.model_copy(update={"params_file_names": names}), problem)
+
+
+def _without_params(push_config: GitHubPushConfig) -> GitHubPushConfig:
+    """``push_config`` for a push of everything but the params files."""
+    return push_config.model_copy(
         update={
-            "params_file_names": [
-                file_name
-                for file_name in configured_param_files
-                if file_name in push_candidate_files
+            "file_types": [
+                file_type
+                for file_type in push_config.file_types
+                if file_type != ConfigFileType.ALL_PARAMS
             ]
         }
     )
@@ -139,11 +234,11 @@ def _publishable_params(
     A failed, rejected, or staged result must never reach the params YAML files,
     even if it was left in calib_data. An entry produced by one of this
     execution's tasks syncs only when that task's result history shows it as a
-    completed, database-updated output. If that history could not be read
-    (``published`` is None), such entries are withheld. Entries from other
-    executions or without producer metadata are kept.
+    completed, database-updated output. Entries from other executions or without
+    producer metadata are kept, and so is every entry without an execution
+    (``published`` is None).
     """
-    if execution_id is None or execution_id == "":
+    if execution_id is None or execution_id == "" or published is None:
         return params
     kept: dict[str, Any] = {}
     for name, parameter in params.items():
@@ -151,7 +246,7 @@ def _publishable_params(
         if (
             producer_execution_id == execution_id
             and producer_task_id
-            and (published is None or (producer_task_id, name) not in published)
+            and (producer_task_id, name) not in published
         ):
             logger.warning(
                 "Not syncing %s for qid=%s: task %s did not publish it to the database",

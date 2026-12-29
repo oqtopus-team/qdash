@@ -1,9 +1,10 @@
 import logging
-from collections.abc import Generator
+import threading
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 from unittest.mock import Mock, patch
 
 import plotly.graph_objects as go
@@ -20,22 +21,46 @@ from qdash.api.lib.backend_manifest import (
     clear_backend_manifest_cache,
     register_backend_manifest,
 )
+from qdash.api.lib.errors import ConflictError
 from qdash.api.lib.errors import ValidationError as InvalidRequestError
 from qdash.api.lib.project import get_project_context_editor
 from qdash.api.routers.calibration import router as calibration_router
 from qdash.api.schemas.calibration import ManualParameterUpdateRequest
+from qdash.api.services.backend_parameter_files import BackendParameterFiles
+from qdash.api.services.calibration_github_service import CalibrationGitHubService
+from qdash.api.services.file_service import FileService
 from qdash.api.services.manual_update_service import ManualUpdateService
 from qdash.common.config.path_resolver import to_portable_calib_data_paths
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.dbmodel.calibration.backend_apply_lease import BackendApplyLeaseDocument
 from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.dbmodel.hardware.chip import ChipDocument
 from qdash.dbmodel.hardware.coupling import CouplingDocument
 from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.dbmodel.hardware.qubit_history import QubitHistoryDocument
 from qdash.dbmodel.provenance.provenance import ActivityDocument, ParameterVersionDocument
-from qdash.plugin_sdk import ConfigTreeSpec, ParameterYamlSyncSpec, SeedImportSpec
+from qdash.plugin_sdk import (
+    ConfigSyncCapability,
+    ConfigTreeSpec,
+    ParameterYamlSyncSpec,
+    SeedImportSpec,
+)
+from qdash.repository.backend_apply_lease import (
+    BACKEND_APPLY_LEASE_TTL,
+    BackendApplyLeaseLostError,
+    LeaseHolder,
+    MongoBackendApplyLeaseStore,
+    ResourceClaim,
+)
+from qdash.repository.calibration_state import (
+    CalibrationTarget,
+    CalibrationWriteOptions,
+    MongoCalibrationStateStore,
+)
 from qdash.repository.calibration_state import mongo as calibration_state_mongo
+from qdash.repository.plugin_services import ensure_server_services
 from qdash.repository.provenance import MongoParameterVersionRepository
+from qdash_qubex.backend import QubexBackend
 
 
 @pytest.fixture(autouse=True)
@@ -423,7 +448,7 @@ def manual_backend(tmp_path, init_db, monkeypatch):
     """Use real service/repository code with in-memory MongoDB and temporary YAML."""
     monkeypatch.setenv("CONFIG_PATH", str(tmp_path))
     monkeypatch.setattr(
-        "qdash.api.services.manual_update_service.get_default_backend", lambda: "qubex"
+        "qdash.api.services.backend_parameter_files.get_default_backend", lambda: "qubex"
     )
     ChipDocument(
         project_id="project",
@@ -489,25 +514,420 @@ def test_manual_edit_pushes_after_local_commit_and_keeps_values_on_failure(
     assert history.note["concurrent_note"] == "keep me"
 
 
-def test_retry_publishes_current_yaml_without_another_edit(manual_backend, monkeypatch):
+@pytest.fixture
+def pushes(monkeypatch):
+    """GitHub publication enabled; collects the files of every push."""
+    pushed: list[dict[str, bytes]] = []
+
+    def push(files, _message, branch):
+        assert branch == "main"
+        pushed.append(files)
+        return "abc123"
+
+    service = "qdash.api.services.calibration_github_service"
+    monkeypatch.setattr(f"{service}.config_github_credentials_available", lambda: True)
+    monkeypatch.setattr(f"{service}.push_config_files", push)
+    monkeypatch.setattr(f"{service}._SETTLE_SECONDS", 0.0)
+    return pushed
+
+
+CHECKOUT = ResourceClaim("config-repository", "exclusive")
+READOUT_YAML = "16Q/params/readout_frequency.yaml"
+
+
+def _take(claim: ResourceClaim, description: str = "another writer") -> object:
+    return MongoBackendApplyLeaseStore().try_acquire(
+        claim, LeaseHolder("other", description), BACKEND_APPLY_LEASE_TTL
+    )
+
+
+def _client(service: ManualUpdateService) -> TestClient:
+    app = FastAPI()
+    register_error_handlers(app)
+    app.include_router(calibration_router)
+    app.dependency_overrides[get_manual_update_service] = lambda: service
+    app.dependency_overrides[get_project_context_editor] = lambda: SimpleNamespace(
+        project_id="project", user=SimpleNamespace(username="tester")
+    )
+    return TestClient(app)
+
+
+@pytest.mark.parametrize("claim", [CHECKOUT, ResourceClaim("chip:16Q")], ids=["pull", "apply"])
+def test_an_edit_of_files_in_use_is_an_http_409_and_records_nothing(
+    manual_backend, monkeypatch, claim
+):
+    service, path = manual_backend
+    before = path.read_text()
+    monkeypatch.setattr("qdash.api.lib.backend_leases.REQUEST_WAIT_SECONDS", 0.0)
+    _take(claim, "the backend apply of commit c-1")
+
+    response = _client(service).patch("/calibrations/parameters", json=_request().model_dump())
+
+    assert response.status_code == 409
+    assert "commit c-1" in response.json()["detail"]
+    assert path.read_text() == before
+    assert _qubit_data()["readout_frequency"]["value"] == 9.0
+    # A waiting edit must never show up as a completed one.
+    assert TaskResultHistoryDocument.find_one({"name": "ManualParameterEdit"}).run() is None
+    assert ActivityDocument.find_one({"task_name": "ManualParameterEdit"}).run() is None
+
+
+def test_an_edit_keeps_the_checkout_until_its_publication(manual_backend, monkeypatch, pushes):
+    """A checkout reset between the edit and its push would publish the older file."""
+    service, path = manual_backend
+    reset: list[object] = []
+
+    def reset_the_checkout(_event: object) -> None:
+        lease = _take(CHECKOUT)
+        reset.append(lease)
+        if lease is not None:
+            path.write_text("data:\n  Q04: 9.0\n")
+
+    monkeypatch.setattr("qdash.api.services.manual_update_service.emit_event", reset_the_checkout)
+
+    result = service.update_parameters(_request(), "project", "tester")
+
+    assert reset == [None]
+    assert result.github_sync.status == "synced"
+    assert [files.keys() for files in pushes] == [{READOUT_YAML}]
+    assert b"Q04: 10.123" in pushes[0][READOUT_YAML]
+    # Everything is free for the next writer.
+    assert _take(CHECKOUT) is not None
+    assert _take(ResourceClaim("chip:16Q")) is not None
+
+
+def test_an_edit_whose_lease_was_taken_over_is_not_published(manual_backend, monkeypatch, pushes):
+    service, _ = manual_backend
+
+    def take_over(event: Any) -> None:
+        [document] = BackendApplyLeaseDocument.find({"resource_key": "config-repository"}).run()
+        MongoBackendApplyLeaseStore().release_holder(document.shared[0].holder_id)
+        assert _take(CHECKOUT) is not None
+
+    monkeypatch.setattr("qdash.api.services.manual_update_service.emit_event", take_over)
+
+    result = service.update_parameters(_request(), "project", "tester")
+
+    assert result.github_sync.status == "failed"
+    assert pushes == []
+
+
+def test_a_starting_session_cannot_slip_an_older_value_into_a_publication(
+    manual_backend, monkeypatch, pushes
+):
+    """It shares the checkout and read the calibration before the edit committed."""
+    service, path = manual_backend
+    # The session's params updater reads its settings through them.
+    ensure_server_services()
+    session = QubexBackend(
+        {
+            "project_id": "project",
+            "chip_id": "16Q",
+            "qids": ["4"],
+            "params_dir": str(path.parent),
+        }
+    )
+    read = threading.Event()
+    committed = threading.Event()
+    written = threading.Event()
+    published = threading.Event()
+    reads: list[float] = []
+
+    class Provider:
+        def get_qubit_calibration_data(self, _qid: str) -> dict[str, Any]:
+            if reads:
+                # The session wrote what it had read; it reads again only after the push.
+                written.set()
+                assert published.wait(10)
+            data = dict(_qubit_data())
+            reads.append(data["readout_frequency"]["value"])
+            if len(reads) == 1:
+                read.set()
+                assert committed.wait(10)
+            return data
+
+        def get_coupling_calibration_data(self, _qid: str) -> dict[str, Any]:
+            return {}
+
+    session.bind_calibration_data_provider(cast("Any", Provider()))
+    thread = threading.Thread(target=session.sync_params_before_connect, kwargs={"chip_id": "16Q"})
+
+    def let_the_session_write(_event: object) -> None:
+        # Between the commit of the edit and its publication.
+        assert _take(ResourceClaim("config-repository", "shared")) is not None
+        committed.set()
+        assert written.wait(10)
+        assert "Q04: 9.0" in path.read_text()
+
+    monkeypatch.setattr(
+        "qdash.api.services.manual_update_service.emit_event", let_the_session_write
+    )
+    thread.start()
+    assert read.wait(10)
+
+    result = service.update_parameters(_request(), "project", "tester")
+    published.set()
+    thread.join(10)
+
+    assert result.github_sync.status == "synced"
+    assert b"Q04: 10.123" in pushes[0][READOUT_YAML]
+    assert reads[0] == 9.0
+    assert "Q04: 10.123" in path.read_text()
+
+
+def _replace_holder(path: Path) -> None:
+    """The edit's leases expire, and another operation takes over and accepts 11.5."""
+    [document] = BackendApplyLeaseDocument.find({"resource_key": "chip:16Q"}).run()
+    MongoBackendApplyLeaseStore().release_holder(document.holder_id)
+    assert _take(ResourceClaim("chip:16Q")) is not None
+    _store(11.5)
+    path.write_text("data:\n  Q04: 11.5\n")
+
+
+def _assert_refused_edit_left(stored: float) -> None:
+    assert _qubit_data()["readout_frequency"]["value"] == stored
+    history = TaskResultHistoryDocument.find_one({"name": "ManualParameterEdit"}).run()
+    assert history is not None
+    assert history.status == "failed"
+
+
+def test_an_edit_never_writes_after_another_holder_replaced_it(manual_backend, monkeypatch, pushes):
+    service, path = manual_backend
+    records = service._task_result_records
+    insert = records.insert
+
+    def insert_then_expire(record: Any) -> None:
+        insert(record)
+        _replace_holder(path)
+
+    monkeypatch.setattr(records, "insert", insert_then_expire)
+    # The files are not even written for a moment.
+    monkeypatch.setattr(
+        BackendParameterFiles, "updated", Mock(side_effect=AssertionError("wrote the files"))
+    )
+
+    with pytest.raises(ConflictError, match=r"taken over.*not stored") as refused:
+        service.update_parameters(_request(), "project", "tester")
+
+    assert refused.value.status_code == 409
+    assert "Q04: 11.5" in path.read_text()
+    _assert_refused_edit_left(11.5)
+    assert pushes == []
+
+
+def _save_on_config_page(path: Path, content: str) -> None:
+    """The leases of the current holder expire, and a save on the Config page follows."""
+    [document] = BackendApplyLeaseDocument.find({"resource_key": "chip:16Q"}).run()
+    MongoBackendApplyLeaseStore().release_holder(document.holder_id)
+    root = path.parents[2]
+    FileService(config_base_path=root, lease_checkout=True).save_file_content(
+        path.relative_to(root).as_posix(), content
+    )
+
+
+def _during_update(monkeypatch, call: int, action: Callable[[], None]) -> None:
+    """Run ``action`` once the ``call``-th update wrote the files, before the caller goes on."""
+    updated = BackendParameterFiles.updated
+    calls: list[object] = []
+
+    @contextmanager
+    def update_then_act(files: BackendParameterFiles, parameters: Any, resources: Any) -> Any:
+        with updated(files, parameters, resources):
+            calls.append(parameters)
+            if len(calls) == call:
+                action()
+            yield
+
+    monkeypatch.setattr(BackendParameterFiles, "updated", update_then_act)
+
+
+@pytest.mark.parametrize("saved", [11.5, 10.123], ids=["another value", "the same value"])
+@pytest.mark.parametrize("failure", ["lease", "database"])
+def test_a_refused_edit_never_reverts_the_save_of_a_new_holder(
+    manual_backend, monkeypatch, pushes, saved, failure
+):
+    """The save does not wait for the backend's file locks, so it can land between the writes."""
+    service, path = manual_backend
+    content = f"data:\n  Q04: {saved}\n"
+
+    def save() -> None:
+        _save_on_config_page(path, content)
+
+    if failure == "lease":
+        _during_update(monkeypatch, 1, save)
+        expected: type[Exception] = ConflictError
+    else:
+
+        def save_then_fail(*_args: Any) -> None:
+            save()
+            raise RuntimeError("db down")
+
+        monkeypatch.setattr(service, "_persist_calibration_values", save_then_fail)
+        expected = RuntimeError
+
+    with pytest.raises(expected):
+        service.update_parameters(_request(), "project", "tester")
+
+    assert path.read_text() == content
+    _assert_refused_edit_left(9.0)
+    assert pushes == []
+
+
+@pytest.mark.parametrize("failure", ["lost lease", "other error"])
+def test_a_failed_update_is_not_reverted_when_the_leases_cannot_be_confirmed(
+    manual_backend, failure
+):
+    """MongoDB is unavailable, so a new holder may have written the files unnoticed."""
+    _, path = manual_backend
+    files = BackendParameterFiles.find(
+        project_id="project",
+        chip_id="16Q",
+        qid="4",
+        parameters={"readout_frequency": {"value": 10.123}},
+    )
+    assert files is not None
+    resources = Mock(renew=Mock(side_effect=OSError("MongoDB is unavailable")))
+    error: Exception = (
+        BackendApplyLeaseLostError("chip:16Q")
+        if failure == "lost lease"
+        else RuntimeError("history failed")
+    )
+    saved = "data:\n  Q04: 11.5\n"
+
+    def fail_after_a_save() -> None:
+        with files.updated({"readout_frequency": {"value": 10.123}}, resources):
+            path.write_text(saved)
+            raise error
+
+    with pytest.raises(type(error)) as raised:
+        fail_after_a_save()
+
+    assert raised.value is error
+    assert path.read_text() == saved
+    # A lost lease is conclusive, so it is not even checked again.
+    assert resources.renew.call_count == (0 if failure == "lost lease" else 1)
+
+
+def test_a_publication_never_reverts_the_save_of_a_new_holder(manual_backend, monkeypatch, pushes):
+    service, path = manual_backend
+    content = "data:\n  Q04: 11.5\n"
+    _during_update(monkeypatch, 2, lambda: _save_on_config_page(path, content))
+
+    result = service.update_parameters(_request(), "project", "tester")
+
+    assert result.github_sync.status == "failed"
+    assert path.read_text() == content
+    assert pushes == []
+
+
+def test_a_publication_that_lost_its_lease_after_the_last_check_does_not_push(
+    manual_backend, monkeypatch, pushes
+):
+    service, path = manual_backend
+    stored = CalibrationGitHubService._stored
+    reads: list[object] = []
+
+    def read_then_expire(github: CalibrationGitHubService, files: Any, names: list[str]) -> Any:
+        parameters = stored(github, files, names)
+        reads.append(parameters)
+        if len(reads) == 2:
+            _replace_holder(path)
+        return parameters
+
+    monkeypatch.setattr(CalibrationGitHubService, "_stored", read_then_expire)
+
+    result = service.update_parameters(_request(), "project", "tester")
+
+    assert len(reads) == 2
+    assert result.github_sync.status == "failed"
+    assert pushes == []
+
+
+def _store(value: float) -> None:
+    MongoCalibrationStateStore().apply_parameters(
+        CalibrationTarget("project", "16Q", "4", "qubit"),
+        {"readout_frequency": {"value": value}},
+        CalibrationWriteOptions(username="bob", source="workflow"),
+    )
+
+
+@pytest.mark.parametrize("stored", [10.123, 11.5], ids=["unchanged", "newer"])
+def test_a_retry_publishes_the_stored_value_not_what_the_file_holds(manual_backend, pushes, stored):
+    """The file was reset to an older commit, or a later run stored a newer value."""
     service, path = manual_backend
     result = service.update_parameters(_request(), "project", "tester")
-    path.write_text("data:\n  Q04: 10.2\n")
-    monkeypatch.setattr(
-        "qdash.api.services.calibration_github_service.config_github_credentials_available",
-        lambda: True,
-    )
-    push = Mock(return_value="abc123")
-    monkeypatch.setattr("qdash.api.services.calibration_github_service.push_config_files", push)
+    pushes.clear()
+    path.write_text("data:\n  Q04: 8.8\n")
+    if stored != 10.123:
+        _store(stored)
     count = TaskResultHistoryDocument.find_all().count()
+
     sync = service.retry_github_sync(result.task_id, "project")
+
     assert sync.status == "synced"
-    assert push.call_args.args[0] == {"16Q/params/readout_frequency.yaml": path.read_bytes()}
+    assert f"Q04: {stored}".encode() in pushes[0][READOUT_YAML]
+    assert pushes[0][READOUT_YAML] == path.read_bytes()
     assert TaskResultHistoryDocument.find_all().count() == count
-    assert _qubit_data()["readout_frequency"]["value"] == 10.123
+    assert _qubit_data()["readout_frequency"]["value"] == stored
     with pytest.raises(HTTPException, match="not found"):
         service.retry_github_sync(result.task_id, "other-project")
-    assert push.call_count == 1
+    assert len(pushes) == 1
+
+
+def test_a_retry_after_the_parameter_was_deleted_publishes_nothing(manual_backend, pushes):
+    service, _ = manual_backend
+    result = service.update_parameters(_request(), "project", "tester")
+    pushes.clear()
+    service.delete_parameter(
+        chip_id="16Q",
+        qid="4",
+        parameter_name="readout_frequency",
+        project_id="project",
+        username="tester",
+    )
+
+    assert service.retry_github_sync(result.task_id, "project").status == "failed"
+    assert pushes == []
+
+
+def test_a_retry_never_publishes_a_value_that_is_rolled_back(manual_backend, monkeypatch, pushes):
+    service, path = manual_backend
+    result = service.update_parameters(_request(), "project", "tester")
+    pushes.clear()
+    during: list[str] = []
+
+    def retry_then_fail(*_args: Any, **_kwargs: Any) -> None:
+        if not during:
+            during.append(service.retry_github_sync(result.task_id, "project").status)
+        raise RuntimeError("history failed")
+
+    monkeypatch.setattr(
+        calibration_state_mongo, "create_qubit_history_at_revision", retry_then_fail
+    )
+    with pytest.raises(RuntimeError, match="history failed"):
+        _store(99.0)
+
+    assert during == ["failed"]
+    assert pushes == []
+    assert "99" not in path.read_text()
+
+
+def test_a_backend_outside_the_checkout_leases_only_its_chip():
+    files = BackendParameterFiles(
+        manifest=BackendManifest(
+            name="lab",
+            capabilities=(
+                ConfigTreeSpec(root_resolver=lambda: Path("tree")),
+                ConfigSyncCapability(supports_sync=False),
+            ),
+        ),
+        config_base=Path("tree"),
+        project_id="project",
+        chip_id="16Q",
+        qid="4",
+        file_names=frozenset({"readout_frequency.yaml"}),
+    )
+    assert files.claims() == (ResourceClaim("chip:16Q"),)
 
 
 def test_disabled_github_never_pushes_even_with_credentials(manual_backend, monkeypatch):
@@ -563,7 +983,7 @@ def lab_backend(request, tmp_path, init_db, monkeypatch):
     )
     monkeypatch.setenv("DEFAULT_BACKEND", "my_lab")
     monkeypatch.setattr(
-        "qdash.api.services.manual_update_service.get_default_backend", lambda: "my_lab"
+        "qdash.api.services.backend_parameter_files.get_default_backend", lambda: "my_lab"
     )
     tree = tmp_path / "lab-tree"
     capabilities: tuple[Any, ...] = (
@@ -619,7 +1039,8 @@ def test_custom_backend_syncs_its_params_through_manifest_hooks(lab_backend, mon
 
     result = service.update_parameters(_request(), "project", "tester")
 
-    assert calls == [(path.parent, "4", "Q04", ["readout_frequency"])]
+    # Once for the edit and once for the snapshot its publication takes.
+    assert calls == [(path.parent, "4", "Q04", ["readout_frequency"])] * 2
     assert path.read_text() == "Q04=10.123\n"
     assert _qubit_data()["readout_frequency"]["value"] == 10.123
     assert result.github_sync.status == "synced"
@@ -640,7 +1061,8 @@ def test_custom_backend_writes_and_publishes_its_resolved_params_directory(
 
     result = service.update_parameters(_request(), "project", "tester")
 
-    assert calls == [(path.parent, "4", "Q04", ["readout_frequency"])]
+    # Once for the edit and once for the snapshot its publication takes.
+    assert calls == [(path.parent, "4", "Q04", ["readout_frequency"])] * 2
     assert path.read_text() == "Q04=10.123\n"
     assert result.github_sync.status == "synced"
     assert push.call_args.args[0] == {

@@ -263,10 +263,10 @@ def test_unsettled_applies_are_read_oldest_first_and_failed_as_read(init_db: Any
     assert (raw["backend_status"], raw["backend_error"]) == ("failed", "crashed")
 
 
-def test_holds_lease_checks_token_and_status(init_db: Any) -> None:
+def test_holds_reservation_checks_token_and_status(init_db: Any) -> None:
     _commit("c-1", backend_status="applying", backend_dispatch_token="t-1")
     repo = MongoAgentCandidateCommitRepository()
 
-    assert repo.holds_lease(PROJECT, "c-1", "t-1", statuses=("applying",))
-    assert not repo.holds_lease(PROJECT, "c-1", "t-2", statuses=("applying",))
-    assert not repo.holds_lease(PROJECT, "c-1", "t-1", statuses=("queued",))
+    assert repo.holds_reservation(PROJECT, "c-1", "t-1", statuses=("applying",))
+    assert not repo.holds_reservation(PROJECT, "c-1", "t-2", statuses=("applying",))
+    assert not repo.holds_reservation(PROJECT, "c-1", "t-1", statuses=("queued",))

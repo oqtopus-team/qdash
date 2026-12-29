@@ -25,6 +25,7 @@ from qdash.workflow.service._internal.runtime import (
     RuntimeRepositories,
     borrowed_session,
 )
+from qdash.workflow.service._internal.runtime.publication import SyncedPush
 from qdash.workflow.service._internal.settings import (
     GitHubPolicy,
     ReservationScope,
@@ -415,8 +416,8 @@ def mock_user_repo():
 
 
 @pytest.fixture
-def mock_flow_session_deps(monkeypatch):
-    """Fixture to mock CalibrationRuntime dependencies."""
+def mock_flow_session_deps(monkeypatch, init_db):
+    """Mock CalibrationRuntime dependencies; pulls and pushes lease the checkout in MongoDB."""
     monkeypatch.setattr(
         f"{LIFECYCLE}.ExecutionRunner",
         MockExecutionRunner,
@@ -682,7 +683,7 @@ class TestCalibrationRuntimeInitialization:
         )
         monkeypatch.setattr(
             "qdash.workflow.service._internal.runtime.publication.sync_backend_params_before_push",
-            lambda context, logger: context.push_config,
+            lambda context, _logger, _resources: SyncedPush(context.push_config),
         )
 
         session = _session(
@@ -737,6 +738,37 @@ class TestCalibrationRuntimeInitialization:
             run_logger.warning.assert_called_once_with(
                 "GitHub credentials not configured, skipping pull"
             )
+
+    def test_github_pull_is_skipped_while_another_writer_holds_the_checkout(
+        self, mock_flow_session_deps, mock_lock_repo, monkeypatch, init_db
+    ):
+        """A pull would revert the files another transaction is changing."""
+        from qdash.repository.backend_apply_lease import (
+            BACKEND_APPLY_LEASE_TTL,
+            LeaseHolder,
+            MongoBackendApplyLeaseStore,
+            ResourceClaim,
+        )
+
+        run_logger = MagicMock()
+        monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", lambda: run_logger)
+        monkeypatch.setattr(f"{LIFECYCLE}.PULL_WAIT_SECONDS", 0.0)
+        monkeypatch.setattr(
+            f"{LIFECYCLE}.GitHubIntegration.check_credentials", staticmethod(lambda: True)
+        )
+        session = _session(execution_id="20240101-001", qids=["0"], lock_repo=mock_lock_repo)
+        integration = MagicMock()
+        session.github_integration = integration
+        MongoBackendApplyLeaseStore().try_acquire(
+            ResourceClaim("config-repository", "shared"),
+            LeaseHolder("m", "the manual edit m-1"),
+            BACKEND_APPLY_LEASE_TTL,
+        )
+
+        assert session.pull_github_config() is None
+
+        integration.pull_config.assert_not_called()
+        run_logger.warning.assert_called_once()
 
     def test_borrowed_session_only_releases_its_backend(self, mock_flow_session_deps):
         settings = _settings(github=GitHubPolicy.pull_and_push())

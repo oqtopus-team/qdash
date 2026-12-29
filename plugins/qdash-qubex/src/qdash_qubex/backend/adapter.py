@@ -7,6 +7,7 @@ module imports without it; constructing :class:`QubexBackend` checks that it is 
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -57,6 +58,11 @@ if TYPE_CHECKING:
 
 # MISSING_QUBEX_MESSAGE stays importable from here for callers written before runtime.py.
 __all__ = ["MISSING_QUBEX_MESSAGE", "QubexBackend"]
+
+logger = logging.getLogger(__name__)
+
+# Writes of one qubit's params files in a row while its stored calibration keeps changing.
+_MAX_SYNC_PASSES = 3
 
 QUBEX_WIRING_SOURCE_FORMAT = "qubex-wiring-yaml"
 """``source_format`` of the ``WiringIR`` read from a Qubex ``wiring.yaml``."""
@@ -196,11 +202,12 @@ class QubexBackend(BaseBackend):
 
     @override
     def prepare_for_execution(self, config: ExecutionConfigProtocol, task_manager_id: str) -> None:
-        """Validate the MUX layout, then create the calibration note and classifier directory.
+        """Validate the MUX layout, then create the note, params files, and classifier directory.
 
         The note goes to ``<calib_data_path>/calib_note/<task_manager_id>.json`` and the
         readout classifiers to ``<shared_data_dir>/classifier`` unless the session config
-        or its ``backend_options`` name a ``classifier_dir``. Core creates only the
+        or its ``backend_options`` name a ``classifier_dir``. The params files get the stored
+        calibration of the session's qubits. Core creates only the
         backend-neutral execution directories, so both directories are created here.
         """
         # QDash's ExecutionConfig rejects a missing project_id; narrow it for save_note.
@@ -219,6 +226,7 @@ class QubexBackend(BaseBackend):
             task_manager_id=task_manager_id,
             project_id=config.project_id,
         )
+        self.sync_params_before_connect(chip_id=config.chip_id)
         classifier_dir = session_option(self._config, "classifier_dir")
         if classifier_dir is None:
             classifier_dir = str(Path(config.shared_data_dir) / "classifier")
@@ -376,14 +384,17 @@ class QubexBackend(BaseBackend):
         )
 
         note_path.write_text(json.dumps(master_note, indent=2))
-        self._sync_qubit_params_from_db(chip_id=chip_id)
 
-    def _sync_qubit_params_from_db(self, *, chip_id: str) -> None:
+    def sync_params_before_connect(self, *, chip_id: str) -> None:
         """Write the stored qubit calibration bound to this backend to Qubex params files.
 
         Qubex loads params YAML during Experiment construction. Keep those files
         in sync before connect(), especially for two-qubit sessions that depend
         on one-qubit calibration results from previous workflow steps.
+
+        Another run or a manual edit may store a newer value between the read and the write.
+        The calibration is therefore read again after each write, and written again when it
+        changed, so an older value never stays in the files.
         """
         qids = self._config.get("qids", [])
         if not qids:
@@ -392,9 +403,18 @@ class QubexBackend(BaseBackend):
         updater = self.create_params_updater(chip_id)
         qubit_ids = sorted({qubit for qid in qids for qubit in str(qid).split("-")})
         for qid in qubit_ids:
-            calib_data = self.get_qubit_calibration_data(qid)
-            if calib_data:
-                updater.update(qid, dict(calib_data))
+            calib_data = dict(self.get_qubit_calibration_data(qid))
+            for _ in range(_MAX_SYNC_PASSES):
+                if calib_data:
+                    updater.update(qid, calib_data)
+                stored = dict(self.get_qubit_calibration_data(qid))
+                if stored == calib_data:
+                    break
+                calib_data = stored
+            else:
+                logger.warning(
+                    "Calibration of qid=%s kept changing while its params files were synced", qid
+                )
 
     def update_note(
         self,

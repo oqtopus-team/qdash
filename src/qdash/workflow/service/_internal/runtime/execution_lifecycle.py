@@ -19,6 +19,11 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 
 from prefect import get_run_logger
 
+from qdash.repository.backend_apply_lease import (
+    LeaseHolder,
+    hold_backend_resources,
+    repository_claim,
+)
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine import ExecutionRunner
 from qdash.workflow.service._internal import run_identity
@@ -145,6 +150,9 @@ class _CalibrationRuntime(Protocol):
     def pull_github_config(self) -> str | None: ...
 
 
+PULL_WAIT_SECONDS = 60.0
+"""How long a run waits for another transaction on the configuration checkout."""
+
 _Runtime = TypeVar("_Runtime", bound="_CalibrationRuntime")
 
 
@@ -234,7 +242,21 @@ def pull_github_config(runtime: _CalibrationRuntime) -> str | None:
     if not GitHubIntegration.check_credentials() or runtime.github_integration is None:
         get_run_logger().warning("GitHub credentials not configured, skipping pull")
         return None
-    return runtime.github_integration.pull_config()
+    try:
+        # A pull rewrites the files of every chip in the checkout.
+        resources = hold_backend_resources(
+            repository_claim("exclusive"),
+            LeaseHolder(
+                holder_id=f"config-pull:{runtime.execution_id}",
+                description=f"the configuration pull of execution {runtime.execution_id}",
+            ),
+            wait_seconds=PULL_WAIT_SECONDS,
+        )
+    except Exception as error:
+        get_run_logger().warning("Skipping the GitHub pull: %s", error)
+        return None
+    with resources:
+        return runtime.github_integration.pull_config()
 
 
 def publication_context(runtime: _CalibrationRuntime) -> PublicationContext:

@@ -13,13 +13,24 @@ from __future__ import annotations
 import logging
 import traceback
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import TYPE_CHECKING, Any, Final, NamedTuple
+from uuid import uuid4
 
 from prefect import get_run_logger
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
-from qdash.workflow.backends.adapters import backend_shared_resource
+from qdash.repository.backend_apply_lease import (
+    BACKEND_APPLY_LEASE_TTL,
+    LeaseHolder,
+    hold_backend_resources,
+    repository_claim,
+)
+from qdash.workflow.backends.adapters import (
+    backend_in_config_repository,
+    backend_shared_resource,
+)
 from qdash.workflow.backends.factory import create_backend_for_execution
+from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.run_results import (
     BatchTaskRunResults,
@@ -50,10 +61,14 @@ if TYPE_CHECKING:
 
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.plugin_sdk import BaseBackend, BaseTask
+    from qdash.repository.backend_apply_lease import HeldBackendResources, ResourceClaim
     from qdash.workflow.engine.config import ExecutionConfig
     from qdash.workflow.engine.task.inputs.snapshot_loader import SnapshotParameterLoader
 
 logger = logging.getLogger(__name__)
+
+# Waited past the TTL of a dead holder's lease, for clock differences between the hosts.
+_EXPIRY_MARGIN_SECONDS: Final = 30.0
 
 __all__ = [
     "BatchTaskRunResults",
@@ -213,9 +228,14 @@ class ExecutionRunner:
                 mux_mapping=config.mux_mapping,
             )
 
-            self._backend = self._create_backend()
+            with self._stable_parameter_files() as resources:
+                self._backend = self._create_backend()
+                if config.connect_backend:
+                    resources.renew()
+                    self._backend.connect()
+                # A checkout rewritten meanwhile may have left the session outdated values.
+                resources.renew()
             if config.connect_backend:
-                self._backend.connect()
                 self._log_shared_resource(self._backend, logger)
         except Exception:
             if self._backend is not None:
@@ -275,6 +295,27 @@ class ExecutionRunner:
         commit_id = self._github_pull_fn()
         if commit_id is not None and commit_id != "" and self.config.note is not None:
             self.config.note["config_commit_id"] = commit_id
+
+    def _stable_parameter_files(self) -> HeldBackendResources:
+        """Keep the backend's parameter files from being replaced while the session loads them.
+
+        A backend prepares its files and reads them when it connects. A configuration pull, or
+        the reset after a push, in between would give it values the calibration database has
+        replaced. Sessions share the checkout, so they do not wait for each other. A rewrite
+        whose process died expires within the wait.
+        """
+        config = self.config
+        claims: tuple[ResourceClaim, ...] = ()
+        if backend_in_config_repository(backend_class(config.backend_name)):
+            claims = repository_claim("shared")
+        return hold_backend_resources(
+            claims,
+            LeaseHolder(
+                holder_id=f"session:{config.execution_id}:{uuid4().hex}",
+                description=f"a starting session of execution {config.execution_id}",
+            ),
+            wait_seconds=BACKEND_APPLY_LEASE_TTL.total_seconds() + _EXPIRY_MARGIN_SECONDS,
+        )
 
     def _create_backend(self) -> BaseBackend:
         """Create the session backend; requires an initialized TaskRunContext."""

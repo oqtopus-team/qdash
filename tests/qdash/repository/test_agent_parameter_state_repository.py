@@ -9,7 +9,7 @@ from qdash.dbmodel.calibration.agent_session import AgentBackendApplyLockDocumen
 from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.repository.agent_parameter_state import (
     acquire_backend_apply_lock,
-    list_apply_leases,
+    list_apply_reservations,
     read_parameter,
     release_backend_apply_lock,
 )
@@ -40,8 +40,8 @@ def test_read_parameter_returns_the_stored_parameter(init_db: Any) -> None:
     assert read_parameter("proj-2", "chip-1", "0", "rabi") is None
 
 
-def test_list_apply_leases_reads_every_lease(init_db: Any) -> None:
-    assert list_apply_leases() == []
+def test_list_apply_reservations_reads_every_lease(init_db: Any) -> None:
+    assert list_apply_reservations() == []
     assert (
         acquire_backend_apply_lock(
             project_id=PROJECT, chip_id="chip-1", session_id="s-1", commit_id="c-1", token="t-1"
@@ -49,7 +49,7 @@ def test_list_apply_leases_reads_every_lease(init_db: Any) -> None:
         is None
     )
 
-    leases = list_apply_leases()
+    leases = list_apply_reservations()
 
     assert [(lease["chip_id"], lease["commit_id"]) for lease in leases] == [("chip-1", "c-1")]
     release_backend_apply_lock("chip-1", "c-1", "t-1")

@@ -2,9 +2,10 @@
 
 A worker that is OOM-killed or SIGKILLed is reported crashed by Prefect without running the
 flow's hooks, and a dispatch that timed out may never record its flow run. Either leaves the
-commit ``dispatching``, ``queued`` or ``applying`` and the chip's apply lease held, which
+commit ``dispatching``, ``queued`` or ``applying`` and the chip reserved, which
 blocks every later apply on the chip. The lifecycle sweep calls
-``reconcile_unsettled_applies`` to fail such an apply and release its lease once:
+``reconcile_unsettled_applies`` to fail such an apply and release its reservation and
+resource leases once:
 
 - Prefect reports its flow run ended (a run that completed without settling the commit is
   failed as well), or does not report it ``MISSING_FLOW_RUN_GRACE_SECONDS`` after the
@@ -12,7 +13,7 @@ blocks every later apply on the chip. The lifecycle sweep calls
 - it is still ``dispatching`` with no recorded flow run ``ORPHAN_LOCK_GRACE_SECONDS`` after
   the request, well past the dispatch deadline.
 
-A lease whose apply already settled (its release was interrupted) is released as well.
+A reservation whose apply already settled (its release was interrupted) is released as well.
 
 Each change is fenced by the attempt's dispatch token and the status that was read, so an
 apply that settled or moved on meanwhile, or a newer retry, is never touched. A run that
@@ -37,11 +38,12 @@ from qdash.api.services.execution_reconciliation import (
 from qdash.common.utils.datetime import now
 from qdash.repository.agent_candidate_commit import MongoAgentCandidateCommitRepository
 from qdash.repository.agent_parameter_state import (
-    LEASE_HOLDING_BACKEND_STATUSES,
-    list_apply_leases,
+    RESERVING_BACKEND_STATUSES,
+    list_apply_reservations,
     release_backend_apply_lock,
 )
 from qdash.repository.agent_session import MongoAgentSessionRepository
+from qdash.repository.backend_apply_lease import MongoBackendApplyLeaseStore, agent_apply_holder
 
 if TYPE_CHECKING:
     import threading
@@ -89,35 +91,37 @@ def reconcile_unsettled_applies(
         if reason is not None and _fail(doc, reason):
             failed.append(doc.commit_id)
     if stop is None or not stop.is_set():
-        release_orphaned_leases()
+        release_orphaned_reservations()
     return failed
 
 
-def release_orphaned_leases() -> list[str]:
-    """Release chip apply leases no unsettled apply holds; return the chips released.
+def release_orphaned_reservations() -> list[str]:
+    """Release chip reservations of no unsettled apply; return the chips released.
 
-    A settled apply whose own release was interrupted leaves its lease behind. The next
+    A settled apply whose own release was interrupted leaves its reservation behind. The next
     apply on the chip would replace it anyway, but until then the chip reads as busy. The
-    release is a compare-and-delete on the lease's commit and token, so a lease taken again
+    release is a compare-and-delete on its commit and token, so a reservation made again
     meanwhile stays.
     """
     commits = MongoAgentCandidateCommitRepository()
     released: list[str] = []
-    for lease in list_apply_leases():
-        if commits.holds_lease(
-            lease.get("project_id"),
-            lease.get("commit_id"),
-            lease.get("token"),
-            statuses=LEASE_HOLDING_BACKEND_STATUSES,
+    for reservation in list_apply_reservations():
+        if commits.holds_reservation(
+            reservation.get("project_id"),
+            reservation.get("commit_id"),
+            reservation.get("token"),
+            statuses=RESERVING_BACKEND_STATUSES,
         ):
             continue
-        chip_id = str(lease.get("chip_id"))
+        chip_id = str(reservation.get("chip_id"))
         logger.warning(
-            "Releasing the apply lease of chip %s left by settled commit %s",
+            "Releasing the apply reservation of chip %s left by settled commit %s",
             chip_id,
-            lease.get("commit_id"),
+            reservation.get("commit_id"),
         )
-        release_backend_apply_lock(chip_id, str(lease.get("commit_id")), lease.get("token"))
+        release_backend_apply_lock(
+            chip_id, str(reservation.get("commit_id")), reservation.get("token")
+        )
         released.append(chip_id)
     return released
 
@@ -127,10 +131,10 @@ def settle_failed_apply_dispatch(
 ) -> None:
     """Record a dispatch of an apply that raised, settling it only when nothing was sent.
 
-    A 503 is refused before anything reached Prefect, so the apply fails and the chip's lease
+    A 503 is refused before anything reached Prefect, so the apply fails and the chip's reservation
     is released at once. Any other failure (a timeout, a Prefect error) has an unknown
-    outcome: Prefect may have accepted the run, whose worker may be writing under the lease,
-    so the reservation and lease stay until ``reconcile_unsettled_applies`` sees the flow
+    outcome: Prefect may have accepted the run, whose worker may be writing under it,
+    so the reservation stays until ``reconcile_unsettled_applies`` sees the flow
     run end or the dispatch grace pass. Only a reservation still ``dispatching`` is changed.
     """
     commits = MongoAgentCandidateCommitRepository()
@@ -183,10 +187,13 @@ def _unsettled_reason(
 
 
 def _fail(doc: UnsettledApply, reason: str) -> bool:
-    """Fail one apply if it is still as read, then release its chip lease."""
+    """Fail one apply if it is still as read, then release its reservation and leases."""
     if not MongoAgentCandidateCommitRepository().fail_unsettled_apply(doc, reason=reason, at=now()):
         return False
     logger.warning("Failed agent candidate apply %s: %s", doc.commit_id, reason)
+    MongoBackendApplyLeaseStore().release_holder(
+        agent_apply_holder(doc.commit_id, doc.backend_dispatch_token).holder_id
+    )
     chip_id = doc.chip_id or _session_chip(doc.project_id, doc.session_id)
     if chip_id:
         release_backend_apply_lock(str(chip_id), doc.commit_id, doc.backend_dispatch_token)
