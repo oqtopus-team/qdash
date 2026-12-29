@@ -39,7 +39,8 @@ const SIGN_IN_CLIENTS = [
     label: "Codex",
     noun: "command",
     setup: ({ name, url }) => `codex mcp add ${name} --url ${url}`,
-    instruction: "Run in a terminal, approve in your browser, then restart Codex.",
+    instruction:
+      "Run the command in a terminal and approve browser sign-in if prompted. In the Codex app, open Settings → MCP Servers and select Authenticate for this QDash server if shown.",
   },
   {
     id: "claude-code",
