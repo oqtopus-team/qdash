@@ -55,6 +55,12 @@ _REMOVED_TASK_HOOKS = {
     "extract_batch_raw_data": "BatchRunner.extract_raw_data(backend, qids, run_result)",
 }
 
+# Keys removed from the ``BaseTask`` constructor's ``params``, each with its replacement.
+_REMOVED_PARAMS_KEYS = {
+    "input_parameters": "run_parameters",
+    "calibration_inputs": "input",
+}
+
 
 class BaseTask(ABC):
     """Base class for the task.
@@ -272,20 +278,26 @@ class BaseTask(ABC):
         ----
             params: Dictionary containing task parameters
 
+        Raises:
+        ------
+            ValueError: ``params`` holds a removed key, or a value the task cannot take.
+
         """
+        removed = [key for key in _REMOVED_PARAMS_KEYS if key in params]
+        if removed:
+            replacements = "; ".join(f"{key} -> {_REMOVED_PARAMS_KEYS[key]}" for key in removed)
+            raise ValueError(
+                f"{self.name} params no longer accept {', '.join(removed)}; "
+                f"use the replacement instead: {replacements}"
+            )
         # Handle run_parameters (shared experiment configuration fallbacks)
         if "run_parameters" in params:
             self._set_run_parameters(params["run_parameters"])
-        # Backward compatibility: old input_parameters -> run_parameters
-        elif "input_parameters" in params:
-            self._set_run_parameters(params["input_parameters"])
         # Explicit run parameter values set for this task
         if "run" in params:
             self.set_run_overrides(params["run"])
 
-        # Calibration input overrides. ``calibration_inputs`` is the legacy key.
-        if "calibration_inputs" in params:
-            self._set_input_overrides(params["calibration_inputs"])
+        # Calibration input overrides
         if "input" in params:
             self._set_input_overrides(params["input"])
 

@@ -179,6 +179,10 @@ still import them fail to load; migrate those flows to `CalibrationSession` and 
     `BatchRunner.postprocess` to `(backend, qid, run_result)`. When the runner's
     `extract_raw_data` returns `None`, QDash calls the task's `extract_raw_data` for each qid.
   - `assert_task_conforms` in `qdash.plugin_sdk.testing` no longer takes `execution_id`.
+  - The `params` mapping a task is built with no longer accepts the old keys `input_parameters`
+    and `calibration_inputs`; passing either raises `ValueError`. Rename `input_parameters` to
+    `run_parameters` (shared run values) and `calibration_inputs` to `input` (calibration input
+    overrides). The task instance's `input_parameters` attribute is unchanged.
   - `RunResult.r2` and `RunResult.has_r2` are removed, and `RunResult` refuses any field but
     `raw_result`. Report a fit's R² from `postprocess` as
     `PostProcessResult(quality_metrics={"r2": value})`, or with `r2_quality_metrics(r2)`, which
