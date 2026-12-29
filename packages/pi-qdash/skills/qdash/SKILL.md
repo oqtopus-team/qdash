@@ -321,6 +321,14 @@ When no profile or path is selected, `QDASH_BASE_URL` selects environment settin
 including `QDASH_API_TOKEN` and `QDASH_PROJECT_ID`. Use `QDASH_WEB_URL` when web links
 should use a different host from the API.
 
+## Suggest a research contribution
+
+After a useful finding or a reusable procedure, volunteer one concise Forum idea with
+`qdash-knowledge-sharing` even if the researcher did not ask. When Forum evidence already
+corroborates a lesson, use `qdash-knowledge-distillation` for a read-only review instead.
+Answer first. Skip routine results, active troubleshooting and repeat offers. Keep suggestions
+in chat until the researcher requests a write. Product feedback follows its own policy.
+
 ## Evidence curation workflow
 
 When the user wants to preserve an investigated observation in QDash forum/notes:

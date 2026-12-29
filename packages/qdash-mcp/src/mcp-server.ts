@@ -91,6 +91,8 @@ const CODE_MODE = [
   "Code Mode is enabled: for analyses over many reads (drift across every qubit, statistics over many result pages), find script-callable read tools and their signatures with qdash_search, then run one read-only JavaScript analysis with qdash_execute, which calls them as `await tools.<name>(args)` in an isolated sandbox and returns only what the script returns.",
   "Scripts can only read: writes, approvals, plan proposals, waits, figures, and raw API access stay direct tool calls. Every limit breach or failed call is reported as an error, never as empty or cut-short data.",
 ].join(" ");
+const KNOWLEDGE =
+  "After answering, proactively suggest one useful contribution from evidence already in view: a Forum draft for a new finding or reusable workflow (qdash-knowledge-sharing), or a read-only review for corroborated Forum lessons (qdash-knowledge-distillation). Skip routine results, ongoing troubleshooting, repeated or competing prompts. Suggestions stay in chat unless the user requests publication.";
 const RESOURCES =
   "Workflow guidance for QDash calibration is offered as resources under qdash://skills/; read qdash://skills/qdash first. Prompts (prompts/list) start common read-only diagnoses.";
 
@@ -119,18 +121,23 @@ export function serverInstructions(
   } & InstanceIdentity = {},
 ): string {
   const enableFeedback = options.enableFeedback !== false;
+  const skills = options.skills ?? [];
+  const hasKnowledgeSkills = ["sharing", "distillation"].every((kind) =>
+    skills.some(({ uri }) => uri === `qdash://skills/qdash-knowledge-${kind}`),
+  );
   const overview = [
     DATA,
     options.enableWrites !== false ? WRITES : readOnly(enableFeedback),
     ...(options.enableCodeMode !== false ? [CODE_MODE] : []),
     ...(enableFeedback ? [FEEDBACK] : []),
+    ...(hasKnowledgeSkills ? [KNOWLEDGE] : []),
     RESOURCES,
   ].join(" ");
   const guide = toolRoutingGuide(toolNames);
   return [
     identityLine(instanceIdentity(options)),
     overview,
-    skillIndex(options.skills ?? []),
+    skillIndex(skills),
     guide ? `Tool routing (also at ${TOOL_ROUTING_GUIDE_URI}):\n${guide}` : null,
   ]
     .filter((section) => section !== null)

@@ -6,6 +6,8 @@
 
 - Remove the `task_note` query kind, since QDash no longer has standalone notes. Read the Forum threads about a task result instead.
 
+- Add `qdash-knowledge-sharing` to suggest Forum drafts for useful findings and `qdash-knowledge-distillation` to review discussions for Task Knowledge and Skill proposals. Both are available over MCP.
+
 - Add `qdash_get_mcp_usage_summary`, a read-only tool with which a project's owners rank the MCP tools by errors, truncated results, oversized responses, calls, or largest response, each count with its denominator, and the `mcp-usage-review` skill, which leads from those counts and agents' reports to one reproduced problem and a verified change. `qdash_list_forum_posts` accepts `source` (`agent_feedback`), `label`, and `q`, and forum output shows a report's category, count, fingerprint, tools, versions, and clients, marked as untrusted data.
 
 - Add `qdash_give_feedback`, which reports a problem with QDash itself, or with these tools, as a Forum thread. The user's own agent feedback mode in the project (`off`, `ask`, or `auto`) decides whether it is refused, shown for approval first, or posted; a host that cannot ask returns a draft instead. It redacts credentials before it sends, and tells the agent to continue its task when nothing is recorded. The tool policy adds `FEEDBACK_TOOL_NAMES` and the `feedback` remote tool kind, which a read-only remote MCP server offers too unless `enableFeedback` is false. `QDASH_MCP_FEEDBACK=0` leaves the tool out of pi. A host can add facts about the session's earlier tool calls (`FeedbackHost.sessionContext`), which the approval preview lists, and the answer says when QDash added the report to a thread already open for the same problem.

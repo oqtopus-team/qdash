@@ -149,6 +149,35 @@ async function assertIntegrity(client) {
 }
 
 for (const endpoint of ["stateless", "sessions"]) {
+  test(`remote (${endpoint}): knowledge suggestions lead to the guides and examples`, async () => {
+    await withRemote(endpoint, async (client) => {
+      const read = async (uri) => (await client.readResource({ uri })).contents[0].text;
+      assert.match(client.getInstructions(), /proactively suggest one useful contribution/);
+      const root = await read("qdash://skills/qdash");
+      const { skills } = await listSkills(client);
+      for (const name of ["qdash-knowledge-sharing", "qdash-knowledge-distillation"]) {
+        assert.ok(root.includes(name));
+        const entry = skills.find(({ frontmatter }) => frontmatter.name === name);
+        assert.ok(entry);
+        const { skill } = await getSkill(client, { uri: entry.uri });
+        const guide = await read(skill.uri);
+        assert.equal(guide, await read(`qdash://skills/${name}`));
+        const path = "references/examples.md";
+        assert.ok(guide.includes(`](${path})`));
+        const example = new URL(path, skill.uri).href;
+        assert.ok(skill.resources.some(({ uri }) => uri === example));
+        assert.equal(await read(example), await read(`qdash://skills/${name}/${path}`));
+        if (name === "qdash-knowledge-sharing") {
+          assert.match(guide, /explicit agreement to the final content/);
+          assert.match(guide, /unposted draft/);
+        } else {
+          assert.match(guide, /This skill only reads/);
+          assert.doesNotMatch(guide, /qdash_(create|update|run|save)_/);
+        }
+      }
+    });
+  });
+
   test(`remote (${endpoint}): the extension is advertised and every pi-qdash skill file verifies`, async () => {
     await withRemote(endpoint, async (client) => {
       const capabilities = client.getServerCapabilities();
