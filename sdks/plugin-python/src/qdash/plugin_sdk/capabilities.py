@@ -20,11 +20,11 @@ from typing import TYPE_CHECKING, Literal
 from qdash.plugin_sdk.manifest import BackendCapability
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from pathlib import Path
 
-    from qdash.plugin_sdk.backend import ConfigRepositoryLayout
     from qdash.plugin_sdk.params_updater import ParamsUpdater
-    from qdash.plugin_sdk.protocols import MuxMappingProtocol
+    from qdash.plugin_sdk.protocols import MuxMappingProtocol, TaskDescriptorProtocol
 
 __all__ = [
     "BeforeTaskRunHook",
@@ -40,19 +40,12 @@ __all__ = [
 
 @dataclass(frozen=True)
 class CalibrationNoteCapability(BackendCapability, ABC):
-    """The backend keeps a calibration note that QDash saves and updates during a run."""
+    """The backend keeps a calibration note that QDash asks it to update after each task.
 
-    @abstractmethod
-    def save_note(
-        self,
-        username: str,
-        chip_id: str,
-        calib_dir: str,
-        execution_id: str,
-        task_manager_id: str,
-        project_id: str | None = None,
-    ) -> None:
-        """Save the calibration note an execution starts from."""
+    The backend owns the note: it creates the one an execution starts from in
+    ``BaseBackend.prepare_for_execution``, and decides in :meth:`update_note` what a task
+    publishes.
+    """
 
     @abstractmethod
     def update_note(
@@ -64,8 +57,14 @@ class CalibrationNoteCapability(BackendCapability, ABC):
         task_manager_id: str,
         project_id: str | None = None,
         qid: str | None = None,
+        task: TaskDescriptorProtocol | None = None,
     ) -> None:
-        """Publish the note entries a task wrote; ``qid`` limits them to one target."""
+        """Publish the note entries a task wrote; ``qid`` limits them to one target.
+
+        QDash calls it for every accepted and rejected result, also when the run does not
+        update calibration parameters. ``task`` is the task that ran, so a backend can skip
+        one whose own task base class opts out of the note.
+        """
 
 
 @dataclass(frozen=True)
@@ -74,28 +73,70 @@ class ParameterExportCapability(BackendCapability, ABC):
 
     @abstractmethod
     def create_params_updater(self, chip_id: str | None = None) -> ParamsUpdater | None:
-        """The writer for the backend's parameter files, or ``None`` if it has none."""
+        """The writer for the backend's parameter files, or ``None`` if it has none.
+
+        QDash may pull the configuration repository after creating the writer, so the writer
+        reads parameter files when it is called, not when it is built.
+        """
 
 
 @dataclass(frozen=True)
 class ConfigSyncCapability(BackendCapability):
     """The backend syncs configuration files with the GitHub configuration repository.
 
+    QDash moves files between the repository and the checkout at :attr:`config_root`. Which
+    files those are, and where they live below it, is up to the backend.
+
     Attributes:
         supports_sync: Whether runs on the backend may pull and push the configuration
-            repository. A backend may declare a :attr:`layout` and still set it to ``False``.
+            repository. A backend may declare a :attr:`config_root` and still set it to
+            ``False``.
     """
 
     supports_sync: bool = field(default=True, kw_only=True)
 
     @property
-    def layout(self) -> ConfigRepositoryLayout | None:
-        """Files the backend syncs with the configuration repository, or ``None``."""
+    def config_root(self) -> Path | None:
+        """The local checkout of the configuration repository, or ``None`` without one."""
         return None
 
-    def synced_layout(self) -> ConfigRepositoryLayout | None:
-        """The layout GitHub pull and push use, or ``None`` when the backend does not sync."""
-        return self.layout if self.supports_sync else None
+    def synced_config_root(self) -> Path | None:
+        """The checkout GitHub pull and push use, or ``None`` when the backend does not sync."""
+        return self.config_root if self.supports_sync else None
+
+    def files_for_sync(
+        self,
+        *,
+        chip_id: str,
+        file_type: str,
+        project_id: str | None = None,
+        username: str | None = None,
+        file_names: Sequence[str] | None = None,
+    ) -> tuple[Path, ...]:
+        """Write any file the push needs and return the files of ``file_type`` to push.
+
+        QDash follows symbolic links, pushes each file to its place below :attr:`config_root`,
+        and refuses the push when one lies outside that checkout or has a name ``file_names``
+        does not list. It checks only what this method returns, so check a destination before
+        writing to it here. The default has no files.
+
+        Args:
+            chip_id: The chip whose files are pushed.
+            file_type: What to push: ``"calib_note"`` for the calibration note or
+                ``"all_params"`` for the chip's parameter files. Return an empty tuple for a
+                type the backend does not keep.
+            project_id: The project the calibration belongs to, when the run has one.
+            username: The user the run belongs to.
+            file_names: The only file names to push, or ``None`` for every file of the type.
+
+        Returns:
+            Absolute paths below :attr:`config_root`.
+
+        Raises:
+            FileNotFoundError: The files of ``file_type`` should exist but do not.
+            ValueError: ``file_names`` holds a name that is not valid for ``file_type``.
+        """
+        return ()
 
 
 @dataclass(frozen=True)

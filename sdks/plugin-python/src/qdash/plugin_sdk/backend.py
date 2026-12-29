@@ -28,8 +28,6 @@ from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter
 from qdash.plugin_sdk.protocols import ExecutionConfigProtocol, TaskDescriptorProtocol
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from qdash.plugin_sdk.scheduler import OneQubitSchedulerPlugin, TwoQubitSchedulerPlugin
     from qdash.plugin_sdk.wiring import WiringIR
 
@@ -37,7 +35,6 @@ __all__ = [
     "BackendSessionConfig",
     "BaseBackend",
     "CalibrationDataProvider",
-    "ConfigRepositoryLayout",
     "TaskResultParameters",
     "TaskResultProvider",
 ]
@@ -70,35 +67,6 @@ class BackendSessionConfig(TypedDict):
     project_id: NotRequired[str | None]
     default_run_parameters: NotRequired[dict[str, Any]]
     backend_options: NotRequired[dict[str, Any]]
-
-
-class ConfigRepositoryLayout(Protocol):
-    """Where a backend keeps the files it syncs with the configuration repository.
-
-    The repository holds one directory per chip with ``calibration/`` and
-    ``params/`` subdirectories, as the GitHub pull and push tasks expect.
-    """
-
-    @property
-    def config_base(self) -> "Path":
-        """Local checkout of the configuration repository."""
-        ...
-
-    def calib_note_json(self, chip_id: str) -> "Path":
-        """The chip's calibration note file."""
-        ...
-
-    def props_yaml(self, chip_id: str) -> "Path":
-        """The chip's ``props.yaml``."""
-        ...
-
-    def params_yaml(self, chip_id: str) -> "Path":
-        """The chip's ``params.yaml``."""
-        ...
-
-    def params_dir(self, chip_id: str) -> "Path":
-        """The chip's parameter file directory."""
-        ...
 
 
 class CalibrationDataProvider(Protocol):
@@ -145,9 +113,10 @@ class TaskResultProvider(Protocol):
 class BaseBackend(ABC):
     """The hardware-neutral contract QDash runs calibration tasks through.
 
-    A minimal backend sets ``name`` and implements ``connect()`` and ``get_instance()``;
-    every other method has a default for a backend without a connection to release,
-    stored calibration, or custom scheduling.
+    A minimal backend sets ``name`` and implements ``connect()``; every other method has a
+    default for a backend without a connection to release, stored calibration, or custom
+    scheduling. How a backend's tasks reach its session, and any connection state it reports,
+    is the backend's own typed API: QDash never reads either.
 
     The class methods below describe a backend before any instance exists, so the
     workflow can plan and schedule a run on any backend without naming it.
@@ -219,23 +188,9 @@ class BaseBackend(ABC):
         The default does nothing; override it when ``connect()`` acquires resources.
         """
 
-    @property
-    def is_connected(self) -> bool:
-        """Return whether the backend currently owns a live backend instance.
-
-        QDash does not read it; the default reports ``False``.
-        """
-        return False
-
     def version(self) -> str:
         """Return the version of the backend; the default is ``"unknown"``."""
         return "unknown"
-
-    @abstractmethod
-    def get_instance(self) -> object:
-        """Get the backend instance (e.g., Experiment object for qubex)."""
-        msg = "This method should be implemented by subclasses."
-        raise NotImplementedError(msg)
 
     def prepare_for_execution(self, config: ExecutionConfigProtocol, task_manager_id: str) -> None:
         """Prepare backend state for a calibration execution before the caller connects.

@@ -53,7 +53,6 @@ class RawLabBackend(BaseBackend):
     def connect(self) -> None:
         self.instance = object()
 
-    @override
     def get_instance(self) -> object:
         return self.instance
 

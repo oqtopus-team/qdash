@@ -10,7 +10,12 @@ from typing import IO, Any
 import pytest
 from helpers import qpu_document
 
-from qdash.plugin_sdk import ConfigSyncCapability, ParameterExportCapability, ParamsApplyRecord
+from qdash.plugin_sdk import (
+    ConfigSyncCapability,
+    ParameterExportCapability,
+    ParamsApplyRecord,
+    VerifiedParamsUpdater,
+)
 from qdash_laboneq.backend import LabOneQConfigError, LabOneQExportCapability, PreflightError
 from qdash_laboneq.backend.export import ExportError, QpuExporter
 from qdash_laboneq.backend.preflight import load_setup, provenance_path
@@ -45,7 +50,9 @@ def test_the_backend_offers_export_only_with_an_export_dir(make_backend, tmp_pat
     ]
     assert isinstance(capability, LabOneQExportCapability)
     assert backend.get_capability(ConfigSyncCapability) is None
-    assert isinstance(capability.create_params_updater("chip"), QpuExporter)
+    updater = capability.create_params_updater("chip")
+    assert isinstance(updater, QpuExporter)
+    assert isinstance(updater, VerifiedParamsUpdater)
 
 
 def test_measuring_writes_nothing_back(make_backend, tmp_path) -> None:

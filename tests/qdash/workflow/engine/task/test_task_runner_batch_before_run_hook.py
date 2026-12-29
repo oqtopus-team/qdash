@@ -46,7 +46,6 @@ class _HookedBackend(BaseBackend):
         pass
 
     @property
-    @override
     def is_connected(self) -> bool:
         return True
 
@@ -54,7 +53,6 @@ class _HookedBackend(BaseBackend):
     def version(self) -> str:
         return "0"
 
-    @override
     def get_instance(self) -> object:
         return object()
 

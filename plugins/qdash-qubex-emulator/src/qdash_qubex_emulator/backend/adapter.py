@@ -119,12 +119,10 @@ class QubexEmulatorBackend(BaseBackend):
             self._exp = None
 
     @property
-    @override
     def is_connected(self) -> bool:
         """Return whether an emulated experiment has been created and connected."""
         return self._exp is not None
 
-    @override
     def get_instance(self) -> Any:
         if self._exp is None:
             self.connect()

@@ -185,7 +185,6 @@ class QMBackend(BaseBackend):
             session.close()
 
     @property
-    @override
     def is_connected(self) -> bool:
         return self._session is not None
 
@@ -202,7 +201,6 @@ class QMBackend(BaseBackend):
         except metadata.PackageNotFoundError:
             return "qm-qua (not installed)"
 
-    @override
     def get_instance(self) -> ClusterSession:
         """Return the open cluster session, connecting first when needed."""
         with self._lock:

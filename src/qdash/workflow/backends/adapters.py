@@ -29,14 +29,14 @@ from qdash.plugin_sdk import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from qdash.plugin_sdk import ConfigRepositoryLayout, ParamsUpdater
+    from qdash.plugin_sdk import ParamsUpdater
     from qdash.workflow.engine.config import ExecutionConfig
 
 __all__ = [
     "ExecutionConfigView",
+    "backend_config_sync",
     "backend_params_updater",
     "backend_shared_resource",
-    "backend_synced_config_layout",
     "resolve_backend_capability",
     "resolve_backend_class_capability",
     "resource_wiring_path",
@@ -125,13 +125,16 @@ def backend_shared_resource(backend: object) -> SharedResourceCapability | None:
     return resolve_backend_capability(backend, SharedResourceCapability)
 
 
-def backend_synced_config_layout(backend_cls: type[BaseBackend]) -> ConfigRepositoryLayout | None:
-    """The layout GitHub pull and push use for ``backend_cls``, or ``None`` when it does not sync.
+def backend_config_sync(backend_cls: type[BaseBackend]) -> ConfigSyncCapability | None:
+    """The capability GitHub pull and push use for ``backend_cls``, or ``None`` when it does not sync.
 
-    Runs on the backend sync the configuration repository only when this is not ``None``.
+    Runs on the backend sync the configuration repository only when this is not ``None``; its
+    ``synced_config_root()`` then names the checkout.
     """
     config_sync = resolve_backend_class_capability(backend_cls, ConfigSyncCapability)
-    return None if config_sync is None else config_sync.synced_layout()
+    if config_sync is None or config_sync.synced_config_root() is None:
+        return None
+    return config_sync
 
 
 def resource_wiring_path(chip_id: str, backend_name: str | None = None) -> Path | None:

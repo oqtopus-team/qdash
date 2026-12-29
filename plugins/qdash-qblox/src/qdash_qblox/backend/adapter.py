@@ -241,7 +241,6 @@ class QbloxBackend(BaseBackend):
             self._native = None
 
     @property
-    @override
     def is_connected(self) -> bool:
         return self._session is not None
 
@@ -255,7 +254,6 @@ class QbloxBackend(BaseBackend):
                 pass
         return f"qblox-scheduler {package_version('qblox-scheduler')} ({self.mode} mode)"
 
-    @override
     def get_instance(self) -> InstrumentSession:
         """Return the open session, connecting first when needed."""
         with self._lock:

@@ -15,7 +15,6 @@ from qdash.plugin_sdk.backend import (
     BackendSessionConfig,
     BaseBackend,
     CalibrationDataProvider,
-    ConfigRepositoryLayout,
     TaskResultParameters,
     TaskResultProvider,
 )
@@ -121,6 +120,7 @@ from qdash.plugin_sdk.params_updater import (
     ParamsFileUndo,
     ParamsRollbackResult,
     ParamsUpdater,
+    VerifiedParamsUpdater,
 )
 from qdash.plugin_sdk.plugin import (
     AgentToolSpec,
@@ -233,7 +233,6 @@ __all__ = [
     "ChipSetupSpec",
     "ClosableHook",
     "ConfigPreset",
-    "ConfigRepositoryLayout",
     "ConfigSyncCapability",
     "ConfigTreeSpec",
     "DatabaseResolution",
@@ -335,6 +334,7 @@ __all__ = [
     "Unit",
     "UnitFamily",
     "UnitLabel",
+    "VerifiedParamsUpdater",
     "WiringCapability",
     "WiringIR",
     "build_plugin_task_catalog",

@@ -394,18 +394,18 @@ def assert_backend_conforms(
 ) -> None:
     """Assert that ``backend`` honors the ``BaseBackend`` lifecycle QDash drives.
 
-    The backend is connected, queried, and disconnected: ``is_connected`` must be a ``bool``
-    property that follows ``connect()`` and ``disconnect()``, and ``version()`` and
-    ``get_instance()`` must answer while connected. ``get_capabilities()`` must return a tuple
-    of ``BackendCapability`` that ``has_capability()`` reports as a ``bool``. The backend is
-    left disconnected.
+    The backend is connected, queried, and disconnected: ``version()`` must answer while
+    connected, and ``disconnect()`` must be safe to call again on a released backend.
+    ``get_capabilities()`` must return a tuple of ``BackendCapability`` that
+    ``has_capability()`` reports as a ``bool``. How the backend exposes its session is its own
+    API, so the plugin's tests cover it.
 
     Args:
         backend: A backend built the way the plugin's adapter builds it.
         expected_name: The backend name the plugin's ``BackendSpec`` declares.
-        check_notes: Also call ``update_note()`` and ``save_note()`` of the backend's
+        check_notes: Also call ``update_note()`` of the backend's
             ``CalibrationNoteCapability``, when it offers one, with a temporary calibration
-            directory, as QDash does after each task and execution.
+            directory, as QDash does after each task.
 
     Raises:
         AssertionError: The backend breaks the contract.
@@ -435,8 +435,11 @@ def assert_backend_conforms(
         with suppress(Exception):
             backend.disconnect()
         raise
-    backend.disconnect()
-    _check(not backend.is_connected, f"{owner} reports is_connected True after disconnect()")
+    for attempt in ("disconnect()", "a second disconnect()"):
+        try:
+            backend.disconnect()
+        except Exception as err:
+            _fail(f"{owner} {attempt} raised {err!r}")
 
 
 def _check_backend_capabilities(backend: BaseBackend, owner: str) -> None:
@@ -467,25 +470,20 @@ def _check_connected_backend(backend: BaseBackend, owner: str, *, check_notes: b
         backend.connect()
     except Exception as err:
         _fail(f"{owner} connect() raised {err!r}")
-    connected = backend.is_connected
-    _check(
-        isinstance(connected, bool),
-        f"{owner} is_connected must be a bool property, got {type(connected).__name__}; "
-        "declare it with @property",
-    )
-    _check(connected, f"{owner} reports is_connected False after connect()")
     version = backend.version()
     _check(
         isinstance(version, str) and version,
         f"{owner} version() must return a non-empty string",
     )
-    backend.get_instance()
     notes = backend.get_capability(CalibrationNoteCapability) if check_notes else None
     if notes is not None:
         with tempfile.TemporaryDirectory(prefix="qdash-conformance-") as calib_dir:
             note_args = ("conformance", "conformance-chip", calib_dir, "execution", "manager")
-            notes.update_note(*note_args, project_id=None, qid="0")
-            notes.save_note(*note_args, project_id=None)
+            try:
+                # QDash always passes the task, so a signature without it must fail here.
+                notes.update_note(*note_args, project_id=None, qid="0", task=None)
+            except Exception as err:
+                _fail(f"{owner} update_note() raised {err!r}")
 
 
 def _check_task_class(task_cls: type[BaseTask]) -> None:

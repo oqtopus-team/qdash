@@ -33,7 +33,7 @@ A working plugin needs only a few names; everything else in `qdash.plugin_sdk` i
 | Contract | You must provide | Optional |
 | --- | --- | --- |
 | Registration | A `PluginSpec` with `id`, `name`, `version`, a literal `sdk_api_version`, and one `BackendSpec` or `TaskSpec` | `HookSpec`, `KnowledgeSpec`, and the experimental `BeforeHookSpec`, `ExporterSpec`, `ApiRouteSpec`, `AgentToolSpec`, `SchedulerSpec` |
-| Backend (`BaseBackend`) | `name`, `connect()`, `get_instance()` | `disconnect()`, `is_connected`, a `BackendManifest`, `load_wiring_ir()`, the scheduler hooks, and `capabilities` such as `WiringCapability`, `ParameterExportCapability`, `ConfigSyncCapability`, `SessionModeCapability`, `BeforeTaskRunHook`, `SharedResourceCapability`, and `CalibrationNoteCapability` |
+| Backend (`BaseBackend`) | `name`, `connect()` | `disconnect()`, `version()`, a `BackendManifest`, `load_wiring_ir()`, the scheduler hooks, and `capabilities` such as `WiringCapability`, `ParameterExportCapability`, `ConfigSyncCapability`, `SessionModeCapability`, `BeforeTaskRunHook`, `SharedResourceCapability`, and `CalibrationNoteCapability` |
 | Task (`BaseTask`) | `name`, `backend`, `task_type`, `run()`, `postprocess()` | `input_spec`, `run_spec`, `output_spec`, `documentation`, `resolve_inputs()`, `prepare_run()`, `extract_raw_data()`, and `batch_runner`, a `BatchRunner` that runs a batch of qids; without one a task runs one qid at a time |
 
 Declare parameters with `ParameterDef`, `inputs(...)`, and `outputs(...)`; the default
@@ -118,11 +118,8 @@ class MyBackend(BaseBackend):
     def disconnect(self) -> None:
         self._session = None
 
-    @property
-    def is_connected(self) -> bool:
-        return self._session is not None
-
-    def get_instance(self) -> object:
+    def session(self) -> object:
+        """The backend's own API for its tasks; QDash never calls it."""
         self.connect()
         return self._session
 ```

@@ -6,6 +6,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.dbmodel.calibration.agent_session import AgentCandidateCommitDocument
+from qdash.plugin_sdk import VerifiedParamsUpdater
 from qdash.workflow.backends.adapters import backend_params_updater
 from qdash.workflow.service._internal.flows import agent_candidate_apply_flow
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
@@ -218,8 +219,8 @@ def test_agent_candidate_apply_restores_yaml_when_verification_fails(
         },
     )
     updater = backend_params_updater(backend, "chip-1")
-    assert updater is not None
-    wrapped_updater = MagicMock(wraps=updater)
+    assert isinstance(updater, VerifiedParamsUpdater)
+    wrapped_updater = MagicMock(spec=updater, wraps=updater)
     wrapped_updater.verify.return_value = set()
     monkeypatch.setattr(agent_candidate_apply_flow, "get_default_backend", lambda: "qubex_emulator")
     monkeypatch.setattr(agent_candidate_apply_flow, "create_backend", lambda **kwargs: backend)
@@ -313,12 +314,14 @@ def _granted_apply_setup(monkeypatch, tmp_path, *, stored: dict[str, object] | N
     return backend, params_file
 
 
-def _run_granted() -> agent_candidate_apply_flow.AgentCandidateApplyResult:
+def _run_granted(
+    *, push_to_github: bool = False
+) -> agent_candidate_apply_flow.AgentCandidateApplyResult:
     return agent_candidate_apply_flow.agent_candidate_apply(
         project_id="project-1",
         session_id="session-1",
         commit_id="commit-granted",
-        push_to_github=False,
+        push_to_github=push_to_github,
     )
 
 
@@ -344,6 +347,38 @@ def test_a_granted_apply_writes_the_stored_value_and_releases_the_lease(
     assert _lock_count() == 0
 
 
+@pytest.mark.parametrize("push_to_github", [False, True])
+def test_an_updater_that_cannot_verify_or_roll_back_is_refused_before_any_write(
+    init_db, monkeypatch, tmp_path, push_to_github
+) -> None:
+    from qdash.workflow.service.github import GitHubIntegration
+
+    _, params_file = _granted_apply_setup(monkeypatch, tmp_path)
+    # The preflight would succeed, and its pull would overwrite the local files.
+    pull = MagicMock(side_effect=lambda: params_file.write_text("pulled") and "abc12345")
+    push = MagicMock()
+    monkeypatch.setattr("qdash.workflow.service.github.get_run_logger", MagicMock)
+    monkeypatch.setattr(GitHubIntegration, "check_credentials", lambda: True)
+    monkeypatch.setattr(GitHubIntegration, "pull_config", pull)
+    monkeypatch.setattr(GitHubIntegration, "push_files", push)
+    minimal = MagicMock(spec=["update"])
+    monkeypatch.setattr(
+        agent_candidate_apply_flow, "backend_params_updater", lambda _backend, _chip_id: minimal
+    )
+
+    with pytest.raises(RuntimeError, match="'qubex_emulator' cannot verify and roll back"):
+        _run_granted(push_to_github=push_to_github)
+
+    pull.assert_not_called()
+    push.assert_not_called()
+    minimal.update.assert_not_called()
+    saved = _saved_granted()
+    assert saved.backend_status == "failed"
+    assert saved.backend_verified is False
+    assert params_file.read_text() == "data:\n  Q00: 0.1\n"
+    assert _lock_count() == 0
+
+
 def test_a_granted_apply_of_a_value_no_longer_stored_writes_nothing(
     init_db, monkeypatch, tmp_path
 ) -> None:
@@ -361,7 +396,7 @@ def test_a_granted_apply_of_a_value_no_longer_stored_writes_nothing(
 def _interleave_after_apply(monkeypatch, backend, write_between) -> None:
     """Run ``write_between`` right after the apply's YAML write lands."""
     updater = backend_params_updater(backend, "chip-1")
-    assert updater is not None
+    assert isinstance(updater, VerifiedParamsUpdater)
     original_apply = updater.apply
 
     def apply_then_someone_writes(qid, parameters, record):
@@ -461,7 +496,7 @@ def test_rollback_after_verification_failure_keeps_an_unrelated_write(
     backend, params_file = _granted_apply_setup(monkeypatch, tmp_path)
     params_file.unlink()
     updater = backend_params_updater(backend, "chip-1")
-    assert updater is not None
+    assert isinstance(updater, VerifiedParamsUpdater)
 
     def verify_fails_after_unrelated_write(qid, parameters):
         _ordinary_yaml_write(backend, "Q01", 0.25)
@@ -571,8 +606,8 @@ def test_an_interrupted_apply_restores_the_files_fails_and_releases_the_lease(
     """A cancellation or signal mid-write undoes the write like any other failure."""
     backend, params_file = _granted_apply_setup(monkeypatch, tmp_path)
     updater = backend_params_updater(backend, "chip-1")
-    assert updater is not None
-    wrapped_updater = MagicMock(wraps=updater)
+    assert isinstance(updater, VerifiedParamsUpdater)
+    wrapped_updater = MagicMock(spec=updater, wraps=updater)
     wrapped_updater.verify.side_effect = KeyboardInterrupt
     monkeypatch.setattr(
         agent_candidate_apply_flow,
@@ -693,8 +728,8 @@ def test_an_apply_settled_by_reconciliation_mid_write_undoes_its_write(
         agent_candidate_apply_flow, "read_flow_run_id_from_context", lambda: flow_run_id
     )
     updater = backend_params_updater(backend, "chip-1")
-    assert updater is not None
-    wrapped_updater = MagicMock(wraps=updater)
+    assert isinstance(updater, VerifiedParamsUpdater)
+    wrapped_updater = MagicMock(spec=updater, wraps=updater)
 
     def verify_after_reconciliation(*args: Any) -> Any:
         # The flow run is followed by the ID it recorded when it started applying.
@@ -729,8 +764,8 @@ def test_a_superseded_run_never_rolls_back_the_retry_that_applied(
     retry = "token-2"
     backend, params_file = _granted_apply_setup(monkeypatch, tmp_path)
     updater = backend_params_updater(backend, "chip-1")
-    assert updater is not None
-    wrapped_updater = MagicMock(wraps=updater)
+    assert isinstance(updater, VerifiedParamsUpdater)
+    wrapped_updater = MagicMock(spec=updater, wraps=updater)
 
     def verify_after_retry_applied(*args: Any) -> Any:
         # Reconciliation failed this attempt; a retry wrote the same value and settled it.

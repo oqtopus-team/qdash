@@ -151,7 +151,6 @@ class _Backend(BaseBackend):
         self.instance = None
 
     @property
-    @override
     def is_connected(self) -> bool:
         return self.instance is not None
 
@@ -159,7 +158,6 @@ class _Backend(BaseBackend):
     def version(self) -> str:
         return "raw_kit 1"
 
-    @override
     def get_instance(self) -> object:
         return self.instance
 

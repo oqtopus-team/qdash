@@ -4,23 +4,33 @@ from __future__ import annotations
 
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, cast
+from typing import Protocol, cast
 
 from typing_extensions import override
 
 from qdash_qubex.config.params_updater import YamlParamsUpdater
 from qdash_qubex.config.paths import get_qubex_paths
 
-if TYPE_CHECKING:
-    from qdash.plugin_sdk import BaseBackend
-
 logger = logging.getLogger(__name__)
+
+
+class QubexSessionOwner(Protocol):
+    """The session API the Qubex backend and its emulator share."""
+
+    @property
+    def is_connected(self) -> bool:
+        """Whether the backend already owns a session."""
+        ...
+
+    def get_instance(self) -> object:
+        """The session, connected on first use."""
+        ...
 
 
 class QubexParamsUpdater(YamlParamsUpdater):
     """Resolve worker-side configuration and labels without reconnecting hardware."""
 
-    def __init__(self, backend: BaseBackend, chip_id: str | None) -> None:
+    def __init__(self, backend: QubexSessionOwner, chip_id: str | None) -> None:
         super().__init__()
         self._backend = backend
         self._chip_id = chip_id

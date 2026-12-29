@@ -18,6 +18,7 @@ from qdash.plugin_sdk import (
     ConfigSyncCapability,
     ParameterExportCapability,
     SharedResourceCapability,
+    VerifiedParamsUpdater,
     WiringCapability,
 )
 from qdash.plugin_sdk.compatibility import is_sdk_api_compatible
@@ -112,6 +113,7 @@ def test_export_is_offered_only_when_configured(make_backend, tmp_path):
     assert isinstance(capability, QuantumDeviceExportCapability)
     assert backend.get_capability(ConfigSyncCapability) is None
     updater = capability.create_params_updater("qblox-chip")
+    assert isinstance(updater, VerifiedParamsUpdater)
     assert isinstance(updater, QuantumDeviceExporter)
     assert updater.target == target
 

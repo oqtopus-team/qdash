@@ -60,7 +60,6 @@ class LabBackend(BaseBackend):
     def connect(self):
         self._connected = True
 
-    @override
     def get_instance(self):
         return self
 """

@@ -69,7 +69,6 @@ class _LabBackend(BaseBackend):
         pass
 
     @property
-    @override
     def is_connected(self) -> bool:
         return False
 
@@ -77,7 +76,6 @@ class _LabBackend(BaseBackend):
     def version(self) -> str:
         return "lab-1"
 
-    @override
     def get_instance(self) -> object:
         return object()
 

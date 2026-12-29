@@ -22,7 +22,7 @@ from uuid import UUID
 from prefect import flow, get_run_logger
 
 from qdash.common.config.plugins import get_default_backend
-from qdash.plugin_sdk import ParamsApplyRecord
+from qdash.plugin_sdk import ParamsApplyRecord, VerifiedParamsUpdater
 from qdash.repository.agent_candidate_apply import (
     AgentCandidateCommitRecord,
     MongoAgentCandidateApplyRepository,
@@ -37,7 +37,6 @@ from qdash.workflow.service._internal.runtime import read_flow_run_id_from_conte
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from qdash.plugin_sdk import ParamsUpdater
     from qdash.workflow.service.github import GitHubIntegration
 
 
@@ -100,7 +99,7 @@ class _ApplyProgress:
     """What the apply has acquired or written so far, for the failure path to undo."""
 
     lease_chip: str | None = None
-    updater: ParamsUpdater | None = None
+    updater: VerifiedParamsUpdater | None = None
     # Filled as each YAML write lands, so a failure part way still undoes what was written.
     params_record: ParamsApplyRecord = field(default_factory=ParamsApplyRecord)
 
@@ -256,7 +255,8 @@ def _github_preflight(
 
 def _create_params_updater(
     commit: AgentCandidateCommitRecord, project_id: str, backend_name: str
-) -> ParamsUpdater:
+) -> VerifiedParamsUpdater:
+    """The backend's updater; raises unless it can verify and undo what it writes."""
     backend = create_backend(
         backend=backend_name,
         config={
@@ -270,13 +270,18 @@ def _create_params_updater(
     updater = backend_params_updater(backend, commit.chip_id)
     if updater is None:
         raise RuntimeError(f"Backend '{backend_name}' has no parameter updater")
-    return updater
+    if isinstance(updater, VerifiedParamsUpdater):
+        return updater
+    raise RuntimeError(
+        f"The parameter updater of backend '{backend_name}' cannot verify and roll back a "
+        "write, which applying an agent candidate requires; nothing was written"
+    )
 
 
 def _write_backend_files(
     commit: AgentCandidateCommitRecord,
     after_snapshot: dict[str, Any],
-    updater: ParamsUpdater,
+    updater: VerifiedParamsUpdater,
     params_record: ParamsApplyRecord,
 ) -> tuple[list[str], list[str]]:
     """Write the committed value to its mapped YAML files and verify every target file.
@@ -339,12 +344,13 @@ def _write_and_publish(
     _require_stored(commit, progress.lease_chip, "before the write")
 
     backend_name = get_default_backend()
+    # The preflight pull overwrites the checkout, so refuse an unsupported updater before it.
+    progress.updater = _create_params_updater(commit, attempt.project_id, backend_name)
     integration: GitHubIntegration | None = None
     base_git_commit: str | None = None
     if push_to_github:
         integration, base_git_commit = _github_preflight(commit, attempt.project_id, backend_name)
 
-    progress.updater = _create_params_updater(commit, attempt.project_id, backend_name)
     target_files, changed_files = _write_backend_files(
         commit, commit.after_snapshot, progress.updater, progress.params_record
     )

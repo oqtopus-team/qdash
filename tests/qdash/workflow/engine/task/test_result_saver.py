@@ -89,6 +89,7 @@ def test_save_calibration_stages_outputs_when_persistence_is_disabled() -> None:
         saver.save(task, execution_record, "1", backend)
 
     backend.update_note.assert_called_once()
+    assert backend.update_note.call_args.kwargs["task"] is task
     assert store.read_parameters(_target()) == {}
     assert store.history == []
     updater.update.assert_not_called()
@@ -201,7 +202,6 @@ def test_resolve_publish_targets_defaults_to_output_name() -> None:
 def test_save_calibration_publishes_measurement_and_operational_frequency() -> None:
     class FrequencyTask:
         backend = "qubex"
-        persist_calibration_note = True
         output_spec: ClassVar = {
             "qubit_frequency": OutputParameterSpec(
                 unit="GHz",
@@ -340,7 +340,6 @@ def test_save_skips_tasks_the_backend_does_not_accept() -> None:
 def _qubit_task_with_outputs(spec: dict[str, OutputParameterSpec]) -> "TaskProtocol":
     class QubitTask:
         backend = "qubex"
-        persist_calibration_note = False
         output_spec: ClassVar = spec
 
         @staticmethod
@@ -380,10 +379,7 @@ def test_build_persistence_plan_rejects_two_outputs_publishing_one_name() -> Non
         ResultSaver._build_persistence_plan(task, outputs)
 
 
-@pytest.mark.parametrize("persist_calibration_note", [False, True])
-def test_rejected_note_never_writes_database_or_backend_params(
-    persist_calibration_note: bool,
-) -> None:
+def test_rejected_note_never_writes_database_or_backend_params() -> None:
     output_parameters = {"drive_amplitude": ParameterModel(value=0.12, unit="a.u.")}
     task_model = SimpleNamespace(
         name="CheckRabi",
@@ -402,14 +398,14 @@ def test_rejected_note_never_writes_database_or_backend_params(
     store = _store()
     saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1", calibration_state=store)
     task = _qubit_task_with_outputs({})
-    cast("Any", task).persist_calibration_note = persist_calibration_note
 
     with patch.object(backend, "create_params_updater", return_value=updater):
         saver.record_rejected_note(task, execution_record, "1", backend)
 
     assert store.read_parameters(_target()) == {}
-    # The rejected attempt still reaches the backend's calibration note.
-    assert backend.update_note.call_count == int(persist_calibration_note)
+    # The rejected attempt still reaches the backend's calibration note, with its task.
+    backend.update_note.assert_called_once()
+    assert backend.update_note.call_args.kwargs["task"] is task
     updater.update.assert_not_called()
     assert task_model.output_parameters is output_parameters
     assert "database_updated" not in output_parameters["drive_amplitude"].model_dump()
@@ -491,7 +487,6 @@ def test_rejected_note_skips_a_task_the_backend_does_not_accept() -> None:
     state = MagicMock()
     saver = ResultSaver(state, "alice", "/tmp/calib", "tm-1")
     task = _qubit_task_with_outputs({})
-    cast("Any", task).persist_calibration_note = True
 
     saver.record_rejected_note(
         task,

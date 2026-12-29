@@ -11,17 +11,18 @@ registers them is in [Manifest and Resources](/developer-guide/workflow/plugins/
 
 ## Implement the backend
 
-Subclass `BaseBackend`, set `name` to the backend name, and implement the two abstract members
-`connect()` and `get_instance()`. Override the others when the backend has a session to release
+Subclass `BaseBackend`, set `name` to the backend name, and implement the one abstract method
+`connect()`. Override `disconnect()` or `version()` when the backend has a session to release
 or a version to report:
 
 | Member | Contract | Default |
 | --- | --- | --- |
 | `connect()` | Open the session; calling it twice keeps one session | Abstract |
-| `get_instance()` | The session object tasks drive; connect on demand | Abstract |
-| `disconnect()` | Release the session without opening one | Does nothing |
-| `is_connected` | Property; whether a live session exists | `False` |
+| `disconnect()` | Release the session without opening one; safe to call again | Does nothing |
 | `version()` | Version string of the software stack behind the backend | `"unknown"` |
+
+How a backend's tasks reach its session, and any connection-state check such as `is_connected`,
+are the backend's own typed API; QDash never calls either.
 
 ```python title="my_lab/backend.py"
 from qdash.plugin_sdk import BackendSessionConfig, BaseBackend
@@ -43,11 +44,8 @@ class MyBackend(BaseBackend):
     def disconnect(self) -> None:
         self._session = None
 
-    @property
-    def is_connected(self) -> bool:
-        return self._session is not None
-
-    def get_instance(self) -> object:
+    def session(self) -> object:
+        """The backend's own API for its tasks; QDash never calls it."""
         self.connect()
         return self._session
 ```
@@ -112,16 +110,38 @@ backend without a capability gets the behavior in the Default column.
 | `WiringCapability.requires_mux_mapping`, `validate_mux_mapping(mapping)` | `CalibrationRuntime` and step execution, before reserving hardware | `False`; any valid mapping is accepted |
 | `WiringCapability.wiring_config_path(chip_id)` | Schedulers and manual rounds when no wiring path is given | `None` (schedulers group by chip MUXes alone; manual rounds raise `FileNotFoundError`; a missing declared path raises `FileNotFoundError` when loaded) |
 | `WiringCapability.resource_wiring_path(chip_id)` | Execution locks for runs on this backend (must match `BackendManifest.wiring_path()`) | `None`; a run with MUX targets reserves the whole chip |
-| `ConfigSyncCapability.layout`, `supports_sync`, `synced_layout()` | `GitHubPolicy.from_deployment` and GitHub pull/push tasks | No layout; GitHub sync is skipped |
-| `ParameterExportCapability.create_params_updater(chip_id)` | `ResultSaver`, parameter sync, publication, and agent candidate apply (reads target files from `target_files(parameters)`) | `None`, so no params files are written |
+| `ConfigSyncCapability.config_root`, `supports_sync`, `synced_config_root()`, `files_for_sync(...)` | `GitHubPolicy.from_deployment` and GitHub pull/push tasks | No checkout; GitHub sync is skipped |
+| `ParameterExportCapability.create_params_updater(chip_id)` | `ResultSaver`, parameter sync, publication, and (when returning a `VerifiedParamsUpdater`) agent candidate apply | `None`, so no params files are written |
 | `SessionModeCapability.default_mode` | `build_execution_config` when the run sets no layout | `None` |
 | `SessionModeCapability.task_mode(task_name)` | Single-task runs | `None` |
 | `BeforeTaskRunHook.before_task_run(task_name, qid)` | `TaskRunner`, just before a task measures; raising refuses the run | No check |
-| `CalibrationNoteCapability.save_note(...)`, `update_note(...)` | `ResultSaver` (`update_note`, for accepted and rejected results); backend-owned setup/persistence (`save_note`) | No calibration note |
+| `CalibrationNoteCapability.update_note(..., task=...)` | `ResultSaver`, for accepted and rejected results; initialize any note in `prepare_for_execution` and inspect `task` for task-level opt-out | No calibration note |
 | `SharedResourceCapability.resource_keys`, `mode`, `lock_scope`, `lock_timeout_s`, `cross_process` | `ExecutionRunner`, which logs these fields with the backend name after `connect()` succeeds; the backend acquires and releases the lease itself | No shared resource; nothing is logged |
 
 `ParameterExportCapability` and `ConfigSyncCapability` are independent: a backend that writes
-parameter files the configuration repository does not track offers only the first. The base
+parameter files the configuration repository does not track offers only the first.
+
+In `ConfigSyncCapability`, the plugin owns its directory layout and file selection: override
+`config_root` to return the local repository checkout and
+`files_for_sync(chip_id=..., file_type=..., project_id=..., username=..., file_names=...)` to
+write any needed files and return the paths to push. `synced_config_root()` returns `config_root`
+when `supports_sync` is true and `None` otherwise. QDash handles Git transport, confines every
+returned path inside `config_root` (rejecting paths or symlinks that escape `config_root` or point
+inside `.git`), and enforces `params_file_names` allowlists against the resolved repository
+filename after symlink resolution. A plugin that materializes files inside `files_for_sync()` must
+validate each target path before writing so rejected symlinks or `.git` destinations are never
+written locally.
+
+`ParameterExportCapability.create_params_updater` returns a `ParamsUpdater`, a `@runtime_checkable`
+protocol requiring only `update(qid, output_parameters) -> set[str]`. When a GitHub push narrows
+to configured `params_file_names`, publication knows only the files `update()` returns for a
+minimal `ParamsUpdater`. A backend that also supports applying agent candidates implements the
+`@runtime_checkable` `VerifiedParamsUpdater(ParamsUpdater, Protocol)`, which adds
+`target_files`, `apply`, `rollback`, and `verify`; agent candidate apply refuses a backend whose
+updater implements only `ParamsUpdater`, and publication also reads `target_files()` when
+available so files already written at task time are still pushed.
+
+The base
 fields of `WiringCapability`, `ConfigSyncCapability`, and `SharedResourceCapability` are
 keyword-only, so a capability
 subclass may add its own dataclass fields, such as a reference to the backend:
@@ -329,6 +349,7 @@ from qdash.plugin_sdk import (
     Unit, inputs, outputs,
 )
 from my_lab import params
+from my_lab.backend import MyBackend
 from my_lab.experiments import fit_t1, measure_t1  # the plugin's own measurement code
 
 
@@ -348,9 +369,11 @@ class CheckT1(BaseTask):
     }
 
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        if not isinstance(backend, MyBackend):
+            raise TypeError(f"Expected MyBackend, got {type(backend).__name__}")
         frequency = self.inputs[params.qubit_frequency]  # float, in GHz
         shots = self.run_int("shots")
-        raw = measure_t1(backend.get_instance(), qid, frequency=frequency, shots=shots)
+        raw = measure_t1(backend.session(), qid, frequency=frequency, shots=shots)
         return RunResult(raw_result=raw)
 
     def postprocess(
@@ -393,7 +416,7 @@ output keyed by its name or its `ParameterDef` and given as a value or a `(value
 | `resolve_inputs(backend, qid)` | Optional; resolve `input_spec` from stored calibration into `input_parameters` and return `None`; the default skips this when `input_parameters_from_snapshot` is true |
 | `resolve_run_parameters(backend, qid)` | Optional; derive run parameters from the final validated inputs |
 | `prepare_run(backend, qid)` | Optional; apply validated inputs to hardware just before running |
-| `run(backend, qid)` | Drive hardware through `backend.get_instance()` and return `RunResult(raw_result=...)` |
+| `run(backend, qid)` | Drive hardware through the backend's session API and return `RunResult(raw_result=...)` |
 | `extract_raw_data(backend, qid, run_result)` | Optional; return the measured data to save before postprocessing; see [Save raw data](#save-raw-data) |
 | `postprocess(backend, qid, run_result)` | Fill `output_parameters` in their declared units and return `PostProcessResult` with figures, and with the fit's R² in `quality_metrics` for a fitted curve |
 
@@ -436,7 +459,9 @@ from functools import cached_property
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BatchRunner, RunResult
+from qdash.plugin_sdk import BaseBackend, BatchRunner, RunResult
+
+from my_lab.backend import MyBackend
 
 
 class T1Batch(BatchRunner):
@@ -445,7 +470,9 @@ class T1Batch(BatchRunner):
 
     @override
     def run(self, backend: BaseBackend, qids: list[str]) -> RunResult:
-        return RunResult(raw_result=measure_t1_together(backend.get_instance(), qids))
+        if not isinstance(backend, MyBackend):
+            raise TypeError(f"Expected MyBackend, got {type(backend).__name__}")
+        return RunResult(raw_result=measure_t1_together(backend.session(), qids))
 
 
 class CheckT1(BaseTask):

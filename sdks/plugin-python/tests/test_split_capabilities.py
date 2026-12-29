@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import FrozenInstanceError, dataclass
 from pathlib import Path
-from typing import Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from typing_extensions import override
@@ -12,36 +12,39 @@ from typing_extensions import override
 from qdash.plugin_sdk import (
     BackendCapability,
     BaseBackend,
-    ConfigRepositoryLayout,
     ConfigSyncCapability,
     ParameterExportCapability,
     ParamsUpdater,
     SharedResourceCapability,
 )
 
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
-class _Layout:
-    config_base = Path("/config")
 
-    def calib_note_json(self, chip_id: str) -> Path:
-        return self.config_base / chip_id / "calibration" / "calib_note.json"
-
-    def props_yaml(self, chip_id: str) -> Path:
-        return self.config_base / chip_id / "params" / "props.yaml"
-
-    def params_yaml(self, chip_id: str) -> Path:
-        return self.config_base / chip_id / "params" / "params.yaml"
-
-    def params_dir(self, chip_id: str) -> Path:
-        return self.config_base / chip_id / "params"
+_ROOT = Path("/config")
 
 
 @dataclass(frozen=True)
 class _RepoSync(ConfigSyncCapability):
+    """Keeps one JSON file per chip, unlike the Qubex tree."""
+
     @property
     @override
-    def layout(self) -> ConfigRepositoryLayout | None:
-        return _Layout()
+    def config_root(self) -> Path | None:
+        return _ROOT
+
+    @override
+    def files_for_sync(
+        self,
+        *,
+        chip_id: str,
+        file_type: str,
+        project_id: str | None = None,
+        username: str | None = None,
+        file_names: Sequence[str] | None = None,
+    ) -> tuple[Path, ...]:
+        return (_ROOT / f"{chip_id}.json",) if file_type == "all_params" else ()
 
 
 @dataclass(frozen=True)
@@ -70,10 +73,6 @@ class _LabBackend(BaseBackend):
         pass
 
     @override
-    def get_instance(self) -> object:
-        return object()
-
-    @override
     def get_capabilities(self) -> tuple[BackendCapability, ...]:
         return (
             *self.capabilities,
@@ -94,11 +93,22 @@ def test_parameter_export_is_abstract() -> None:
         ParameterExportCapability()  # ty: ignore[abstract-class-instantiation]
 
 
-def test_config_sync_defaults_to_no_layout_and_honors_supports_sync() -> None:
-    assert ConfigSyncCapability().layout is None
-    assert ConfigSyncCapability().synced_layout() is None
-    assert isinstance(_RepoSync().synced_layout(), _Layout)
-    assert _RepoSync(supports_sync=False).synced_layout() is None
+def test_config_sync_defaults_to_no_files_and_honors_supports_sync() -> None:
+    default = ConfigSyncCapability()
+    assert default.config_root is None
+    assert default.synced_config_root() is None
+    assert default.files_for_sync(chip_id="chip", file_type="all_params") == ()
+    assert _RepoSync().synced_config_root() == _ROOT
+    unsynced = _RepoSync(supports_sync=False)
+    assert unsynced.config_root == _ROOT
+    assert unsynced.synced_config_root() is None
+
+
+def test_a_backend_selects_its_own_files_to_sync() -> None:
+    sync = _LabBackend({}).get_capability(ConfigSyncCapability)
+    assert sync is not None
+    assert sync.files_for_sync(chip_id="chip", file_type="all_params") == (_ROOT / "chip.json",)
+    assert sync.files_for_sync(chip_id="chip", file_type="calib_note") == ()
 
 
 def test_export_and_sync_are_independent_capabilities() -> None:

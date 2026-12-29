@@ -277,7 +277,6 @@ def with_reported_r2(result: PostProcessResult, r2: float) -> PostProcessResult:
 class _Task:
     """A qubit task whose postprocess result, and the R² it reports, is chosen per qid."""
 
-    persist_calibration_note = True
     backend = "fault-injection"
     input_spec: ClassVar[dict[str, InputParameterSpec]] = {}
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = {}

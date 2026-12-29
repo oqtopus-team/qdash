@@ -28,6 +28,7 @@ __all__ = [
     "clear_services",
     "get_services",
     "install_services",
+    "repository_subpath",
     "resolve_plugin_data_dir",
     "resolve_runtime_base_path",
 ]
@@ -166,6 +167,28 @@ def resolve_plugin_data_dir(
     return base.resolve() / "qdash" / "data" / "plugins" / plugin_id
 
 
+def repository_subpath(path: Path, checkout: Path) -> Path:
+    """The place of ``path`` in the Git ``checkout``, with every symbolic link followed.
+
+    Call it before writing or pushing a file of the checkout: neither ``..`` nor a link then
+    reaches a file outside the checkout or in its Git directory, whose config may hold
+    credentials. ``path`` need not exist. A link to another file of the checkout gives the
+    place of that file.
+
+    Raises:
+        ValueError: ``path`` is outside ``checkout`` or inside its Git directory.
+    """
+    try:
+        subpath = path.resolve().relative_to(checkout.resolve())
+    except ValueError as err:
+        msg = f"{path} is outside the configuration repository {checkout}"
+        raise ValueError(msg) from err
+    if ".git" in {part.lower() for part in subpath.parts}:
+        msg = f"{path} is inside the Git directory of the configuration repository"
+        raise ValueError(msg)
+    return subpath
+
+
 class CalibrationNoteStore(Protocol):
     """The master calibration note QDash keeps per chip and execution.
 
@@ -173,8 +196,16 @@ class CalibrationNoteStore(Protocol):
     ``{"rabi_params": {"Q00": {...}}}``.
     """
 
-    def latest_master_note(self, *, project_id: str, chip_id: str) -> dict[str, Any] | None:
-        """The newest master note of the chip, or ``None`` when it has none."""
+    def latest_master_note(
+        self, *, project_id: str | None, chip_id: str, username: str | None = None
+    ) -> dict[str, Any] | None:
+        """The newest master note of the chip, or ``None`` when it has none.
+
+        ``username`` limits the notes to one user's, for a run without a project.
+
+        Raises:
+            ValueError: Neither ``project_id`` nor ``username`` is given.
+        """
         ...
 
     def create_master_note(

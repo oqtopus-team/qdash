@@ -19,19 +19,23 @@ from qdash.common.infrastructure.config_github import (
     config_github_credentials_available,
     configured_branch,
 )
-from qdash.workflow.service._internal.github_tasks import synced_config_layout
+from qdash.plugin_sdk.runtime import repository_subpath
+from qdash.workflow.service._internal.github_tasks import (
+    synced_config_capability,
+    synced_config_root,
+)
 from qdash.workflow.service._internal.types import GitHubPushResultsDict
 
 if TYPE_CHECKING:
-    from qdash.plugin_sdk import ConfigRepositoryLayout
+    from qdash.plugin_sdk import ConfigSyncCapability
 
 
 class ConfigFileType(Enum):
     """Configuration file types that can be pushed to GitHub.
 
     Attributes:
-        CALIB_NOTE: calibration/calib_note.json (simple copy)
-        ALL_PARAMS: All *.yaml files in params/ directory
+        CALIB_NOTE: The chip's calibration note, such as calibration/calib_note.json
+        ALL_PARAMS: The chip's parameter files, such as every *.yaml file in params/
     """
 
     CALIB_NOTE = "calib_note"
@@ -96,9 +100,10 @@ class GitHubIntegration:
     - pull_github task for config synchronization
     - push_github task for file uploads
 
-    The files come from the synced layout of the backend's ``ConfigSyncCapability``. A
-    backend without one, without a layout, or whose ``supports_sync`` is false, does not
-    sync: :meth:`pull_config` returns ``None`` and :meth:`push_files` pushes nothing.
+    The backend's ``ConfigSyncCapability`` names the repository checkout and selects the
+    files to push; this class only moves them. A backend without one, without a checkout, or
+    whose ``supports_sync`` is false, does not sync: :meth:`pull_config` returns ``None`` and
+    :meth:`push_files` pushes nothing.
 
     Attributes:
         username: Username for the calibration session
@@ -148,23 +153,6 @@ class GitHubIntegration:
         self.backend_name = backend_name
         self.logger = get_run_logger()
 
-    def _layout_or_none(self) -> "ConfigRepositoryLayout | None":
-        return synced_config_layout(self.backend_name)
-
-    @property
-    def layout(self) -> "ConfigRepositoryLayout":
-        """The backend's configuration repository files.
-
-        Raises:
-            RuntimeError: The backend does not sync configuration with GitHub.
-        """
-        layout = self._layout_or_none()
-        if layout is None:
-            label = self.backend_name if self.backend_name is not None else "default"
-            msg = f"Backend {label!r} does not sync configuration with GitHub"
-            raise RuntimeError(msg)
-        return layout
-
     @staticmethod
     def check_credentials() -> bool:
         """Check if required GitHub credentials are configured.
@@ -201,11 +189,11 @@ class GitHubIntegration:
             ```
         """
         if target_dir is None:
-            layout = self._layout_or_none()
-            if layout is None:
+            config_root = synced_config_root(self.backend_name)
+            if config_root is None:
                 self.logger.info("Backend does not sync configuration; skipping GitHub pull")
                 return None
-            target_dir = str(layout.config_base)
+            target_dir = str(config_root)
 
         try:
             from qdash.workflow.service._internal.github_tasks import pull_github
@@ -220,10 +208,7 @@ class GitHubIntegration:
     def push_files(self, push_config: GitHubPushConfig) -> GitHubPushResultsDict:
         """Push calibration results to GitHub repository.
 
-        This method handles different file types with appropriate strategies:
-        - CALIB_NOTE: Direct copy of calib_note.json
-        - PARAMS: Direct copy of params.yaml
-        - ALL_PARAMS: Copy all *.yaml files from params/ directory
+        The backend writes and selects the files of each type; every type is one commit.
 
         Args:
             push_config: Configuration specifying which files to push
@@ -242,8 +227,9 @@ class GitHubIntegration:
             ```
         """
         results: GitHubPushResultsDict = {}
-        layout = self._layout_or_none()
-        if layout is None:
+        config_sync = synced_config_capability(self.backend_name)
+        config_root = None if config_sync is None else config_sync.synced_config_root()
+        if config_sync is None or config_root is None:
             self.logger.info("Backend does not sync configuration; skipping GitHub push")
             return results
         pushed_any = False
@@ -253,10 +239,10 @@ class GitHubIntegration:
             try:
                 result: str | dict[str, Any]
                 if file_type == ConfigFileType.CALIB_NOTE:
-                    result = self._push_calib_note(push_config)
+                    result = self._push_calib_note(push_config, config_sync, config_root)
                 else:
                     # Exhaustive: the remaining member is ConfigFileType.ALL_PARAMS.
-                    result = self._push_all_params(push_config)
+                    result = self._push_all_params(push_config, config_sync, config_root)
 
                 results[file_type.value] = result
                 if self._push_result_has_commit(result):
@@ -271,7 +257,7 @@ class GitHubIntegration:
         if pushed_any and not had_error:
             from qdash.workflow.service._internal.github_tasks import sync_local_repo
 
-            sync_local_repo(push_config.branch, self.logger, layout.config_base)
+            sync_local_repo(push_config.branch, self.logger, config_root)
 
         return results
 
@@ -282,114 +268,100 @@ class GitHubIntegration:
         commit = result.get("commit")
         return isinstance(commit, str) and commit not in {NO_CHANGES, NO_FILES}
 
-    def _push_calib_note(self, config: GitHubPushConfig) -> str:
-        """Push calib_note.json (fetch master note from MongoDB and write to config dir).
+    def _sync_files(
+        self,
+        config_sync: "ConfigSyncCapability",
+        config_root: Path,
+        file_type: ConfigFileType,
+        file_names: list[str] | None = None,
+    ) -> list[tuple[str, str]]:
+        """The ``(source_path, repo_subpath)`` pairs the backend selects for ``file_type``.
 
-        This method:
-        1. Fetches the master calibration note from MongoDB (task_id="master")
-        2. Writes it to the chip's calibration directory (calib_note.json)
-        3. Pushes to GitHub
-
-        Args:
-            config: Push configuration
-
-        Returns:
-            Commit SHA
+        Both name the file itself, not a symbolic link to it, so the push reads and writes
+        exactly the file checked here.
 
         Raises:
-            FileNotFoundError: If no master calibration note exists in MongoDB
+            ValueError: A file is not a repository file below ``config_root``, or its name is
+                not in ``file_names``.
         """
-        import json
-
-        from qdash.repository import MongoCalibrationNoteRepository
-        from qdash.workflow.service._internal.github_tasks import push_github
-
-        # 1. Fetch master note from MongoDB
-        repo = MongoCalibrationNoteRepository()
-        has_project = self.project_id is not None and self.project_id != ""
-        latest_note = repo.find_latest_master(
+        paths = config_sync.files_for_sync(
             chip_id=self.chip_id,
+            file_type=file_type.value,
             project_id=self.project_id,
-            username=None if has_project else self.username,
+            username=self.username,
+            file_names=file_names,
         )
+        allowed = None if file_names is None else {name.strip() for name in file_names}
+        # Two links to one file are one push.
+        subpaths = dict.fromkeys(repository_subpath(path, config_root) for path in paths)
+        for subpath in subpaths:
+            if allowed is not None and subpath.name not in allowed:
+                msg = f"{subpath} is not one of the configured file names: {sorted(allowed)}"
+                raise ValueError(msg)
+        root = config_root.resolve()
+        return [(str(root / subpath), subpath.as_posix()) for subpath in subpaths]
 
-        if latest_note is None:
-            scope = f"project {self.project_id}" if has_project else f"user {self.username}"
-            msg = f"No master calibration note found in MongoDB for {scope}"
-            raise FileNotFoundError(msg)
+    def _push_calib_note(
+        self, config: GitHubPushConfig, config_sync: "ConfigSyncCapability", config_root: Path
+    ) -> str:
+        """Push the calibration note the backend writes to its checkout.
 
-        master_note = latest_note.note
+        Returns:
+            Commit SHA, or ``"No files to commit"`` when the backend keeps no note file
 
-        # 2. Write to calibration/calib_note.json
-        calib_note_path = self.layout.calib_note_json(self.chip_id)
-        calib_note_path.parent.mkdir(parents=True, exist_ok=True)
+        Raises:
+            FileNotFoundError: The backend has no calibration note to push
+        """
+        from qdash.workflow.service._internal.github_tasks import push_github, push_github_batch
 
-        source_path = str(calib_note_path)
-        with Path(source_path).open("w", encoding="utf-8") as f:
-            json.dump(master_note, f, indent=4, ensure_ascii=False, sort_keys=True)
-
-        self.logger.info("Wrote master note to %s", source_path)
-
-        # 3. Push to GitHub
-        repo_subpath = self._repo_subpath(calib_note_path)
+        files = self._sync_files(config_sync, config_root, ConfigFileType.CALIB_NOTE)
+        if not files:
+            self.logger.info("Backend has no calibration note file to push")
+            return NO_FILES
         commit_message = (
             config.commit_message or f"Update calib_note.json from execution {self.execution_id}"
         )
+        if len(files) == 1:
+            [(source_path, repo_subpath)] = files
+            commit_sha = push_github(
+                source_path=source_path,
+                repo_subpath=repo_subpath,
+                commit_message=commit_message,
+                branch=config.branch,
+                sync_local=False,
+            )
+        else:
+            commit_sha = push_github_batch(
+                files=files, commit_message=commit_message, branch=config.branch, sync_local=False
+            )
 
-        commit_sha = push_github(
-            source_path=source_path,
-            repo_subpath=repo_subpath,
-            commit_message=commit_message,
-            branch=config.branch,
-            sync_local=False,
-        )
-
-        self.logger.info("Pushed calib_note.json: %s", commit_sha)
+        self.logger.info("Pushed calibration note: %s", commit_sha)
         return str(commit_sha)
 
-    def _repo_subpath(self, path: Path) -> str:
-        """``path`` relative to the configuration repository checkout, as the push expects.
+    def _push_all_params(
+        self, config: GitHubPushConfig, config_sync: "ConfigSyncCapability", config_root: Path
+    ) -> dict[str, Any]:
+        """Push the backend's parameter files in a single commit.
 
-        Raises:
-            ValueError: The backend layout places ``path`` outside its ``config_base``.
-        """
-        try:
-            return path.relative_to(self.layout.config_base).as_posix()
-        except ValueError as err:
-            msg = f"{path} is outside the configuration repository {self.layout.config_base}"
-            raise ValueError(msg) from err
-
-    def _push_all_params(self, config: GitHubPushConfig) -> dict[str, Any]:
-        """Push configured yaml files in params directory in a single commit.
-
-        Args:
-            config: Push configuration
+        ``config.params_file_names`` narrows the batch to an explicit allowlist.
 
         Returns:
             Dictionary with commit SHA and list of pushed files
         """
         from qdash.workflow.service._internal.github_tasks import push_github_batch
 
-        params_dir = self.layout.params_dir(self.chip_id)
-
-        if not params_dir.exists():
-            self.logger.warning("Params directory not found: %s", params_dir)
-            return {"error": f"Directory not found: {params_dir}"}
-
-        # Collect yaml files. By default this preserves the historical ALL_PARAMS
-        # behavior; params_file_names narrows the batch to an explicit allowlist.
-        files: list[tuple[str, str]] = []
-        yaml_files = self._select_param_yaml_files(params_dir, config.params_file_names)
-        for yaml_file in yaml_files:
-            source_path = str(yaml_file)
-            repo_subpath = self._repo_subpath(yaml_file)
-            files.append((source_path, repo_subpath))
+        try:
+            files = self._sync_files(
+                config_sync, config_root, ConfigFileType.ALL_PARAMS, config.params_file_names
+            )
+        except FileNotFoundError as e:
+            self.logger.warning("Params files not found: %s", e)
+            return {"error": str(e)}
 
         if not files:
-            self.logger.info("No yaml files found in params directory")
+            self.logger.info("No params files to push")
             return {"status": "No files to push"}
 
-        # Push all files in single commit
         commit_message = (
             config.commit_message or f"Update params from execution {self.execution_id}"
         )
@@ -401,35 +373,9 @@ class GitHubIntegration:
                 branch=config.branch,
                 sync_local=False,
             )
-            file_names = [Path(f[0]).name for f in files]
+            file_names = [Path(repo_subpath).name for _, repo_subpath in files]
             self.logger.info("Pushed %s param files in single commit: %s", len(files), commit_sha)
             return {"commit": str(commit_sha), "files": file_names}
         except Exception as e:
             self.logger.exception("Failed to push params")
             return {"error": str(e)}
-
-    def _select_param_yaml_files(
-        self,
-        params_dir: Path,
-        params_file_names: list[str] | None,
-    ) -> list[Path]:
-        """Select params YAML files to push, optionally constrained by filename."""
-        if params_file_names is None:
-            return sorted(params_dir.glob("*.yaml"))
-
-        files: list[Path] = []
-        seen: set[str] = set()
-        for file_name in params_file_names:
-            normalized = file_name.strip()
-            if not normalized or normalized in seen:
-                continue
-            seen.add(normalized)
-            path = Path(normalized)
-            if path.name != normalized or path.suffix != ".yaml":
-                raise ValueError(f"Invalid params file name: {file_name!r}")
-            yaml_file = params_dir / normalized
-            if yaml_file.exists():
-                files.append(yaml_file)
-            else:
-                self.logger.warning("Configured params file not found, skipping: %s", yaml_file)
-        return files

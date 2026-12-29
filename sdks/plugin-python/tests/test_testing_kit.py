@@ -251,10 +251,6 @@ class _RecordingNotes(CalibrationNoteCapability):
     def update_note(self, *args: Any, **kwargs: Any) -> None:
         self.notes.append("update")
 
-    @override
-    def save_note(self, *args: Any, **kwargs: Any) -> None:
-        self.notes.append("save")
-
 
 class GoodBackend(BaseBackend):
     name = "good"
@@ -272,7 +268,6 @@ class GoodBackend(BaseBackend):
         self.instance = None
 
     @property
-    @override
     def is_connected(self) -> bool:
         return self.instance is not None
 
@@ -280,7 +275,6 @@ class GoodBackend(BaseBackend):
     def version(self) -> str:
         return "good 1"
 
-    @override
     def get_instance(self) -> object:
         return self.instance
 
@@ -429,26 +423,52 @@ def test_conforming_backend_passes_and_is_left_disconnected() -> None:
 
     assert_backend_conforms(backend, expected_name="good")
 
-    assert backend.notes == ["update", "save"]
+    assert backend.notes == ["update"]
     assert not backend.is_connected
 
 
-class MethodConnectedBackend(GoodBackend):
-    @override
-    def is_connected(self) -> bool:  # ty: ignore[incompatible-property-override]
-        return True
-
-
-class NeverConnectsBackend(GoodBackend):
+class FailingConnectBackend(GoodBackend):
     @override
     def connect(self) -> None:
-        pass
+        raise OSError("controller unreachable")
 
 
-class StickyBackend(GoodBackend):
+class FailingDisconnectBackend(GoodBackend):
     @override
     def disconnect(self) -> None:
+        raise RuntimeError("cleanup failed")
+
+
+class SingleDisconnectBackend(GoodBackend):
+    @override
+    def disconnect(self) -> None:
+        if self.instance is None:
+            raise RuntimeError("already released")
+        super().disconnect()
+
+
+@dataclasses.dataclass(frozen=True)
+class _TasklessNotes(CalibrationNoteCapability):
+    """Written for an SDK whose ``update_note`` took no ``task``."""
+
+    @override
+    def update_note(  # ty: ignore[incompatible-method-override]
+        self,
+        username: str,
+        chip_id: str,
+        calib_dir: str,
+        execution_id: str,
+        task_manager_id: str,
+        project_id: str | None = None,
+        qid: str | None = None,
+    ) -> None:
         pass
+
+
+class TasklessNotesBackend(GoodBackend):
+    @override
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        return (_TasklessNotes(),)
 
 
 class UnnamedBackend(GoodBackend):
@@ -462,9 +482,10 @@ class FutureBackend(GoodBackend):
 @pytest.mark.parametrize(
     ("backend", "message"),
     [
-        (MethodConnectedBackend(), "is_connected must be a bool property, got method"),
-        (NeverConnectsBackend(), "is_connected False after connect"),
-        (StickyBackend(), "is_connected True after disconnect"),
+        (FailingConnectBackend(), r"connect\(\) raised OSError\('controller unreachable'\)"),
+        (FailingDisconnectBackend(), r" disconnect\(\) raised RuntimeError\('cleanup failed'\)"),
+        (SingleDisconnectBackend(), r"a second disconnect\(\) raised RuntimeError"),
+        (TasklessNotesBackend(), r"update_note\(\) raised TypeError.*task"),
         (UnnamedBackend(), "must set a class attribute 'name'"),
         (FutureBackend(), "requires qdash-plugin-sdk API 1.99.0"),
     ],

@@ -129,7 +129,6 @@ class _LeasingBackend(BaseBackend):
     def connect(self) -> None:
         self.resource_keys = ("cluster-a", "cluster-b")
 
-    @override
     def get_instance(self) -> object:
         return object()
 

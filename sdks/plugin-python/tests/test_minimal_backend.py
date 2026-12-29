@@ -1,4 +1,4 @@
-"""A backend without Qubex concepts needs only a name, ``connect()`` and ``get_instance()``."""
+"""A backend without Qubex concepts needs only a name and ``connect()``."""
 
 from __future__ import annotations
 
@@ -17,6 +17,7 @@ from qdash.plugin_sdk import (
     SharedResourceCapability,
     WiringCapability,
 )
+from qdash.plugin_sdk.testing import assert_backend_conforms, assert_backend_thread_safe
 
 
 class MinimalBackend(BaseBackend):
@@ -24,15 +25,10 @@ class MinimalBackend(BaseBackend):
 
     def __init__(self, config: BackendSessionConfig) -> None:
         self.config = config
-        self.instance: object | None = None
 
     @override
     def connect(self) -> None:
-        self.instance = object()
-
-    @override
-    def get_instance(self) -> object:
-        return self.instance
+        pass
 
 
 def test_a_session_config_needs_only_the_chip_id() -> None:
@@ -71,8 +67,6 @@ def test_a_minimal_backend_gets_no_op_defaults() -> None:
     backend.connect()
     backend.disconnect()
 
-    assert backend.get_instance() is not None
-    assert backend.is_connected is False
     assert backend.version() == "unknown"
     assert backend.get_qubit_calibration_data("0") == {}
     assert backend.get_task_result_parameters("task") is None
@@ -93,3 +87,16 @@ def test_a_minimal_backend_offers_no_optional_capability() -> None:
     ):
         assert backend.get_capability(capability_type) is None
         assert not backend.has_capability(capability_type)
+
+
+def test_the_contract_requires_only_connect() -> None:
+    assert BaseBackend.__abstractmethods__ == {"connect"}
+    for backend_owned in ("get_instance", "is_connected"):
+        assert not hasattr(BaseBackend, backend_owned)
+
+
+def test_a_minimal_backend_passes_the_conformance_kit() -> None:
+    assert_backend_conforms(MinimalBackend({"chip_id": "lab-chip"}), expected_name="minimal_lab")
+    assert_backend_thread_safe(
+        lambda: MinimalBackend({"chip_id": "lab-chip"}), expected_name="minimal_lab"
+    )

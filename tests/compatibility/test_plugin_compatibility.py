@@ -77,8 +77,8 @@ from qdash.plugin_sdk.testing import (
 )
 from qdash.repository import FilesystemCalibDataSaver
 from qdash.workflow.backends.adapters import (
+    backend_config_sync,
     backend_params_updater,
-    backend_synced_config_layout,
     resolve_backend_capability,
     resolve_backend_class_capability,
 )
@@ -243,7 +243,7 @@ def test_backend_builds_without_optional_capabilities(frozen_env: FrozenEnv) -> 
         assert resolve_backend_capability(backend, capability_type) is None
         assert resolve_backend_class_capability(type(backend), capability_type) is None
     assert backend_params_updater(backend, "frozen-chip") is None
-    assert backend_synced_config_layout(type(backend)) is None
+    assert backend_config_sync(type(backend)) is None
 
 
 @pytest.mark.usefixtures("init_db")
@@ -272,7 +272,7 @@ def test_backend_builds_for_an_execution(frozen_env: FrozenEnv) -> None:
     assert vars(backend)["chip_id"] == "frozen-chip"
     assert vars(backend)["options"] == {"shots": 256}
     backend.connect()
-    assert backend.is_connected
+    assert vars(backend)["_controller"] is not None
     backend.disconnect()
     assert vars(backend)["calls"] == ["connect", "disconnect"]
 
@@ -566,7 +566,7 @@ def test_shutdown_disconnects_and_closes_hook_targets(frozen_env: FrozenEnv) -> 
     backend.disconnect()
     get_event_bus().close(timeout=1.0)
 
-    assert not backend.is_connected
+    assert vars(backend)["_controller"] is None
     received = fixture_attr("observer.hooks", "RECEIVED")
     assert sorted(entry for entry in received if entry[1] == "close") == [
         ("exporter", "close"),
