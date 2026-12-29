@@ -61,7 +61,9 @@ reason, and question of every project's intervention, with a link to its QDash p
 `agent_channel_id` at a channel meant for a deployment-wide audience of experts. The message
 never carries log output or the expert's guidance.
 
-The agent links use QDash's public URL, `CLIENT_URL` of the API. A link that is not a plain
+Forum posts, replies and status changes link to the original thread in its project.
+Forum and agent links use the API's public URL. Set `CLIENT_URL` to the address Slack
+readers use to reach QDash. A link that is not a plain
 `http://` or `https://` URL is left out of the message.
 
 With no webhook and no complete bot setting, the hook returns without doing anything. A

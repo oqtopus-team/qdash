@@ -132,6 +132,7 @@ class ForumPostCreatedEvent(PluginEvent):
     """A Forum thread was created.
 
     Attributes:
+        url: The thread in the QDash UI, with its project selected.
         target: The qubit or coupling the post links to, when it links to one.
     """
 
@@ -143,6 +144,7 @@ class ForumPostCreatedEvent(PluginEvent):
     author: str = ""
     category: str = ""
     target: str | None = None
+    url: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -150,6 +152,7 @@ class ForumReplyCreatedEvent(PluginEvent):
     """A reply was posted to the Forum thread ``thread_id``.
 
     Attributes:
+        url: The parent thread in the QDash UI, with its project selected.
         title: The thread's title.
         category: The thread's category.
         target: The qubit or coupling the reply links to, when it links to one.
@@ -164,6 +167,7 @@ class ForumReplyCreatedEvent(PluginEvent):
     author: str = ""
     category: str = ""
     target: str | None = None
+    url: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -176,6 +180,7 @@ class ForumStatusChangedEvent(PluginEvent):
     title: str = ""
     status: str = ""
     username: str = ""
+    url: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)

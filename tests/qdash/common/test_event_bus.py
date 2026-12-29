@@ -26,6 +26,7 @@ from qdash.common.plugins import (
 )
 from qdash.common.plugins import events as events_module
 from qdash.common.plugins import registry as plugin_registry
+from qdash.config import get_settings
 from qdash.datamodel.project import ProjectRole
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
@@ -345,6 +346,7 @@ def test_creating_a_forum_post_emits_forum_post_created(init_db: Database[Any]) 
 
     assert received == [
         ForumPostCreatedEvent(
+            url=f"{get_settings().public_url}/forum/{root.id}?project=project-1",
             project_id="project-1",
             post_id=str(root.id),
             title="T1 drift",
@@ -390,6 +392,7 @@ def test_replying_and_closing_a_thread_emit_their_forum_events(init_db: Database
         ForumStatusChangedEvent,
     ]
     assert received[1] == ForumReplyCreatedEvent(
+        url=f"{get_settings().public_url}/forum/{root.id}?project=project-1",
         project_id="project-1",
         post_id=str(reply.id),
         thread_id=str(root.id),
@@ -399,6 +402,7 @@ def test_replying_and_closing_a_thread_emit_their_forum_events(init_db: Database
         category="qubit",
     )
     assert received[2] == ForumStatusChangedEvent(
+        url=f"{get_settings().public_url}/forum/{root.id}?project=project-1",
         project_id="project-1",
         post_id=str(root.id),
         title="T1 drift",
