@@ -139,6 +139,9 @@ class TaskState(BaseModel):
             task.raw_data_path = []
             task.figure_path = []
             task.json_figure_path = []
+            # A run restarted under the same task ID keeps the record of what the
+            # interrupted one published, so its revisions go on from there.
+            task.native_export = None
         task.status = TaskStatusModel.RUNNING
         task.start_at = now()
         # Warnings and quality metrics describe one attempt's result; a new attempt

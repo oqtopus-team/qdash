@@ -57,6 +57,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping, Sequence
 
     from qdash.common.mux_mapping import MuxMapping
+    from qdash.datamodel.task import NativeExportRecord
     from qdash.plugin_sdk import BaseBackend
     from qdash.workflow.engine.execution.record import ExecutionRecord
 
@@ -113,6 +114,7 @@ class TaskRunner:
             calib_dir=calib_dir,
             task_manager_id=task_manager_id,
             update_calibration_parameters=update_calibration_parameters,
+            export_checkpoint=self._checkpoint_native_export,
         )
         self._events = TaskEventEmitter(execution_id)
         self._outcomes = TaskOutcomeRecorder(
@@ -546,6 +548,17 @@ class TaskRunner:
         """Save one accepted qid's result through the result saver (production only)."""
         if execution_record is not None:
             self._result_saver.save(task, execution_record, qid, backend)
+
+    def _checkpoint_native_export(
+        self,
+        task_model: BaseTaskResultModel,
+        execution_record: "ExecutionRecord",
+        expected: "NativeExportRecord | None",
+    ) -> bool:
+        """Persist one qid's native export record before its run ends; False on failure."""
+        return self.history_recorder.checkpoint_native_export(
+            task_model, execution_record.to_datamodel(), expected
+        )
 
     def _record_rejected_note(
         self,

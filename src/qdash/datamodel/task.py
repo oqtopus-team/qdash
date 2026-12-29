@@ -4,10 +4,11 @@ Task parameter declarations and runtime models are defined in ``qdash.plugin_sdk
 """
 
 import uuid
+from collections.abc import Sequence
 from copy import deepcopy
 from datetime import datetime, timedelta
 from enum import StrEnum
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any, Final, Literal
 
 import numpy as np
 from pydantic import (
@@ -21,7 +22,7 @@ from pydantic import (
 )
 
 from qdash.common.utils.datetime import format_iso
-from qdash.datamodel.field_types import ElapsedTime
+from qdash.datamodel.field_types import ElapsedTime, TimezoneAwareDatetime
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.plugin_sdk import ParameterModel, TaskWarning
@@ -31,6 +32,7 @@ __all__ = [
     "COMPLETED",
     "FAILED",
     "PENDING",
+    "RECOVERABLE_NATIVE_EXPORT_STATUSES",
     "RUNNING",
     "SCHDULED",
     "SKIPPED",
@@ -41,6 +43,9 @@ __all__ = [
     "DatabaseUpdateModel",
     "GlobalTaskModel",
     "MuxTaskModel",
+    "NativeExportParameterOutcome",
+    "NativeExportRecord",
+    "NativeExportStatus",
     "QubitTaskModel",
     "SystemTaskModel",
     "TaskModel",
@@ -210,6 +215,141 @@ class TaskStatusModel(StrEnum):
     CANCELLED = CANCELLED
 
 
+class NativeExportStatus(StrEnum):
+    """How far published calibration values got into a backend's native parameters.
+
+    It describes the export only; ``database_updated`` on each output says whether the value
+    reached the calibration database.
+    """
+
+    NOT_APPLICABLE = "not_applicable"
+    """Nothing to export: no database update, no exporter, or no native mapping or value."""
+    PENDING = "pending"
+    """The database holds the values and the export has not reported back. A record that stays
+    pending was interrupted."""
+    COMPLETED = "completed"
+    """The exporter wrote every value; ``verified`` says whether they were read back."""
+    PARTIAL = "partial"
+    """Some values are exported, others are unmapped, superseded, unverified, or failed."""
+    FAILED = "failed"
+    """Creating the exporter, mapping, writing, or verifying failed. Values that landed anyway
+    are listed as completed in ``parameter_outcomes``."""
+    SUPERSEDED = "superseded"
+    """The database holds newer values, so these were not exported again."""
+    UNKNOWN = "unknown"
+    """The export may have run, and the exporter cannot verify it."""
+
+
+RECOVERABLE_NATIVE_EXPORT_STATUSES: Final = (
+    NativeExportStatus.PENDING,
+    NativeExportStatus.FAILED,
+    NativeExportStatus.PARTIAL,
+    NativeExportStatus.UNKNOWN,
+)
+"""Statuses whose native parameters may differ from the calibration database."""
+
+
+class NativeExportParameterOutcome(BaseModel):
+    """The native export outcome of one published parameter."""
+
+    parameter_name: str
+    status: NativeExportStatus
+    target_files: list[str] = Field(default_factory=list)
+    changed_files: list[str] = Field(default_factory=list)
+    verified: bool = False
+    error: str | None = None
+    exported_version: dict[str, Any] | None = Field(
+        default=None,
+        description="Stored version the backend was last known to be given, if any",
+    )
+
+
+class NativeExportRecord(BaseModel):
+    """What is known about exporting one task result's published values to its backend.
+
+    ``published_parameters`` is empty when the result wrote nothing to the calibration
+    database. An empty ``changed_files`` proves neither success nor failure: an exporter may
+    skip files that already hold the values, and one without verification may report nothing.
+    """
+
+    status: NativeExportStatus
+    backend: str = ""
+    chip_id: str = ""
+    qid: str = ""
+    target_type: Literal["qubit", "coupling"] | None = None
+    published_parameters: list[str] = Field(default_factory=list)
+    parameter_versions: dict[str, dict[str, Any]] = Field(
+        default_factory=dict,
+        description=(
+            "Stored value, unit, execution_id, task_id, and calibrated_at of each published "
+            "parameter, compared with the database before a retry"
+        ),
+    )
+    changed_files: list[str] = Field(default_factory=list)
+    verified_files: list[str] = Field(default_factory=list)
+    unmapped_parameters: list[str] = Field(default_factory=list)
+    parameter_outcomes: list[NativeExportParameterOutcome] = Field(default_factory=list)
+    verified: bool = Field(
+        default=False, description="Whether every exported value was read back from the backend"
+    )
+    attempts: int = 0
+    error: str | None = None
+    updated_at: TimezoneAwareDatetime = None
+    revision: int = Field(
+        default=0,
+        description="Increases with every stored change, so a writer can detect a stale copy",
+    )
+    claim_expires_at: TimezoneAwareDatetime = Field(
+        default=None,
+        description=(
+            "Until when the worker that stored this record may be exporting; None once it "
+            "reported back"
+        ),
+    )
+    claim_id: str | None = Field(
+        default=None, description="Identifies the worker's claim; None once it reported back"
+    )
+    resync_requested: bool = Field(
+        default=False,
+        description=(
+            "Whether another run of the task published parameters while a worker held the "
+            "claim, so the export has to be reconciled again"
+        ),
+    )
+    resync_parameters: list[str] = Field(
+        default_factory=list,
+        description=(
+            "Published parameters whose current database value is still to be exported, "
+            "whatever parameter_versions says. Only names are queued, so runs that publish "
+            "out of order queue the same thing"
+        ),
+    )
+
+    def is_claimed(self, at: datetime) -> bool:
+        """Whether a worker may still be exporting at ``at``."""
+        return self.claim_expires_at is not None and self.claim_expires_at > at
+
+    def is_revision_of(self, expected: "NativeExportRecord") -> bool:
+        """Whether this stored record is still the one ``expected`` was read from."""
+        return (self.revision, self.status, self.attempts, self.claim_id) == (
+            expected.revision,
+            expected.status,
+            expected.attempts,
+            expected.claim_id,
+        )
+
+    def with_publication(self, parameters: Sequence[str]) -> "NativeExportRecord":
+        """This claimed record with a publication its worker does not know about yet."""
+        return self.model_copy(
+            update={
+                "resync_requested": True,
+                "revision": self.revision + 1,
+                "published_parameters": sorted({*self.published_parameters, *parameters}),
+                "resync_parameters": sorted({*self.resync_parameters, *parameters}),
+            }
+        )
+
+
 class CalibDataModel(BaseModel):
     """Calibration data model.
 
@@ -289,6 +429,10 @@ class BaseTaskResultModel(BaseModel):
     invocation: TaskInvocation | None = Field(
         default=None,
         description="Planned step and call this result executed; None outside a step.",
+    )
+    native_export: NativeExportRecord | None = Field(
+        default=None,
+        description="Export of the published values to the backend; None before publication.",
     )
 
     @field_serializer("start_at", "end_at")

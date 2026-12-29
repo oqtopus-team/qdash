@@ -10,24 +10,185 @@ A measured output becomes a later task's input only when it is accepted and publ
 | Store | Meaning |
 | --- | --- |
 | Task-result history | What a task measured |
-| MongoDB `qubit.data` or `coupling.data` | Accepted current calibration |
+| MongoDB `qubit.data` or `coupling.data` | Authoritative accepted calibration |
 | Workflow `CalibDataModel` | Active workflow state |
-| Qubex parameter files | Derived hardware configuration |
+| Backend native parameter files (such as Qubex YAML) | Derived hardware configuration |
 
 ## Output outcomes
 
-| Output | History | Current calibration and workflow state | Qubex export |
+| Output | History | Current calibration and workflow state | Native export |
 | --- | --- | --- | --- |
-| Validated and applied | Recorded | Updated | Attempted |
-| Validated, measurement-only | Recorded | Unchanged | Unchanged by publication |
-| Rejected | Diagnostics retained, rejected outputs cleared | Unchanged | Unchanged by publication |
+| Validated and applied | Recorded | Updated | Attempted for qubit outputs |
+| Validated, measurement-only | Recorded | Unchanged | Skipped (`not_applicable`) |
+| Rejected | Diagnostics retained, rejected outputs cleared | Unchanged | Not recorded (`None`) |
 
 <Diagram name="calibration-data-lifecycle" caption="Where a task output goes, depending on its validity and whether it is applied." />
 
-`database_updated` records whether this output was written to MongoDB. A later result may replace
-it; the flag does not describe the current value, history persistence, or file export.
-Missing metadata on older results means the update status is unknown. MongoDB is written before
-Qubex synchronization; a synchronization failure does not roll it back.
+QDash separates authoritative calibration database publication from native backend parameter
+synchronization:
+
+- `database_updated` on each output parameter records whether that value was committed to MongoDB
+  (`qubit.data` or `coupling.data`). A later result may replace it; the flag does not describe
+  the current database value, history persistence, or native file export. Missing metadata on
+  older results means the update status is unknown.
+- `native_export` (`NativeExportRecord | None`) on the task result records how far published
+  qubit parameters reached the backend's native parameter files through
+  `ParameterExportCapability`. Existing historical results and rejected results carry `None`; no
+  migration is required.
+
+MongoDB is committed first and stays authoritative. QDash does not claim an atomic transaction
+across MongoDB and backend-native files, and it is not authoritative over vendor-native files or
+externally modified backend state. When pre-write checkpoint persistence, exporter resolution or
+creation, parameter mapping, file writing, or read-back verification fails, `ResultSaver`
+preserves the committed database values, records the export outcome in `native_export`, and
+appends a `backend_params_export_failed` warning instead of rolling back MongoDB or failing the
+task. Before writing, `ResultSaver` re-reads MongoDB to skip parameters already superseded while
+the exporter was being created, and after writing it re-reads MongoDB and exports any newer
+replacement values over its write (up to three passes) so concurrent writers are not overwritten
+by an older value.
+
+## Native export status
+
+Each `NativeExportRecord` stores the export `status`, target metadata (`backend`, `chip_id`,
+`qid`, `target_type`), `published_parameters`, `parameter_versions` (stored `value`, `unit`,
+`execution_id`, `task_id`, and `calibrated_at`), `changed_files`, `verified_files`,
+`unmapped_parameters`, per-parameter `parameter_outcomes` (`NativeExportParameterOutcome`, which
+also carries `exported_version`—the last version known to have been written to the backend,
+retained across non-completed outcomes too—to prevent duplicate writes), `verified`, `attempts`,
+`error`, `updated_at`, `revision` (monotonically incremented on every persisted transition),
+`claim_expires_at` (active-writer lease, defaulting to 300 s via
+`NativeExportReconciler(claim_ttl=...)` and `ResultSaver(export_claim_ttl=...)`, cleared to
+`None` on finalization), `claim_id` (unique identifier for the active claim, matched in
+compare-and-set and cleared to `None` on finalization), `resync_requested` (marks a concurrent same-ID publication awaiting reconciliation), and
+`resync_parameters` (parameter names queued by `mark_native_export_resync_requested` without
+snapshot versions, so out-of-order concurrent requests are commutative and reconciliation always
+exports the current authoritative database value unless deleted, which becomes `superseded`; a
+parameter is removed from `resync_parameters` only once resolved—exported or confirmed already
+exported, deleted from MongoDB, or unmapped / non-finite with nothing to export). Before any
+diagnostic or file identifier
+(`error`, `changed_files`, `verified_files`, `target_files`) is stored, `redaction.py` redacts
+secret environment variable values of at least 8 characters by direct match (shorter values rely
+on the context-based rules), `Authorization`, `Cookie`, and `Set-Cookie` headers, escaped quoted
+values, URL credentials, full URL queries and fragments (`?***` and `#***`), auth tokens, and
+credential key-value pairs (such as `password=...` or `Bearer ...`) to `***`, and bounds stored
+text to 500 characters.
+
+| `NativeExportStatus` | Meaning |
+| --- | --- |
+| `not_applicable` | Nothing to export: no database update, staged run, coupling or non-qubit task, backend has no exporter, or no published parameter has both a finite value and a native mapping |
+| `pending` | The calibration database holds the values and a verifiable export has not reported back (or, per parameter, a published parameter has not yet been exported to the backend); a record left `pending` after a run indicates an interruption or a queued resync |
+| `completed` | The exporter wrote every exportable value; `verified` is `True` only when a `VerifiedParamsUpdater` read every target file back |
+| `partial` | Some values exported while others are unmapped, missing a finite value, superseded, or failed verification |
+| `failed` | Pre-write checkpointing, creating the exporter, mapping parameters, writing files, verifying, or confirming currency failed; any parameter that landed anyway on a `VerifiedParamsUpdater` is marked `completed` in `parameter_outcomes`, while an unverified write failure marks its affected `parameter_outcomes` `unknown` |
+| `superseded` | The calibration database holds a newer version (verified or caught up on a `VerifiedParamsUpdater` when a prior write may have run) or the parameter was deleted from the database; deletion marks database supersession only and does not confirm removal of any stale native value |
+| `unknown` | An earlier export may have run and an unverified or unavailable exporter cannot confirm what landed |
+
+An empty `changed_files` set proves neither success nor failure. A `VerifiedParamsUpdater` returns
+an empty `changed_files` set both when every target file already holds the published values
+(verified success) and when every output is unmapped (`not_applicable`). A minimal `ParamsUpdater`
+that implements only `update()` cannot read files back, so a completed export records
+`verified=False`, and an exception during `update()` produces aggregate status `failed` with
+per-parameter `parameter_outcomes` set to `unknown` because some files may already have been
+written.
+
+## Reconciling native exports
+
+`NativeExportReconciler` retries interrupted or failed native exports from the calibration
+database without remeasuring hardware, rerunning analysis, or recreating scientific results. It
+reads current values from `CalibrationStateStore` (never from the task result snapshot) and
+resolves the recorded backend's exporter without connecting to hardware unless the caller passes
+`backend` or `updater`.
+
+- `reconcile_task_result(task_result, *, backend=None, updater=None, mode="recorded_if_current", allow_unverified_retry=False)`
+  reconciles one task result and persists the updated `NativeExportRecord` when a task-result
+  repository is configured.
+- `reconcile_pending_exports(*, project_id, chip_id=None, execution_id=None, backend=None, mode="recorded_if_current", allow_unverified_retry=False)`
+  queries `RECOVERABLE_NATIVE_EXPORT_STATUSES` (`pending`, `failed`, `partial`, `unknown`) oldest
+  first and reconciles each matching result. When `backend` is supplied, results recorded for
+  other backends are skipped.
+
+Both entry points validate `mode` at runtime and validate any supplied `backend` against the
+record's `backend` name and configured `project_id` and `chip_id`, raising `ValueError` before
+exporting anything on a mismatch.
+
+Reconciliation supports two modes (`ReconcileMode`):
+
+| Mode | Behavior |
+| --- | --- |
+| `recorded_if_current` (default) | Exports published parameters whose stored database version still matches `parameter_versions` (`value`, `unit`, `execution_id`, `task_id`; `calibrated_at` is excluded due to MongoDB precision). Parameters deleted from MongoDB are marked `superseded` (database supersession only; QDash has no authoritative value to write and does not confirm native removal). When a parameter holds a newer database value and an earlier attempt may have written the stale value, a `VerifiedParamsUpdater` verifies the current database value—writing it if the native store drifted—before marking the parameter `superseded`; an unverified `ParamsUpdater` keeps uncertain prior writes `unknown` instead of silently marking them `superseded` unless `allow_unverified_retry=True`. |
+| `latest` | Exports whatever values the calibration database currently holds for `published_parameters` (still marking deleted parameters `superseded`) and updates `parameter_versions` per parameter as each parameter reaches `completed`, so an unsettled sibling parameter does not force already-completed parameters to be rewritten on retry. |
+
+Like `ResultSaver`, `NativeExportReconciler` runs `export_current`: after each write it re-reads
+the database and exports any newer replacement values over its write for up to three passes
+before marking affected parameters `failed` (with `verified=False`) so an unsettled race or
+failed confirmation read remains recoverable.
+
+When a `task_result_repo` is configured, `NativeExportReconciler` persists a durable pre-write
+checkpoint before calling `updater.update(...)` (`pending` for a `VerifiedParamsUpdater` and
+`unknown` for an unverified `ParamsUpdater`) with a unique `claim_id` and `claim_expires_at`
+lease, and every write uses atomic compare-and-set via
+`update_native_export(..., expected=..., unclaimed_at=...)`. Compare-and-set matches
+`(revision, status, attempts, claim_id)` atomically (treating a missing `revision` on legacy
+records as `0`) and rejects claims while `claim_expires_at` is in the future. Only expired claims
+(abandoned attempts) can be taken over; competing attempts and callers holding a stale copy of a
+task result write nothing to the backend and receive a `failed` outcome without modifying the
+stored record. Callers retrying sequentially with `reconcile_task_result` should reload the task
+result from storage or use `reconcile_pending_exports`. Calling `NativeExportReconciler` without
+a `task_result_repo` skips checkpointing and compare-and-set claiming, leaving durability and
+interruption protection to the caller.
+
+For a `VerifiedParamsUpdater`, `NativeExportReconciler` runs with `verify_first=True` (and
+`export_current` enables `verify_first=True` on subsequent concurrent-write catch-up passes),
+checking each mapped parameter individually before writing and skipping parameters whose native
+values already match. By contrast, `ResultSaver` runs its initial export pass with
+`verify_first=False` and does not apply the `exported_version` skip to a `VerifiedParamsUpdater`,
+so a restarted same-`task_id` run can call `update()` on the first pass even if the native files
+already hold the current value.
+
+For a minimal `ParamsUpdater`, retrying uncertain or failed parameters (`unknown` or `failed`
+outcomes, or a `pending` or `unknown` record without per-parameter outcomes) requires
+`allow_unverified_retry=True`. Duplicate-write skipping by `exported_version` applies only to
+unverified updaters: when a parameter already carries a matching `exported_version` for the
+current database version (from a `completed` export whose outcome is not `failed` or `unknown`),
+or is already `completed` and not superseded during reconciliation, both `ResultSaver` and
+`NativeExportReconciler` (including `latest` mode) skip it without writing again. Newly queued
+`resync_parameters` that were never attempted by a crashed worker do not require
+`allow_unverified_retry=True`. On a restarted same-ID task, if a prior attempt may have written a
+parameter, `ResultSaver` preserves `unknown` without writing automatically—whether the newly
+published value is the same or different—so recovery requires an explicit reconciliation with
+`allow_unverified_retry=True`. If the backend no longer offers an exporter (`None`) while an
+earlier export may have run (including `pending` with `attempts=0`), reconciliation preserves that
+uncertainty as `unknown` instead of clearing it to `not_applicable`.
+
+Operational limits:
+
+- **Checkpoint window**: a narrow crash window remains between committing `qubit` in MongoDB and
+  persisting the `pending` checkpoint on `task_result_history`.
+- **Lease sizing (no fencing tokens)**: `ResultSaver` renews its claim lease to the full
+  `export_claim_ttl` right before each native write, and `NativeExportReconciler` sets a fresh
+  `claim_ttl` lease before writing, so size `claim_ttl` / `export_claim_ttl` above the slowest
+  single `updater.update()` call. Because native stores (YAML files or vendor APIs) do not enforce
+  fencing tokens, a lease reduces overlap under normal latency but cannot rule it out: if a worker
+  pauses longer than `claim_ttl` after renewing its lease (for example due to OS scheduling or GC
+  stalls), another worker can take over after expiry and the resumed worker can still overwrite
+  the native store with a stale value. Confirm the original worker has stopped before taking over,
+  or re-verify and reconcile afterward with a `VerifiedParamsUpdater` (such as
+  `reconcile_task_result(..., mode="latest")`) to restore consistency.
+- **Reclaim delay**: an interrupted export cannot be reclaimed until its lease expires (up to
+  5 minutes by default).
+- **In-flight scan outcomes**: `reconcile_pending_exports` returns a `failed` outcome for
+  still-active in-flight exports without modifying their stored record.
+- **MUX-shared native keys**: native files keyed by MUX rather than qubit (such as Qubex
+  `capture_delay.yaml` and `capture_delay_word.yaml`) share one entry across qubits on the same
+  MUX; per-qubit `parameter_versions` comparison cannot detect a newer write committed under
+  another qubit on that MUX.
+- **Python API entry point**: reconciliation is invoked through the Python API
+  (`NativeExportReconciler`) rather than an HTTP endpoint or UI action.
+- **Tasks with unmapped outputs**: a task that publishes both mapped and unmapped outputs (such
+  as `CheckRabi`, which maps `control_amplitude` while leaving Rabi fit diagnostics unmapped)
+  settles at `partial` with `verified=True` and `error=None`. `reconcile_pending_exports` still
+  visits those records because `partial` is recoverable, while `verify_first=True` avoids
+  rewriting already-verified files.
 
 ## Coherence Check example
 
@@ -55,7 +216,7 @@ Between those points the execution's calibration data stays in memory:
 | Execution start | Claims the qids in `execution_lock`, then saves and starts `execution_history` |
 | Task start | Upserts `task_result_history` as `RUNNING` and refreshes it after inputs resolve; no provenance |
 | Live progress | One `update_many` sets `note.progress` on every `task_ids` record of a batch; `update_one` sets `raw_data_path` once raw data is saved |
-| Publication | `calibration_note`, then `qubit` or `coupling` and its daily `qubit_history` or `coupling_history` |
+| Publication | `calibration_note`, then `qubit` or `coupling` and its daily `qubit_history` or `coupling_history`; for published qubit outputs, checkpoints `task_result_history.native_export` as `pending` before native export and updates it with the final export outcome |
 | Task end | `task_result_history` with the terminal status, then provenance |
 | Execution end | Leftover tasks in `task_result_history`, then `execution_history`; `finish()` also writes `chip_history` |
 
@@ -66,6 +227,36 @@ decides whether the task publishes to the note; Qubex skips tasks whose
 `update_one(..., upsert=True)` on dot-notation paths without reading the chip-wide note back. The
 note is written even when `update_calibration_parameters` is false; `qubit` and `coupling` are
 not.
+
+After committing published qubit outputs to `qubit`, `ResultSaver` calls
+`TaskHistoryRecorder.checkpoint_native_export` to persist `native_export` as `pending` with an
+active `claim_id` and claim lease on `task_result_history` before creating the backend exporter,
+renews the lease to the full `export_claim_ttl` right before each native write, and checkpoints
+the final export outcome once export finishes. When a restarted same-ID task claims an unclaimed prior record, it carries forward existing
+`resync_parameters` (and any unsettled parameters from the prior record) and exports their
+current authoritative database values rather than discarding them as `superseded`; on an
+unverified `ParamsUpdater`, it skips parameters already exported at the current database version
+(`exported_version` match) and preserves `unknown`—whether the newly published value is the same
+or different—whenever a prior attempt may have written, leaving recovery to an explicit
+`allow_unverified_retry=True` reconciliation. When a
+restarted same-ID task is rejected by another worker's active claim, `ResultSaver` does not steal
+the claim or write to the backend;
+instead it atomically calls `mark_native_export_resync_requested` to set `resync_requested=True`
+and merge only parameter names into `published_parameters` and `resync_parameters` (via set-union
+without mutating `parameter_versions`, which reconciliation updates after exporting their current
+database values), while recording a local `failed` outcome and `backend_params_export_failed`
+warning. When the active
+worker finalizes, the record finishes as `pending` (with newly published unexported parameters
+marked `pending`) so the next `reconcile_pending_exports` exports the complete set. If checkpoint
+storage fails for any other reason, `ResultSaver` refuses to run an unrecorded native write,
+records `failed`, and adds a `backend_params_export_failed` warning while keeping the committed
+database values. For a MUX member that does not yet have a history document, the checkpoint
+atomically inserts a row without outputs (`insert_task_result_if_absent`) so an interrupted export
+remains recoverable without reporting unfinalized outputs. `upsert_task_result` replaces
+`native_export` only when no `native_export` is stored or when the stored record is unclaimed and
+the incoming `revision` is strictly newer, so task finalization never regresses a newer
+reconciliation record or overwrites an active claim, and a restarted task without a new export
+record keeps the previously persisted `native_export`.
 
 Daily history records use `Document.upsert_by`, one atomic `findAndModify` on the daily key.
 `qubit_history` and `coupling_history` key on project, chip, qid, and `recorded_date` with
@@ -83,10 +274,13 @@ Finalization retries with backoff because Dask workers may still be writing fina
 
 ## Implementation files
 
-- `src/qdash/workflow/engine/task/results/result_saver.py`: publication
+- `src/qdash/workflow/engine/task/results/result_saver.py`: publication and export checkpointing
+- `src/qdash/workflow/engine/task/results/native_export.py`: native parameter export, concurrent-write catch-up, and outcome recording
+- `src/qdash/workflow/engine/task/results/native_export_reconciler.py`: database-backed retry and reconciliation without remeasurement
+- `src/qdash/common/utils/redaction.py`: credential redaction and length bounding for persisted diagnostics and file identifiers
 - `src/qdash/workflow/engine/task/results/history_recorder.py`: history
 - `src/qdash/workflow/engine/task/runner.py`: validation and lifecycle
 - `src/qdash/workflow/engine/task/results/postprocess_policy.py`: output acceptance and R² rollback
 - `plugins/qdash-qubex/src/qdash_qubex/backend/params_updater.py`: exported parameters
 
-Use `mise exec -- ./scripts/ci.sh test-workflow` to verify accepted, measurement-only, rejected, and partial-failure paths.
+Use `mise exec -- ./scripts/ci.sh test-workflow` to verify accepted, measurement-only, rejected, partial-failure, and native export reconciliation paths.

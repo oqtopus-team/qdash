@@ -101,7 +101,7 @@ def test_registered_task_saves_static_zz_to_coupling_metric() -> None:
     ).output_parameters
     state = MagicMock()
     state.get_task.return_value = SimpleNamespace(
-        output_parameters=output, status=TaskStatusModel.RUNNING
+        output_parameters=output, native_export=None, status=TaskStatusModel.RUNNING
     )
     execution = SimpleNamespace(execution_id="exec-1", chip_id="chip-1", project_id="proj-1")
     backend = MagicMock(name="backend")

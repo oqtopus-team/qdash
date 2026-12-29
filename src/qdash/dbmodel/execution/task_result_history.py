@@ -10,6 +10,7 @@ from qdash.datamodel.field_types import ElapsedSeconds, TimezoneAwareDatetime
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import (
     BaseTaskResultModel,
+    NativeExportRecord,
     TaskResultInputParameter,
     TaskResultOutputParameter,
     validate_task_result_input_parameters,
@@ -90,6 +91,16 @@ class TaskResultHistoryDocument(Document):
         Field(
             default=None,
             description="Planned step and call this result executed; absent on older results.",
+        ),
+    ]
+    native_export: Annotated[
+        NativeExportRecord | None,
+        Field(
+            default=None,
+            description=(
+                "Export of the published values to the backend's native parameters; absent on "
+                "older results and on results that were not accepted"
+            ),
         ),
     ]
 
@@ -278,6 +289,7 @@ class TaskResultHistoryDocument(Document):
             system_info=task.system_info.model_dump(),
             qid=getattr(task, "qid", ""),
             invocation=task.invocation,
+            native_export=task.native_export,
             execution_id=execution_model.execution_id,
             tags=execution_model.tags,
             chip_id=execution_model.chip_id,

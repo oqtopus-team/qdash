@@ -332,6 +332,38 @@ script rewrote `.env`, restore the backup file it printed (`.env.bak` or a times
 
 ### Deployment and runtime highlights
 
+- Task results now persist durable native parameter export state in `native_export`
+  (`NativeExportRecord` / `NativeExportStatus`), separating authoritative calibration database
+  publication (`database_updated`) from backend-native file synchronization without claiming an
+  atomic cross-store transaction. Persisted export diagnostics and file identifiers redact
+  `Authorization`, `Cookie`, and `Set-Cookie` headers, escaped quoted values, credentials, and
+  full URL queries and fragments (`?***` / `#***`), bounded to 500 characters. Existing
+  historical task results require no migration and read `native_export` as `None`.
+- `ResultSaver` expands its native export fault boundary: it checkpoints `pending` before export
+  (refusing unrecorded native writes if checkpoint storage fails), checks for superseded
+  parameters before writing, re-reads the database after writing to catch up concurrent updates,
+  and preserves committed calibration database values on checkpoint, exporter creation, mapping,
+  write, or verification failures—recording the `native_export` outcome and emitting a
+  `backend_params_export_failed` warning instead of failing the task.
+- `NativeExportReconciler` (`reconcile_task_result` and `reconcile_pending_exports`) retries
+  interrupted or failed native parameter exports from the calibration database without
+  remeasuring hardware or rerunning analysis. When configured with a `task_result_repo`, it
+  writes a durable pre-write checkpoint (`pending` for `VerifiedParamsUpdater`, `unknown` for
+  unverified `ParamsUpdater`) with monotonic `revision` compare-and-set and a lease-based
+  `claim_expires_at` (5-minute default) on `update_native_export` (matching `revision`, `status`,
+  and `attempts` so active exports are not stolen, abandoned exports become reclaimable after
+  lease expiry, and task finalization never regresses a newer revision; without a repository,
+  interruption protection stays with the caller). It supports `recorded_if_current`
+  (verifying or catching up current database values before marking drifted writes `superseded` on
+  verified updaters, keeping uncertain unverified writes `unknown`, and marking deleted database
+  parameters `superseded` without claiming native removal) and `latest` modes (updating
+  `parameter_versions` per parameter as each reaches `completed`), skips already-matching
+  parameters with `verify_first`, preserves `unknown` if an exporter becomes unavailable after an
+  uncertain export, runs post-write concurrent-update catch-up, validates runtime `mode` and
+  backend `project_id`/`chip_id` scope, and requires `allow_unverified_retry=True` to retry
+  uncertain or failed unverified writes. See
+  [Calibration Data Lifecycle](https://oqtopus-team.github.io/qdash/developer-guide/workflow/calibration-data-lifecycle/#native-export-status).
+
 - Agents connected through MCP or pi can report problems with QDash itself with
   `qdash_give_feedback`, which opens a thread in the project's Forum. Each member chooses in
   **Settings → Agent Integration** whether their own agents post after asking (the default), post
