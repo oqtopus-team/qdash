@@ -1,5 +1,5 @@
 import { AppLink } from "@/components/ui/AppLink";
-import { useLocation, useNavigate } from "@tanstack/react-router";
+import { useLocation, useMatches, useNavigate } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { FolderLock, FolderPlus, Settings, ShieldCheck } from "lucide-react";
 
@@ -101,6 +101,9 @@ function AppMain({ children }: { children: React.ReactNode }) {
  */
 export function AuthenticatedShell({ children }: AuthenticatedShellProps) {
   const pathname = useLocation({ select: (location) => location.pathname });
+  // The URL changes before the outlet swaps pages. Remounting the outgoing page
+  // can replay mount effects that navigate back to it (e.g. Metrics cooldown selection).
+  const pageKey = useMatches({ select: (matches) => matches[matches.length - 1]?.pathname });
   const navigate = useNavigate();
   const toast = useToast();
   const { user, username } = useAuth();
@@ -150,7 +153,7 @@ export function AuthenticatedShell({ children }: AuthenticatedShellProps) {
               <AppMain>
                 {/* Full height of the area under the navbar and the guide banner, so editor
                     pages can fill it with h-full; taller pages overflow and scroll in main. */}
-                <div key={pathname} className="page-transition h-full">
+                <div key={pageKey} className="page-transition h-full">
                   {showProjectAccessState ? <ProjectAccessState /> : children}
                 </div>
               </AppMain>
