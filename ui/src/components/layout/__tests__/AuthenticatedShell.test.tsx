@@ -1,9 +1,18 @@
-import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import {
+  createMemoryHistory,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  Outlet,
+  RouterProvider,
+} from "@tanstack/react-router";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { AuthenticatedShell } from "@/components/layout/AuthenticatedShell";
 import { expectNoA11yViolations } from "@/test/a11y";
+import { deferred } from "@/test/deferred";
 import { renderWithRouter } from "@/test/router";
 
 /** The URL the layout is rendered at. */
@@ -94,6 +103,43 @@ afterEach(() => {
 });
 
 describe("AuthenticatedShell navigation chrome", () => {
+  it("does not remount Metrics while Home is loading", async () => {
+    const root = createRootRoute({
+      component: () => (
+        <AuthenticatedShell>
+          <Outlet />
+        </AuthenticatedShell>
+      ),
+    });
+    const metrics = createRoute({
+      getParentRoute: () => root,
+      path: "/metrics",
+      component: () => <div>Metrics content</div>,
+    });
+    const pending = deferred<void>();
+    const home = createRoute({
+      getParentRoute: () => root,
+      path: "/home",
+      loader: () => pending.promise,
+      component: () => <div>Home content</div>,
+    });
+    const router = createRouter({
+      routeTree: root.addChildren([metrics, home]),
+      history: createMemoryHistory({ initialEntries: ["/metrics"] }),
+    });
+    render(<RouterProvider router={router} />);
+    const page = await screen.findByText("Metrics content");
+    await act(async () => {
+      void router.navigate({ href: "/home" });
+    });
+    expect(router.state.location.pathname).toBe("/home");
+    const outgoing = screen.getByText("Metrics content");
+    await act(async () => pending.resolve());
+    await screen.findByText("Home content");
+    // A fresh mount replays the active cooldown selection and writes the Metrics URL.
+    expect(outgoing === page).toBe(true);
+  });
+
   it("keeps the desktop rail and adds the tab bar after main in the content column", () => {
     const { container } = renderLayout();
 
