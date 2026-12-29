@@ -13,7 +13,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
-import type { RemoteCaller } from "./auth.ts";
+import type { RemoteCaller, SessionCredential } from "./auth.ts";
 
 export const DEFAULT_MAX_SESSIONS = 64;
 export const DEFAULT_SESSION_IDLE_TTL_MS = 30 * 60 * 1000;
@@ -25,6 +25,8 @@ export interface McpSession {
   readonly mcp: McpServer;
   readonly tokenDigest: Buffer;
   readonly projectId: string | undefined;
+  /** Only for a delegated session, whose owner's token changes while it is open. */
+  readonly credential: SessionCredential | undefined;
   /** Requests of the session being answered; an idle session has none. */
   open: number;
   lastSeen: number;
@@ -83,6 +85,7 @@ export class McpSessionStore {
     transport: StreamableHTTPServerTransport,
     mcp: McpServer,
     caller: RemoteCaller,
+    credential?: SessionCredential,
   ): McpSession {
     const session: McpSession = {
       id,
@@ -90,6 +93,7 @@ export class McpSessionStore {
       mcp,
       tokenDigest: ownerDigest(caller),
       projectId: caller.projectId,
+      credential,
       open: 0,
       lastSeen: this.#now(),
     };

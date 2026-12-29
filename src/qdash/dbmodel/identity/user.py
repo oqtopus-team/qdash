@@ -1,7 +1,8 @@
-from typing import Annotated, ClassVar
+from typing import Annotated, Any, ClassVar
 
 from pydantic import ConfigDict, Field
 from pymongo import ASCENDING, IndexModel
+from typing_extensions import override
 
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.user import (
@@ -81,6 +82,20 @@ class UserDocument(Document):
         from_attributes=True,
         populate_by_name=True,
     )
+
+    @override
+    def to_bson(self, *, include_id: bool) -> dict[str, Any]:
+        """The stored form, with the Cloudflare identity only when inserting a linked user.
+
+        Updates of a stored user (``include_id=False``) never carry the identity: a document
+        loaded before the user unlinked would restore the revoked access when saved. Only
+        ``MongoUserRepository.link_cloudflare_identity`` and ``unlink_cloudflare_identity``
+        change it.
+        """
+        row = super().to_bson(include_id=include_id)
+        if not include_id or self.cloudflare_access_identity is None:
+            row.pop("cloudflare_access_identity", None)
+        return row
 
     class Settings:
         """Settings for the document."""

@@ -729,22 +729,33 @@ export class AuthClient {
     }
 
     /**
+     * Link the Cloudflare account the user reviewed to the current QDash user.
+     *
+     * Returns 409 when Cloudflare now signs in a different account than the reviewed one, or
+     * when the QDash user or the Cloudflare account already has another link.
+     *
+     * @param {QDashApi.McpAccessLinkRequest} request
      * @param {AuthClient.RequestOptions} requestOptions - Request-specific configuration.
      *
      * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
      * @throws {@link errors.ApiError}
      * @throws {@link errors.ApiTimeoutError}
      *
      * @example
-     *     await client.auth.linkMcpAccess()
+     *     await client.auth.linkMcpAccess({
+     *         expected_confirmation_id: "expected_confirmation_id"
+     *     })
      */
     public linkMcpAccess(
+        request: QDashApi.McpAccessLinkRequest,
         requestOptions?: AuthClient.RequestOptions,
     ): core.HttpResponsePromise<QDashApi.McpAccessStatus> {
-        return core.HttpResponsePromise.fromPromise(this.__linkMcpAccess(requestOptions));
+        return core.HttpResponsePromise.fromPromise(this.__linkMcpAccess(request, requestOptions));
     }
 
     private async __linkMcpAccess(
+        request: QDashApi.McpAccessLinkRequest,
         requestOptions?: AuthClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.McpAccessStatus>> {
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
@@ -762,7 +773,10 @@ export class AuthClient {
             ),
             method: "PUT",
             headers: _headers,
+            contentType: "application/json",
             queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(request, requestOptions?.additionalBodyParameters),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,
@@ -777,6 +791,8 @@ export class AuthClient {
             switch (_response.error.statusCode) {
                 case 404:
                     throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
                 default:
                     throw new errors.ApiError({
                         statusCode: _response.error.statusCode,

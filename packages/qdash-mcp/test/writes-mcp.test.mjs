@@ -29,6 +29,7 @@ import {
 const USERS = {
   "cfmcp.a.one.signature": "alice",
   "cfmcp.a.two.signature": "alice",
+  "cfmcp.a.three.signature": "alice",
   "cfmcp.b.one.signature": "bob",
   "token-alice": "alice",
   "token-bob": "bob",
@@ -832,6 +833,52 @@ test("Access sessions use current assertions and preserve write approvals and pr
     assert.doesNotMatch(JSON.stringify(form.asked), /signature/);
   } finally {
     await Promise.all([approved.client.close(), plain.client.close(), declined.client.close()]);
+    await remote.close();
+  }
+});
+
+test("Access: a write approved with a refreshed assertion no longer uses the expired one", async () => {
+  const remote = await remoteServer({ enableAccess: true, webUrl: "https://lab.example.org" });
+  const headers = { "cf-access-jwt-assertion": "a.three.signature" };
+  const expired = "cfmcp.a.three.signature";
+  const form = elicitations(() => {
+    // Cloudflare refreshed the user's sign-in while the approval was open.
+    headers["cf-access-jwt-assertion"] = "a.two.signature";
+    delete USERS[expired];
+    return ACCEPT();
+  });
+  const { client } = await connectRemote(new URL("/mcp/p-b", remote.url), headers, form);
+  const calls = [
+    {
+      name: "qdash_create_forum_post",
+      arguments: { request: { category: "qubit", title: "t", content: "c" } },
+    },
+    { name: "qdash_run_calibration", arguments: { chipId: "C1", planId: PLAN } },
+  ];
+  try {
+    for (const call of calls) {
+      headers["cf-access-jwt-assertion"] = "a.three.signature";
+      USERS[expired] = "alice";
+      const before = writes().length;
+      const result = await client.callTool(call);
+      assert.equal(result.isError, undefined, textOf(result));
+      assert.equal(writes().length, before + 1);
+      assert.equal(writes().at(-1).authorization, "Bearer cfmcp.a.two.signature");
+    }
+    // An error quoting the refreshed credential is scrubbed too.
+    headers["cf-access-jwt-assertion"] = "a.three.signature";
+    USERS[expired] = "alice";
+    const echoed = await client.callTool({
+      name: "qdash_create_forum_post",
+      arguments: { request: { category: "qubit", title: "echo", content: "c" } },
+    });
+    assert.equal(echoed.isError, true);
+    assert.match(textOf(echoed), /rejected Bearer \[redacted\]/);
+    assert.doesNotMatch(JSON.stringify(echoed), /signature/);
+    assert.equal(form.asked.length, 3);
+  } finally {
+    USERS[expired] = "alice";
+    await client.close();
     await remote.close();
   }
 });

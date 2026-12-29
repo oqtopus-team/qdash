@@ -8,10 +8,16 @@ from fastapi import APIRouter, Depends, Form, Header, HTTPException, Request, Re
 from qdash.api.dependencies import get_auth_service
 from qdash.api.dependencies.aliases import ProjectServiceDep
 from qdash.api.dependencies.auth import get_mcp_access_service
-from qdash.api.lib.auth import AdminUserDep, CurrentUserDep, authenticate_user
+from qdash.api.lib.auth import (
+    AdminUserDep,
+    CurrentUserDep,
+    authenticate_user,
+    reject_delegated_credentials,
+)
 from qdash.api.lib.prefect_access import is_prefect_read_request
 from qdash.api.schemas.auth import (
     DefaultProjectUpdate,
+    McpAccessLinkRequest,
     McpAccessStatus,
     PasswordChange,
     PasswordReset,
@@ -161,6 +167,8 @@ def get_current_user(current_user: CurrentUserDep) -> User:
     "/prefect-access",
     include_in_schema=False,
     status_code=status.HTTP_204_NO_CONTENT,
+    # The bearer scheme refuses these already; Prefect must not depend on that path rule alone.
+    dependencies=[Depends(reject_delegated_credentials)],
 )
 def check_prefect_access(
     current_user: CurrentUserDep,
@@ -341,9 +349,21 @@ def get_mcp_access(
     summary="Link the signed-in Cloudflare user to QDash",
 )
 def link_mcp_access(
-    request: Request, current_user: CurrentUserDep, service: McpAccessDep
+    body: McpAccessLinkRequest,
+    request: Request,
+    current_user: CurrentUserDep,
+    service: McpAccessDep,
 ) -> McpAccessStatus:
-    return service.link(current_user, request.headers.get("cf-access-jwt-assertion", ""))
+    """Link the Cloudflare account the user reviewed to the current QDash user.
+
+    Returns 409 when Cloudflare now signs in a different account than the reviewed one, or
+    when the QDash user or the Cloudflare account already has another link.
+    """
+    return service.link(
+        current_user,
+        request.headers.get("cf-access-jwt-assertion", ""),
+        expected_confirmation_id=body.expected_confirmation_id,
+    )
 
 
 @router.delete(

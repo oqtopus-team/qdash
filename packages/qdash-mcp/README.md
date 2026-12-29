@@ -145,10 +145,16 @@ Any other client that supports Streamable HTTP and custom headers connects the s
 ### Behind Cloudflare Access
 
 Cloudflare Access signs browsers in interactively: an unauthenticated request is answered
-with a `302` redirect to the Access login page. MCP clients do not follow that flow. On a
-redirect or a non-MCP answer they start MCP's own OAuth discovery
-(`/.well-known/oauth-protected-resource`), which Access does not serve, so the connection
-fails. A deployment behind Access has two options:
+with a `302` redirect to the Access login page. MCP clients do not follow that flow.
+
+For browser sign-in, use `/mcp/<project-id>` on a deployment whose administrator enabled
+Cloudflare Managed OAuth: Access serves the OAuth discovery an MCP client needs there. See
+[Enable Remote MCP with Cloudflare Access](https://oqtopus-team.github.io/qdash/user-guide/setup/#enable-remote-mcp-with-cloudflare-access).
+
+The rest of this section covers the bearer endpoint, exactly `/mcp`, which Managed OAuth does
+not cover. On a redirect or a non-MCP answer a client starts MCP's own OAuth discovery
+(`/.well-known/oauth-protected-resource`), which Access does not serve for `/mcp`, so the
+connection fails. The bearer endpoint has two options behind Access:
 
 - **Service token** (recommended): ask your QDash administrator for a Cloudflare Access
   service token (or create one and allow it in a Service Auth policy of the QDash
@@ -424,9 +430,11 @@ Agent Runtime. Read-only, the remote endpoint is stateless (see
   `initialize`, `GET` opens its stream, and `DELETE` ends it. On `/mcp`, sessions
   belong to the bearer token and `X-Project-Id`. On `/mcp/<project-id>`, the API verifies the
   signed assertion on every request, so the same linked QDash user can continue after a token
-  refresh. The two routes keep separate session stores. Another owner or project gets `404`.
-  The bearer endpoint keeps the credential in memory until the session closes. At
-  most 64 sessions are open; one idle for 30 minutes is closed, and a shutdown closes them all.
+  refresh. A running call then goes on with the refreshed assertion, so a write approved after
+  the refresh is sent with it. Another owner or project gets `404`. A session keeps its
+  credentials in memory until it closes. The two routes keep separate session stores, each with
+  at most 64 open sessions, so a server with both holds up to 128. A session idle for 30 minutes
+  is closed, and a shutdown closes them all.
   Every request of a session is checked with QDash again, like a stateless request.
   While the Agent Runtime drains for a shutdown, `/mcp` starts no new work and answers `503`,
   except that a session's owner can still send JSON-RPC responses (an approval answer) and

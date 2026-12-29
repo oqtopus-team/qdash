@@ -64,12 +64,17 @@ class MongoUserRepository:
         return UserDocument.find_one(query).run()
 
     def link_cloudflare_identity(self, user_id: str, identity: str) -> bool:
-        """Atomic, idempotent assignment. The partial unique index prevents double claims."""
+        """Atomic, idempotent assignment. The partial unique index prevents double claims.
+
+        False when the user is unknown, disabled, must change a temporary password, or has a
+        different link, or when another user holds the identity.
+        """
         try:
             result = UserDocument.get_collection().update_one(
                 {
                     "user_id": user_id,
                     "disabled": {"$ne": True},
+                    "must_change_password": {"$ne": True},
                     "cloudflare_access_identity": {"$in": [None, identity]},
                 },
                 {"$set": {"cloudflare_access_identity": identity}},
@@ -164,7 +169,7 @@ class MongoUserRepository:
         return self.find_by_username(username) is not None
 
     def save(self, user: UserDocument) -> None:
-        """Save (update) an existing user document.
+        """Save (update) an existing user document, except its Cloudflare identity link.
 
         Parameters
         ----------

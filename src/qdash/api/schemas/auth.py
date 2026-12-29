@@ -112,3 +112,20 @@ class McpAccessStatus(BaseModel):
     email: str | None = None
     linked: bool = False
     matches: bool = False
+    confirmation_id: str | None = Field(
+        default=None,
+        description=(
+            "Fingerprint of the Cloudflare account signed in now; send it back to link that account"
+        ),
+    )
+
+
+class McpAccessLinkRequest(BaseModel):
+    """The Cloudflare account the user reviewed and agreed to link."""
+
+    expected_confirmation_id: str = Field(
+        ...,
+        min_length=1,
+        max_length=128,
+        description="The confirmation_id of the MCP access status shown to the user",
+    )

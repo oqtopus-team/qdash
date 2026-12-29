@@ -443,10 +443,20 @@ class AuthClient:
         _response = self._raw_client.get_mcp_access(request_options=request_options)
         return _response.data
 
-    def link_mcp_access(self, *, request_options: typing.Optional[RequestOptions] = None) -> McpAccessStatus:
+    def link_mcp_access(
+        self, *, expected_confirmation_id: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> McpAccessStatus:
         """
+        Link the Cloudflare account the user reviewed to the current QDash user.
+
+        Returns 409 when Cloudflare now signs in a different account than the reviewed one, or
+        when the QDash user or the Cloudflare account already has another link.
+
         Parameters
         ----------
+        expected_confirmation_id : str
+            The confirmation_id of the MCP access status shown to the user
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -464,9 +474,13 @@ class AuthClient:
             token="YOUR_TOKEN",
             base_url="https://yourhost.com/path/to/api",
         )
-        client.auth.link_mcp_access()
+        client.auth.link_mcp_access(
+            expected_confirmation_id="expected_confirmation_id",
+        )
         """
-        _response = self._raw_client.link_mcp_access(request_options=request_options)
+        _response = self._raw_client.link_mcp_access(
+            expected_confirmation_id=expected_confirmation_id, request_options=request_options
+        )
         return _response.data
 
     def unlink_mcp_access(self, *, request_options: typing.Optional[RequestOptions] = None) -> None:
@@ -994,10 +1008,20 @@ class AsyncAuthClient:
         _response = await self._raw_client.get_mcp_access(request_options=request_options)
         return _response.data
 
-    async def link_mcp_access(self, *, request_options: typing.Optional[RequestOptions] = None) -> McpAccessStatus:
+    async def link_mcp_access(
+        self, *, expected_confirmation_id: str, request_options: typing.Optional[RequestOptions] = None
+    ) -> McpAccessStatus:
         """
+        Link the Cloudflare account the user reviewed to the current QDash user.
+
+        Returns 409 when Cloudflare now signs in a different account than the reviewed one, or
+        when the QDash user or the Cloudflare account already has another link.
+
         Parameters
         ----------
+        expected_confirmation_id : str
+            The confirmation_id of the MCP access status shown to the user
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1020,12 +1044,16 @@ class AsyncAuthClient:
 
 
         async def main() -> None:
-            await client.auth.link_mcp_access()
+            await client.auth.link_mcp_access(
+                expected_confirmation_id="expected_confirmation_id",
+            )
 
 
         asyncio.run(main())
         """
-        _response = await self._raw_client.link_mcp_access(request_options=request_options)
+        _response = await self._raw_client.link_mcp_access(
+            expected_confirmation_id=expected_confirmation_id, request_options=request_options
+        )
         return _response.data
 
     async def unlink_mcp_access(self, *, request_options: typing.Optional[RequestOptions] = None) -> None:

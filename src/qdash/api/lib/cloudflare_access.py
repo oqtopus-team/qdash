@@ -1,5 +1,6 @@
 """Verify Cloudflare Access user assertions for two distinct Access applications."""
 
+import hashlib
 import os
 import re
 from dataclasses import dataclass
@@ -46,6 +47,11 @@ def _keys(issuer: str) -> jwt.PyJWKClient:
 class AccessIdentity:
     key: str
     email: str
+
+    @property
+    def confirmation_id(self) -> str:
+        """An opaque, stable fingerprint naming this account to the browser that reviews it."""
+        return hashlib.sha256(self.key.encode()).hexdigest()
 
 
 def verified_identity(assertion: str, *, web: bool) -> AccessIdentity:

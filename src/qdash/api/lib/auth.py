@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Annotated
 import bcrypt
 from fastapi import Depends, Header, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from fastapi.security.utils import get_authorization_scheme_param
 from starlette.requests import HTTPConnection
 from typing_extensions import override
 
@@ -22,22 +23,30 @@ BCRYPT_ROUNDS = 10
 BCRYPT_MAX_PASSWORD_BYTES = 72
 
 
+def reject_delegated_credentials(request: HTTPConnection) -> None:
+    """Refuse a request carrying a delegated MCP credential, in its header or any cookie.
+
+    The API reads no cookie itself, but the reverse proxy turns one into the Prefect check's
+    bearer token.
+    """
+    _, credentials = get_authorization_scheme_param(request.headers.get("Authorization"))
+    if any(value.startswith(MCP_PREFIX) for value in (credentials, *request.cookies.values())):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Use the QDash web application to manage your account",
+        )
+
+
 class _QDashBearer(HTTPBearer):
-    """Keep account management outside the delegated MCP tool surface."""
+    """Keep every account route but ``GET /auth/me`` outside the delegated MCP tool surface."""
 
     @override
     async def __call__(self, request: HTTPConnection) -> HTTPAuthorizationCredentials | None:
-        auth = await super().__call__(request)
-        if (
-            auth
-            and auth.credentials.startswith(MCP_PREFIX)
-            and "/auth/" in request.scope["path"]
-            and request.scope.get("method") != "GET"
-        ):
-            raise HTTPException(
-                status_code=403, detail="Use the QDash web application to manage your account"
-            )
-        return auth
+        path = request.scope["path"].removeprefix(request.scope.get("root_path", ""))
+        reads_own_user = path == "/auth/me" and request.scope.get("method") == "GET"
+        if path.startswith("/auth/") and not reads_own_user:
+            reject_delegated_credentials(request)
+        return await super().__call__(request)
 
 
 # Bearer Token authentication scheme

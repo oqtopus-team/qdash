@@ -15,5 +15,9 @@ class McpAccessStatus(UniversalBaseModel):
     email: typing.Optional[str] = None
     linked: typing.Optional[bool] = None
     matches: typing.Optional[bool] = None
+    confirmation_id: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Fingerprint of the Cloudflare account signed in now; send it back to link that account
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

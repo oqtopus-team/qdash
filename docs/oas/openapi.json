@@ -396,7 +396,18 @@
           "auth"
         ],
         "summary": "Link the signed-in Cloudflare user to QDash",
+        "description": "Link the Cloudflare account the user reviewed to the current QDash user.\n\nReturns 409 when Cloudflare now signs in a different account than the reviewed one, or\nwhen the QDash user or the Cloudflare account already has another link.",
         "operationId": "linkMcpAccess",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpAccessLinkRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -410,6 +421,16 @@
           },
           "404": {
             "description": "Not found"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -42782,6 +42803,23 @@
         "title": "MarkNotificationsReadResponse",
         "description": "Number of notifications that changed to read."
       },
+      "McpAccessLinkRequest": {
+        "properties": {
+          "expected_confirmation_id": {
+            "type": "string",
+            "maxLength": 128,
+            "minLength": 1,
+            "title": "Expected Confirmation Id",
+            "description": "The confirmation_id of the MCP access status shown to the user"
+          }
+        },
+        "type": "object",
+        "required": [
+          "expected_confirmation_id"
+        ],
+        "title": "McpAccessLinkRequest",
+        "description": "The Cloudflare account the user reviewed and agreed to link."
+      },
       "McpAccessStatus": {
         "properties": {
           "host": {
@@ -42815,6 +42853,18 @@
             "type": "boolean",
             "title": "Matches",
             "default": false
+          },
+          "confirmation_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmation Id",
+            "description": "Fingerprint of the Cloudflare account signed in now; send it back to link that account"
           }
         },
         "type": "object",

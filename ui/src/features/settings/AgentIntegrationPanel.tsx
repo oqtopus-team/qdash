@@ -486,6 +486,22 @@ export function AgentIntegrationPanel({ onOpenApiTokenTab }: AgentIntegrationPan
   const status = access.data?.data;
   return (
     <div className="space-y-6">
+      {access.isError && (
+        <div role="alert" className="alert alert-error alert-vertical text-sm sm:alert-horizontal">
+          <span>
+            Could not check whether browser sign-in for Codex is available. Retry, or use the manual
+            setup.
+          </span>
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => void access.refetch()}
+            disabled={access.isFetching}
+          >
+            Retry
+          </button>
+        </div>
+      )}
       {access.isLoading ? (
         <p role="status">Checking connection options…</p>
       ) : status?.host ? (

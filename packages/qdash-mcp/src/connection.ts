@@ -26,6 +26,21 @@ export function cancellableFetch(base: typeof fetch, signal: AbortSignal): typeo
     });
 }
 
+/**
+ * `base` sending the token `token()` returns as each request leaves, in place of the one its
+ * connection was built with. A connection may outlive its token: a call keeps one while its user
+ * answers an approval, or while it waits for a run.
+ */
+export function currentTokenFetch(base: typeof fetch, token: () => string): typeof fetch {
+  return (input, init) => {
+    const headers = new Headers(
+      init?.headers ?? (input instanceof Request ? input.headers : undefined),
+    );
+    if (headers.has("authorization")) headers.set("authorization", `Bearer ${token()}`);
+    return base(input, { ...init, headers });
+  };
+}
+
 /** A connection factory acting as `caller`, for `runInQDashConnectionScope`. */
 export function callerConnection(
   upstream: QDashUpstream,

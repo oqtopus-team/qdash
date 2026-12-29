@@ -8,4 +8,6 @@ export interface McpAccessStatus {
     email?: (string | null) | undefined;
     linked?: boolean | undefined;
     matches?: boolean | undefined;
+    /** Fingerprint of the Cloudflare account signed in now; send it back to link that account */
+    confirmation_id?: (string | null) | undefined;
 }

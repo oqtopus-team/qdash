@@ -342,7 +342,8 @@ Agent Runtime versions. No additional DNS record, Tunnel route or Compose overla
 When a signed-in user selects **Link account and copy command**, QDash verifies the web
 application's signed assertion and saves the issuer and subject (`iss` and `sub`) on the
 current QDash user. The email helps the user check their identity. QDash never links by
-email alone. Each identity can link to one account per instance. If the wrong account
+email alone. If the Cloudflare sign-in changes after the page shows the account, QDash refuses
+the link until the user reviews the new account. Each identity can link to one account per instance. If the wrong account
 is linked, disconnect it from that account before signing in with the intended one.
 
 #### Choose the write policy

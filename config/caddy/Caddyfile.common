@@ -72,6 +72,10 @@ handle @mcp {
 handle @prefect {
 	# `route` keeps this order: authorize first, then rewrite and proxy.
 	route {
+		# The cookie becomes the bearer below; a delegated MCP credential never opens Prefect.
+		@delegatedCookie vars_regexp {http.request.cookie.access_token} ^\s*cfmcp[.]
+		respond @delegatedCookie 403
+
 		# Every Prefect request needs a QDash sign-in. The API answers 2xx to
 		# continue, or the denial that is returned to the browser as is.
 		reverse_proxy {$QDASH_API_UPSTREAM} {

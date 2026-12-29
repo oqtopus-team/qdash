@@ -28,6 +28,7 @@ import type {
   BodyLogin,
   DefaultProjectUpdate,
   HTTPValidationError,
+  McpAccessLinkRequest,
   McpAccessStatus,
   PasswordChange,
   PasswordReset,
@@ -787,16 +788,22 @@ export function useGetMcpAccess<TData = Awaited<ReturnType<typeof getMcpAccess>>
 
 
 /**
+ * Link the Cloudflare account the user reviewed to the current QDash user.
+ *
+ * Returns 409 when Cloudflare now signs in a different account than the reviewed one, or
+ * when the QDash user or the Cloudflare account already has another link.
  * @summary Link the signed-in Cloudflare user to QDash
  */
 export const linkMcpAccess = (
-
+    mcpAccessLinkRequest: McpAccessLinkRequest,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
       return customInstance<McpAccessStatus>(
-      {url: `/auth/me/mcp-access`, method: 'PUT', signal
+      {url: `/auth/me/mcp-access`, method: 'PUT',
+      headers: {'Content-Type': 'application/json', },
+      data: mcpAccessLinkRequest, signal
     },
       options);
     }
@@ -804,9 +811,9 @@ export const linkMcpAccess = (
 
 
 
-export const getLinkMcpAccessMutationOptions = <TError = void,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkMcpAccess>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
-): UseMutationOptions<Awaited<ReturnType<typeof linkMcpAccess>>, TError,void, TContext> => {
+export const getLinkMcpAccessMutationOptions = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkMcpAccess>>, TError,{data: McpAccessLinkRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof linkMcpAccess>>, TError,{data: McpAccessLinkRequest}, TContext> => {
 
 const mutationKey = ['linkMcpAccess'];
 const {mutation: mutationOptions, request: requestOptions} = options ?
@@ -818,10 +825,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof linkMcpAccess>>, void> = () => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof linkMcpAccess>>, {data: McpAccessLinkRequest}> = (props) => {
+          const {data} = props ?? {};
 
-
-          return  linkMcpAccess(requestOptions)
+          return  linkMcpAccess(data,requestOptions)
         }
 
 
@@ -832,18 +839,18 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
   return  { mutationFn, ...mutationOptions }}
 
     export type LinkMcpAccessMutationResult = NonNullable<Awaited<ReturnType<typeof linkMcpAccess>>>
-
-    export type LinkMcpAccessMutationError = void
+    export type LinkMcpAccessMutationBody = McpAccessLinkRequest
+    export type LinkMcpAccessMutationError = void | HTTPValidationError
 
     /**
  * @summary Link the signed-in Cloudflare user to QDash
  */
-export const useLinkMcpAccess = <TError = void,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkMcpAccess>>, TError,void, TContext>, request?: SecondParameter<typeof customInstance>}
+export const useLinkMcpAccess = <TError = void | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof linkMcpAccess>>, TError,{data: McpAccessLinkRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof linkMcpAccess>>,
         TError,
-        void,
+        {data: McpAccessLinkRequest},
         TContext
       > => {
       return useMutation(getLinkMcpAccessMutationOptions(options), queryClient);

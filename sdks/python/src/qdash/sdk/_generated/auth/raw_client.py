@@ -721,11 +721,19 @@ class RawAuthClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def link_mcp_access(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, expected_confirmation_id: str, request_options: typing.Optional[RequestOptions] = None
     ) -> HttpResponse[McpAccessStatus]:
         """
+        Link the Cloudflare account the user reviewed to the current QDash user.
+
+        Returns 409 when Cloudflare now signs in a different account than the reviewed one, or
+        when the QDash user or the Cloudflare account already has another link.
+
         Parameters
         ----------
+        expected_confirmation_id : str
+            The confirmation_id of the MCP access status shown to the user
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -737,7 +745,14 @@ class RawAuthClient:
         _response = self._client_wrapper.httpx_client.request(
             "auth/me/mcp-access",
             method="PUT",
+            json={
+                "expected_confirmation_id": expected_confirmation_id,
+            },
+            headers={
+                "content-type": "application/json",
+            },
             request_options=request_options,
+            omit=OMIT,
         )
         try:
             if 200 <= _response.status_code < 300:
@@ -751,6 +766,17 @@ class RawAuthClient:
                 return HttpResponse(response=_response, data=_data)
             if _response.status_code == 404:
                 raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
                     headers=dict(_response.headers),
                     body=typing.cast(
                         typing.Any,
@@ -1511,11 +1537,19 @@ class AsyncRawAuthClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def link_mcp_access(
-        self, *, request_options: typing.Optional[RequestOptions] = None
+        self, *, expected_confirmation_id: str, request_options: typing.Optional[RequestOptions] = None
     ) -> AsyncHttpResponse[McpAccessStatus]:
         """
+        Link the Cloudflare account the user reviewed to the current QDash user.
+
+        Returns 409 when Cloudflare now signs in a different account than the reviewed one, or
+        when the QDash user or the Cloudflare account already has another link.
+
         Parameters
         ----------
+        expected_confirmation_id : str
+            The confirmation_id of the MCP access status shown to the user
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1527,7 +1561,14 @@ class AsyncRawAuthClient:
         _response = await self._client_wrapper.httpx_client.request(
             "auth/me/mcp-access",
             method="PUT",
+            json={
+                "expected_confirmation_id": expected_confirmation_id,
+            },
+            headers={
+                "content-type": "application/json",
+            },
             request_options=request_options,
+            omit=OMIT,
         )
         try:
             if 200 <= _response.status_code < 300:
@@ -1541,6 +1582,17 @@ class AsyncRawAuthClient:
                 return AsyncHttpResponse(response=_response, data=_data)
             if _response.status_code == 404:
                 raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
                     headers=dict(_response.headers),
                     body=typing.cast(
                         typing.Any,

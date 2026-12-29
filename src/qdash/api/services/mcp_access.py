@@ -23,16 +23,30 @@ class McpAccessService:
             except PermissionDeniedError:
                 return result
             result.email = identity.email
+            result.confirmation_id = identity.confirmation_id
             result.matches = identity.key == link
         return result
 
-    def link(self, user: User, assertion: str) -> McpAccessStatus:
-        if user.must_change_password:
-            raise PermissionDeniedError("Change your temporary password before linking MCP.")
+    def link(self, user: User, assertion: str, *, expected_confirmation_id: str) -> McpAccessStatus:
+        self._require_linkable(user.user_id)
         identity = verified_identity(assertion, web=True)
+        if identity.confirmation_id != expected_confirmation_id:
+            raise ConflictError(
+                "Your Cloudflare sign-in changed. Reload the page and confirm the account to link."
+            )
         if not self.users.link_cloudflare_identity(user.user_id, identity.key):
+            # The account may have changed since the check above.
+            self._require_linkable(user.user_id)
             raise ConflictError("This account or Access identity already has a different link.")
         return self.status(user, assertion)
+
+    def _require_linkable(self, user_id: str) -> None:
+        """Check the stored account: the authenticated user may come from the auth cache."""
+        record = self.users.find_one({"user_id": user_id})
+        if record is None or record.disabled:
+            raise PermissionDeniedError("User account is disabled")
+        if record.must_change_password:
+            raise PermissionDeniedError("Change your temporary password before linking MCP.")
 
     def unlink(self, user: User) -> None:
         self.users.unlink_cloudflare_identity(user.user_id)

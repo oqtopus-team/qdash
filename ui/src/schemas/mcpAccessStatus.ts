@@ -5,6 +5,7 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
+import type { McpAccessStatusConfirmationId } from './mcpAccessStatusConfirmationId';
 import type { McpAccessStatusEmail } from './mcpAccessStatusEmail';
 import type { McpAccessStatusHost } from './mcpAccessStatusHost';
 
@@ -16,4 +17,6 @@ export interface McpAccessStatus {
   email?: McpAccessStatusEmail;
   linked?: boolean;
   matches?: boolean;
+  /** Fingerprint of the Cloudflare account signed in now; send it back to link that account */
+  confirmation_id?: McpAccessStatusConfirmationId;
 }

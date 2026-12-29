@@ -5034,6 +5034,19 @@ class MarkNotificationsReadResponse(BaseModel):
     updated: Annotated[int, Field(title="Updated")]
 
 
+class McpAccessLinkRequest(BaseModel):
+    """
+    The Cloudflare account the user reviewed and agreed to link.
+    """
+
+    expected_confirmation_id: Annotated[
+        str, Field(max_length=128, min_length=1, title="Expected Confirmation Id")
+    ]
+    """
+    The confirmation_id of the MCP access status shown to the user
+    """
+
+
 class McpAccessStatus(BaseModel):
     """
     Account-specific setup state. Never includes the Access assertion.
@@ -5043,6 +5056,10 @@ class McpAccessStatus(BaseModel):
     email: Annotated[str | None, Field(title="Email")] = None
     linked: Annotated[bool, Field(title="Linked")] = False
     matches: Annotated[bool, Field(title="Matches")] = False
+    confirmation_id: Annotated[str | None, Field(title="Confirmation Id")] = None
+    """
+    Fingerprint of the Cloudflare account signed in now; send it back to link that account
+    """
 
 
 class Source2(StrEnum):

@@ -79,6 +79,38 @@ export function wwwAuthenticate(failure: AuthFailure): string {
   return `Bearer realm="qdash-mcp", error="${failure.error}", error_description="${failure.description}"`;
 }
 
+/** How many of a session's latest tokens are scrubbed from its results. */
+const SCRUBBED_TOKENS = 8;
+
+/**
+ * The credential of a delegated session. Cloudflare signs a new assertion for the same user as the
+ * old one expires, so the session acts with the one its latest request brought, also in a call
+ * that an earlier request started.
+ */
+export class SessionCredential {
+  /** Latest first; a text may still quote an earlier one. */
+  #tokens: readonly string[];
+
+  constructor(caller: RemoteCaller) {
+    this.#tokens = [caller.token];
+  }
+
+  get token(): string {
+    return this.#tokens[0] ?? "";
+  }
+
+  /** Act with the token of `caller`, whom QDash verified as the owner of the session. */
+  renew(caller: RemoteCaller): void {
+    const earlier = this.#tokens.filter((token) => token !== caller.token);
+    this.#tokens = [caller.token, ...earlier].slice(0, SCRUBBED_TOKENS);
+  }
+
+  /** `text` without any of the session's latest tokens. */
+  scrub(text: string): string {
+    return scrubSecrets(text, this.#tokens);
+  }
+}
+
 /** Replace every occurrence of the caller's token in `text`, for messages a response carries. */
 export function withoutSecret(text: string, caller: RemoteCaller): string {
   return scrubSecrets(text, [caller.token]);

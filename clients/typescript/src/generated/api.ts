@@ -277,6 +277,7 @@ import type {
   ManualParameterUpdateRequest,
   ManualParameterUpdateResponse,
   MarkNotificationsReadResponse,
+  McpAccessLinkRequest,
   McpAccessStatus,
   McpUsageEventsCreate,
   McpUsageSummaryResponse,
@@ -615,13 +616,19 @@ const getMcpAccess = (
     }
 
 /**
+ * Link the Cloudflare account the user reviewed to the current QDash user.
+ *
+ * Returns 409 when Cloudflare now signs in a different account than the reviewed one, or
+ * when the QDash user or the Cloudflare account already has another link.
  * @summary Link the signed-in Cloudflare user to QDash
  */
 const linkMcpAccess = (
-
+    mcpAccessLinkRequest: McpAccessLinkRequest,
  options?: SecondParameter<typeof qdashRequest<McpAccessStatus>>,) => {
       return qdashRequest<McpAccessStatus>(
-      {url: `/auth/me/mcp-access`, method: 'PUT'
+      {url: `/auth/me/mcp-access`, method: 'PUT',
+      headers: {'Content-Type': 'application/json', },
+      data: mcpAccessLinkRequest
     },
       options);
     }

@@ -5,6 +5,7 @@ import { useAuth } from "@/contexts/AuthContext";
 import { useProject } from "@/contexts/ProjectContext";
 import { useRuntimeConfig } from "@/contexts/RuntimeConfigContext";
 import { useCopiedFeedback } from "@/hooks/useCopiedFeedback";
+import { getApiErrorDetail } from "@/lib/utils/apiError";
 import { copyText } from "@/lib/utils/clipboard";
 import type { McpAccessStatus } from "@/schemas";
 
@@ -13,6 +14,20 @@ import { suggestedEnvironment } from "./mcpInstance";
 interface Props {
   status: McpAccessStatus;
   refresh: () => Promise<unknown>;
+}
+
+const LINK_FAILED =
+  "Could not link this account. Check your Cloudflare sign-in and existing links.";
+
+/**
+ * A project ID in the characters of an MCP server name. Every other character, and the `_` that
+ * escapes it, becomes `_` and its hex code, so two projects never share a name.
+ */
+function serverNameSuffix(project: string) {
+  return project.replace(
+    /[^A-Za-z0-9-]/g,
+    (char) => "_" + char.charCodeAt(0).toString(16).padStart(2, "0"),
+  );
 }
 
 /** Only non-secret, strictly validated components can enter a shell command. */
@@ -24,8 +39,7 @@ function commandFor(host: string, env: string, project: string | null) {
   )
     return "";
   const name = suggestedEnvironment("https://" + host, env).slice(0, 32);
-  const suffix = project.replace(/[^A-Za-z0-9-]/g, "-").slice(0, 12);
-  return `codex mcp add qdash-${name}-${suffix} --url https://${host}/mcp/${project}`;
+  return `codex mcp add qdash-${name}-${serverNameSuffix(project)} --url https://${host}/mcp/${project}`;
 }
 
 export function McpAccessCard({ status, refresh }: Props) {
@@ -42,7 +56,10 @@ export function McpAccessCard({ status, refresh }: Props) {
     setError("");
     try {
       if (!status.linked) {
-        const result = await linkMcpAccess();
+        // Link the account shown here, even if Cloudflare signs in another one by now.
+        const result = await linkMcpAccess({
+          expected_confirmation_id: status.confirmation_id ?? "",
+        });
         if (!result.data.matches) throw new Error();
       }
       try {
@@ -51,8 +68,9 @@ export function McpAccessCard({ status, refresh }: Props) {
       } catch {
         setError("Account linked. Select the command above and copy it manually.");
       }
-    } catch {
-      setError("Could not link this account. Check your Cloudflare sign-in and existing links.");
+    } catch (cause) {
+      const detail = getApiErrorDetail(cause);
+      setError(typeof detail === "string" && detail ? detail : LINK_FAILED);
     } finally {
       await refresh();
       setBusy(false);

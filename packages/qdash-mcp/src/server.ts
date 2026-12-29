@@ -14,7 +14,6 @@
  * the client's name nor its earlier calls, and adds none of them to a report or a log line. Its
  * usage report (usage.ts) is sent once the response is.
  */
-import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 
@@ -22,12 +21,18 @@ import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/
 
 import {
   callerFromHeaders,
+  SessionCredential,
   withoutSecret,
   wwwAuthenticate,
   type AuthFailure,
   type RemoteCaller,
 } from "./auth.ts";
-import { callerConnection, verifyCaller, type QDashUpstream } from "./connection.ts";
+import {
+  callerConnection,
+  currentTokenFetch,
+  verifyCaller,
+  type QDashUpstream,
+} from "./connection.ts";
 import { admittedWhileDraining, readJsonBody } from "./draining.ts";
 import type { CodeModeOptions } from "./code-mode.ts";
 import { MAX_ENVIRONMENT_LENGTH, parseEnvironmentName } from "./instance-identity.ts";
@@ -181,9 +186,6 @@ export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler
 }
 
 function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHandler {
-  // A signed Access assertion can rotate between requests, including during elicitation.
-  // Never use the initialize request's assertion as a long-lived credential.
-  const context = new AsyncLocalStorage<RemoteCaller>();
   const upstream: QDashUpstream = {
     baseUrl: new URL(options.baseUrl).href.replace(/\/+$/, ""),
     ...(options.fetch ? { fetch: options.fetch } : {}),
@@ -222,15 +224,16 @@ function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHa
 
   /** An MCP server acting as `caller`; call `endReports` once it is closed. */
   function serverFor(caller: RemoteCaller) {
-    const current = () => {
-      if (!delegated) return caller;
-      const activeCaller = context.getStore();
-      if (!activeCaller) throw new Error("Missing verified Access request");
-      return activeCaller;
-    };
-    const connect = delegated
-      ? () => callerConnection(upstream, current())()
-      : callerConnection(upstream, caller);
+    // A signed Access assertion can rotate between requests, including during elicitation.
+    // Never use the initialize request's assertion as a long-lived credential.
+    const credential = delegated ? new SessionCredential(caller) : undefined;
+    const base = upstream.fetch ?? ((input, init) => globalThis.fetch(input, init));
+    const connect = callerConnection(
+      credential
+        ? { ...upstream, fetch: currentTokenFetch(base, () => credential.token) }
+        : upstream,
+      caller,
+    );
     const usage =
       options.enableTelemetry !== false
         ? createUsageReporter({
@@ -247,7 +250,7 @@ function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHa
     };
     const mcp = createQDashMcpServer(catalog, skills, {
       connect,
-      scrub: (text) => withoutSecret(text, current()),
+      scrub: (text) => (credential ? credential.scrub(text) : withoutSecret(text, caller)),
       ...(webUrl ? { webUrl } : {}),
       ...(environment ? { environment } : {}),
       ...(caller.projectId ? { projectId: caller.projectId } : {}),
@@ -259,15 +262,18 @@ function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHa
       ...(options.approvalTimeoutMs ? { approvalTimeoutMs: options.approvalTimeoutMs } : {}),
       ...(usage ? { usage } : {}),
     });
-    return { mcp, endReports };
+    return { mcp, endReports, credential };
   }
 
   async function answerOwned(
     session: McpSession,
+    caller: RemoteCaller,
     req: IncomingMessage,
     res: ServerResponse,
     parsedBody?: unknown,
   ): Promise<void> {
+    // Before the message is handled: an approval's answer resumes a call that then writes.
+    session.credential?.renew(caller);
     // A GET stream only carries notifications: it keeps the session alive for its idle TTL
     // from when it opened, not forever.
     const done = store.begin(session, req.method !== "GET");
@@ -293,7 +299,7 @@ function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHa
       return;
     }
     if (req.method === "DELETE") {
-      await answerOwned(session, req, res);
+      await answerOwned(session, caller, req, res);
       return;
     }
     const read = await readJsonBody(req, maxBody);
@@ -301,7 +307,7 @@ function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHa
       refuse();
       return;
     }
-    await answerOwned(session, req, res, read.body);
+    await answerOwned(session, caller, req, res, read.body);
   }
 
   /** Answer a request with writes enabled: within its session, or creating one. */
@@ -319,7 +325,7 @@ function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHa
         sendRpcError(res, 404, -32001, "Session not found");
         return;
       }
-      await answerOwned(session, req, res);
+      await answerOwned(session, caller, req, res);
       return;
     }
     if (req.method !== "POST") {
@@ -332,7 +338,7 @@ function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHa
       });
       return;
     }
-    const { mcp, endReports } = serverFor(caller);
+    const { mcp, endReports, credential } = serverFor(caller);
     let reserved = true;
     const release = () => {
       if (reserved) store.release();
@@ -345,7 +351,7 @@ function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHa
       maxRequestBodySize: maxBody,
       onsessioninitialized: (id) => {
         release();
-        store.add(id, transport, mcp, caller);
+        store.add(id, transport, mcp, caller, credential);
       },
     });
     transport.onclose = () => {
@@ -410,8 +416,7 @@ function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHa
       // The transport hands it to the calls of this request, which then need not ask again.
       Object.assign(req, { auth: verifiedAuth(auth.caller.token, verified.defaultProjectId) });
     }
-    if (!delegated) return dispatch(req, res, caller);
-    return context.run(caller, () => dispatch(req, res, caller));
+    await dispatch(req, res, caller);
   }
 
   async function dispatch(req: IncomingMessage, res: ServerResponse, caller: RemoteCaller) {
