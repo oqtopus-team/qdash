@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import logging
 from typing import TYPE_CHECKING, Any
+from urllib.parse import quote
 
 from qdash.api.services.forum.queries import find_live_post
 from qdash.common.plugins import emit_event
+from qdash.config import get_settings
 from qdash.plugin_sdk import (
     ForumPostCreatedEvent,
     ForumReplyCreatedEvent,
@@ -27,6 +29,13 @@ if TYPE_CHECKING:
     from qdash.repository.forum import ForumPostRecord
 
 logger = logging.getLogger(__name__)
+
+
+def _thread_url(thread: ForumPostRecord) -> str:
+    """Link every Forum event to its root thread in the owning project."""
+    path = quote(str(thread.id), safe="")
+    project = quote(thread.project_id, safe="")
+    return f"{get_settings().public_url}/forum/{path}?project={project}"
 
 
 def _run_now_or_later(
@@ -68,6 +77,7 @@ class ForumNotifier:
         event: PluginEvent
         if root_doc is None:
             event = ForumPostCreatedEvent(
+                url=_thread_url(doc),
                 project_id=doc.project_id,
                 chip_id=doc.chip_id,
                 post_id=str(doc.id),
@@ -79,6 +89,7 @@ class ForumNotifier:
             )
         else:
             event = ForumReplyCreatedEvent(
+                url=_thread_url(root_doc),
                 project_id=doc.project_id,
                 chip_id=doc.chip_id,
                 post_id=str(doc.id),
@@ -120,6 +131,7 @@ class ForumNotifier:
             return
         emit_event(
             ForumReplyCreatedEvent(
+                url=_thread_url(root_doc),
                 project_id=doc.project_id,
                 chip_id=doc.chip_id,
                 post_id=str(doc.id),
@@ -144,6 +156,7 @@ class ForumNotifier:
             background_tasks,
             emit_event,
             event=ForumStatusChangedEvent(
+                url=_thread_url(doc),
                 project_id=doc.project_id,
                 chip_id=doc.chip_id,
                 post_id=str(doc.id),

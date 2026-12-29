@@ -278,6 +278,7 @@ def _forum_post_created(event: ForumPostCreatedEvent) -> dict[str, Any]:
             *_scope(event),
         ],
         event.content,
+        link=_link(event.url, "Open the thread in QDash"),
     )
 
 
@@ -293,6 +294,7 @@ def _forum_reply_created(event: ForumReplyCreatedEvent) -> dict[str, Any]:
             *_scope(event),
         ],
         event.content,
+        link=_link(event.url, "Open the thread in QDash"),
     )
 
 
@@ -302,6 +304,7 @@ def _forum_status_changed(event: ForumStatusChangedEvent) -> dict[str, Any]:
         f"Forum thread {event.status}: {title}",
         f"{event.username} marked {title} {event.status}" if event.username else title,
         [("Status", event.status), ("User", event.username), *_scope(event)],
+        link=_link(event.url, "Open the thread in QDash"),
     )
 
 

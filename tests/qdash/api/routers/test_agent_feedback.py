@@ -37,6 +37,7 @@ from qdash.api.services.forum.agent_feedback import (
 from qdash.api.services.forum.agent_threads import MAX_CONTENT_CHARS
 from qdash.api.services.notification_service import NotificationService
 from qdash.common.utils.datetime import now
+from qdash.config import get_settings
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.identity.project import ProjectDocument
@@ -398,6 +399,7 @@ def test_markdown_html_and_mentions_are_neutralized(
     # Slack and other plugin hooks still hear about the thread.
     assert emitted == [
         ForumPostCreatedEvent(
+            url=f"{get_settings().public_url}/forum/{post.id}?project=p1",
             project_id="p1",
             post_id=str(post.id),
             title=post.title,

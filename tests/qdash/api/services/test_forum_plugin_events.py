@@ -7,6 +7,7 @@ from fastapi import BackgroundTasks
 
 from qdash.api.services.forum import ForumService
 from qdash.api.services.forum import notifications as forum_notifications
+from qdash.config import get_settings
 from qdash.datamodel.project import ProjectRole
 from qdash.plugin_sdk import (
     ForumPostCreatedEvent,
@@ -18,6 +19,7 @@ from qdash.plugin_sdk import (
 
 @pytest.fixture
 def emitted(monkeypatch: pytest.MonkeyPatch) -> list[PluginEvent]:
+    monkeypatch.setattr(get_settings(), "client_url", "https://example.org/qdash/")
     events: list[PluginEvent] = []
 
     def record(event: PluginEvent) -> None:
@@ -44,6 +46,7 @@ def test_create_root_post_emits_one_post_event(init_db, emitted: list[PluginEven
 
     assert emitted == [
         ForumPostCreatedEvent(
+            url=f"https://example.org/qdash/forum/{root_id}?project=project-1",
             project_id="project-1",
             post_id=root_id,
             title="T1 drift",
@@ -70,6 +73,7 @@ def test_create_reply_emits_one_reply_event(init_db, emitted: list[PluginEvent])
 
     assert emitted == [
         ForumReplyCreatedEvent(
+            url=f"https://example.org/qdash/forum/{root_id}?project=project-1",
             project_id="project-1",
             post_id=reply.id,
             thread_id=root_id,
@@ -92,6 +96,7 @@ def test_save_ai_reply_emits_a_reply_event_from_qdash(init_db, emitted: list[Plu
     event = emitted[0]
     assert isinstance(event, ForumReplyCreatedEvent)
     assert event.thread_id == root_id
+    assert event.url == f"https://example.org/qdash/forum/{root_id}?project=project-1"
     assert event.author == "qdash"
     assert event.content == "AI reply"
 
@@ -138,6 +143,7 @@ def test_update_post_status_change_is_queued_on_background_tasks(
     assert emitted == []
     (task,) = background_tasks.tasks
     assert task.kwargs["event"] == ForumStatusChangedEvent(
+        url=f"https://example.org/qdash/forum/{root_id}?project=project-1",
         project_id="project-1",
         post_id=root_id,
         title="T1 drift",

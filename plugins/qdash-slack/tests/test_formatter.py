@@ -130,6 +130,20 @@ def test_parameters_updated() -> None:
     assert "*User*\nalice" in _texts(payload)
 
 
+@pytest.mark.parametrize(
+    "event_type", [ForumPostCreatedEvent, ForumReplyCreatedEvent, ForumStatusChangedEvent]
+)
+def test_forum_thread_link(
+    event_type: type[ForumPostCreatedEvent | ForumReplyCreatedEvent | ForumStatusChangedEvent],
+) -> None:
+    url = "https://qdash.example.org/forum/t1?project=p1"
+    assert _links(format_event_payload(event_type(url=url))) == [
+        f"<{url}|Open the thread in QDash>"
+    ]
+    assert _links(format_event_payload(event_type())) == []
+    assert _links(format_event_payload(event_type(url=url + "|fake>"))) == []
+
+
 def test_forum_post_created() -> None:
     payload = format_event_payload(
         ForumPostCreatedEvent(
