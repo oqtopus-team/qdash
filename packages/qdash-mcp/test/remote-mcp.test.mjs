@@ -654,6 +654,7 @@ test("the skill index lists a skill without a description and is left out when e
   );
   const without = serverInstructions(names);
   assert.doesNotMatch(without, /Skills \(read via/);
+  assert.doesNotMatch(without, /qdash-research-insights/);
   assert.doesNotMatch(without, /proactively suggest one useful contribution/);
   const sharing = { uri: "qdash://skills/qdash-knowledge-sharing", name: "sharing" };
   assert.doesNotMatch(
