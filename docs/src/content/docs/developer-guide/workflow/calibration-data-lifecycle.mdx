@@ -67,9 +67,11 @@ parameter is removed from `resync_parameters` only once resolved—exported or c
 exported, deleted from MongoDB, or unmapped / non-finite with nothing to export). Before any
 diagnostic or file identifier
 (`error`, `changed_files`, `verified_files`, `target_files`) is stored, `redaction.py` redacts
-secret environment variable values, `Authorization`, `Cookie`, and `Set-Cookie` headers, escaped
-quoted values, URL credentials, full URL queries and fragments (`?***` and `#***`), auth tokens,
-and credential key-value pairs to `***`, and bounds stored text to 500 characters.
+secret environment variable values of at least 8 characters by direct match (shorter values rely
+on the context-based rules), `Authorization`, `Cookie`, and `Set-Cookie` headers, escaped quoted
+values, URL credentials, full URL queries and fragments (`?***` and `#***`), auth tokens, and
+credential key-value pairs (such as `password=...` or `Bearer ...`) to `***`, and bounds stored
+text to 500 characters.
 
 | `NativeExportStatus` | Meaning |
 | --- | --- |
@@ -135,31 +137,43 @@ result from storage or use `reconcile_pending_exports`. Calling `NativeExportRec
 a `task_result_repo` skips checkpointing and compare-and-set claiming, leaving durability and
 interruption protection to the caller.
 
-For a `VerifiedParamsUpdater`, reconciliation runs with `verify_first=True`, checking each mapped
-parameter individually and skipping only parameters whose native values already match. For a
-minimal `ParamsUpdater`, retrying uncertain or failed parameters (`unknown` or `failed` outcomes,
-or a `pending` or `unknown` record without per-parameter outcomes) requires
-`allow_unverified_retry=True`. When a parameter already carries a matching `exported_version` for
-the current database version (from a `completed` export whose outcome is not `failed` or
-`unknown`), or is already `completed` and not superseded, both `ResultSaver` and reconciliation
-(including `latest` mode) skip it without writing again. Newly queued `resync_parameters` that
-were never attempted by a crashed worker do not require `allow_unverified_retry=True`. On a
-restarted same-ID task, if a prior attempt may have written a parameter, `ResultSaver` preserves
-`unknown` without writing automatically—whether the newly published value is the same or
-different—so recovery requires an explicit reconciliation with `allow_unverified_retry=True`. If
-the backend no longer offers an exporter (`None`) while an earlier export may have run (including
-`pending` with `attempts=0`), reconciliation preserves that uncertainty as `unknown` instead of
-clearing it to `not_applicable`.
+For a `VerifiedParamsUpdater`, `NativeExportReconciler` runs with `verify_first=True` (and
+`export_current` enables `verify_first=True` on subsequent concurrent-write catch-up passes),
+checking each mapped parameter individually before writing and skipping parameters whose native
+values already match. By contrast, `ResultSaver` runs its initial export pass with
+`verify_first=False` and does not apply the `exported_version` skip to a `VerifiedParamsUpdater`,
+so a restarted same-`task_id` run can call `update()` on the first pass even if the native files
+already hold the current value.
+
+For a minimal `ParamsUpdater`, retrying uncertain or failed parameters (`unknown` or `failed`
+outcomes, or a `pending` or `unknown` record without per-parameter outcomes) requires
+`allow_unverified_retry=True`. Duplicate-write skipping by `exported_version` applies only to
+unverified updaters: when a parameter already carries a matching `exported_version` for the
+current database version (from a `completed` export whose outcome is not `failed` or `unknown`),
+or is already `completed` and not superseded during reconciliation, both `ResultSaver` and
+`NativeExportReconciler` (including `latest` mode) skip it without writing again. Newly queued
+`resync_parameters` that were never attempted by a crashed worker do not require
+`allow_unverified_retry=True`. On a restarted same-ID task, if a prior attempt may have written a
+parameter, `ResultSaver` preserves `unknown` without writing automatically—whether the newly
+published value is the same or different—so recovery requires an explicit reconciliation with
+`allow_unverified_retry=True`. If the backend no longer offers an exporter (`None`) while an
+earlier export may have run (including `pending` with `attempts=0`), reconciliation preserves that
+uncertainty as `unknown` instead of clearing it to `not_applicable`.
 
 Operational limits:
 
 - **Checkpoint window**: a narrow crash window remains between committing `qubit` in MongoDB and
   persisting the `pending` checkpoint on `task_result_history`.
-- **Lease sizing**: `ResultSaver` renews its claim lease to the full `export_claim_ttl` right
-  before each native write (and `NativeExportReconciler` sets a fresh `claim_ttl` lease before
-  writing), so `claim_ttl` / `export_claim_ttl` only needs to exceed the slowest single
-  `updater.update()` call to prevent a slow write from overlapping with a takeover after lease
-  expiry.
+- **Lease sizing (no fencing tokens)**: `ResultSaver` renews its claim lease to the full
+  `export_claim_ttl` right before each native write, and `NativeExportReconciler` sets a fresh
+  `claim_ttl` lease before writing, so size `claim_ttl` / `export_claim_ttl` above the slowest
+  single `updater.update()` call. Because native stores (YAML files or vendor APIs) do not enforce
+  fencing tokens, a lease reduces overlap under normal latency but cannot rule it out: if a worker
+  pauses longer than `claim_ttl` after renewing its lease (for example due to OS scheduling or GC
+  stalls), another worker can take over after expiry and the resumed worker can still overwrite
+  the native store with a stale value. Confirm the original worker has stopped before taking over,
+  or re-verify and reconcile afterward with a `VerifiedParamsUpdater` (such as
+  `reconcile_task_result(..., mode="latest")`) to restore consistency.
 - **Reclaim delay**: an interrupted export cannot be reclaimed until its lease expires (up to
   5 minutes by default).
 - **In-flight scan outcomes**: `reconcile_pending_exports` returns a `failed` outcome for

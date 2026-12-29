@@ -472,6 +472,25 @@ def test_only_one_thread_claims_an_in_memory_native_export() -> None:
     assert sorted(claims) == [False, True]
 
 
+@pytest.mark.parametrize("insert", [False, True], ids=["save", "insert-if-absent"])
+def test_in_memory_native_export_is_detached_from_the_saved_task(insert: bool) -> None:
+    repo = InMemoryTaskResultHistoryRepository()
+    task = _sample_task()
+    task.native_export = _native_export(NativeExportStatus.PENDING)
+    if insert:
+        repo.insert_task_result_if_absent(task, _sample_execution_model())
+    else:
+        repo.save(task, _sample_execution_model())
+
+    task.native_export.status = NativeExportStatus.COMPLETED
+    task.native_export.published_parameters.append("t1")
+    task.native_export.parameter_versions["qubit_frequency"]["value"] = 9.0
+    task.native_export.parameter_outcomes[0].error = "changed"
+
+    _, stored = repo.find_native_export(project_id=None, task_id=task.task_id)
+    assert stored == _native_export(NativeExportStatus.PENDING)
+
+
 def test_in_memory_task_results_are_returned_as_copies() -> None:
     repo = InMemoryTaskResultHistoryRepository()
     task = _sample_task()

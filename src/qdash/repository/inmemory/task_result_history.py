@@ -105,7 +105,8 @@ class InMemoryTaskResultHistoryRepository:
             chip_id=execution_model.chip_id,
             qid=getattr(task, "qid", ""),
             execution_id=execution_model.execution_id,
-            native_export=task.native_export,
+            # The caller keeps its own record, as it does with a stored document.
+            native_export=deepcopy(task.native_export),
         )
         with self._lock:
             latest = self._latest(execution_model.project_id, task.task_id)

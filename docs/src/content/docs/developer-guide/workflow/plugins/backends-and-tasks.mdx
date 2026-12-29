@@ -139,10 +139,13 @@ minimal `ParamsUpdater`. A backend that also supports applying agent candidates 
 `@runtime_checkable` `VerifiedParamsUpdater(ParamsUpdater, Protocol)`, which adds
 `target_files`, `apply`, `rollback`, and `verify`; agent candidate apply refuses a backend whose
 updater implements only `ParamsUpdater`, and publication also reads `target_files()` when
-available so files already written at task time are still pushed. `ResultSaver` and
-`NativeExportReconciler` also use `VerifiedParamsUpdater` to verify writes and skip already-current
-files on retry, whereas a minimal `ParamsUpdater` records `verified=False` and refuses blind
-reconciliation of an unsettled export without `allow_unverified_retry=True`; see
+available so files already written at task time are still pushed. `ResultSaver` uses `VerifiedParamsUpdater` to verify writes (running its initial pass with
+`verify_first=False` and enabling `verify_first=True` on concurrent-write catch-up passes), and
+`NativeExportReconciler` runs with `verify_first=True` to verify first and skip already-current
+parameters before writing. A minimal `ParamsUpdater` records `verified=False` and requires
+`allow_unverified_retry=True` only when a prior write may have run (uncertain outcomes);
+exports that failed before writing, such as an exporter creation failure, retry without
+`allow_unverified_retry=True`; see
 [Native export status](/developer-guide/workflow/calibration-data-lifecycle/#native-export-status).
 
 The base
