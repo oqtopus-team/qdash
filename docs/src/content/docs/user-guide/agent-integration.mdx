@@ -16,34 +16,42 @@ to copy a setup prompt pre-filled with your instance URL and active project ID.
 | **Local stdio MCP** (`qdash-mcp`) | Desktop clients that cannot read HTTP headers from environment variables, such as Claude Desktop | Local stdio subprocess |
 
 The standard Remote MCP endpoint uses bearer tokens. Administrators can enable
-[Cloudflare Managed OAuth](/user-guide/setup/#enable-remote-mcp-with-cloudflare-access) for browser sign-in to Codex.
+[Cloudflare Managed OAuth](/user-guide/setup/#enable-remote-mcp-with-cloudflare-access) for browser
+sign-in to MCP clients such as Codex and Claude Code.
 
-## Connect Codex with Cloudflare
+## Connect with Browser Sign-In (Cloudflare)
 
-If **Settings → Agent Integration** shows **Connect Codex**, you can sign in through your browser.
-You need an existing QDash account and access to both Cloudflare applications.
+If **Settings → Agent Integration** shows **Connect with browser sign-in**, you can sign in through
+your browser without creating an API token or service token. You need an existing QDash account and
+access to both Cloudflare applications.
 
-1. Select your project in QDash. Check the displayed account and Cloudflare email.
-2. Select **Link account and copy command**. For a linked account, select **Copy command**.
-3. Run the command in a terminal. Approve Codex in your browser with the same email.
-   Enter the emailed code if prompted. If the client skips login, run
-   `codex mcp login <server-name>` with the name from the copied command.
-4. Restart Codex and ask it to read `qdash://environment` on that server. Confirm the project
-   before asking for a single `qdash_list_chips` read.
+1. Select your project in QDash and confirm the displayed Cloudflare email and QDash account.
+2. Choose **Codex**, **Claude Code**, or **Other MCP**.
+3. Select **Link account and copy command** (or **Link account and copy URL** for **Other MCP**).
+   If your account is already linked, select **Copy command** or **Copy URL**.
+4. Complete the sign-in in your client:
+   - **Codex**: Run the command in a terminal, approve Codex in your browser with the same email
+     (entering the emailed code if prompted), and restart Codex. If Codex skips login, run
+     `codex mcp login <server-name>`.
+   - **Claude Code**: Run the command in a terminal, then run `/mcp` in Claude Code to complete
+     browser sign-in.
+   - **Other MCP**: Paste the copied Streamable HTTP URL into any MCP client that supports OAuth.
+5. Verify the connection by reading `qdash://environment` on that server and confirming the project
+   before running a single `qdash_list_chips` read.
 
-QDash links your signed-in account to the verified Cloudflare user ID and issuer. It does
-not match accounts by email. Only one QDash account per instance can claim that identity.
+QDash links your signed-in account to the verified Cloudflare user ID and issuer. It does not match
+accounts by email. Only one QDash account per instance can claim that identity.
 
-Codex acts with your QDash project permissions. If the deployment allows writes, check
-the project and details before approving a forum post or calibration run. These actions
-require a client that can display MCP approval forms. Some other tools, such as creating
-a calibration plan, can write without a separate prompt.
+Connected clients act with your QDash project permissions. If the deployment allows writes, review
+the project and details before approving a forum post or calibration run. These actions require a
+client that can display MCP approval forms. Some other tools, such as creating a calibration plan,
+can write without a separate prompt.
 
-The link covers your account. The command selects the current project. You can repeat this
-for another project without linking again. **Disconnect Cloudflare from QDash** revokes
-delegated access for all projects on this instance. Your regular API token stays valid.
+The link covers your account, while the command or URL selects the current project. You can repeat
+this for another project without linking again. **Disconnect** revokes delegated access for all
+projects on this instance; your regular API token stays valid.
 
-For other clients or service tokens, expand **Other clients and manual setup**.
+For Pi, API tokens, or service tokens, expand **Manual setup & other clients**.
 
 ## Prerequisites for manual setup
 
@@ -57,10 +65,12 @@ For other clients or service tokens, expand **Other clients and manual setup**.
 
 <Aside type="note" title="Behind Cloudflare Access">
 If your QDash deployment is protected by Cloudflare Access (for example behind a Cloudflare
-Tunnel), interactive browser login does not work for CLI or MCP clients. Ask your QDash
-administrator for a Cloudflare Access service token (`CF-Access-Client-Id` and
-`CF-Access-Client-Secret`), then export both values under the names shown in the panel before
-starting your client. The manual examples use `CF_ACCESS_CLIENT_ID` and `CF_ACCESS_CLIENT_SECRET`.
+Tunnel), interactive browser login does not work with manual CLI or MCP token setups (use
+**Connect with browser sign-in** above when your administrator has enabled Cloudflare Managed
+OAuth). For manual setup, ask your QDash administrator for a Cloudflare Access service token
+(`CF-Access-Client-Id` and `CF-Access-Client-Secret`), then export both values under the names
+shown in the panel before starting your client. The manual examples use `CF_ACCESS_CLIENT_ID` and
+`CF_ACCESS_CLIENT_SECRET`.
 </Aside>
 
 ## Connect with Pi (Recommended)
@@ -93,11 +103,11 @@ Remote MCP (`/mcp`, Streamable HTTP) is the recommended way to connect MCP clien
 local QDash checkout or build and always matches the tools and skills of the QDash deployment you
 connect to.
 
-For each deployment, open **Settings → Agent Integration** on that instance. Check the active
-project, choose **Cloudflare Access** if required, then review the suggested **Environment name**
-under **Remote MCP**. Use a distinct name per connection, including separate projects on one host.
-Choose your client and set the listed variables in its launch environment before copying the prompt.
-For Codex, **Copy TOML** provides the same entry for manual setup. Keep existing tables intact.
+For each deployment, open **Settings → Agent Integration** on that instance. Choose your client,
+check the active project, choose **Cloudflare Access** if required, and review the suggested
+**Environment name**. Use a distinct name per connection, including separate projects on one host.
+Set the listed variables in the client's launch environment before copying the prompt. For Codex,
+**Copy TOML** provides the same entry for manual setup. Keep existing tables intact.
 
 The examples below use the single-server name `qdash` and generic variable names. Replace
 `<QDash URL>` with your
@@ -105,7 +115,7 @@ QDash address (for example `https://qdash.example.com`) and `<project ID>` with 
 copy the pre-filled version from **Settings → Agent Integration**.
 
 <Tabs>
-<TabItem label="Codex (CLI & App)">
+<TabItem label="Codex">
 
 Codex CLI and the Codex desktop app share `~/.codex/config.toml` and read tokens and optional
 Cloudflare Access headers directly from environment variables.
@@ -337,7 +347,8 @@ registering duplicate MCP servers.
 
 ## Verify Your Connection
 
-For multiple servers, use **Verify connection** in the instance's setup panel after restarting.
+For multiple servers, expand **Verify connection after restart** in the instance's setup panel
+after restarting.
 Check the server name and project before running it. The prompt checks `qdash://environment`
 when available and stops on a mismatch. Skip this if setup already verified the connection.
 
