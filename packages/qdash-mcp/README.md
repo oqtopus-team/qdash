@@ -567,6 +567,12 @@ version, each count with its denominator. The `mcp-usage-review` skill
 (`qdash_list_forum_posts` with `source: "agent_feedback"`) into one reproduced problem and a verified
 change.
 
+System administrators can call `qdash_get_admin_mcp_usage_summary` and
+`qdash_get_admin_mcp_usage_timeseries` with an explicit `projectId`. Use `"all"` for combined
+counts or a specific ID for one project. The filter leaves the connection's selected project
+unchanged. Use the same ISO 8601 `since` and exclusive `until` on both reads. Separate
+`source: "mcp"` from `source: "code_mode"` when counting client round trips.
+
 ## Code Mode
 
 Code Mode lets a client answer a question that needs many reads, such as T1 drift over every

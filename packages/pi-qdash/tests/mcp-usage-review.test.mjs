@@ -217,3 +217,106 @@ test("the review skill names only tools every MCP host offers, and keeps its saf
     assert.match(text, rule);
   }
 });
+
+const ADMIN_SUMMARY = "qdash_get_admin_mcp_usage_summary";
+const ADMIN_SERIES = "qdash_get_admin_mcp_usage_timeseries";
+const WINDOW = { since: ANSWER.window_start, until: ANSWER.window_end };
+
+test("an admin names one project or explicitly asks for combined counts", async () => {
+  const { requests, text, data } = await run(
+    ADMIN_SUMMARY,
+    {
+      projectId: "p2",
+      ...WINDOW,
+      source: "code_mode",
+      sortBy: "calls",
+      limit: 5,
+      mcpVersion: "1.13.0",
+      tool: "qdash_list_chips",
+    },
+    { body: ANSWER },
+  );
+  assert.deepEqual(requests, [
+    {
+      path: "/admin/mcp-usage/summary",
+      query: {
+        project_id: "p2",
+        ...WINDOW,
+        source: "code_mode",
+        sort_by: "calls",
+        limit: "5",
+        mcp_version: "1.13.0",
+        tool: "qdash_list_chips",
+      },
+    },
+  ]);
+  assert.match(text, /Project: p2 .* Source: code_mode/);
+  assert.match(text, /unknown for 10 of 20 calls/);
+  assert.deepEqual(data, ANSWER);
+  const all = await run(ADMIN_SUMMARY, { projectId: "all", days: 14 }, { body: ANSWER });
+  assert.deepEqual(all.requests[0].query, { days: "14" });
+  assert.match(all.text, /all projects combined/);
+});
+
+test("admin trends preserve empty buckets and the denominator for truncation", async () => {
+  const empty = {
+    bucket_start: WINDOW.since,
+    calls: 0,
+    errors: 0,
+    truncated: 0,
+    truncation_checked: 0,
+    oversized: 0,
+    retry_count: 0,
+    mean_duration_ms: null,
+    max_response_bytes: 0,
+  };
+  const body = {
+    window: { start: WINDOW.since, end: WINDOW.until },
+    granularity: "day",
+    points: [
+      empty,
+      {
+        ...empty,
+        bucket_start: "2026-01-02T00:00:00Z",
+        calls: 5,
+        errors: 2,
+        truncated: 1,
+        truncation_checked: 3,
+        mean_duration_ms: 10,
+        max_response_bytes: 9,
+      },
+    ],
+  };
+  const { requests, text, data } = await run(
+    ADMIN_SERIES,
+    { projectId: "all", ...WINDOW, granularity: "day", source: "all" },
+    { body },
+  );
+  assert.deepEqual(requests, [{ path: "/admin/mcp-usage/timeseries", query: { ...WINDOW, granularity: "day" } }]);
+  assert.deepEqual(data, body);
+  assert.ok(text.includes("0 | 0 | 0/0 | 0 | 0 | 0 | n/a | 0"));
+  assert.ok(text.includes("5 | 2 | 1/3 | 2 | 0 | 0 | 10 | 9"));
+  const scoped = await run(
+    ADMIN_SERIES,
+    { projectId: "p1", source: "mcp", tool: "qdash_list_chips" },
+    { body: { ...body, points: [] } },
+  );
+  assert.deepEqual(scoped.requests[0].query, { project_id: "p1", source: "mcp", tool: "qdash_list_chips" });
+  assert.match(scoped.text, /No buckets/);
+});
+
+for (const name of [ADMIN_SUMMARY, ADMIN_SERIES]) {
+  test(`${name} is a deferred read and preserves the admin API's refusal`, async () => {
+    assert.equal(TOOLS.get(name).annotations.readOnlyHint, true);
+    assert.equal(remoteToolKind(name), "read");
+    assert.ok(isDeferredTool(name));
+    assert.ok(isScriptCallableTool(name));
+    await assert.rejects(run(name, { projectId: " " }, { body: {} }), /Specify a project ID/);
+    await assert.rejects(run(name, { projectId: "all" }, { status: 403, body: { detail: "no" } }), (error) => {
+      assert.equal(error.cause.statusCode, 403);
+      assert.match(errorText(error), /system administrator/);
+      return true;
+    });
+    await assert.rejects(run(name, { projectId: "p1" }, { status: 400, body: { detail: "bad window" } }), /bad window/);
+  });
+}

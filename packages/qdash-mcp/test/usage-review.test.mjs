@@ -17,7 +17,12 @@ const SUMMARY = "qdash_get_mcp_usage_summary";
 const RESULTS = "qdash_list_task_results";
 const QUERY = { chipId: "synthetic-chip", taskName: "CheckT1" };
 const OUTLIER = { qid: "57", execution_id: "synthetic-exec-57", message: "T1 9 us" };
-const ROLES = { "owner-token": "owner", "editor-token": "editor", "viewer-token": "viewer" };
+const ROLES = {
+  "admin-token": "admin",
+  "owner-token": "owner",
+  "editor-token": "editor",
+  "viewer-token": "viewer",
+};
 
 const T1_RESULTS = Array.from({ length: 60 }, (_, index) => ({
   task_id: `synthetic-task-${index}`,
@@ -105,6 +110,20 @@ async function fakeQDash(req, res) {
     const report = JSON.parse(body);
     recorded.push(...report.events.map((event) => [report.mcp_version, event]));
     return void res.writeHead(204).end();
+  }
+  if (url.pathname.startsWith("/admin/mcp-usage/")) {
+    if (role !== "admin") return json(403, { detail: "Admin required" });
+    if (req.method !== "GET") return json(405, {});
+    if (url.pathname === "/admin/mcp-usage/summary" && !query.project_id)
+      return json(200, usageSummary(query));
+    if (url.pathname === "/admin/mcp-usage/timeseries" && query.project_id === "p2") {
+      return json(200, {
+        window: { start: "2026-01-01T00:00:00Z", end: "2026-01-02T00:00:00Z" },
+        granularity: "day",
+        points: [],
+      });
+    }
+    return json(400, { detail: "Unexpected scope" });
   }
   if (url.pathname === "/mcp-usage/summary") {
     return role === "owner"
@@ -278,5 +297,27 @@ test("the review skill is listed in the instructions and served both ways", asyn
       const { contents } = await client.readResource({ uri });
       assert.match(contents[0].text, /^# MCP usage review$/m, uri);
     }
+  });
+});
+
+test("remote admin usage requires an explicit scope and the caller's system role", async () => {
+  const summary = "qdash_get_admin_mcp_usage_summary";
+  const series = "qdash_get_admin_mcp_usage_timeseries";
+  const options = { enableWrites: false };
+  await as("owner-token", options, async (call) => {
+    for (const name of [summary, series]) {
+      const denied = await call(name, { projectId: "all" });
+      assert.equal(denied.isError, true);
+      assert.match(textOf(denied), /system administrator.*403/);
+    }
+  });
+  await as("admin-token", options, async (call) => {
+    assert.equal((await call(summary)).isError, true);
+    const all = await call(summary, { projectId: "all" });
+    assert.notEqual(all.isError, true, textOf(all));
+    assert.match(textOf(all), /all projects combined/);
+    const scoped = await call(series, { projectId: "p2" });
+    assert.notEqual(scoped.isError, true, textOf(scoped));
+    assert.match(textOf(scoped), /Project: p2/);
   });
 });

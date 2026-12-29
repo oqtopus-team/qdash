@@ -210,6 +210,17 @@ export class QDashConnection extends QDashAgentSessionConnection {
     );
   }
 
+  /** Admin filters travel in the query. The SDK keeps the signed-in user's credentials and project header. */
+  getAdminMcpUsageSummary(request: QDashApi.GetAdminMcpUsageSummaryRequest): Promise<QDashApi.McpUsageSummaryResponse> {
+    return this.read((o) => this.api.admin.getAdminMcpUsageSummary(request, o));
+  }
+
+  getAdminMcpUsageTimeseries(
+    request: QDashApi.GetAdminMcpUsageTimeseriesRequest,
+  ): Promise<QDashApi.McpUsageTimeseriesResponse> {
+    return this.read((o) => this.api.admin.getAdminMcpUsageTimeseries(request, o));
+  }
+
   uploadForumImage(image: Blob, filename: string): Promise<QDashApi.ForumImageUploadResponse> {
     return this.send((o) =>
       this.api.forum.uploadForumImage(
