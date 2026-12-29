@@ -39,15 +39,12 @@ from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import CalibDataModel
 from qdash.plugin_sdk import BeforeExecutionEvent, ExecutionCompletedEvent, ExecutionStartedEvent
 from qdash.repository import MongoExecutionRepository
-from qdash.repository.initialize import initialize_repository
 from qdash.repository.protocols import ExecutionRepository
 from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
 from qdash.workflow.engine.execution.models import KNOWN_NOTE_FIELDS, ExecutionNote
 from qdash.workflow.engine.execution.state import (
     ExecutionState,
 )
-
-initialize_repository()
 
 logger = logging.getLogger(__name__)
 
@@ -87,6 +84,9 @@ class ExecutionRecord:
     - Persistence via ExecutionRepository
     - Optimistic locking for concurrent updates
 
+    Without a ``repository`` it persists to MongoDB through the process's shared connection,
+    which the caller opens first (``ExecutionRunner.initialize`` does for the runs it owns).
+
     Attributes
     ----------
     state : ExecutionState
@@ -97,6 +97,10 @@ class ExecutionRecord:
     Example
     -------
     ```python
+    from qdash.repository.initialize import initialize_repository
+
+    # Not needed with an injected ``repository`` or inside a calibration run
+    initialize_repository()
     record = ExecutionRecord.create(
         username="alice",
         execution_id="20240101-001",
@@ -129,7 +133,7 @@ class ExecutionRecord:
         qids: Sequence[str] = (),
     ) -> None:
         self.state = state
-        self.repository = repository or MongoExecutionRepository()
+        self.repository = repository if repository is not None else MongoExecutionRepository()
         # The backend is reported to plugin hooks and stored on the execution and its task
         # results; the qids are reported to plugin hooks only.
         self.backend = backend or state.backend or ""
@@ -219,7 +223,7 @@ class ExecutionRecord:
         ExecutionRecord | None
             Record if found, None otherwise
         """
-        repo = repository or MongoExecutionRepository()
+        repo = repository if repository is not None else MongoExecutionRepository()
         model = repo.find_by_id(execution_id)
 
         if model is None:

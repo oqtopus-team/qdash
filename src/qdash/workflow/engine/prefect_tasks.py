@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 
 from prefect import get_run_logger, task
 
-from qdash.repository.initialize import initialize_repository
 from qdash.workflow.engine.task.types import TaskPersistenceError
 
 CACHE_POLICY_NO_CACHE: Any = None
@@ -28,9 +27,6 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk import BaseBackend, BaseTask
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.context import TaskRunContext
-
-
-initialize_repository()
 
 
 def _require_execution_record(returned: ExecutionRecord | None) -> ExecutionRecord:

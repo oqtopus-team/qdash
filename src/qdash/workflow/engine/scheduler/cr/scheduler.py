@@ -145,7 +145,9 @@ class CRScheduler:
         """Ensure chip repository is initialized."""
         if self._chip_repo is None:
             from qdash.repository import MongoChipRepository
+            from qdash.repository.initialize import initialize_repository
 
+            initialize_repository()
             self._chip_repo = MongoChipRepository()
         return self._chip_repo
 

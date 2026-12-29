@@ -46,7 +46,7 @@ if "prefect" not in sys.modules:
     ):
         sys.modules[f"prefect.{submodule}"] = MagicMock()
 
-# Importing qdash.workflow connects to MongoDB unless ENV=test.
+# Workflow entry points connect to MongoDB unless ENV=test.
 os.environ["ENV"] = "test"
 os.environ.setdefault("PREFECT_API_URL", "http://localhost:4200/api")
 os.environ.setdefault("CALIB_DATA_PATH", "/tmp/calib")

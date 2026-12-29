@@ -1,5 +1,6 @@
 import logging
 import os
+import threading
 from typing import Any
 
 from pymongo import MongoClient
@@ -50,6 +51,26 @@ def _get_client() -> MongoClient[Any]:
 
 # Track if already initialized
 _initialized = False
+
+# Guards ``_client`` and ``_initialized``, so concurrent callers share one client.
+_init_lock = threading.Lock()
+
+
+def _forget_parent_connection() -> None:
+    """Make a forked child connect for itself on its next :func:`initialize`.
+
+    The parent's client is not fork-safe, and another parent thread may have held the lock
+    during the fork, which nothing in the child would ever release. The documents stay bound
+    to the parent's client until that call binds them again.
+    """
+    global _init_lock, _client, _initialized
+    _init_lock = threading.Lock()
+    _client = None
+    _initialized = False
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_forget_parent_connection)
 
 
 def _prepare_flow_indexes(database: Database[Any]) -> None:
@@ -114,23 +135,12 @@ def _prepare_parameter_version_indexes(database: Database[Any]) -> None:
             raise
 
 
-def initialize() -> None:
-    """Initialize the repository and create initial data if needed.
-
-    Note
-    ----
-    In test mode (ENV=test), this function skips initialization as tests
-    set up their own database connection via set_test_client().
-
-    """
+def _initialize_locked() -> None:
+    """Connect and bind the documents unless already done; the caller holds ``_init_lock``."""
     global _initialized
 
-    # Skip if already initialized
-    if _initialized:
-        return
-
     # Skip in test mode - tests use set_test_client() to configure the database
-    if os.getenv("ENV") == "test":
+    if _initialized or os.getenv("ENV") == "test":
         return
 
     database = _get_client()[resolve_mongo_db_name()]
@@ -144,14 +154,28 @@ def initialize() -> None:
     _initialized = True
 
 
-def force_reinitialize() -> None:
-    """Force re-initialization of MongoDB connection.
+def initialize() -> None:
+    """Connect to MongoDB and bind the document models, once per process.
 
-    This is needed in forked subprocess scenarios (e.g., Dask workers with
-    processes=True) where the parent process's MongoDB client is not fork-safe.
-    The _initialized flag carries over from the parent but the connection is stale.
+    A forked child does not inherit the connection: its first call opens one of its own.
+
+    Note
+    ----
+    In test mode (ENV=test), this function skips initialization as tests
+    set up their own database connection via set_test_client().
+
+    """
+    with _init_lock:
+        _initialize_locked()
+
+
+def force_reinitialize() -> None:
+    """Replace this process's MongoDB connection with a new one.
+
+    A forked child does not need this; :func:`initialize` already connects anew there.
     """
     global _initialized, _client
-    _initialized = False
-    _client = None
-    initialize()
+    with _init_lock:
+        _initialized = False
+        _client = None
+        _initialize_locked()

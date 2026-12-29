@@ -20,6 +20,8 @@ import logging
 from dataclasses import dataclass, field
 from typing import Protocol
 
+from qdash.repository.initialize import initialize_repository
+
 logger = logging.getLogger(__name__)
 
 # Only the resolver holds this token, so a context is never built unchecked.
@@ -75,11 +77,15 @@ class ProjectAccessDirectory(Protocol):
 
 
 class MongoProjectAccessDirectory:
-    """Apply the API's project permission rule to MongoDB documents."""
+    """Apply the API's project permission rule to MongoDB documents.
+
+    Each lookup connects this process to the database first unless it already is.
+    """
 
     def default_project_id(self, username: str) -> str | None:
         from qdash.repository import MongoUserRepository
 
+        initialize_repository()
         return MongoUserRepository().get_default_project_id(username)
 
     def write_access(self, username: str, project_id: str) -> AccessDecision:
@@ -88,6 +94,7 @@ class MongoProjectAccessDirectory:
         from qdash.repository.project_membership import MongoProjectMembershipRepository
         from qdash.repository.user import MongoUserRepository
 
+        initialize_repository()
         user = MongoUserRepository().find_by_username(username)
         if user is None:
             return AccessDecision.UNKNOWN_USER
@@ -110,7 +117,7 @@ class CalibContextResolver:
     """Resolve and check a calibration context against a project directory."""
 
     def __init__(self, directory: ProjectAccessDirectory | None = None) -> None:
-        self._directory = directory or MongoProjectAccessDirectory()
+        self._directory = directory if directory is not None else MongoProjectAccessDirectory()
 
     def resolve(
         self,
@@ -169,6 +176,10 @@ def resolve_calib_context(
     backend: str | None = None,
 ) -> CalibContext:
     """Resolve the context of a calibration run from QDash's user and project records.
+
+    Every calibration starts here, so this is where a flow process connects to the
+    database (see :class:`MongoProjectAccessDirectory`); a connection failure is raised to
+    the flow.
 
     Args:
         username: User the run is attributed to.

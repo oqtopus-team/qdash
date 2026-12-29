@@ -65,6 +65,7 @@ from typing_extensions import override
 
 import qdash.workflow.service._internal.runtime.execution_lifecycle as execution_lifecycle
 from qdash.common.mux_mapping import MuxMappingSnapshot
+from qdash.repository.initialize import initialize_repository
 from qdash.workflow.engine.task_parameters import (
     INPUT,
     RUN,
@@ -681,6 +682,8 @@ def borrowed_session(
     it releases its backend, and after garbage collection, so worker RSS growth
     across rounds is visible in the run logs.
     """
+    # A Dask worker is a process of its own and shares no connection with the owner.
+    initialize_repository()
     session = CalibrationRuntime(
         spec.settings,
         lease=spec.lease,
