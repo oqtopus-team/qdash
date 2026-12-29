@@ -1,0 +1,201 @@
+"""Bridge QDash's plugin contracts (``BaseTask``, ``BaseBackend``, ``TaskCall``) into V2.
+
+A plugin task already declares what it reads (``input_spec``), what it writes
+(``output_spec``), and whether it can measure many targets in one call
+(``batch_runner``). These helpers turn those declarations into a :class:`TaskSpec`, a
+backend's wiring into a :class:`Device`, and a step's task calls into a
+:class:`CalibrationPlan`, without touching the database or Prefect.
+
+Store keys are ``(target, parameter)``: an input with ``qid_role="control"`` on coupling
+``"0-1"`` reads ``("0", name)``; a ``"self"`` or ``"coupling"`` input reads the target
+itself. Inputs use their stored ``parameter_name`` when one is declared.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Literal
+
+import yaml
+
+from qdash.plugin_sdk import BaseTask, SessionModeCapability, TaskTypes, WiringCapability
+from qdash.plugin_sdk.wiring import wiring_rows, wiring_rows_to_ir
+from qdash.workflow.v2.model import Device, TargetId
+from qdash.workflow.v2.plan import CalibrationPlan, PlanBuilder, TaskCall, TaskSpec
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+
+    from qdash.plugin_sdk import BaseBackend
+    from qdash.plugin_sdk.wiring import WiringIR
+
+__all__ = [
+    "device_from_backend",
+    "input_refs",
+    "output_ref",
+    "plan_from_calls",
+    "task_spec_from_base_task",
+]
+
+_ROLE_SCOPES = {"control": "control.", "target": "target."}
+
+
+def _ref(qid_role: str, name: str) -> str:
+    return _ROLE_SCOPES.get(qid_role, "") + name
+
+
+def input_refs(task_cls: type[BaseTask], name: str) -> tuple[str, ...]:
+    """Every plan parameter reference input ``name`` of ``task_cls`` may read.
+
+    These are the stored names the SDK's input resolution tries, in order: the
+    ``parameter_name`` (or the key), then ``parameter_aliases``, then
+    ``fallback_parameter_names``. A ``default_only`` input reads nothing.
+    """
+    spec = task_cls.input_spec[name]
+    if spec.resolution == "default_only":
+        return ()
+    names = (spec.parameter_name or name, *spec.parameter_aliases, *spec.fallback_parameter_names)
+    return tuple(dict.fromkeys(_ref(spec.qid_role, n) for n in names))
+
+
+def output_ref(task_cls: type[BaseTask], name: str) -> str:
+    """The plan parameter reference of output ``name`` of ``task_cls``."""
+    return _ref(task_cls.output_spec[name].qid_role, name)
+
+
+def task_spec_from_base_task(
+    task_cls: type[BaseTask], *, mode: str = "default", default_ttl_s: float | None = None
+) -> TaskSpec:
+    """The :class:`TaskSpec` a plugin task declares.
+
+    Only qubit and coupling tasks are supported; a MUX-level task (one run fanned out to its
+    MUX) raises, because V2 does not fan results out yet.
+
+    A task without a batch runner is marked not fusable, so the engine never puts two of its
+    targets in one hardware call. Outputs are optional: a task may accept only some of its
+    declared outputs, and the ones it leaves out are not stored.
+    """
+    if task_cls.task_type not in (TaskTypes.QUBIT, TaskTypes.COUPLING):
+        raise ValueError(
+            f"{task_cls.name}: V2 runs qubit and coupling tasks, not {task_cls.task_type!r}"
+        )
+    if task_cls.is_mux_level:
+        raise ValueError(f"{task_cls.name}: MUX-level fan-out is not supported in V2 yet")
+    return TaskSpec(
+        name=task_cls.name,
+        reads=tuple(
+            dict.fromkeys(ref for name in task_cls.input_spec for ref in input_refs(task_cls, name))
+        ),
+        # One group per input, even a single name: two inputs may overlap (one's alias is
+        # another's own name), and each must be checked by its own lookup order.
+        read_groups=tuple(
+            refs for name in task_cls.input_spec if (refs := input_refs(task_cls, name))
+        ),
+        writes=tuple(output_ref(task_cls, name) for name in task_cls.output_spec),
+        roles=("drive", "readout"),
+        default_ttl_s=default_ttl_s,
+        mode=mode,
+        fusable=task_cls.supports_batch_run(),
+        outputs_optional=True,
+    )
+
+
+def _load_wiring(backend: BaseBackend, chip_id: str) -> WiringIR | None:
+    loaded = type(backend).load_wiring_ir(chip_id)
+    if loaded is not None:
+        return loaded
+    capability = backend.get_capability(WiringCapability)
+    path = capability.wiring_config_path(chip_id) if capability is not None else None
+    if path is None or not path.exists():
+        return None
+    document = yaml.safe_load(path.read_text())
+    return wiring_rows_to_ir(wiring_rows(document, chip_id, source=str(path)))
+
+
+def device_from_backend(
+    backend: BaseBackend,
+    qid_to_mux: Mapping[str, int],
+    *,
+    couplings: Iterable[tuple[str, str]] = (),
+    chip_id: str | None = None,
+) -> Device:
+    """The :class:`Device` of a backend's chip wiring, with ``couplings`` as its topology.
+
+    The wiring comes from the backend's ``load_wiring_ir(chip_id)``, or else from the
+    ``wiring.yaml`` its :class:`~qdash.plugin_sdk.WiringCapability` names. Without either,
+    every target stays unmapped, so each op runs alone on the whole chip: slow, but safe.
+    """
+    adjacency: dict[str, set[str]] = {}
+    for a, b in couplings:
+        adjacency.setdefault(a, set()).add(b)
+        adjacency.setdefault(b, set()).add(a)
+    frozen = {q: frozenset(n) for q, n in adjacency.items()}
+    wiring_ir = _load_wiring(backend, chip_id) if chip_id is not None else None
+    if wiring_ir is None:
+        return Device(f"{backend.name}-unmapped", {}, {}, frozen)
+    return Device.from_wiring_ir(wiring_ir, qid_to_mux, adjacency=frozen, name=backend.name)
+
+
+def _mode(backend: BaseBackend | None, task_name: str) -> str:
+    capability = backend.get_capability(SessionModeCapability) if backend is not None else None
+    if capability is None:
+        return "default"
+    return capability.task_mode(task_name) or capability.default_mode or "default"
+
+
+def _v2_call(call: Any) -> TaskCall:
+    """A V2 :class:`TaskCall` from a V2 call or any QDash ``TaskCall``-shaped object."""
+    if isinstance(call, TaskCall):
+        return call
+    run = call.run if hasattr(call, "run") else call.run_params
+    on_failure: Literal["stop", "continue"] = (
+        "continue" if call.on_failure == "continue" else "stop"
+    )
+    return TaskCall(
+        name=call.name,
+        call_id=call.call_id,
+        run=dict(run or {}),
+        input=dict(call.input or {}),
+        update_params=call.update_calibration_parameters is not False,
+        on_failure=on_failure,
+    )
+
+
+def plan_from_calls(
+    targets: Sequence[str],
+    calls: Sequence[Any],
+    task_registry: Mapping[str, type[BaseTask]],
+    *,
+    step_id: str = "step",
+    backend: BaseBackend | None = None,
+    is_two_qubit: bool = False,
+) -> CalibrationPlan:
+    """One step running ``calls`` in order on every target.
+
+    ``targets`` are qubit IDs, or directed couplings such as ``"0-1"`` (control first) when
+    ``is_two_qubit``; they are used exactly as given, never reversed, completed, or
+    deduplicated into another order. ``calls`` may be V2 :class:`TaskCall` objects or
+    QDash ``TaskCall`` models (``name``, ``call_id``, ``run``, ``input``, ``on_failure``,
+    ``update_calibration_parameters``); a missing ``on_failure`` means ``"stop"``. Each
+    task's mode comes from the backend's :class:`~qdash.plugin_sdk.SessionModeCapability`.
+
+    Raises:
+        ValueError: A target does not match ``is_two_qubit``, a target repeats, a task is
+            not registered, or a task's type does not match the targets.
+    """
+    kind = "coupling" if is_two_qubit else "qubit"
+    for target in targets:
+        if TargetId(target).kind != kind:
+            raise ValueError(f"target {target!r} is not a {kind}")
+    if len(set(targets)) != len(targets):
+        raise ValueError(f"targets repeat: {list(targets)}")
+    v2_calls = [_v2_call(call) for call in calls]
+    specs: dict[str, TaskSpec] = {}
+    for call in v2_calls:
+        task_cls = task_registry.get(call.name)
+        if task_cls is None:
+            raise ValueError(f"task {call.name!r} is not registered")
+        expected = TaskTypes.COUPLING if is_two_qubit else TaskTypes.QUBIT
+        if task_cls.task_type != expected:
+            raise ValueError(f"{call.name} is a {task_cls.task_type} task, targets are {kind}s")
+        specs[call.name] = task_spec_from_base_task(task_cls, mode=_mode(backend, call.name))
+    return PlanBuilder(step_id).add_sites(step_id, targets, v2_calls).build(specs)

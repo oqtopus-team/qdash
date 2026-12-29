@@ -1,0 +1,106 @@
+"""Small devices, profiles and ops for the Workflow Core V2 tests."""
+
+from __future__ import annotations
+
+import hashlib
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+
+from qdash.workflow.v2.model import Claim, Device, HardwareProfile, ResourceSpec, TaskRun
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping
+
+    from qdash.workflow.v2.policy import Context
+
+
+def line_adjacency(n: int) -> dict[str, frozenset[str]]:
+    return {str(i): frozenset(str(j) for j in (i - 1, i + 1) if 0 <= j < n) for i in range(n)}
+
+
+def line_device(
+    n: int = 4,
+    *,
+    mux_size: int = 2,
+    extra: Mapping[str, ResourceSpec] | None = None,
+    drive_extra: Mapping[str, Iterable[Claim]] | None = None,
+) -> Device:
+    """``n`` qubits on a line; ``mux_size`` qubits share an exclusive readout module."""
+    resources: dict[str, ResourceSpec] = dict(extra or {})
+    wiring: dict[tuple[str, str], frozenset[Claim]] = {}
+    for i in range(n):
+        qid = str(i)
+        drive, readout = f"drive:{qid}", f"ro:{i // mux_size}"
+        resources[drive] = ResourceSpec(drive)
+        resources[readout] = ResourceSpec(readout)
+        extra_claims = frozenset((drive_extra or {}).get(qid, ()))
+        wiring[(qid, "drive")] = frozenset({Claim(drive)}) | extra_claims
+        wiring[(qid, "readout")] = frozenset({Claim(readout)})
+    return Device(f"line-{n}", resources, wiring, line_adjacency(n))
+
+
+def profile(**overrides: Any) -> HardwareProfile:
+    settings: dict[str, Any] = {
+        "name": "test",
+        "stage_fixed_s": {"prepare": 1.0},
+        "default_acquire_s": 1.0,
+        "default_analyze_s": 0.5,
+    }
+    settings.update(overrides)
+    return HardwareProfile(**settings)
+
+
+def op(
+    op_id: str,
+    sites: Iterable[str],
+    *,
+    reads: Iterable[tuple[str, str]] = (),
+    writes: Iterable[tuple[str, str]] = (),
+    task: str = "T",
+    step: str = "s",
+    **fields: Any,
+) -> TaskRun:
+    return TaskRun(
+        op_id=op_id,
+        step_id=step,
+        call_id=task,
+        task_name=task,
+        sites=tuple(sites),
+        reads=frozenset(reads),
+        writes=frozenset(writes),
+        **fields,
+    )
+
+
+def hashed_value(
+    op: TaskRun, key: tuple[str, str], inputs: Mapping[tuple[str, str], Any], *_rest: Any
+) -> int:
+    """A value that depends only on the op, the key and the inputs it was bound to."""
+    text = repr((op.op_id.split("~", 1)[0], key, sorted(inputs.items(), key=repr)))
+    return int(hashlib.sha256(text.encode()).hexdigest()[:12], 16)
+
+
+class RandomPolicy:
+    """Proposes random subsets, in random order, randomly fused; never stalls on purpose."""
+
+    def __init__(self, seed: int) -> None:
+        self._rng = np.random.default_rng(seed)
+
+    def select(self, view: Context) -> tuple[Any, ...]:
+        tx = view.begin()
+        candidates = list(view.ready)
+        self._rng.shuffle(candidates)
+        for candidate in candidates:
+            if self._rng.random() < 0.6:
+                tx.add(candidate, fuse=bool(self._rng.random() < 0.5))
+        if not len(tx) and view.in_flight == 0:
+            for candidate in candidates:
+                if tx.add(candidate):
+                    break
+        return tx.batches()
+
+
+class NothingPolicy:
+    def select(self, view: Context) -> tuple[Any, ...]:
+        return ()
