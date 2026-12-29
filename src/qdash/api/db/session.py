@@ -15,6 +15,10 @@ from qdash.dbmodel.initialize import (
 )
 from qdash.dbmodel.mongo_connection import resolve_mongo_connection, resolve_mongo_db_name
 from qdash.dbmodel.odm import init_odm
+from qdash.dbmodel.plugin_hook_policy import (
+    install_hook_delivery_policy,
+    invalidate_hook_settings_cache,
+)
 from qdash.repository.lookups import clear_lookup_caches
 
 # Global client and database references
@@ -98,6 +102,7 @@ def init_db(database: Database[Any] | None = None) -> None:
     _prepare_flow_indexes(db)
     _prepare_parameter_version_indexes(db)
     init_odm(database=db, document_models=document_models())
+    install_hook_delivery_policy()
 
 
 def set_test_client(client: MongoClient[Any], db_name: str = "test_db") -> None:
@@ -117,6 +122,7 @@ def set_test_client(client: MongoClient[Any], db_name: str = "test_db") -> None:
     # Entries read from the previous database must not answer for the new one.
     clear_auth_caches()
     clear_lookup_caches()
+    invalidate_hook_settings_cache()
     init_odm(database=_database, document_models=document_models())
 
 

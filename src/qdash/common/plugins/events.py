@@ -28,6 +28,11 @@ A hook or exporter subscribes to the event types in its ``events`` filter; an em
 an ``on_event(event)`` method. A before-hook's target is a callable or an object with an
 ``on_before(event)`` method that returns an ``InterceptDecision`` or ``None``.
 
+A process may install one :class:`HookDeliveryFilter` with :meth:`EventBus.set_hook_filter`.
+:meth:`EventBus.emit` asks it before it loads or calls a plugin's ``HookSpec`` target, and
+skips the target when it answers ``False``. Exporters, before-hooks, and in-process hooks are
+never filtered, and a filter that raises allows the delivery.
+
 Everything is fail-open: an exception from loading a plugin, importing or building a target,
 or calling it is logged, :meth:`EventBus.emit` records it in the returned
 :class:`EventDispatchReport`, and the remaining hooks still run. A before-hook that fails, or
@@ -50,11 +55,12 @@ from __future__ import annotations
 import atexit
 import inspect
 import logging
+import os
 import threading
 from collections.abc import Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Final, Literal
+from typing import TYPE_CHECKING, Final, Literal, Protocol
 
 from qdash.common.plugins.errors import PluginTargetError, describe_error
 from qdash.common.plugins.registry import discover_plugins_with_errors, plugin_origin
@@ -76,6 +82,7 @@ __all__ = [
     "ALL_EVENTS",
     "EventBus",
     "EventDispatchReport",
+    "HookDeliveryFilter",
     "HookError",
     "PluginInterceptionError",
     "clear_event_bus",
@@ -103,6 +110,14 @@ _CLOSE_METHOD: Final = "close"
 _TargetKind = Literal["hook", "exporter", "before-hook"]
 # (kind, plugin id, name, target reference)
 _TargetKey = tuple[str, str, str, str]
+
+
+class HookDeliveryFilter(Protocol):
+    """Decide whether a plugin's after-hook receives an event."""
+
+    def __call__(self, plugin_id: str, hook_name: str, event_type: str, /) -> bool:
+        """Return ``False`` to skip the hook for this event."""
+        ...
 
 
 @dataclass(frozen=True)
@@ -170,6 +185,24 @@ class _InProcessHook:
 
 def _subscribes(events: tuple[str, ...], event_type: str) -> bool:
     return not events or ALL_EVENTS in events or event_type in events
+
+
+def _delivers(
+    hook_filter: HookDeliveryFilter | None, target: _PluginTarget, event_type: str
+) -> bool:
+    """Whether the filter lets ``target`` receive the event; a filter that raises allows it."""
+    if hook_filter is None:
+        return True
+    try:
+        return hook_filter(target.spec.id, target.name, event_type)
+    except Exception as error:
+        logger.warning(
+            "The hook delivery filter failed for %s on event %s; delivering it: %s",
+            target.origin,
+            event_type,
+            describe_error(error),
+        )
+        return True
 
 
 def _has_method(target: object, method: str) -> bool:
@@ -256,6 +289,7 @@ class EventBus:
         self._lock = threading.Lock()
         self._registered: dict[str, _InProcessHook] = {}
         self._registered_before: dict[str, _InProcessHook] = {}
+        self._hook_filter: HookDeliveryFilter | None = None
         self._loaded: dict[_TargetKey, object] = {}
         # Single-flight loads: the event a load in progress sets when it finishes.
         self._loading: dict[_TargetKey, threading.Event] = {}
@@ -321,9 +355,20 @@ class EventBus:
         with self._lock:
             self._registered_before.pop(name, None)
 
-    def clear(self) -> None:
-        """Remove every in-process hook and forget the loaded plugin targets."""
+    def set_hook_filter(self, hook_filter: HookDeliveryFilter) -> None:
+        """Ask ``hook_filter`` before each plugin hook delivery, replacing any earlier filter."""
         with self._lock:
+            self._hook_filter = hook_filter
+
+    def clear_hook_filter(self) -> None:
+        """Deliver to every subscribed plugin hook again."""
+        with self._lock:
+            self._hook_filter = None
+
+    def clear(self) -> None:
+        """Remove every in-process hook and the hook filter; forget the loaded plugin targets."""
+        with self._lock:
+            self._hook_filter = None
             self._registered.clear()
             self._registered_before.clear()
             self._forget_loaded()
@@ -334,7 +379,7 @@ class EventBus:
         Each target's ``close`` is called with ``timeout`` when it takes one. A target that
         raises is logged and the others are still closed. A target still being built when
         this runs is closed, with the same ``timeout``, after the event it was built for.
-        In-process hooks stay registered, and the next event loads the plugin targets afresh.
+        In-process hooks and the hook filter stay registered, and the next event loads the plugin targets afresh.
         Never raises ``Exception``.
         """
         with self._lock:
@@ -372,6 +417,18 @@ class EventBus:
                 timeout,
             )
 
+    def reset_after_fork(self) -> None:
+        """Make the bus usable in a forked child, where only the forking thread survives.
+
+        Another parent thread may have held the lock or been loading a target, which nothing in
+        the child would ever finish. The loaded targets are dropped without closing them: their
+        background threads did not survive either, and their queued work is still the parent's.
+        In-process hooks and the hook filter stay.
+        """
+        self._lock = threading.Lock()
+        with self._lock:
+            self._forget_loaded()
+
     def _forget_loaded(self) -> None:
         """Drop the loaded targets; call with ``self._lock`` held."""
         self._loaded.clear()
@@ -383,7 +440,11 @@ class EventBus:
         event_type = type(event).event_type
         errors: list[HookError] = []
         invoked = 0
+        with self._lock:
+            hook_filter = self._hook_filter
         for target in self._plugin_targets(("hook", "exporter"), event_type, errors):
+            if target.kind == "hook" and not _delivers(hook_filter, target, event_type):
+                continue
             invoked += 1
             try:
                 with self._handler(target, _EVENT_METHOD) as handler:
@@ -579,6 +640,9 @@ def _targets_of(spec: PluginSpec) -> list[_PluginTarget]:
 
 _bus = EventBus()
 
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_bus.reset_after_fork)
+
 
 def get_event_bus() -> EventBus:
     """Return the process-wide event bus."""
@@ -622,7 +686,7 @@ def require_allowed(event: BeforeEvent) -> InterceptDecision:
 
 
 def clear_event_bus() -> None:
-    """Remove the process-wide bus's in-process hooks and loaded plugin targets."""
+    """Remove the process-wide bus's in-process hooks, hook filter, and loaded plugin targets."""
     _bus.clear()
 
 

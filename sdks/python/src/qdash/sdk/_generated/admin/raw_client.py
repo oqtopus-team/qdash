@@ -22,9 +22,11 @@ from ..types.bulk_user_import_response import BulkUserImportResponse
 from ..types.config_reload_response import ConfigReloadResponse
 from ..types.detail import Detail
 from ..types.force_release_execution_lock_response import ForceReleaseExecutionLockResponse
+from ..types.list_plugin_hooks_response import ListPluginHooksResponse
 from ..types.mcp_usage_summary_response import McpUsageSummaryResponse
 from ..types.mcp_usage_timeseries_response import McpUsageTimeseriesResponse
 from ..types.member_item import MemberItem
+from ..types.plugin_hook_setting import PluginHookSetting
 from ..types.project_role import ProjectRole
 from ..types.qdash_api_schemas_admin_member_list_response import QdashApiSchemasAdminMemberListResponse
 from ..types.qdash_api_schemas_admin_project_list_response import QdashApiSchemasAdminProjectListResponse
@@ -1337,6 +1339,262 @@ class RawAdminClient:
             )
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
+    def list_admin_plugin_hooks(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[ListPluginHooksResponse]:
+        """
+        List the event hooks of the enabled plugins with their runtime delivery settings.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ListPluginHooksResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            "admin/plugins/hooks",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ListPluginHooksResponse,
+                    parse_obj_as(
+                        type_=ListPluginHooksResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 403:
+                raise ForbiddenError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def update_admin_plugin_hook(
+        self,
+        plugin_id: str,
+        hook_name: str,
+        *,
+        enabled: bool,
+        muted_until: typing.Optional[dt.datetime] = OMIT,
+        events: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[PluginHookSetting]:
+        """
+        Replace the hook's runtime delivery settings; an omitted optional field is cleared.
+
+        This API process applies them at once, and other processes within a few seconds. They only
+        narrow what the hook receives: credentials and the plugin's own event filter stay in its
+        deployment configuration.
+
+        Parameters
+        ----------
+        plugin_id : str
+
+        hook_name : str
+
+        enabled : bool
+            False stops every delivery to the hook
+
+        muted_until : typing.Optional[dt.datetime]
+            Deliver nothing before this time, given with a UTC offset; null unmutes
+
+        events : typing.Optional[typing.Sequence[str]]
+            Deliver only these event types, which the hook must subscribe to; an empty list delivers none, and null leaves the choice to the plugin
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[PluginHookSetting]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"admin/plugins/{quote_path_param(plugin_id)}/hooks/{quote_path_param(hook_name)}",
+            method="PUT",
+            json={
+                "enabled": enabled,
+                "muted_until": muted_until,
+                "events": events,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    PluginHookSetting,
+                    parse_obj_as(
+                        type_=PluginHookSetting,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise ForbiddenError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def reset_admin_plugin_hook(
+        self, plugin_id: str, hook_name: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> HttpResponse[PluginHookSetting]:
+        """
+        Remove the hook's runtime override, if any, and return its default settings.
+
+        Parameters
+        ----------
+        plugin_id : str
+
+        hook_name : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[PluginHookSetting]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"admin/plugins/{quote_path_param(plugin_id)}/hooks/{quote_path_param(hook_name)}",
+            method="DELETE",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    PluginHookSetting,
+                    parse_obj_as(
+                        type_=PluginHookSetting,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 403:
+                raise ForbiddenError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
 
 class AsyncRawAdminClient:
     def __init__(self, *, client_wrapper: AsyncClientWrapper):
@@ -2590,6 +2848,262 @@ class AsyncRawAdminClient:
                         ),
                     ),
                 )
+            if _response.status_code == 403:
+                raise ForbiddenError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def list_admin_plugin_hooks(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[ListPluginHooksResponse]:
+        """
+        List the event hooks of the enabled plugins with their runtime delivery settings.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ListPluginHooksResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            "admin/plugins/hooks",
+            method="GET",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ListPluginHooksResponse,
+                    parse_obj_as(
+                        type_=ListPluginHooksResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 403:
+                raise ForbiddenError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def update_admin_plugin_hook(
+        self,
+        plugin_id: str,
+        hook_name: str,
+        *,
+        enabled: bool,
+        muted_until: typing.Optional[dt.datetime] = OMIT,
+        events: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[PluginHookSetting]:
+        """
+        Replace the hook's runtime delivery settings; an omitted optional field is cleared.
+
+        This API process applies them at once, and other processes within a few seconds. They only
+        narrow what the hook receives: credentials and the plugin's own event filter stay in its
+        deployment configuration.
+
+        Parameters
+        ----------
+        plugin_id : str
+
+        hook_name : str
+
+        enabled : bool
+            False stops every delivery to the hook
+
+        muted_until : typing.Optional[dt.datetime]
+            Deliver nothing before this time, given with a UTC offset; null unmutes
+
+        events : typing.Optional[typing.Sequence[str]]
+            Deliver only these event types, which the hook must subscribe to; an empty list delivers none, and null leaves the choice to the plugin
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[PluginHookSetting]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"admin/plugins/{quote_path_param(plugin_id)}/hooks/{quote_path_param(hook_name)}",
+            method="PUT",
+            json={
+                "enabled": enabled,
+                "muted_until": muted_until,
+                "events": events,
+            },
+            headers={
+                "content-type": "application/json",
+            },
+            request_options=request_options,
+            omit=OMIT,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    PluginHookSetting,
+                    parse_obj_as(
+                        type_=PluginHookSetting,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 400:
+                raise BadRequestError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 403:
+                raise ForbiddenError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        Detail,
+                        parse_obj_as(
+                            type_=Detail,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def reset_admin_plugin_hook(
+        self, plugin_id: str, hook_name: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> AsyncHttpResponse[PluginHookSetting]:
+        """
+        Remove the hook's runtime override, if any, and return its default settings.
+
+        Parameters
+        ----------
+        plugin_id : str
+
+        hook_name : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[PluginHookSetting]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"admin/plugins/{quote_path_param(plugin_id)}/hooks/{quote_path_param(hook_name)}",
+            method="DELETE",
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    PluginHookSetting,
+                    parse_obj_as(
+                        type_=PluginHookSetting,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
             if _response.status_code == 403:
                 raise ForbiddenError(
                     headers=dict(_response.headers),

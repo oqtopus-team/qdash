@@ -1,5 +1,7 @@
+import { useQueryClient } from "@tanstack/react-query";
 import { CircleX, RefreshCw, TriangleAlert } from "lucide-react";
 
+import { getListAdminPluginHooksQueryKey } from "@/client/admin/admin";
 import { useListPluginAgentTools, useListPlugins } from "@/client/plugins/plugins";
 import { PluginList } from "@/features/admin/PluginList";
 import type { PluginAgentToolInfo, PluginIssue, PluginsConfigInfo } from "@/schemas";
@@ -21,8 +23,9 @@ function healthSummary(ok: boolean, issues: PluginIssue[]): { badge: string; lab
   return { badge: ok ? "badge-warning" : "badge-error", label: `Issues found (${counts})` };
 }
 
-/** Read-only admin view of installed plugins, their diagnostics, and plugin agent tools. */
+/** Admin view of installed plugins, their diagnostics, event delivery, and agent tools. */
 export function PluginsDiagnosticsCard() {
+  const queryClient = useQueryClient();
   const plugins = useListPlugins();
   const tools = useListPluginAgentTools();
   const report = plugins.data?.data;
@@ -31,6 +34,7 @@ export function PluginsDiagnosticsCard() {
   const refresh = () => {
     void plugins.refetch();
     void tools.refetch();
+    void queryClient.invalidateQueries({ queryKey: getListAdminPluginHooksQueryKey() });
   };
 
   return (

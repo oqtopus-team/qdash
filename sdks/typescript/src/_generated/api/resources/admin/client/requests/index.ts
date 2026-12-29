@@ -12,4 +12,6 @@ export type { ListAllUsersRequest } from "./ListAllUsersRequest.js";
 export type { ListProjectMembersAdminRequest } from "./ListProjectMembersAdminRequest.js";
 export type { ReconcileAdminExecutionLockRequest } from "./ReconcileAdminExecutionLockRequest.js";
 export type { RemoveProjectMemberAdminRequest } from "./RemoveProjectMemberAdminRequest.js";
+export type { ResetAdminPluginHookRequest } from "./ResetAdminPluginHookRequest.js";
+export type { UpdatePluginHookRequest } from "./UpdatePluginHookRequest.js";
 export type { UpdateUserRequest } from "./UpdateUserRequest.js";

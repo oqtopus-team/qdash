@@ -10,9 +10,11 @@ from ..types.admin_execution_lock_list_response import AdminExecutionLockListRes
 from ..types.bulk_user_import_response import BulkUserImportResponse
 from ..types.config_reload_response import ConfigReloadResponse
 from ..types.force_release_execution_lock_response import ForceReleaseExecutionLockResponse
+from ..types.list_plugin_hooks_response import ListPluginHooksResponse
 from ..types.mcp_usage_summary_response import McpUsageSummaryResponse
 from ..types.mcp_usage_timeseries_response import McpUsageTimeseriesResponse
 from ..types.member_item import MemberItem
+from ..types.plugin_hook_setting import PluginHookSetting
 from ..types.project_role import ProjectRole
 from ..types.qdash_api_schemas_admin_member_list_response import QdashApiSchemasAdminMemberListResponse
 from ..types.qdash_api_schemas_admin_project_list_response import QdashApiSchemasAdminProjectListResponse
@@ -758,6 +760,138 @@ class AdminClient:
             source=source,
             request_options=request_options,
         )
+        return _response.data
+
+    def list_admin_plugin_hooks(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ListPluginHooksResponse:
+        """
+        List the event hooks of the enabled plugins with their runtime delivery settings.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ListPluginHooksResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.admin.list_admin_plugin_hooks()
+        """
+        _response = self._raw_client.list_admin_plugin_hooks(request_options=request_options)
+        return _response.data
+
+    def update_admin_plugin_hook(
+        self,
+        plugin_id: str,
+        hook_name: str,
+        *,
+        enabled: bool,
+        muted_until: typing.Optional[dt.datetime] = OMIT,
+        events: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> PluginHookSetting:
+        """
+        Replace the hook's runtime delivery settings; an omitted optional field is cleared.
+
+        This API process applies them at once, and other processes within a few seconds. They only
+        narrow what the hook receives: credentials and the plugin's own event filter stay in its
+        deployment configuration.
+
+        Parameters
+        ----------
+        plugin_id : str
+
+        hook_name : str
+
+        enabled : bool
+            False stops every delivery to the hook
+
+        muted_until : typing.Optional[dt.datetime]
+            Deliver nothing before this time, given with a UTC offset; null unmutes
+
+        events : typing.Optional[typing.Sequence[str]]
+            Deliver only these event types, which the hook must subscribe to; an empty list delivers none, and null leaves the choice to the plugin
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        PluginHookSetting
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.admin.update_admin_plugin_hook(
+            plugin_id="plugin_id",
+            hook_name="hook_name",
+            enabled=True,
+        )
+        """
+        _response = self._raw_client.update_admin_plugin_hook(
+            plugin_id,
+            hook_name,
+            enabled=enabled,
+            muted_until=muted_until,
+            events=events,
+            request_options=request_options,
+        )
+        return _response.data
+
+    def reset_admin_plugin_hook(
+        self, plugin_id: str, hook_name: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> PluginHookSetting:
+        """
+        Remove the hook's runtime override, if any, and return its default settings.
+
+        Parameters
+        ----------
+        plugin_id : str
+
+        hook_name : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        PluginHookSetting
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.admin.reset_admin_plugin_hook(
+            plugin_id="plugin_id",
+            hook_name="hook_name",
+        )
+        """
+        _response = self._raw_client.reset_admin_plugin_hook(plugin_id, hook_name, request_options=request_options)
         return _response.data
 
 
@@ -1629,5 +1763,163 @@ class AsyncAdminClient:
             tool=tool,
             source=source,
             request_options=request_options,
+        )
+        return _response.data
+
+    async def list_admin_plugin_hooks(
+        self, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ListPluginHooksResponse:
+        """
+        List the event hooks of the enabled plugins with their runtime delivery settings.
+
+        Parameters
+        ----------
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ListPluginHooksResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.admin.list_admin_plugin_hooks()
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.list_admin_plugin_hooks(request_options=request_options)
+        return _response.data
+
+    async def update_admin_plugin_hook(
+        self,
+        plugin_id: str,
+        hook_name: str,
+        *,
+        enabled: bool,
+        muted_until: typing.Optional[dt.datetime] = OMIT,
+        events: typing.Optional[typing.Sequence[str]] = OMIT,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> PluginHookSetting:
+        """
+        Replace the hook's runtime delivery settings; an omitted optional field is cleared.
+
+        This API process applies them at once, and other processes within a few seconds. They only
+        narrow what the hook receives: credentials and the plugin's own event filter stay in its
+        deployment configuration.
+
+        Parameters
+        ----------
+        plugin_id : str
+
+        hook_name : str
+
+        enabled : bool
+            False stops every delivery to the hook
+
+        muted_until : typing.Optional[dt.datetime]
+            Deliver nothing before this time, given with a UTC offset; null unmutes
+
+        events : typing.Optional[typing.Sequence[str]]
+            Deliver only these event types, which the hook must subscribe to; an empty list delivers none, and null leaves the choice to the plugin
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        PluginHookSetting
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.admin.update_admin_plugin_hook(
+                plugin_id="plugin_id",
+                hook_name="hook_name",
+                enabled=True,
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.update_admin_plugin_hook(
+            plugin_id,
+            hook_name,
+            enabled=enabled,
+            muted_until=muted_until,
+            events=events,
+            request_options=request_options,
+        )
+        return _response.data
+
+    async def reset_admin_plugin_hook(
+        self, plugin_id: str, hook_name: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> PluginHookSetting:
+        """
+        Remove the hook's runtime override, if any, and return its default settings.
+
+        Parameters
+        ----------
+        plugin_id : str
+
+        hook_name : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        PluginHookSetting
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.admin.reset_admin_plugin_hook(
+                plugin_id="plugin_id",
+                hook_name="hook_name",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.reset_admin_plugin_hook(
+            plugin_id, hook_name, request_options=request_options
         )
         return _response.data
