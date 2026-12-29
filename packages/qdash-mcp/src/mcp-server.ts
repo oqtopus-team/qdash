@@ -75,8 +75,12 @@ const DATA =
   "QDash calibration data, read as the QDash user whose credentials this server connects with: chips, qubits, couplings, executions, task results, metrics, time series, figures, flows, and forum posts.";
 const readOnly = (enableFeedback: boolean) =>
   `Every tool${enableFeedback ? " but qdash_give_feedback" : ""} only reads. Writes (running calibration runs or flows, sessions, commits, forum posts) are not available here; use the QDash web Agent or pi CLI, where the user approves each write.`;
-const FEEDBACK =
-  "When QDash or one of these tools itself gets in the way (a bug, a missing capability, a misleading description or response), report it once with qdash_give_feedback if it is offered, without secrets or measurement data, and continue your task.";
+const FEEDBACK = [
+  "Only consider feedback if qdash_give_feedback is listed. Omit secrets, personal information, and measurement data even from drafts. Skip routine tasks, normal calibration or hardware failures, and issues already reported this session.",
+  "For a researcher's own suggestion, such as a missing comparison or a repeated manual workaround they find tedious, finish the task first. Never interrupt an experiment or troubleshooting.",
+  "Only when they express such friction, at most once per session, show a one-sentence draft in their language and ask whether to share it in the project Forum, edit it, or skip it. Mention that new threads can notify Slack. Only call qdash_give_feedback after explicit consent to the final draft, even in auto mode. Silence or a refusal ends the offer. Respect any additional approval form and distinguish a returned draft from a posted report.",
+  "For a separate QDash or tool problem you encountered yourself, report it once with qdash_give_feedback if it is offered and continue your task.",
+].join(" ");
 const WRITES = [
   "Writes are available. Each reviewed write (tools annotated destructiveHint: true, such as qdash_run_calibration or qdash_create_forum_post) runs only after the user approves that exact call in a form this server sends through MCP elicitation; a client without form elicitation cannot run them, and no argument approves one.",
   "qdash_create_calibration_plan stores a plan to review; running it is a reviewed qdash_run_calibration call that shows the stored plan.",

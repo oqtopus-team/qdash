@@ -382,6 +382,12 @@ member can read it, and triggers the project's Slack notification for new Forum 
 redacts recognizable credentials and sends no mention notifications from it. Nobody can edit the text
 of the thread, but you can delete your own report.
 
+If you mention a tedious step, such as comparing plots one at a time, your MCP agent may offer
+a draft after it finishes your task. You can ask for edits, agree to share the draft with the
+project, or skip it. QDash asks agents to offer this at most once per session and wait for your
+agreement even in **Auto-post** mode. This is guidance for the agent. **Ask before posting**
+also requires a separate approval before QDash publishes the report.
+
 A report of a problem that already has an unresolved thread in the project joins that thread instead
 of opening another. The thread counts the report, the first five repeats add a short reply, and no
 further Slack notification is sent. You can delete a reply your agent's report added, and a project
