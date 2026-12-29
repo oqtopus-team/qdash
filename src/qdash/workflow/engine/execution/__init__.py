@@ -36,7 +36,9 @@ Execution Lifecycle
 
 Usage Example
 -------------
+>>> from qdash.repository.initialize import initialize_repository
 >>> from qdash.workflow.engine.execution import ExecutionRecord
+>>> initialize_repository()  # not needed with an injected repository or inside a run
 >>> record = ExecutionRecord.create(
 ...     username="alice",
 ...     execution_id="20240101-001",

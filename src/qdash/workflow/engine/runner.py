@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 from prefect import get_run_logger
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
+from qdash.repository.initialize import initialize_repository
 from qdash.workflow.backends.adapters import backend_shared_resource
 from qdash.workflow.backends.factory import create_backend_for_execution
 from qdash.workflow.engine.execution.record import ExecutionRecord
@@ -171,11 +172,13 @@ class ExecutionRunner:
     def initialize(self) -> None:
         """Create the directories, ExecutionRecord, session TaskRunContext, and backend.
 
-        Pulls the config from GitHub first when enabled, and connects the backend only when
+        Connects this process's repositories first, unless they already are. Pulls the config
+        from GitHub when enabled, and connects the backend only when
         this session executes hardware tasks. Calling it again does nothing.
         """
         if self._initialized:
             return
+        initialize_repository()
 
         config = self.config
         logger = get_run_logger()

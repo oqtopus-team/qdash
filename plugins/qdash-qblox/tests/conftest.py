@@ -12,7 +12,7 @@ import pytest
 from qdash_qblox.backend.config import read_json_document
 from qdash_qblox.configs import example_config_dir
 
-# Importing qdash.workflow connects to MongoDB unless ENV=test, as in QDash's own tests.
+# Workflow entry points connect to MongoDB unless ENV=test, as in QDash's own tests.
 os.environ["ENV"] = "test"
 
 DUMMY_DIR = example_config_dir("dummy")

@@ -188,6 +188,7 @@ class CalibrationSession:
             Exception: A step that fails raises its own exception, after its Execution is
                 closed; nothing is turned into a returned failure.
         """
+        from qdash.repository.initialize import initialize_repository
         from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
         from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
         from qdash.workflow.service._internal.runs import (
@@ -198,6 +199,9 @@ class CalibrationSession:
 
         runtime_targets = runtime_target(targets)
         built = runtime_steps(steps)
+        # The context may have been resolved in another process, such as the parent of a
+        # Dask task. Connect before the saved defaults are read, which only warns on failure.
+        initialize_repository()
         display_name, saved_flow_name = resolve_launch_names(name)
         settings = workflow_settings(
             self._context,

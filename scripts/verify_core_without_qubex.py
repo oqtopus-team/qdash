@@ -166,10 +166,8 @@ def _loaded_qubex_modules() -> list[str]:
 
 
 def check_workflow_imports() -> str:
-    # Importing qdash.workflow connects to MongoDB unless ENV=test, as in the test suite.
-    with _environment(ENV="test"):
-        for module in WORKFLOW_MODULES:
-            importlib.import_module(module)
+    for module in WORKFLOW_MODULES:
+        importlib.import_module(module)
     leaked = _loaded_qubex_modules()
     _require(not leaked, f"importing the workflow layer loaded Qubex modules: {leaked}")
     return f"{', '.join(WORKFLOW_MODULES)} import without loading a Qubex module"

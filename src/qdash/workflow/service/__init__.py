@@ -49,7 +49,6 @@ Example:
 """
 
 from qdash.datamodel.task_call import TaskCall
-from qdash.repository.execution_id import generate_execution_id
 from qdash.workflow.service.calibration_flow import calibration_flow
 from qdash.workflow.service.calibration_session import CalibrationSession
 from qdash.workflow.service.context import (
@@ -57,6 +56,7 @@ from qdash.workflow.service.context import (
     CalibContextError,
     resolve_calib_context,
 )
+from qdash.workflow.service.execution_id import generate_execution_id
 from qdash.workflow.service.github import (
     ConfigFileType,
     GitHubIntegration,

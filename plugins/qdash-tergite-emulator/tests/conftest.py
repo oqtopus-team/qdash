@@ -8,7 +8,7 @@ import pytest
 if TYPE_CHECKING:
     from fake_session import FakeTergiteSession
 
-# Importing qdash.workflow connects to MongoDB unless ENV=test, as in QDash's own tests.
+# Workflow entry points connect to MongoDB unless ENV=test, as in QDash's own tests.
 os.environ["ENV"] = "test"
 
 

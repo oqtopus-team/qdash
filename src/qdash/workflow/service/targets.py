@@ -22,6 +22,7 @@ from typing_extensions import override
 
 from qdash.common.mux_mapping import canonical_qid
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
+from qdash.repository.initialize import initialize_repository
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -113,6 +114,7 @@ class Target(ABC):
         if project_id is None or project_id == "":
             raise ValueError("project_id is required to resolve coupling targets")
         if mux_mapping is None:
+            initialize_repository()
             mux_mapping = resolve_chip_mux_mapping(project_id, chip_id)
         qids = self.to_qids(chip_id, mux_mapping=mux_mapping, backend_name=backend_name)
         return _scheduled_coupling_ids(chip_id, qids, project_id, mux_mapping, backend_name)
