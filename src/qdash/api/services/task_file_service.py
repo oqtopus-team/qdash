@@ -18,7 +18,7 @@ its sources, parsed statically and never imported:
   listed through its catalog alone. A declared catalog is imported from the plugin when the
   tasks are first listed; one that fails is logged and skipped.
 - Each ``CALIB_TASKS_EXTRA_PATHS`` directory (or explicit ``extra_paths``) is overlaid on the
-  base tasks in order, as the workflow registers them: a task replaces the base task of the
+  base tasks in order, as the workflow loads them: a task replaces the base task of the
   same name, and a backend directory the base lacks adds a backend. These directories are
   always parsed from source with the workflow loader's naming and last-wins rules, never
   through a ``task_catalog.json``, so the API lists exactly the classes the worker runs.
@@ -639,7 +639,7 @@ class TaskFileService:
         """Read plugin task layers in load order; the last declaration of a name wins.
 
         A package is parsed whole, each ``__init__.py`` after its submodules, since the
-        workflow registers a module's classes again after the submodules it imports. A
+        workflow puts a package's own classes after those of the submodules it imports. A
         declared catalog that cannot be loaded adds no tasks.
         """
         return merge_overlay_layers(self._plugin_layer_tasks(layer) for layer in layers)
@@ -658,7 +658,7 @@ class TaskFileService:
         """Parse a ``CALIB_TASKS_EXTRA_PATHS`` backend directory as the workflow loads it.
 
         Only entries the workflow imports are parsed, in relative path order, so the
-        last declaration of a name is the class the worker registers last.
+        last declaration of a name is the class the worker runs.
         """
         return self._discover_source_tasks(root, backend_path, is_extension_task_entry)
 

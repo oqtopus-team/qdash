@@ -54,7 +54,7 @@ _ORIGIN_LABELS: Final = {
 
 
 class LabOneQTask(BaseTask):
-    """Base class of the ``laboneq`` backend's tasks; registers no task itself.
+    """Base class of the ``laboneq`` backend's tasks; not a task itself.
 
     A subclass implements :meth:`build_request`, which validates its run parameters and
     inputs and returns its experiment request, ``run``, which runs that request through

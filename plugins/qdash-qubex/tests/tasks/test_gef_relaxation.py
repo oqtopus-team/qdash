@@ -14,7 +14,8 @@ import qubex.contrib
 
 from qdash.common.config.metrics import load_metrics_config
 from qdash.common.config.plugins import is_task_available
-from qdash.plugin_sdk import BaseTask, InputParameterModel, RunResult
+from qdash.plugin_sdk import InputParameterModel, RunResult
+from qdash_qubex.tasks import ALL_TASKS
 from qdash_qubex.tasks.measurement.check_gef_relaxation import (
     CheckGEFRelaxation,
     GEFRelaxationData,
@@ -252,8 +253,6 @@ def test_extract_raw_data_round_trips_processed_results(tmp_path: Any) -> None:
 
 
 def test_task_dependencies_defaults_registration_and_metrics() -> None:
-    import qdash_qubex.tasks  # noqa: F401
-
     assert set(CheckGEFRelaxation.run_spec) == {
         "readout_duration",
         "time_range",
@@ -267,7 +266,7 @@ def test_task_dependencies_defaults_registration_and_metrics() -> None:
         CheckGEFRelaxation.run_spec["time_range"].create_model().get_value(),
         np.geomspace(200.0, 200e3, 18),
     )
-    assert BaseTask.registry["qubex"]["CheckGEFRelaxation"] is CheckGEFRelaxation
+    assert CheckGEFRelaxation in ALL_TASKS
     assert is_task_available("CheckGEFRelaxation", "qubex")
     assert CheckGEFRelaxation().get_progress_plan().minimum_phases == 2
     assert CheckGEFRelaxation().get_progress_plan().maximum_phases == 2

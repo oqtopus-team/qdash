@@ -278,28 +278,25 @@ def test_reference_check_covers_knowledge_roots() -> None:
         assert_valid_plugin_spec(missing, check_references=True)
 
 
-# Only the catalog checks use the task, so it does not stay in BaseTask.registry.
-with isolated_task_registry():
+class LabTask(BaseTask):
+    name = "CheckLab"
+    backend = "lab"
+    task_type = "qubit"
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {"t1": OutputParameterSpec()}
 
-    class LabTask(BaseTask):
-        name = "CheckLab"
-        backend = "lab"
-        task_type = "qubit"
-        output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {"t1": OutputParameterSpec()}
+    @override
+    def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
+        pass
 
-        @override
-        def resolve_inputs(self, backend: BaseBackend, qid: str) -> None:
-            pass
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return RunResult(raw_result=None)
 
-        @override
-        def run(self, backend: BaseBackend, qid: str) -> RunResult:
-            return RunResult(raw_result=None)
-
-        @override
-        def postprocess(
-            self, backend: BaseBackend, qid: str, run_result: RunResult
-        ) -> PostProcessResult:
-            return PostProcessResult(output_parameters={})
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        return PostProcessResult(output_parameters={})
 
 
 @pytest.fixture

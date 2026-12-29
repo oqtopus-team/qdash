@@ -7,7 +7,7 @@ license = "Apache-2.0"
 requires-python = ">=3.11,<3.14"
 # The plugin imports only qdash.plugin_sdk from QDash, and PLUGIN declares the SDK contract it
 # needs (sdk_api_version 1.3.0). The QDash worker that loads the plugin ships the
-# same package, so the plugin's tasks register with the worker's task registry; keep the
+# same package, so the worker recognizes the plugin's task classes; keep the
 # requirement loose enough to accept the SDK the QDash images install.
 # NumPy carries the measured arrays the tasks save as PreFitRawData. The vendor SDK is not a
 # dependency: QDash imports the plugin and lists its tasks without it.

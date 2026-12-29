@@ -28,7 +28,7 @@ from qdash.plugin_sdk import (
 from qdash.plugin_sdk.units import MAX_UNIT_LABEL_LENGTH, scaled_unit
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable
 
 BACKEND = "unit_lab"
 CUSTOM_UNITS = ("V", "mV", "dBm", "mW", "MHz/V", "cycles", "Ω")
@@ -68,14 +68,6 @@ SPEC_FACTORIES: dict[str, Callable[[object], ParameterSpec]] = {
     "OutputParameterSpec": lambda unit: OutputParameterSpec.model_validate({"unit": unit}),
     "RunParameterSpec": lambda unit: RunParameterSpec.model_validate({"unit": unit}),
 }
-
-
-@pytest.fixture(autouse=True)
-def restore_registry() -> Iterator[None]:
-    saved = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
-    yield
-    BaseTask.registry.clear()
-    BaseTask.registry.update(saved)
 
 
 @pytest.mark.parametrize(

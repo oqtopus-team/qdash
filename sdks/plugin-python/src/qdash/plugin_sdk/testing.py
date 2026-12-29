@@ -58,10 +58,12 @@ from qdash.plugin_sdk.capabilities import BeforeTaskRunHook, CalibrationNoteCapa
 from qdash.plugin_sdk.compatibility import PLUGIN_SDK_API_VERSION, is_sdk_api_compatible
 from qdash.plugin_sdk.figures import PNG_SIGNATURE, FigureArtifact, figure_image_problem
 from qdash.plugin_sdk.manifest import BackendCapability, BackendManifest
+from qdash.plugin_sdk.module_state import is_within
 from qdash.plugin_sdk.parameters import OutputParameterModel, TaskTypes
 from qdash.plugin_sdk.plugin import KnowledgeSpec, PluginSpec
 from qdash.plugin_sdk.results import PostProcessResult, RunResult
 from qdash.plugin_sdk.task import BaseTask
+from qdash.plugin_sdk.task_discovery import find_module_tasks, import_task_submodules
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Sequence
@@ -103,10 +105,6 @@ worker, so anything the spec module imports is paid for by every QDash process."
 _TASK_TYPES: Final = frozenset(
     {TaskTypes.QUBIT, TaskTypes.COUPLING, TaskTypes.GLOBAL, TaskTypes.SYSTEM, TaskTypes.MUX}
 )
-
-
-def _is_within(module: str, package: str) -> bool:
-    return module == package or module.startswith(f"{package}.")
 
 
 def _check_sdk_api_version(owner: str, version: str | None) -> None:
@@ -306,7 +304,7 @@ def assert_plugin_entry_point_isolation(
             {
                 name
                 for name in loaded
-                if not any(name != other and _is_within(name, other) for other in loaded)
+                if not any(name != other and is_within(name, other) for other in loaded)
             }
         )
         details = "\n".join(f"    {name} (first imported at {loaded[name]})" for name in roots)
@@ -501,12 +499,6 @@ def _check_task_class(task_cls: type[BaseTask]) -> None:
     )
     abstract = sorted(getattr(task_cls, "__abstractmethods__", ()))
     _check(not abstract, f"{owner} leaves abstract methods unimplemented: {', '.join(abstract)}")
-    registered = BaseTask.registry.get(task_cls.backend, {}).get(task_cls.name)
-    _check(
-        registered is task_cls,
-        f"{owner} is not BaseTask.registry[{task_cls.backend!r}][{task_cls.name!r}]"
-        + ("" if registered is None else f"; {registered.__qualname__} replaced it"),
-    )
 
 
 def _check_task_parameters(task: BaseTask) -> None:
@@ -568,11 +560,10 @@ def assert_task_conforms(
     run_batch: bool = True,
     require_raw_data: bool = False,
 ) -> PostProcessResult | None:
-    """Assert that ``task_cls`` is a registered task QDash can list, build, and run.
+    """Assert that ``task_cls`` is a task QDash can list, build, and run.
 
-    The class must set ``name``, ``backend``, and a known ``task_type``, implement every
-    abstract method, and be the class registered under its backend and name. A new instance
-    must hold one parameter model per declaration.
+    The class must set ``name``, ``backend``, and a known ``task_type``, and implement every
+    abstract method. A new instance must hold one parameter model per declaration.
 
     With a connected ``backend`` and ``run_execution``, the task runs through the steps the
     QDash task runner calls for one qid: ``resolve_inputs``, ``resolve_run_parameters``,
@@ -736,13 +727,22 @@ def _task_modules_by_backend(plugin: PluginSpec) -> dict[str, tuple[str, ...]]:
 
 
 def _plugin_tasks(backend_name: str, modules: Sequence[str]) -> list[type[BaseTask]]:
-    """Return the tasks for ``backend_name`` that classes in ``modules`` register, by name."""
-    found = {
-        task_cls
-        for task_cls in BaseTask.registry.get(backend_name, {}).values()
-        if any(_is_within(task_cls.__module__, module) for module in modules)
-    }
-    return sorted(found, key=lambda task_cls: (task_cls.name, task_cls.__qualname__))
+    """Return the tasks for ``backend_name`` that ``modules`` contribute, by name.
+
+    The tasks are those the QDash worker loads: a later module replaces a task of an earlier one.
+    """
+    found: dict[str, type[BaseTask]] = {}
+    failed = import_task_submodules(modules, modules)
+    for module in modules:
+        others = [other for other in modules if other != module]
+        try:
+            tasks = find_module_tasks(
+                module, backend_name, other_sources=others, failed_modules=failed
+            )
+        except ValueError as err:
+            _fail(str(err))
+        found.update({task.name: task for task in tasks if task.backend == backend_name})
+    return [found[name] for name in sorted(found)]
 
 
 def run_plugin_conformance(
@@ -775,8 +775,8 @@ def run_plugin_conformance(
        name a backend the plugin adds tasks to through a ``TaskSpec``. With
        ``require_raw_data``, every task run must return raw data from ``extract_raw_data``.
 
-    Importing task modules registers their tasks in ``BaseTask.registry`` as QDash does;
-    wrap the call in :func:`isolated_task_registry` to undo that afterwards.
+    The tasks a module contributes are found as the QDash worker finds them. Wrap the call in
+    :func:`isolated_task_registry` to forget the imported task modules afterwards.
 
     Raises:
         AssertionError: A check fails.
@@ -825,7 +825,7 @@ def run_plugin_conformance(
         tasks = _plugin_tasks(name, modules)
         _check(
             not modules or tasks,
-            f"Plugin {plugin.id!r} task modules {list(modules)} register no task for backend "
+            f"Plugin {plugin.id!r} task modules {list(modules)} define no task for backend "
             f"{name!r}; set each task's 'backend' to {name!r}",
         )
         if name in catalogs:
@@ -870,11 +870,10 @@ def _check_catalog_lists(
 
 @contextmanager
 def isolated_task_registry(*packages: str) -> Generator[None]:
-    """Restore ``BaseTask.registry`` on exit, and forget modules of ``packages`` imported inside.
+    """Forget the modules of ``packages`` first imported inside the block on exit.
 
-    Task classes register when their module is first imported. Forgetting the modules lets a
-    later block import them again and register the same tasks, so tests stay independent of
-    their order.
+    A later block then imports them again and defines their task classes anew, so tests stay
+    independent of their order.
 
     A forgotten submodule is also detached from its parent package when the parent stays
     imported, so ``from my_lab import tasks`` in a later block imports it again instead of
@@ -884,17 +883,14 @@ def isolated_task_registry(*packages: str) -> Generator[None]:
         packages: Packages, such as ``"my_lab"`` or ``"my_lab.tasks"``, whose modules first
             imported inside the block are removed from ``sys.modules`` on exit.
     """
-    saved = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
     before = set(sys.modules)
     try:
         yield
     finally:
-        BaseTask.registry.clear()
-        BaseTask.registry.update(saved)
         added = [
             name
             for name in sys.modules
-            if name not in before and any(_is_within(name, package) for package in packages)
+            if name not in before and any(is_within(name, package) for package in packages)
         ]
         forgotten = {name: sys.modules.pop(name) for name in added}
         for name, module in forgotten.items():

@@ -193,10 +193,9 @@ def test_run_parameter_sweeps_need_numpy_only_when_evaluated() -> None:
     assert list(model.get_value()) == [0.0, 0.5, 1.0]
 
 
-def test_task_registers_and_overrides_are_validated() -> None:
+def test_task_overrides_are_validated() -> None:
     task = StubTask({"run": {"shots": 64}, "input": {"qubit_frequency": "5.2"}})
 
-    assert BaseTask.registry["plugin_sdk_stub"]["PluginSdkStubTask"] is StubTask
     assert task.run_overrides == {"shots": 64}
     assert task.input_overrides == {"qubit_frequency": 5.2}
     assert task.is_qubit_task()

@@ -19,7 +19,7 @@ from qdash.plugin_sdk import (
     RunResult,
 )
 from qdash.plugin_sdk.stability import get_api_stability
-from qdash.plugin_sdk.testing import assert_task_conforms, isolated_task_registry
+from qdash.plugin_sdk.testing import assert_task_conforms
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -304,8 +304,7 @@ def test_conformance_kit_runs_the_runner_lifecycle_as_the_task_runner_does(
         created.append(self)
 
     monkeypatch.setattr(RecordingRunner, "__init__", recording_init)
-    with isolated_task_registry():
-        assert _check(_registered({"3": [SavesItself()]}, {})) is not None
+    assert _check(_registered({"3": [SavesItself()]}, {})) is not None
 
     (runner,) = created
     assert runner.calls == [
@@ -319,17 +318,13 @@ def test_conformance_kit_runs_the_runner_lifecycle_as_the_task_runner_does(
 
 
 def test_conformance_kit_checks_the_runners_batch_raw_data() -> None:
-    with (
-        isolated_task_registry(),
-        pytest.raises(AssertionError, match=r"\['3'\] returned no raw data"),
-    ):
+    with pytest.raises(AssertionError, match=r"\['3'\] returned no raw data"):
         _check(_registered({}, {"3": [SavesItself()]}), require_raw_data=True)
 
 
 def test_conformance_kit_falls_back_to_the_tasks_extract_raw_data() -> None:
-    with isolated_task_registry():
-        assert _check(_registered(None, {}), require_raw_data=True) is not None
-        with pytest.raises(
-            AssertionError, match=r"extract_raw_data\(\) after a batch run\['3'\] returned no raw"
-        ):
-            _check(_registered(None, {"3": []}), require_raw_data=True)
+    assert _check(_registered(None, {}), require_raw_data=True) is not None
+    with pytest.raises(
+        AssertionError, match=r"extract_raw_data\(\) after a batch run\['3'\] returned no raw"
+    ):
+        _check(_registered(None, {"3": []}), require_raw_data=True)

@@ -7,19 +7,15 @@ import pytest
 import yaml
 
 from qdash.common.units import convert_unit
-from qdash.plugin_sdk import BaseTask, ParameterDef, Unit, unit_family
+from qdash.plugin_sdk import ParameterDef, Unit, unit_family
 from qdash_qubex import params
+from qdash_qubex.tasks import ALL_TASKS
 
 ROOT = Path(__file__).resolve().parents[4]
 METRICS_PATH = ROOT / "config/domain/metrics.yaml"
 # QuEL-1 capture delay counts are backend-specific, so they are custom labels, not ``Unit`` members.
 QUEL1_CUSTOM_UNITS = frozenset({"ndelay", "word"})
-# Tests register their own Qubex task classes; only the packaged tasks are checked.
-QUBEX_TASKS = sorted(
-    (name, task)
-    for name, task in BaseTask.registry["qubex"].items()
-    if task.__module__.startswith("qdash_qubex.tasks.")
-)
+QUBEX_TASKS = sorted((task.name, task) for task in ALL_TASKS)
 
 
 def _declared_parameters() -> dict[str, ParameterDef]:

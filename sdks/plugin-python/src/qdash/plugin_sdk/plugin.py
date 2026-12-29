@@ -103,8 +103,9 @@ class BackendSpec:
             the session config, plus ``mux_mapping=`` and ``plugin_config=`` (the plugin's
             validated ``plugins.yaml`` config) when it declares those keyword parameters.
         manifest: The backend's API-side behavior. ``None`` makes the backend database-only.
-        task_modules: Dotted module paths whose import registers the backend's calibration
-            tasks, loaded as the backend's own tasks.
+        task_modules: Dotted paths of the modules that define the backend's calibration
+            tasks, loaded as the backend's own tasks. A package may enumerate its tasks in
+            ``ALL_TASKS``; otherwise the tasks its attributes hold count.
         task_catalog: ``"<module>:<attribute>"`` of the catalog that describes the tasks of
             ``task_modules`` to the QDash task catalog in place of parsing their sources, for
             tasks built from functions or generated at run time. The attribute is the path of
@@ -188,13 +189,14 @@ class TaskSpec:
     """Calibration task modules a plugin adds to a backend another plugin or QDash provides.
 
     QDash imports the modules when it loads the tasks of ``backend``, after the backend's own
-    task modules; a module that is also one of the backend's own is loaded only once, as its
-    own. A plugin adds tasks to a backend it contributes itself with
+    task modules; a module that is also one of the backend's own, or that an earlier plugin
+    adds, is loaded only once, at its first position. A spec with a ``catalog`` is loaded as a
+    whole when any of its modules is new, so the tasks QDash runs are the ones it lists. A plugin adds tasks to a backend it contributes itself with
     ``BackendSpec.task_modules`` instead.
 
     Attributes:
         backend: Name of the backend the tasks run on, such as ``"qubex"``.
-        modules: Dotted module paths whose import registers the tasks, such as
+        modules: Dotted paths of the modules that define the tasks, such as
             ``("my_lab_tasks.qubex",)``.
         catalog: ``"<module>:<attribute>"`` of the catalog that describes the tasks of
             ``modules`` to the QDash task catalog in place of parsing their sources; it

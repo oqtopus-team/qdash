@@ -222,7 +222,8 @@ then imports only the parts it uses, when it first uses them.
 <Diagram name="plugin-loading" caption="What the API process and the workflow worker each load from a plugin." />
 
 - The worker builds the backend from its `adapter` and imports the task modules the first time
-  a run selects the backend. Importing a module registers every `BaseTask` subclass it defines.
+  a run selects the backend. It runs the tasks a package lists in `ALL_TASKS`, or else the
+  `BaseTask` subclasses the module holds.
 - The API reads the `BackendManifest` and lists tasks by parsing task source, which imports no
   task module, or from a declared `task_catalog`, which imports the module the catalog reference
   names. The starter's `qdash_minimal_lab.tasks:TASK_CATALOG` imports its task module, which
@@ -258,7 +259,7 @@ missing module when that name is a dotted module path. This redaction prevents a
 published to PyPI with `qdash-client` and `qdash-sdk`. It depends only on Pydantic
 and `typing-extensions`, so a plugin can pin its own NumPy, Plotly, or hardware libraries and run
 its unit tests without a QDash server. QDash's own backends and tasks import the same classes, so
-a plugin task registers in the worker's task registry.
+the worker recognizes a plugin's task classes.
 
 ```toml title="pyproject.toml"
 [project]

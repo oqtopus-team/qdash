@@ -1,11 +1,11 @@
 """Calibration tasks of the ``laboneq`` backend.
 
-This package is the task module of the ``laboneq`` backend in the plugin spec. Importing it
-imports :mod:`~qdash_laboneq.tasks.registry`, which registers every task under
-``BaseTask.registry["laboneq"]``; a new task or category changes only the registry, never
-this module. The plugin names :data:`TASK_CATALOG` as the backend's declared ``task_catalog``,
-so the QDash API lists the live task classes instead of parsing source files. The API imports
-this module only when it lists the backend's tasks.
+This package is the task module of the ``laboneq`` backend in the plugin spec. The QDash
+task loader loads the tasks :data:`ALL_TASKS` lists, which
+:mod:`~qdash_laboneq.tasks.registry` collects; a new task or category changes only the
+registry, never this module. The plugin names :data:`TASK_CATALOG` as the backend's declared
+``task_catalog``, so the QDash API lists the live task classes instead of parsing source files.
+The API imports this module only when it lists the backend's tasks.
 
 Each task describes one native laboneq-applications experiment and analyzes its
 acquisition; none of them imports ``laboneq``.

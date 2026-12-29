@@ -547,7 +547,7 @@ def test_mux_selection_follows_task_metadata_not_the_task_name(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Any system task declaring a ``mux_ids`` run parameter selects MUXes, as ConfigureAll does."""
-    from qdash.plugin_sdk import BaseTask
+    from qdash.workflow.calibtasks import loader
     from qdash.workflow.service._internal.runtime.topology import RuntimeTopology
 
     tasks = {
@@ -555,10 +555,7 @@ def test_mux_selection_follows_task_metadata_not_the_task_name(
         "CheckStatus": SimpleNamespace(task_type="system", run_spec={}),
         "QubitSweep": SimpleNamespace(task_type="qubit", run_spec={"mux_ids": object()}),
     }
-    monkeypatch.setitem(BaseTask.registry, "lab", cast("Any", tasks))
-    monkeypatch.setattr(
-        "qdash.workflow.calibtasks.loader.ensure_backend_tasks_loaded", lambda backend: None
-    )
+    monkeypatch.setitem(loader._published, "lab", cast("Any", tasks))
 
     assert RuntimeTopology.selects_muxes("SetupBoxes", "lab")
     assert not RuntimeTopology.selects_muxes("CheckStatus", "lab")

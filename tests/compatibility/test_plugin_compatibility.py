@@ -85,7 +85,7 @@ from qdash.workflow.backends.adapters import (
 from qdash.workflow.backends.factory import create_backend_for_execution
 from qdash.workflow.backends.registry import build_backend
 from qdash.workflow.calibtasks.instances import generate_task_instances
-from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+from qdash.workflow.calibtasks.loader import backend_tasks, ensure_backend_tasks_loaded
 from qdash.workflow.engine.config import ExecutionConfig
 from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
 from qdash.workflow.engine.task.runner import TaskRunner
@@ -150,8 +150,7 @@ def task_runner(env: FrozenEnv) -> TaskRunner:
 
 
 def frozen_task(name: str) -> BaseTask:
-    ensure_backend_tasks_loaded(BACKEND)
-    return BaseTask.registry[BACKEND][name]()
+    return backend_tasks(BACKEND)[name]()
 
 
 STORED: dict[str, dict[str, dict[str, object]]] = {
@@ -280,9 +279,7 @@ def test_backend_builds_for_an_execution(frozen_env: FrozenEnv) -> None:
 def test_worker_loads_backend_and_task_plugin_tasks(frozen_env: FrozenEnv) -> None:
     frozen_env.install(HEALTHY)
 
-    ensure_backend_tasks_loaded(BACKEND)
-
-    assert sorted(BaseTask.registry[BACKEND]) == FROZEN_TASKS
+    assert sorted(backend_tasks(BACKEND)) == FROZEN_TASKS
 
 
 def test_api_lists_backend_and_task_plugin_tasks(frozen_env: FrozenEnv) -> None:
@@ -630,7 +627,7 @@ def test_incompatible_and_malformed_plugins_are_rejected_without_hiding_healthy_
         for issue in incompatible
     )
     assert [spec.name for _, spec in iter_backend_specs()] == [BACKEND]
-    assert sorted(BaseTask.registry[BACKEND]) == FROZEN_TASKS
+    assert sorted(backend_tasks(BACKEND)) == FROZEN_TASKS
     assert emitted.invoked == 2
     assert HEAVY_MODULE not in sys.modules
 

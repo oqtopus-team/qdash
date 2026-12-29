@@ -25,6 +25,7 @@ from qdash.api.lib.task_catalog.constants import ConstantCollector, default_impo
 from qdash.api.lib.task_catalog.extraction import extract_tasks_from_source
 from qdash.api.lib.task_catalog.parameter_helpers import installed_parameter_helpers
 from qdash.common.config.path_resolver import is_extension_module_name
+from qdash.plugin_sdk.task_discovery import source_order
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -71,7 +72,7 @@ def discover_tasks(
         directory. Defaults to ``is_task_entry``.
     include_package_init : bool
         Also parse ``__init__.py`` files, each ordered after the other entries of its
-        directory, as a package's own classes register after the submodules it imports.
+        directory, as the worker orders a package's own classes after its submodules.
     helpers : ParameterHelpers | None
         Reads backend helper calls in parameter declarations. Defaults to the parameter
         helpers of the installed backend plugins, looked up once for the whole walk.
@@ -79,7 +80,7 @@ def discover_tasks(
     """
     collector = collector or task_constant_collector(base_path)
     helpers = installed_parameter_helpers() if helpers is None else helpers
-    tasks_by_file: list[tuple[tuple[tuple[int, str], ...], list[TaskInfo]]] = []
+    tasks_by_file: list[tuple[tuple[str, ...], list[TaskInfo]]] = []
     discovery = TaskDiscovery()
     for entry in iter_python_files(base_path, directory, include):
         is_package_init = entry.parts[-1] == "__init__.py"
@@ -93,16 +94,11 @@ def discover_tasks(
         extraction = extract_tasks_from_source(
             content, relative_path, collector, origin=directory / relative, helpers=helpers
         )
-        # A package's __init__.py sorts after every sibling entry of its directory.
-        sort_key = (
-            *((0, part) for part in relative.parts[:-1]),
-            (1, "") if is_package_init else (0, relative.parts[-1]),
-        )
-        tasks_by_file.append((sort_key, extraction.tasks))
+        tasks_by_file.append((relative.parts, extraction.tasks))
         for error in extraction.documentation_errors:
             if error not in discovery.documentation_errors:
                 discovery.documentation_errors.append(error)
-    tasks_by_file.sort(key=lambda item: item[0])
+    tasks_by_file.sort(key=lambda item: source_order(item[0]))
     discovery.tasks = [task for _, file_tasks in tasks_by_file for task in file_tasks]
     return discovery
 
@@ -156,8 +152,11 @@ def open_task_tree(base_path: Path, directory: Path) -> ConfinedTree:
 
 
 def is_task_entry(name: str, is_dir: bool) -> bool:
-    """Return whether a walked entry may contain or be a task source."""
-    if name.startswith(".") or name == "__pycache__":
+    """Return whether a walked entry may contain or be a task source.
+
+    ``__main__`` is a program, which the workflow never imports as a task module.
+    """
+    if name.startswith(".") or name in {"__pycache__", "__main__", "__main__.py"}:
         return False
     return is_dir or name.endswith(".py")
 

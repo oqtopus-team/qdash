@@ -127,7 +127,7 @@ def check_amplitudes(name: str, values: Sequence[float]) -> tuple[float, ...]:
 
 
 class QbloxTask(BaseTask):
-    """Base class of the ``qblox`` backend's tasks; registers no task itself.
+    """Base class of the ``qblox`` backend's tasks; not a task itself.
 
     A subclass implements :meth:`build_request`, which validates its run parameters and
     inputs against the native configuration and returns the request its own schedule

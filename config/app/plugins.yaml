@@ -178,8 +178,8 @@ backends:
 
     # QubexEmulatorBringUp is the only task the qdash-qubex-emulator plugin implements: it
     # seeds a fresh project with the simulator's device parameters. Every other task listed
-    # here is the qubex task of the same name, routed to the qubex_emulator backend (see
-    # qdash_qubex_emulator.tasks.on_tasks_loaded).
+    # here is the qubex task of the same name, which the backend borrows through its manifest's
+    # inherits_tasks_from.
     tasks:
       One Qubit:
         - QubexEmulatorBringUp

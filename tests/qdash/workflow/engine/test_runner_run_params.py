@@ -6,12 +6,9 @@ from unittest.mock import MagicMock
 
 import pytest
 
-# Import the emulator tasks to trigger registration in BaseTask.registry
-import qdash_qubex_emulator.tasks  # noqa: F401
-from qdash.plugin_sdk import BaseTask
 from qdash.workflow import sweep
 from qdash.workflow.calibtasks.instances import generate_task_instances
-from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+from qdash.workflow.calibtasks.loader import backend_tasks
 from qdash.workflow.engine.config import ExecutionConfig
 from qdash.workflow.engine.runner import ExecutionRunner, _ExecutedRun
 from qdash.workflow.engine.task_parameters import (
@@ -443,9 +440,7 @@ class TestTaskInputOverrides:
             runner._create_task_instance(TASK_NAME, None)
 
     def test_forbidden_input_override_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        # Load the borrowed qubex tasks first; another test may not have done so in this worker.
-        ensure_backend_tasks_loaded(BACKEND)
-        task_class = BaseTask.registry[BACKEND][INPUT_TASK_NAME]
+        task_class = backend_tasks(BACKEND)[INPUT_TASK_NAME]
         spec = dict(task_class.input_spec)
         spec["control_frequency"] = spec["control_frequency"].model_copy(
             update={"user_override": "forbidden"}

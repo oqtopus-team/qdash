@@ -8,6 +8,7 @@ from typing_extensions import override
 
 from qdash.plugin_sdk import InputParameterModel as ParameterModel
 from qdash.plugin_sdk import InputParameterSpec, RunResult
+from qdash_qubex.tasks import ALL_TASKS
 from qdash_qubex.tasks.base import (
     EF_RABI_CONTEXT_PARAMETERS,
     RABI_CONTEXT_PARAMETERS,
@@ -38,8 +39,8 @@ class ReadoutDurationTask(ConcreteQubexTask):
 
 def test_all_qubex_tasks_have_no_timeout() -> None:
     # Hardware runs legitimately exceed the SDK's two-hour default (see test_task_timeout).
-    assert len(QubexTask.registry["qubex"]) > 50
-    timeouts = {name: task.timeout for name, task in QubexTask.registry["qubex"].items()}
+    assert len(ALL_TASKS) > 50
+    timeouts = {task.name: task.timeout for task in ALL_TASKS}
 
     assert timeouts == dict.fromkeys(timeouts)
 
@@ -76,7 +77,7 @@ def test_all_qubex_tasks_have_no_timeout() -> None:
 def test_rabi_dependent_tasks_declare_normalization_context(
     task_name: str, role_prefixes: dict[str, str]
 ) -> None:
-    task_class = QubexTask.registry["qubex"][task_name]
+    [task_class] = [task for task in ALL_TASKS if task.name == task_name]
     assert "readout_duration" in task_class.run_spec
 
     for prefix, role in role_prefixes.items():

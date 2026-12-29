@@ -301,8 +301,7 @@ def test_characterization_calls_carry_their_acquisition_settings() -> None:
 
 
 def test_characterization_task_parameters_match_task_specs() -> None:
-    from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.calibtasks.instances import generate_task_instances
+    from qdash.workflow.calibtasks import backend_tasks, generate_task_instances
     from qdash.workflow.engine.task_parameters import (
         normalize_task_settings,
         validate_task_settings,
@@ -314,7 +313,7 @@ def test_characterization_task_parameters_match_task_specs() -> None:
         qids=["0", "1"],
     )
 
-    registry = BaseTask.registry["qubex"]
+    tasks = backend_tasks("qubex")
     calls = [*result["steps"][0].calls(), *_template_calls(result)]
     checked = [
         (f"call {call_id!r}", call.name, call_settings)
@@ -322,7 +321,7 @@ def test_characterization_task_parameters_match_task_specs() -> None:
     ]
     for source, task_name, task_settings in checked:
         normalized = normalize_task_settings(task_name, task_settings)
-        validate_task_settings(registry[task_name], task_name, normalized, source=source)
+        validate_task_settings(tasks[task_name], task_name, normalized, source=source)
         instances = generate_task_instances(
             [task_name],
             {

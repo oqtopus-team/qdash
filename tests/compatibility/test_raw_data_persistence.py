@@ -23,7 +23,6 @@ from qdash.plugin_sdk import (
     RunResult,
     Unit,
 )
-from qdash.plugin_sdk.testing import isolated_task_registry
 from qdash.repository import FilesystemCalibDataSaver
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.state.state import TaskState
@@ -36,7 +35,7 @@ from tests.compatibility.test_plugin_compatibility import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Mapping
 
 pytest.importorskip("netCDF4")
 
@@ -124,33 +123,31 @@ class RawLabTask(BaseTask):
 
 
 @pytest.fixture
-def tasks() -> Iterator[dict[str, type[RawLabTask]]]:
-    with isolated_task_registry():
+def tasks() -> dict[str, type[RawLabTask]]:
+    class CheckSweep(RawLabTask):
+        name = "CheckSweep"
 
-        class CheckSweep(RawLabTask):
-            name = "CheckSweep"
+    class CheckSweepRaises(RawLabTask):
+        name = "CheckSweepRaises"
+        outcome = "raise"
 
-        class CheckSweepRaises(RawLabTask):
-            name = "CheckSweepRaises"
-            outcome = "raise"
+    class CheckSweepRejected(RawLabTask):
+        name = "CheckSweepRejected"
+        outcome = "reject"
 
-        class CheckSweepRejected(RawLabTask):
-            name = "CheckSweepRejected"
-            outcome = "reject"
+    class CheckSweepWithoutRawData(RawLabTask):
+        name = "CheckSweepWithoutRawData"
+        extracted = False
 
-        class CheckSweepWithoutRawData(RawLabTask):
-            name = "CheckSweepWithoutRawData"
-            extracted = False
-
-        yield {
-            task.name: task
-            for task in (
-                CheckSweep,
-                CheckSweepRaises,
-                CheckSweepRejected,
-                CheckSweepWithoutRawData,
-            )
-        }
+    return {
+        task.name: task
+        for task in (
+            CheckSweep,
+            CheckSweepRaises,
+            CheckSweepRejected,
+            CheckSweepWithoutRawData,
+        )
+    }
 
 
 def make_task_runner(calib_dir: Path) -> TaskRunner:

@@ -2,22 +2,20 @@
 
 The task contract (``BaseTask`` and its result types) lives in ``qdash.plugin_sdk``.
 
-Importing this package registers no task; ``ensure_backend_tasks_loaded`` registers the
-built-in and custom tasks of one backend, so only the backends a process runs are imported.
+Importing this package loads no task; ``backend_tasks`` loads the plugin and custom tasks of
+one backend on first use, so only the backends a process runs are imported.
 """
 
 from typing import TYPE_CHECKING, Any
 
-from qdash.workflow.calibtasks.extensions import load_custom_tasks
 from qdash.workflow.calibtasks.instances import generate_task_instances, is_mux_task
-from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded, inherit_backend_tasks
+from qdash.workflow.calibtasks.loader import backend_tasks, ensure_backend_tasks_loaded
 
 __all__ = [
+    "backend_tasks",
     "ensure_backend_tasks_loaded",
     "generate_task_instances",
-    "inherit_backend_tasks",
     "is_mux_task",
-    "load_custom_tasks",
 ]
 
 _MOVED_TO_PLUGIN_SDK = frozenset({"BaseTask", "PostProcessResult", "RunResult"})

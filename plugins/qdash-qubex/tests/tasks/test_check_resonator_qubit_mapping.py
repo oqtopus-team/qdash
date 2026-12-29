@@ -981,8 +981,7 @@ def test_complete_swap_publishes_both_qubits(monkeypatch) -> None:
 
 def test_recorded_candidates_are_accepted_as_task_call_settings() -> None:
     from qdash.datamodel.calibration_spec import CalibrationSpec, step_calls
-    from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.calibtasks.instances import generate_task_instances
+    from qdash.workflow.calibtasks import backend_tasks, generate_task_instances
     from qdash.workflow.engine.task_parameters import (
         normalize_task_settings,
         validate_task_settings,
@@ -1010,8 +1009,7 @@ def test_recorded_candidates_are_accepted_as_task_call_settings() -> None:
     )
     call = step_calls(spec.steps[0])[0]
     normalized = normalize_task_settings(call.name, {"run": call.run or {}, "input": {}})
-    registry = BaseTask.registry["qubex"]
-    validate_task_settings(registry[call.name], call.name, normalized, source="test")
+    validate_task_settings(backend_tasks("qubex")[call.name], call.name, normalized, source="test")
     task = generate_task_instances([call.name], {call.name: normalized}, "qubex")[call.name]
 
     assert task.run_parameters["resonator_candidates"].value == value

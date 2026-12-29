@@ -122,8 +122,6 @@ class QubexTask(BaseTask):
     # A task that only restores temporary pulse inputs into the session sets this to False, so
     # QubexCalibrationNotes does not publish those values to the calibration note.
     persist_calibration_note: ClassVar[bool] = True
-    # name is empty to prevent registration in BaseTask.registry
-    # Only concrete subclasses with a name should be registered
 
     @override
     def resolve_inputs(self, backend: "QubexBackend", qid: str) -> None:

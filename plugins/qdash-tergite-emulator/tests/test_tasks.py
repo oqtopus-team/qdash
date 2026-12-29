@@ -10,8 +10,7 @@ import fake_session
 import numpy as np
 import pytest
 
-from qdash.plugin_sdk import BaseTask, FigureArtifact, PreFitRawData
-from qdash_tergite_emulator.tasks.base import TergiteEmulatorTask
+from qdash.plugin_sdk import FigureArtifact, PreFitRawData
 from qdash_tergite_emulator.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
@@ -47,20 +46,11 @@ def run_chain(backend, store, qid=QID):
     return results
 
 
-def test_importing_the_tasks_registers_them_under_the_tergite_emulator_backend():
-    registered = BaseTask.registry["tergite_emulator"]
-    for task_class in CHAIN:
-        assert registered[task_class.name] is task_class
-        assert task_class.backend == "tergite_emulator"
-    assert "" not in registered
-    assert TergiteEmulatorTask not in registered.values()
-
-
-def test_the_registry_lists_every_registered_task_by_category():
+def test_the_registry_lists_every_task_by_category():
     assert ONE_QUBIT_COARSE_TASKS == CHAIN
     assert ALL_TASKS == CHAIN
-    assert set(BaseTask.registry["tergite_emulator"].values()) == set(ALL_TASKS)
     for task_class in ONE_QUBIT_COARSE_TASKS:
+        assert task_class.backend == "tergite_emulator"
         assert task_class.__module__.startswith("qdash_tergite_emulator.tasks.one_qubit_coarse.")
 
 

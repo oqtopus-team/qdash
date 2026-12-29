@@ -1,11 +1,11 @@
 """Calibration tasks of the ``qibocal_emulator`` backend.
 
-This package is the task module of the ``qibocal_emulator`` backend in the plugin spec. Importing it
-imports :mod:`~qdash_qibocal_emulator.tasks.registry`, which registers every task under
-``BaseTask.registry["qibocal_emulator"]``; a new task or category changes only the registry, never
-this module. The plugin names :data:`TASK_CATALOG` as the backend's declared ``task_catalog``,
-so the QDash API lists the live task classes instead of parsing source files. The API imports
-this module only when it lists the backend's tasks.
+This package is the task module of the ``qibocal_emulator`` backend in the plugin spec. The QDash
+task loader loads the tasks :data:`ALL_TASKS` lists, which
+:mod:`~qdash_qibocal_emulator.tasks.registry` collects; a new task or category changes only the
+registry, never this module. The plugin names :data:`TASK_CATALOG` as the backend's declared
+``task_catalog``, so the QDash API lists the live task classes instead of parsing source files.
+The API imports this module only when it lists the backend's tasks.
 
 The tasks live in category packages, such as
 :mod:`~qdash_qibocal_emulator.tasks.one_qubit_coarse`.

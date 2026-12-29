@@ -1,9 +1,13 @@
-"""Look up a backend's registered calibration tasks and build task instances."""
+"""Look up a backend's calibration tasks and build task instances."""
 
-from typing import Any
+from __future__ import annotations
 
-from qdash.plugin_sdk import BaseTask
-from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+from typing import TYPE_CHECKING, Any
+
+from qdash.workflow.calibtasks.loader import backend_tasks
+
+if TYPE_CHECKING:
+    from qdash.plugin_sdk import BaseTask
 
 
 def is_mux_task(task_name: str, backend: str) -> bool:
@@ -22,16 +26,8 @@ def is_mux_task(task_name: str, backend: str) -> bool:
     Returns:
         True if the task is a MUX-level task, False otherwise
     """
-    ensure_backend_tasks_loaded(backend)
-    backend_registry = BaseTask.registry.get(backend)
-    if backend_registry is None:
-        return False
-
-    task_class = backend_registry.get(task_name)
-    if task_class is None:
-        return False
-
-    return bool(getattr(task_class, "is_mux_level", False))
+    task_class = backend_tasks(backend).get(task_name)
+    return task_class is not None and bool(task_class.is_mux_level)
 
 
 def generate_task_instances(
@@ -42,18 +38,16 @@ def generate_task_instances(
     """Instantiate each named task of ``backend`` with its entry in ``task_details``.
 
     Raises:
-        ValueError: The backend registers no tasks, or one of ``task_names`` is not
-            registered for it.
+        ValueError: The backend has no tasks, or one of ``task_names`` is not one of them.
     """
     task_instances = {}
 
-    ensure_backend_tasks_loaded(backend)
-    backend_registry = BaseTask.registry.get(backend)
-    if backend_registry is None:
+    task_classes = backend_tasks(backend)
+    if not task_classes:
         raise ValueError(f"No task registry exists for backend '{backend}'")
 
     for task_name in task_names:
-        task_class = backend_registry.get(task_name)
+        task_class = task_classes.get(task_name)
         if task_class is None:
             raise ValueError(f"Task '{task_name}' is not registered for backend '{backend}'")
         task_instance = task_class(task_details[task_name])

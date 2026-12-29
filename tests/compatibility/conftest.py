@@ -122,7 +122,7 @@ def frozen_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Froz
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
     monkeypatch.setattr(backend_registry, "_registered", {})
     monkeypatch.setattr(scheduler_registry, "_registered", {})
-    monkeypatch.setattr(loader, "_loaded_backends", set())
+    monkeypatch.setattr(loader, "_published", {})
     monkeypatch.setattr(extensions, "_failed_modules", set())
     env = FrozenEnv(monkeypatch=monkeypatch, config_dir=config_dir, calib_dir=tmp_path / "calib")
     with isolated_task_registry("tests.compatibility.plugins"):

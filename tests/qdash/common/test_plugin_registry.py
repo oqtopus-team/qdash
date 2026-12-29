@@ -34,11 +34,11 @@ from qdash.common.plugins import (
     unregister_plugin,
 )
 from qdash.common.plugins import registry as plugin_registry
+from qdash.common.plugins.task_sources import TaskSourceKind
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
     BackendManifest,
     BackendSpec,
-    BaseTask,
     PluginCompatibilityError,
     PluginSpec,
     SchedulerSpec,
@@ -52,7 +52,7 @@ from qdash.workflow.backends.registry import (
     build_backend,
 )
 from qdash.workflow.calibtasks import extensions, loader
-from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+from qdash.workflow.calibtasks.loader import backend_tasks
 from qdash.workflow.engine.scheduler import registry as scheduler_registry
 from qdash.workflow.engine.scheduler.registry import (
     SchedulerRegistrationError,
@@ -223,9 +223,8 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callabl
     monkeypatch.setenv("CALIB_TASKS_EXTRA_PATHS", str(tmp_path / "extra"))
     monkeypatch.setattr(backend_registry, "_registered", {})
     monkeypatch.setattr(scheduler_registry, "_registered", {})
-    monkeypatch.setattr(loader, "_loaded_backends", set())
+    monkeypatch.setattr(loader, "_published", {})
     monkeypatch.setattr(extensions, "_failed_modules", set())
-    snapshot = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
 
     def install_entry_points(*installed: EntryPoint) -> None:
         def select(*, group: str, name: str | None = None) -> EntryPoints:
@@ -241,8 +240,6 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callabl
     clear_plugin_registry_cache()
     clear_backend_manifest_cache()
     clear_plugins_config_cache()
-    BaseTask.registry.clear()
-    BaseTask.registry.update(snapshot)
     for name in [name for name in sys.modules if name.split(".")[0] == PACKAGE]:
         del sys.modules[name]
 
@@ -294,13 +291,11 @@ def test_backend_manifest_resolves_in_the_api(published: PluginSpec) -> None:
 
 
 def test_task_modules_load_once_as_the_backend_own_tasks(published: PluginSpec) -> None:
-    own, others = loader._plugin_task_modules(BACKEND)
-    assert [item.module for item in own] == [f"{PACKAGE}.tasks"]
-    assert others == []
+    [own] = loader.resolve_plugin_sources(BACKEND)
+    assert own.kind is TaskSourceKind.OWN
+    assert own.modules == (f"{PACKAGE}.tasks",)
 
-    ensure_backend_tasks_loaded(BACKEND)
-
-    assert list(BaseTask.registry[BACKEND]) == ["UnifiedProbe"]
+    assert list(backend_tasks(BACKEND)) == ["UnifiedProbe"]
 
 
 def test_task_catalog_finds_the_task_module_sources(published: PluginSpec) -> None:
@@ -586,13 +581,13 @@ def test_task_specs_are_listed(overridden_tasks: PluginSpec) -> None:
 
 @pytest.mark.usefixtures("overridden_tasks")
 def test_task_spec_modules_load_after_plugins_yaml_without_repeating_own_modules() -> None:
-    own, others = loader._plugin_task_modules(BACKEND)
-    assert [item.module for item in own] == [f"{PACKAGE}.tasks"]
-    assert [item.module for item in others] == [f"{PACKAGE}.extra"]
+    assert [(source.kind, source.modules) for source in loader.resolve_plugin_sources(BACKEND)] == [
+        (TaskSourceKind.OWN, (f"{PACKAGE}.tasks",)),
+        (TaskSourceKind.CONFIGURED, (f"{PACKAGE}.override",)),
+        (TaskSourceKind.CONTRIBUTED, (f"{PACKAGE}.extra",)),
+    ]
 
-    ensure_backend_tasks_loaded(BACKEND)
-
-    tasks = BaseTask.registry[BACKEND]
+    tasks = backend_tasks(BACKEND)
     assert tasks["UnifiedProbe"].__module__ == f"{PACKAGE}.override"
     assert tasks["UnifiedExtra"].__module__ == f"{PACKAGE}.extra"
 

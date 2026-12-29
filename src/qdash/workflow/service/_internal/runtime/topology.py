@@ -113,11 +113,9 @@ class RuntimeTopology:
         Raises:
             MuxMappingError: A target is not defined in the chip topology.
         """
-        from qdash.plugin_sdk import BaseTask
-        from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+        from qdash.workflow.calibtasks.loader import backend_tasks
 
-        ensure_backend_tasks_loaded(backend_name)
-        task_class = BaseTask.registry.get(backend_name, {}).get(task_name)
+        task_class = backend_tasks(backend_name).get(task_name)
         if getattr(task_class, "task_type", None) in ("system", "global"):
             return
         mapping = self.mux_mapping
@@ -140,11 +138,9 @@ class RuntimeTopology:
         Such a task addresses MUXes rather than its placeholder qubit target, so its
         reservation scope and admission check come from ``mux_ids``.
         """
-        from qdash.plugin_sdk import BaseTask
-        from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+        from qdash.workflow.calibtasks.loader import backend_tasks
 
-        ensure_backend_tasks_loaded(backend_name)
-        task_class = BaseTask.registry.get(backend_name, {}).get(task_name)
+        task_class = backend_tasks(backend_name).get(task_name)
         if task_class is None or task_class.task_type != "system":
             return False
         return "mux_ids" in task_class.run_spec

@@ -1,8 +1,7 @@
 """Every task of the ``laboneq`` backend, grouped by category.
 
-Importing this module imports each category package, and defining a task class registers it
-under ``BaseTask.registry["laboneq"]``. A new category adds its package import and its tuple
-here and joins ``ALL_TASKS``.
+The QDash task loader loads exactly the tasks of ``ALL_TASKS``. A new category adds its package
+import and its tuple here and joins ``ALL_TASKS``.
 """
 
 from __future__ import annotations

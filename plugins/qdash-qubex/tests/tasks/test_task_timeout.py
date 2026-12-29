@@ -15,12 +15,7 @@ import qdash_qubex.tasks
 from qdash.plugin_sdk import BaseTask
 
 TEMPLATES = Path(qdash_qubex.tasks.__file__).resolve().parents[1] / "templates"
-# Tests register their own Qubex task classes; only the packaged tasks are checked.
-QUBEX_TASKS = {
-    name: task
-    for name, task in BaseTask.registry["qubex"].items()
-    if task.__module__.startswith("qdash_qubex.tasks.")
-}
+QUBEX_TASKS = {task.name: task for task in qdash_qubex.tasks.ALL_TASKS}
 
 
 def _template_task_names(path: Path) -> set[str]:
@@ -49,7 +44,7 @@ def test_bringup_tasks_have_no_timeout(module: str, tasks: str) -> None:
     calls = getattr(importlib.import_module(f"qdash_qubex.templates.{module}"), tasks)
 
     assert len(calls) == 5
-    assert [BaseTask.registry["qubex"][call.name].timeout for call in calls] == [None] * 5
+    assert [QUBEX_TASKS[call.name].timeout for call in calls] == [None] * 5
 
 
 def test_the_sdk_default_timeout_is_unchanged() -> None:

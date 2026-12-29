@@ -1,46 +1,42 @@
-"""Register the calibration tasks of one backend on first use.
+"""Load the calibration tasks of one backend on first use and look them up.
 
-Importing ``qdash.workflow.calibtasks`` registers no task, so a process that runs a
-non-Qubex backend never imports ``qubex``. Every runtime entry point that reads
-``BaseTask.registry[backend]`` calls ``ensure_backend_tasks_loaded(backend)`` first, which
-registers the tasks of the backend's task sources in this order:
+:func:`backend_tasks` is the only task lookup of the workflow: it returns the task classes of a
+backend by name and loads them first when needed. Importing a task module, or this package,
+adds nothing to it, so a process that runs a non-Qubex backend never imports ``qubex``.
 
-1. The backend's own tasks: the ``task_modules`` of the ``BackendSpec`` of the
-   ``qdash.plugins`` plugin that provides the backend. QDash core builds in no task package;
-   the workspace plugins ``qdash-qubex`` and ``qdash-qubex-emulator`` provide the ``qubex``
-   and ``qubex_emulator`` backends and their tasks this way.
-2. The ``task_modules`` of the backend's ``plugins.yaml`` entry, in the listed order.
-3. The ``modules`` of every ``TaskSpec`` of other ``qdash.plugins`` plugins for the
-   backend, in plugin id order, so an installed plugin adds tasks without a ``plugins.yaml``
-   change. A module that is also one of the backend's own is skipped here.
-4. The backend's ``CALIB_TASKS_EXTRA_PATHS`` directories.
+A backend is loaded from its task sources in this order, and a later source replaces a task of
+the same name from an earlier one:
 
-A later source replaces a task of the same backend and name from an earlier one, so a site's
-local directory always wins over a plugin, and a plugin over the backend's own task.
+1. The plugin sources, which ``qdash.common.plugins.task_sources`` orders for the worker and
+   the API alike: the backend's own ``task_modules``, then those of its ``plugins.yaml`` entry,
+   then the ``TaskSpec`` modules of other plugins.
+2. The backend's ``CALIB_TASKS_EXTRA_PATHS`` directories (see ``calibtasks/extensions.py``).
 
-After every source has loaded, a backend whose manifest sets ``inherits_tasks_from`` borrows
-the lender's tasks with :func:`inherit_backend_tasks`: the lender is loaded completely, a no-op
-when it is already loaded, and each borrowed task the backend does not define itself is routed
-to the lender's class of that name. The borrowed tasks are the ones ``plugins.yaml`` lists for
-the backend, or every task the lender defines when the backend has no list, minus its
-``disabled_tasks``. The borrower
-therefore runs a replacement of a lender task, and the registry is the same whichever backend
-loads first; ``qubex_emulator`` borrows the ``qubex`` tasks this way.
+``qdash.plugin_sdk.task_discovery`` decides which classes a module contributes.
 
-Then each of the backend's own task modules that defines a callable
+A backend whose manifest sets ``inherits_tasks_from`` then borrows the lender's tasks it does
+not define itself: the ones ``plugins.yaml`` lists for it, or every task of the lender when it
+has no list, minus its ``disabled_tasks``. The lender is loaded completely first, so a borrower
+runs a replacement of a lender task, and the result is the same whichever backend loads first.
+
+Finally each of the backend's own task modules that defines a callable
 ``on_tasks_loaded(backend: str) -> None`` is called with the backend name, in declaration
-order. ``TASK_LOAD_LOCK`` is re-entrant, so a hook may call ``ensure_backend_tasks_loaded``
-for another backend.
+order. A task class the hook adds to its module joins the backend's tasks. When a hook raises,
+the changes the hooks made to the plugins' task modules are undone (see
+``qdash.plugin_sdk.module_state``), so the next attempt starts as the first one did. The lock is
+re-entrant, so a hook may load another backend.
 
-Each plugin task module, with its loaded submodules, registers again the tasks it defines
-after its import, so the declared order holds even when an earlier module imports a later one.
-A module's tasks are the named ``BaseTask`` subclasses among its attributes, registered in the
-order they were defined.
+The tasks are published at once after every step succeeded. A malformed ``plugins.yaml``
+``task_modules`` entry raises ``ValueError`` before any module is imported, and a plugin module
+that fails to import raises; ``ImportError`` gains the backend and module in its message.
+Nothing is published then, and the next call tries again. A custom module that fails is logged
+and left out instead, so a mistake in one local file does not stop the backend.
 
-A malformed ``plugins.yaml`` ``task_modules`` entry raises ``ValueError`` before any module is
-imported. A plugin module that fails to import rolls back
-every registration the plugin modules made and raises; ``ImportError`` gains the backend and
-module in its message. The backend then stays unloaded and the next call tries again.
+A module may define a task for another backend than the one it is loaded for. That task joins
+the other backend's tasks when no source of that backend defines its name; it takes precedence
+over a borrowed task, and of two backends that contribute the same name, the one whose name
+sorts last wins. Every publication derives the tasks of all loaded backends again from what each
+one defines, so the result depends on which backends are loaded, never on their order.
 """
 
 from __future__ import annotations
@@ -48,8 +44,10 @@ from __future__ import annotations
 import importlib
 import logging
 import sys
+import threading
 from dataclasses import dataclass
-from typing import Final
+from types import MappingProxyType
+from typing import TYPE_CHECKING, Final
 
 from qdash.common.config.plugins import load_plugins_config, resolve_inherited_tasks
 from qdash.common.plugins import (
@@ -58,235 +56,73 @@ from qdash.common.plugins import (
     iter_task_specs,
     plugin_origin,
 )
-from qdash.plugin_sdk import BaseTask
+from qdash.common.plugins.task_sources import TaskSource, TaskSourceKind, order_task_sources
+from qdash.plugin_sdk.module_state import is_within, module_state_restored_on_error
+from qdash.plugin_sdk.task_discovery import find_module_tasks, import_task_submodules
 from qdash.repository.plugin_services import ensure_server_services
-from qdash.workflow.calibtasks.extensions import (
-    TASK_LOAD_LOCK,
-    load_custom_tasks,
-    register_module_tasks,
-)
+from qdash.workflow.calibtasks.extensions import import_custom_modules
+
+if TYPE_CHECKING:
+    from collections.abc import Collection, Iterable, Mapping
+    from pathlib import Path
+
+    from qdash.plugin_sdk import BaseTask
 
 logger = logging.getLogger(__name__)
 
 _TASKS_LOADED_HOOK: Final = "on_tasks_loaded"
 
-_loaded_backends: set[str] = set()
-# Backends being loaded, outermost first; only the thread holding TASK_LOAD_LOCK changes it.
-_loading: list[str] = []
+TaskClasses = dict[str, "type[BaseTask]"]
 
 
 @dataclass(frozen=True)
-class _TaskModule:
-    """A module a plugin source names for ``backend``, and where it was declared."""
+class _LoadedBackend:
+    """What the sources and hooks of one backend define.
 
-    backend: str
-    module: str
-    source: str
-
-
-def validate_task_module(backend: str, module: str) -> str:
-    """Return ``module`` if it is a dotted Python module path, else raise ``ValueError``."""
-    if not isinstance(module, str) or not is_dotted_identifier(module):
-        msg = (
-            f"Backend {backend!r} task module {module!r} is malformed: expected a dotted "
-            "Python module path, such as 'my_lab.tasks'"
-        )
-        raise ValueError(msg)
-    return module
-
-
-def _configured_task_modules(backend: str) -> list[_TaskModule]:
-    definition = load_plugins_config().backends.get(backend)
-    if definition is None:
-        return []
-    return [
-        _TaskModule(backend, validate_task_module(backend, module), "task module")
-        for module in definition.task_modules
-    ]
-
-
-def _plugin_task_modules(backend: str) -> tuple[list[_TaskModule], list[_TaskModule]]:
-    """Return the ``qdash.plugins`` task modules of ``backend``: its own, then the others.
-
-    The first list holds the ``task_modules`` of the backend's ``BackendSpec``; the
-    second the ``modules`` of the ``TaskSpec`` entries for the backend. A module is
-    kept once, at its first position, and a module in the first list is dropped from the
-    second.
+    ``contributed`` holds the tasks they define for other backends, by backend, and ``lender``
+    is the backend the tasks it lacks are borrowed from.
     """
-    own = _deduplicated(
-        [
-            _TaskModule(backend, module, f"{plugin_origin(spec)} task module")
-            for spec, backend_spec in iter_backend_specs()
-            if backend_spec.name == backend
-            for module in backend_spec.task_modules
-        ]
-    )
-    others = [
-        _TaskModule(backend, module, f"{plugin_origin(spec)} task spec")
-        for spec, task_spec in iter_task_specs()
-        if task_spec.backend == backend
-        for module in task_spec.modules
-    ]
-    own_names = {item.module for item in own}
-    # A module that is also the backend's own must not load again after plugins.yaml's
-    # task_modules, or it would replace the tasks those modules override.
-    others = [item for item in _deduplicated(others) if item.module not in own_names]
-    return own, others
+
+    tasks: TaskClasses
+    contributed: Mapping[str, TaskClasses]
+    lender: str | None
 
 
-def _deduplicated(modules: list[_TaskModule]) -> list[_TaskModule]:
-    """Keep the first declaration of each module, so a module is imported once per list."""
-    seen: set[str] = set()
-    unique: list[_TaskModule] = []
-    for item in modules:
-        if item.module not in seen:
-            seen.add(item.module)
-            unique.append(item)
-    return unique
+# Re-entrant, because loading a backend loads its lender and may run a hook that loads another.
+_load_lock: Final = threading.RLock()
+# The tasks of each loaded backend. A mapping is replaced as a whole, never changed, so a reader
+# needs no lock.
+_published: dict[str, TaskClasses] = {}
+# What each published backend defines, from which ``_published`` is derived.
+_definitions: dict[str, _LoadedBackend] = {}
+# Backends being loaded, outermost first; only the thread holding the lock changes it.
+_loading: list[str] = []
 
 
-def _is_within(name: str, root: str) -> bool:
-    return name == root or name.startswith(f"{root}.")
+def backend_tasks(backend: str) -> Mapping[str, type[BaseTask]]:
+    """Return the task classes of ``backend`` by name, loading them on first use.
 
+    A backend without any task source has none.
 
-def _reregister_module_tasks(module_name: str) -> None:
-    """Register again the task classes of ``module_name`` and its loaded submodules.
-
-    An earlier module may have imported this one, so its classes were registered then and a
-    second import does not run ``BaseTask.__init_subclass__``. Re-registering keeps the
-    declared order authoritative. Deeper submodules register first and the module itself last,
-    as their imports finish, so a package overrides the submodules it imports.
+    Raises:
+        ValueError: The backend's task sources are malformed or ambiguous, or it inherits
+            tasks, directly or through other backends, from itself.
+        ImportError: A plugin task module of the backend cannot be imported.
     """
-    loaded = [
-        (name, module)
-        for name, module in list(sys.modules.items())
-        if _is_within(name, module_name)
-    ]
-    # sorted() is stable, so modules of equal depth keep their import order.
-    for _, module in sorted(loaded, key=lambda item: -item[0].count(".")):
-        register_module_tasks(module)
-
-
-def _roll_back(
-    before: dict[str, dict[str, type[BaseTask]]],
-    modules_before: set[str],
-    modules: list[_TaskModule],
-) -> None:
-    """Restore ``before`` and forget the modules the plugin modules newly imported.
-
-    Forgotten modules are imported again on the next attempt, so each package runs its
-    ``__init__`` again and every module registers its tasks again. A module counts when it
-    lies under a declared plugin module or defines a dropped task; the forgotten tree starts
-    at its outermost package that this attempt imported, so modules imported before stay
-    cached.
-    """
-    new_modules = set(sys.modules) - modules_before
-    seeds = {item.module for item in modules}
-    for backend, tasks in BaseTask.registry.items():
-        previous = before.get(backend, {})
-        seeds.update(
-            task_class.__module__
-            for task_name, task_class in tasks.items()
-            if previous.get(task_name) is not task_class
-        )
-    roots: set[str] = set()
-    for seed in seeds:
-        parts = seed.split(".")
-        prefixes = (".".join(parts[: depth + 1]) for depth in range(len(parts)))
-        root = next((prefix for prefix in prefixes if prefix in new_modules), None)
-        if root is not None:
-            roots.add(root)
-    for name in new_modules:
-        if any(_is_within(name, root) for root in roots):
-            sys.modules.pop(name, None)
-    BaseTask.registry.clear()
-    BaseTask.registry.update(before)
-
-
-def _import_plugin_modules(modules: list[_TaskModule]) -> None:
-    """Import ``modules`` in order; on any failure, undo every registration they made."""
-    before = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
-    modules_before = set(sys.modules)
-    try:
-        for item in modules:
-            try:
-                importlib.import_module(item.module)
-            except ImportError as e:
-                msg = (
-                    f"Backend {item.backend!r} {item.source} {item.module!r} could not be imported"
-                )
-                raise ImportError(msg) from e
-            _reregister_module_tasks(item.module)
-    except BaseException:
-        _roll_back(before, modules_before, modules)
-        raise
-
-
-def _lender_of(backend: str) -> str | None:
-    """The backend whose tasks ``backend``'s manifest says it inherits, or ``None``."""
-    for _spec, backend_spec in iter_backend_specs():
-        if backend_spec.name == backend and backend_spec.manifest is not None:
-            return backend_spec.manifest.inherits_tasks_from
-    return None
-
-
-def inherit_backend_tasks(backend: str) -> None:
-    """Route each borrowed task of ``backend`` without its own class to its lender's class.
-
-    The lender is the backend its manifest names in ``inherits_tasks_from``; a backend
-    without one inherits nothing. The borrowed tasks are those ``resolve_inherited_tasks``
-    names: the backend's ``plugins.yaml`` list, or every task the lender defines when the
-    backend has none, minus its ``disabled_tasks``. The lender is loaded first, so a task that replaces a
-    lender task is routed too. Running it again re-routes borrowed entries to the lender's
-    current classes and keeps the classes that declare ``backend`` themselves.
-    """
-    lender = _lender_of(backend)
-    if lender is None:
-        return
-    ensure_backend_tasks_loaded(lender)
-    lender_registry = BaseTask.registry.get(lender, {})
-    registry = BaseTask.registry.setdefault(backend, {})
-    # Only the lender's own classes are borrowed: inheritance does not chain.
-    lender_own = [name for name, task in lender_registry.items() if task.backend == lender]
-    for task_name in resolve_inherited_tasks(backend, lender_own):
-        current = registry.get(task_name)
-        if current is not None and current.backend == backend:
-            continue
-        lent = lender_registry.get(task_name)
-        if lent is None:
-            logger.error(
-                "plugins.yaml lists '%s' for the %s backend, but %s defines no such task",
-                task_name,
-                backend,
-                lender,
-            )
-            continue
-        registry[task_name] = lent
-
-
-def _run_tasks_loaded_hooks(backend: str, own_modules: list[_TaskModule]) -> None:
-    """Call ``on_tasks_loaded(backend)`` of each own task module that defines it."""
-    for item in own_modules:
-        hook = getattr(sys.modules.get(item.module), _TASKS_LOADED_HOOK, None)
-        if callable(hook):
-            hook(backend)
+    ensure_backend_tasks_loaded(backend)
+    return MappingProxyType(_published[backend])
 
 
 def ensure_backend_tasks_loaded(backend: str) -> None:
-    """Register the own, plugin, and custom tasks of ``backend`` once per process.
+    """Load and publish the tasks of ``backend`` once per process.
 
-    Concurrent callers wait for the first one, and a backend counts as loaded only after every
-    task source, the inherited tasks, and every ``on_tasks_loaded`` hook have finished. QDash's
-    server services are installed before any plugin task module is imported.
-
-    Raises:
-        ValueError: The backend inherits tasks, directly or through other backends, from
-            itself.
+    Concurrent callers wait for the first one. QDash's server services are installed before any
+    plugin task module is imported. Raises what :func:`backend_tasks` raises.
     """
-    if backend in _loaded_backends:
+    if backend in _published:
         return
-    with TASK_LOAD_LOCK:
-        if backend in _loaded_backends:
+    with _load_lock:
+        if backend in _published:
             return
         if backend in _loading:
             chain = " -> ".join([*_loading[_loading.index(backend) :], backend])
@@ -298,15 +134,263 @@ def ensure_backend_tasks_loaded(backend: str) -> None:
         ensure_server_services()
         _loading.append(backend)
         try:
-            # Validate every entry before importing anything, so a typo fails without side
-            # effects.
-            own_modules, contributed_modules = _plugin_task_modules(backend)
-            plugin_modules = [*_configured_task_modules(backend), *contributed_modules]
-            _import_plugin_modules(own_modules)
-            _import_plugin_modules(plugin_modules)
-            load_custom_tasks(backends=frozenset({backend}))
-            inherit_backend_tasks(backend)
-            _run_tasks_loaded_hooks(backend, own_modules)
-            _loaded_backends.add(backend)
+            _load(backend)
         finally:
             _loading.pop()
+
+
+def resolve_plugin_sources(backend: str) -> tuple[TaskSource, ...]:
+    """Return the plugin task sources of ``backend`` in load order.
+
+    Raises:
+        ValueError: ``plugins.yaml`` is invalid or names a malformed task module.
+    """
+    definition = load_plugins_config().backends.get(backend)
+    configured = [] if definition is None else definition.task_modules
+    for module in configured:
+        if not is_dotted_identifier(module):
+            msg = (
+                f"Backend {backend!r} task module {module!r} is malformed: expected a dotted "
+                "Python module path, such as 'my_lab.tasks'"
+            )
+            raise ValueError(msg)
+    return order_task_sources(
+        backend,
+        backend_specs=iter_backend_specs(),
+        configured_modules=configured,
+        task_specs=iter_task_specs(),
+    )
+
+
+def _load(backend: str) -> None:
+    """Resolve the tasks of ``backend`` from every source, then publish them."""
+    sources = resolve_plugin_sources(backend)
+    plugin_modules = [module for source in sources for module in source.modules]
+    scope = _declared_task_modules()
+    for source in sources:
+        for module in source.modules:
+            with module_state_restored_on_error(scope):
+                _import_plugin_module(backend, module, source)
+    custom_modules, failed = import_custom_modules(backend, scope)
+    names = [*plugin_modules, *(module.name for module in custom_modules)]
+    # Every import comes before the first discovery, which leaves out what failed modules define.
+    failed |= import_task_submodules(names, {*names, *scope})
+
+    staged: dict[str, TaskClasses] = {}
+    for name in plugin_modules:
+        others = _others(names, name)
+        _stage(
+            staged,
+            find_module_tasks(name, backend, other_sources=others, failed_modules=failed),
+        )
+    for custom in custom_modules:
+        try:
+            found = find_module_tasks(
+                custom.name,
+                backend,
+                other_sources=_others(names, custom.name),
+                failed_modules=failed,
+            )
+        except Exception:  # A local file must not stop the backend, however it is malformed.
+            logger.exception("Skipping custom calibration task module %s", custom.path)
+            continue
+        _report_custom_tasks(backend, custom.path, found, staged)
+        _stage(staged, found)
+
+    lender = _lender_of(backend)
+    if lender is not None:
+        ensure_backend_tasks_loaded(lender)
+    own_modules = [
+        module
+        for source in sources
+        if source.kind is TaskSourceKind.OWN
+        for module in source.modules
+    ]
+    tasks = staged.pop(backend, {})
+    # A hook may load another backend, whose newly imported modules must stay.
+    with module_state_restored_on_error(own_modules, also_restored=scope):
+        tasks.update(_run_tasks_loaded_hooks(backend, own_modules, failed))
+        _publish(backend, _LoadedBackend(tasks, staged, lender))
+    _report_missing_tasks(backend, lender)
+
+
+def _publish(backend: str, definition: _LoadedBackend) -> None:
+    """Add ``backend`` and derive the tasks of every loaded backend from all definitions."""
+    loaded = {name: _definitions[name] for name in _published if name in _definitions}
+    loaded[backend] = definition
+    defined = {name: _defined_tasks(name, loaded) for name in loaded}
+    views: dict[str, TaskClasses] = {}
+
+    def view(name: str) -> TaskClasses:
+        if name not in views:
+            tasks = dict(defined[name])
+            lender = loaded[name].lender
+            if lender in loaded:
+                lent = view(lender)
+                # Without a task list only the lender's own tasks are borrowed, not the ones it
+                # borrows itself.
+                for task_name in resolve_inherited_tasks(name, defined[lender]):
+                    if task_name in lent:
+                        tasks.setdefault(task_name, lent[task_name])
+            views[name] = tasks
+        return views[name]
+
+    for name in loaded:
+        view(name)
+    _definitions[backend] = definition
+    _published.update(views)
+
+
+def _defined_tasks(backend: str, loaded: Mapping[str, _LoadedBackend]) -> TaskClasses:
+    """Return the tasks ``backend`` defines, then the ones other loaded backends add to it."""
+    added: TaskClasses = {}
+    for name in sorted(loaded):
+        for task_name, task in loaded[name].contributed.get(backend, {}).items():
+            replaced = added.get(task_name)
+            if replaced is not None and task_name not in loaded[backend].tasks:
+                logger.warning(
+                    "Task %s of backend %r from %s, loaded for backend %r, replaces %s",
+                    task_name,
+                    backend,
+                    task.__module__,
+                    name,
+                    replaced.__module__,
+                )
+            added[task_name] = task
+    tasks = dict(loaded[backend].tasks)
+    for task_name, task in added.items():
+        tasks.setdefault(task_name, task)
+    return tasks
+
+
+def _declared_task_modules() -> set[str]:
+    """Return the plugin task modules of every backend.
+
+    A failed import or hook must leave all of them unchanged, not only those of its backend:
+    another backend, such as the lender, reads its modules when it loads.
+    """
+    return {
+        *(module for _, spec in iter_backend_specs() for module in spec.task_modules),
+        *(module for _, spec in iter_task_specs() for module in spec.modules),
+        *(
+            module
+            for definition in load_plugins_config().backends.values()
+            for module in definition.task_modules
+        ),
+    }
+
+
+def _others(names: Iterable[str], name: str) -> set[str]:
+    return {other for other in names if other != name}
+
+
+def _stage(staged: dict[str, TaskClasses], tasks: Iterable[type[BaseTask]]) -> None:
+    for task in tasks:
+        staged.setdefault(task.backend, {})[task.name] = task
+
+
+def _import_plugin_module(backend: str, module: str, source: TaskSource) -> None:
+    """Import ``module``; on failure, forget the modules of its package it newly imported.
+
+    The next attempt then runs a failed package again as a whole instead of mixing it with
+    submodules of this attempt.
+    """
+    modules_before = set(sys.modules)
+    try:
+        importlib.import_module(module)
+    except ImportError as error:
+        _forget_import(module, modules_before)
+        msg = f"Backend {backend!r} {_describe_source(source)} {module!r} could not be imported"
+        raise ImportError(msg) from error
+    except BaseException:
+        _forget_import(module, modules_before)
+        raise
+
+
+def _forget_import(module: str, modules_before: set[str]) -> None:
+    """Drop the modules imported since ``modules_before`` below the outermost new package."""
+    parts = module.split(".")
+    packages = (".".join(parts[: depth + 1]) for depth in range(len(parts)))
+    root = next((package for package in packages if package not in modules_before), module)
+    for name in set(sys.modules) - modules_before:
+        if is_within(name, root):
+            sys.modules.pop(name, None)
+
+
+def _describe_source(source: TaskSource) -> str:
+    label = "task spec" if source.kind is TaskSourceKind.CONTRIBUTED else "task module"
+    return label if source.plugin is None else f"{plugin_origin(source.plugin)} {label}"
+
+
+def _report_custom_tasks(
+    backend: str,
+    path: Path,
+    tasks: Iterable[type[BaseTask]],
+    staged: Mapping[str, TaskClasses],
+) -> None:
+    """Log the tasks a custom module replaces and those it defines for another backend."""
+    for task in tasks:
+        replaced = staged.get(task.backend, {}).get(task.name)
+        if replaced is not None and replaced is not task:
+            logger.info(
+                "Custom calibration task %s/%s from %s replaces %s.%s",
+                task.backend,
+                task.name,
+                path,
+                replaced.__module__,
+                replaced.__qualname__,
+            )
+        if task.backend != backend:
+            logger.warning(
+                "Custom calibration task %s in %s is for backend %r but is under the %r "
+                "directory; the API task catalog lists it under %r",
+                task.name,
+                path,
+                task.backend,
+                backend,
+                backend,
+            )
+
+
+def _lender_of(backend: str) -> str | None:
+    """The backend whose tasks ``backend``'s manifest says it inherits, or ``None``."""
+    for _spec, backend_spec in iter_backend_specs():
+        if backend_spec.name == backend and backend_spec.manifest is not None:
+            return backend_spec.manifest.inherits_tasks_from
+    return None
+
+
+def _report_missing_tasks(backend: str, lender: str | None) -> None:
+    """Log the tasks ``plugins.yaml`` lists for a borrower that nothing defines."""
+    if lender is None:
+        return
+    for name in resolve_inherited_tasks(backend, ()):
+        if name not in _published[backend]:
+            logger.error(
+                "plugins.yaml lists '%s' for the %s backend, but %s defines no such task",
+                name,
+                backend,
+                lender,
+            )
+
+
+def _run_tasks_loaded_hooks(
+    backend: str, own_modules: Iterable[str], failed_modules: Collection[str]
+) -> TaskClasses:
+    """Call ``on_tasks_loaded(backend)`` of each own task module that defines it.
+
+    Returns the tasks of ``backend`` the hooks added to their modules.
+    """
+    added: TaskClasses = {}
+    for module in own_modules:
+        hook = getattr(sys.modules.get(module), _TASKS_LOADED_HOOK, None)
+        if not callable(hook):
+            continue
+        before = set(find_module_tasks(module, backend, failed_modules=failed_modules))
+        hook(backend)
+        added.update(
+            (task.name, task)
+            for task in find_module_tasks(module, backend, failed_modules=failed_modules)
+            if task not in before and task.backend == backend
+        )
+    return added

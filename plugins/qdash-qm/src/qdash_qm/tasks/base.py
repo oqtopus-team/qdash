@@ -286,7 +286,7 @@ def rf_frequency_hz(channel: Any) -> float:
 
 
 class QMTask(BaseTask):
-    """Base class of the ``qm`` backend's tasks; registers no task itself.
+    """Base class of the ``qm`` backend's tasks; not a task itself.
 
     A subclass implements :meth:`build_request`, which validates its run parameters and
     inputs and returns the request its own QUA builder serves, ``run``, which hands that

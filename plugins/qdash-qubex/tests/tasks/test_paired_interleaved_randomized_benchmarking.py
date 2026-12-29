@@ -12,12 +12,12 @@ from qubex.experiment.models import Result
 
 from qdash.common.config.metrics import load_metrics_config
 from qdash.common.config.plugins import get_tasks
-from qdash.plugin_sdk import BaseTask
 from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
 from qdash.workflow.engine.task.results.result_processor import (
     R2ValidationError,
     TaskResultProcessor,
 )
+from qdash_qubex.tasks import ALL_TASKS
 from qdash_qubex.tasks.benchmark import (
     paired_interleaved_randomized_benchmarking as irb,
 )
@@ -129,7 +129,7 @@ def test_paired_irb_uses_calibrated_pulses_and_publishes_v2_fidelity(
     metrics = config.coupling_metrics if gate == "ZX90" else config.qubit_metrics
     assert key in metrics
     assert task.name in get_tasks("qubex")
-    assert BaseTask.registry["qubex"][task.name] is task_class
+    assert task_class in ALL_TASKS
     assert postprocess.quality_metrics == {"r2": 0.85}
     assert postprocess.validation_error is None
     assert list(postprocess.output_parameters) == [key]

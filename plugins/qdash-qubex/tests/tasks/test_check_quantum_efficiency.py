@@ -12,7 +12,8 @@ import pytest
 import qubex.contrib
 
 from qdash.common.config.metrics import load_metrics_config
-from qdash.plugin_sdk import BaseTask, InputParameterModel, RunResult
+from qdash.plugin_sdk import InputParameterModel, RunResult
+from qdash_qubex.tasks import ALL_TASKS
 from qdash_qubex.tasks.measurement.check_quantum_efficiency import (
     CheckQuantumEfficiency,
     QuantumEfficiencyData,
@@ -248,8 +249,6 @@ def test_extract_raw_data_round_trips_compact_numerical_result(tmp_path: Any) ->
 
 
 def test_task_dependencies_defaults_registration_and_metric() -> None:
-    import qdash_qubex.tasks  # noqa: F401
-
     assert set(CheckQuantumEfficiency.run_spec) == {
         "readout_duration",
         "amplitude_range",
@@ -263,7 +262,7 @@ def test_task_dependencies_defaults_registration_and_metric() -> None:
         "readout_fidelity_0",
         "readout_fidelity_1",
     } & set(CheckQuantumEfficiency.input_spec)
-    assert BaseTask.registry["qubex"]["CheckQuantumEfficiency"] is CheckQuantumEfficiency
+    assert CheckQuantumEfficiency in ALL_TASKS
     metric = load_metrics_config().qubit_metrics["quantum_efficiency"]
     assert metric.unit == "%"
     assert metric.scale == 100

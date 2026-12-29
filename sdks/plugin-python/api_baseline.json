@@ -555,9 +555,6 @@
           "value": 0.7,
           "value_present": true
         },
-        "registry": {
-          "value_present": true
-        },
         "run_spec": {
           "value_present": true
         },

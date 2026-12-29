@@ -327,7 +327,6 @@ def test_the_qdash_factory_and_task_loader_run_real_tergite(store, tmp_path, mon
     loader = pytest.importorskip("qdash.workflow.calibtasks.loader")
     from qdash.common.config.loader import ConfigLoader
     from qdash.common.config.plugins import clear_cache
-    from qdash.plugin_sdk import BaseTask
 
     app = tmp_path / "config" / "app"
     app.mkdir(parents=True)
@@ -347,15 +346,14 @@ def test_the_qdash_factory_and_task_loader_run_real_tergite(store, tmp_path, mon
         encoding="utf-8",
     )
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", tmp_path / "config")
-    monkeypatch.setattr(loader, "_loaded_backends", set())
+    monkeypatch.setattr(loader, "_published", {})
     clear_cache()
     try:
         backend = factory.create_backend("tergite_emulator", {"chip_id": "emu"})
         assert isinstance(backend, TergiteEmulatorBackend)
         assert backend.options.data_dir == str(tmp_path / "out")
         backend.bind_calibration_data_provider(store)
-        loader.ensure_backend_tasks_loaded("tergite_emulator")
-        registered = BaseTask.registry["tergite_emulator"]
+        registered = loader.backend_tasks("tergite_emulator")
         resonator_hz, f01_hz = runtime.qubit_priors("q00")
         try:
             _, resonator = execute(registered["CheckResonatorSpectroscopy"], backend, store, "0")

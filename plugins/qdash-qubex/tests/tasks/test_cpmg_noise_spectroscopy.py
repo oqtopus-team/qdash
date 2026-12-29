@@ -11,7 +11,8 @@ import plotly.graph_objects as go
 import pytest
 import qubex.contrib
 
-from qdash.plugin_sdk import BaseTask, InputParameterModel, RunResult
+from qdash.plugin_sdk import InputParameterModel, RunResult
+from qdash_qubex.tasks import ALL_TASKS
 from qdash_qubex.tasks.measurement.check_cpmg_noise_spectroscopy import (
     CheckCPMGNoiseSpectroscopy,
     CPMGNoiseSpectroscopyData,
@@ -352,8 +353,6 @@ def test_extract_raw_data_preserves_every_repeat(tmp_path: Any) -> None:
 
 def test_task_defaults_dependencies_and_registration() -> None:
     """The task should expose only agreed run options and optional DRAG inputs."""
-    import qdash_qubex.tasks  # noqa: F401
-
     assert set(CheckCPMGNoiseSpectroscopy.run_spec) == {
         "frequency_range",
         "time_range",
@@ -377,4 +376,4 @@ def test_task_defaults_dependencies_and_registration() -> None:
     for name in ("drag_pi_amplitude", "drag_pi_duration", "drag_pi_beta"):
         assert CheckCPMGNoiseSpectroscopy.input_spec[name].resolution == "database_or_default"
         assert CheckCPMGNoiseSpectroscopy.input_spec[name].default == 0
-    assert BaseTask.registry["qubex"]["CheckCPMGNoiseSpectroscopy"] is CheckCPMGNoiseSpectroscopy
+    assert CheckCPMGNoiseSpectroscopy in ALL_TASKS

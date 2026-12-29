@@ -1,4 +1,4 @@
-"""Overlay custom task directories on a base task list, as the workflow registers them.
+"""Overlay custom task directories on a base task list, as the workflow loads them.
 
 The workflow loads the directories in ``CALIB_TASKS_EXTRA_PATHS`` after the built-in tasks,
 in order, and the modules of each in relative path order; a later class with the same

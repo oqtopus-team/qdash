@@ -1,6 +1,5 @@
 """The calibration task contract QDash executes on a backend."""
 
-import itertools
 import logging
 import math
 from abc import ABC, abstractmethod
@@ -40,7 +39,6 @@ __all__ = ["BaseTask", "TaskInputs"]
 
 logger = logging.getLogger(__name__)
 
-_DEFINITION_ORDER = itertools.count(1)
 _QUBIT_ROLES = ("self", "control", "target")
 
 OutputValue = float | int | str | tuple[float | int, float | int | None]
@@ -60,6 +58,27 @@ _REMOVED_PARAMS_KEYS = {
     "input_parameters": "run_parameters",
     "calibration_inputs": "input",
 }
+
+
+def _check_task_identity(task: "type[BaseTask]") -> None:
+    """Reject a task whose ``name`` or ``backend`` cannot identify it.
+
+    An intermediate base class has an empty name and needs no backend.
+
+    Raises:
+        ValueError: ``name`` is not a string, or ``backend`` is not a non-empty string.
+    """
+    if not _is_string(task.name):
+        raise ValueError(f"{task.__name__} must define its 'name' class attribute as a string")
+    if task.name == "":
+        return
+    if not _is_string(task.backend) or not task.backend:
+        raise ValueError(f"{task.__name__} must define a non-empty 'backend' class attribute")
+
+
+def _is_string(value: object) -> bool:
+    # A class body may set a value of any type, whatever the annotations say.
+    return isinstance(value, str)
 
 
 class BaseTask(ABC):
@@ -96,25 +115,13 @@ class BaseTask(ABC):
     # Name of the backend that executes this task. Concrete tasks must set it,
     # usually by inheriting from their backend's task base class.
     backend: str = ""
-    registry: ClassVar[dict[str, dict[str, type["BaseTask"]]]] = {}
-    # Increases with each subclass created, so a loader that registers a module's tasks
-    # again follows creation order even when a later class rebinds an earlier name.
-    __qdash_definition_order__: ClassVar[int] = 0
 
     def __init_subclass__(cls, **kwargs: Any) -> None:
         super().__init_subclass__(**kwargs)
         error = _removed_hooks_error(cls, BaseTask, _REMOVED_TASK_HOOKS, "task")
         if error is not None:
             raise error
-        cls.__qdash_definition_order__ = next(_DEFINITION_ORDER)
-        task_name = cls.name
-        # Intermediate base classes (empty name) are neither validated nor registered.
-        if not task_name:
-            return
-        backend = cls.backend
-        if not isinstance(backend, str) or not backend:
-            raise ValueError(f"{cls.__name__} must define a non-empty 'backend' class attribute")
-        BaseTask.registry.setdefault(backend, {})[task_name] = cls
+        _check_task_identity(cls)
 
     def __init__(self, params: dict[str, Any] | None = None) -> None:
         """Initialize task with parameters.

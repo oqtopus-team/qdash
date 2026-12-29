@@ -23,7 +23,7 @@ from qdash.api.lib.task_catalog import (
     clear_declared_catalog_cache,
     declared_catalog_tasks,
 )
-from qdash.plugin_sdk import BaseTask, FigureArtifact
+from qdash.plugin_sdk import FigureArtifact
 from qdash.plugin_sdk.testing import (
     ConformanceReport,
     assert_plugin_entry_point_isolation,
@@ -156,7 +156,7 @@ def import_example_tasks_then_fail() -> None:
 
 
 @pytest.mark.usefixtures("example")
-def test_example_tasks_register_again_in_each_isolated_block() -> None:
+def test_example_tasks_are_imported_again_in_each_isolated_block() -> None:
     package = importlib.import_module(PACKAGE)
     seen = []
     for fail in (False, True, False):
@@ -166,11 +166,7 @@ def test_example_tasks_register_again_in_each_isolated_block() -> None:
         else:
             with isolated_task_registry(f"{PACKAGE}.tasks"):
                 tasks = importlib.import_module(f"{PACKAGE}.tasks.one_qubit_coarse")
-
-                registered = BaseTask.registry["minimal_lab"]
-                assert registered["CheckT1"] is tasks.CheckT1
                 seen.append(tasks)
         assert not hasattr(package, "tasks")
-        assert "minimal_lab" not in BaseTask.registry
 
     assert seen[0] is not seen[1]

@@ -46,7 +46,7 @@ class BackendDefinition(BaseModel):
     # A run's own ``backend_options`` override these key by key.
     options: dict[str, Any] = Field(default_factory=dict)
 
-    # Dotted module paths imported to register this backend's calibration tasks; the
+    # Dotted paths of the modules that define this backend's calibration tasks; the
     # workflow task loader validates and imports them when the backend first runs.
     task_modules: list[str] = Field(default_factory=list)
 

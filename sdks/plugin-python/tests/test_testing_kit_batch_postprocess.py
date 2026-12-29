@@ -18,7 +18,7 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
 )
-from qdash.plugin_sdk.testing import assert_task_conforms, isolated_task_registry
+from qdash.plugin_sdk.testing import assert_task_conforms
 
 
 class PostBackend(BaseBackend):
@@ -114,9 +114,8 @@ def test_runner_postprocess_result_is_used_without_the_task_fallback() -> None:
     accepted = PostProcessResult(
         output_parameters={}, figures=[FigureArtifact(plotly_json={"data": [], "layout": {}})]
     )
-    with isolated_task_registry():
-        task_cls = _task(accepted)
-        assert _check(task_cls) is not None
+    task_cls = _task(accepted)
+    assert _check(task_cls) is not None
 
     ((runner,),) = (task_cls.runners,)
     assert runner.calls == [("2", {"batch": ["2"]})]
@@ -125,9 +124,8 @@ def test_runner_postprocess_result_is_used_without_the_task_fallback() -> None:
 
 
 def test_task_postprocess_handles_the_batch_when_the_runner_returns_none() -> None:
-    with isolated_task_registry():
-        task_cls = _task(None)
-        assert _check(task_cls) is not None
+    task_cls = _task(None)
+    assert _check(task_cls) is not None
 
     assert [len(runner.calls) for runner in task_cls.runners] == [1]
     assert task_cls.postprocessed == [{"single": "2"}, {"batch": ["2"]}]
@@ -159,5 +157,5 @@ def test_task_postprocess_handles_the_batch_when_the_runner_returns_none() -> No
     ],
 )
 def test_batch_postprocess_violations_fail_the_check(runner_result: object, message: str) -> None:
-    with isolated_task_registry(), pytest.raises(AssertionError, match=message):
+    with pytest.raises(AssertionError, match=message):
         _check(_task(runner_result))

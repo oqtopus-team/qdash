@@ -15,7 +15,7 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
 )
-from qdash.plugin_sdk.testing import assert_task_conforms, isolated_task_registry
+from qdash.plugin_sdk.testing import assert_task_conforms
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -148,43 +148,32 @@ def check(task_cls: type[BaseTask], **kwargs: Any) -> PostProcessResult | None:
 
 
 def test_raw_data_is_optional_by_default() -> None:
-    with isolated_task_registry():
-        assert check(raw_task([])) is not None
-        assert check(raw_task([SavesItself()])) is not None
+    assert check(raw_task([])) is not None
+    assert check(raw_task([SavesItself()])) is not None
 
 
 def test_require_raw_data_rejects_an_empty_extract_raw_data() -> None:
-    with isolated_task_registry():
-        assert check(raw_task([SavesItself()]), require_raw_data=True) is not None
-        with pytest.raises(
-            AssertionError,
-            match=r"extract_raw_data\(\) returned no raw data, but require_raw_data is set",
-        ):
-            check(raw_task([]), require_raw_data=True)
+    assert check(raw_task([SavesItself()]), require_raw_data=True) is not None
+    with pytest.raises(
+        AssertionError,
+        match=r"extract_raw_data\(\) returned no raw data, but require_raw_data is set",
+    ):
+        check(raw_task([]), require_raw_data=True)
 
 
 def test_require_raw_data_is_not_met_by_postprocess_raw_data() -> None:
     # Only data extracted before postprocess survives a failed fit.
-    with (
-        isolated_task_registry(),
-        pytest.raises(AssertionError, match="returned no raw data"),
-    ):
+    with pytest.raises(AssertionError, match="returned no raw data"):
         check(raw_task([], post_raw_data=[SavesItself()]), require_raw_data=True)
 
 
 def test_extract_raw_data_must_return_a_list() -> None:
-    with (
-        isolated_task_registry(),
-        pytest.raises(AssertionError, match=r"extract_raw_data\(\) returned tuple, not a list"),
-    ):
+    with pytest.raises(AssertionError, match=r"extract_raw_data\(\) returned tuple, not a list"):
         check(raw_task((SavesItself(),)))
 
 
 def test_an_artifact_that_fails_to_save_is_reported() -> None:
-    with (
-        isolated_task_registry(),
-        pytest.raises(AssertionError, match="item 0 failed to save as NetCDF: OSError: disk full"),
-    ):
+    with pytest.raises(AssertionError, match="item 0 failed to save as NetCDF: OSError: disk full"):
         check(raw_task([FailsToSave()]))
 
 
@@ -201,11 +190,8 @@ def test_an_item_that_is_neither_an_artifact_nor_a_numeric_array_is_rejected(
     item: object,
 ) -> None:
     pytest.importorskip("numpy")
-    with (
-        isolated_task_registry(),
-        pytest.raises(
-            AssertionError, match="neither a RawDataArtifact, a NetCDFArtifact, nor a numeric array"
-        ),
+    with pytest.raises(
+        AssertionError, match="neither a RawDataArtifact, a NetCDFArtifact, nor a numeric array"
     ):
         check(raw_task([item]))
 
@@ -221,14 +207,12 @@ def test_numeric_arrays_and_raw_data_models_are_written_to_netcdf() -> None:
         axes={"frequency_ghz": np.array([5.0, 5.1])},
         source_type="lab.sweep",
     )
-    with isolated_task_registry():
-        assert check(raw_task([pre_fit, [1.0, 2.0], np.arange(3)]), require_raw_data=True)
+    assert check(raw_task([pre_fit, [1.0, 2.0], np.arange(3)]), require_raw_data=True)
 
 
 def test_a_module_missing_from_the_artifact_serializer_is_reported() -> None:
-    with (
-        isolated_task_registry(),
-        pytest.raises(AssertionError, match="item 0 failed to save as NetCDF: ModuleNotFoundError"),
+    with pytest.raises(
+        AssertionError, match="item 0 failed to save as NetCDF: ModuleNotFoundError"
     ):
         check(raw_task([MissingModule("plugin_serializer")]))
 
@@ -238,29 +222,24 @@ def test_missing_netcdf4_skips_the_write_only_when_netcdf4_is_not_installed(
 ) -> None:
     import qdash.plugin_sdk._testing_raw_data as raw_data_checks
 
-    with isolated_task_registry():
-        monkeypatch.setattr(raw_data_checks, "_netcdf4_installed", lambda: True)
-        with pytest.raises(AssertionError, match="ModuleNotFoundError: No module named 'netCDF4'"):
-            check(raw_task([MissingModule("netCDF4")]))
+    monkeypatch.setattr(raw_data_checks, "_netcdf4_installed", lambda: True)
+    with pytest.raises(AssertionError, match="ModuleNotFoundError: No module named 'netCDF4'"):
+        check(raw_task([MissingModule("netCDF4")]))
 
-        monkeypatch.setattr(raw_data_checks, "_netcdf4_installed", lambda: False)
-        assert check(raw_task([MissingModule("netCDF4")])) is not None
-        with pytest.raises(AssertionError, match="ModuleNotFoundError"):
-            check(raw_task([MissingModule("plugin_serializer")]))
+    monkeypatch.setattr(raw_data_checks, "_netcdf4_installed", lambda: False)
+    assert check(raw_task([MissingModule("netCDF4")])) is not None
+    with pytest.raises(AssertionError, match="ModuleNotFoundError"):
+        check(raw_task([MissingModule("plugin_serializer")]))
 
 
 def test_postprocess_raw_data_is_checked_too() -> None:
-    with isolated_task_registry():
-        assert check(raw_task([], post_raw_data=[SavesItself()])) is not None
-        with pytest.raises(
-            AssertionError, match=r"PostProcessResult\.raw_data item 0 failed to save"
-        ):
-            check(raw_task([], post_raw_data=[FailsToSave()]))
+    assert check(raw_task([], post_raw_data=[SavesItself()])) is not None
+    with pytest.raises(AssertionError, match=r"PostProcessResult\.raw_data item 0 failed to save"):
+        check(raw_task([], post_raw_data=[FailsToSave()]))
 
 
 def test_batch_raw_data_maps_each_qid_to_savable_items() -> None:
-    with isolated_task_registry():
-        assert check(raw_task([], batch_raw_data={"0": [SavesItself()]}), qid="0")
+    assert check(raw_task([], batch_raw_data={"0": [SavesItself()]}), qid="0")
 
 
 @pytest.mark.parametrize(
@@ -279,20 +258,17 @@ def test_batch_raw_data_violations_name_the_qid(
     batch_raw_data: object, require: bool, message: str
 ) -> None:
     # The single-qid run returns raw data, so only the batch check can fail.
-    with isolated_task_registry():
-        task = raw_task([SavesItself()], batch_raw_data=batch_raw_data)
-        with pytest.raises(AssertionError, match=message):
-            check(task, qid="0", require_raw_data=require)
+    task = raw_task([SavesItself()], batch_raw_data=batch_raw_data)
+    with pytest.raises(AssertionError, match=message):
+        check(task, qid="0", require_raw_data=require)
 
 
 def test_batch_raw_data_may_be_empty_unless_required() -> None:
-    with isolated_task_registry():
-        assert check(raw_task([SavesItself()], batch_raw_data={"0": []}), qid="0") is not None
+    assert check(raw_task([SavesItself()], batch_raw_data={"0": []}), qid="0") is not None
 
 
 def test_run_batch_false_skips_the_batch_check() -> None:
-    with isolated_task_registry():
-        assert check(raw_task([], batch_raw_data=[[]]), run_batch=False) is not None
+    assert check(raw_task([], batch_raw_data=[[]]), run_batch=False) is not None
 
 
 @pytest.mark.parametrize(
@@ -330,5 +306,5 @@ def test_a_serializer_that_writes_no_usable_file_is_reported(
         task = raw_task([], post_raw_data=[artifact])
     else:
         task = raw_task([SavesItself()], batch_raw_data={"0": [artifact]})
-    with isolated_task_registry(), pytest.raises(AssertionError, match=f"{location}.*{message}"):
+    with pytest.raises(AssertionError, match=f"{location}.*{message}"):
         check(task, **kwargs)

@@ -1,9 +1,8 @@
 """Calibration tasks of the ``qubex`` backend.
 
-This package is the own task module of the ``qubex`` backend in the ``qdash-qubex`` plugin spec. Importing it imports
-:mod:`~qdash_qubex.tasks.registry`, which registers every task under
-``BaseTask.registry["qubex"]``; the QDash task loader imports it before any other task source
-of the ``qubex`` backend. The tasks live in category packages, such as
+This package is the own task module of the ``qubex`` backend in the ``qdash-qubex`` plugin
+spec. The QDash task loader loads the tasks :data:`ALL_TASKS` lists, which
+:mod:`~qdash_qubex.tasks.registry` collects, before any other task source of the backend. The tasks live in category packages, such as
 :mod:`~qdash_qubex.tasks.one_qubit_coarse`, and share :class:`~qdash_qubex.tasks.base.QubexTask`
 and the parameter registry :mod:`qdash_qubex.params`.
 """

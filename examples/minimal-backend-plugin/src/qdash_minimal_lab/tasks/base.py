@@ -35,7 +35,7 @@ if TYPE_CHECKING:
 
 
 class MinimalLabTask(BaseTask):
-    """Base class of the ``minimal_lab`` tasks; registers no task itself.
+    """Base class of the ``minimal_lab`` tasks; not a task itself.
 
     Tasks keep the SDK's default ``resolve_inputs``, which resolves each ``input_spec``
     declaration from the qubit's stored calibration. A subclass implements

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import Any, ClassVar
 
 import pytest
 from pydantic import ValidationError
@@ -23,23 +23,12 @@ from qdash.plugin_sdk import (
     task_catalog_entry_from_task,
 )
 
-if TYPE_CHECKING:
-    from collections.abc import Iterator
-
 BACKEND = "catalog_lab"
 
 
 def _generated_task(name: str, backend: str = BACKEND) -> type[BaseTask]:
     """Build a task class at run time, as a plugin generating one per protocol does."""
     return type(name, (BaseTask,), {"name": name, "backend": backend, "__module__": __name__})
-
-
-@pytest.fixture(autouse=True)
-def restore_registry() -> Iterator[None]:
-    saved = {backend: dict(tasks) for backend, tasks in BaseTask.registry.items()}
-    yield
-    BaseTask.registry.clear()
-    BaseTask.registry.update(saved)
 
 
 def test_entry_from_task_matches_the_source_parser_format() -> None:

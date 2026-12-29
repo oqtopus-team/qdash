@@ -1,11 +1,8 @@
 """Locate the sources of plugin task modules without importing them.
 
-The workflow loader imports the ``task_modules`` of the backend's ``qdash.plugins``
-``BackendSpec``, then the ``task_modules`` the backend's ``plugins.yaml`` entry lists,
-then the ``modules`` of other plugins' ``TaskSpec`` entries for the backend, and
-registers the tasks they define (see ``qdash.workflow.calibtasks.loader``). The catalog lists
-the same tasks by parsing those modules' sources, so it must find the files without running
-any plugin code.
+``qdash.common.plugins.task_sources`` orders the task modules of a backend for the workflow
+loader, which imports them, and for this module. The catalog lists the same tasks by parsing
+those modules' sources, so it must find the files without running any plugin code.
 
 A plugin that ships a generated task catalog names its task package in its manifest's
 ``bundled_task_module`` (see ``bundled_task_modules``). ``scripts/generate_task_catalog.py``
@@ -40,6 +37,8 @@ from qdash.api.lib.task_catalog.declared import declared_catalog_tasks
 from qdash.api.lib.task_catalog.discovery import is_task_entry
 from qdash.common.config.plugins import BackendDefinition, load_plugins_config
 from qdash.common.plugins import is_dotted_identifier, iter_backend_specs, iter_task_specs
+from qdash.common.plugins.task_sources import TaskSourceKind, order_task_sources
+from qdash.plugin_sdk.task_discovery import is_submodule_name
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -58,6 +57,12 @@ TASK_CATALOG_SOURCE: Final = "qdash.plugins task catalog"
 """Source label of a ``BackendSpec.task_catalog``."""
 TASK_SPEC_CATALOG_SOURCE: Final = "qdash.plugins task spec catalog"
 """Source label of a ``TaskSpec.catalog``."""
+_SOURCE_LABELS: Final = {
+    TaskSourceKind.OWN: (PLUGIN_TASK_MODULE_SOURCE, TASK_CATALOG_SOURCE),
+    TaskSourceKind.CONFIGURED: (TASK_MODULE_SOURCE, TASK_MODULE_SOURCE),
+    TaskSourceKind.CONTRIBUTED: (TASK_SPEC_SOURCE, TASK_SPEC_CATALOG_SOURCE),
+}
+"""The labels of a task source's modules and of its declared catalog."""
 
 
 @dataclass(frozen=True)
@@ -83,7 +88,8 @@ class PluginTaskSource:
         """Return whether a walked entry belongs to this module's sources."""
         if self.module_file is not None:
             return not is_dir and name == self.module_file
-        return is_task_entry(name, is_dir)
+        # The workflow imports only submodules, so a name that no import can spell is no source.
+        return is_task_entry(name, is_dir) and is_submodule_name(name.removesuffix(".py"))
 
 
 @dataclass(frozen=True)
@@ -271,38 +277,31 @@ def _declared_layers(backend: str) -> Iterator[tuple[str, str, str]]:
     """Yield ``(kind, value, source)`` for each plugin task layer of ``backend``, in order.
 
     ``kind`` is ``"module"`` for a module path or ``"catalog"`` for a declared catalog
-    reference. The bundled task module is left out, each module is yielded once, and a
-    ``TaskSpec`` module that is also one of the backend's own is left to the backend, as
-    the worker loads it.
+    reference, which stands for all modules of its task source. The bundled task module is
+    left out unless ``plugins.yaml`` lists it, and a malformed module name is logged and
+    skipped, where the worker refuses to load the backend.
     """
     backend_specs, task_specs = _plugin_specs()
-    bundled = bundled_task_modules().get(backend)
-    own_specs = [spec for _, spec in backend_specs if spec.name == backend]
-    own_modules = [module for spec in own_specs for module in spec.task_modules]
-    own_catalogs = [spec.task_catalog for spec in own_specs if spec.task_catalog is not None]
-    for catalog in own_catalogs:
-        yield "catalog", catalog, TASK_CATALOG_SOURCE
-    if not own_catalogs:
-        for module in dict.fromkeys(own_modules):
-            if module != bundled:
-                yield "module", module, PLUGIN_TASK_MODULE_SOURCE
     definition = _backend_definitions().get(backend)
-    for module in definition.task_modules if definition is not None else []:
-        if is_dotted_identifier(module):
-            yield "module", module, TASK_MODULE_SOURCE
-        else:
-            logger.warning("Skipping malformed backend %r task module %r", backend, module)
-    seen = {*own_modules, bundled}
-    for _, task_spec in task_specs:
-        if task_spec.backend != backend:
+    bundled = bundled_task_modules().get(backend)
+    for source in order_task_sources(
+        backend,
+        backend_specs=backend_specs,
+        configured_modules=definition.task_modules if definition is not None else (),
+        task_specs=task_specs,
+    ):
+        module_label, catalog_label = _SOURCE_LABELS[source.kind]
+        if source.catalog is not None:
+            yield "catalog", source.catalog, catalog_label
             continue
-        if task_spec.catalog is not None:
-            yield "catalog", task_spec.catalog, TASK_SPEC_CATALOG_SOURCE
-            continue
-        for module in task_spec.modules:
-            if module not in seen:
-                seen.add(module)
-                yield "module", module, TASK_SPEC_SOURCE
+        for module in source.modules:
+            if source.kind is TaskSourceKind.CONFIGURED:
+                if not is_dotted_identifier(module):
+                    logger.warning("Skipping malformed backend %r task module %r", backend, module)
+                    continue
+            elif module == bundled:
+                continue
+            yield "module", module, module_label
 
 
 def _backend_definitions() -> dict[str, BackendDefinition]:

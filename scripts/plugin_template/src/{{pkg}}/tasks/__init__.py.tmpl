@@ -1,8 +1,8 @@
 """Calibration tasks of the ``{{backend}}`` backend.
 
-This package is the backend's task module in the plugin spec. Importing it imports
-:mod:`~{{pkg}}.tasks.registry`, which registers every task; a new task or category changes
-only the registry, never this module. The plugin names
+This package is the backend's task module in the plugin spec. The QDash task loader loads the
+tasks :data:`ALL_TASKS` lists, which :mod:`~{{pkg}}.tasks.registry` collects; a new task or
+category changes only the registry, never this module. The plugin names
 :data:`TASK_CATALOG` as the backend's declared ``task_catalog``, so the
 QDash API lists the live task classes instead of parsing source files. The API imports this
 module only when it lists the backend's tasks.

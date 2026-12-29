@@ -89,14 +89,12 @@ import json
 import sys
 
 from qdash.common.plugins import discover_plugins, iter_backend_specs
-from qdash.plugin_sdk import BaseTask
-from qdash.workflow.calibtasks.loader import ensure_backend_tasks_loaded
+from qdash.workflow.calibtasks.loader import backend_tasks
 
-ensure_backend_tasks_loaded("lab_example")
 print(json.dumps({
     "plugins": sorted(plugin.id for plugin in discover_plugins()),
     "backends": sorted(backend.name for _plugin, backend in iter_backend_specs()),
-    "tasks": sorted(BaseTask.registry.get("lab_example", {})),
+    "tasks": sorted(backend_tasks("lab_example")),
     "origin": sys.modules["qdash_lab_example"].__file__,
 }))
 """
