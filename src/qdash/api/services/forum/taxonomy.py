@@ -136,6 +136,12 @@ DEFAULT_FORUM_LABELS = [
         "description": "Questions for the team",
         "color": "#eab308",
     },
+    {
+        "key": "research-insight",
+        "name": "research-insight",
+        "description": "Research needs, analysis choices and the reasons behind them",
+        "color": "#0d9488",
+    },
 ]
 
 DEFAULT_FORUM_LABEL_KEYS = frozenset(item["key"] for item in DEFAULT_FORUM_LABELS)

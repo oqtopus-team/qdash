@@ -187,7 +187,14 @@ def test_forum_thread_labels_round_trip_filter_and_update(test_client, init_db):
     assert rejected_status_label.status_code == 422
 
 
-DEFAULT_LABEL_KEYS = ["agent", "calibration", "hardware", "software", "question"]
+DEFAULT_LABEL_KEYS = [
+    "agent",
+    "calibration",
+    "hardware",
+    "software",
+    "question",
+    "research-insight",
+]
 
 
 def _label_keys(test_client, headers) -> list[str]:
@@ -213,6 +220,7 @@ def test_new_project_lists_default_forum_labels(test_client, init_db):
         "hardware",
         "software",
         "question",
+        "research-insight",
     ]
     assert all(re.fullmatch(r"#[0-9a-f]{6}", item["color"]) for item in labels)
     # Listing again does not duplicate them.
@@ -586,7 +594,15 @@ def test_default_forum_labels_preserve_existing_project_labels(test_client, init
     listed = test_client.get("/forum/labels", headers=headers).json()["labels"]
 
     by_key = {item["key"]: item for item in listed}
-    assert set(by_key) == {"hardware", "triage", "review", "agent", "calibration", "software"}
+    assert set(by_key) == {
+        "hardware",
+        "triage",
+        "review",
+        "agent",
+        "calibration",
+        "software",
+        "research-insight",
+    }
     assert (by_key["hardware"]["name"], by_key["hardware"]["color"]) == (
         "Cryo hardware",
         "#010203",

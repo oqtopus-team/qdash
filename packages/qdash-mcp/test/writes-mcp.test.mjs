@@ -83,6 +83,17 @@ async function fakeQDash(req, res) {
     if (!members.includes(user)) return json(403, { detail: "forbidden" });
     return json(200, { project_id: project[1], name: project[1] });
   }
+  if (path === "/forum/labels")
+    return json(200, {
+      labels: [
+        {
+          key: "research-insight",
+          name: "Lab insights",
+          description: "Analysis choices",
+          color: "#0d9488",
+        },
+      ],
+    });
   if (path === "/forum/categories")
     return json(200, {
       categories: [
@@ -304,6 +315,40 @@ test("forum discovery and validation use active keys before asking for approval"
   }
 });
 
+test("a project label is discoverable and the reviewed key reaches the new thread", async () => {
+  const elicit = elicitations(ACCEPT);
+  const { client, close } = await connectInMemory({ elicit });
+  try {
+    const before = writes().length;
+    const list = await client.callTool({ name: "qdash_list_forum_labels", arguments: {} });
+    assert.match(textOf(list), /research-insight/);
+    assert.match(textOf(list), /Lab insights/);
+    assert.equal(elicit.asked.length, 0);
+    assert.equal(writes().length, before);
+    const request = {
+      category: "qubit",
+      title: "[Research Insight] Weekly comparisons",
+      content: "Weight each qubit equally.",
+      labels: ["research-insight"],
+    };
+    const result = await client.callTool({
+      name: "qdash_create_forum_post",
+      arguments: { request },
+    });
+    assert.equal(result.isError, undefined, textOf(result));
+    assert.equal(elicit.asked.length, 1);
+    assert.ok(elicit.asked[0].message.includes('Labels: ["research-insight"]'));
+    assert.deepEqual(
+      writes()
+        .slice(before)
+        .map((call) => JSON.parse(call.body)),
+      [request],
+    );
+  } finally {
+    await close();
+  }
+});
+
 test("a reviewed write runs once, only after the user approves it through elicitation", async () => {
   const elicit = elicitations(ACCEPT);
   const { client, close } = await connectInMemory({ elicit });
@@ -367,7 +412,7 @@ test("forum approval preserves multiline replies and extra fields, and leaves ed
     );
     assert.match(
       reply.message,
-      /Publish a forum reply.*Chip: C1.*Parent post: p1.*"labels".*"test"/s,
+      /Publish a forum reply.*Chip: C1.*Labels: .*"test".*Parent post: p1/s,
     );
     assert.match(evidence.message, /Parent post: p1.*Task: t1.*Include figures: false/s);
     for (const form of [reply, evidence]) assert.ok(form.message.endsWith(content));
