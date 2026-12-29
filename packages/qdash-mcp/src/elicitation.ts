@@ -6,6 +6,7 @@
 import type { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import type { ElicitRequestFormParams, RequestId } from "@modelcontextprotocol/sdk/types.js";
 
+import { isForumCreation } from "./forum-review.ts";
 import type { WriteApprover } from "./approval.ts";
 
 /** How long the user has to answer an approval before the write is refused. */
@@ -25,6 +26,18 @@ export const APPROVAL_SCHEMA: ElicitRequestFormParams["requestedSchema"] = {
   required: ["approve"],
 };
 
+const FORUM_SCHEMA: ElicitRequestFormParams["requestedSchema"] = {
+  ...APPROVAL_SCHEMA,
+  properties: {
+    approve: {
+      type: "boolean",
+      title: "Approve publication to the QDash forum",
+      description: "Submit with this box checked to publish. Uncheck it or cancel to decline.",
+      default: true,
+    },
+  },
+};
+
 /**
  * An approver asking the client of `server` within request `requestId`, with every message
  * passed through `scrub`; undefined when the client declared no form elicitation, so that
@@ -37,10 +50,14 @@ export function elicitationApprover(
   timeoutMs: number | undefined = APPROVAL_TIMEOUT_MS,
 ): WriteApprover | undefined {
   if (!server.getClientCapabilities()?.elicitation?.form) return undefined;
-  return async ({ message, signal }) => {
+  return async ({ toolName, message, signal }) => {
     try {
       const result = await server.elicitInput(
-        { mode: "form", message: scrub(message), requestedSchema: APPROVAL_SCHEMA },
+        {
+          mode: "form",
+          message: scrub(message),
+          requestedSchema: isForumCreation(toolName) ? FORUM_SCHEMA : APPROVAL_SCHEMA,
+        },
         { relatedRequestId: requestId, timeout: timeoutMs, ...(signal ? { signal } : {}) },
       );
       if (result.action !== "accept") return { approved: false, reason: result.action };

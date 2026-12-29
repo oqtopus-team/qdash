@@ -410,9 +410,10 @@ Agent Runtime. Read-only, the remote endpoint is stateless (see
 - **Reviewed writes ask the user through MCP elicitation.** Before a reviewed write runs, the
   server snapshots its validated arguments (`canonicalArgs`), refuses a call QDash would refuse
   (`preApprovalProblems`), fetches the stored plan a `qdash_run_calibration` call names as the
-  caller, and sends the client a form with pi-qdash's review text (`gateDialogMessage`) and one
-  `approve` checkbox, unchecked by default. The write runs once, with exactly the approved
-  arguments and plan, only when the user accepts with `approve: true`. A decline, a cancel,
+  caller, and sends the client a review form with one `approve` checkbox. For new forum posts
+  and replies, the form shows labeled fields and multiline text and requests a checked box
+  on clients that support defaults. All other writes, including edits, start unchecked.
+  The write runs once, with exactly the approved arguments and plan, only when the user accepts with `approve: true`. A decline, a cancel,
   an unchecked box, a timeout (10 minutes), or a cancelled call sends no write to QDash; the
   token check and the plan read for the review may already have reached it.
 - **No elicitation, no reviewed writes.** A client that does not declare form elicitation
