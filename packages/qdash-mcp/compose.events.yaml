@@ -1,0 +1,31 @@
+# Optional overlay for the agent profile. See packages/qdash-mcp/README.md.
+x-inbox: &inbox
+  type: bind
+  source: ${QDASH_EVENT_DIR:?Set QDASH_EVENT_DIR to the private execution inbox}
+  target: /run/qdash-events
+  bind:
+    create_host_path: false
+
+services:
+  api:
+    environment:
+      QDASH_MCP_EVENT_INBOX: /run/qdash-events
+    volumes:
+      - *inbox
+  user-flow-worker:
+    environment:
+      QDASH_MCP_EVENT_INBOX: /run/qdash-events
+    volumes:
+      - *inbox
+  agent-runtime:
+    environment:
+      QDASH_MCP_EVENT_INBOX: /run/qdash-events
+      QDASH_MCP_EVENT_HOST: ${QDASH_EVENT_HOST:-}
+    volumes:
+      - *inbox
+      - type: bind
+        source: ${QDASH_EVENT_KEY:?Set QDASH_EVENT_KEY to the path of the 32-byte encryption key}
+        target: /run/secrets/mcp_event_key
+        read_only: true
+        bind:
+          create_host_path: false

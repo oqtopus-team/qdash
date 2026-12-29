@@ -30,6 +30,51 @@ The server keeps no tool code of its own. It offers the tools of
 [`@oqtopus-team/pi-qdash`](../pi-qdash/), the same definitions and handlers that pi CLI and
 the QDash web Agent run, and serves the pi-qdash skills as MCP resources.
 
+## Execution webhooks
+
+Enable this optional feature on a single Agent Runtime to deliver execution events to
+clients that support [MCP Events](https://modelcontextprotocol.io/seps/3415-events-extension) over webhooks. Use the direct
+`/mcp` or Managed OAuth `/mcp/<project-id>` endpoint. Standalone
+`serve`, and stdio do not deliver these webhooks.
+
+1. Build the API, user-flow worker and Agent Runtime from the same revision. Use a private,
+   local, shared directory for the inbox. In Linux Compose, set its group to the runtime's
+   `bun` GID and mode to `2770` so files inherit that group. The API and worker must be able
+   to create files there and the runtime must be able to read and remove them.
+2. Generate a fresh 32-byte binary key once, for example with
+   `(umask 077 && openssl rand -out /secure/qdash-events.key 32)` at an unused path.
+   Give the runtime user read access. Keep the key separate from the inbox and the state
+   volume. Only the runtime needs the key. Preserve it across restarts.
+3. Set `QDASH_EVENT_DIR` and `QDASH_EVENT_KEY` to the absolute host paths of that directory
+   and key file. The client supplies its HTTPS callback URL when subscribing. Allow outbound
+   HTTPS to the receiver's public IPv4 addresses on port 443. Redirects are refused.
+   Optionally restrict callbacks to one exact hostname with `QDASH_EVENT_HOST` (lowercase,
+   without scheme, port or path). The runtime verifies the receiver by signed challenge.
+4. Add `-f packages/qdash-mcp/compose.events.yaml` after your existing Compose files and use
+   `--profile agent`. For a source checkout, validate the configuration before starting it
+   with `docker compose --profile agent -f compose.yaml -f deploy/compose.build.yaml -f packages/qdash-mcp/compose.events.yaml config -q`.
+5. Refresh the event catalog in the client and check that `events/list` shows `execution.started`,
+   `execution.completed`, `execution.failed` and `execution.cancelled`. Subscribe to events for
+   one test chip. Verify that a normal test execution triggers a start and exactly one
+   terminal event type. Stop monitoring and verify that the next execution stays silent.
+
+The runtime handles `events/subscribe` and `events/unsubscribe` on the authenticated MCP
+endpoint. Optional exact filters are `chip_id` and `flow_name`. Events identify the project,
+execution, chip and flow. One calibration run can contain several executions. Match updates
+by project and execution ID, and deduplicate by event ID. Delivery order can vary.
+
+The runtime checks the shared inbox every second. It encrypts subscription credentials
+(including the bearer token or Access assertion), signing secrets and pending deliveries
+in `mcp-events.enc` under `AGENT_STATE_DIR`. Keep this volume private. Subscriptions
+last at most 24 hours and expire no later than the verified Access assertion. A refresh
+must supply current credentials. The runtime rechecks account and project access before
+delivery. Limits are 64 subscriptions per account and 512 per runtime.
+
+Delivery is best effort. The worker can finish even if the inbox is unavailable. Monitor
+inbox space and logs. Transient delivery failures receive up to five retries. A 410 ends
+the subscription. There is no cursor replay. To disable, stop monitoring first, then
+recreate all three services without the overlay.
+
 ## Ask your agent to set it up
 
 Paste one of these prompts into Claude Code, Codex (CLI or App), OpenCode, or Antigravity, with

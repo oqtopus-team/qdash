@@ -438,6 +438,21 @@ To turn feedback off for everyone, an operator sets `QDASH_MCP_FEEDBACK=0` in `.
 environment of `qdash server start`, and restarts QDash. For a local stdio server or
 pi, set it in the environment that program starts in.
 
+## Monitor execution events
+
+If your administrator enabled execution webhooks on the Agent Runtime, connect an MCP Events
+client that supports webhook delivery to the QDash Remote MCP endpoint.
+
+1. Refresh the event catalog in your client. Check that its events include `execution.started`, `execution.completed`,
+   `execution.failed` and `execution.cancelled`.
+2. Ask your client to monitor a chip or flow in the connected project. For example, “Tell me when
+   an execution starts on chip A. If it fails, read its task results and summarize the failure.
+   Do not rerun it.”
+3. Ask your client to stop monitoring when you finish.
+
+Each execution in a multi-step run can trigger a separate notification. Delivery can be delayed
+or missed. Check the execution in QDash before taking action.
+
 ## Tool call telemetry
 
 The MCP server logs one JSON line per tool call, so an operator can find tools that fail, answer

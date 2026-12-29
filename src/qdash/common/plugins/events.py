@@ -57,6 +57,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Final, Literal
 
 from qdash.common.plugins.errors import PluginTargetError, describe_error
+from qdash.common.plugins.execution_outbox import enqueue_execution
 from qdash.common.plugins.registry import discover_plugins_with_errors, plugin_origin
 from qdash.common.plugins.targets import build_target
 from qdash.plugin_sdk import InterceptDecision
@@ -587,6 +588,7 @@ def get_event_bus() -> EventBus:
 
 def emit_event(event: PluginEvent) -> EventDispatchReport:
     """Deliver ``event`` through the process-wide bus. Never raises ``Exception``."""
+    enqueue_execution(event)
     return _bus.emit(event)
 
 

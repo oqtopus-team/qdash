@@ -152,6 +152,7 @@ export function serverInstructions(
 
 /** How the tools of one server instance reach QDash. */
 export interface McpToolBinding {
+  registerEvents?(server: McpServer): void;
   /** The connection every QDash request of a call uses; `signal`, when given, cancels them. */
   connect(signal?: AbortSignal): Promise<QDashConnection>;
   /** Applied to every text a result carries, so no credential leaves the server. */
@@ -411,10 +412,14 @@ export function createQDashMcpServer(
     },
     {
       capabilities: {
+        ...(binding.registerEvents ? { events: {} } : {}),
         tools: {},
         resources: {},
         prompts: {},
-        extensions: { [SKILLS_EXTENSION]: {} },
+        extensions: {
+          [SKILLS_EXTENSION]: {},
+          ...(binding.registerEvents ? { "io.modelcontextprotocol/events": {} } : {}),
+        },
       },
       instructions: serverInstructions(toolNames, {
         enableWrites: catalog.enableWrites,
@@ -437,6 +442,7 @@ export function createQDashMcpServer(
     codeMode: catalog.enableCodeMode,
   });
   registerSkillResources(mcp, withToolRoutingGuide(resources, toolNames));
+  binding.registerEvents?.(mcp);
   registerSkillsExtension(mcp, resources);
   registerPrompts(mcp, binding.scrub);
   return mcp;

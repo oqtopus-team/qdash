@@ -1,3 +1,5 @@
+import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 
@@ -77,9 +79,25 @@ const MCP_ENABLE_FEEDBACK = feedbackByEnv(process.env);
 // A JSON log line per tool call, without arguments or results; QDASH_MCP_TELEMETRY=0 or false
 // opts out.
 const MCP_ENABLE_TELEMETRY = telemetryByEnv(process.env);
+const eventInbox = process.env.QDASH_MCP_EVENT_INBOX;
+const eventHost = process.env.QDASH_MCP_EVENT_HOST;
 const mcp = QDASH_BASE_URL
   ? createRuntimeMcpHandler({
       baseUrl: QDASH_BASE_URL,
+      ...(eventInbox
+        ? {
+            executionEvents: {
+              inbox: eventInbox,
+              ...(eventHost ? { host: eventHost } : {}),
+              stateFile:
+                process.env.QDASH_MCP_EVENT_STATE ??
+                join(process.env.AGENT_STATE_DIR?.trim() || "/app/state", "mcp-events.enc"),
+              key: readFileSync(
+                process.env.QDASH_MCP_EVENT_KEY_FILE ?? "/run/secrets/mcp_event_key",
+              ),
+            },
+          }
+        : {}),
       enableAccess: Boolean(process.env.QDASH_CF_MCP_AUD?.trim()),
       ...(MCP_WEB_URL_VALID ? { webUrl: QDASH_WEB_URL } : {}),
       ...(MCP_ENVIRONMENT.environment ? { environment: MCP_ENVIRONMENT.environment } : {}),

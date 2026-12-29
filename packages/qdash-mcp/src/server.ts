@@ -37,6 +37,7 @@ import { admittedWhileDraining, readJsonBody } from "./draining.ts";
 import type { CodeModeOptions } from "./code-mode.ts";
 import { MAX_ENVIRONMENT_LENGTH, parseEnvironmentName } from "./instance-identity.ts";
 import { verifiedAuth } from "./invocation.ts";
+import { ExecutionEvents, type EventConfig } from "./execution-events.ts";
 import { createQDashMcpServer } from "./mcp-server.ts";
 import { loadSkillResources, type SkillResources } from "./resources.ts";
 import { McpSessionStore, type McpSession } from "./sessions.ts";
@@ -47,6 +48,7 @@ export const MCP_PATH = "/mcp";
 const DEFAULT_MAX_BODY_BYTES = 4 * 1024 * 1024;
 
 export interface QDashMcpOptions extends QDashUpstream {
+  readonly executionEvents?: EventConfig;
   /** Skill documents to offer as resources (default: pi-qdash's skills directory). */
   readonly skillsDir?: string;
   /** Skills already indexed, such as those a compiled binary embeds; wins over `skillsDir`. */
@@ -182,10 +184,20 @@ function sendRpcError(
 
 /** Build the handler of the MCP endpoint; the tools and skills are indexed once, here. */
 export function createQDashMcpHandler(options: QDashMcpOptions): QDashMcpHandler {
-  return createHandler(options, false);
+  return createHandler(options, false, eventService(options));
 }
 
-function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHandler {
+function eventService(options: QDashMcpOptions) {
+  return options.executionEvents && options.verifyCaller !== false
+    ? new ExecutionEvents(options.executionEvents, options)
+    : undefined;
+}
+
+function createHandler(
+  options: QDashMcpOptions,
+  delegated: boolean,
+  events?: ExecutionEvents,
+): QDashMcpHandler {
   const upstream: QDashUpstream = {
     baseUrl: new URL(options.baseUrl).href.replace(/\/+$/, ""),
     ...(options.fetch ? { fetch: options.fetch } : {}),
@@ -207,6 +219,7 @@ function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHa
       `environment must be one line of at most ${MAX_ENVIRONMENT_LENGTH} characters without control characters`,
     );
   }
+  if (!delegated) events?.start();
   const maxBody = options.maxRequestBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   const log = options.log ?? ((message: string) => console.log(message));
   let active = 0;
@@ -250,6 +263,7 @@ function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHa
     };
     const mcp = createQDashMcpServer(catalog, skills, {
       connect,
+      ...(events ? { registerEvents: (server) => events.register(server, caller) } : {}),
       scrub: (text) => (credential ? credential.scrub(text) : withoutSecret(text, caller)),
       ...(webUrl ? { webUrl } : {}),
       ...(environment ? { environment } : {}),
@@ -455,6 +469,7 @@ function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHa
     },
     async close() {
       if (sweeper) clearInterval(sweeper);
+      if (!delegated) await events?.close();
       await store.closeAll();
       await Promise.all(lastReports);
     },
@@ -484,13 +499,14 @@ function createHandler(options: QDashMcpOptions, delegated: boolean): QDashMcpHa
 export function createRuntimeMcpHandler(
   options: QDashMcpOptions & { enableAccess: boolean },
 ): QDashMcpHandler {
-  const standard = createQDashMcpHandler(options);
+  const events = eventService(options);
+  const standard = createHandler(options, false, events);
   const host = options.webUrl
     ?.match(/^https:\/\/([a-z0-9-]+(?:\.[a-z0-9-]+)+)\/?$/i)?.[1]
     ?.toLowerCase();
   const access =
     options.enableAccess && host
-      ? createHandler({ ...options, verifyCaller: true }, true)
+      ? createHandler({ ...options, verifyCaller: true }, true, events)
       : undefined;
   return {
     get active() {
