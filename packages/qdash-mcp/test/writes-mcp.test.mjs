@@ -285,16 +285,56 @@ test("a reviewed write runs once, only after the user approves it through elicit
     assert.equal(result.isError, undefined, textOf(result));
     assert.equal(elicit.asked.length, 1);
     const [asked] = elicit.asked;
-    assert.match(asked.message, /qdash_create_forum_post will create or modify data in QDash/);
-    assert.match(asked.message, /"title": "Rabi drift"/);
+    assert.match(asked.message, /Publish a forum post/);
+    assert.match(asked.message, /Title: Rabi drift\n\nContent\nQ0 drifted/);
     assert.deepEqual(asked.requestedSchema.required, ["approve"]);
-    assert.equal(asked.requestedSchema.properties.approve.default, false);
+    assert.equal(asked.requestedSchema.properties.approve.default, true);
     const sent = writes().slice(before);
     assert.deepEqual(
       sent.map((request) => [request.method, request.path]),
       [["POST", "/forum/posts"]],
     );
     assert.deepEqual(JSON.parse(sent[0].body), { title: "Rabi drift", content: "Q0 drifted" });
+  } finally {
+    await close();
+  }
+});
+
+test("forum approval preserves multiline replies and extra fields, and leaves edits unchecked", async () => {
+  const elicit = elicitations(() => ({ action: "decline" }));
+  const { client, close } = await connectInMemory({ elicit });
+  try {
+    const before = writes().length;
+    const content = "Q7 の測定結果\n2nd line";
+    await client.callTool({
+      name: "qdash_create_forum_post",
+      arguments: { request: { parent_id: "p1", chip_id: "C1", content, labels: ["test"] } },
+    });
+    await client.callTool({
+      name: "qdash_create_forum_evidence_reply",
+      arguments: {
+        parentPostId: "p1",
+        taskId: "t1",
+        interpretation: content,
+        includeFigures: false,
+      },
+    });
+    await client.callTool({
+      name: "qdash_update_forum_post",
+      arguments: { postId: "p1", request: { content } },
+    });
+    const [reply, evidence] = elicit.asked;
+    assert.deepEqual(
+      elicit.asked.map((form) => form.requestedSchema.properties.approve.default),
+      [true, true, false],
+    );
+    assert.match(
+      reply.message,
+      /Publish a forum reply.*Chip: C1.*Parent post: p1.*"labels".*"test"/s,
+    );
+    assert.match(evidence.message, /Parent post: p1.*Task: t1.*Include figures: false/s);
+    for (const form of [reply, evidence]) assert.ok(form.message.endsWith(content));
+    assert.equal(writes().length, before);
   } finally {
     await close();
   }
@@ -389,6 +429,7 @@ test("qdash_run_calibration shows the stored plan it runs; problems or an unread
       elicit.asked[0].message,
       /Stored calibration plan plan-ok 'rabi-check' on chip C1/,
     );
+    assert.equal(elicit.asked[0].requestedSchema.properties.approve.default, false);
     assert.match(elicit.asked[0].message, /Review digest digest-1/);
     const started = writes().slice(before);
     assert.equal(started.length, 1);

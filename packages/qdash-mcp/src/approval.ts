@@ -1,14 +1,13 @@
 /**
  * Approval of one reviewed QDash write (`REVIEWED_WRITE_TOOL_NAMES`) by the MCP client's user,
- * asked through MCP elicitation. The steps and texts are pi-qdash's own, as the pi CLI write
- * gate and the QDash web Agent use them:
+ * asked through MCP elicitation. The review shares pi-qdash's checks and formats forum drafts for MCP:
  *
  * 1. the validated arguments are snapshot as canonical JSON (`canonicalArgs`); arguments that
  *    are not plain JSON data are refused;
  * 2. `preApprovalProblems` refuses a call QDash would refuse, before anyone is asked;
  * 3. a call that names a stored calibration plan (`needsApprovalPreview`) fetches that plan as the
  *    caller (`resolveCalibrationPlanPreview`); a plan that cannot be shown is refused;
- * 4. the user sees `gateDialogMessage` for exactly that snapshot and plan, and approves with an
+ * 4. the user reviews the exact snapshot and any stored plan, and approves with an
  *    explicit `approve: true`. A client without form elicitation cannot ask, so the write is
  *    refused: no tool argument or model output ever approves one.
  *
@@ -34,7 +33,9 @@ import { preApprovalProblems } from "@oqtopus-team/pi-qdash/extensions/lib/polic
 
 import { errorCodeOf, type ToolCallErrorCode } from "./telemetry.ts";
 
-/** What the user is asked to approve: one call, described by pi-qdash's review text. */
+import { forumReview, isForumCreation } from "./forum-review.ts";
+
+/** What the user is asked to approve: one call with all its arguments. */
 export interface WriteApprovalRequest {
   readonly toolName: string;
   /** The complete review: what the write does, the plan it runs, and every argument. */
@@ -124,7 +125,9 @@ export async function approveReviewedWrite(
 
   const decision = await options.approve({
     toolName,
-    message: gateDialogMessage(toolName, canonical, preview),
+    message: isForumCreation(toolName)
+      ? forumReview(toolName, JSON.parse(canonical))
+      : gateDialogMessage(toolName, canonical, preview),
     ...(signal ? { signal } : {}),
   });
   if (signal?.aborted) return refused(cancelledApprovalMessage(toolName), "cancelled");
