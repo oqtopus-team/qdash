@@ -54,6 +54,25 @@ const SIGN_IN_CLIENTS = [
     ),
   },
   {
+    id: "opencode",
+    label: "OpenCode",
+    noun: "command",
+    setup: ({ name, url }) => `opencode mcp add ${name} --url ${url}`,
+    instruction: (
+      <>
+        Run in a terminal, then run <code>opencode mcp auth</code> to sign in with your browser.
+      </>
+    ),
+  },
+  {
+    id: "antigravity",
+    label: "Antigravity",
+    noun: "command",
+    setup: ({ name, url }) => `agy mcp add --type http ${name} ${url}`,
+    instruction:
+      "Run in a terminal and approve browser sign-in when Antigravity connects to this server.",
+  },
+  {
     id: "other",
     label: "Other MCP",
     noun: "URL",
@@ -118,7 +137,9 @@ export function McpAccessCard({ status, refresh }: Props) {
   const client = SIGN_IN_CLIENTS.find((item) => item.id === clientId) ?? SIGN_IN_CLIENTS[0];
   const server = mcpServerFor(status.host ?? "", env, projectId);
   const setup = server ? client.setup(server) : "";
-  const conflict = status.linked && !status.matches;
+  // Without a verified email (for example, on a network that bypasses Cloudflare Access) there is
+  // no identity to compare, so an existing link still stands.
+  const conflict = Boolean(status.email) && status.linked && !status.matches;
 
   function selectClient(next: SignInClientId) {
     setClientId(next);
@@ -142,7 +163,11 @@ export function McpAccessCard({ status, refresh }: Props) {
         setCopiedSetup(setup);
         markCopied();
       } catch {
-        setError("Account linked, but copying failed. Select the text above and copy it manually.");
+        setError(
+          status.linked
+            ? "Could not copy. Select the text above and copy it manually."
+            : "Account linked, but copying failed. Select the text above and copy it manually.",
+        );
       }
     } catch (cause) {
       const detail = getApiErrorDetail(cause);
@@ -194,11 +219,10 @@ export function McpAccessCard({ status, refresh }: Props) {
           </p>
         </div>
 
-        {!status.email ? (
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <p>Open QDash through Cloudflare Access and sign in with your approved email.</p>
-            {disconnect}
-          </div>
+        {!status.email && !status.linked ? (
+          <p className="text-sm">
+            Open QDash through Cloudflare Access and sign in with your approved email.
+          </p>
         ) : conflict ? (
           <div className="alert alert-warning alert-soft alert-vertical justify-items-start text-left text-sm sm:alert-horizontal">
             <TriangleAlert className="size-4 shrink-0" aria-hidden="true" />
@@ -210,24 +234,31 @@ export function McpAccessCard({ status, refresh }: Props) {
           </div>
         ) : (
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-box border border-base-300 bg-base-100 px-3 py-2 text-sm">
-            {status.matches && (
+            {status.linked && (
               <span className="badge badge-success badge-soft badge-sm">Linked</span>
             )}
-            <p className="flex min-w-0 flex-wrap items-center gap-x-2">
-              <span className="min-w-0 break-all">{status.email}</span>
-              <ArrowRight className="size-3.5 shrink-0 text-base-content/60" aria-hidden="true" />
-              <span className="sr-only">to QDash account</span>
-              <span className="min-w-0 font-medium break-all">{username}</span>
-            </p>
+            {status.email ? (
+              <p className="flex min-w-0 flex-wrap items-center gap-x-2">
+                <span className="min-w-0 break-all">{status.email}</span>
+                <ArrowRight className="size-3.5 shrink-0 text-base-content/60" aria-hidden="true" />
+                <span className="sr-only">to QDash account</span>
+                <span className="min-w-0 font-medium break-all">{username}</span>
+              </p>
+            ) : (
+              <p className="min-w-0">
+                QDash account <span className="font-medium break-all">{username}</span> is already
+                linked to a Cloudflare account.
+              </p>
+            )}
             {disconnect}
           </div>
         )}
 
-        {status.email &&
+        {(status.linked || Boolean(status.email)) &&
           !conflict &&
           (server ? (
             <>
-              {status.matches && (
+              {status.linked && (
                 <div className="space-y-1">
                   <h3 className="text-base font-semibold">Connect another client</h3>
                   <p className="text-sm">
@@ -236,15 +267,17 @@ export function McpAccessCard({ status, refresh }: Props) {
                   </p>
                 </div>
               )}
-              <ViewSwitch
-                items={SIGN_IN_CLIENTS.map(({ id, label }) => ({ value: id, label }))}
-                value={client.id}
-                onValueChange={selectClient}
-                ariaLabel="Browser sign-in client"
-                size="sm"
-                className="[&_.tab:not(.tab-active)]:text-base-content/80"
-                panelId={panelId}
-              />
+              <div className="overflow-x-auto">
+                <ViewSwitch
+                  items={SIGN_IN_CLIENTS.map(({ id, label }) => ({ value: id, label }))}
+                  value={client.id}
+                  onValueChange={selectClient}
+                  ariaLabel="Browser sign-in client"
+                  size="sm"
+                  className="max-w-none [&_.tab:not(.tab-active)]:text-base-content/80"
+                  panelId={panelId}
+                />
+              </div>
               <div
                 role="tabpanel"
                 id={panelId}
@@ -273,7 +306,7 @@ export function McpAccessCard({ status, refresh }: Props) {
                   />
                   {copied && copiedSetup === setup
                     ? "Copied!"
-                    : status.matches
+                    : status.linked
                       ? `Copy ${client.noun}`
                       : `Link account and copy ${client.noun}`}
                 </button>

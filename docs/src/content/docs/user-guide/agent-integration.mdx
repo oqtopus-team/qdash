@@ -17,7 +17,7 @@ to copy a setup prompt pre-filled with your instance URL and active project ID.
 
 The standard Remote MCP endpoint uses bearer tokens. Administrators can enable
 [Cloudflare Managed OAuth](/user-guide/setup/#enable-remote-mcp-with-cloudflare-access) for browser
-sign-in to MCP clients such as Codex and Claude Code.
+sign-in to MCP clients such as Codex, Claude Code, OpenCode, and Antigravity.
 
 ## Connect with Browser Sign-In (Cloudflare)
 
@@ -25,10 +25,12 @@ If **Settings → Agent Integration** shows **Connect with browser sign-in**, yo
 your browser without creating an API token or service token. You need an existing QDash account and
 access to both Cloudflare applications.
 
-1. Select your project in QDash and confirm the displayed Cloudflare email and QDash account.
-2. Choose **Codex**, **Claude Code**, or **Other MCP**.
+1. Select your project in QDash and confirm the displayed Cloudflare email (if shown) and QDash
+   account.
+2. Choose **Codex**, **Claude Code**, **OpenCode**, **Antigravity**, or **Other MCP**.
 3. Select **Link account and copy command** (or **Link account and copy URL** for **Other MCP**).
-   If your account is already linked, select **Copy command** or **Copy URL**.
+   If your account is already linked, select **Copy command** or **Copy URL** — this remains
+   available even when your current browser session does not pass a Cloudflare Access email header.
 4. Complete the sign-in in your client:
    - **Codex app** — Run the copied command in a terminal to register the server. Complete any
      browser prompts. In the app, open **Settings → MCP Servers**, find the server named in the
@@ -40,6 +42,10 @@ access to both Cloudflare applications.
      from the copied command. Enter the emailed code if prompted.
    - **Claude Code**: Run the command in a terminal, then run `/mcp` in Claude Code to complete
      browser sign-in.
+   - **OpenCode**: Run the command in a terminal, then run `opencode mcp auth` to complete browser
+     sign-in.
+   - **Antigravity**: Run the command in a terminal and approve browser sign-in when Antigravity
+     connects to this server.
    - **Other MCP**: Paste the copied Streamable HTTP URL into any MCP client that supports OAuth.
 5. Verify the connection by reading `qdash://environment` on that server and confirming the project
    before running a single `qdash_list_chips` read.
