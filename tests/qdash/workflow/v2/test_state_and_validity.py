@@ -29,8 +29,8 @@ def test_commits_are_versioned_and_keep_history():
     first, _ = store.commit(FREQ, 5.0, at=0.0, source_op_id="a", ttl_s=10.0)
     second, _ = store.commit(FREQ, 5.1, at=3.0, source_op_id="b")
     assert (first.version, second.version) == (1, 2)
-    assert first.valid_until == 10.0
-    assert second.valid_until is None
+    assert first.expires_at == 10.0
+    assert second.expires_at is None
     assert store.version(FREQ) == 2
     assert store.value(FREQ) == 5.1
     assert [r.source_op_id for r in store.history(FREQ)] == ["a", "b"]

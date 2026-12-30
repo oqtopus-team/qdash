@@ -44,14 +44,23 @@ __all__ = [
 class BatchBuilder:
     """Ops a policy has placed so far, grouped into batches; nothing is admitted yet."""
 
-    def __init__(self, tx: _Tx, profile: HardwareProfile) -> None:
+    def __init__(
+        self, tx: _Tx, profile: HardwareProfile, *, max_batches: int | None = None
+    ) -> None:
         self._tx = tx
         self._profile = profile
+        self._max_batches = max_batches
         self._open: dict[str, list[_Slot]] = {}
+
+    def _may_open(self) -> bool:
+        return self._max_batches is None or len(self._tx.slots) < self._max_batches
 
     def add(self, op: TaskRun, *, fuse: bool = True) -> bool:
         """Place ``op``, into a compatible open batch when ``fuse``; ``False`` if it cannot
         start now next to what is running and what was placed before it.
+
+        No new batch is opened once the caller's ``max_batches`` are open: the caller
+        would not take it.
 
         Raises :class:`RuntimeError` once the transaction is closed (a later
         :meth:`Context.begin`, or the end of the policy's turn).
@@ -66,7 +75,7 @@ class BatchBuilder:
                     return True
                 if self._tx.slot_independent(reason):
                     return False
-        if self._tx.try_place(op, None) is None:
+        if self._may_open() and self._tx.try_place(op, None) is None:
             self._open.setdefault(key, []).append(self._tx.slots[-1])
             return True
         return False
@@ -74,6 +83,16 @@ class BatchBuilder:
     def is_saturated(self) -> bool:
         """No further op can fit: a host resource every op claims is full."""
         return self._tx.is_saturated()
+
+    def is_full(self, *, fuse: bool = True) -> bool:
+        """No further op can be placed: the caller's ``max_batches`` are open and none of
+        them can take another op (fusing is off, or each is at the profile's batch size)."""
+        if self._may_open():
+            return False
+        if not fuse or not self._profile.supports_batching:
+            return True
+        limit = self._profile.max_batch_size
+        return all(len(slot.ops) >= limit for slot in self._tx.slots)
 
     def batches(self) -> tuple[Batch, ...]:
         return tuple(
@@ -87,9 +106,11 @@ class BatchBuilder:
 class Context:
     """Read-only snapshot of the engine at ``now`` for one policy decision."""
 
-    def __init__(self, engine: Engine, now: float) -> None:
+    def __init__(self, engine: Engine, now: float, *, max_batches: int | None = None) -> None:
         self._engine = engine
         self.now = now
+        self.max_batches = max_batches
+        """How many batches the caller will take from this decision (``None``: all)."""
         self._ready: tuple[TaskRun, ...] | None = None
 
     @property
@@ -159,7 +180,9 @@ class Context:
 
     def begin(self) -> BatchBuilder:
         """Start placing ops; a new transaction discards the previous one."""
-        return BatchBuilder(self._engine.begin(self.now), self._engine.profile)
+        return BatchBuilder(
+            self._engine.begin(self.now), self._engine.profile, max_batches=self.max_batches
+        )
 
 
 class Policy(Protocol):
@@ -182,7 +205,7 @@ class PriorityPolicy:
         if tx.is_saturated():
             return ()
         for op in sorted(self.candidates(view), key=lambda o: self.rank(o, view)):
-            if tx.add(op, fuse=self.fuse) and tx.is_saturated():
+            if tx.add(op, fuse=self.fuse) and (tx.is_saturated() or tx.is_full(fuse=self.fuse)):
                 break
         return tx.batches()
 

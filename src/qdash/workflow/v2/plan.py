@@ -67,6 +67,9 @@ class TaskSpec:
     outputs_optional: bool = False
     read_groups: tuple[tuple[str, ...], ...] = ()
     """Reads that are alternatives for one input, in lookup order; see ``TaskRun.alternatives``."""
+    output_writes: tuple[tuple[str, tuple[str, ...]], ...] = ()
+    """Each output's write references, in order (a subset of ``writes``); see
+    ``TaskRun.output_writes``. Empty when the task does not say which output writes what."""
 
     def __post_init__(self) -> None:
         check_ttl(self.default_ttl_s, f"task {self.name!r}")
@@ -257,4 +260,13 @@ def _lower(
         fusable=spec.fusable and len(call.input or {}) == 0,
         optional_writes=writes if spec.outputs_optional else frozenset(),
         alternatives=alternatives,
+        update_params=call.update_params,
+        output_writes=(
+            tuple(
+                (name, tuple(k for ref in refs for k in resolve_param(site, ref)))
+                for name, refs in spec.output_writes
+            )
+            if call.update_params
+            else ()
+        ),
     )

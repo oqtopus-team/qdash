@@ -36,6 +36,7 @@ import hashlib
 import json
 from collections import deque
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from qdash.workflow.v2.crosstalk import ActiveSet, CrosstalkRule, NoCrosstalk
@@ -60,6 +61,7 @@ if TYPE_CHECKING:
     from qdash.workflow.v2.policy import Policy
 
 __all__ = [
+    "UNSUCCESSFUL",
     "Admission",
     "AdmissionError",
     "Engine",
@@ -83,6 +85,7 @@ OpStatus = Literal[
     "ambiguous",
 ]
 TERMINAL: frozenset[str] = frozenset({"committed", "failed", "blocked", "ambiguous"})
+UNSUCCESSFUL: frozenset[str] = frozenset({"failed", "blocked", "ambiguous"})
 IN_FLIGHT: frozenset[str] = frozenset(
     {"hardware", "awaiting_analysis", "analyzing", "awaiting_commit"}
 )
@@ -137,10 +140,23 @@ class Event:
 
 
 class EventLog:
-    """Append-only record of every engine decision, for replay and profiling."""
+    """Append-only record of every engine decision, for replay and profiling.
 
-    def __init__(self) -> None:
-        self._events: list[Event] = []
+    ``max_events`` bounds memory on long runs: only the most recent events are kept, while
+    ``seq`` keeps counting every event ever appended (:attr:`total`). ``None`` keeps all.
+    """
+
+    def __init__(self, *, max_events: int | None = None) -> None:
+        if max_events is not None and (isinstance(max_events, bool) or max_events < 1):
+            raise ValueError(f"max_events must be at least 1, not {max_events}")
+        self.max_events = max_events
+        self._events: deque[Event] = deque(maxlen=max_events)
+        self._seq = 0
+
+    @property
+    def total(self) -> int:
+        """How many events were ever appended, dropped ones included."""
+        return self._seq
 
     def append(
         self,
@@ -150,7 +166,8 @@ class EventLog:
         batch_id: str | None = None,
         detail: str = "",
     ) -> Event:
-        event = Event(len(self._events), time, kind, tuple(op_ids), batch_id, detail)
+        event = Event(self._seq, time, kind, tuple(op_ids), batch_id, detail)
+        self._seq += 1
         self._events.append(event)
         return event
 
@@ -158,6 +175,7 @@ class EventLog:
         return iter(self._events)
 
     def __len__(self) -> int:
+        """How many events are retained."""
         return len(self._events)
 
     def of_kind(self, kind: str) -> tuple[Event, ...]:
@@ -356,6 +374,8 @@ class _OpState:
     bound: dict[ParamKey, int] = field(default_factory=dict)
     bound_values: dict[ParamKey, Any] = field(default_factory=dict)
     outputs: dict[ParamKey, Any] = field(default_factory=dict)
+    persist_failed: bool = False
+    """The result was refused by mandatory persistence: dependents never proceed."""
 
 
 @dataclass
@@ -375,7 +395,7 @@ class _Slot:
     qubits: set[str] = field(default_factory=set)
     targets: int = 0
     acquire_s: float = 0.0
-    valid_until: float = float("inf")
+    expires_at: float = float("inf")
 
 
 def _may_fuse(first: TaskRun, other: TaskRun) -> bool:
@@ -444,9 +464,9 @@ class _Tx:
             if not slot.qubits.isdisjoint(op.qubits):
                 return "same_qubit"
             holder, targets, acquire_s = slot.holder, slot.targets, slot.acquire_s
-            valid_until = slot.valid_until
+            expires_at = slot.expires_at
         else:
-            holder, targets, acquire_s, valid_until = _NEW_HOLDER, 0, 0.0, float("inf")
+            holder, targets, acquire_s, expires_at = _NEW_HOLDER, 0, 0.0, float("inf")
         reason = engine.tracker.check(holder, info.claims)
         if reason is not None:
             engine.remember_blockers(op.op_id, info.claims)
@@ -456,8 +476,8 @@ class _Tx:
             return "future_input"
         targets += info.targets
         acquire_s = max(acquire_s, info.acquire_s)
-        valid_until = min(valid_until, input_until)
-        if valid_until <= self.now + profile.acquire_end_s(targets, acquire_s):
+        expires_at = min(expires_at, input_until)
+        if expires_at <= self.now + profile.acquire_end_s(targets, acquire_s):
             return "stale_input"
         if not engine.crosstalk.admissible(op, engine.active, self.store):
             return "crosstalk"
@@ -470,7 +490,7 @@ class _Tx:
         engine.active.add(op)
         slot.ops.append(op)
         slot.qubits.update(op.qubits)
-        slot.targets, slot.acquire_s, slot.valid_until = targets, acquire_s, valid_until
+        slot.targets, slot.acquire_s, slot.expires_at = targets, acquire_s, expires_at
         self.placed.add(op.op_id)
         return None
 
@@ -506,6 +526,7 @@ class Engine:
     ``fast_paths`` enables two exact shortcuts: skipping ops a running batch is known to
     block until it finishes, and stopping a scan once a host resource every op needs is
     full. Turning it off gives the reference behavior the shortcuts must reproduce.
+    ``max_events`` bounds the :class:`EventLog`.
     """
 
     def __init__(
@@ -517,6 +538,7 @@ class Engine:
         crosstalk: CrosstalkRule | None = None,
         max_attempts: int = 3,
         fast_paths: bool = True,
+        max_events: int | None = None,
     ) -> None:
         self.device = device
         self.profile = profile
@@ -524,7 +546,7 @@ class Engine:
         self.crosstalk: CrosstalkRule = crosstalk if crosstalk is not None else NoCrosstalk()
         self.max_attempts = max_attempts
         self.fast_paths = fast_paths
-        self.events = EventLog()
+        self.events = EventLog(max_events=max_events)
         self.tracker = ResourceTracker({**device.resources, **profile.resource_specs()})
         self.active = ActiveSet()
         self.busy_s: dict[str, float] = {}
@@ -538,6 +560,7 @@ class Engine:
         self._running_holders: dict[str, str] = {}
         self._used_batch_ids: set[str] = set()
         self._analysis_queue: deque[str] = deque()
+        self._unsuccessful: deque[str] = deque()
         self._blocked: dict[str, tuple[str, ...]] = {}
         self._waiters: dict[str, set[str]] = {}
         self._step_rank: dict[str, int] = {}
@@ -768,7 +791,7 @@ class Engine:
         return self.store.value(key) is not None
 
     def input_window(self, op: TaskRun) -> tuple[float, float]:
-        """``(latest valid_from, earliest valid_until)`` of the op's recorded inputs.
+        """``(latest valid_from, earliest expires_at)`` of the op's recorded inputs.
 
         An invalidated input makes the window end at ``-inf``; a missing input (never
         written) is an external value and does not narrow it; a shadowed lower-priority
@@ -782,8 +805,8 @@ class Engine:
             if record.invalidated_by is not None:
                 return start, float("-inf")
             start = max(start, record.valid_from)
-            if record.valid_until is not None:
-                until = min(until, record.valid_until)
+            if record.expires_at is not None:
+                until = min(until, record.expires_at)
         return start, until
 
     def _bound_relevant(self, state: _OpState) -> list[ParamKey]:
@@ -819,7 +842,7 @@ class Engine:
                     continue
                 if record.valid_from > now:
                     return False
-                if record.valid_until is not None and record.valid_until <= horizon:
+                if record.expires_at is not None and record.expires_at <= horizon:
                     return False
         return True
 
@@ -833,7 +856,7 @@ class Engine:
             record = self.store.current(key)
             if record is None:
                 continue
-            expiring = record.valid_until is not None and record.valid_until <= horizon
+            expiring = record.expires_at is not None and record.expires_at <= horizon
             if record.invalidated_by is not None or expiring:
                 found.append(key)
         return tuple(found)
@@ -985,11 +1008,13 @@ class Engine:
         """Ask ``policy`` for batches, admit the admissible ones, and detect stalls.
 
         ``max_batches`` stops after that many batches were admitted (proposals the engine
-        rejects do not count), for a caller that executes one batch at a time.
+        rejects do not count), for a caller that executes one batch at a time. The policy is
+        told the limit, so it stops placing ops once that many batches are full instead of
+        planning batches the caller would discard.
         """
         if max_batches is not None and max_batches < 1:
             raise ValueError("max_batches must be at least 1")
-        view = Context(self, now)
+        view = Context(self, now, max_batches=max_batches)
         try:
             proposed = list(policy.select(view))
         finally:
@@ -1129,13 +1154,32 @@ class Engine:
                 stale.append(key)
         return stale
 
-    def commit(self, op_id: str, now: float) -> bool:
+    def commit(
+        self,
+        op_id: str,
+        now: float,
+        *,
+        persist: Callable[[Mapping[ParamKey, Any]], None] | None = None,
+        task_id: str = "",
+    ) -> bool:
         """Write the op's outputs if every bound input is still the current, non-invalidated
         version; otherwise re-queue it for another measurement, or fail it once it has been
         measured ``max_attempts`` times.
 
         An input that merely expired after acquisition does not void the result: it was
         valid when the backend consumed it, which admission already guaranteed.
+
+        ``persist`` is the mandatory persistence of the result. The commit is prepared
+        first: outputs the store refuses raise ``ValueError`` before ``persist`` is called
+        and leave the op awaiting commit. ``persist`` then receives the frozen values
+        exactly as they will be stored, so it cannot change them, and only after it returns
+        are they published. If it raises, nothing is stored and the op fails as
+        unpersisted: its dependents are blocked whatever its ``on_failure``, so no op ever
+        reads a value that was not persisted; an interrupt then propagates. If the store
+        changed while ``persist`` ran (so the prepared commit no longer holds), the persisted
+        result cannot be stored: the op ends ``ambiguous`` with its dependents blocked, and
+        is never retried, so it is never persisted twice. ``task_id`` is recorded on every
+        stored value.
         """
         state = self._ops[op_id]
         if state.status != "awaiting_commit":
@@ -1153,16 +1197,43 @@ class Engine:
         # invalidate it later. The outputs are written together, so none depends on, or is
         # invalidated by, the old version of a sibling this commit replaces.
         dependencies = {key: state.bound.get(key, 0) for key in self._bound_relevant(state)}
-        invalidated: tuple[ParamKey, ...] = ()
-        if state.outputs:
-            _records, invalidated = self.store.commit_many(
+        prepared = (
+            self.store.prepare_commit_many(
                 state.outputs,
                 at=now,
                 source_op_id=op_id,
                 ttl_s=state.op.validity_ttl_s,
                 dependency_versions=dependencies,
                 tolerance=state.op.tolerance,
+                task_id=task_id,
             )
+            if state.outputs
+            else None
+        )
+        if persist is not None:
+            try:
+                persist(prepared.values if prepared is not None else MappingProxyType({}))
+            except BaseException as err:
+                state.persist_failed = True
+                self.events.append(now, "persist_failed", (op_id,), detail=repr(err))
+                self._finish(op_id, "failed", now, f"persistence failed: {err!r}")
+                if not isinstance(err, Exception):
+                    raise
+                return False
+        invalidated: tuple[ParamKey, ...] = ()
+        if prepared is not None:
+            try:
+                _records, invalidated = self.store.apply_commit(prepared)
+            except ValueError as err:
+                if persist is None:
+                    raise
+                # Persisted, then the store changed under it (``persist`` itself wrote or
+                # invalidated something): the result exists outside but cannot be
+                # published. Never retry it, which would persist it twice.
+                state.persist_failed = True
+                self.events.append(now, "apply_failed", (op_id,), detail=repr(err))
+                self._finish(op_id, "ambiguous", now, f"persisted but not stored: {err}")
+                return False
         detail = repr(sorted(invalidated)) if invalidated else ""
         self._finish(op_id, "committed", now, detail)
         return True
@@ -1219,6 +1290,8 @@ class Engine:
             self._unblock(op_id)
 
     def _satisfies(self, pred: _OpState) -> bool:
+        if pred.persist_failed:
+            return False
         if pred.status == "committed":
             return True
         return pred.status in {"failed", "ambiguous"} and pred.op.on_failure == "continue"
@@ -1233,6 +1306,15 @@ class Engine:
         self._set(state, status)
         rank = self._step_rank[state.op.step_id]
         self._open_in_step[rank] -= 1
+        if status in UNSUCCESSFUL:
+            self._unsuccessful.append(state.op.op_id)
+
+    def drain_unsuccessful(self) -> list[str]:
+        """Ops that ended failed, blocked, or ambiguous since the last drain, in the order
+        they ended: what a caller must report, without scanning every op."""
+        drained = list(self._unsuccessful)
+        self._unsuccessful.clear()
+        return drained
 
     def _finish(self, op_id: str, status: OpStatus, now: float, detail: str = "") -> None:
         work = [(op_id, status, detail)]

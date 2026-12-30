@@ -41,12 +41,19 @@ from qdash.workflow.v2.policy import (
     StepPolicy,
     WavefrontPolicy,
 )
-from qdash.workflow.v2.runner import Runner, RunObserver, RunSummary
-from qdash.workflow.v2.state import ParamStore
+from qdash.workflow.v2.runner import (
+    CommitSink,
+    Runner,
+    RunObserver,
+    RunSummary,
+    TaskResultProvider,
+)
+from qdash.workflow.v2.state import ParamStore, task_id_of
 
 __all__ = [
     "BatchPolicy",
     "CalibrationPlan",
+    "CommitSink",
     "Context",
     "CrosstalkBudget",
     "CrosstalkRule",
@@ -66,10 +73,12 @@ __all__ = [
     "StepPolicy",
     "TargetId",
     "TaskCall",
+    "TaskResultProvider",
     "TaskRun",
     "TaskSpec",
     "WavefrontPolicy",
     "device_from_backend",
     "plan_from_calls",
+    "task_id_of",
     "task_spec_from_base_task",
 ]

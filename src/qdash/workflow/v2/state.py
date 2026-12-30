@@ -1,7 +1,8 @@
 """Versioned calibration facts and the read/write dependencies between ops.
 
 The :class:`ParamStore` keeps every committed value of a ``(site, param)`` key with its version,
-validity window, and the versions of the inputs it was computed from. Overwriting a value by
+runtime validity window, and the versions of the inputs it was computed from (optionally
+only the most recent versions of each key). Overwriting a value by
 more than its tolerance invalidates everything computed from the old one, transitively.
 
 :func:`derive_rw_dependencies` orders ops the way a serial run in submission order would:
@@ -11,6 +12,7 @@ read-after-write, write-after-read, and write-after-write, in time linear in the
 from __future__ import annotations
 
 import math
+from bisect import bisect_left
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol
@@ -33,32 +35,52 @@ __all__ = [
     "ParamStore",
     "ParamStoreView",
     "ParamValue",
+    "PreparedCommit",
     "RefreshOrder",
     "SnapshotValidity",
     "derive_rw_dependencies",
+    "task_id_of",
 ]
 
 
 @dataclass(frozen=True, slots=True)
 class ParamValue:
-    """One committed version of a key, valid from ``valid_from`` until ``valid_until``."""
+    """One committed version of a key, usable from ``valid_from`` until ``expires_at``.
+
+    ``expires_at`` is the runtime calibration TTL the scheduler enforces (``None`` never
+    expires). It is not QDash provenance's ``valid_until``, which records a publication
+    window.
+    """
 
     key: ParamKey
     value: Any
     version: int
     valid_from: float
-    valid_until: float | None
+    expires_at: float | None
     dependency_versions: Mapping[ParamKey, int]
     source_op_id: str
     invalidated_by: str | None = None
     commit_id: int = 0
     """Identifies the commit that wrote this version; sibling outputs of one commit share
     it, and no two commits do, whatever the clock resolution."""
+    task_id: str = ""
+    """The task-result ID the writer gave this commit; empty when it gave none (see
+    :func:`task_id_of`)."""
 
     def is_valid(self, at_time: float) -> bool:
         if self.invalidated_by is not None or at_time < self.valid_from:
             return False
-        return self.valid_until is None or at_time < self.valid_until
+        return self.expires_at is None or at_time < self.expires_at
+
+
+def task_id_of(record: ParamValue) -> str:
+    """The task-result ID a stored value names as its provenance.
+
+    The writer's own ``task_id`` when it gave one; otherwise the op that wrote it and the
+    store's commit, so values one op committed together share it and every other commit,
+    even at the same clock time, gets its own.
+    """
+    return record.task_id or f"{record.source_op_id}#{record.commit_id}"
 
 
 @dataclass(frozen=True)
@@ -89,20 +111,107 @@ def _within(old: Any, new: Any, tolerance: float | None) -> bool:
     return content_key(old) == content_key(new)
 
 
-class ParamStore:
-    """In-memory versioned store of calibration facts."""
+@dataclass(frozen=True)
+class PreparedCommit:
+    """A validated, frozen commit :meth:`ParamStore.apply_commit` can publish.
 
-    def __init__(self) -> None:
+    ``records`` are the new versions as they will be stored; ``previous`` the versions they
+    replace, and ``changed`` whether each replacement exceeds the tolerance.
+    """
+
+    records: Mapping[ParamKey, ParamValue]
+    previous: Mapping[ParamKey, ParamValue | None]
+    changed: Mapping[ParamKey, bool]
+    source_op_id: str
+    commit_id: int
+    base_revision: int
+    """The store revision it was prepared against; any change since voids it."""
+
+    @property
+    def values(self) -> Mapping[ParamKey, Any]:
+        """The frozen values the commit stores, by key."""
+        return MappingProxyType({key: record.value for key, record in self.records.items()})
+
+
+class ParamStore:
+    """In-memory versioned store of calibration facts.
+
+    ``max_history_per_key`` bounds memory on long runs: each key then keeps only its most
+    recent versions (the current one included) plus any version :meth:`pin` holds.
+    ``None`` keeps every version. Validity, tolerance, and invalidation never need an old
+    version, so pruning changes only what :meth:`history` and :meth:`record` can return.
+    """
+
+    def __init__(self, *, max_history_per_key: int | None = None) -> None:
+        if max_history_per_key is not None and (
+            isinstance(max_history_per_key, bool) or max_history_per_key < 1
+        ):
+            raise ValueError(f"max_history_per_key must be at least 1, not {max_history_per_key}")
+        self.max_history_per_key = max_history_per_key
         self._history: dict[ParamKey, list[ParamValue]] = {}
         self._dependents: dict[ParamKey, set[ParamKey]] = {}
+        self._pins: dict[ParamKey, dict[int, int]] = {}
         self._commits = 0
+        self._revision = 0
+        self._task_ids: set[str] = set()
+
+    @property
+    def revision(self) -> int:
+        """Counts every change to the store: a commit or an invalidation."""
+        return self._revision
+
+    def has_task_id(self, task_id: str) -> bool:
+        """Whether ``task_id`` names a record ever committed here, pruned ones included: its
+        explicit ``task_id`` or, without one, the ID :func:`task_id_of` derives for it."""
+        return task_id in self._task_ids
+
+    @property
+    def next_commit_id(self) -> int:
+        """The ``commit_id`` the next commit will get."""
+        return self._commits + 1
 
     def current(self, key: ParamKey) -> ParamValue | None:
         history = self._history.get(key)
         return None if history is None else history[-1]
 
     def history(self, key: ParamKey) -> tuple[ParamValue, ...]:
+        """The retained versions of ``key``, oldest first."""
         return tuple(self._history.get(key, ()))
+
+    def record(self, key: ParamKey, version: int) -> ParamValue | None:
+        """Version ``version`` of ``key``, or ``None`` if it never existed or was pruned."""
+        history = self._history.get(key, [])
+        index = bisect_left(history, version, key=lambda r: r.version)
+        if index < len(history) and history[index].version == version:
+            return history[index]
+        return None
+
+    def pin(self, key: ParamKey, version: int) -> None:
+        """Keep version ``version`` of ``key`` through pruning until :meth:`unpin`."""
+        pins = self._pins.setdefault(key, {})
+        pins[version] = pins.get(version, 0) + 1
+
+    def unpin(self, key: ParamKey, version: int) -> None:
+        pins = self._pins.get(key)
+        if pins is None or version not in pins:
+            return
+        pins[version] -= 1
+        if pins[version] <= 0:
+            del pins[version]
+            if not pins:
+                del self._pins[key]
+            self._prune(key)
+
+    def _prune(self, key: ParamKey) -> None:
+        limit = self.max_history_per_key
+        history = self._history.get(key)
+        if limit is None or history is None or len(history) <= limit:
+            return
+        pinned = self._pins.get(key, {})
+        cut = len(history) - limit
+        self._history[key] = [
+            record for i, record in enumerate(history) if i >= cut or record.version in pinned
+        ]
 
     def version(self, key: ParamKey) -> int:
         record = self.current(key)
@@ -128,6 +237,7 @@ class ParamStore:
         ttl_s: float | None = None,
         dependency_versions: Mapping[ParamKey, int] | None = None,
         tolerance: float | None = None,
+        task_id: str = "",
     ) -> tuple[ParamValue, tuple[ParamKey, ...]]:
         """Write a new version; returns it and the keys this overwrite invalidated.
 
@@ -143,6 +253,7 @@ class ParamStore:
             ttl_s=ttl_s,
             dependency_versions=dependency_versions,
             tolerance=tolerance,
+            task_id=task_id,
         )
         return records[key], invalidated
 
@@ -155,13 +266,14 @@ class ParamStore:
         ttl_s: float | None = None,
         dependency_versions: Mapping[ParamKey, int] | None = None,
         tolerance: float | None = None,
+        task_id: str = "",
     ) -> tuple[dict[ParamKey, ParamValue], tuple[ParamKey, ...]]:
         """Write several values produced together by one op, as one atomic step.
 
         Every value is frozen and checked first (a bool, a non-finite or non-real number, or
         a string parsing to one is refused at any depth), and every tolerance decision is
         made, before anything changes: a failure leaves the store exactly as it was. All the
-        new records share one fresh ``commit_id``.
+        new records share one fresh ``commit_id`` and the writer's ``task_id``.
 
         The new records depend on ``dependency_versions`` minus the keys written here: an
         op's outputs come from its inputs as they were before it ran, never from the old
@@ -175,6 +287,38 @@ class ParamStore:
         invalidated by another key of the same commit; a key replaced beyond it invalidates
         its dependents, transitively, as :meth:`commit` does. Returns the new records and
         the keys invalidated.
+
+        This is :meth:`prepare_commit_many` followed at once by :meth:`apply_commit`.
+        """
+        return self.apply_commit(
+            self.prepare_commit_many(
+                values,
+                at=at,
+                source_op_id=source_op_id,
+                ttl_s=ttl_s,
+                dependency_versions=dependency_versions,
+                tolerance=tolerance,
+                task_id=task_id,
+            )
+        )
+
+    def prepare_commit_many(
+        self,
+        values: Mapping[ParamKey, Any],
+        *,
+        at: float,
+        source_op_id: str,
+        ttl_s: float | None = None,
+        dependency_versions: Mapping[ParamKey, int] | None = None,
+        tolerance: float | None = None,
+        task_id: str = "",
+    ) -> PreparedCommit:
+        """Validate, freeze, and build the commit :meth:`commit_many` would make, without
+        changing the store.
+
+        The prepared records hold the frozen values exactly as they will be stored, so a
+        caller may persist them first: nothing it does to them can change what is stored.
+        Raises ``ValueError`` (nothing changed) for a value the store refuses.
         """
         check_ttl(ttl_s, f"commit of {sorted(values)!r}")
         frozen = {key: freeze_value(values[key]) for key in sorted(values)}
@@ -195,26 +339,55 @@ class ParamStore:
                 value=value,
                 version=(before.version if before is not None else 0) + 1,
                 valid_from=at,
-                valid_until=None if ttl_s is None else at + ttl_s,
+                expires_at=None if ttl_s is None else at + ttl_s,
                 dependency_versions=deps,
                 source_op_id=source_op_id,
                 commit_id=commit_id,
+                task_id=task_id,
             )
             for (key, value), before in zip(frozen.items(), previous.values(), strict=True)
         }
-        self._commits = commit_id
+        return PreparedCommit(
+            records=MappingProxyType(records),
+            previous=MappingProxyType(previous),
+            changed=MappingProxyType(changed),
+            source_op_id=source_op_id,
+            commit_id=commit_id,
+            base_revision=self._revision,
+        )
+
+    def apply_commit(
+        self, prepared: PreparedCommit
+    ) -> tuple[dict[ParamKey, ParamValue], tuple[ParamKey, ...]]:
+        """Publish a commit :meth:`prepare_commit_many` built, then run its invalidations.
+
+        Raises ``ValueError`` (nothing changed) when the store moved on since it was
+        prepared: another commit or any invalidation came first, so its versions, the
+        validity of what it depends on, and its tolerance decisions no longer hold.
+        """
+        records = dict(prepared.records)
+        stale = (
+            prepared.base_revision != self._revision or prepared.commit_id != self._commits + 1
+        ) or any(self.current(key) is not before for key, before in prepared.previous.items())
+        if stale:
+            raise ValueError(f"commit of {sorted(records)!r} was prepared on an older store")
+        source_op_id = prepared.source_op_id
+        self._commits = prepared.commit_id
+        self._revision += 1
         for key, record in records.items():
-            before = previous[key]
+            before = prepared.previous[key]
             if before is not None:
                 for dep in before.dependency_versions:
                     self._dependents.get(dep, set()).discard(key)
             self._history.setdefault(key, []).append(record)
-            for dep in deps:
+            self._task_ids.add(task_id_of(record))
+            self._prune(key)
+            for dep in record.dependency_versions:
                 self._dependents.setdefault(dep, set()).add(key)
         protected = frozenset(records)
         invalidated: list[ParamKey] = []
         for key, record in records.items():
-            if changed[key]:
+            if prepared.changed[key]:
                 invalidated.extend(
                     self._invalidate_dependents(key, record.version, source_op_id, protected)
                 )
@@ -226,6 +399,7 @@ class ParamStore:
         if record is None or record.invalidated_by is not None:
             return ()
         self._history[key][-1] = replace(record, invalidated_by=by)
+        self._revision += 1
         return (key, *self._invalidate_dependents(key, record.version + 1, by))
 
     def _invalidate_dependents(
@@ -252,6 +426,7 @@ class ParamStore:
                 if record.dependency_versions.get(source, version) >= version:
                     continue
                 self._history[dependent][-1] = replace(record, invalidated_by=by)
+                self._revision += 1
                 hit.append(dependent)
                 stack.append((dependent, record.version + 1))
         return tuple(hit)

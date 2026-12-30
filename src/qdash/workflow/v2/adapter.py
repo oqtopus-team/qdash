@@ -8,7 +8,9 @@ backend's wiring into a :class:`Device`, and a step's task calls into a
 
 Store keys are ``(target, parameter)``: an input with ``qid_role="control"`` on coupling
 ``"0-1"`` reads ``("0", name)``; a ``"self"`` or ``"coupling"`` input reads the target
-itself. Inputs use their stored ``parameter_name`` when one is declared.
+itself. Inputs use their stored ``parameter_name`` when one is declared. An output is
+stored under every calibration parameter name it publishes (``publish_targets``, else its
+own name), on the qubit its ``qid_role`` names, as V1 publishes it.
 """
 
 from __future__ import annotations
@@ -29,10 +31,13 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk.wiring import WiringIR
 
 __all__ = [
+    "check_publish_collisions",
     "device_from_backend",
     "input_refs",
     "output_ref",
+    "output_refs",
     "plan_from_calls",
+    "published_names",
     "task_spec_from_base_task",
 ]
 
@@ -58,8 +63,72 @@ def input_refs(task_cls: type[BaseTask], name: str) -> tuple[str, ...]:
 
 
 def output_ref(task_cls: type[BaseTask], name: str) -> str:
-    """The plan parameter reference of output ``name`` of ``task_cls``."""
+    """The plan parameter reference of output ``name`` of ``task_cls`` under its own name,
+    whatever it publishes; see :func:`output_refs` for what is stored."""
     return _ref(task_cls.output_spec[name].qid_role, name)
+
+
+def _check_published_name(task_name: str, output: str, target: object) -> str:
+    if not isinstance(target, str) or not target.strip():
+        raise ValueError(f"{task_name}.{output} publishes an empty parameter name: {target!r}")
+    if "." in target:
+        # Scoping is the output's qid_role; a dotted name would alias another scope's key.
+        raise ValueError(
+            f"{task_name}.{output} publishes {target!r}: a parameter name cannot contain "
+            "'.'; declare the qubit with qid_role instead"
+        )
+    return target
+
+
+def published_names(task_cls: type[BaseTask], name: str) -> tuple[str, ...]:
+    """The calibration parameter names output ``name`` publishes, in declared order: its
+    ``publish_targets``, else its own name. An undeclared output publishes as itself.
+
+    Repeats are kept, so :func:`check_publish_collisions` refuses them as V1 does.
+
+    Raises:
+        ValueError: A declared name is empty or contains ``.`` (scope syntax, which
+            :func:`output_refs` derives from ``qid_role`` alone).
+    """
+    spec = task_cls.output_spec.get(name)
+    if spec is None:
+        return (name,)
+    targets = tuple(spec.publish_targets) or (name,)
+    return tuple(_check_published_name(task_cls.name, name, target) for target in targets)
+
+
+def output_refs(task_cls: type[BaseTask], name: str) -> tuple[str, ...]:
+    """The plan parameter references output ``name`` of ``task_cls`` is stored under: one
+    per published name, scoped to the output's ``qid_role``.
+
+    Raises:
+        ValueError: ``name`` is not a declared output (so it has nowhere to be stored), or
+            a published name is invalid (see :func:`published_names`).
+    """
+    spec = task_cls.output_spec.get(name)
+    if spec is None:
+        raise ValueError(f"output {name!r} is not declared in {task_cls.name}.output_spec")
+    return tuple(_ref(spec.qid_role, target) for target in published_names(task_cls, name))
+
+
+def check_publish_collisions(task_name: str, published: Mapping[str, Iterable[str]]) -> None:
+    """Refuse a calibration parameter name published twice, as V1 does.
+
+    ``published`` maps each output to the names it publishes. Like V1's
+    ``expand_publish_targets``, the check is by name, whichever qubit each output is stored
+    on, and a name one output lists twice is refused too.
+
+    Raises:
+        ValueError: A name is published more than once.
+    """
+    owners: dict[str, str] = {}
+    for output, names in published.items():
+        for target in names:
+            owner = owners.get(target)
+            if owner is not None:
+                detail = f"{owner!r} twice" if owner == output else f"{owner!r} and {output!r}"
+                raise ValueError(f"Multiple outputs publish to '{target}' in {task_name}: {detail}")
+            owners[target] = output
 
 
 def task_spec_from_base_task(
@@ -72,7 +141,12 @@ def task_spec_from_base_task(
 
     A task without a batch runner is marked not fusable, so the engine never puts two of its
     targets in one hardware call. Outputs are optional: a task may accept only some of its
-    declared outputs, and the ones it leaves out are not stored.
+    declared outputs, and the ones it leaves out are not stored. Each output writes every
+    name it publishes (see :func:`output_refs`).
+
+    Raises:
+        ValueError: The task is not a qubit or coupling task, is MUX-level, or two of its
+            outputs publish the same calibration parameter name.
     """
     if task_cls.task_type not in (TaskTypes.QUBIT, TaskTypes.COUPLING):
         raise ValueError(
@@ -80,6 +154,13 @@ def task_spec_from_base_task(
         )
     if task_cls.is_mux_level:
         raise ValueError(f"{task_cls.name}: MUX-level fan-out is not supported in V2 yet")
+    check_publish_collisions(
+        task_cls.name, {name: published_names(task_cls, name) for name in task_cls.output_spec}
+    )
+    writes = [ref for name in task_cls.output_spec for ref in output_refs(task_cls, name)]
+    repeated = sorted({ref for ref in writes if writes.count(ref) > 1})
+    if repeated:
+        raise ValueError(f"{task_cls.name}: outputs resolve to the same parameter {repeated}")
     return TaskSpec(
         name=task_cls.name,
         reads=tuple(
@@ -90,7 +171,8 @@ def task_spec_from_base_task(
         read_groups=tuple(
             refs for name in task_cls.input_spec if (refs := input_refs(task_cls, name))
         ),
-        writes=tuple(output_ref(task_cls, name) for name in task_cls.output_spec),
+        writes=tuple(writes),
+        output_writes=tuple((name, output_refs(task_cls, name)) for name in task_cls.output_spec),
         roles=("drive", "readout"),
         default_ttl_s=default_ttl_s,
         mode=mode,

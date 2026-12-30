@@ -342,6 +342,8 @@ class TaskRun:
     calls on the same target within a step), so ``on_failure="stop"`` skips them in order.
     ``fusable=False`` keeps the op in a hardware call of its own (a task without a batch
     runner). ``optional_writes`` are declared writes a successful analysis may leave out.
+    ``update_params=False`` marks a measurement-only call: it writes nothing (``writes`` must
+    be empty), and its results are reported without being stored.
 
     Every op except a barrier needs at least one site and one role, so that the device model
     can tell what it touches.
@@ -373,6 +375,11 @@ class TaskRun:
     alternatives: tuple[tuple[ParamKey, ...], ...] = ()
     """Groups of reads that stand for one input looked up in order (a stored name, then its
     aliases): only the first key that has a value counts for validity."""
+    update_params: bool = True
+    output_writes: tuple[tuple[str, tuple[ParamKey, ...]], ...] = ()
+    """Which keys each output writes, as planned (empty: not recorded). A runner refuses a
+    result whose outputs would write anything else, so a declaration changed after
+    planning fails instead of moving or dropping a write."""
     qubits: tuple[str, ...] = field(init=False, repr=False, hash=False, compare=False)
     """Distinct qubits of every site, in order (derived from ``sites``)."""
     run_key: str = field(init=False, repr=False)
@@ -387,6 +394,10 @@ class TaskRun:
             raise ValueError(f"op {self.op_id!r}: tolerance must be >= 0")
         qubits = tuple(dict.fromkeys(q for site in self.sites for q in site_qubits(site)))
         object.__setattr__(self, "qubits", qubits)
+        if not self.update_params and (self.writes or self.output_writes):
+            raise ValueError(f"op {self.op_id!r}: a measurement-only op cannot write")
+        if not {key for _name, keys in self.output_writes for key in keys} <= self.writes:
+            raise ValueError(f"op {self.op_id!r}: output writes must be declared writes")
         if not self.optional_writes <= self.writes:
             raise ValueError(f"op {self.op_id!r}: optional writes must be declared writes")
         if not {key for group in self.alternatives for key in group} <= self.reads:
@@ -428,6 +439,8 @@ class TaskRun:
             "fusable": self.fusable,
             "optional_writes": sorted(self.optional_writes),
             "alternatives": [list(group) for group in self.alternatives],
+            "update_params": self.update_params,
+            "output_writes": [[name, list(keys)] for name, keys in self.output_writes],
         }
 
 
