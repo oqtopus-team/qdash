@@ -27,6 +27,7 @@ from qdash.api.dependencies import (
     get_forum_service,
     get_knowledge_draft_store,
     get_mcp_usage_service,
+    get_plugin_hook_service,
     get_project_import_service,
     get_project_service,
     get_provenance_service,
@@ -53,6 +54,7 @@ from qdash.api.services.forum import ForumService
 from qdash.api.services.forum.agent_feedback import AgentFeedbackForumService
 from qdash.api.services.knowledge_draft_service import KnowledgeDraftStore
 from qdash.api.services.mcp_usage import McpUsageService
+from qdash.api.services.plugin_hook_service import PluginHookService
 from qdash.api.services.project_import import ProjectImportService
 from qdash.api.services.project_service import ProjectService
 from qdash.api.services.provenance import ProvenanceService
@@ -85,6 +87,7 @@ FlowServiceDep = Annotated[FlowService, Depends(get_flow_service)]
 ForumServiceDep = Annotated[ForumService, Depends(get_forum_service)]
 KnowledgeDraftStoreDep = Annotated[KnowledgeDraftStore, Depends(get_knowledge_draft_store)]
 McpUsageServiceDep = Annotated[McpUsageService, Depends(get_mcp_usage_service)]
+PluginHookServiceDep = Annotated[PluginHookService, Depends(get_plugin_hook_service)]
 ProjectImportServiceDep = Annotated[ProjectImportService, Depends(get_project_import_service)]
 ProjectServiceDep = Annotated[ProjectService, Depends(get_project_service)]
 ProvenanceServiceDep = Annotated[ProvenanceService, Depends(get_provenance_service)]

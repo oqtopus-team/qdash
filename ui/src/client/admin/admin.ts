@@ -38,13 +38,16 @@ import type {
   HTTPValidationError,
   ListAllProjectsParams,
   ListAllUsersParams,
+  ListPluginHooksResponse,
   McpUsageSummaryResponse,
   McpUsageTimeseriesResponse,
   MemberItem,
+  PluginHookSetting,
   QdashApiSchemasAdminMemberListResponse,
   QdashApiSchemasAdminProjectListResponse,
   ReconcileExecutionLockResponse,
   SuccessResponse,
+  UpdatePluginHookRequest,
   UpdateUserRequest,
   UserDetailResponse,
   UserListResponse
@@ -1376,3 +1379,237 @@ export function useGetAdminMcpUsageTimeseries<TData = Awaited<ReturnType<typeof 
 
   return withQueryKey(query, queryOptions.queryKey);
 }
+
+
+
+
+
+
+/**
+ * List the event hooks of the enabled plugins with their runtime delivery settings.
+ * @summary List plugin hook delivery settings
+ */
+export const listAdminPluginHooks = (
+
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ListPluginHooksResponse>(
+      {url: `/admin/plugins/hooks`, method: 'GET', signal
+    },
+      options);
+    }
+
+
+
+
+export const getListAdminPluginHooksQueryKey = () => {
+    return [
+    `/admin/plugins/hooks`
+    ] as const;
+    }
+
+
+export const getListAdminPluginHooksQueryOptions = <TData = Awaited<ReturnType<typeof listAdminPluginHooks>>, TError = Detail | void>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminPluginHooks>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListAdminPluginHooksQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listAdminPluginHooks>>> = ({ signal }) => listAdminPluginHooks(requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listAdminPluginHooks>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListAdminPluginHooksQueryResult = NonNullable<Awaited<ReturnType<typeof listAdminPluginHooks>>>
+export type ListAdminPluginHooksQueryError = Detail | void
+
+
+export function useListAdminPluginHooks<TData = Awaited<ReturnType<typeof listAdminPluginHooks>>, TError = Detail | void>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminPluginHooks>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAdminPluginHooks>>,
+          TError,
+          Awaited<ReturnType<typeof listAdminPluginHooks>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAdminPluginHooks<TData = Awaited<ReturnType<typeof listAdminPluginHooks>>, TError = Detail | void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminPluginHooks>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listAdminPluginHooks>>,
+          TError,
+          Awaited<ReturnType<typeof listAdminPluginHooks>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListAdminPluginHooks<TData = Awaited<ReturnType<typeof listAdminPluginHooks>>, TError = Detail | void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminPluginHooks>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary List plugin hook delivery settings
+ */
+
+export function useListAdminPluginHooks<TData = Awaited<ReturnType<typeof listAdminPluginHooks>>, TError = Detail | void>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listAdminPluginHooks>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListAdminPluginHooksQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Replace the hook's runtime delivery settings; an omitted optional field is cleared.
+ *
+ * This API process applies them at once, and other processes within a few seconds. They only
+ * narrow what the hook receives: credentials and the plugin's own event filter stay in its
+ * deployment configuration.
+ * @summary Set the delivery settings of a plugin hook
+ */
+export const updateAdminPluginHook = (
+    pluginId: string,
+    hookName: string,
+    updatePluginHookRequest: UpdatePluginHookRequest,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<PluginHookSetting>(
+      {url: `/admin/plugins/${pluginId}/hooks/${hookName}`, method: 'PUT',
+      headers: {'Content-Type': 'application/json', },
+      data: updatePluginHookRequest, signal
+    },
+      options);
+    }
+
+
+
+
+export const getUpdateAdminPluginHookMutationOptions = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAdminPluginHook>>, TError,{pluginId: string;hookName: string;data: UpdatePluginHookRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof updateAdminPluginHook>>, TError,{pluginId: string;hookName: string;data: UpdatePluginHookRequest}, TContext> => {
+
+const mutationKey = ['updateAdminPluginHook'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof updateAdminPluginHook>>, {pluginId: string;hookName: string;data: UpdatePluginHookRequest}> = (props) => {
+          const {pluginId,hookName,data} = props ?? {};
+
+          return  updateAdminPluginHook(pluginId,hookName,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type UpdateAdminPluginHookMutationResult = NonNullable<Awaited<ReturnType<typeof updateAdminPluginHook>>>
+    export type UpdateAdminPluginHookMutationBody = UpdatePluginHookRequest
+    export type UpdateAdminPluginHookMutationError = Detail | HTTPValidationError
+
+    /**
+ * @summary Set the delivery settings of a plugin hook
+ */
+export const useUpdateAdminPluginHook = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof updateAdminPluginHook>>, TError,{pluginId: string;hookName: string;data: UpdatePluginHookRequest}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof updateAdminPluginHook>>,
+        TError,
+        {pluginId: string;hookName: string;data: UpdatePluginHookRequest},
+        TContext
+      > => {
+      return useMutation(getUpdateAdminPluginHookMutationOptions(options), queryClient);
+    }
+    /**
+ * Remove the hook's runtime override, if any, and return its default settings.
+ * @summary Reset the delivery settings of a plugin hook
+ */
+export const resetAdminPluginHook = (
+    pluginId: string,
+    hookName: string,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<PluginHookSetting>(
+      {url: `/admin/plugins/${pluginId}/hooks/${hookName}`, method: 'DELETE', signal
+    },
+      options);
+    }
+
+
+
+
+export const getResetAdminPluginHookMutationOptions = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetAdminPluginHook>>, TError,{pluginId: string;hookName: string}, TContext>, request?: SecondParameter<typeof customInstance>}
+): UseMutationOptions<Awaited<ReturnType<typeof resetAdminPluginHook>>, TError,{pluginId: string;hookName: string}, TContext> => {
+
+const mutationKey = ['resetAdminPluginHook'];
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof resetAdminPluginHook>>, {pluginId: string;hookName: string}> = (props) => {
+          const {pluginId,hookName} = props ?? {};
+
+          return  resetAdminPluginHook(pluginId,hookName,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ResetAdminPluginHookMutationResult = NonNullable<Awaited<ReturnType<typeof resetAdminPluginHook>>>
+
+    export type ResetAdminPluginHookMutationError = Detail | HTTPValidationError
+
+    /**
+ * @summary Reset the delivery settings of a plugin hook
+ */
+export const useResetAdminPluginHook = <TError = Detail | HTTPValidationError,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof resetAdminPluginHook>>, TError,{pluginId: string;hookName: string}, TContext>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof resetAdminPluginHook>>,
+        TError,
+        {pluginId: string;hookName: string},
+        TContext
+      > => {
+      return useMutation(getResetAdminPluginHookMutationOptions(options), queryClient);
+    }

@@ -167,6 +167,7 @@ identify occurrences within a sequence, not globally across the Run.
 | `agent_feedback_quota` | `AgentFeedbackQuotaDocument` (rate limit, one per project and user, deleted a day after the last report) | `workspace/agent_feedback_quota.py` |
 | `mcp_tool_usage_bucket` | `McpToolUsageBucketDocument` (counts of MCP tool calls, one per project, UTC hour, tool, source, server version, and client; deleted after 90 days) | `workspace/mcp_usage.py` |
 | `notification` | `NotificationDocument` | `workspace/notification.py` |
+| `plugin_hook_settings` | `PluginHookSettingDocument` (runtime delivery override, one per plugin hook; holds no secrets) | `workspace/plugin_hook_setting.py` |
 | `agent_chat_session` | `AgentChatSessionDocument` | `workspace/agent_chat_session.py` |
 | `agent_chat_turn` | `AgentChatTurnDocument` (insert-once, one per user, session, and request ID) | `workspace/agent_chat_turn.py` |
 | `agent_chat_share` | `AgentChatShareDocument` (read-only project snapshot) | `workspace/agent_chat_share.py` |

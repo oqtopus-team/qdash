@@ -6279,6 +6279,58 @@ class PluginAgentToolInfo(BaseModel):
     """
 
 
+class PluginHookSetting(BaseModel):
+    """
+    An event hook of an enabled plugin and the runtime settings that filter its events.
+    """
+
+    plugin_id: Annotated[str, Field(title="Plugin Id")]
+    """
+    ID of the plugin that declares the hook
+    """
+    plugin_name: Annotated[str, Field(title="Plugin Name")]
+    hook_name: Annotated[str, Field(title="Hook Name")]
+    """
+    Hook name, unique within the plugin
+    """
+    subscribed_events: Annotated[list[str], Field(title="Subscribed Events")]
+    """
+    Event types the hook declares; every event type QDash emits when it subscribes to all
+    """
+    subscribes_to_all: Annotated[bool, Field(title="Subscribes To All")]
+    """
+    Whether the hook receives every event type
+    """
+    enabled: Annotated[bool, Field(title="Enabled")]
+    """
+    Whether events are delivered at all; true by default
+    """
+    muted_until: Annotated[AwareDatetime | None, Field(title="Muted Until")]
+    """
+    When a temporary mute ends, possibly in the past; null when none was set
+    """
+    is_muted: Annotated[bool, Field(title="Is Muted")]
+    """
+    Whether muted_until is still in the future
+    """
+    events: Annotated[list[str] | None, Field(title="Events")]
+    """
+    Only event types delivered; null leaves the choice to the plugin
+    """
+    is_overridden: Annotated[bool, Field(title="Is Overridden")]
+    """
+    Whether a runtime override is stored
+    """
+    updated_at: Annotated[AwareDatetime | None, Field(title="Updated At")]
+    """
+    When the override last changed
+    """
+    updated_by: Annotated[str | None, Field(title="Updated By")]
+    """
+    Username of who last changed the override
+    """
+
+
 class Status16(StrEnum):
     """
     enabled; disabled in config/app/plugins.yaml; built for an SDK contract this QDash cannot honor; missing a module it needs; or failing to load otherwise
@@ -9054,6 +9106,25 @@ class UpdateChipRequest(BaseModel):
     )
     topology_id: Annotated[str | None, Field(title="Topology Id")] = None
     activity_status: Annotated[ActivityStatus | None, Field(title="Activity Status")] = None
+
+
+class UpdatePluginHookRequest(BaseModel):
+    """
+    The complete new settings of a hook; an omitted optional field is cleared.
+    """
+
+    enabled: Annotated[bool, Field(title="Enabled")]
+    """
+    False stops every delivery to the hook
+    """
+    muted_until: Annotated[AwareDatetime | None, Field(title="Muted Until")] = None
+    """
+    Deliver nothing before this time, given with a UTC offset; null unmutes
+    """
+    events: Annotated[list[str] | None, Field(title="Events")] = None
+    """
+    Deliver only these event types, which the hook must subscribe to; an empty list delivers none, and null leaves the choice to the plugin
+    """
 
 
 class UpdateScheduleRequest(BaseModel):
@@ -12175,6 +12246,14 @@ class ListPluginAgentToolsResponse(BaseModel):
     """
 
     tools: Annotated[list[PluginAgentToolInfo], Field(title="Tools")]
+
+
+class ListPluginHooksResponse(BaseModel):
+    """
+    The event hooks of the enabled plugins, in plugin ID and hook name order.
+    """
+
+    hooks: Annotated[list[PluginHookSetting], Field(title="Hooks")]
 
 
 class ListPluginsResponse(BaseModel):

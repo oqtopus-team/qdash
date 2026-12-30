@@ -58,6 +58,7 @@ vi.mock("@/client/admin/admin", () => {
     useAdminDeleteProject: idleMutation,
     getListAllUsersQueryKey: () => ["admin-users"],
     getListAllProjectsQueryKey: () => ["admin-projects"],
+    getListAdminPluginHooksQueryKey: () => ["admin-plugin-hooks"],
   };
 });
 

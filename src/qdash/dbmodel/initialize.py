@@ -16,6 +16,7 @@ from qdash.dbmodel.mongo_connection import (
     resolve_mongo_max_pool_size,
 )
 from qdash.dbmodel.odm import init_odm
+from qdash.dbmodel.plugin_hook_policy import install_hook_delivery_policy
 
 __all__ = [
     "MONGO_MAX_POOL_SIZE_ENV",
@@ -150,6 +151,7 @@ def _initialize_locked() -> None:
         database=database,
         document_models=document_models(),
     )
+    install_hook_delivery_policy()
 
     _initialized = True
 

@@ -8,7 +8,11 @@ from fastapi import APIRouter, Depends, File, Query, UploadFile, status
 
 from qdash.agent.config import clear_agent_config_cache
 from qdash.api.dependencies import get_admin_execution_lock_service
-from qdash.api.dependencies.aliases import AdminServiceDep, McpUsageServiceDep
+from qdash.api.dependencies.aliases import (
+    AdminServiceDep,
+    McpUsageServiceDep,
+    PluginHookServiceDep,
+)
 from qdash.api.lib.auth import AdminUserDep
 from qdash.api.lib.request_limits import BULK_USER_IMPORT_MAX_BODY_BYTES
 from qdash.api.schemas.admin import (
@@ -32,6 +36,11 @@ from qdash.api.schemas.mcp_usage import (
     AdminMcpUsageTimeseriesParams,
     McpUsageSummaryResponse,
     McpUsageTimeseriesResponse,
+)
+from qdash.api.schemas.plugin_hooks import (
+    ListPluginHooksResponse,
+    PluginHookSetting,
+    UpdatePluginHookRequest,
 )
 from qdash.api.schemas.success import SuccessResponse
 from qdash.api.services.admin_execution_lock_service import AdminExecutionLockService
@@ -381,3 +390,68 @@ def get_admin_mcp_usage_timeseries(
     """
     logger.debug("Admin %s reading the MCP usage time series", admin.username)
     return service.timeseries(params.project_id, params)
+
+
+# --- Plugin hooks ---
+
+
+@router.get(
+    "/plugins/hooks",
+    summary="List plugin hook delivery settings",
+    operation_id="listAdminPluginHooks",
+    responses={403: {"model": Detail, "description": "The user is not an admin"}},
+)
+def list_admin_plugin_hooks(
+    admin: AdminUserDep,
+    service: PluginHookServiceDep,
+) -> ListPluginHooksResponse:
+    """List the event hooks of the enabled plugins with their runtime delivery settings."""
+    logger.debug("Admin %s listing plugin hooks", admin.username)
+    return service.list_hooks()
+
+
+@router.put(
+    "/plugins/{plugin_id}/hooks/{hook_name}",
+    summary="Set the delivery settings of a plugin hook",
+    operation_id="updateAdminPluginHook",
+    responses={
+        400: {"model": Detail, "description": "events names an event the hook does not receive"},
+        403: {"model": Detail, "description": "The user is not an admin"},
+        404: {"model": Detail, "description": "No enabled plugin declares the hook"},
+    },
+)
+def update_admin_plugin_hook(
+    plugin_id: str,
+    hook_name: str,
+    request: UpdatePluginHookRequest,
+    admin: AdminUserDep,
+    service: PluginHookServiceDep,
+) -> PluginHookSetting:
+    """Replace the hook's runtime delivery settings; an omitted optional field is cleared.
+
+    This API process applies them at once, and other processes within a few seconds. They only
+    narrow what the hook receives: credentials and the plugin's own event filter stay in its
+    deployment configuration.
+    """
+    logger.info("Admin %s updating plugin hook %s/%s", admin.username, plugin_id, hook_name)
+    return service.update_hook(plugin_id, hook_name, request, admin_username=admin.username)
+
+
+@router.delete(
+    "/plugins/{plugin_id}/hooks/{hook_name}",
+    summary="Reset the delivery settings of a plugin hook",
+    operation_id="resetAdminPluginHook",
+    responses={
+        403: {"model": Detail, "description": "The user is not an admin"},
+        404: {"model": Detail, "description": "No enabled plugin declares the hook"},
+    },
+)
+def reset_admin_plugin_hook(
+    plugin_id: str,
+    hook_name: str,
+    admin: AdminUserDep,
+    service: PluginHookServiceDep,
+) -> PluginHookSetting:
+    """Remove the hook's runtime override, if any, and return its default settings."""
+    logger.info("Admin %s resetting plugin hook %s/%s", admin.username, plugin_id, hook_name)
+    return service.reset_hook(plugin_id, hook_name)

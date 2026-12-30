@@ -2,6 +2,8 @@ import { TriangleAlert } from "lucide-react";
 
 import type { PluginInfo, PluginInfoStatus } from "@/schemas";
 
+import { PluginHookControls } from "./PluginHookControls";
+
 type ContributionKey = keyof Pick<
   PluginInfo,
   | "backends"
@@ -135,6 +137,9 @@ function PluginItem({ plugin }: { plugin: PluginInfo }) {
             ))}
           </ul>
         </div>
+      ) : null}
+      {status === "enabled" && plugin.hooks.length > 0 ? (
+        <PluginHookControls pluginId={plugin.id} />
       ) : null}
     </li>
   );

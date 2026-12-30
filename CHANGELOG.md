@@ -332,6 +332,10 @@ script rewrote `.env`, restore the backup file it printed (`.env.bak` or a times
 
 ### Deployment and runtime highlights
 
+- System admins can control which events each enabled plugin's hooks receive, such as Slack
+  notifications, from **Admin** > **Plugins**: stop or mute delivery, or choose event types one by
+  one or by category. Changes reach the API and the workflow workers within seconds, without a
+  restart. Overrides live in the new `plugin_hook_settings` collection, which holds no secrets.
 - Task results now persist durable native parameter export state in `native_export`
   (`NativeExportRecord` / `NativeExportStatus`), separating authoritative calibration database
   publication (`database_updated`) from backend-native file synchronization without claiming an

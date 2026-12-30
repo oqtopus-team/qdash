@@ -15,6 +15,7 @@ from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.dbmodel.provenance.provenance import ParameterVersionDocument
 from qdash.dbmodel.workspace.forum import ForumPostDocument
 from qdash.dbmodel.workspace.mcp_usage import McpToolUsageBucketDocument
+from qdash.dbmodel.workspace.plugin_hook_setting import PluginHookSettingDocument
 
 if TYPE_CHECKING:
     from qdash.dbmodel.odm import Document
@@ -83,6 +84,12 @@ def test_one_mcp_usage_bucket_per_key_kept_for_ninety_days() -> None:
 
     assert specs[tuple((field, 1) for field in fields)]["unique"] is True
     assert specs[(("bucket_start", 1),)]["expireAfterSeconds"] == 7_776_000
+
+
+def test_one_setting_per_plugin_hook() -> None:
+    spec = _specs(PluginHookSettingDocument)[(("plugin_id", 1), ("hook_name", 1))]
+
+    assert spec["unique"] is True
 
 
 def test_stale_metric_index_without_project_is_gone() -> None:

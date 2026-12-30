@@ -27,6 +27,7 @@ it depends on nothing but the plugin SDK and the deployment configuration.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 from collections import defaultdict
 from dataclasses import dataclass
@@ -89,6 +90,16 @@ PLUGIN_ENTRY_POINT_GROUP: Final[str] = "qdash.plugins"
 _registered: dict[str, PluginSpec] = {}
 # Guards _registered so registration and discovery may run on different threads.
 _registry_lock = threading.Lock()
+
+
+def _renew_lock_after_fork() -> None:
+    """Replace a lock that another parent thread may have held during the fork."""
+    global _registry_lock
+    _registry_lock = threading.Lock()
+
+
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_renew_lock_after_fork)
 
 logger = logging.getLogger(__name__)
 

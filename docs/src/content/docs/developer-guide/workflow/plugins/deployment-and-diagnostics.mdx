@@ -383,3 +383,22 @@ The **Plugins** tab of the **Admin** page displays the same report: diagnostics,
 per-backend work pools, each installed plugin with its status badge, contributions, capabilities,
 missing dependencies, warnings, and plugin agent tools. The API never runs `--check-modules`, so
 it reports a missing module only when the entry point itself fails to import.
+
+### Filter the events a hook receives at run time
+
+Each enabled plugin that declares hooks has **Event delivery** controls in the **Plugins** tab. An
+admin can stop delivery to a hook, mute it for 30 minutes or an hour, and choose event types one by
+one or by category. **Reset to default** removes the override. The API process that saves a change
+applies it at once; the workflow workers and other API processes apply it within about five seconds,
+without a restart.
+
+The controls only narrow the events in the plugin's `HookSpec`. Credentials and the plugin's own
+event filter stay in `config/app/plugins.yaml` and environment variables. Exporters, before-hooks,
+and in-process hooks are not filtered. When QDash cannot read the settings from MongoDB, it delivers
+every event.
+
+| Route | Operation | Effect |
+| --- | --- | --- |
+| `GET /api/admin/plugins/hooks` | `listAdminPluginHooks` | List the hooks of enabled plugins with their settings |
+| `PUT /api/admin/plugins/{plugin_id}/hooks/{hook_name}` | `updateAdminPluginHook` | Replace a hook's settings; an omitted `muted_until` or `events` is cleared |
+| `DELETE /api/admin/plugins/{plugin_id}/hooks/{hook_name}` | `resetAdminPluginHook` | Remove a hook's override |
