@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from qdash.workflow.v2.crosstalk import CrosstalkRule, DistanceRule
-from qdash.workflow.v2.engine import Engine
+from qdash.workflow.v2.engine import Engine, OpOutcome
 from qdash.workflow.v2.model import (
     HOST_MEMORY,
     Batch,
@@ -202,7 +202,6 @@ def quel1_profile() -> HardwareProfile:
         max_batch_size=1,
         memory_mib_per_target=MEMORY_MIB_PER_TARGET,
         memory_budget_mib=16384.0,
-        analysis_workers=8,
         stage_fixed_s={"prepare": 0.8, "upload": 0.4, "arm_acquire": 0.1, "drain": 0.2},
         stage_per_target_s={"upload": 0.05},
         acquire_s_by_task=ACQUIRE_S,
@@ -218,7 +217,6 @@ def quel3_profile() -> HardwareProfile:
         memory_mib_per_target=MEMORY_MIB_PER_TARGET,
         memory_budget_mib=16384.0,
         max_acquire_targets=256,
-        analysis_workers=16,
         stage_fixed_s={"prepare": 0.5, "upload": 0.2, "arm_acquire": 0.05, "drain": 0.1},
         stage_per_target_s={"upload": 0.04, "drain": 0.01},
         acquire_s_by_task=ACQUIRE_S,
@@ -233,7 +231,6 @@ def full_chip_profile() -> HardwareProfile:
         max_batch_size=4096,
         memory_mib_per_target=MEMORY_MIB_PER_TARGET,
         memory_budget_mib=49152.0,
-        analysis_workers=32,
         shared_layout=True,
         stage_fixed_s={"prepare": 3.0, "upload": 1.0, "arm_acquire": 0.1, "drain": 0.5},
         stage_per_target_s={"upload": 0.01, "drain": 0.005},
@@ -307,7 +304,6 @@ class SimConfig:
     slow_qubit_fraction: float = 0.0
     slow_qubits: tuple[str, ...] = ()
     slow_factor: float = 3.0
-    retry_prob: float = 0.0
     failure_prob: float = 0.0
     ambiguous_fault_prob: float = 0.0
     drift_invalidate_prob: float = 0.0
@@ -407,36 +403,36 @@ class Simulator:
     def _push(self, at: float, kind: str, ident: str) -> None:
         heapq.heappush(self._heap, (at, next(self._seq), kind, ident))
 
-    def _handle(self, kind: str, ident: str, now: float) -> None:
+    def _batch_duration(self, batch: Batch) -> float:
+        """The hardware call, then the slowest op's analysis and the commit: the batch
+        holds its claims until it completes as a whole."""
+        analyze = max(self.profile.estimate_analyze_duration(op) for op in batch.ops)
+        return self._hardware_duration(batch) + analyze * self._noise() + self.profile.commit_s
+
+    def _complete(self, batch_id: str, now: float) -> None:
         engine = self.engine
         cfg = self.config
-        if kind == "hardware":
-            batch = self._batches.pop(ident)
-            ambiguous = bool(self._rng.random() < cfg.ambiguous_fault_prob)
-            failed = [op.op_id for op in batch.ops if self._rng.random() < cfg.failure_prob]
-            engine.finish_hardware(
-                ident, now, failed=() if ambiguous else failed, ambiguous=ambiguous
-            )
-        elif kind == "analyze":
-            state = engine.state(ident)
-            if state is None:
-                raise KeyError(ident)
-            op = state.op
-            inputs = engine.bound_inputs(ident)
-            if self._rng.random() < cfg.retry_prob:
-                engine.finish_analyze(ident, now, outcome="retry")
-                return
-            outputs = {
+        batch = self._batches.pop(batch_id)
+        if self._rng.random() < cfg.ambiguous_fault_prob:
+            engine.complete_batch(batch_id, {}, now, ambiguous=True)
+            return
+        outcomes: dict[str, OpOutcome] = {}
+        for op in batch.ops:
+            if self._rng.random() < cfg.failure_prob:
+                outcomes[op.op_id] = OpOutcome("failed", error="simulated failure")
+                continue
+            inputs = engine.bound_inputs(op.op_id)
+            published = {
                 key: self._value_fn(op, key, inputs, engine.store.value(key), self._rng)
                 for key in sorted(op.writes)
             }
-            engine.finish_analyze(ident, now, outputs=outputs)
-            self._push(now + self.profile.commit_s, "commit", ident)
-        elif kind == "commit" and engine.commit(ident, now):
+            outcomes[op.op_id] = OpOutcome("succeeded", published=published)
+        engine.complete_batch(batch_id, outcomes, now)
+        if any(engine.status(op.op_id) == "succeeded" for op in batch.ops):
             self._last_commit = now
 
     def _producer(self, key: ParamKey) -> TaskRun | None:
-        """The committed op whose output is the key's current value, to re-measure it.
+        """The succeeded op whose output is the key's current value, to re-measure it.
 
         The latest submitted writer may be a waiting read-modify-write op that cannot run
         until the key is fresh again, so the store's record names the producer instead.
@@ -449,7 +445,7 @@ class Simulator:
             candidates.append(latest.op_id)
         for op_id in candidates:
             state = engine.state(op_id)
-            if state is not None and state.status == "committed":
+            if state is not None and state.status == "succeeded":
                 return state.op
         return None
 
@@ -497,20 +493,16 @@ class Simulator:
         dispatched_at = -1
         while True:
             while self._heap and self._heap[0][0] <= now:
-                _at, _seq, kind, ident = heapq.heappop(self._heap)
-                self._handle(kind, ident, now)
-            for op in engine.start_analyses(now):
-                duration = self.profile.estimate_analyze_duration(op) * self._noise()
-                self._push(now + duration, "analyze", op.op_id)
+                _at, _seq, _kind, ident = heapq.heappop(self._heap)
+                self._complete(ident, now)
             if engine.revision != dispatched_at:
                 started = time.perf_counter()
                 batches = engine.dispatch(self.policy, now)
                 latencies.append((time.perf_counter() - started) * 1e6)
                 dispatched_at = engine.revision
                 for batch in batches:
-                    duration = self._hardware_duration(batch)
                     self._batches[batch.batch_id] = batch
-                    self._push(now + duration, "hardware", batch.batch_id)
+                    self._push(now + self._batch_duration(batch), "complete", batch.batch_id)
             if self._heap:
                 now = self._heap[0][0]
                 if now > cfg.horizon_s:
@@ -567,7 +559,6 @@ def main(argv: Sequence[str] | None = None) -> int:
         seed=args.seed,
         duration_noise=0.1,
         slow_qubit_fraction=0.1,
-        retry_prob=0.1,
         drift_invalidate_prob=0.1,
         max_attempts=6,
     )

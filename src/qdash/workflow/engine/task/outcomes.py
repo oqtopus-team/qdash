@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 from qdash.workflow.engine.task.types import truncate_stack_trace
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.events import TaskEventEmitter
@@ -50,6 +50,7 @@ class TaskOutcomeRecorder:
         self._state.update_task_status_to_completed(
             result.task_name, status_message, result.task_type, result.qid
         )
+        result.task_id = self._task_id(result)
         result.success = True
         result.message = result_message
         self._events.emit_result(result, error=None)
@@ -74,6 +75,9 @@ class TaskOutcomeRecorder:
         result.message = str(error)
         result.stack_trace = stack_trace
         result.output_parameters = {}
+        # A failed result published nothing, even when its outputs reached the database
+        # before the failure (``calibration_write`` still says what they did there).
+        result.published = False
         self._state.clear_output_parameters(result.task_name, result.task_type, result.qid)
         self._state.update_task_status_to_failed(
             result.task_name,
@@ -82,7 +86,12 @@ class TaskOutcomeRecorder:
             result.qid,
             truncate_stack_trace(stack_trace),
         )
+        result.task_id = self._task_id(result)
         self._events.emit_result(result, error=result.message)
+
+    def _task_id(self, result: TaskExecutionResult) -> str:
+        """The ID of ``result``'s task record, which its status update ensured."""
+        return self._state.get_task(result.task_name, result.task_type, result.qid).task_id
 
     def record_task_start(
         self, task: TaskProtocol, qid: str, execution_record: ExecutionRecord
@@ -113,11 +122,14 @@ class TaskOutcomeRecorder:
         qids: Sequence[str],
         execution_record: ExecutionRecord | None,
         update_execution: Callable[[ExecutionRecord], ExecutionRecord],
+        results: Mapping[str, TaskExecutionResult] | None = None,
     ) -> tuple[ExecutionRecord | None, list[Exception]]:
         """End each qid's run, record its history, and update the execution once.
 
         A storage error never skips the remaining qids or the execution update: every
-        step is attempted, and the errors are returned for the caller to raise.
+        step is attempted, and the errors are returned for the caller to raise. A qid whose
+        history could not be recorded no longer counts as a success in ``results``: what
+        it published may stand in the database, but its outcome was not persisted.
         """
         errors: list[Exception] = []
         for qid in qids:
@@ -128,6 +140,12 @@ class TaskOutcomeRecorder:
             except Exception as error:
                 logger.exception("Failed to record %s history for qid=%s", task_name, qid)
                 errors.append(error)
+                result = results.get(qid) if results is not None else None
+                if result is not None:
+                    result.success = False
+                    result.published = False
+                    result.output_parameters = {}
+                    result.message = f"{task_name} history was not recorded: {error}"
         if execution_record is not None:
             try:
                 # Chip history is snapshotted once per execution by finish_calibration,

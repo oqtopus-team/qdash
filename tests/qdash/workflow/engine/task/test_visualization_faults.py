@@ -104,7 +104,9 @@ class _ResultSaver:
         self._state = state
         self.saves: dict[str, tuple[bool, set[str]]] = {}
 
-    def save(self, task: Any, _record: ExecutionRecord, qid: str, _backend: Any) -> None:
+    def save(
+        self, task: Any, _record: ExecutionRecord, qid: str, _backend: Any, **_kwargs: Any
+    ) -> None:
         self._record(task, qid, saved=True)
 
     def record_rejected_note(

@@ -9,16 +9,12 @@ from qdash.workflow.v2.engine import AdmissionError
 from qdash.workflow.v2.model import Batch
 from qdash.workflow.v2.policy import Context
 
-from .v2_helpers import RandomPolicy, line_device, op, profile
+from .v2_helpers import RandomPolicy, complete, line_device, op, profile
 
 
 def finish(engine: Engine, batches: list[Batch], t: float) -> None:
     for batch in batches:
-        engine.finish_hardware(batch.batch_id, t)
-    for started in engine.start_analyses(t):
-        outputs = dict.fromkeys(started.writes, 1.0)
-        engine.finish_analyze(started.op_id, t, outputs=outputs)
-        engine.commit(started.op_id, t)
+        complete(engine, batch, t)
 
 
 def dispatch(engine: Engine, t: float) -> list[Batch]:
@@ -180,4 +176,4 @@ def test_a_random_policy_one_batch_at_a_time_never_stalls_across_modes() -> None
         finish(engine, batches, t + 1.0)
         t += 1.0
 
-    assert engine.counts() == {"committed": 8}
+    assert engine.counts() == {"succeeded": 8}

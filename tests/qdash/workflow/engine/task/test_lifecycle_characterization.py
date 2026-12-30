@@ -324,11 +324,11 @@ class _Run:
         saves = self.saves
 
         def recording_save(
-            saver: ResultSaver, task: Any, record: Any, qid: str, backend: Any
+            saver: ResultSaver, task: Any, record: Any, qid: str, backend: Any, **kwargs: Any
         ) -> None:
             events.append("ResultSaver.save")
             saves.append((qid, True))
-            original_save(saver, task, record, qid, backend)
+            original_save(saver, task, record, qid, backend, **kwargs)
 
         def recording_note(
             saver: ResultSaver, task: Any, record: Any, qid: str, backend: Any

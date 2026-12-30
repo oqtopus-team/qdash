@@ -10,19 +10,19 @@ A policy proposes batches; the engine admits a batch only when every check passe
   quarantined, and the batch respects the profile's size and compatibility;
 * the crosstalk rule admits each op next to everything already on the hardware.
 
-Work then moves through three macro-phases. ``hardware`` (prepare through drain) holds the
-physical and host claims and releases them all at once; ``analyze`` holds only an analysis
-slot, so the hardware already serves the next batch; ``commit`` writes the store after
-re-checking that every input the op was bound to is still the current, non-invalidated
-version.
+An admitted op is ``running`` until the executor reports its whole batch done with
+:meth:`Engine.complete_batch`, which releases the batch's claims and ends every op in it at
+once: ``succeeded`` (its published values reach the store), ``failed``, or ``ambiguous``.
+An op that cannot run because an upstream op did not succeed is ``skipped``. What ran is
+never replayed: only :meth:`Engine.cancel`, before anything touched the hardware, returns
+ops to ``ready``.
 
 A hardware failure whose effect is unknown (``ambiguous``) quarantines the physical
 resources it held: nothing is replayed on them until an operator releases them, because a
 measurement may have left the device in an unknown state. While anything is quarantined, an
 op that would run alone on the whole chip (an unmapped site or role) is not admitted either.
 
-Resources are held by internal holder IDs (``#h<n>`` for batches, ``#a<n>`` for analyses),
-never by caller-visible batch IDs, so no batch ID a caller chooses can release or reuse
+Resources are held by internal holder IDs (``#h<n>``), never by caller-visible batch IDs, so no batch ID a caller chooses can release or reuse
 another batch's claims. Every placement is tentative until :meth:`Engine.admit`
 commits it, and every failure path rolls it back.
 
@@ -36,13 +36,11 @@ import hashlib
 import json
 from collections import deque
 from dataclasses import dataclass, field
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from qdash.workflow.v2.crosstalk import ActiveSet, CrosstalkRule, NoCrosstalk
 from qdash.workflow.v2.model import (
     CHIP_SCOPE,
-    HOST_ANALYSIS,
     SHARED_SCOPE,
     Batch,
     Claim,
@@ -68,28 +66,16 @@ __all__ = [
     "Engine",
     "Event",
     "EventLog",
+    "OpOutcome",
     "OpStatus",
     "PolicyStallError",
     "ResourceTracker",
 ]
 
-OpStatus = Literal[
-    "pending",
-    "ready",
-    "hardware",
-    "awaiting_analysis",
-    "analyzing",
-    "awaiting_commit",
-    "committed",
-    "failed",
-    "blocked",
-    "ambiguous",
-]
-TERMINAL: frozenset[str] = frozenset({"committed", "failed", "blocked", "ambiguous"})
-UNSUCCESSFUL: frozenset[str] = frozenset({"failed", "blocked", "ambiguous"})
-IN_FLIGHT: frozenset[str] = frozenset(
-    {"hardware", "awaiting_analysis", "analyzing", "awaiting_commit"}
-)
+OpStatus = Literal["pending", "ready", "running", "succeeded", "failed", "skipped", "ambiguous"]
+TERMINAL: frozenset[str] = frozenset({"succeeded", "failed", "skipped", "ambiguous"})
+UNSUCCESSFUL: frozenset[str] = frozenset({"failed", "skipped", "ambiguous"})
+IN_FLIGHT: frozenset[str] = frozenset({"running"})
 QUARANTINE = "quarantine"
 """Blocker name of an op waiting on a quarantine, woken by an operator release."""
 _NEW_HOLDER = "#new"
@@ -128,6 +114,24 @@ class Admission:
 
     def __bool__(self) -> bool:
         return self.ok
+
+
+@dataclass(frozen=True)
+class OpOutcome:
+    """How one op of a finished batch ended, as the executor that ran it reports it.
+
+    A ``succeeded`` op carries what it ``published``: the values its run stored at the
+    authority (the database), under the keys the op declares, with the ``revisions`` the
+    authority gave them; nothing for a call that only measures. ``relabeled`` are the
+    published keys whose unit changed: whatever their number and the op's tolerance, what
+    was computed from them is invalidated. A ``failed`` op carries its ``error``.
+    """
+
+    status: Literal["succeeded", "failed"]
+    published: Mapping[ParamKey, Any] = field(default_factory=dict)
+    revisions: Mapping[ParamKey, int] = field(default_factory=dict)
+    error: str = ""
+    relabeled: frozenset[ParamKey] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
@@ -367,15 +371,14 @@ class _OpState:
     waiting: int = 0
     attempts: int = 0
     batch_id: str | None = None
-    analysis_holder: str | None = None
-    analysis_started: float = 0.0
     reason: str = ""
-    """Why the op ended unsuccessfully (failed, blocked, ambiguous), when known."""
+    """Why the op ended unsuccessfully (failed, skipped, ambiguous), when known."""
     bound: dict[ParamKey, int] = field(default_factory=dict)
     bound_values: dict[ParamKey, Any] = field(default_factory=dict)
     outputs: dict[ParamKey, Any] = field(default_factory=dict)
-    persist_failed: bool = False
-    """The result was refused by mandatory persistence: dependents never proceed."""
+    unstored: bool = False
+    """It published values the store refused: whatever ``on_failure`` says, its dependents
+    never run on what the store still holds instead."""
 
 
 @dataclass
@@ -574,7 +577,6 @@ class Engine:
         self._running: dict[str, _Running] = {}
         self._running_holders: dict[str, str] = {}
         self._used_batch_ids: set[str] = set()
-        self._analysis_queue: deque[str] = deque()
         self._unsuccessful: deque[str] = deque()
         self._blocked: dict[str, tuple[str, ...]] = {}
         self._waiters: dict[str, set[str]] = {}
@@ -1036,7 +1038,7 @@ class Engine:
         self._running_holders[slot.holder] = batch.batch_id
         for op in canonical.ops:
             state = self._ops[op.op_id]
-            self._set(state, "hardware")
+            self._set(state, "running")
             state.batch_id = batch.batch_id
             state.attempts += 1
             state.bound, state.bound_values = bindings[op.op_id]
@@ -1134,22 +1136,46 @@ class Engine:
             share = 1.0 if spec.kind == "exclusive" else amount / spec.capacity
             self.busy_s[name] = self.busy_s.get(name, 0.0) + share * (now - started)
 
-    def finish_hardware(
+    def complete_batch(
         self,
         batch_id: str,
+        outcomes: Mapping[str, OpOutcome],
         now: float,
         *,
-        failed: Iterable[str] = (),
         ambiguous: bool = False,
     ) -> None:
-        """End the hardware phase: release its claims, or quarantine them when ambiguous.
+        """End a running batch and every op in it, in one step.
 
-        ``failed`` names ops that failed cleanly (nothing reached the device, or the backend
-        reports a known state); ``ambiguous`` means the device state is unknown.
+        The batch's claims are released or, when ``ambiguous`` (the device state is
+        unknown), its physical resources are quarantined and every op ends ``ambiguous``.
+        Otherwise each op ends as ``outcomes`` reports; an op without an outcome failed.
+
+        A ``succeeded`` op must publish its declared writes (``optional_writes`` may be
+        left out) and nothing else: an op that only measures publishes nothing. One that
+        does not ends ``failed``. Its published values are committed to the store with
+        their revisions, from the inputs it was bound to; values the store refuses leave
+        it ``ambiguous`` (a value it cannot freeze too), with its dependents skipped whatever
+        its ``on_failure``; the other ops of the batch settle all the same. Nothing
+        but a succeeded op's published values ever reaches the store.
+
+        Completion never returns an op to ``ready``: what was measured and persisted
+        stands, even when an input it was bound to changed during the measurement (a
+        ``stale_inputs`` event notes it). Only :meth:`cancel`, before anything touched the
+        hardware, re-queues ops.
+
+        Raises:
+            ValueError: ``batch_id`` is not running, or an outcome names an op outside it.
+                Nothing changed.
         """
-        running = self._running.pop(batch_id)
-        del self._running_holders[running.holder]
+        running = self._running.get(batch_id)
+        if running is None:
+            raise ValueError(f"batch {batch_id!r} is not running")
         batch = running.batch
+        unknown = sorted(set(outcomes) - set(batch.op_ids))
+        if unknown:
+            raise ValueError(f"batch {batch_id!r} has no ops {unknown}")
+        del self._running[batch_id]
+        del self._running_holders[running.holder]
         self._wake(running.holder)
         for op in batch.ops:
             self.active.remove(op.op_id)
@@ -1169,71 +1195,51 @@ class Engine:
                 self._finish(op.op_id, "ambiguous", now)
             self.revision += 1
             return
-        failed_ids = set(failed)
-        self.events.append(now, "hardware_done", batch.op_ids, batch_id)
+        self.events.append(now, "complete", batch.op_ids, batch_id)
         for op in batch.ops:
-            if op.op_id in failed_ids:
-                self._finish(op.op_id, "failed", now)
-            else:
-                self._set(self._ops[op.op_id], "awaiting_analysis")
-                self._analysis_queue.append(op.op_id)
+            outcome = outcomes.get(op.op_id) or OpOutcome("failed", error="no outcome reported")
+            self._settle(self._ops[op.op_id], outcome, now)
         self.revision += 1
 
-    def start_analyses(self, now: float) -> list[TaskRun]:
-        """Start queued analyses while analysis slots are free; returns the started ops."""
-        started: list[TaskRun] = []
-        claim = (Claim(HOST_ANALYSIS),)
-        while self._analysis_queue:
-            if self.tracker.check(_NEW_HOLDER, claim) is not None:
-                break
-            op_id = self._analysis_queue.popleft()
-            state = self._ops[op_id]
-            holder = self.new_holder("a")
-            self.tracker.acquire(holder, claim)
-            self.tracker.note_peak(holder)
-            state.analysis_holder = holder
-            state.analysis_started = now
-            self._set(state, "analyzing")
-            self.events.append(now, "analyze_start", (op_id,))
-            started.append(state.op)
-        return started
-
-    def finish_analyze(
-        self,
-        op_id: str,
-        now: float,
-        *,
-        outcome: Literal["ok", "retry", "failed"] = "ok",
-        outputs: Mapping[ParamKey, Any] | None = None,
-    ) -> None:
-        """End analysis. ``retry`` re-queues the op for another measurement (adaptive).
-
-        An ``ok`` outcome must supply the op's declared writes (``optional_writes`` may be
-        left out) and nothing else. A malformed result
-        raises before anything changes, so the op stays ``analyzing`` and the caller can
-        finish it again with valid outputs or another outcome.
-        """
-        state = self._ops[op_id]
-        if state.status != "analyzing" or state.analysis_holder is None:
-            raise ValueError(f"{op_id} is {state.status}, not analyzing")
-        values = dict(outputs or {})
-        if outcome == "ok":
-            undeclared = sorted(set(values) - state.op.writes)
-            missing = sorted(state.op.writes - state.op.optional_writes - set(values))
-            if undeclared or missing:
-                raise ValueError(f"{op_id} outputs: undeclared {undeclared}, missing {missing}")
-        self._release(state.analysis_holder, state.analysis_started, now)
-        state.analysis_holder = None
-        if outcome == "ok":
-            state.outputs = values
-            self._set(state, "awaiting_commit")
-            self.events.append(now, "analyze_done", (op_id,))
-        elif outcome == "retry" and state.attempts < self.max_attempts:
-            self._set(state, "ready")
-            self.events.append(now, "retry", (op_id,), detail=str(state.attempts))
-            self.revision += 1
-        else:
-            self._finish(op_id, "failed", now)
+    def _settle(self, state: _OpState, outcome: OpOutcome, now: float) -> None:
+        op = state.op
+        op_id = op.op_id
+        if outcome.status != "succeeded":
+            self._finish(op_id, "failed", now, outcome.error or "failed")
+            return
+        published = dict(outcome.published)
+        undeclared = sorted(set(published) - op.writes)
+        missing = sorted(op.writes - op.optional_writes - set(published))
+        if undeclared or missing:
+            note = f"outputs do not match the plan: undeclared {undeclared}, missing {missing}"
+            self._finish(op_id, "failed", now, note)
+            return
+        stale = self._stale_inputs(state)
+        if stale:
+            self.events.append(now, "stale_inputs", (op_id,), state.batch_id, repr(sorted(stale)))
+        invalidated: tuple[ParamKey, ...] = ()
+        if published:
+            # Only the inputs that decided the result: a shadowed alias it never read must
+            # not invalidate it later.
+            dependencies = {key: state.bound.get(key, 0) for key in self._bound_relevant(state)}
+            try:
+                records, invalidated = self.store.commit_many(
+                    published,
+                    at=now,
+                    source_op_id=op_id,
+                    ttl_s=op.validity_ttl_s,
+                    dependency_versions=dependencies,
+                    tolerance=op.tolerance,
+                    revisions=outcome.revisions,
+                    calibrated_at=now,
+                    relabeled=outcome.relabeled,
+                )
+            except (TypeError, ValueError) as err:
+                state.unstored = True
+                self._finish(op_id, "ambiguous", now, f"published but not stored: {err}")
+                return
+            state.outputs = {key: record.value for key, record in records.items()}
+        self._finish(op_id, "succeeded", now, repr(sorted(invalidated)) if invalidated else "")
 
     def _stale_inputs(self, state: _OpState) -> list[ParamKey]:
         stale: list[ParamKey] = []
@@ -1245,92 +1251,8 @@ class Engine:
                 stale.append(key)
         return stale
 
-    def commit(
-        self,
-        op_id: str,
-        now: float,
-        *,
-        persist: Callable[[Mapping[ParamKey, Any]], None] | None = None,
-        task_id: str = "",
-    ) -> bool:
-        """Write the op's outputs if every bound input is still the current, non-invalidated
-        version; otherwise re-queue it for another measurement, or fail it once it has been
-        measured ``max_attempts`` times.
-
-        An input that merely expired after acquisition does not void the result: it was
-        valid when the backend consumed it, which admission already guaranteed.
-
-        ``persist`` is the mandatory persistence of the result. The commit is prepared
-        first: outputs the store refuses raise ``ValueError`` before ``persist`` is called
-        and leave the op awaiting commit. ``persist`` then receives the frozen values
-        exactly as they will be stored, so it cannot change them, and only after it returns
-        are they published. If it raises, nothing is stored and the op fails as
-        unpersisted: its dependents are blocked whatever its ``on_failure``, so no op ever
-        reads a value that was not persisted; an interrupt then propagates. If the store
-        changed while ``persist`` ran (so the prepared commit no longer holds), the persisted
-        result cannot be stored: the op ends ``ambiguous`` with its dependents blocked, and
-        is never retried, so it is never persisted twice. ``task_id`` is recorded on every
-        stored value.
-        """
-        state = self._ops[op_id]
-        if state.status != "awaiting_commit":
-            raise ValueError(f"{op_id} is {state.status}, not awaiting commit")
-        stale = self._stale_inputs(state)
-        if stale:
-            self.events.append(now, "stale_commit", (op_id,), detail=repr(sorted(stale)))
-            if state.attempts >= self.max_attempts:
-                self._finish(op_id, "failed", now, f"inputs kept changing: {sorted(stale)}")
-            else:
-                self._set(state, "ready")
-                self.revision += 1
-            return False
-        # Only the inputs that decided the result: a shadowed alias it never read must not
-        # invalidate it later. The outputs are written together, so none depends on, or is
-        # invalidated by, the old version of a sibling this commit replaces.
-        dependencies = {key: state.bound.get(key, 0) for key in self._bound_relevant(state)}
-        prepared = (
-            self.store.prepare_commit_many(
-                state.outputs,
-                at=now,
-                source_op_id=op_id,
-                ttl_s=state.op.validity_ttl_s,
-                dependency_versions=dependencies,
-                tolerance=state.op.tolerance,
-                task_id=task_id,
-            )
-            if state.outputs
-            else None
-        )
-        if persist is not None:
-            try:
-                persist(prepared.values if prepared is not None else MappingProxyType({}))
-            except BaseException as err:
-                state.persist_failed = True
-                self.events.append(now, "persist_failed", (op_id,), detail=repr(err))
-                self._finish(op_id, "failed", now, f"persistence failed: {err!r}")
-                if not isinstance(err, Exception):
-                    raise
-                return False
-        invalidated: tuple[ParamKey, ...] = ()
-        if prepared is not None:
-            try:
-                _records, invalidated = self.store.apply_commit(prepared)
-            except ValueError as err:
-                if persist is None:
-                    raise
-                # Persisted, then the store changed under it (``persist`` itself wrote or
-                # invalidated something): the result exists outside but cannot be
-                # published. Never retry it, which would persist it twice.
-                state.persist_failed = True
-                self.events.append(now, "apply_failed", (op_id,), detail=repr(err))
-                self._finish(op_id, "ambiguous", now, f"persisted but not stored: {err}")
-                return False
-        detail = repr(sorted(invalidated)) if invalidated else ""
-        self._finish(op_id, "committed", now, detail)
-        return True
-
     def failure_reason(self, op_id: str) -> str:
-        """Why ``op_id`` failed, was blocked, or became ambiguous; empty otherwise."""
+        """Why ``op_id`` failed, was skipped, or became ambiguous; empty otherwise."""
         return self._ops[op_id].reason
 
     def cancel(self, batch_id: str, now: float, *, spend_attempt: bool = False) -> None:
@@ -1381,15 +1303,15 @@ class Engine:
             self._unblock(op_id)
 
     def _satisfies(self, pred: _OpState) -> bool:
-        if pred.persist_failed:
+        if pred.unstored:
             return False
-        if pred.status == "committed":
+        if pred.status == "succeeded":
             return True
         return pred.status in {"failed", "ambiguous"} and pred.op.on_failure == "continue"
 
     def _make_ready(self, state: _OpState, now: float) -> None:
         if state.op.is_barrier:
-            self._finish(state.op.op_id, "committed", now, "barrier")
+            self._finish(state.op.op_id, "succeeded", now, "barrier")
             return
         self._set(state, "ready")
 
@@ -1401,7 +1323,7 @@ class Engine:
             self._unsuccessful.append(state.op.op_id)
 
     def drain_unsuccessful(self) -> list[str]:
-        """Ops that ended failed, blocked, or ambiguous since the last drain, in the order
+        """Ops that ended failed, skipped, or ambiguous since the last drain, in the order
         they ended: what a caller must report, without scanning every op."""
         drained = list(self._unsuccessful)
         self._unsuccessful.clear()
@@ -1413,7 +1335,7 @@ class Engine:
             current, outcome, note = work.pop()
             state = self._ops[current]
             self._close(state, outcome)
-            if outcome != "committed":
+            if outcome != "succeeded":
                 state.reason = note or outcome
             self.events.append(now, outcome, (current,), state.batch_id, note)
             for succ_id in self._succ.get(current, ()):
@@ -1426,7 +1348,7 @@ class Engine:
                 succ.waiting -= 1
                 if succ.waiting == 0:
                     if succ.op.is_barrier:
-                        work.append((succ_id, "committed", "barrier"))
+                        work.append((succ_id, "succeeded", "barrier"))
                     else:
                         self._set(succ, "ready")
         self.revision += 1
@@ -1438,7 +1360,7 @@ class Engine:
             state = self._ops[op_id]
             if state.status in TERMINAL:
                 continue
-            self._close(state, "blocked")
-            state.reason = f"blocked by {cause}"
-            self.events.append(now, "blocked", (op_id,), detail=cause)
+            self._close(state, "skipped")
+            state.reason = f"skipped: {cause} did not succeed"
+            self.events.append(now, "skipped", (op_id,), detail=cause)
             stack.extend(s for s in self._succ.get(op_id, ()) if self._ops[s].status == "pending")

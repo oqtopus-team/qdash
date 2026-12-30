@@ -865,12 +865,14 @@ def test_mux_member_cancelled_during_save_rolls_back_its_outputs(
     )
     original_save = ResultSaver.save
 
-    def cancel_for_member(self: ResultSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
+    def cancel_for_member(
+        self: ResultSaver, task: Any, record: Any, qid: str, *args: Any, **kwargs: Any
+    ) -> None:
         if qid == "1":
             # The member's outputs are already committed to calib_data at this point.
             assert harness.state.calib_data.qubit["1"][PARAM].value == 6.5
             raise asyncio.CancelledError
-        original_save(self, task, record, qid, *args)
+        original_save(self, task, record, qid, *args, **kwargs)
 
     monkeypatch.setattr(ResultSaver, "save", cancel_for_member)
     task = _Task(
@@ -901,10 +903,12 @@ def test_mux_member_history_error_does_not_mask_cancellation(
     original_save = ResultSaver.save
     original_record = TaskHistoryRecorder.record_task_result
 
-    def cancel_for_member(self: ResultSaver, task: Any, record: Any, qid: str, *args: Any) -> None:
+    def cancel_for_member(
+        self: ResultSaver, task: Any, record: Any, qid: str, *args: Any, **kwargs: Any
+    ) -> None:
         if qid == "1":
             raise asyncio.CancelledError
-        original_save(self, task, record, qid, *args)
+        original_save(self, task, record, qid, *args, **kwargs)
 
     def fail_for_member(self: TaskHistoryRecorder, task: Any, *args: Any) -> None:
         if task.qid == "1":

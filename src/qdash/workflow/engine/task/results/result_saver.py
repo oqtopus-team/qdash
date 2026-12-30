@@ -205,14 +205,23 @@ class ResultSaver:
         execution_record: ExecutionRecord,
         qid: str,
         backend: BaseBackend,
-    ) -> None:
+        *,
+        on_write: Callable[[CalibrationWriteResult], None] | None = None,
+    ) -> CalibrationWriteResult | None:
         """Persist one accepted qid's outputs to the note, database and backend params.
+
+        ``on_write`` receives the calibration database write as soon as it is made, before
+        the export and backend parameter steps, so a caller learns of it even when one of
+        those fails afterwards.
 
         Only an accepted result is saved here; a rejected one goes to
         :meth:`record_rejected_note`. A task the backend does not accept saves nothing.
+
+        Returns what the calibration database write did, ``None`` when nothing was
+        written (staged outputs, no outputs, or a task the backend does not accept).
         """
         if not backend.accepts_task(task):
-            return
+            return None
         task_name = task.get_name()
         task_model = self._state.get_task(task_name, task.get_task_type(), qid)
         plan = self._build_persistence_plan(task, task_model.output_parameters)
@@ -229,12 +238,18 @@ class ResultSaver:
                 self._new_export_record(task, execution_record, qid, backend, {}),
                 task_model.native_export,
             )
-            return
+            return None
 
-        stored = self._persist_to_calibration_db(task, execution_record, qid, task_model, plan)
+        written = self._persist_to_calibration_db(
+            task, execution_record, qid, task_model, plan, on_write=on_write
+        )
         # The database write above already refused (and logged) a failed task.
         if task_model.status == TaskStatusModel.FAILED:
-            return
+            return written
+        # The stored form also holds fields merged from the parameter it replaced.
+        stored = (
+            {**plan.persisted_parameters, **written.updated_values} if written is not None else {}
+        )
         record = next_revision(
             self._new_export_record(task, execution_record, qid, backend, stored),
             task_model.native_export,
@@ -250,6 +265,7 @@ class ResultSaver:
                 record,
                 plan.persisted_parameters,
             )
+        return written
 
     def record_rejected_note(
         self,
@@ -301,25 +317,29 @@ class ResultSaver:
         qid: str,
         task_model: BaseTaskResultModel,
         plan: PersistencePlan,
-    ) -> dict[str, Any]:
+        *,
+        on_write: Callable[[CalibrationWriteResult], None] | None = None,
+    ) -> CalibrationWriteResult | None:
         """Write qubit or coupling outputs to the authoritative calibration database.
 
-        Returns the published parameters as stored, empty when nothing was written. Staged
-        runs and failed tasks never reach the database.
+        Returns what the write did, ``None`` when nothing was written. Staged runs and
+        failed tasks never reach the database. ``on_write`` receives the write as soon as
+        the database made it, before anything else here can fail.
         """
         if (
             not plan.output_parameters
             or not self._update_calibration_parameters
             or not _is_publishable_task(task_model)
         ):
-            return {}
+            return None
         target_type = self._calibration_target_type(task)
         if target_type is None:
-            return {}
+            return None
         written = self._write_calibration_db(target_type, execution_record, qid, plan)
+        if on_write is not None:
+            on_write(written)
         self._attach_previous_database_values(task_model, plan, written.previous_values)
-        # The stored form also holds fields merged from the parameter it replaced.
-        return {**plan.persisted_parameters, **written.updated_values}
+        return written
 
     @staticmethod
     def _calibration_target_type(task: TaskProtocol) -> CalibrationTargetType | None:

@@ -203,7 +203,7 @@ class TargetCompleter:
         if postprocess_result:
             try:
                 result.output_parameters = self._postprocess.apply(
-                    task, backend, postprocess_result, result.qid, execution_record
+                    task, backend, postprocess_result, result.qid, execution_record, result=result
                 )
             except Exception as e:
                 if not fan_out or not is_qid_validation_failure(e):
@@ -211,4 +211,6 @@ class TargetCompleter:
                 self._outcomes.record_failure(result, e)
                 return e
         self._outcomes.mark_completed(result, f"{result.task_name} is completed", "Completed")
+        written = result.calibration_write
+        result.published = written is not None and written.applied
         return None

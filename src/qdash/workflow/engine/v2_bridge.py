@@ -41,6 +41,7 @@ from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.task.context import TaskRunContext
 from qdash.workflow.engine.task.errors import ends_batch
 from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.task.types import TaskPersistenceError
 from qdash.workflow.engine.worker_pool import WorkerPool
 from qdash.workflow.v2 import (
     Engine,
@@ -51,7 +52,8 @@ from qdash.workflow.v2 import (
     device_from_backend,
 )
 from qdash.workflow.v2.adapter import output_refs
-from qdash.workflow.v2.model import content_key, freeze_value
+from qdash.workflow.v2.engine import UNSUCCESSFUL, OpOutcome
+from qdash.workflow.v2.model import content_key
 from qdash.workflow.v2.plan import resolve_param
 
 if TYPE_CHECKING:
@@ -94,6 +96,8 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 QUARANTINE_NOTE_KEY: Final = "v2_quarantine"
+MAX_UNVERIFIED_TASKS_PER_KEY: Final = 64
+"""How many writes that did not succeed are remembered per parameter (the oldest go)."""
 """Execution note key under which the quarantine events of V2 runs are listed."""
 
 SessionReusePolicy = Literal["none", "safe"]
@@ -112,11 +116,21 @@ def _value(item: object) -> Any:
     return item
 
 
-def _same(left: Any, right: Any) -> bool:
-    try:
-        return content_key(freeze_value(left)) == content_key(freeze_value(right))
-    except (TypeError, ValueError):
-        return False
+def _task_id(item: object) -> str | None:
+    """The task-result ID a stored or reported parameter carries, if any."""
+    if isinstance(item, BaseModel):
+        item = item.model_dump()
+    found = item.get("task_id") if isinstance(item, dict) else None
+    return found if isinstance(found, str) and found else None
+
+
+def _unit(item: object) -> Any:
+    """A stored or reported parameter's unit; ``None`` for a bare value or none given."""
+    if isinstance(item, BaseModel):
+        return item.model_dump().get("unit")
+    if isinstance(item, dict):
+        return item.get("unit")
+    return None
 
 
 # --- What tasks read ---------------------------------------------------------------
@@ -414,8 +428,8 @@ class V2ExecutionSession:
     ``executor`` or worker threads; the backend must then be safe to use from several
     threads. With one worker, batches run inline.
 
-    Memory stays bounded on long sessions: the store keeps two versions per key and
-    ``10_000`` task IDs, and each run's event log ``10_000`` events.
+    Memory stays bounded on long sessions: the store keeps only the current value of each
+    key, and each run's event log ``10_000`` events.
     """
 
     def __init__(
@@ -465,9 +479,18 @@ class V2ExecutionSession:
         self.executor = executor
         self.freshness = SessionFreshness(session_reuse, tuple(hardware_sync_params))
         self.recreate = recreate
-        self.store = ParamStore(max_history_per_key=2, max_task_ids=10_000)
+        self.store = ParamStore()
         self.last_revisions: dict[ParamKey, tuple[bool, int]] = {}
         """Each parameter's ``(present, data_revisions entry)`` as last read."""
+        self.unverified: dict[ParamKey, str] = {}
+        """Parameters a write that did not succeed may have reached, with why: the next
+        read holds whatever revision landed as invalid (see :meth:`suspect`)."""
+        self.unverified_tasks: dict[ParamKey, dict[str, str]] = {}
+        """Per parameter, the task IDs of writes that did not succeed, with why: a value
+        carrying one is held invalid whenever it lands, however late."""
+        self.last_units: dict[ParamKey, Any] = {}
+        """Each parameter's unit as last read or written: the store holds bare values, so a
+        unit change (5 GHz to 5 MHz) is a change even when the number is the same."""
         self.quarantined: set[str] = set()
         self.engine: Engine | None = None
         self.last_task_ids: dict[str, str] = {}
@@ -494,8 +517,11 @@ class V2ExecutionSession:
         """Bring the scheduler's store in line with the database for ``targets``.
 
         A parameter whose presence or revision differs from the one last seen (written,
-        changed, or deleted by anyone, a legacy revision-0 one included) is committed again with the stored value, or as missing, which
-        invalidates what V2 computed from it; one V2 already holds unchanged is left alone.
+        changed, or deleted by anyone, a legacy revision-0 one included) is committed again
+        with its stored value and revision, or as missing. A changed value or unit
+        invalidates what V2 computed from it; a value written again unchanged, in the same
+        unit (a re-calibration to the same result), is only a new revision. One whose
+        revision V2 already holds is left alone.
         ``names`` limits the read to those parameters.
         """
         self.sync_sites(project_id, dict.fromkeys(targets, frozenset(names) or None))
@@ -508,7 +534,7 @@ class V2ExecutionSession:
         """
         found = _read_targets(self.state_store, project_id, self.chip_id, wanted)
         known_by_site: dict[str, set[str]] = {}
-        for site, name in self.last_revisions:
+        for site, name in (*self.last_revisions, *self.unverified, *self.unverified_tasks):
             known_by_site.setdefault(site, set()).add(name)
         for site in sorted(found):
             read = found[site]
@@ -520,17 +546,24 @@ class V2ExecutionSession:
             for name in sorted({*data, *known}):
                 key = (site, name)
                 state = (name in data, revisions.get(name, 0))
+                # A value from a write that did not succeed, known by its task ID; else,
+                # for a write whose value carried none, whatever landed since.
+                failed = self._failed_task(key, data.get(name))
+                by = failed if failed is not None else self.unverified.pop(key, None)
+                if by is not None and state[0] and self.last_revisions.get(key) != state:
+                    # Held invalid until the database moves past it.
+                    self.hold_unverified(key, data[name], state[1], by=by)
+                    continue
                 if self.last_revisions.get(key) == state:
                     continue
-                value = _value(data.get(name))
-                current = self.store.current(key)
-                if (
-                    current is None
-                    or current.invalidated_by is not None
-                    or not _same(current.value, value)
-                ):
-                    self._commit_stored(key, value)
+                item = data.get(name)
+                unit = _unit(item)
+                relabeled = key in self.last_units and self.last_units[key] != unit
+                self._commit_stored(
+                    key, _value(item), state[1] if state[0] else None, relabeled=relabeled
+                )
                 self.last_revisions[key] = state
+                self.last_units[key] = unit
             self._tracked.add(site)
 
     def _restore_when_finished(
@@ -563,15 +596,69 @@ class V2ExecutionSession:
         for future in pending:
             future.add_done_callback(finished)
 
-    def _commit_stored(self, key: ParamKey, value: Any) -> None:
+    def _commit_stored(
+        self, key: ParamKey, value: Any, revision: int | None, *, relabeled: bool = False
+    ) -> None:
+        """Hold what the database stores for ``key`` (``None``: nothing) at ``revision``.
+
+        The read time is when V2 learned the value, never when it was calibrated, which a
+        read does not tell (``calibrated_at`` stays unknown). Only a different value, or a
+        value in another unit (``relabeled``), is a change for what was computed from the
+        old one.
+        """
         if value is None and self.store.current(key) is None:
             return
         try:
-            self.store.commit(key, value, at=self.now(), source_op_id="database")
+            self.store.commit(
+                key,
+                value,
+                at=self.now(),
+                source_op_id="database",
+                tolerance=None if relabeled else 0.0,
+                revision=revision,
+            )
         except (TypeError, ValueError) as err:
             # A legacy value V2 cannot hold (a bool, NaN): what was computed from it is void.
             logger.warning("Not loading %s from the database: %s", key, err)
             self.store.invalidate(key, by="unreadable database value")
+
+    def suspect(self, keys: Mapping[ParamKey, str | None], *, by: str) -> None:
+        """Note that a write that did not succeed may have reached ``keys`` (each with the
+        task ID its value carries), though the database never acknowledged it.
+
+        A value carrying one of those task IDs is held invalid whenever it lands, even
+        after a read that found the key unchanged; a value carrying another task ID is
+        someone else's and is read as valid. Only for a write whose value carried no task
+        ID does the next read hold whatever revision landed since as invalid."""
+        for key, task_id in keys.items():
+            if task_id is None:
+                self.unverified[key] = by
+                continue
+            failed = self.unverified_tasks.setdefault(key, {})
+            if len(failed) >= MAX_UNVERIFIED_TASKS_PER_KEY:
+                del failed[next(iter(failed))]
+            failed[task_id] = by
+
+    def _failed_task(self, key: ParamKey, item: object) -> str | None:
+        """Why the value ``item`` of ``key`` comes from a write that did not succeed, or
+        ``None``; the record of that write is dropped once its value is seen."""
+        task_id = _task_id(item)
+        failed = self.unverified_tasks.get(key)
+        if task_id is None or failed is None or task_id not in failed:
+            return None
+        by = failed.pop(task_id)
+        if not failed:
+            del self.unverified_tasks[key]
+        return by
+
+    def hold_unverified(self, key: ParamKey, item: Any, revision: int, *, by: str) -> None:
+        """Hold what a write that did not succeed stored for ``key`` at ``revision``, as
+        invalid: a reader never takes it for verified, and a later read of the same
+        revision never turns it valid again. A new revision is read as any other."""
+        self._commit_stored(key, _value(item), revision)
+        self.store.invalidate(key, by=by)
+        self.last_revisions[key] = (True, revision)
+        self.last_units[key] = _unit(item)
 
     def _check(self, plan: CalibrationPlan, execution_record: ExecutionRecord) -> None:
         validate_plan(plan, self.task_registry)
@@ -667,9 +754,16 @@ class _Cancellation:
 @dataclass
 class _Writes:
     """Whether a job started writing its results: it then finishes them, even after the
-    run was interrupted, so the database and its history agree."""
+    run was interrupted, so the database and its history agree. ``applied`` is what each
+    of its writes to a target did, as the database reported it, whatever V1 makes of the
+    run afterwards."""
 
     persisting: bool = False
+    applied: dict[str, CalibrationWriteResult] = field(default_factory=dict)
+    attempted: dict[str, dict[str, str | None]] = field(default_factory=dict)
+    """Per target, the parameters it asked the database to write, each with the task ID
+    the value carries, recorded before asking: a write whose acknowledgment was lost may
+    have landed all the same, or may land later still."""
 
 
 class _GuardedHistory(TaskHistoryRecorder):
@@ -732,6 +826,9 @@ class _GuardedStore:
     inner: RevisionedCalibrationStateStore
     cancellation: _Cancellation
     writes: _Writes
+    verify: Callable[[], None] = lambda: None
+    """Raises when the job may no longer write (its outputs would land elsewhere than
+    planned); called before every write."""
 
     def read_parameters(
         self, target: CalibrationTarget, names: Sequence[str] | None = None
@@ -750,8 +847,14 @@ class _GuardedStore:
         parameters: Mapping[str, Any],
         options: CalibrationWriteOptions,
     ) -> CalibrationWriteResult:
+        self.verify()
         self._begin()
-        return self.inner.apply_parameters(target, parameters, options)
+        attempted = self.writes.attempted.setdefault(target.qid, {})
+        attempted.update({name: _task_id(item) for name, item in parameters.items()})
+        written = self.inner.apply_parameters(target, parameters, options)
+        if written.applied:
+            self.writes.applied[target.qid] = written
+        return written
 
     def delete_parameter(
         self, target: CalibrationTarget, name: str, options: CalibrationWriteOptions
@@ -783,6 +886,10 @@ class _Job:
     expired: bool = False
     started_hardware: bool = False
     """Set by V1, through :meth:`_Driver._before_run`, right before it measures."""
+    prior: dict[str, dict[str, Any] | None] = field(default_factory=dict)
+    """Per target, what the run's execution record held for it before the batch ran
+    (``None``: nothing): an op that does not succeed leaves it so, whatever V1 merged
+    into the record, planned outputs or not."""
 
 
 @dataclass
@@ -921,6 +1028,16 @@ class _Driver:
         set up again, before the first batch on that target measures.
         """
         engine, session, batch = self.engine, self.session, job.batch
+        drift = self._batch_drift(job)
+        if drift:
+            # Its writes would land where the plan does not expect them: never run it.
+            failure = OpOutcome("failed", error=drift)
+            engine.complete_batch(
+                batch.batch_id, dict.fromkeys(batch.op_ids, failure), session.now()
+            )
+            for op in batch.ops:
+                self.errors[op.op_id] = engine.failure_reason(op.op_id)
+            return False
         self._sync_inputs(batch)
         fingerprint = self._fingerprint(batch)
         freshness = session.freshness
@@ -955,6 +1072,11 @@ class _Driver:
             (key, seen.get(key, (False, 0))) for key in sorted(self._hw_keys(batch))
         )
         return True
+
+    @staticmethod
+    def _batch_drift(job: _Job) -> str:
+        """Why some op of ``job`` would publish elsewhere than planned, or ``""``."""
+        return next((d for op in job.batch.ops if (d := _drift(op, job.task_cls))), "")
 
     def _hw_keys(self, batch: Batch) -> set[ParamKey]:
         """The hardware settings of the batch's own targets and their qubits."""
@@ -1042,6 +1164,11 @@ class _Driver:
             if job is not None:
                 self._before_run(job, stage)
 
+        def verify() -> None:
+            drift = self._batch_drift(job) if job is not None else ""
+            if drift:
+                raise RuntimeError(f"not written: {drift}")
+
         context = TaskRunContext(
             username=session.username,
             execution_id=self.record.execution_id,
@@ -1049,7 +1176,9 @@ class _Driver:
             calib_dir=session.calib_dir,
             history_recorder=_GuardedHistory(session.history, self.cancellation, writes),
             update_calibration_parameters=first.update_params,
-            calibration_state=_GuardedStore(session.state_store, self.cancellation, writes),
+            calibration_state=_GuardedStore(
+                session.state_store, self.cancellation, writes, verify=verify
+            ),
             before_run=before_run,
         )
         context.set_upstream_task_ids_by_qid(session.last_task_ids)
@@ -1072,6 +1201,10 @@ class _Driver:
             else self.record
         )
         job = _Job(batch, session.task_registry[first.task_name], context, record, writes)
+        for op in batch.ops:
+            site = op.sites[0]
+            held = _calib_section(self.record, site).get(site)
+            job.prior[site] = dict(held) if held is not None else None
         return job
 
     def _before_run(self, job: _Job, stage: BeforeRunStage) -> None:
@@ -1088,6 +1221,10 @@ class _Driver:
             if job.latest_start is not None and self.session.now() >= job.latest_start:
                 job.expired = True
                 raise RuntimeError("inputs expired before measurement")
+            # A task changed since the batch started (while the session was set up, say).
+            drift = self._batch_drift(job)
+            if drift:
+                raise RuntimeError(f"not measured: {drift}")
             if stage == "measure":
                 job.started_hardware = True
 
@@ -1124,6 +1261,9 @@ class _Driver:
                     qids = [op.sites[0] for op in ops]
                     _, results = runner.execute_batch(task, backend, qids, job.record)
                     done.results = dict(results)
+        except TaskPersistenceError as err:
+            # Targets the batch completed before the failure keep their results.
+            done.error, done.results = err, dict(err.results)
         except Exception as err:
             done.error = err
         done.expired, done.started_hardware = job.expired, job.started_hardware
@@ -1135,7 +1275,13 @@ class _Driver:
             self.record.merge_calib_data(job.context.state.calib_data)
 
     def _complete(self, done: _Done) -> None:
-        """Report a finished batch to the engine, then resynchronize what it wrote."""
+        """Report a finished batch to the engine from what V1 did.
+
+        A batch that never measured is withdrawn. Otherwise each op ends as its V1 result
+        says, and what an op published is taken from the write V1 made: its values and
+        revisions, as the database stored them, reach the scheduler's store and the
+        revisions the session last saw, with no further read.
+        """
         engine, session, job = self.engine, self.session, done.job
         batch, now, error = job.batch, session.now(), done.error
         if done.expired:
@@ -1156,39 +1302,92 @@ class _Driver:
         if error is not None and ends_batch(error):
             # The device state is unknown: quarantine, never replay.
             self._quarantine(job, f"ambiguous: {error!r}")
-        else:
-            failed: list[str] = []
-            for op in batch.ops:
-                result = done.results.get(op.sites[0])
-                if error is not None or result is None or not result.success:
-                    failed.append(op.op_id)
-                    self.errors[op.op_id] = (
-                        repr(error)
-                        if error is not None
-                        else (result.message if result is not None else "no result")
-                    )
-            engine.finish_hardware(batch.batch_id, now, failed=failed)
-            self._commit(done)
-            if failed and done.started_hardware:
-                session.freshness.spoil()
-        project_id = session.project_id
-        if project_id is not None:
-            # Every target the batch published to, read back together.
-            written: dict[str, set[str]] = {}
-            for op in batch.ops:
-                for site, name in op.writes:
-                    written.setdefault(site, set()).add(name)
-            if written:
-                session.sync_sites(
-                    project_id, {site: frozenset(names) for site, names in written.items()}
+            return
+        outcomes: dict[str, OpOutcome] = {}
+        for op in batch.ops:
+            result = done.results.get(op.sites[0])
+            # A target that completed stands even when the batch failed after it (a later
+            # target's persistence): it was measured and its result persisted.
+            if result is None or not result.success:
+                fallback = repr(error) if error is not None else "no result"
+                message = result.message if result is not None and result.message else fallback
+                outcomes[op.op_id] = OpOutcome("failed", error=message)
+                continue
+            outcomes[op.op_id] = _published(op, result, session.last_units)
+            if result.task_id:
+                session.last_task_ids[op.sites[0]] = result.task_id
+        engine.complete_batch(batch.batch_id, outcomes, now)
+        failed = False
+        for op in batch.ops:
+            if engine.status(op.op_id) != "succeeded":
+                failed = True
+                self.errors[op.op_id] = engine.failure_reason(op.op_id)
+                self._hold_unverified(job, op)
+                self._restore_record(job, op)
+                continue
+            # The store now holds what the database stored, at these revisions.
+            result = done.results[op.sites[0]]
+            written = result.calibration_write
+            for key, revision in outcomes[op.op_id].revisions.items():
+                session.last_revisions[key] = (True, revision)
+                if written is not None:
+                    session.last_units[key] = _unit(written.updated_values.get(key[1]))
+        if error is not None and not failed:
+            # Raised after every target completed (the execution record, say): nothing to
+            # fail, but the run did not end cleanly.
+            logger.warning("Batch %s completed, then raised: %r", batch.batch_id, error)
+        if (failed or error is not None) and done.started_hardware:
+            session.freshness.spoil()
+
+    def _hold_unverified(self, job: _Job, op: TaskRun) -> None:
+        """Hold what ``op``'s write stored, if it wrote anything, as invalid: the op did
+        not succeed, so neither a reader nor a later sync may take it as verified.
+
+        A write the database acknowledged is held at the revisions it reported. One it
+        never acknowledged (the connection dropped after it landed, say) is read back now
+        for whatever landed; if that read fails too, the next one resolves it."""
+        session, site = self.session, op.sites[0]
+        by = f"{op.op_id}: written but not verified"
+        written = job.writes.applied.get(site)
+        if written is not None:
+            for name in sorted(written.updated_values):
+                session.hold_unverified(
+                    (site, name),
+                    written.updated_values[name],
+                    written.revisions.get(name, 0),
+                    by=by,
                 )
+            return
+        attempted = job.writes.attempted.get(site)
+        if attempted is None or session.project_id is None:
+            return
+        session.suspect({(site, name): task_id for name, task_id in attempted.items()}, by=by)
+        try:
+            session.sync_sites(session.project_id, {site: frozenset(attempted)})
+        except Exception:
+            logger.exception("The unacknowledged write of %s was not read back", op.op_id)
+
+    def _restore_record(self, job: _Job, op: TaskRun) -> None:
+        """Put back what the run's execution record held for ``op``'s parameters before
+        its batch: an op that did not succeed (a history V1 could not record, say) leaves
+        no value there, though V1 merged it in first."""
+        site = op.sites[0]
+        if site not in job.prior:
+            return
+        section, previous = _calib_section(self.record, site), job.prior[site]
+        if previous is None:
+            section.pop(site, None)
+        else:
+            section[site] = dict(previous)
 
     def _quarantine(self, job: _Job, reason: str) -> None:
         engine, batch = self.engine, job.batch
         before = set(engine.tracker.quarantined)
-        engine.finish_hardware(batch.batch_id, self.session.now(), ambiguous=True)
+        engine.complete_batch(batch.batch_id, {}, self.session.now(), ambiguous=True)
         for op in batch.ops:
             self.errors[op.op_id] = reason
+            self._hold_unverified(job, op)
+            self._restore_record(job, op)
         self._note_quarantine(tuple(sorted(engine.tracker.quarantined - before)), reason)
         self.session.freshness.spoil()
 
@@ -1197,7 +1396,7 @@ class _Driver:
         their V1 runs still recorded as running, and spoil the backend session."""
         for job in jobs:
             self._merge(job)
-            if self.engine.status(job.batch.ops[0].op_id) == "hardware":
+            if self.engine.status(job.batch.ops[0].op_id) == "running":
                 self._quarantine(job, f"interrupted: {error!r}")
             self._fail_running(job, error)
 
@@ -1221,29 +1420,6 @@ class _Driver:
         now = self.session.now()
         while self.admitted:
             self.engine.cancel(self.admitted.popleft().batch.batch_id, now)
-
-    def _commit(self, done: _Done) -> None:
-        engine, session, job = self.engine, self.session, done.job
-        waiting = {
-            op.op_id for op in job.batch.ops if engine.status(op.op_id) == "awaiting_analysis"
-        }
-        while waiting and (started := engine.start_analyses(session.now())):
-            for op in started:
-                if op.op_id not in waiting:
-                    continue
-                waiting.discard(op.op_id)
-                qid, now = op.sites[0], session.now()
-                result = done.results[qid]
-                try:
-                    engine.finish_analyze(op.op_id, now, outputs=_outputs(op, job.task_cls, result))
-                except ValueError as err:
-                    engine.finish_analyze(op.op_id, now, outcome="failed")
-                    self.errors[op.op_id] = f"outputs do not match the plan: {err}"
-                    continue
-                task_id = job.context.state.get_task(op.task_name, job.task_cls.task_type, qid)
-                session.last_task_ids[qid] = task_id.task_id
-                if not engine.commit(op.op_id, now, task_id=task_id.task_id):
-                    self.errors[op.op_id] = engine.failure_reason(op.op_id) or "not committed"
 
     def _note_quarantine(self, resources: tuple[str, ...], reason: str) -> None:
         if not resources:
@@ -1275,11 +1451,10 @@ class _Driver:
 
     def summary(self) -> V2RunSummary:
         engine = self.engine
-        unsuccessful = ("failed", "blocked", "ambiguous")
         return V2RunSummary(
             status_counts=engine.counts(),
             failed_ops=tuple(
-                op.op_id for op in engine.ops() if engine.status(op.op_id) in unsuccessful
+                op.op_id for op in engine.ops() if engine.status(op.op_id) in UNSUCCESSFUL
             ),
             errors=dict(self.errors),
             quarantined_resources=tuple(sorted(engine.tracker.quarantined)),
@@ -1289,20 +1464,73 @@ class _Driver:
         )
 
 
-def _outputs(
-    op: TaskRun, task_cls: type[BaseTask], result: TaskExecutionResult
-) -> dict[ParamKey, Any]:
-    """The store values of an accepted V1 result, under the keys ``op`` was planned to
-    write; nothing for a measurement-only call."""
+def _published(
+    op: TaskRun, result: TaskExecutionResult, units: Mapping[ParamKey, Any]
+) -> OpOutcome:
+    """The outcome of ``op``, whose V1 run succeeded: every parameter its write stored on
+    its target, with the revision the write gave it; nothing for a run that published
+    nothing (``update_params=False``, or a backend that stores nothing).
+
+    Every name written is reported, planned or not, so the engine fails an op whose write
+    reached a parameter the plan did not declare instead of leaving it unseen. A name
+    stored in another unit than ``units`` last saw is ``relabeled``: a change, whatever
+    the number, as when the database is read.
+    """
+    write = result.calibration_write
+    if not result.published or write is None:
+        return OpOutcome("succeeded")
+    site = op.sites[0]
+    published: dict[ParamKey, Any] = {}
+    revisions: dict[ParamKey, int] = {}
+    relabeled: set[ParamKey] = set()
+    for name in sorted(write.updated_values):
+        key, item = (site, name), write.updated_values[name]
+        published[key] = _value(item)
+        revisions[key] = write.revisions.get(name, 0)
+        if key in units and units[key] != _unit(item):
+            relabeled.add(key)
+    return OpOutcome(
+        "succeeded", published=published, revisions=revisions, relabeled=frozenset(relabeled)
+    )
+
+
+def _calib_section(record: ExecutionRecord, site: str) -> dict[str, dict[str, Any]]:
+    """The calib_data section of ``record`` a target's parameters are in."""
+    calib = record.calib_data
+    return calib.coupling if TargetId(site).kind == "coupling" else calib.qubit
+
+
+def _drift(op: TaskRun, task_cls: type[BaseTask]) -> str:
+    """Why ``op`` would publish elsewhere than it was planned to, or ``""``.
+
+    The task's outputs decide where V1 stores them, so an ``output_spec`` that changed
+    since planning would write parameters the plan, and every op ordered by it, does not
+    know of. An op that only measures publishes nothing and cannot drift.
+    """
     if not op.update_params:
-        return {}
-    found: dict[ParamKey, Any] = {}
-    for name, item in result.output_parameters.items():
-        value = _value(item)
-        if value is None or name not in task_cls.output_spec:
-            continue
-        for ref in output_refs(task_cls, name):
-            for key in resolve_param(op.sites[0], ref):
-                if key in op.writes:
-                    found[key] = value
-    return found
+        return ""
+    site = op.sites[0]
+    try:
+        current = {
+            name: frozenset(
+                key for ref in output_refs(task_cls, name) for key in resolve_param(site, ref)
+            )
+            for name in task_cls.output_spec
+        }
+    except ValueError as err:
+        return f"{op.op_id}: {task_cls.name} publishes nowhere valid: {err}"
+    keys = set().union(*current.values())
+    if keys != op.writes:
+        added, removed = sorted(keys - op.writes), sorted(op.writes - keys)
+        return (
+            f"{op.op_id}: {task_cls.name} publishes elsewhere than planned: undeclared "
+            f"{added}, no longer published {removed}"
+        )
+    # The same parameters, each from the output it was planned to come from.
+    planned = {name: frozenset(refs) for name, refs in op.output_writes}
+    if op.output_writes and planned != current:
+        moved = sorted(
+            n for n in planned.keys() | current.keys() if planned.get(n) != current.get(n)
+        )
+        return f"{op.op_id}: {task_cls.name} publishes its outputs {moved} elsewhere than planned"
+    return ""

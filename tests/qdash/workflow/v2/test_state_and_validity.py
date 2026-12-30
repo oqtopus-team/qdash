@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 import pytest
 
 from qdash.workflow.v2.model import BARRIER_TASK
@@ -24,7 +26,7 @@ def chain_store(tolerance: float | None = None) -> ParamStore:
     return store
 
 
-def test_commits_are_versioned_and_keep_history():
+def test_commits_are_versioned_and_keep_the_current_record():
     store = ParamStore()
     first, _ = store.commit(FREQ, 5.0, at=0.0, source_op_id="a", ttl_s=10.0)
     second, _ = store.commit(FREQ, 5.1, at=3.0, source_op_id="b")
@@ -33,7 +35,7 @@ def test_commits_are_versioned_and_keep_history():
     assert second.expires_at is None
     assert store.version(FREQ) == 2
     assert store.value(FREQ) == 5.1
-    assert [r.source_op_id for r in store.history(FREQ)] == ["a", "b"]
+    assert store.current(FREQ) == second and second.source_op_id == "b"
     assert store.version(("9", "missing")) == 0
 
 
@@ -196,3 +198,25 @@ def test_tolerance_is_judged_per_key_within_one_commit(tolerance, b_valid):
     assert store.is_valid(x, 2.0) and store.is_valid(y, 2.0)
     assert store.is_valid(b, 2.0) is b_valid
     assert set(hit) == ({a, c, d} if b_valid else {a, c, d, b})
+
+
+def test_a_first_value_invalidates_what_was_computed_while_the_key_was_absent():
+    store = ParamStore()
+    store.commit(RABI, 0.3, at=0.0, source_op_id="r", dependency_versions={FREQ: 0})
+    _, hit = store.commit(FREQ, 5.0, at=1.0, source_op_id="f", tolerance=1.0)
+    assert hit == (RABI,)
+    rabi = store.current(RABI)
+    assert rabi is not None and rabi.invalidated_by == "f"
+    # Later updates keep their tolerance.
+    store.commit(HPI, 0.1, at=2.0, source_op_id="h", dependency_versions={FREQ: 1})
+    _, hit = store.commit(FREQ, 5.5, at=3.0, source_op_id="f2", tolerance=1.0)
+    assert hit == ()
+
+
+def test_an_absent_or_accept_anything_first_write_invalidates_nothing():
+    store = ParamStore()
+    store.commit(RABI, 0.3, at=0.0, source_op_id="r", dependency_versions={FREQ: 0})
+    assert store.commit(FREQ, None, at=1.0, source_op_id="gone")[1] == ()
+    other = ParamStore()
+    other.commit(RABI, 0.3, at=0.0, source_op_id="r", dependency_versions={FREQ: 0})
+    assert other.commit(FREQ, 5.0, at=1.0, source_op_id="f", tolerance=math.inf)[1] == ()

@@ -131,12 +131,12 @@ def stored_value(store: InMemoryCalibrationStateStore, name: str) -> Any:
 
 
 def test_every_task_commits_in_dependency_order(run: BringUp, cluster: FakeCluster) -> None:
-    assert run.summary.status_counts == {"committed": len(CHAIN)}
+    assert run.summary.status_counts == {"succeeded": len(CHAIN)}
     assert run.summary.failed_ops == ()
     assert run.summary.quarantined_resources == ()
     names = {op_id: name for name, op_id in run.op_ids.items()}
-    committed = [names[e.op_ids[0]] for e in run.engine.events.of_kind("committed")]
-    assert committed == list(TASKS)
+    succeeded = [names[e.op_ids[0]] for e in run.engine.events.of_kind("succeeded")]
+    assert succeeded == list(TASKS)
     assert [request.name for request in cluster.runs] == [
         "qm.qua.resonator_spectroscopy",
         "qm.qua.qubit_spectroscopy",
@@ -216,7 +216,7 @@ with tempfile.TemporaryDirectory() as root:
 
     (work / "calib").mkdir()
     summary = bring_up(build_backend(FakeCluster()), work / "calib").summary
-if summary.status_counts != {"committed": len(CHAIN)}:
+if summary.status_counts != {"succeeded": len(CHAIN)}:
     sys.exit(f"bring-up did not commit: {summary}")
 """
 

@@ -20,6 +20,7 @@ from qdash.plugin_sdk import (
     PostProcessResult,
     RunResult,
 )
+from qdash.repository.calibration_state import CalibrationWriteResult
 
 
 @runtime_checkable
@@ -128,10 +129,16 @@ class TaskPersistenceError(RuntimeError):
 
     The hardware already ran, so retrying the batch would measure again.
     ``abort_batch_retry`` tells the call runner to stop instead of retrying the
-    batch MUX by MUX.
+    batch MUX by MUX. ``results`` holds each target's result of the batch when it
+    failed: the targets that completed before the failure kept theirs, published
+    included.
     """
 
     abort_batch_retry = True
+
+    def __init__(self, *args: object) -> None:
+        super().__init__(*args)
+        self.results: dict[str, TaskExecutionResult] = {}
 
 
 class PostprocessValidationError(ValueError):
@@ -158,6 +165,13 @@ class TaskExecutionResult(BaseModel):
 
     This class encapsulates the complete result of a task execution,
     including output parameters, calibration data changes, and metadata.
+
+    ``task_id`` is the task result's ID, once its outcome is recorded.
+    ``calibration_write`` is what the calibration database write of its outputs did (the
+    values stored and their revisions), ``None`` when nothing was written. ``published``
+    is whether the result was accepted and its outputs written to the database:
+    ``False`` for a run that only stages its outputs (``update_parameters=False``), a
+    rejected or failed one, or one the backend stores nothing for.
     """
 
     task_name: str
@@ -171,5 +185,8 @@ class TaskExecutionResult(BaseModel):
     calib_data_delta: CalibDataModel = Field(
         default_factory=lambda: CalibDataModel(qubit={}, coupling={})
     )
+    task_id: str = ""
+    calibration_write: CalibrationWriteResult | None = None
+    published: bool = False
 
     model_config = {"arbitrary_types_allowed": True}

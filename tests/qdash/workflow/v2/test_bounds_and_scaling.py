@@ -1,4 +1,4 @@
-"""Memory bounds of the parameter store history and the event log."""
+"""Memory bounds: the parameter store keeps one record per key, the event log a window."""
 
 from __future__ import annotations
 
@@ -17,45 +17,30 @@ from .v2_helpers import line_device, op
 KEY = ("0", FREQ)
 
 
-def commit_versions(store: ParamStore, count: int) -> None:
-    for i in range(count):
-        store.commit(KEY, float(i), at=float(i), source_op_id=f"w{i}")
-
-
-def test_a_bounded_store_keeps_the_most_recent_versions():
-    store = ParamStore(max_history_per_key=2)
-    commit_versions(store, 5)
-    assert [r.version for r in store.history(KEY)] == [4, 5]
-    assert store.value(KEY) == 4.0
-    assert store.record(KEY, 5) is store.current(KEY)
-    assert store.record(KEY, 1) is None
-    assert store.next_commit_id == 6
-
-
-def test_a_pinned_version_survives_pruning_until_unpinned():
-    store = ParamStore(max_history_per_key=1)
-    commit_versions(store, 2)
-    store.pin(KEY, 2)
-    store.commit(KEY, 9.0, at=9.0, source_op_id="w9")
-    store.commit(KEY, 10.0, at=10.0, source_op_id="w10")
-    assert [r.version for r in store.history(KEY)] == [2, 4]
-    pinned = store.record(KEY, 2)
-    assert pinned is not None and pinned.value == 1.0
-    store.unpin(KEY, 2)
-    assert [r.version for r in store.history(KEY)] == [4]
-
-
-def test_an_unbounded_store_keeps_every_version():
+def test_the_store_keeps_only_the_current_record_of_a_key():
     store = ParamStore()
-    commit_versions(store, 5)
-    assert [r.version for r in store.history(KEY)] == [1, 2, 3, 4, 5]
-    assert store.record(KEY, 3) is not None
+    for i in range(5):
+        store.commit(KEY, float(i), at=float(i), source_op_id=f"w{i}", revision=10 + i)
+    record = store.current(KEY)
+    assert record is not None
+    assert (record.version, record.value, record.revision) == (5, 4.0, 14)
+    assert store.keys() == (KEY,)
+
+
+def test_multi_output_array_commits_replace_every_output_together():
+    store = ParamStore()
+    for at in (0.0, 1.0, 2.0):
+        store.commit_many(
+            {("0", "trace"): np.array([at, 1.0]), ("0", "other"): np.array([2.0, at])},
+            at=at,
+            source_op_id="w",
+        )
+    assert store.version(("0", "trace")) == store.version(("0", "other")) == 3
+    assert np.array_equal(store.value(("0", "trace")), [2.0, 1.0])
 
 
 @pytest.mark.parametrize("bad", [0, -1, True])
 def test_bounds_must_be_positive(bad):
-    with pytest.raises(ValueError, match="max_history_per_key"):
-        ParamStore(max_history_per_key=bad)
     with pytest.raises(ValueError, match="max_events"):
         EventLog(max_events=bad)
 
@@ -76,35 +61,7 @@ def test_an_engine_bounds_its_event_log():
     assert len(engine.events) == 2 and engine.events.total >= 4
 
 
-def test_a_held_record_keeps_its_task_id_beyond_the_id_bound():
-    store = ParamStore(max_task_ids=1)
-    store.commit(("0", "a"), 1.0, at=0.0, source_op_id="w", task_id="held")
-    store.commit(("1", "b"), 2.0, at=0.0, source_op_id="w", task_id="newer")
-    assert store.has_task_id("held") and store.has_task_id("newer")
-    pruned = ParamStore(max_history_per_key=1, max_task_ids=1)
-    pruned.commit(("0", "a"), 1.0, at=0.0, source_op_id="w", task_id="old")
-    pruned.commit(("0", "a"), 2.0, at=1.0, source_op_id="w", task_id="new")
-    assert not pruned.has_task_id("old") and pruned.has_task_id("new")
-
-
-def test_pruning_array_values_keeps_multi_output_commits_atomic():
-    store = ParamStore(max_history_per_key=1)
-    for at in (0.0, 1.0, 2.0):
-        store.commit_many(
-            {("0", "trace"): np.array([at, 1.0]), ("0", "other"): np.array([2.0, at])},
-            at=at,
-            source_op_id="w",
-        )
-    assert [r.version for r in store.history(("0", "trace"))] == [3]
-    assert [r.version for r in store.history(("0", "other"))] == [3]
-
-
 @pytest.mark.parametrize("bad", [1.5, math.nan, math.inf, "2", True, 0])
 def test_size_bounds_must_be_positive_ints(bad):
-    for build in (
-        lambda: ParamStore(max_history_per_key=bad),
-        lambda: ParamStore(max_task_ids=bad),
-        lambda: EventLog(max_events=bad),
-    ):
-        with pytest.raises(ValueError, match="int of at least 1"):
-            build()
+    with pytest.raises(ValueError, match="int of at least 1"):
+        EventLog(max_events=bad)

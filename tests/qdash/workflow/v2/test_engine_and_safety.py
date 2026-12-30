@@ -1,5 +1,5 @@
-"""Admission engine: resource kinds, memory backpressure, phases, quarantine, stalls,
-and randomized conflict-serializability against a serial run."""
+"""Admission engine: resource kinds, memory backpressure, batch completion, quarantine,
+stalls, and randomized conflict-serializability against a serial run."""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ import pytest
 from qdash.workflow.v2.engine import (
     AdmissionError,
     Engine,
+    OpOutcome,
     PolicyStallError,
     ResourceTracker,
 )
@@ -23,6 +24,7 @@ from ._sim import SimConfig, Simulator
 from .v2_helpers import (
     NothingPolicy,
     RandomPolicy,
+    complete,
     hashed_value,
     line_device,
     op,
@@ -125,35 +127,63 @@ def test_memory_budget_backpressure_never_exceeds_host_budget():
     ops = [op(str(i), [str(i)], writes=[(str(i), "x")]) for i in range(16)]
     sim = Simulator(device, prof, BatchPolicy())
     metrics = sim.run(ops)
-    assert metrics.status_counts == {"committed": 16}
+    assert metrics.status_counts == {"succeeded": 16}
     assert metrics.peak_memory_mib == pytest.approx(480.0)
     admitted = sim.engine.events.of_kind("admit")
     assert max(len(e.op_ids) for e in admitted) == 4
     assert len(admitted) == 4
 
 
-def test_hardware_is_released_before_analysis_finishes():
+def test_a_batch_holds_its_claims_until_it_completes():
     first, second = op("a", ["0"]), op("b", ["1"])
-    engine = engine_for([first, second], prof=profile(analysis_workers=1))
-    engine.admit(Batch("b1", (first,)), 0.0)
+    engine = engine_for([first, second])
+    batch = Batch("b1", (first,))
+    engine.admit(batch, 0.0)
+    assert engine.status("a") == "running"
     assert not engine.can_admit(Batch("b2", (second,)), 1.0)
-    engine.finish_hardware("b1", 2.0)
-    assert engine.start_analyses(2.0) == [first]
-    assert engine.status("a") == "analyzing"
+    complete(engine, batch, 2.0)
+    assert engine.status("a") == "succeeded"
     engine.admit(Batch("b2", (second,)), 2.0)
-    engine.finish_hardware("b2", 4.0)
-    assert engine.start_analyses(4.0) == []
-    engine.finish_analyze("a", 5.0)
-    assert engine.start_analyses(5.0) == [second]
-    assert engine.commit("a", 5.0)
-    assert engine.busy_s["ro:0"] == pytest.approx(4.0)
+    assert engine.busy_s["ro:0"] == pytest.approx(2.0)
+
+
+@pytest.mark.parametrize(
+    "unstorable",
+    [object(), np.array([object()], dtype=object)],
+    ids=["object", "object-array"],
+)
+def test_an_unstorable_output_leaves_only_its_op_ambiguous(unstorable):
+    x, y = ("0", "x"), ("1", "y")
+    a, b = op("a", ["0"], writes=[x]), op("b", ["1"], writes=[y])
+    reader = op("r", ["2"], reads=[x], on_failure="continue")
+    engine = engine_for([a, b, reader], prof=profile(max_batch_size=4))
+    batch = Batch("fused", (a, b))
+    engine.admit(batch, 0.0)
+    complete(engine, batch, 1.0, {"a": {x: unstorable}, "b": {y: 2.0}})
+    assert (engine.status("a"), engine.status("b")) == ("ambiguous", "succeeded")
+    assert "published but not stored" in engine.failure_reason("a")
+    assert engine.status("r") == "skipped"
+    assert engine.hardware_in_flight == 0 and engine.in_flight == 0
+    assert engine.running_modes() == set() and engine.tracker.holder_count == 0
+    assert engine.store.value(y) == 2.0 and engine.store.current(x) is None
+
+
+def test_completing_an_unknown_batch_or_op_changes_nothing():
+    a = op("a", ["0"])
+    engine = engine_for([a])
+    with pytest.raises(ValueError, match="not running"):
+        engine.complete_batch("b1", {}, 0.0)
+    engine.admit(Batch("b1", (a,)), 0.0)
+    with pytest.raises(ValueError, match="has no ops"):
+        engine.complete_batch("b1", {"other": OpOutcome("succeeded")}, 1.0)
+    assert engine.status("a") == "running" and engine.hardware_in_flight == 1
 
 
 def test_ambiguous_failure_quarantines_and_never_replays():
     a, b, c = op("a", ["0"]), op("b", ["1"]), op("c", ["2"])
     engine = engine_for([a, b, c])
     engine.admit(Batch("b1", (a,)), 0.0)
-    engine.finish_hardware("b1", 1.0, ambiguous=True)
+    engine.complete_batch("b1", {}, 1.0, ambiguous=True)
     assert engine.status("a") == "ambiguous"
     assert {"drive:0", "ro:0", "qubit:0"} <= engine.tracker.quarantined
     assert "chip:scope" not in engine.tracker.quarantined
@@ -185,39 +215,47 @@ def test_failure_stops_or_continues_dependents():
     stop = [op("w", ["0"], writes=[k]), op("r", ["1"], reads=[k]), op("rr", ["2"], reads=[k])]
     engine = engine_for(stop)
     engine.admit(Batch("b", (stop[0],)), 0.0)
-    engine.finish_hardware("b", 1.0, failed=["w"])
-    assert [engine.status(i) for i in ("w", "r", "rr")] == ["failed", "blocked", "blocked"]
+    complete(engine, Batch("b", (stop[0],)), 1.0, failed=["w"])
+    assert [engine.status(i) for i in ("w", "r", "rr")] == ["failed", "skipped", "skipped"]
+    assert engine.failure_reason("r") == "skipped: w did not succeed"
     go_on = [op("w", ["0"], writes=[k], on_failure="continue"), op("r", ["1"], reads=[k])]
     engine = engine_for(go_on)
     engine.admit(Batch("b", (go_on[0],)), 0.0)
-    engine.finish_hardware("b", 1.0, failed=["w"])
+    complete(engine, Batch("b", (go_on[0],)), 1.0, failed=["w"])
     assert engine.status("r") == "ready"
 
 
-def test_adaptive_retry_requeues_until_max_attempts():
-    a = op("a", ["0"])
-    engine = engine_for([a], max_attempts=2)
-    for attempt in (1, 2):
-        engine.admit(Batch(f"b{attempt}", (a,)), float(attempt))
-        engine.finish_hardware(f"b{attempt}", float(attempt))
-        engine.start_analyses(float(attempt))
-        engine.finish_analyze("a", float(attempt), outcome="retry")
-    assert engine.status("a") == "failed"
-    assert len(engine.events.of_kind("retry")) == 1
+def test_an_op_whose_input_changed_while_it_ran_is_never_run_again():
+    k, y = ("0", "x"), ("1", "y")
+    store = ParamStore()
+    store.commit(k, 1.0, at=0.0, source_op_id="seed")
+    reader = op("r", ["1"], reads=[k], writes=[y])
+    engine = engine_for([reader], store=store)
+    batch = Batch("b", (reader,))
+    engine.admit(batch, 0.0)
+    store.commit(k, 2.0, at=0.5, source_op_id="external")
+    engine.complete_batch(
+        "b", {"r": OpOutcome("succeeded", published={y: 3.0}, revisions={y: 7})}, 1.0
+    )
+    # What ran and was persisted stands: never ready again, never admitted twice.
+    assert engine.status("r") == "succeeded"
+    assert engine.dispatch(SerialPolicy(), 1.0) == []
+    assert len(engine.events.of_kind("admit")) == 1
+    assert engine.events.of_kind("stale_inputs")[0].op_ids == ("r",)
+    stored = store.current(y)
+    assert stored is not None and (stored.value, stored.revision) == (3.0, 7)
+    assert stored.calibrated_at == 1.0 and stored.dependency_versions == {k: 1}
 
 
-def test_commit_rechecks_bound_input_versions():
+def test_a_change_before_measuring_requeues_the_batch():
     k = ("0", "x")
-    reader = op("r", ["1"], reads=[k], writes=[("1", "y")])
-    engine = engine_for([reader])
+    reader = op("r", ["1"], reads=[k])
+    engine = engine_for([reader], max_attempts=2)
     engine.admit(Batch("b", (reader,)), 0.0)
     engine.store.commit(k, 1.0, at=0.5, source_op_id="external")
-    engine.finish_hardware("b", 1.0)
-    engine.start_analyses(1.0)
-    engine.finish_analyze("r", 1.0, outputs={("1", "y"): 2.0})
-    assert not engine.commit("r", 1.0)
+    assert engine.batch_inputs_changed("b")
+    engine.cancel("b", 0.5, spend_attempt=True)
     assert engine.status("r") == "ready"
-    assert engine.events.of_kind("stale_commit")
 
 
 def test_inputs_must_stay_valid_through_acquisition():
@@ -231,14 +269,20 @@ def test_inputs_must_stay_valid_through_acquisition():
     assert engine.can_admit(Batch("b", (reader,)), 0.0)
 
 
-def test_undeclared_outputs_are_refused():
+@pytest.mark.parametrize(
+    "published",
+    [{("0", "other"): 1.0}, {}],
+    ids=["undeclared", "missing"],
+)
+def test_outputs_that_do_not_match_the_plan_fail_the_op(published):
     a = op("a", ["0"], writes=[("0", "x")])
     engine = engine_for([a])
-    engine.admit(Batch("b", (a,)), 0.0)
-    engine.finish_hardware("b", 1.0)
-    engine.start_analyses(1.0)
-    with pytest.raises(ValueError, match="undeclared"):
-        engine.finish_analyze("a", 1.0, outputs={("0", "other"): 1.0})
+    batch = Batch("b", (a,))
+    engine.admit(batch, 0.0)
+    complete(engine, batch, 1.0, {"a": published})
+    assert engine.status("a") == "failed"
+    assert "outputs do not match the plan" in engine.failure_reason("a")
+    assert engine.store.keys() == ()
 
 
 def test_policy_that_chooses_nothing_stalls_loudly():
@@ -251,7 +295,7 @@ def test_waiting_on_quarantine_is_not_a_policy_stall():
     a, b = op("a", ["0"]), op("b", ["0"])
     engine = engine_for([a, b])
     engine.admit(Batch("b1", (a,)), 0.0)
-    engine.finish_hardware("b1", 1.0, ambiguous=True)
+    engine.complete_batch("b1", {}, 1.0, ambiguous=True)
     assert engine.dispatch(NothingPolicy(), 1.0) == []
     assert engine.status("b") == "ready"
 
@@ -288,13 +332,11 @@ def test_random_schedules_are_conflict_serializable(seed):
         device,
         prof,
         RandomPolicy(seed),
-        config=SimConfig(
-            seed=seed, duration_noise=0.5, retry_prob=0.2, max_attempts=50, max_refresh_rounds=0
-        ),
+        config=SimConfig(seed=seed, duration_noise=0.5, max_attempts=50, max_refresh_rounds=0),
         value_fn=hashed_value,
     )
     metrics = sim.run(ops)
-    assert metrics.status_counts == {"committed": len(ops)}
+    assert metrics.status_counts == {"succeeded": len(ops)}
     assert metrics.final_values == serial_reference(ops)
     assert metrics.peak_memory_mib <= 600.0
 
@@ -319,11 +361,10 @@ def test_a_read_modify_write_of_several_outputs_keeps_them_all_valid():
     chevron = op("chevron", ["0"], reads=[freq, amp], writes=[freq, amp])
     rabi = op("rabi", ["0"], reads=[freq, amp], writes=[("0", "rabi")])
     kernel = engine_for([chevron, rabi], store=store)
-    kernel.admit(Batch("b1", (chevron,)), 1.0)
-    kernel.finish_hardware("b1", 2.0)
-    kernel.start_analyses(2.0)
-    kernel.finish_analyze("chevron", 2.0, outputs={freq: 5.5, amp: 0.2})
-    assert kernel.commit("chevron", 2.0)
+    batch = Batch("b1", (chevron,))
+    kernel.admit(batch, 1.0)
+    complete(kernel, batch, 2.0, {"chevron": {freq: 5.5, amp: 0.2}})
+    assert kernel.status("chevron") == "succeeded"
     for key in (freq, amp):
         record = store.current(key)
         assert record is not None and record.invalidated_by is None

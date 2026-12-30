@@ -59,57 +59,63 @@ def execute_batch(
     def cleanup_error(error: Exception) -> Exception:
         return batch_recording_error(task_name, qids, error, acquired)
 
-    with task_runner._lifecycle(attempt, surfaced=surfaced, cleanup_error=cleanup_error):
-        for qid in qids:
-            task_runner._start_task(task_name, attempt.task_type, qid)
-            attempt.started_qids.append(qid)
-        task_runner._admit(task, qids, execution_record, batch=True)
-        runner = require_batch_runner(task)
-
-        prepare_batch_inputs(task_runner, task, runner, backend, qids, attempt)
-        prepare_batch_mux_participants(runner, mux_fanout)
-        with task_runner._progress_context(backend, task, qids, attempt.execution_record):
-            # As in a single run, the backend checks each qid just before it is
-            # measured; one refusal stops the batch before any hardware work.
-            task_runner.call_before_run("check")
+    try:
+        with task_runner._lifecycle(attempt, surfaced=surfaced, cleanup_error=cleanup_error):
             for qid in qids:
-                run_before_task_hook(backend, task_name, qid)
-            task_runner.call_before_run("measure")
-            try:
-                run_result = runner.run(backend, qids)
-            except BaseException:
-                # Qids measured before the failure still record the sweep they ran;
-                # a recording error must not replace the batch run's error.
-                try:
-                    task_runner._parameter_resolver.record_post_batch_run_parameters(
-                        task, runner, qids
-                    )
-                except Exception:
-                    logger.exception(
-                        "Failed to record post-batch run parameters for task=%s "
-                        "after its batch run failed",
-                        task_name,
-                    )
-                raise
-        acquired = True
-        task_runner._parameter_resolver.record_post_batch_run_parameters(task, runner, qids)
+                task_runner._start_task(task_name, attempt.task_type, qid)
+                attempt.started_qids.append(qid)
+            task_runner._admit(task, qids, execution_record, batch=True)
+            runner = require_batch_runner(task)
 
-        task_runner._save_run_raw_data(
-            lambda subset: extract_batch_raw_data(task, runner, backend, subset, run_result),
-            qids,
-            attempt,
-        )
-        task_runner._completer.complete_batch(
-            task,
-            runner,
-            backend,
-            run_result,
-            attempt.results,
-            attempt.execution_record,
-            attempt.terminal_qids,
-            mux_fanout,
-        )
-        task_runner._update_attempt_execution(attempt)
+            prepare_batch_inputs(task_runner, task, runner, backend, qids, attempt)
+            prepare_batch_mux_participants(runner, mux_fanout)
+            with task_runner._progress_context(backend, task, qids, attempt.execution_record):
+                # As in a single run, the backend checks each qid just before it is
+                # measured; one refusal stops the batch before any hardware work.
+                task_runner.call_before_run("check")
+                for qid in qids:
+                    run_before_task_hook(backend, task_name, qid)
+                task_runner.call_before_run("measure")
+                try:
+                    run_result = runner.run(backend, qids)
+                except BaseException:
+                    # Qids measured before the failure still record the sweep they ran;
+                    # a recording error must not replace the batch run's error.
+                    try:
+                        task_runner._parameter_resolver.record_post_batch_run_parameters(
+                            task, runner, qids
+                        )
+                    except Exception:
+                        logger.exception(
+                            "Failed to record post-batch run parameters for task=%s "
+                            "after its batch run failed",
+                            task_name,
+                        )
+                    raise
+            acquired = True
+            task_runner._parameter_resolver.record_post_batch_run_parameters(task, runner, qids)
+
+            task_runner._save_run_raw_data(
+                lambda subset: extract_batch_raw_data(task, runner, backend, subset, run_result),
+                qids,
+                attempt,
+            )
+            task_runner._completer.complete_batch(
+                task,
+                runner,
+                backend,
+                run_result,
+                attempt.results,
+                attempt.execution_record,
+                attempt.terminal_qids,
+                mux_fanout,
+            )
+            task_runner._update_attempt_execution(attempt)
+    except TaskPersistenceError as error:
+        # The targets completed before the failure stay completed: their results go
+        # with the error, so a caller never takes them for failed.
+        error.results = dict(attempt.results)
+        raise
 
     for result in attempt.results.values():
         result.calib_data_delta = task_runner.state.calib_data

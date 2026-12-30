@@ -1,6 +1,6 @@
 """Regressions for the safety review: holder isolation (B1), leak-free rollback (B2),
-quarantine of unmapped ops (B3), invalidated inputs at commit (B4), claim validation (B6),
-saturation floors (I1), claim immutability (I2), refresh ordering (I3), analysis
+quarantine of unmapped ops (B3), inputs invalidated while running (B4), claim validation
+(B6), saturation floors (I1), claim immutability (I2), refresh ordering (I3), output
 validation (I4), run-parameter identity (I5), future validity (I6), and a differential
 check of the engine's fast paths against the reference behavior."""
 
@@ -15,11 +15,10 @@ import pytest
 from typing_extensions import override
 
 from qdash.plugin_sdk.wiring import wiring_rows_to_ir
-from qdash.workflow.v2.engine import AdmissionError, Engine, ResourceTracker
+from qdash.workflow.v2.engine import AdmissionError, Engine, OpOutcome, ResourceTracker
 from qdash.workflow.v2.model import (
     BARRIER_TASK,
     CHIP_SCOPE,
-    HOST_ANALYSIS,
     HOST_MEMORY,
     Batch,
     Claim,
@@ -46,7 +45,7 @@ from ._sim import (
     quel3_profile,
     synthetic_device,
 )
-from .v2_helpers import RandomPolicy, line_device, op, profile
+from .v2_helpers import RandomPolicy, complete, line_device, op, profile
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -60,9 +59,10 @@ def engine_for(ops, *, device=None, prof=None, **kwargs) -> Engine:
     return engine
 
 
-def finish_to_analysis(engine: Engine, batch_id: str, now: float) -> None:
-    engine.finish_hardware(batch_id, now)
-    engine.start_analyses(now)
+def finish(engine: Engine, batch: Batch, now: float, outputs: dict[Any, Any] | None = None) -> None:
+    """Complete ``batch`` of one op, publishing ``outputs``."""
+    (only,) = batch.ops
+    complete(engine, batch, now, {only.op_id: outputs or {}})
 
 
 def test_b1_rollback_of_generated_ids_never_releases_a_running_batch():
@@ -97,7 +97,7 @@ def test_b1_batch_ids_are_never_reused_after_finishing():
     a, b = op("a", ["0"]), op("b", ["1"])
     engine = engine_for([a, b])
     engine.admit(Batch("b1", (a,)), 0.0)
-    engine.finish_hardware("b1", 1.0)
+    finish(engine, Batch("b1", (a,)), 1.0)
     assert engine.can_admit(Batch("b1", (b,)), 1.0).reason == "duplicate_batch"
     assert engine.new_batch_id() != "b1"
 
@@ -180,7 +180,7 @@ def test_b3_unmapped_role_keeps_known_claims_and_respects_quarantine():
     assert Claim("qubit:0") in claims
     assert Claim(CHIP_SCOPE, mode="exclusive:pump0") in claims
     engine.admit(Batch("b1", (a,)), 0.0)
-    engine.finish_hardware("b1", 1.0, ambiguous=True)
+    engine.complete_batch("b1", {}, 1.0, ambiguous=True)
     assert "quarantined" in engine.can_admit(Batch("p0", (pump0,)), 1.0).reason
     assert "quarantined" in engine.can_admit(Batch("p3", (pump3,)), 1.0).reason
     for resource in sorted(engine.tracker.quarantined):
@@ -192,7 +192,7 @@ def test_b3_whole_chip_op_ambiguity_quarantines_the_chip():
     pump, other = op("pump", ["0"], roles=("pump",)), op("other", ["3"])
     engine = engine_for([pump, other])
     engine.admit(Batch("b1", (pump,)), 0.0)
-    engine.finish_hardware("b1", 1.0, ambiguous=True)
+    engine.complete_batch("b1", {}, 1.0, ambiguous=True)
     assert CHIP_SCOPE in engine.tracker.quarantined
     assert "quarantined" in engine.can_admit(Batch("b2", (other,)), 1.0).reason
 
@@ -224,40 +224,41 @@ def _invalidate_explicitly(store: ParamStore) -> None:
 
 
 @pytest.mark.parametrize("invalidate", [_invalidate_via_tolerance, _invalidate_explicitly])
-def test_b4_commit_refuses_inputs_invalidated_after_binding(invalidate):
-    x, y = ("0", "x"), ("0", "y")
+def test_b4_an_input_invalidated_while_running_never_replays_the_reader(invalidate):
+    x, y, z = ("0", "x"), ("0", "y"), ("1", "z")
     store = ParamStore()
     store.commit(x, 1.0, at=0.0, source_op_id="w0")
     store.commit(y, 2.0, at=0.0, source_op_id="d", dependency_versions={x: 1})
-    reader = op("r", ["1"], reads=[y], writes=[("1", "z")])
+    reader = op("r", ["1"], reads=[y], writes=[z])
     engine = engine_for([reader], store=store)
-    engine.admit(Batch("b", (reader,)), 0.0)
+    batch = Batch("b", (reader,))
+    engine.admit(batch, 0.0)
     invalidate(store)
     assert store.version(y) == 1
-    finish_to_analysis(engine, "b", 1.0)
-    engine.finish_analyze("r", 1.0, outputs={("1", "z"): 3.0})
-    assert not engine.commit("r", 1.0)
-    assert engine.status("r") == "ready"
-    assert store.current(("1", "z")) is None
-    assert "stale_input" in engine.can_admit(Batch("b2", (reader,)), 1.0).reason
+    finish(engine, batch, 1.0, {z: 3.0})
+    # Measured and persisted: it stands, and the change is noted, not replayed.
+    assert engine.status("r") == "succeeded"
+    assert store.value(z) == 3.0
+    assert [e.op_ids for e in engine.events.of_kind("stale_inputs")] == [("r",)]
+    assert [e.op_ids for e in engine.events.of_kind("admit")] == [("r",)]
 
 
-def test_b4_concurrent_writer_invalidates_a_running_reader():
-    x, y = ("0", "x"), ("0", "y")
+def test_b4_a_concurrent_writer_never_replays_a_running_reader():
+    x, y, z = ("0", "x"), ("0", "y"), ("1", "z")
     store = ParamStore()
     store.commit(x, 1.0, at=0.0, source_op_id="w0")
     store.commit(y, 2.0, at=0.0, source_op_id="d", dependency_versions={x: 1})
     writer = op("w", ["2"], writes=[x], tolerance=0.1)
-    reader = op("r", ["1"], reads=[y], writes=[("1", "z")])
+    reader = op("r", ["1"], reads=[y], writes=[z])
     engine = engine_for([writer, reader], store=store)
     engine.admit(Batch("bw", (writer,)), 0.0)
     engine.admit(Batch("br", (reader,)), 0.0)
-    finish_to_analysis(engine, "bw", 1.0)
-    engine.finish_analyze("w", 1.0, outputs={x: 5.0})
-    assert engine.commit("w", 1.0)
-    finish_to_analysis(engine, "br", 2.0)
-    engine.finish_analyze("r", 2.0, outputs={("1", "z"): 3.0})
-    assert not engine.commit("r", 2.0)
+    finish(engine, Batch("bw", (writer,)), 1.0, {x: 5.0})
+    invalidated = store.current(y)
+    assert invalidated is not None and invalidated.invalidated_by == "w"
+    finish(engine, Batch("br", (reader,)), 2.0, {z: 3.0})
+    assert engine.status("r") == "succeeded"
+    assert engine.events.of_kind("stale_inputs")[0].op_ids == ("r",)
 
 
 @pytest.mark.parametrize("amount", [-1.0, math.nan, math.inf])
@@ -289,7 +290,6 @@ def test_b6_count_claims_must_be_integral():
         {"memory_budget_mib": 0.0},
         {"default_acquire_s": math.nan},
         {"stage_fixed_s": {"prepare": -1.0}},
-        {"analysis_workers": 0},
         {"max_acquire_targets": 0},
     ],
 )
@@ -347,7 +347,7 @@ def test_i2_wakeup_clears_every_waiter_entry_of_an_op():
     engine.admit(Batch("b1", (ops[1],)), 0.0)
     assert not engine.can_admit(Batch("b2", (ops[2],)), 0.0)
     assert engine.is_memo_blocked("2")
-    engine.finish_hardware("b0", 1.0)
+    engine.complete_batch("b0", {"0": OpOutcome("succeeded")}, 1.0)
     assert not engine.is_memo_blocked("2")
     assert not any("2" in waiting for waiting in engine._waiters.values())
     assert engine.can_admit(Batch("b3", (ops[2],)), 1.0)
@@ -362,7 +362,7 @@ def test_i3_refresh_writer_does_not_wait_for_the_stale_reader():
     sim = Simulator(line_device(4, mux_size=1), prof, SerialPolicy())
     metrics = sim.run([writer, filler, reader])
     assert metrics.refresh_rounds == 1
-    assert metrics.status_counts == {"committed": 4}
+    assert metrics.status_counts == {"succeeded": 4}
     assert metrics.t_ready_s is not None
     reader_state = sim.engine.state("r")
     assert reader_state is not None
@@ -376,9 +376,7 @@ def test_i3_refresh_keeps_waiting_for_a_reader_it_depends_on():
     engine = engine_for([writer])
     engine.submit([reader])
     engine.admit(Batch("b1", (writer,)), 0.0)
-    finish_to_analysis(engine, "b1", 1.0)
-    engine.finish_analyze("w", 1.0, outputs={k: 1.0})
-    engine.commit("w", 1.0)
+    finish(engine, Batch("b1", (writer,)), 1.0, {k: 1.0})
     upstream = op("u", ["3"], writes=[u])
     refresh = replace(writer, op_id="w~r1")
     engine.submit([upstream, refresh], 2.0, refresh=True)
@@ -388,19 +386,18 @@ def test_i3_refresh_keeps_waiting_for_a_reader_it_depends_on():
     assert engine.status("r") == "ready"
 
 
-def test_i4_invalid_outputs_leave_the_analysis_recoverable():
+@pytest.mark.parametrize(
+    "bad", [{("0", "other"): 1.0}, {}, {("0", "x"): 1.0}], ids=["undeclared", "none", "partial"]
+)
+def test_i4_invalid_outputs_fail_the_op_and_release_its_claims(bad):
     a = op("a", ["0"], writes=[("0", "x"), ("0", "y")])
     engine = engine_for([a])
     engine.admit(Batch("b", (a,)), 0.0)
-    finish_to_analysis(engine, "b", 1.0)
-    for bad in ({("0", "other"): 1.0}, {}, {("0", "x"): 1.0}):
-        with pytest.raises(ValueError, match="outputs"):
-            engine.finish_analyze("a", 1.0, outputs=bad)
-        assert engine.status("a") == "analyzing"
-        assert engine.tracker.used(HOST_ANALYSIS) == 1.0
-    engine.finish_analyze("a", 2.0, outputs={("0", "x"): 1.0, ("0", "y"): 2.0})
-    assert engine.tracker.used(HOST_ANALYSIS) == 0.0
-    assert engine.commit("a", 2.0)
+    finish(engine, Batch("b", (a,)), 1.0, bad)
+    assert engine.status("a") == "failed"
+    assert "outputs do not match the plan" in engine.failure_reason("a")
+    assert engine.tracker.holder_count == 0
+    assert engine.store.keys() == ()
 
 
 def test_i5_run_params_are_identity_and_block_fusion():
@@ -478,7 +475,6 @@ def test_fast_paths_match_the_reference_engine(seed):
     config = SimConfig(
         seed=seed,
         duration_noise=0.3,
-        retry_prob=0.1,
         ambiguous_fault_prob=0.02,
         drift_invalidate_prob=0.3,
         max_attempts=4,
@@ -511,7 +507,7 @@ def test_r1_empty_mux_wiring_runs_alone_and_quarantines_the_chip():
     engine = engine_for([mux_op, qubit_op], device=device)
     engine.admit(Batch("b1", (mux_op,)), 0.0)
     assert not engine.can_admit(Batch("b2", (qubit_op,)), 0.0)
-    engine.finish_hardware("b1", 1.0, ambiguous=True)
+    engine.complete_batch("b1", {}, 1.0, ambiguous=True)
     assert CHIP_SCOPE in engine.tracker.quarantined
     assert "quarantined" in engine.can_admit(Batch("b3", (qubit_op,)), 1.0).reason
 
@@ -544,7 +540,7 @@ def test_r2_failing_estimate_leaves_no_admitted_state():
     assert engine.status("a") == "ready"
     object.__setattr__(prof, "name", "fixed")
     engine.admit(Batch("b1", (a,)), 0.0)
-    assert engine.status("a") == "hardware"
+    assert engine.status("a") == "running"
 
 
 def test_r3_refresh_keeps_read_after_write_on_an_unstarted_reader():
@@ -553,9 +549,7 @@ def test_r3_refresh_keeps_read_after_write_on_an_unstarted_reader():
     reader = op("r", ["1"], reads=[x], writes=[y])
     engine = engine_for([writer, reader])
     engine.admit(Batch("bw", (writer,)), 0.0)
-    finish_to_analysis(engine, "bw", 1.0)
-    engine.finish_analyze("w", 1.0, outputs={x: 1.0})
-    assert engine.commit("w", 1.0)
+    finish(engine, Batch("bw", (writer,)), 1.0, {x: 1.0})
     assert engine.status("r") == "ready"
     engine.submit([replace(writer, op_id="w~r1")], 2.0, refresh=True)
     refreshed = engine.state("w~r1")
@@ -563,9 +557,8 @@ def test_r3_refresh_keeps_read_after_write_on_an_unstarted_reader():
     assert "r" in refreshed.preds
     assert engine.status("w~r1") == "pending"
     engine.admit(Batch("br", (reader,)), 2.0)
-    finish_to_analysis(engine, "br", 3.0)
-    engine.finish_analyze("r", 3.0, outputs={y: 7.0})
-    assert engine.commit("r", 3.0)
+    finish(engine, Batch("br", (reader,)), 3.0, {y: 7.0})
+    assert engine.status("r") == "succeeded"
     engine.admit(Batch("bw2", (refreshed.op,)), 4.0)
     assert engine.bound_inputs("w~r1") == {y: 7.0}
 
@@ -593,7 +586,7 @@ def test_r5_refresh_covers_inputs_expiring_during_acquisition():
         line_device(4, mux_size=1), prof, SerialPolicy(), config=SimConfig(duration_noise=0.0)
     )
     metrics = sim.run([writer, filler, reader])
-    assert metrics.status_counts == {"committed": 4}
+    assert metrics.status_counts == {"succeeded": 4}
     assert metrics.refresh_rounds == 1
     assert metrics.t_ready_s is not None
 
@@ -611,7 +604,9 @@ def test_r5_refresh_does_not_inherit_a_barrier_waiting_on_the_stale_reader():
         line_device(4, mux_size=1), profile(acquire_s_by_task={"Long": 10.0}), SerialPolicy()
     )
     metrics = sim.run(ops)
-    assert metrics.status_counts == {"committed": 6}
+    # Batches hold the hardware through their analysis, so the 5 s value expires again
+    # before the run ends and later rounds refresh it too; every op still succeeds.
+    assert set(metrics.status_counts) == {"succeeded"} and metrics.t_ready_s is not None
     fence = sim.engine.state("fence")
     assert fence is not None
     assert "w~r1" in fence.preds
@@ -692,7 +687,7 @@ def test_feasible_workload_completes_in_both_engine_modes(policy):
     for fast in (True, False):
         sim = Simulator(device, quel3_profile(), policy(), fast_paths=fast)
         metrics = sim.run(plan.ops, plan.writes)
-        assert metrics.status_counts == {"committed": len(plan.ops)}
+        assert metrics.status_counts == {"succeeded": len(plan.ops)}
         assert metrics.t_ready_s is not None
         assert metrics.valid_fraction == 1.0
         assert sim.engine.tracker.holder_count == 0
@@ -713,7 +708,7 @@ def test_r5_refresh_unblocks_a_read_modify_write_op():
         line_device(4, mux_size=1), profile(acquire_s_by_task={"Long": 10.0}), SerialPolicy()
     )
     metrics = sim.run(ops)
-    assert metrics.status_counts == {"committed": 4}
+    assert metrics.status_counts == {"succeeded": 4}
     assert metrics.refresh_rounds == 1
     assert metrics.t_ready_s is not None
     refreshed, rewriter = sim.engine.state("a~r1"), sim.engine.state("b")
@@ -796,9 +791,7 @@ def test_r5_refresh_defers_a_whole_chain_of_rewriters():
     c = op("c", ["2"], reads=[x], writes=[x])
     engine = engine_for([a, b, c])
     engine.admit(Batch("ba", (a,)), 0.0)
-    finish_to_analysis(engine, "ba", 1.0)
-    engine.finish_analyze("a", 1.0, outputs={x: 1.0})
-    assert engine.commit("a", 1.0)
+    finish(engine, Batch("ba", (a,)), 1.0, {x: 1.0})
     engine.submit([replace(a, op_id="a~r1")], 20.0, refresh=True)
     refreshed, first, second = (engine.state(i) for i in ("a~r1", "b", "c"))
     assert refreshed is not None and first is not None and second is not None
@@ -850,10 +843,10 @@ def test_r5_chain_refresh_runs_to_completion():
         value_fn=lambda op_, key, inputs, previous, rng: op_.op_id,
     )
     metrics = sim.run(ops)
-    assert metrics.status_counts == {"committed": 5}
+    assert metrics.status_counts == {"succeeded": 5}
     assert metrics.refresh_rounds == 1
     assert metrics.final_values[x] == "c"
-    commits = [e.op_ids[0] for e in sim.engine.events.of_kind("committed")]
+    commits = [e.op_ids[0] for e in sim.engine.events.of_kind("succeeded")]
     assert commits.index("a~r1") < commits.index("b") < commits.index("c")
 
 

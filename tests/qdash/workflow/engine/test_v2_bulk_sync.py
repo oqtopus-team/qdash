@@ -170,7 +170,7 @@ def test_a_run_over_many_qubits_reads_them_in_bulk(tmp_path: Path) -> None:
 
     summary = running.run(plan, execution_record=execution())
 
-    assert summary.status_counts == {"committed": 64} and summary.sessions_recreated == 0
+    assert summary.status_counts == {"succeeded": 64} and summary.sessions_recreated == 0
     assert store.single == 0
     # The run reads every target once; after that each batch reads only its own targets
     # (inputs and hardware settings, then the final checks), never the whole chip again.
@@ -186,13 +186,13 @@ def test_a_store_without_bulk_reads_runs_target_by_target(tmp_path: Path) -> Non
 
     summary = running.run(plan, execution_record=execution())
 
-    assert summary.status_counts == {"committed": 2}
+    assert summary.status_counts == {"succeeded": 2}
     assert per_target.reads > 0
     stored = per_target.read_parameters(qubit("1"), [FREQ])
     assert stored is not None and stored[FREQ]["value"] == 6.01
 
 
-def test_a_fused_publishing_batch_reads_its_writes_back_in_one_read(tmp_path: Path) -> None:
+def test_a_fused_publishing_batch_takes_its_revisions_from_its_writes(tmp_path: Path) -> None:
     store = seeded(CountingStore())
     running, _ = session(
         store, tmp_path, device=disjoint_device(), policy=BatchPolicy(),
@@ -202,13 +202,76 @@ def test_a_fused_publishing_batch_reads_its_writes_back_in_one_read(tmp_path: Pa
 
     summary = running.run(plan, execution_record=execution())
 
-    assert summary.status_counts == {"committed": 4} and summary.batches_executed == 1
+    assert summary.status_counts == {"succeeded": 4} and summary.batches_executed == 1
     assert store.single == 0
-    # Run sync, input sync, the two final checks, and one read-back of all four targets.
-    assert store.bulk == [("qubit", 4)] * 5
+    # Run sync, input sync, and the two final checks: what the batch published comes from
+    # its writes, so nothing is read back after it.
+    assert store.bulk == [("qubit", 4)] * 4
+    for qid in QUBITS[:4]:
+        key = (qid, "amplitude")
+        record = running.store.current(key)
+        assert record is not None and record.calibrated_at is not None
+        assert running.last_revisions[key] == (True, record.revision)
+        read = store.read_parameters_with_revisions(qubit(qid))
+        assert read is not None and record.revision == read[1]["amplitude"]
     assert [running.store.value((qid, "amplitude")) for qid in QUBITS[:4]] == [
         0.5,
         0.501,
         0.502,
         0.503,
     ]
+
+
+def test_a_recalibration_to_the_same_value_is_a_new_revision_not_a_change(tmp_path: Path):
+    store = seeded(InMemoryCalibrationStateStore())
+    running, _ = session(store, tmp_path)
+    key, fit = ("5", FREQ), ("5", "rabi")
+    running.sync(PROJECT, ["5"])
+    first = running.store.current(key)
+    assert first is not None
+    running.store.commit(fit, 0.3, at=0.0, source_op_id="rabi", dependency_versions={key: 1})
+
+    store.apply_parameters(qubit("5"), {FREQ: {"value": first.value, "unit": ""}}, EDITOR)
+    running.sync(PROJECT, ["5"])
+    again = running.store.current(key)
+    revision = store.read_parameters_with_revisions(qubit("5"), [FREQ])
+    assert again is not None and revision is not None
+    # The new revision is held, with the same value: what was computed from it stays valid.
+    assert again.value == first.value and again.version == first.version + 1
+    assert again.revision == revision[1][FREQ] != first.revision
+    assert running.last_revisions[key] == (True, again.revision)
+    record = running.store.current(fit)
+    assert record is not None and record.invalidated_by is None
+    # Reading the database never tells when a value was calibrated.
+    assert first.calibrated_at is None and again.calibrated_at is None
+    assert again.valid_from >= first.valid_from
+
+    running.sync(PROJECT, ["5"])
+    assert running.store.version(key) == again.version
+    store.apply_parameters(qubit("5"), {FREQ: {"value": 6.5, "unit": ""}}, EDITOR)
+    running.sync(PROJECT, ["5"])
+    record = running.store.current(fit)
+    assert record is not None and record.invalidated_by == "database"
+
+
+def test_a_unit_change_is_a_change_even_with_the_same_number(tmp_path: Path):
+    store = seeded(InMemoryCalibrationStateStore())
+    running, _ = session(store, tmp_path)
+    key, fit = ("5", FREQ), ("5", "rabi")
+
+    def write(unit: str) -> None:
+        store.apply_parameters(qubit("5"), {FREQ: {"value": 5.0, "unit": unit}}, EDITOR)
+        running.sync(PROJECT, ["5"])
+
+    write("GHz")
+    running.store.commit(
+        fit, 0.3, at=0.0, source_op_id="rabi", dependency_versions={key: running.store.version(key)}
+    )
+    write("GHz")
+    record = running.store.current(fit)
+    assert record is not None and record.invalidated_by is None
+    assert running.last_units[key] == "GHz"
+    write("MHz")
+    record = running.store.current(fit)
+    assert record is not None and record.invalidated_by == "database"
+    assert running.store.value(key) == 5.0 and running.last_units[key] == "MHz"

@@ -24,9 +24,9 @@ from qdash.workflow.v2 import (
     TaskCall,
     TaskRun,
     plan_from_calls,
-    task_id_of,
     task_spec_from_base_task,
 )
+from qdash.workflow.v2.engine import OpOutcome
 from qdash.workflow.v2.model import Batch, Claim, ResourceSpec
 
 from .fakes import (
@@ -35,7 +35,7 @@ from .fakes import (
     CheckFreq,
     FakeBackend,
 )
-from .v2_helpers import line_device, op
+from .v2_helpers import complete, line_device, op
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -75,10 +75,7 @@ def test_b6_refresh_keeps_a_blind_writer_ordered_on_every_key():
     engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"))
     engine.submit([a, b])
     engine.admit(Batch("ba", (a,)), 0.0)
-    engine.finish_hardware("ba", 1.0)
-    engine.start_analyses(1.0)
-    engine.finish_analyze("a", 1.0, outputs={x: 1.0, y: 1.0})
-    assert engine.commit("a", 1.0)
+    assert finish(engine, "a", 1.0, {x: 1.0, y: 1.0})
     engine.submit([op("a~r1", ["0"], writes=[x, y])], 2.0, refresh=True)
     c = op("c", ["2"], reads=[y])
     engine.submit([c], 2.0)
@@ -137,10 +134,7 @@ def drive(engine: Engine, outputs: Mapping[str, Mapping[Any, Any]]) -> list[set[
     while batches := engine.dispatch(BatchPolicy(), t):
         rounds.append({i for batch in batches for i in batch.op_ids})
         for batch in batches:
-            engine.finish_hardware(batch.batch_id, t)
-        for started in engine.start_analyses(t):
-            engine.finish_analyze(started.op_id, t, outputs=outputs.get(started.op_id, {}))
-            engine.commit(started.op_id, t)
+            complete(engine, batch, t, {i: outputs.get(i, {}) for i in batch.op_ids})
         t += 1.0
     return rounds
 
@@ -154,10 +148,7 @@ def test_refresh_respects_transitive_ancestors_of_pinned_ops(fast):
     engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"), fast_paths=fast)
     engine.submit([a, b, d])
     engine.admit(Batch("ba", (a,)), 0.0)
-    engine.finish_hardware("ba", 1.0)
-    engine.start_analyses(1.0)
-    engine.finish_analyze("a", 1.0, outputs={x: 1.0, y: 1.0})
-    assert engine.commit("a", 1.0)
+    assert finish(engine, "a", 1.0, {x: 1.0, y: 1.0})
     engine.submit([op("a~r1", ["0"], writes=[x, y])], 2.0, refresh=True)
     engine.submit([op("c", ["3"], reads=[x])], 2.0)
     refreshed = engine.state("a~r1")
@@ -182,12 +173,9 @@ def test_refresh_waits_for_a_reader_still_in_flight():
     engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"))
     engine.submit([w, e, m])
     engine.admit(Batch("bw", (w,)), 0.0)
-    engine.finish_hardware("bw", 1.0)
-    engine.start_analyses(1.0)
-    engine.finish_analyze("w", 1.0, outputs={k: 1.0})
-    assert engine.commit("w", 1.0)
+    assert finish(engine, "w", 1.0, {k: 1.0})
     engine.admit(Batch("be", (e,)), 2.0)
-    assert engine.status("e") == "hardware"
+    assert engine.status("e") == "running"
     assert engine.status("m") == "pending"
     engine.submit([op("w~r1", ["3"], writes=[k])], 2.0, refresh=True)
     refreshed, rewriter = engine.state("w~r1"), engine.state("m")
@@ -207,16 +195,16 @@ def test_different_call_ids_never_fuse():
 
 
 def finish(engine: Engine, op_id: str, now: float, outputs: Mapping[Any, Any]) -> bool:
+    """Complete the running batch of ``op_id`` alone, publishing ``outputs``."""
     state = engine.state(op_id)
     assert state is not None and state.batch_id is not None
-    engine.finish_hardware(state.batch_id, now)
-    engine.start_analyses(now)
-    engine.finish_analyze(op_id, now, outputs=outputs)
-    return engine.commit(op_id, now)
+    outcome = OpOutcome("succeeded", published=outputs)
+    engine.complete_batch(state.batch_id, {op_id: outcome}, now)
+    return engine.status(op_id) == "succeeded"
 
 
-def committed_order(engine: Engine) -> list[str]:
-    return [e.op_ids[0] for e in engine.events.of_kind("committed")]
+def succeeded_order(engine: Engine) -> list[str]:
+    return [e.op_ids[0] for e in engine.events.of_kind("succeeded")]
 
 
 def test_refresh_waits_only_for_the_running_reader_not_the_unstarted_rewriter():
@@ -229,22 +217,19 @@ def test_refresh_waits_only_for_the_running_reader_not_the_unstarted_rewriter():
     engine.admit(Batch("ba", (a,)), 0.0)
     assert finish(engine, "a", 0.5, {x: 1.0})
     engine.admit(Batch("bq", (q,)), 1.0)
-    engine.finish_hardware("bq", 2.0)
-    engine.start_analyses(2.0)
-    assert engine.status("q") == "analyzing"
+    assert engine.status("q") == "running"
     engine.submit([op("a~r1", ["3"], writes=[x], validity_ttl_s=5.0)], 7.0, refresh=True)
     refreshed, rewriter = engine.state("a~r1"), engine.state("b")
     assert refreshed is not None and rewriter is not None
     assert "q" in refreshed.preds
     assert "b" not in refreshed.preds
     assert "a~r1" in rewriter.preds
-    engine.finish_analyze("q", 8.0, outputs={("1", "q"): 1.0})
-    assert engine.commit("q", 8.0)
+    assert finish(engine, "q", 8.0, {("1", "q"): 1.0})
     engine.admit(Batch("br", (refreshed.op,)), 8.0)
     assert finish(engine, "a~r1", 9.0, {x: 2.0})
     engine.admit(Batch("bb", (b,)), 9.0)
     assert finish(engine, "b", 10.0, {x: 3.0})
-    assert committed_order(engine) == ["a", "q", "a~r1", "b"]
+    assert succeeded_order(engine) == ["a", "q", "a~r1", "b"]
 
 
 def test_refresh_waits_for_the_running_writer_before_the_deferred_chain():
@@ -268,23 +253,8 @@ def test_refresh_waits_for_the_running_writer_before_the_deferred_chain():
     assert finish(engine, "a~r1", 3.0, {x: 3.0})
     engine.admit(Batch("bb", (b,)), 3.0)
     assert finish(engine, "b", 4.0, {x: 4.0})
-    assert committed_order(engine) == ["a", "w", "a~r1", "b"]
+    assert succeeded_order(engine) == ["a", "w", "a~r1", "b"]
     assert engine.store.value(x) == 4.0
-
-
-def test_stale_commits_during_analysis_stay_bounded():
-    k = ("0", "k")
-    reader = op("r", ["1"], reads=[k], writes=[("1", "y")])
-    store = ParamStore()
-    store.commit(k, 1.0, at=0.0, source_op_id="seed")
-    engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"), store=store)
-    engine.submit([reader])
-    for attempt in range(3):
-        engine.admit(Batch(f"b{attempt}", (reader,)), float(attempt))
-        store.commit(k, 2.0 + attempt, at=float(attempt), source_op_id="external")
-        assert not finish(engine, "r", float(attempt), {("1", "y"): 0.0})
-    assert engine.status("r") == "failed"
-    assert "inputs kept changing" in engine.failure_reason("r")
 
 
 def seeded_chain() -> ParamStore:
@@ -329,7 +299,7 @@ def seeded_chain() -> ParamStore:
 )
 def test_b2_invalid_values_leave_the_store_untouched(bad):
     store = seeded_chain()
-    before = {key: store.history(key) for key in store.values()}
+    before = {key: store.current(key) for key in store.values()}
     with pytest.raises(ValueError, match="value of"):
         store.commit_many(
             {("0", "a"): 1.0, ("0", "x"): bad},
@@ -337,11 +307,11 @@ def test_b2_invalid_values_leave_the_store_untouched(bad):
             source_op_id="op",
             tolerance=0.1,
         )
-    assert {key: store.history(key) for key in store.values()} == before
+    assert {key: store.current(key) for key in store.values()} == before
     assert store.is_valid(("0", "z"), 2.0)
     assert store.current(("0", "a")) is None
     record, _ = store.commit(("0", "a"), 1.0, at=1.0, source_op_id="next")
-    assert record.commit_id == 3
+    assert record.version == 1
 
 
 def test_b2_finite_and_structured_values_are_accepted():
@@ -368,15 +338,6 @@ class Colliding(CheckFreq):
 def test_two_outputs_publishing_one_name_are_refused():
     with pytest.raises(ValueError, match="Multiple outputs publish to 'shared'"):
         task_spec_from_base_task(Colliding)
-
-
-def test_b3_every_commit_gets_its_own_id_even_at_the_same_time():
-    store = ParamStore()
-    records, _ = store.commit_many({("0", "a"): 1.0, ("0", "b"): 2.0}, at=0.0, source_op_id="op")
-    again, _ = store.commit_many({("0", "a"): 1.0, ("0", "b"): 2.0}, at=0.0, source_op_id="op")
-    assert records[("0", "a")].commit_id == records[("0", "b")].commit_id == 1
-    assert again[("0", "a")].commit_id == again[("0", "b")].commit_id == 2
-    assert task_id_of(records[("0", "a")]) != task_id_of(again[("0", "a")])
 
 
 class ExpiredFirst:

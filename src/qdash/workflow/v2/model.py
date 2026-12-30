@@ -8,7 +8,7 @@ knows about pulses, sequencers, or controller memory: the backend keeps those.
 Resource kinds
 --------------
 ``exclusive``  capacity 1, one holder at a time (a drive line, a readout module).
-``count``      integer capacity ``k`` shared by summed amounts (AWG slots, analysis workers).
+``count``      integer capacity ``k`` shared by summed amounts (AWG slots, acquisition targets).
 ``budget``     float capacity shared by summed amounts (host waveform memory in MiB).
 ``mode``       a shared setting: concurrent holders must claim the same value (an LO band).
 
@@ -43,7 +43,6 @@ __all__ = [
     "CHIP_SCOPE",
     "HARDWARE_STAGES",
     "HOST_ACQUIRE",
-    "HOST_ANALYSIS",
     "HOST_LAYOUT",
     "HOST_MEMORY",
     "SHARED_SCOPE",
@@ -88,7 +87,6 @@ BARRIER_TASK = "__barrier__"
 
 HOST_MEMORY = "host:memory"
 HOST_ACQUIRE = "host:acquire_targets"
-HOST_ANALYSIS = "host:analysis"
 HOST_LAYOUT = "host:layout"
 
 
@@ -351,7 +349,7 @@ class TaskRun:
     ``after`` names ops that must finish first even without a data dependency (the earlier
     calls on the same target within a step), so ``on_failure="stop"`` skips them in order.
     ``fusable=False`` keeps the op in a hardware call of its own (a task without a batch
-    runner). ``optional_writes`` are declared writes a successful analysis may leave out.
+    runner). ``optional_writes`` are declared writes a successful run may leave out.
     ``update_params=False`` marks a measurement-only call: it writes nothing (``writes`` must
     be empty), and its results are reported without being stored.
 
@@ -701,7 +699,6 @@ class HardwareProfile:
     memory_mib_per_target: float = 0.0
     memory_budget_mib: float | None = None
     max_acquire_targets: int | None = None
-    analysis_workers: int = 4
     shared_layout: bool = False
     stage_fixed_s: Mapping[str, float] = field(default_factory=dict)
     stage_per_target_s: Mapping[str, float] = field(default_factory=dict)
@@ -724,8 +721,6 @@ class HardwareProfile:
         unknown = (set(self.stage_fixed_s) | set(self.stage_per_target_s)) - set(STAGES)
         if unknown:
             raise ValueError(f"unknown stages: {sorted(unknown)}")
-        if self.analysis_workers < 1:
-            raise ValueError("analysis_workers must be at least 1")
         if self.max_acquire_targets is not None and self.max_acquire_targets < 1:
             raise ValueError("max_acquire_targets must be at least 1")
         if self.memory_budget_mib is not None and not (
@@ -759,7 +754,7 @@ class HardwareProfile:
 
     def resource_specs(self) -> dict[str, ResourceSpec]:
         """Host resources this profile adds to the device's."""
-        specs = {HOST_ANALYSIS: ResourceSpec(HOST_ANALYSIS, "count", self.analysis_workers)}
+        specs: dict[str, ResourceSpec] = {}
         if self.memory_budget_mib is not None:
             specs[HOST_MEMORY] = ResourceSpec(HOST_MEMORY, "budget", self.memory_budget_mib)
         if self.max_acquire_targets is not None:

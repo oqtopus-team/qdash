@@ -10,14 +10,14 @@ import math
 import threading
 import time
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
-from dataclasses import dataclass, field
-from types import SimpleNamespace
+from dataclasses import dataclass, field, replace
+from types import MappingProxyType, SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from typing_extensions import override
 
-from qdash.datamodel.task import NativeExportStatus, TaskStatusModel
+from qdash.datamodel.task import NativeExportStatus, QubitTaskModel, TaskStatusModel
 from qdash.plugin_sdk import (
     BaseBackend,
     BeforeTaskRunHook,
@@ -26,6 +26,7 @@ from qdash.plugin_sdk import (
     InputParameterSpec,
     OutputParameterSpec,
     ParameterExportCapability,
+    ParameterModel,
     PostProcessResult,
     RunParameterSpec,
     RunResult,
@@ -48,6 +49,7 @@ from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.results.native_export_reconciler import NativeExportReconciler
 from qdash.workflow.engine.task.results.provenance_recorder import ProvenanceRecorder
+from qdash.workflow.engine.task.results.result_saver import ResultSaver
 from qdash.workflow.engine.v2_bridge import (
     QUARANTINE_NOTE_KEY,
     HistoryTaskResultProvider,
@@ -71,6 +73,7 @@ from ..v2.fakes import (
     QID_TO_MUX,
     REGISTRY,
     ROWS,
+    AmplitudeRunner,
     CheckAmplitude,
     CheckFreq,
     FakeBackend,
@@ -88,6 +91,7 @@ if TYPE_CHECKING:
     from qdash.repository.calibration_state import CalibrationWriteResult
     from qdash.repository.calibration_state._atomic import Attribution
     from qdash.repository.daily_history import SnapshotSource
+    from qdash.workflow.v2.model import ParamKey
 
 PROJECT, CHIP, USER = "proj", "chip", "alice"
 
@@ -324,6 +328,13 @@ def stored(store: InMemoryCalibrationStateStore, qid: str, kind: Any = "qubit") 
     return store.read_parameters(CalibrationTarget(PROJECT, CHIP, qid, kind)) or {}
 
 
+def revision(store: InMemoryCalibrationStateStore, qid: str, name: str, chip: str = CHIP) -> int:
+    """The database revision of ``name`` on qubit ``qid``."""
+    read = store.read_parameters_with_revisions(CalibrationTarget(PROJECT, chip, qid, "qubit"))
+    assert read is not None
+    return read[1][name]
+
+
 def execution(execution_id: str = "20261230-001", project_id: str | None = PROJECT) -> Any:
     record = ExecutionRecord.create(
         username=USER,
@@ -391,7 +402,7 @@ def test_a_plan_runs_and_persists_through_the_v1_stack(tmp_path: Path):
     running, history = session(store, tmp_path, backend=backend, provenance=provenance)
     plan = plan_of(("freq", ["0", "1"], [TaskCall("WithArtifacts", run={"detuning": 1.0})]))
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 2}
+    assert summary.status_counts == {"succeeded": 2}
     final = history.final("WithArtifacts", "0")
     assert final.status == TaskStatusModel.COMPLETED
     assert final.figure_path or final.json_figure_path
@@ -399,7 +410,11 @@ def test_a_plan_runs_and_persists_through_the_v1_stack(tmp_path: Path):
     assert stored(store, "0")[FREQ]["value"] == 6.0
     assert stored(store, "0")[FREQ]["task_id"] == final.task_id
     in_v2 = running.store.current(("0", FREQ))
-    assert in_v2 is not None and in_v2.value == 6.0 and in_v2.task_id == final.task_id
+    assert in_v2 is not None and in_v2.value == 6.0
+    # The scheduler holds the revision the write reported, with the time it was measured.
+    assert in_v2.revision == revision(store, "0", FREQ) and in_v2.calibrated_at is not None
+    assert running.last_revisions[("0", FREQ)] == (True, in_v2.revision)
+    assert running.last_task_ids["0"] == final.task_id
     assert (FREQ, "0", final.task_id) in {
         (v["parameter_name"], v["qid"], v["task_id"]) for v in provenance.versions
     }
@@ -414,7 +429,7 @@ def test_a_failed_export_is_recovered_by_the_reconciler_without_measuring(tmp_pa
     backend = with_capabilities(Export(failing))
     running, history = session(store, tmp_path, backend=backend)
     plan = plan_of(("freq", ["0"], [TaskCall("CheckFreq", run={"detuning": 1.0})]))
-    assert running.run(plan, execution_record=execution()).status_counts == {"committed": 1}
+    assert running.run(plan, execution_record=execution()).status_counts == {"succeeded": 1}
     record = history.final("CheckFreq", "0").native_export
     assert record is not None and record.status == NativeExportStatus.FAILED
     measured = len(runs(backend))
@@ -437,7 +452,7 @@ def test_a_rejected_result_is_never_published(tmp_path: Path):
     running, history = session(store, tmp_path, backend=backend)
     plan = plan_of(("reject", ["0"], [TaskCall("Rejecting"), TaskCall("CheckFreq")]))
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"failed": 1, "blocked": 1}
+    assert summary.status_counts == {"failed": 1, "skipped": 1}
     assert "fit failed" in summary.errors["reject:Rejecting@0"]
     assert stored(store, "0")[FREQ] == {"value": 5.0, "unit": ""}
     final = history.final("Rejecting", "0")
@@ -480,14 +495,14 @@ def test_an_external_update_between_runs_refreshes_and_invalidates(tmp_path: Pat
         ("freq", ["0"], [TaskCall("CheckFreq")]),
         ("amp", ["0"], [TaskCall("CheckAmplitude")]),
     )
-    assert running.run(plan, execution_record=execution()).status_counts == {"committed": 2}
+    assert running.run(plan, execution_record=execution()).status_counts == {"succeeded": 2}
     amplitude = running.store.current(("0", "amplitude"))
     assert amplitude is not None and amplitude.invalidated_by is None
     options = CalibrationWriteOptions(username="bob", source="workflow")
     target = CalibrationTarget(PROJECT, CHIP, "0", "qubit")
     store.apply_parameters(target, {FREQ: {"value": 9.0, "unit": ""}}, options)
     probe = plan_of(("probe", ["0"], [TaskCall("CheckFreq", call_id="p", update_params=False)]))
-    assert running.run(probe, execution_record=execution("2")).status_counts == {"committed": 1}
+    assert running.run(probe, execution_record=execution("2")).status_counts == {"succeeded": 1}
     freq = running.store.current(("0", FREQ))
     assert freq is not None and freq.value == 9.0 and freq.source_op_id == "database"
     stale = running.store.current(("0", "amplitude"))
@@ -520,12 +535,497 @@ def test_independent_qubits_run_concurrently_without_a_step_barrier(tmp_path: Pa
         ("two", ["0", "2"], [TaskCall("Timed", call_id="two", run={"step": 2})]),
     )
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 4}
+    assert summary.status_counts == {"succeeded": 4}
     assert summary.peak_concurrency == 2
     at = {(e[0], e[1], e[2]): e[3] for e in backend.events if e[0] in ("start", "end")}
     # The fast qubit starts its second task while the slow one is still on its first.
     assert at[("start", 2, "0")] < at[("end", 1, "2")]
     assert stored(store, "2")[FREQ]["value"] == 5.0
+
+
+class PyMongoError(Exception):
+    """Named as PyMongo's base error, which V1 classifies as a persistence failure."""
+
+
+class AutoReconnect(PyMongoError):
+    pass
+
+
+class DropsTargetOne(InMemoryCalibrationStateStore):
+    """Loses the database connection when the second target of a batch is written."""
+
+    @override
+    def apply_parameters(
+        self, target: CalibrationTarget, parameters: Mapping[str, Any], options: Any
+    ) -> CalibrationWriteResult:
+        if target.qid == "1" and "amplitude" in parameters:
+            raise AutoReconnect("connection reset")
+        return super().apply_parameters(target, parameters, options)
+
+
+def test_a_target_persisted_before_a_batch_persistence_failure_stands(tmp_path: Path):
+    store = calibration(into=DropsTargetOne(), q0=5.0, q1=6.0)
+    running, history = session(
+        store, tmp_path, profile=HardwareProfile("fake", max_batch_size=8),
+        policy=BatchPolicy(), device=disjoint_device(),
+    )  # fmt: skip
+    plan = plan_of(("amp", ["0", "1"], [TaskCall("CheckAmplitude")]))
+    summary = running.run(plan, execution_record=execution())
+    assert summary.batches_executed == 1
+    assert summary.status_counts == {"succeeded": 1, "failed": 1}
+    assert summary.failed_ops == ("amp:CheckAmplitude@1",)
+    assert "connection reset" in summary.errors["amp:CheckAmplitude@1"]
+    # Target 0 was measured and persisted before target 1 failed: V2 holds its write.
+    key = ("0", "amplitude")
+    record = running.store.current(key)
+    assert record is not None and record.value == 0.5 and record.calibrated_at is not None
+    assert record.revision == revision(store, "0", "amplitude")
+    assert running.last_revisions[key] == (True, record.revision)
+    assert running.last_task_ids["0"] == history.final("CheckAmplitude", "0").task_id
+    assert running.store.current(("1", "amplitude")) is None
+
+
+def test_a_task_publishing_elsewhere_than_planned_never_runs(tmp_path: Path):
+    class Drifted(CheckFreq):
+        name = "Drifted"
+        output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {FREQ: OutputParameterSpec()}
+
+    TASKS["Drifted"] = Drifted
+    store, backend = calibration(q0=5.0), Recording()
+    running, _ = session(store, tmp_path, backend=backend)
+    plan = plan_of(("f", ["0"], [TaskCall("Drifted", run={"detuning": 1.0})]))
+    # The task publishes one more name than when it was planned.
+    Drifted.output_spec = {FREQ: OutputParameterSpec(publish_targets=(FREQ, "extra"))}
+    summary = running.run(plan, execution_record=execution())
+    assert summary.status_counts == {"failed": 1} and summary.batches_executed == 0
+    error = summary.errors["f:Drifted@0"]
+    assert "publishes elsewhere than planned" in error and "('0', 'extra')" in error
+    # Refused before any hardware or database work.
+    assert runs(backend) == []
+    assert "extra" not in stored(store, "0") and stored(store, "0")[FREQ]["value"] == 5.0
+
+
+def test_a_write_its_op_did_not_verify_is_never_read_as_valid(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    original = ResultSaver._new_export_record
+
+    def fails_for_frequency(saver: ResultSaver, task: Any, *args: Any) -> Any:
+        if task.get_name() == "CheckFreq":
+            raise RuntimeError("export record could not be built")
+        return original(saver, task, *args)
+
+    monkeypatch.setattr(ResultSaver, "_new_export_record", fails_for_frequency)
+    store, backend = calibration(q0=5.0), Recording()
+    running, _ = session(store, tmp_path, backend=backend)
+    plan = plan_of(
+        ("f", ["0"], [TaskCall("CheckFreq", run={"detuning": 1.0}, ttl_s=100.0)]),
+        ("a", ["0"], [TaskCall("CheckAmplitude")]),
+    )
+    plan = replace(plan, ops=tuple(replace(op, on_failure="continue") for op in plan.ops))
+    summary = running.run(plan, execution_record=execution())
+    # The write reached the database, but the op failed after it: it is held, invalid.
+    assert summary.status_counts == {"failed": 1, "ready": 1}
+    assert stored(store, "0")[FREQ]["value"] == 6.0
+    held = running.store.current(("0", FREQ))
+    assert held is not None and held.value == 6.0
+    assert held.revision == revision(store, "0", FREQ)
+    assert held.invalidated_by == "f:CheckFreq@0: written but not verified"
+    assert running.last_revisions[("0", FREQ)] == (True, held.revision)
+    # Neither the reader that continues after it, nor a later run, measures with it.
+    again = running.run(
+        plan_of(("a", ["0"], [TaskCall("CheckAmplitude", call_id="again")])),
+        execution_record=execution("2"),
+    )
+    assert again.status_counts == {"ready": 1}
+    assert not [e for e in runs(backend) if "CheckAmplitude" in e]
+    # A new revision in the database is read as any other.
+    store.apply_parameters(
+        CalibrationTarget(PROJECT, CHIP, "0", "qubit"),
+        {FREQ: {"value": 6.5, "unit": ""}},
+        CalibrationWriteOptions(username="bob", source="workflow"),
+    )
+    running.sync(PROJECT, ["0"])
+    fresh = running.store.current(("0", FREQ))
+    assert fresh is not None and fresh.invalidated_by is None and fresh.value == 6.5
+
+
+class LosesTargetOneHistory(History):
+    """The history store fails when target 1's completed run is recorded."""
+
+    @override
+    def save(self, task: BaseTaskResultModel, execution_model: ExecutionModel) -> None:
+        completed = task.status == TaskStatusModel.COMPLETED
+        if isinstance(task, QubitTaskModel) and task.qid == "1" and completed:
+            raise OSError("history disk full")
+        super().save(task, execution_model)
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_a_target_whose_history_was_not_recorded_fails_and_spoils_the_session(
+    tmp_path: Path, workers: int
+):
+    store = calibration(q0=5.0, q1=6.0)
+    running, history = session(
+        store, tmp_path, history=LosesTargetOneHistory(), session_reuse="safe",
+        profile=HardwareProfile("fake", max_batch_size=8), policy=BatchPolicy(),
+        device=disjoint_device(), max_workers=workers,
+    )  # fmt: skip
+    plan = plan_of(("amp", ["0", "1"], [TaskCall("CheckAmplitude")]))
+    record = execution()
+    summary = running.run(plan, execution_record=record)
+    # The execution record keeps target 0's value, never target 1's unrecorded one.
+    assert record.calib_data.qubit["0"]["amplitude"].value == 0.5
+    assert "amplitude" not in record.calib_data.qubit.get("1", {})
+    assert summary.batches_executed == 1
+    assert summary.status_counts == {"succeeded": 1, "failed": 1}
+    assert "history was not recorded" in summary.errors["amp:CheckAmplitude@1"]
+    assert "history disk full" in summary.errors["amp:CheckAmplitude@1"]
+    assert running.freshness.spoiled
+    # Target 0 completed before: its write stands.
+    done = running.store.current(("0", "amplitude"))
+    assert done is not None and done.invalidated_by is None and done.calibrated_at is not None
+    assert done.revision == revision(store, "0", "amplitude")
+    assert running.last_task_ids["0"] == history.final("CheckAmplitude", "0").task_id
+    # Target 1's write reached the database, unrecorded: held, invalid.
+    held = running.store.current(("1", "amplitude"))
+    assert held is not None and held.invalidated_by is not None
+    assert running.last_revisions[("1", "amplitude")] == (
+        True,
+        revision(store, "1", "amplitude"),
+    )
+
+
+class PublishesMHz(CheckFreq):
+    """Publishes 5.0 as the frequency, in MHz, reading nothing."""
+
+    name = "PublishesMHz"
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = MappingProxyType({})
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {
+        FREQ: OutputParameterSpec(unit="MHz")
+    }
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return RunResult(raw_result=5.0)
+
+
+def test_a_published_unit_change_invalidates_whatever_the_tolerance(tmp_path: Path):
+    TASKS["PublishesMHz"] = PublishesMHz
+    store = InMemoryCalibrationStateStore()
+    store.seed(
+        CalibrationTarget(PROJECT, CHIP, "0", "qubit"), {FREQ: {"value": 5.0, "unit": "GHz"}}
+    )
+    running, _ = session(store, tmp_path)
+    running.sync(PROJECT, ["0"])
+    assert running.last_units[("0", FREQ)] == "GHz"
+    derived = ("0", "amplitude")
+    running.store.commit(
+        derived, 0.5, at=0.0, source_op_id="amp", dependency_versions={("0", FREQ): 1}
+    )
+    builder = PlanBuilder("v2")
+    builder.add_1q("mhz", ["0"], [TaskCall("PublishesMHz")])
+    # The same number within a tolerance of 0 would keep what was derived from it.
+    exact = replace(task_spec_from_base_task(PublishesMHz, mode="qubit"), tolerance=0.0)
+    summary = running.run(builder.build({"PublishesMHz": exact}), execution_record=execution())
+    assert summary.status_counts == {"succeeded": 1}, summary.errors
+    assert (stored(store, "0")[FREQ]["value"], stored(store, "0")[FREQ]["unit"]) == (5.0, "MHz")
+    assert running.last_units[("0", FREQ)] == "MHz"
+    record = running.store.current(derived)
+    assert record is not None and record.invalidated_by == "mhz:PublishesMHz@0"
+
+
+class LosesTheAck(InMemoryCalibrationStateStore):
+    """Applies the first frequency write to qubit 0, then loses the acknowledgment."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.lost = False
+
+    @override
+    def apply_parameters(
+        self, target: CalibrationTarget, parameters: Mapping[str, Any], options: Any
+    ) -> CalibrationWriteResult:
+        written = super().apply_parameters(target, parameters, options)
+        if target.qid == "0" and FREQ in parameters and not self.lost:
+            self.lost = True
+            raise AutoReconnect("acknowledgment lost")
+        return written
+
+
+def test_a_write_whose_acknowledgment_was_lost_is_held_invalid(tmp_path: Path):
+    clock, backend = Clock(), Recording()
+    store = calibration(into=LosesTheAck(), q0=5.0)
+    running, _ = session(store, tmp_path, backend=backend, clock=clock)
+    plan = plan_of(
+        ("f", ["0"], [TaskCall("CheckFreq", run={"detuning": 1.0}, ttl_s=100.0)]),
+        ("a", ["0"], [TaskCall("CheckAmplitude")]),
+    )
+    plan = replace(plan, ops=tuple(replace(op, on_failure="continue") for op in plan.ops))
+    summary = running.run(plan, execution_record=execution())
+    assert summary.status_counts == {"failed": 1, "ready": 1}
+    # The write landed though V1 never learned it: held at that revision, invalid.
+    assert stored(store, "0")[FREQ]["value"] == 6.0
+    held = running.store.current(("0", FREQ))
+    assert held is not None and held.value == 6.0
+    assert held.revision == revision(store, "0", FREQ)
+    assert held.invalidated_by == "f:CheckFreq@0: written but not verified"
+    assert running.last_revisions[("0", FREQ)] == (True, held.revision)
+    # Long past the TTL, a later run still never measures with it.
+    clock.t += 1000.0
+    again = running.run(
+        plan_of(("a", ["0"], [TaskCall("CheckAmplitude", call_id="again")])),
+        execution_record=execution("2"),
+    )
+    assert again.status_counts == {"ready": 1}
+    assert not [e for e in runs(backend) if "CheckAmplitude" in e]
+    store.apply_parameters(
+        CalibrationTarget(PROJECT, CHIP, "0", "qubit"),
+        {FREQ: {"value": 6.5, "unit": ""}},
+        CalibrationWriteOptions(username="bob", source="workflow"),
+    )
+    running.sync(PROJECT, ["0"])
+    fresh = running.store.current(("0", FREQ))
+    assert fresh is not None and fresh.invalidated_by is None and fresh.value == 6.5
+
+
+class SwapsOutputs(CheckAmplitude):
+    """Publishes output ``a`` as ``left`` and ``b`` as ``right``, measuring many targets."""
+
+    name = "SwapsOutputs"
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {
+        "a": OutputParameterSpec(publish_targets=("left",)),
+        "b": OutputParameterSpec(publish_targets=("right",)),
+    }
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        return self.accept(outputs={"a": 1.0, "b": 2.0})
+
+
+SWAPPED = {
+    "a": OutputParameterSpec(publish_targets=("right",)),
+    "b": OutputParameterSpec(publish_targets=("left",)),
+}
+
+
+def swapped_on(site: str) -> tuple[tuple[str, tuple[ParamKey, ...]], ...]:
+    return (("a", ((site, "right"),)), ("b", ((site, "left"),)))
+
+
+@pytest.mark.parametrize("where", ["task", "second-op"])
+def test_outputs_swapping_destinations_are_refused_before_any_run(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, where: str
+):
+    TASKS["SwapsOutputs"] = SwapsOutputs
+    store, backend = calibration(q0=5.0, q1=6.0), Recording()
+    running, _ = session(
+        store, tmp_path, backend=backend, profile=HardwareProfile("fake", max_batch_size=8),
+        policy=BatchPolicy(), device=disjoint_device(),
+    )  # fmt: skip
+    plan = plan_of(("two", ["0", "1"], [TaskCall("SwapsOutputs")]))
+    if where == "task":
+        # The same parameters, each now written from the other output.
+        monkeypatch.setattr(SwapsOutputs, "output_spec", SWAPPED)
+    else:
+        # Only the second op of the fused batch was planned otherwise.
+        first, second = plan.ops
+        plan = replace(plan, ops=(first, replace(second, output_writes=swapped_on("1"))))
+    summary = running.run(plan, execution_record=execution())
+    assert summary.status_counts == {"failed": 2} and summary.batches_executed == 0
+    culprit = "two:SwapsOutputs@0" if where == "task" else "two:SwapsOutputs@1"
+    assert all(
+        f"{culprit}: SwapsOutputs publishes its outputs" in e for e in summary.errors.values()
+    )
+    assert not [e for e in runs(backend) if "SwapsOutputs" in e]
+    for qid in ("0", "1"):
+        assert not {"left", "right"} & set(stored(store, qid))
+
+
+class LandsLater(InMemoryCalibrationStateStore):
+    """Holds back the first frequency write to qubit 0 and loses its acknowledgment; the
+    write lands only when :meth:`land` is called."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.held: tuple[CalibrationTarget, dict[str, Any], Any] | None = None
+        self.delayed = False
+
+    @override
+    def apply_parameters(
+        self, target: CalibrationTarget, parameters: Mapping[str, Any], options: Any
+    ) -> CalibrationWriteResult:
+        if target.qid == "0" and FREQ in parameters and not self.delayed:
+            self.delayed = True
+            self.held = (target, dict(parameters), options)
+            raise AutoReconnect("acknowledgment lost")
+        return super().apply_parameters(target, parameters, options)
+
+    def land(self) -> None:
+        assert self.held is not None
+        super().apply_parameters(*self.held)
+
+
+def test_a_write_landing_after_its_read_back_is_held_invalid(tmp_path: Path):
+    store, backend = LandsLater(), Recording()
+    calibration(into=store, q0=5.0)
+    running, history = session(store, tmp_path, backend=backend)
+    plan = plan_of(("f", ["0"], [TaskCall("CheckFreq", run={"detuning": 1.0})]))
+    assert running.run(plan, execution_record=execution()).status_counts == {"failed": 1}
+    # The read-back found the database unchanged: nothing had landed yet.
+    still = running.store.current(("0", FREQ))
+    assert still is not None and still.value == 5.0 and still.invalidated_by is None
+    failed_task = history.final("CheckFreq", "0").task_id
+    store.land()
+    assert stored(store, "0")[FREQ]["value"] == 6.0
+    assert stored(store, "0")[FREQ]["task_id"] == failed_task
+    later = running.run(
+        plan_of(("a", ["0"], [TaskCall("CheckAmplitude")])), execution_record=execution("2")
+    )
+    # The late value carries the failed task's ID: held invalid, never measured with.
+    assert later.status_counts == {"ready": 1}
+    assert not [e for e in runs(backend) if "CheckAmplitude" in e]
+    held = running.store.current(("0", FREQ))
+    assert held is not None and held.value == 6.0
+    assert held.invalidated_by == "f:CheckFreq@0: written but not verified"
+    assert ("0", FREQ) not in running.unverified_tasks
+    # A newer value from anyone else is read as valid.
+    store.apply_parameters(
+        CalibrationTarget(PROJECT, CHIP, "0", "qubit"),
+        {FREQ: {"value": 6.5, "unit": ""}},
+        CalibrationWriteOptions(username="bob", source="workflow"),
+    )
+    running.sync(PROJECT, ["0"])
+    fresh = running.store.current(("0", FREQ))
+    assert fresh is not None and fresh.invalidated_by is None and fresh.value == 6.5
+
+
+class SwappingRunner(AmplitudeRunner):
+    """Swaps ``SwapsOutputs``' destinations while it measures."""
+
+    @override
+    def run(self, backend: Any, qids: list[str]) -> RunResult:
+        SwapsOutputs.output_spec = SWAPPED
+        return super().run(backend, qids)
+
+
+@pytest.mark.parametrize("when", ["recreate", "measurement"])
+def test_outputs_swapped_after_the_batch_started_are_never_persisted(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, when: str
+):
+    TASKS["SwapsOutputs"] = SwapsOutputs
+    monkeypatch.setattr(SwapsOutputs, "output_spec", dict(SwapsOutputs.output_spec))
+
+    def recreate_swapping(_backend: Any, _fingerprint: SessionFingerprint) -> None:
+        if when == "recreate":
+            SwapsOutputs.output_spec = SWAPPED
+
+    if when == "measurement":
+        monkeypatch.setattr(SwapsOutputs, "batch_runner", property(lambda _: SwappingRunner()))
+    store, backend = calibration(q0=5.0, q1=6.0, q2=5.0), Recording()
+    running, _ = session(
+        store, tmp_path, backend=backend, profile=HardwareProfile("fake", max_batch_size=8),
+        policy=BatchPolicy(), device=disjoint_device(), recreate=recreate_swapping,
+    )  # fmt: skip
+    plan = plan_of(
+        ("f", ["2"], [TaskCall("CheckFreq")]),
+        ("two", ["0", "1"], [TaskCall("SwapsOutputs")]),
+    )
+    summary = running.run(plan, execution_record=execution())
+    assert summary.status_counts == {"succeeded": 1, "failed": 2}
+    reason = "not measured" if when == "recreate" else "not written"
+    assert all(reason in summary.errors[f"two:SwapsOutputs@{q}"] for q in ("0", "1"))
+    for qid in ("0", "1"):
+        assert not {"left", "right"} & set(stored(store, qid))
+
+
+class EmitsExtra(CheckFreq):
+    """Also reports an output it does not declare."""
+
+    name = "EmitsExtra"
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        return self.accept(outputs={FREQ: run_result.raw_result, "extra": 9.0})
+
+
+@pytest.mark.parametrize("workers", [1, 2])
+def test_an_undeclared_output_of_a_failed_op_leaves_the_record_as_it_was(
+    tmp_path: Path, workers: int
+):
+    TASKS["EmitsExtra"] = EmitsExtra
+    store = calibration(q0=5.0)
+    running, _ = session(store, tmp_path, max_workers=workers, device=disjoint_device())
+    record = execution()
+    record.calib_data.qubit["0"] = {"extra": ParameterModel(value=0.8)}
+    plan = plan_of(("e", ["0"], [TaskCall("EmitsExtra", run={"detuning": 1.0})]))
+    summary = running.run(plan, execution_record=record)
+    assert summary.status_counts == {"failed": 1}, summary.errors
+    assert record.calib_data.qubit["0"]["extra"].value == 0.8
+    assert FREQ not in record.calib_data.qubit["0"]
+
+
+class ReplacedMeanwhile(InMemoryCalibrationStateStore):
+    """Loses the first frequency write to qubit 0, which another session replaces with a
+    value of its own; ``fail_reads`` makes that many following bulk reads fail."""
+
+    def __init__(self, fail_reads: int) -> None:
+        super().__init__()
+        self.fail_reads = fail_reads
+        self.lost = False
+
+    @override
+    def apply_parameters(
+        self, target: CalibrationTarget, parameters: Mapping[str, Any], options: Any
+    ) -> CalibrationWriteResult:
+        if target.qid == "0" and FREQ in parameters and not self.lost:
+            self.lost = True
+            replacement = {FREQ: {"value": 7.0, "unit": "", "task_id": "task-B"}}
+            super().apply_parameters(target, replacement, options)
+            raise AutoReconnect("acknowledgment lost")
+        return super().apply_parameters(target, parameters, options)
+
+    @override
+    def read_many_parameters_with_revisions(self, **kwargs: Any) -> Any:
+        if self.lost and self.fail_reads:
+            self.fail_reads -= 1
+            raise AutoReconnect("read failed")
+        return super().read_many_parameters_with_revisions(**kwargs)
+
+
+@pytest.mark.parametrize("fail_reads", [0, 1], ids=["read-back", "read-back-fails"])
+def test_another_task_writing_over_a_lost_write_is_read_as_valid(tmp_path: Path, fail_reads: int):
+    store = ReplacedMeanwhile(fail_reads)
+    calibration(into=store, q0=5.0)
+    running, _ = session(store, tmp_path)
+    plan = plan_of(("f", ["0"], [TaskCall("CheckFreq", run={"detuning": 1.0})]))
+    assert running.run(plan, execution_record=execution()).status_counts == {"failed": 1}
+    later = running.run(
+        plan_of(("a", ["0"], [TaskCall("CheckAmplitude")])), execution_record=execution("2")
+    )
+    # Its own value never landed; the other task's value is valid and measured with.
+    assert later.status_counts == {"succeeded": 1}
+    assert running.engine is not None
+    assert running.engine.bound_inputs("a:CheckAmplitude@0") == {("0", FREQ): 7.0}
+    assert running.unverified == {}
+    # Still waiting for the lost write itself, should it land later.
+    assert len(running.unverified_tasks[("0", FREQ)]) == 1
+
+
+def test_writes_that_did_not_succeed_are_remembered_boundedly(tmp_path: Path):
+    running, _ = session(calibration(q0=5.0), tmp_path)
+    key, bound = ("0", FREQ), v2_bridge.MAX_UNVERIFIED_TASKS_PER_KEY
+    for i in range(bound + 6):
+        running.suspect({key: f"task-{i}"}, by=f"op{i}")
+    remembered = running.unverified_tasks[key]
+    assert len(remembered) == bound
+    # The oldest go first.
+    assert list(remembered) == [f"task-{i}" for i in range(6, bound + 6)]
+    assert running.unverified == {}
 
 
 def test_a_fused_batch_runs_through_v1_execute_batch(tmp_path: Path):
@@ -540,7 +1040,7 @@ def test_a_fused_batch_runs_through_v1_execute_batch(tmp_path: Path):
     )
     plan = plan_of(("amp", ["0", "1"], [TaskCall("CheckAmplitude")]))
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 2} and summary.batches_executed == 1
+    assert summary.status_counts == {"succeeded": 2} and summary.batches_executed == 1
     assert ("batch", "CheckAmplitude", ("0", "1")) in backend.events
     assert stored(store, "1")["amplitude"]["value"] == 0.6
     assert history.final("CheckAmplitude", "1").status == TaskStatusModel.COMPLETED
@@ -593,7 +1093,7 @@ def test_an_unknown_device_state_quarantines_and_spoils_the_session(tmp_path: Pa
         ("later", ["0"], [TaskCall("CheckFreq")]),
     )
     summary = running.run(plan, execution_record=record)
-    assert summary.status_counts == {"ambiguous": 1, "committed": 1}
+    assert summary.status_counts == {"ambiguous": 1, "succeeded": 1}
     assert "module:read_out:R22B" in summary.quarantined_resources
     assert summary.sessions_recreated == 1
     assert record.note.extra[QUARANTINE_NOTE_KEY][0]["resources"]
@@ -607,9 +1107,11 @@ def test_an_unknown_device_state_quarantines_and_spoils_the_session(tmp_path: Pa
 def test_memory_stays_bounded_over_a_long_session(tmp_path: Path):
     running, _ = session(calibration(q0=5.0), tmp_path, session_reuse="safe")
     plan = plan_of(("f", ["0"], [TaskCall("CheckFreq", call_id=f"c{i}") for i in range(30)]))
-    assert running.run(plan, execution_record=execution()).status_counts == {"committed": 30}
-    assert len(running.store.history(("0", FREQ))) == 2
-    assert running.store.max_task_ids == 10_000
+    assert running.run(plan, execution_record=execution()).status_counts == {"succeeded": 30}
+    keys = running.store.keys()
+    assert running.run(plan, execution_record=execution("2")).status_counts == {"succeeded": 30}
+    # One record per key, however many times it was written.
+    assert running.store.keys() == keys and running.store.version(("0", FREQ)) > 30
     assert running.engine is not None and running.engine.events.max_events == 10_000
 
 
@@ -625,7 +1127,7 @@ def test_a_cluster_scoped_backend_without_notes_or_export_runs_serially(tmp_path
     summary = running.run(
         plan_of(("f", ["0", "1"], [TaskCall("CheckFreq")])), execution_record=execution()
     )
-    assert summary.status_counts == {"committed": 2}
+    assert summary.status_counts == {"succeeded": 2}
     assert summary.peak_concurrency == 1 and summary.batches_executed == 2
     record = history.final("CheckFreq", "1").native_export
     assert record is not None and record.status == NativeExportStatus.NOT_APPLICABLE
@@ -726,7 +1228,7 @@ def test_the_real_qubex_emulator_chain_runs_through_v1(tmp_path: Path, monkeypat
     )
     plan = plan_from_calls(qids, [TaskCall(name) for name in CHAIN], registry)
     summary = running.run(plan, execution_record=record)
-    assert summary.status_counts == {"committed": 16}, summary.errors
+    assert summary.status_counts == {"succeeded": 16}, summary.errors
     finals = [history.final(name, qid) for name in CHAIN for qid in qids]
     assert all(t.status == TaskStatusModel.COMPLETED for t in finals)
     assert any(t.figure_path or t.json_figure_path for t in finals)
@@ -735,7 +1237,8 @@ def test_the_real_qubex_emulator_chain_runs_through_v1(tmp_path: Path, monkeypat
         for name in ("qubit_frequency", "rabi_frequency", "hpi_amplitude", "t1", "t2_echo"):
             assert math.isfinite(data[name]["value"]), (qid, name)
             in_v2 = running.store.current((qid, name))
-            assert in_v2 is not None and in_v2.task_id == data[name]["task_id"]
+            assert in_v2 is not None and in_v2.value == data[name]["value"]
+            assert running.last_revisions[(qid, name)] == (True, in_v2.revision)
 
 
 def stored_in(store: InMemoryCalibrationStateStore, qid: str) -> dict[str, Any]:
@@ -775,7 +1278,7 @@ def test_b2_only_batches_needing_the_same_session_run_together(tmp_path: Path):
         ("cr", ["2-3"], [TaskCall("CheckCR", update_params=False)]),
     )
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 2}
+    assert summary.status_counts == {"succeeded": 2}
     assert summary.peak_concurrency == 1 and summary.sessions_recreated == 1
     none, _ = session(
         calibration(q0=5.0, q2=5.0), tmp_path, device=disjoint_device(), max_workers=2
@@ -820,7 +1323,7 @@ def test_b4_an_input_that_expired_while_waiting_never_reaches_the_hardware(tmp_p
         clock=clock, policy=BatchPolicy(),
     )  # fmt: skip
     expiring = plan_of(("f", ["2"], [TaskCall("CheckFreq", ttl_s=5.0)]))
-    assert running.run(expiring, execution_record=execution()).status_counts == {"committed": 1}
+    assert running.run(expiring, execution_record=execution()).status_counts == {"succeeded": 1}
     TakesLong.SECONDS = 10.0
     plan = plan_of(
         ("long", ["0"], [TaskCall("TakesLong")]),
@@ -829,7 +1332,7 @@ def test_b4_an_input_that_expired_while_waiting_never_reaches_the_hardware(tmp_p
     before = len(runs(backend))
     summary = running.run(plan, execution_record=execution("2"))
     TakesLong.SECONDS = 0.0
-    assert summary.status_counts == {"committed": 1, "ready": 1}
+    assert summary.status_counts == {"succeeded": 1, "ready": 1}
     assert [e[1:] for e in runs(backend)[before:]] == [("TakesLong", "0")]
     # Admitted while valid, withdrawn once it had expired, never measured.
     assert running.engine is not None
@@ -873,7 +1376,7 @@ def test_b5_an_update_made_during_a_run_is_read_before_the_next_batch(tmp_path: 
         ("meanwhile", ["0"], [TaskCall("UpdatesElsewhere", update_params=False)]),
         ("probe", ["2"], [TaskCall("CheckFreq", update_params=False)]),
     )
-    assert running.run(plan, execution_record=execution()).status_counts == {"committed": 2}
+    assert running.run(plan, execution_record=execution()).status_counts == {"succeeded": 2}
     freq = running.store.current(("2", FREQ))
     assert freq is not None and freq.value == 9.0 and freq.source_op_id == "database"
 
@@ -888,7 +1391,7 @@ def test_b6_a_publishing_op_writing_another_target_is_refused(tmp_path: Path):
         plan_of(("cr", ["0-1"], [TaskCall("CheckCR", update_params=False)])),
         execution_record=execution("2"),
     )
-    assert measured.status_counts == {"committed": 1}
+    assert measured.status_counts == {"succeeded": 1}
 
 
 def test_i1_concurrent_batches_merge_only_their_own_results(tmp_path: Path):
@@ -920,11 +1423,35 @@ def test_i2_a_rejected_target_of_a_fused_batch_spoils_the_session(tmp_path: Path
         ("f", ["0"], [TaskCall("CheckFreq")]),
     )
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 2, "failed": 1}
+    assert summary.status_counts == {"succeeded": 2, "failed": 1}
     assert summary.sessions_recreated == 1
 
 
 def test_r2_b1_a_worker_still_measuring_when_the_run_stops_never_persists(tmp_path: Path):
+    measuring = threading.Event()
+
+    class SlowMeasurement(Timed):
+        """Tells the operator it is measuring, then takes half a second."""
+
+        name = "SlowMeasurement"
+
+        @override
+        def run(self, backend: BaseBackend, qid: str) -> RunResult:
+            measuring.set()
+            return super().run(backend, qid)
+
+    class StopsWhileMeasuring(CheckFreq):
+        """The operator stops the run once the other worker is measuring."""
+
+        name = "StopsWhileMeasuring"
+
+        @override
+        def run(self, backend: BaseBackend, qid: str) -> RunResult:
+            assert measuring.wait(timeout=5.0)
+            raise KeyboardInterrupt
+
+    TASKS["SlowMeasurement"] = SlowMeasurement
+    TASKS["StopsWhileMeasuring"] = StopsWhileMeasuring
     Timed.DELAYS.clear()
     Timed.DELAYS[("0", 1)] = 0.5
     store = calibration(q0=5.0, q2=5.0)
@@ -932,14 +1459,15 @@ def test_r2_b1_a_worker_still_measuring_when_the_run_stops_never_persists(tmp_pa
         store, tmp_path, device=disjoint_device(), max_workers=2, session_reuse="safe"
     )
     plan = plan_of(
-        ("slow", ["0"], [TaskCall("Timed", run={"step": 1, "detuning": 1.0})]),
-        ("stop", ["2"], [TaskCall("Interrupted")]),
+        ("slow", ["0"], [TaskCall("SlowMeasurement", run={"step": 1, "detuning": 1.0})]),
+        ("stop", ["2"], [TaskCall("StopsWhileMeasuring")]),
     )
     with pytest.raises(KeyboardInterrupt):
         running.run(plan, execution_record=execution())
-    time.sleep(0.8)  # Let the abandoned worker finish its measurement and try to save it.
+    # The abandoned worker finishes its measurement and is refused when it saves it.
+    eventually(lambda: not running._unfinished)
     assert stored(store, "0")[FREQ]["value"] == 5.0
-    assert history.final("Timed", "0").status == TaskStatusModel.FAILED
+    assert history.final("SlowMeasurement", "0").status == TaskStatusModel.FAILED
     assert running.freshness.spoiled
 
 
@@ -962,7 +1490,7 @@ def test_r2_b3_an_input_that_expires_while_a_worker_is_awaited_is_not_measured(t
         max_workers=2, executor=Delaying(2), clock=clock, session_reuse="safe",
     )  # fmt: skip
     publish = plan_of(("f", ["2"], [TaskCall("CheckFreq", ttl_s=5.0)]))
-    assert running.run(publish, execution_record=execution()).status_counts == {"committed": 1}
+    assert running.run(publish, execution_record=execution()).status_counts == {"succeeded": 1}
     probe = plan_of(("late", ["2"], [TaskCall("CheckFreq", call_id="late", update_params=False)]))
     before = len(runs(backend))
     summary = running.run(probe, execution_record=execution("2"))
@@ -987,7 +1515,7 @@ def test_r2_b3_a_database_change_made_while_recreating_is_read_first(tmp_path: P
         ("probe", ["0"], [TaskCall("CheckFreq", call_id="p", update_params=False)]),
     )
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 2}
+    assert summary.status_counts == {"succeeded": 2}
     assert running.engine is not None
     assert [e.op_ids for e in running.engine.events if e.kind == "cancel"] == [("probe:p@0",)]
     freq = running.store.current(("0", FREQ))
@@ -1033,7 +1561,7 @@ def test_r2_b4_an_upstream_change_invalidates_what_a_batch_would_read(tmp_path: 
         ("use", ["0"], [TaskCall("UsesAmplitude", update_params=False)]),
     )
     summary = running.run(plan, execution_record=execution("2"))
-    assert summary.status_counts == {"committed": 1, "ready": 1}
+    assert summary.status_counts == {"succeeded": 1, "ready": 1}
     assert ("run", "UsesAmplitude", "0") not in backend.events
     amplitude = running.store.current(("0", "amplitude"))
     assert amplitude is not None and amplitude.invalidated_by is not None
@@ -1129,12 +1657,13 @@ def test_r3_b1_a_worker_writing_when_another_is_interrupted_finishes_consistentl
     assert stored(store, "0")[FREQ]["value"] == 6.0
     assert stored(store, "0")[FREQ]["task_id"] == final.task_id
     assert history.final("InterruptsWhileSaving", "2").status == TaskStatusModel.FAILED
-    # Settled once it finished: committed in the interrupted run's engine, never left there.
+    # Settled once it finished: succeeded in the interrupted run's engine, never left there.
     interrupted = running.engine
-    assert interrupted is not None and interrupted.status("save:CheckFreq@0") == "committed"
-    assert running.run(probe, execution_record=execution("3")).status_counts == {"committed": 1}
+    assert interrupted is not None and interrupted.status("save:CheckFreq@0") == "succeeded"
+    assert running.run(probe, execution_record=execution("3")).status_counts == {"succeeded": 1}
     freq = running.store.current(("0", FREQ))
-    assert freq is not None and freq.value == 6.0 and freq.task_id == final.task_id
+    assert freq is not None and freq.value == 6.0
+    assert freq.revision == revision(store, "0", FREQ)
 
 
 @pytest.mark.parametrize("workers", [1, 2])
@@ -1205,7 +1734,7 @@ def test_r3_b2_a_session_waits_for_its_abandoned_workers_before_running(tmp_path
     assert stored(store, "0")[FREQ]["value"] == 5.0
     for resource in list(running.quarantined):
         running.release_quarantine(resource)
-    assert running.run(probe, execution_record=execution("3")).status_counts == {"committed": 1}
+    assert running.run(probe, execution_record=execution("3")).status_counts == {"succeeded": 1}
     assert backend._calibration_data_provider is original
 
 
@@ -1227,7 +1756,7 @@ def test_r3_b3_an_expired_alias_shadowed_by_its_primary_never_withdraws(tmp_path
     running.store.commit(("0", "old_frequency"), 4.0, at=clock.t - 10, source_op_id="w", ttl_s=1.0)
     plan = plan_of(("a", ["0"], [TaskCall("ReadsAlias", update_params=False)]))
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 1} and summary.batches_executed == 1
+    assert summary.status_counts == {"succeeded": 1} and summary.batches_executed == 1
     assert [e[1:] for e in runs(backend)] == [("ReadsAlias", "0")]
     assert running.engine is not None
     assert not [e for e in running.engine.events if e.kind == "cancel"]
@@ -1246,7 +1775,7 @@ def test_r3_b4_a_worker_too_late_to_finish_acquiring_never_measures(tmp_path: Pa
         max_workers=2, executor=Queued(waits), clock=clock,
     )  # fmt: skip
     publish = plan_of(("f", ["2"], [TaskCall("CheckFreq", ttl_s=2.0)]))
-    assert running.run(publish, execution_record=execution()).status_counts == {"committed": 1}
+    assert running.run(publish, execution_record=execution()).status_counts == {"succeeded": 1}
     late[0] = True
     before = len(runs(backend))
     probe = plan_of(("late", ["2"], [TaskCall("CheckFreq", call_id="late", update_params=False)]))
@@ -1274,7 +1803,7 @@ def test_r3_b4_a_database_change_while_queued_is_measured_with_the_new_value(tmp
     )  # fmt: skip
     plan = plan_of(("f", ["2"], [TaskCall("CheckFreq", run={"detuning": 1.0})]))
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 1} and summary.batches_executed == 1
+    assert summary.status_counts == {"succeeded": 1} and summary.batches_executed == 1
     assert [e[1:] for e in runs(backend)] == [("CheckFreq", "2")]
     assert stored(store, "2")[FREQ]["value"] == 10.0
     assert running.engine is not None
@@ -1304,7 +1833,7 @@ def test_r3_b5_a_setting_changed_while_recreating_recreates_again(tmp_path: Path
         ("cr", ["0-1"], [TaskCall("CheckCR", update_params=False)]),
     )
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 2}
+    assert summary.status_counts == {"succeeded": 2}
     assert summary.sessions_recreated == 2 and summary.batches_executed == 2
     assert [f.revisions for f in requested] == [(), ((("0", "control_frequency"), (True, 1)),)]
     assert running.freshness.active == requested[1] and not running.freshness.spoiled
@@ -1407,12 +1936,13 @@ def test_r4_b2_an_absent_input_written_while_queued_withdraws(tmp_path: Path):
     )  # fmt: skip
     plan = plan_of(("a", ["2"], [TaskCall("CheckAmplitude")]))
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 1} and summary.batches_executed == 1
+    assert summary.status_counts == {"succeeded": 1} and summary.batches_executed == 1
     assert cancels(running) == [("a:CheckAmplitude@2",)] and len(runs(backend)) == 1
     amplitude = running.store.current(("2", "amplitude"))
     assert amplitude is not None
-    bound = running.store.record(("2", FREQ), amplitude.dependency_versions[("2", FREQ)])
-    assert bound is not None and bound.value == 6.0
+    assert amplitude.dependency_versions[("2", FREQ)] == running.store.version(("2", FREQ))
+    assert running.engine is not None
+    assert running.engine.bound_inputs("a:CheckAmplitude@2") == {("2", FREQ): 6.0}
 
 
 def test_r4_b2_a_primary_written_over_its_alias_while_queued_withdraws(tmp_path: Path):
@@ -1425,7 +1955,7 @@ def test_r4_b2_a_primary_written_over_its_alias_while_queued_withdraws(tmp_path:
     )  # fmt: skip
     plan = plan_of(("a", ["2"], [TaskCall("ReadsAlias", update_params=False)]))
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 1} and summary.batches_executed == 1
+    assert summary.status_counts == {"succeeded": 1} and summary.batches_executed == 1
     assert cancels(running) == [("a:ReadsAlias@2",)] and len(runs(backend)) == 1
     assert history.final("ReadsAlias", "2").input_parameters[FREQ].value == 6.0
 
@@ -1440,7 +1970,7 @@ def test_r4_b3_a_hardware_setting_changed_while_queued_recreates(tmp_path: Path)
     )  # fmt: skip
     plan = plan_of(("a", ["0"], [TaskCall("CheckAmplitude")]))
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 1} and summary.batches_executed == 1
+    assert summary.status_counts == {"succeeded": 1} and summary.batches_executed == 1
     assert cancels(running) == [("a:CheckAmplitude@0",)] and len(runs(backend)) == 1
     assert [f.revisions for f in requested] == [((("0", "control_frequency"), (True, 1)),)]
     assert running.freshness.active == requested[0] and not running.freshness.spoiled
@@ -1471,7 +2001,7 @@ def test_a_setting_changed_before_its_target_is_dispatched_recreates_then(tmp_pa
         ("a", ["2"], [TaskCall("CheckAmplitude", update_params=False)]),
     )
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 2} and summary.batches_executed == 2
+    assert summary.status_counts == {"succeeded": 2} and summary.batches_executed == 2
     # Qubit 0's batch reads only its own settings, so it runs; qubit 2's reads the change
     # when it is dispatched and gets a session set up with it, before any hardware.
     assert cancels(running) == [] and len(runs(backend)) == 2
@@ -1499,7 +2029,7 @@ def test_r4_b3_another_targets_setting_changed_while_recreating_is_seen(tmp_path
         ("cr", ["2-3"], [TaskCall("CheckCR", update_params=False)]),
     )
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 2} and summary.sessions_recreated == 2
+    assert summary.status_counts == {"succeeded": 2} and summary.sessions_recreated == 2
     assert [f.mode for f in requested] == ["cr", "cr"]
     assert (("0", "control_frequency"), (True, 1)) in requested[1].revisions
     assert cancels(running) == [("cr:CheckCR@2-3",)] and len(runs(backend)) == 2
@@ -1513,7 +2043,7 @@ def test_r4_b4_an_input_expiring_during_the_final_check_is_not_measured(tmp_path
         store, tmp_path, backend=backend, device=disjoint_device(), max_workers=2, clock=clock
     )
     publish = plan_of(("f", ["2"], [TaskCall("CheckFreq", ttl_s=2.0)]))
-    assert running.run(publish, execution_record=execution()).status_counts == {"committed": 1}
+    assert running.run(publish, execution_record=execution()).status_counts == {"succeeded": 1}
 
     def slow() -> None:
         clock.t += 1.5
@@ -1543,11 +2073,13 @@ def test_r4_b4_v1_measures_with_the_snapshot_the_final_check_validated(tmp_path:
     TASKS["ChangesOnBuild"] = ChangesOnBuild
     running, history = session(store, tmp_path, device=disjoint_device(), max_workers=2)
     plan = plan_of(("f", ["2"], [TaskCall("ChangesOnBuild", run={"detuning": 1.0})]))
-    assert running.run(plan, execution_record=execution()).status_counts == {"committed": 1}
+    assert running.run(plan, execution_record=execution()).status_counts == {"succeeded": 1}
     assert history.final("ChangesOnBuild", "2").input_parameters[FREQ].value == 6.0
     assert stored(store, "2")[FREQ]["value"] == 7.0
     # V2 bound the op to 6.0 and published what V1 measured from it; 9.0 was never read.
-    assert [r.value for r in running.store.history(("2", FREQ))] == [6.0, 7.0]
+    assert running.engine is not None
+    assert running.engine.bound_inputs("f:ChangesOnBuild@2") == {("2", FREQ): 6.0}
+    assert running.store.value(("2", FREQ)) == 7.0
 
 
 def test_r4_i1_a_failed_read_before_measuring_neither_counts_nor_spoils(tmp_path: Path):
@@ -1630,7 +2162,7 @@ def test_r5_b2_inputs_expiring_while_v1_resolves_them_are_not_measured(
     running, _ = fused(store, tmp_path, backend=backend, clock=clock)
     publish = plan_of(("f", qids, [TaskCall("CheckFreq", ttl_s=2.0)]))
     summary = running.run(publish, execution_record=execution())
-    assert summary.status_counts == {"committed": len(qids)}
+    assert summary.status_counts == {"succeeded": len(qids)}
 
     def slow() -> None:
         clock.t += 1.5
@@ -1674,7 +2206,7 @@ def test_r5_i2_a_task_cannot_change_the_pinned_snapshot(tmp_path: Path):
     TASKS["MutatesItsInputs"] = MutatesItsInputs
     running, history = session(calibration(q0=5.0), tmp_path)
     plan = plan_of(("m", ["0"], [TaskCall("MutatesItsInputs", update_params=False)]))
-    assert running.run(plan, execution_record=execution()).status_counts == {"committed": 1}
+    assert running.run(plan, execution_record=execution()).status_counts == {"succeeded": 1}
     assert history.final("MutatesItsInputs", "0").input_parameters[FREQ].value == 5.0
 
 
@@ -1782,7 +2314,7 @@ def test_r6_b2_inputs_expiring_during_the_backend_check_are_not_measured(
     running, _ = fused(calibration(q0=5.0, q1=5.0), tmp_path, backend=backend, clock=clock)
     publish = plan_of(("f", qids, [TaskCall("CheckFreq", ttl_s=2.0)]))
     summary = running.run(publish, execution_record=execution())
-    assert summary.status_counts == {"committed": len(qids)}
+    assert summary.status_counts == {"succeeded": len(qids)}
     slow[0] = True
     probe = plan_of(("late", qids, [TaskCall("CheckAmplitude", update_params=False)]))
     summary = running.run(probe, execution_record=execution("2"))
@@ -1890,7 +2422,7 @@ def test_drag_on_another_worker_reads_the_rabi_fit_rabi_persisted(tmp_path: Path
         ("rabi", ["0"], [TaskCall("HandoffRabi")]), ("drag", ["0"], [TaskCall("HandoffDrag")])
     )
     summary = running.run(plan, execution_record=execution())
-    assert summary.status_counts == {"committed": 2} and summary.batches_executed == 2
+    assert summary.status_counts == {"succeeded": 2} and summary.batches_executed == 2
     (rabi_thread,) = HandoffRabi.THREADS
     ((drag_thread, seen),) = HandoffDrag.SEEN
     assert rabi_thread != drag_thread
@@ -1907,5 +2439,6 @@ def test_drag_on_another_worker_reads_the_rabi_fit_rabi_persisted(tmp_path: Path
     assert {drag.input_parameters[name].task_id for name in RABI} == {rabi_task}
     beta = running.store.current(("0", "drag_beta"))
     amplitude = running.store.current(("0", "rabi_amplitude"))
-    assert beta is not None and amplitude is not None and amplitude.task_id == rabi_task
+    assert beta is not None and amplitude is not None
+    assert amplitude.revision == revision(store, "0", "rabi_amplitude")
     assert beta.dependency_versions[("0", "rabi_amplitude")] == amplitude.version

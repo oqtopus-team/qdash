@@ -13,7 +13,8 @@ batches the engine admits on V1's task runner and persists their results:
 plan = plan_from_calls(["0", "1"], calls, registry, backend=backend)
 engine = Engine(device_from_backend(backend, qid_to_mux), profile, store=ParamStore())
 engine.submit(plan.ops, now)
-batches = engine.dispatch(BatchPolicy(), now)  # then finish_hardware, analyze, commit
+batches = engine.dispatch(BatchPolicy(), now)
+engine.complete_batch(batches[0].batch_id, outcomes, later)  # what each op published
 ```
 
 Modules, in reading order:
@@ -38,7 +39,7 @@ from qdash.workflow.v2.adapter import (
     task_spec_from_base_task,
 )
 from qdash.workflow.v2.crosstalk import CrosstalkBudget, CrosstalkRule, DistanceRule, NoCrosstalk
-from qdash.workflow.v2.engine import Engine
+from qdash.workflow.v2.engine import Engine, OpOutcome
 from qdash.workflow.v2.model import Device, HardwareProfile, TargetId, TaskRun
 from qdash.workflow.v2.plan import CalibrationPlan, PlanBuilder, TaskCall, TaskSpec
 from qdash.workflow.v2.policy import (
@@ -50,7 +51,7 @@ from qdash.workflow.v2.policy import (
     StepPolicy,
     WavefrontPolicy,
 )
-from qdash.workflow.v2.state import ParamStore, task_id_of
+from qdash.workflow.v2.state import ParamStore
 
 __all__ = [
     "BatchPolicy",
@@ -63,6 +64,7 @@ __all__ = [
     "Engine",
     "HardwareProfile",
     "NoCrosstalk",
+    "OpOutcome",
     "ParamStore",
     "PlanBuilder",
     "Policy",
@@ -78,6 +80,5 @@ __all__ = [
     "device_from_backend",
     "plan_from_calls",
     "plan_from_steps",
-    "task_id_of",
     "task_spec_from_base_task",
 ]

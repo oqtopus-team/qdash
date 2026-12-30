@@ -1,5 +1,5 @@
-"""Step A review regressions: unpersisted results never release dependents, persistence
-sees exactly what is stored, publication names are unambiguous, result IDs are unique, and
+"""Step A review regressions: a result the store refuses never releases dependents, what
+is stored is frozen, publication names and planned destinations are unambiguous, and
 undeclared or drifted outputs fail loudly."""
 
 from __future__ import annotations
@@ -14,15 +14,15 @@ from qdash.plugin_sdk import (
 )
 from qdash.workflow.v2 import (
     Engine,
-    ParamStore,
     TaskCall,
     plan_from_calls,
     task_spec_from_base_task,
 )
+from qdash.workflow.v2.engine import UNSUCCESSFUL
 from qdash.workflow.v2.model import Batch
 
-from .fakes import FREQ, REGISTRY, CheckFreq
-from .v2_helpers import line_device, op, profile
+from .fakes import CW, FREQ, REGISTRY, CheckFreq, Publishing
+from .v2_helpers import complete, line_device, op, profile
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -35,87 +35,58 @@ if TYPE_CHECKING:
 X = ("0", "x")
 
 
-def to_commit(engine: Engine, task: TaskRun, outputs: Mapping[ParamKey, Any]) -> None:
-    """Drive ``task`` through hardware and analysis, up to its commit."""
+def run(engine: Engine, task: TaskRun, outputs: Mapping[ParamKey, Any]) -> None:
+    """Admit ``task`` alone and complete it, publishing ``outputs``."""
     batch = Batch(f"b-{task.op_id}", (task,), task.mode)
     engine.admit(batch, 0.0)
-    engine.finish_hardware(batch.batch_id, 0.0)
-    (started,) = engine.start_analyses(0.0)
-    assert started.op_id == task.op_id
-    engine.finish_analyze(task.op_id, 0.0, outputs=outputs)
+    complete(engine, batch, 0.0, {task.op_id: outputs})
 
 
-def failing_persist(values: Mapping[ParamKey, Any]) -> None:
-    raise ConnectionError("history database is down")
-
-
-def test_b1_a_dependent_submitted_later_is_blocked_too():
+def test_b1_a_dependent_of_an_unstored_result_is_skipped_too():
     engine = Engine(line_device(2, mux_size=1), profile())
     writer = op("w", ["0"], writes=[X], on_failure="continue")
-    engine.submit([writer])
-    to_commit(engine, writer, {X: 1.0})
-    assert not engine.commit("w", 0.0, persist=failing_persist)
-    assert engine.status("w") == "failed"
-    engine.submit([op("r", ["0"], reads=[X])])
-    assert engine.status("r") == "blocked"
+    engine.submit([writer, op("r", ["0"], reads=[X])])
+    run(engine, writer, {X: math.nan})
+    assert engine.status("w") == "ambiguous"
+    assert "published but not stored" in engine.failure_reason("w")
+    assert engine.status("r") == "skipped"
+    engine.submit([op("later", ["0"], reads=[X])])
+    assert engine.status("later") == "skipped"
+    assert engine.drain_unsuccessful() == ["w", "r", "later"]
+    assert set(engine.counts()) <= UNSUCCESSFUL
     # An ordinary continue failure still lets later work run.
     plain = Engine(line_device(2, mux_size=1), profile())
     measured = op("w", ["0"], writes=[X], on_failure="continue")
     plain.submit([measured])
     batch = Batch("b", (measured,), measured.mode)
     plain.admit(batch, 0.0)
-    plain.finish_hardware(batch.batch_id, 0.0, failed=["w"])
+    complete(plain, batch, 0.0, failed=["w"])
     plain.submit([op("r", ["0"], reads=[X])])
     assert plain.status("r") == "ready"
 
 
 @pytest.mark.parametrize("bad", [True, math.nan, math.inf])
-def test_b2_values_the_store_refuses_are_never_persisted(bad):
+def test_b2_values_the_store_refuses_store_nothing(bad):
     engine = Engine(line_device(2, mux_size=1), profile())
     writer = op("w", ["0"], writes=[X])
     engine.submit([writer])
-    to_commit(engine, writer, {X: bad})
-    calls: list[Mapping[ParamKey, Any]] = []
-    with pytest.raises(ValueError, match="value of"):
-        engine.commit("w", 0.0, persist=calls.append)
-    assert calls == []
-    assert engine.status("w") == "awaiting_commit"
+    run(engine, writer, {X: bad})
+    assert engine.status("w") == "ambiguous"
     assert engine.store.keys() == ()
 
 
-def test_b2_persistence_cannot_change_what_is_stored():
+def test_b2_a_published_value_is_stored_frozen():
     engine = Engine(line_device(2, mux_size=1), profile())
     writer = op("w", ["0"], writes=[X])
     engine.submit([writer])
     source = [1.0, 2.0]
-    to_commit(engine, writer, {X: source})
-    seen: list[Any] = []
-
-    def meddling(values: Mapping[ParamKey, Any]) -> None:
-        seen.append(values[X])
-        source.append(99.0)
-        with pytest.raises((TypeError, AttributeError)):
-            values[X].append(3.0)
-        with pytest.raises(TypeError):
-            values[X] = [0.0]  # ty: ignore[invalid-assignment]
-
-    assert engine.commit("w", 0.0, persist=meddling)
+    run(engine, writer, {X: source})
+    source.append(99.0)
     stored = engine.store.current(X)
     assert stored is not None and stored.value == (1.0, 2.0)
-    assert seen == [stored.value]
-
-
-def test_b2_prepare_changes_nothing_and_apply_refuses_a_moved_store():
-    store = ParamStore()
-    prepared = store.prepare_commit_many({X: 1.0}, at=0.0, source_op_id="a")
-    assert store.keys() == () and store.next_commit_id == 1
-    store.commit(X, 2.0, at=0.0, source_op_id="b")
-    with pytest.raises(ValueError, match="older store"):
-        store.apply_commit(prepared)
-    assert store.value(X) == 2.0
-    fresh = store.prepare_commit_many({X: 3.0}, at=1.0, source_op_id="c", task_id="t")
-    records, _ = store.apply_commit(fresh)
-    assert records[X].task_id == "t" and store.value(X) == 3.0
+    assert engine.outputs("w") == {X: (1.0, 2.0)}
+    with pytest.raises((TypeError, AttributeError)):
+        stored.value.append(3.0)
 
 
 def spec_task(name: str, outputs: Mapping[str, OutputParameterSpec]) -> type[BaseTask]:
@@ -164,3 +135,11 @@ def test_i4_a_measurement_only_op_cannot_declare_writes():
         op("probe", ["0"], writes=[X], update_params=False)
     (probe,) = plan_from_calls(["0"], [TaskCall("CheckFreq", update_params=False)], REGISTRY).ops
     assert probe.update_params is False and probe.writes == frozenset()
+
+
+def test_i4_planned_destinations_are_part_of_the_op():
+    (planned,) = plan_from_calls(["0"], [TaskCall("Publishing")], {"Publishing": Publishing}).ops
+    assert planned.output_writes == ((FREQ, (("0", FREQ), ("0", CW))),)
+    assert planned.to_json()["output_writes"] == [[FREQ, [("0", FREQ), ("0", CW)]]]
+    with pytest.raises(ValueError, match="output writes must be declared writes"):
+        op("bad", ["0"], writes=[X], output_writes=(("x", (("0", "y"),)),))

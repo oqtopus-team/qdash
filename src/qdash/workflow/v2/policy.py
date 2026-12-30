@@ -168,7 +168,7 @@ class Context:
 
     @property
     def in_flight(self) -> int:
-        """Ops admitted and not yet committed or failed (hardware, analysis, commit)."""
+        """Ops admitted and not finished yet (``running``)."""
         return self._engine.in_flight
 
     @property

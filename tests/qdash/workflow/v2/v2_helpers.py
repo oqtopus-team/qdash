@@ -7,11 +7,14 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from qdash.workflow.v2.engine import OpOutcome
 from qdash.workflow.v2.model import Claim, Device, HardwareProfile, ResourceSpec, TaskRun
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
+    from qdash.workflow.v2.engine import Engine
+    from qdash.workflow.v2.model import Batch, ParamKey
     from qdash.workflow.v2.policy import Context
 
 
@@ -71,6 +74,31 @@ def op(
         writes=frozenset(writes),
         **fields,
     )
+
+
+def complete(
+    engine: Engine,
+    batch: Batch,
+    now: float,
+    outputs: Mapping[str, Mapping[ParamKey, Any]] | None = None,
+    *,
+    failed: Iterable[str] = (),
+) -> None:
+    """Complete a running ``batch``: the ``failed`` ops fail, every other op succeeds
+    publishing ``outputs[op_id]``, or ``1.0`` for each of its declared writes."""
+    given = outputs or {}
+    failing = set(failed)
+    outcomes = {
+        op.op_id: (
+            OpOutcome("failed", error="failed")
+            if op.op_id in failing
+            else OpOutcome(
+                "succeeded", published=given.get(op.op_id, dict.fromkeys(op.writes, 1.0))
+            )
+        )
+        for op in batch.ops
+    }
+    engine.complete_batch(batch.batch_id, outcomes, now)
 
 
 def hashed_value(

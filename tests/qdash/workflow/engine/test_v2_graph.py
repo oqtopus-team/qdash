@@ -174,7 +174,7 @@ def test_a_fast_qubit_starts_the_next_step_while_a_slow_one_is_still_measuring(
         max_workers=2, session_reuse="safe",
     )  # fmt: skip
 
-    assert summary.status_counts == {"committed": 4}
+    assert summary.status_counts == {"succeeded": 4}
     # Qubit 2 is in step 2 before qubit 0 finished step 1; qubit 0 still waits for itself.
     assert _time(backend, "start", 2, "2") < _time(backend, "end", 1, "0")
     assert _time(backend, "end", 1, "0") <= _time(backend, "start", 2, "0")
@@ -193,7 +193,7 @@ def test_ready_ops_of_the_next_step_regroup_into_new_batches_as_qubits_finish(
         profile=HardwareProfile("fake", max_batch_size=8), policy=BatchPolicy(),
     )  # fmt: skip
 
-    assert summary.status_counts == {"committed": 8}
+    assert summary.status_counts == {"succeeded": 8}
     batches = [e for e in backend.events if e[0] == "batch"]
     # Qubits 0 and 1 finish step 1 first and measure step 2 together, while 2 and 3 are
     # still in step 1; those two then form a batch of their own.
@@ -228,19 +228,19 @@ def test_a_failure_in_one_step_holds_back_only_what_depends_on_it(tmp_path: Path
     status = {op.op_id: engine.status(op.op_id) for op in engine.ops()}
     assert status == {
         "s1:FailsOnZero@0": "failed",
-        "s1:FailsOnZero@1": "committed",
-        "s1:FailsOnZero@2": "committed",
-        "s1:FailsOnZero@3": "committed",
-        "s2:CheckAmplitude@0": "blocked",
-        "s2:CheckAmplitude@1": "committed",
-        "s2:CheckAmplitude@2": "committed",
-        "s2:CheckAmplitude@3": "committed",
-        "cr:CheckCR@0-1": "blocked",
-        "cr:CheckCR@2-3": "committed",
+        "s1:FailsOnZero@1": "succeeded",
+        "s1:FailsOnZero@2": "succeeded",
+        "s1:FailsOnZero@3": "succeeded",
+        "s2:CheckAmplitude@0": "skipped",
+        "s2:CheckAmplitude@1": "succeeded",
+        "s2:CheckAmplitude@2": "succeeded",
+        "s2:CheckAmplitude@3": "succeeded",
+        "cr:CheckCR@0-1": "skipped",
+        "cr:CheckCR@2-3": "succeeded",
     }
     assert ("run", "CheckCR", "2-3") in backend.events
     assert ("run", "CheckCR", "0-1") not in backend.events
-    assert summary.status_counts == {"committed": 7, "failed": 1, "blocked": 2}
+    assert summary.status_counts == {"succeeded": 7, "failed": 1, "skipped": 2}
 
 
 def _segment(spec: CalibrationSpec, targets: dict[str, list[str]]) -> CalibrationSegment:
@@ -272,7 +272,7 @@ def test_publishing_and_measuring_calls_never_share_a_hardware_call(
         _segment(spec, {"s1": ["0"], "s2": ["1"]}).plan, execution_record=execution()
     )
 
-    assert summary.status_counts == {"committed": 2} and summary.batches_executed == 2
+    assert summary.status_counts == {"succeeded": 2} and summary.batches_executed == 2
     assert not [e for e in backend.events if e[0] == "batch"]
     assert stored(store, published)["amplitude"]["value"] == 0.5
     assert "amplitude" not in stored(store, measured)
@@ -332,7 +332,7 @@ def test_spec_defaults_task_parameters_and_call_settings_resolve_as_in_v1(
     running, history = session(store, tmp_path)
     summary = running.run(segment.plan, execution_record=execution())
 
-    assert summary.status_counts == {"committed": 3}
+    assert summary.status_counts == {"succeeded": 3}
     # measure: 6.0 + 1.0, not published; publish: 6.0 + 2.0; shared: stored 8.0 + 0.25.
     assert history.final("CheckFreq", "0").output_parameters[FREQ]["value"] == 8.0
     shared = history.final("Timed", "0")
@@ -396,7 +396,7 @@ def test_a_steps_continue_on_failure_lets_its_later_calls_run(tmp_path: Path) ->
     running, _ = session(calibration(q0=5.0), tmp_path)
     summary = running.run(segment.plan, execution_record=execution())
 
-    assert summary.status_counts == {"failed": 1, "committed": 1}
+    assert summary.status_counts == {"failed": 1, "succeeded": 1}
 
 
 def test_an_explicit_on_failure_wins_over_the_steps_default() -> None:
@@ -455,7 +455,7 @@ def test_a_positional_measurement_only_call_never_publishes(tmp_path: Path) -> N
 
     summary = running.run(plan, execution_record=execution())
 
-    assert summary.status_counts == {"committed": 1}
+    assert summary.status_counts == {"succeeded": 1}
     assert "amplitude" not in stored(store, "0")
     assert running.store.current(("0", "amplitude")) is None
 
@@ -468,7 +468,7 @@ def test_a_direct_run_default_applies_whatever_its_form(tmp_path: Path, default:
 
     summary = running.run(plan, execution_record=execution())
 
-    assert summary.status_counts == {"committed": 1}
+    assert summary.status_counts == {"succeeded": 1}
     assert stored(store, "0")[FREQ]["value"] == 6.0
     final = history.final("CheckFreq", "0")
     assert history.run_parameters[final.task_id]["detuning"]["value"] == 1.0

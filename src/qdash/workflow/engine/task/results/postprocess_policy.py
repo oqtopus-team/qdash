@@ -30,15 +30,16 @@ from qdash.workflow.engine.task.results.result_processor import (
 from qdash.workflow.engine.task.types import PostprocessValidationError
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Callable, Collection
 
     from qdash.plugin_sdk import BaseBackend, OutputParameterModel, PostProcessResult, RunResult
+    from qdash.repository.calibration_state import CalibrationWriteResult
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.task.results.artifacts import TaskArtifactSaver
     from qdash.workflow.engine.task.results.mux_distributor import MuxDistributor
     from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
     from qdash.workflow.engine.task.state import TaskState
-    from qdash.workflow.engine.task.types import TaskProtocol
+    from qdash.workflow.engine.task.types import TaskExecutionResult, TaskProtocol
 
 logger = logging.getLogger(__name__)
 
@@ -266,7 +267,7 @@ def fans_out(task: TaskProtocol, execution_record: ExecutionRecord | None) -> bo
 
 
 class SaveHook(Protocol):
-    """Save one qid's accepted result, or record a rejected one's calibration note."""
+    """Record one rejected qid's calibration note."""
 
     def __call__(
         self,
@@ -275,6 +276,28 @@ class SaveHook(Protocol):
         qid: str,
         execution_record: ExecutionRecord | None,
     ) -> None: ...
+
+
+class SaveResultHook(Protocol):
+    """Save one qid's accepted result; ``on_write`` receives its calibration database
+    write as soon as it is made."""
+
+    def __call__(
+        self,
+        task: TaskProtocol,
+        backend: BaseBackend,
+        qid: str,
+        execution_record: ExecutionRecord | None,
+        *,
+        on_write: Callable[[CalibrationWriteResult], None] | None = None,
+    ) -> None: ...
+
+
+def _keeper(result: TaskExecutionResult) -> Callable[[CalibrationWriteResult], None]:
+    def keep(written: CalibrationWriteResult) -> None:
+        result.calibration_write = written
+
+    return keep
 
 
 class PostprocessApplier:
@@ -287,7 +310,7 @@ class PostprocessApplier:
         result_processor: TaskResultProcessor,
         execution_id: str,
         artifacts: TaskArtifactSaver,
-        save_result: SaveHook,
+        save_result: SaveResultHook,
         record_rejected_note: SaveHook,
         mux_distributor: MuxDistributor,
         publish_outputs: bool = True,
@@ -308,8 +331,14 @@ class PostprocessApplier:
         postprocess_result: PostProcessResult,
         qid: str,
         execution_record: ExecutionRecord | None,
+        *,
+        result: TaskExecutionResult | None = None,
     ) -> dict[str, Any]:
         """Validate, persist and save one qid's postprocess result.
+
+        ``result``, when given, receives the calibration database write the save made
+        (``calibration_write``) as soon as it is made, so it keeps it when a later step
+        fails: the database holds the write then.
 
         Figures and raw data are saved first so a rejected result keeps its
         diagnostics. A postprocess validation error, an invalid output, or a
@@ -366,7 +395,8 @@ class PostprocessApplier:
             if outputs is not None:
                 commit_output_parameters(self._state, outputs, publish=self._publish_outputs)
                 committed = True
-            self._save_result(task, backend, qid, execution_record)
+            on_write = None if result is None else _keeper(result)
+            self._save_result(task, backend, qid, execution_record, on_write=on_write)
         except BaseException:
             if committed:
                 self._state.clear_output_parameters(task_name, task_type, qid)

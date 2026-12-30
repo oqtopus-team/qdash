@@ -39,7 +39,6 @@ from .v2_helpers import hashed_value, line_device, op, profile
 HETEROGENEOUS = SimConfig(
     duration_noise=0.1,
     slow_qubit_fraction=0.1,
-    retry_prob=0.1,
     drift_invalidate_prob=0.1,
     max_attempts=6,
 )
@@ -73,7 +72,7 @@ def test_same_workload_runs_unchanged_across_contrasting_profiles():
     outcomes = []
     for factory in (quel1_profile, quel3_profile, full_chip_profile):
         metrics = simulate(device, factory(), WavefrontPolicy(), plan, value_fn=hashed_value)
-        assert metrics.status_counts == {"committed": len(plan.ops)}
+        assert metrics.status_counts == {"succeeded": len(plan.ops)}
         assert metrics.t_ready_s == pytest.approx(metrics.makespan_s, abs=1.0)
         outcomes.append(metrics)
     assert plan.digest == digest
@@ -110,7 +109,8 @@ def test_wavefront_beats_step_barrier_on_heterogeneous_cr_workload(factory, seed
 
 
 # On opaque QuEL-1 the shared readout modules bound both policies once a step's calls run
-# in order on each target, so the gain there is small; QuEL-3 batching shows it clearly.
+# in order on each target, and a batch holds them through its analysis, so the wavefront
+# gains nothing there and must only never lose; QuEL-3 batching shows the gain clearly.
 @pytest.mark.parametrize(("factory", "ratio"), [(quel1_profile, 1.0), (quel3_profile, 0.75)])
 def test_wavefront_lets_fast_regions_run_ahead_of_a_slow_one(factory, ratio):
     device = synthetic_device(48)
@@ -120,7 +120,7 @@ def test_wavefront_lets_fast_regions_run_ahead_of_a_slow_one(factory, ratio):
     config = SimConfig(slow_qubits=slow_box, slow_factor=4.0, duration_noise=0.0)
     wave = simulate(device, factory(), WavefrontPolicy(), plan, config)
     barrier = simulate(device, factory(), StepPolicy(), plan, config)
-    assert wave.makespan_s < ratio * barrier.makespan_s
+    assert wave.makespan_s <= ratio * barrier.makespan_s
 
 
 def test_same_seed_replays_identically_and_seed_matters():
@@ -185,7 +185,7 @@ def test_rank_policy_is_a_ten_line_extension_point():
     device = synthetic_device(16)
     plan = heterogeneous_workload(device, ttl_s=None)
     metrics = simulate(device, quel3_profile(), ShortestFirst(), plan)
-    assert metrics.status_counts == {"committed": len(plan.ops)}
+    assert metrics.status_counts == {"succeeded": len(plan.ops)}
 
 
 @pytest.mark.parametrize("contended", [False, True])
@@ -200,7 +200,7 @@ def test_1024q_scaling_smoke(contended):
         prof, policy, crosstalk = full_chip_profile(), BatchPolicy(), None
     metrics = simulate(device, prof, policy, plan, crosstalk=crosstalk)
     budget = prof.memory_budget_mib or 0.0
-    assert metrics.status_counts == {"committed": len(plan.ops)}
+    assert metrics.status_counts == {"succeeded": len(plan.ops)}
     assert metrics.t_ready_s is not None
     assert metrics.peak_memory_mib <= budget
     assert metrics.peak_memory_mib > 0.9 * budget

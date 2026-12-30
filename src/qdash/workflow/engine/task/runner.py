@@ -63,7 +63,7 @@ if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task import NativeExportRecord
     from qdash.plugin_sdk import BaseBackend
-    from qdash.repository.calibration_state import CalibrationStateStore
+    from qdash.repository.calibration_state import CalibrationStateStore, CalibrationWriteResult
     from qdash.workflow.engine.execution.record import ExecutionRecord
 
 
@@ -410,6 +410,7 @@ class TaskRunner:
                 attempt.started_qids,
                 attempt.execution_record,
                 self._update_execution,
+                attempt.results,
             )
             if recording_errors:
                 raise_unless_active(
@@ -565,10 +566,13 @@ class TaskRunner:
         backend: "BaseBackend",
         qid: str,
         execution_record: "ExecutionRecord | None",
+        *,
+        on_write: "Callable[[CalibrationWriteResult], None] | None" = None,
     ) -> None:
-        """Save one accepted qid's result through the result saver (production only)."""
+        """Save one accepted qid's result through the result saver (production only);
+        ``on_write`` receives its calibration database write as soon as it is made."""
         if execution_record is not None:
-            self._result_saver.save(task, execution_record, qid, backend)
+            self._result_saver.save(task, execution_record, qid, backend, on_write=on_write)
 
     def _checkpoint_native_export(
         self,
