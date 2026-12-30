@@ -41,6 +41,7 @@ from __future__ import annotations
 import copy
 import logging
 import time
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from functools import partial
 from numbers import Real
@@ -57,10 +58,10 @@ from qdash.plugin_sdk import (
 from qdash.workflow.v2.adapter import check_publish_collisions, output_refs, published_names
 from qdash.workflow.v2.crosstalk import CrosstalkRule, NoCrosstalk
 from qdash.workflow.v2.engine import Engine
-from qdash.workflow.v2.model import HardwareProfile, ParamKey, measurement_problem
+from qdash.workflow.v2.model import HardwareProfile, ParamKey, check_limit, measurement_problem
 from qdash.workflow.v2.plan import resolve_param
 from qdash.workflow.v2.policy import Policy, WavefrontPolicy
-from qdash.workflow.v2.state import ParamStore, task_id_of
+from qdash.workflow.v2.state import ParamStore, remember, task_id_of
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
@@ -368,10 +369,16 @@ class Runner:
     this runner's measurement count. Every accepted result, stored or measurement-only,
     gets an ID no earlier result of this runner and no stored value had; a factory ID that
     is already taken fails the op before it is persisted. ``task_result_provider`` answers
-    provenance lookups for task results this runner did not record. ``commit_sink`` is the mandatory
-    persistence of every accepted result (see :class:`CommitSink`). ``max_events`` bounds
-    each run's engine event log; a store built with ``max_history_per_key`` bounds the
-    parameter history.
+    provenance lookups for task results this runner did not record or no longer holds.
+    ``commit_sink`` is the mandatory persistence of every accepted result (see
+    :class:`CommitSink`).
+
+    Memory stays bounded on long sessions when asked: ``max_events`` bounds each run's
+    engine event log, ``max_cached_task_results`` the task results kept here (the oldest
+    are forgotten first and then served by ``task_result_provider``), and
+    ``max_task_ids`` the task IDs remembered to refuse a repeat; a store built with
+    ``max_history_per_key`` and ``max_task_ids`` bounds the parameter history too.
+    ``None`` keeps everything.
     """
 
     def __init__(
@@ -392,6 +399,8 @@ class Runner:
         task_result_provider: TaskResultProvider | None = None,
         commit_sink: CommitSink | None = None,
         max_events: int | None = None,
+        max_cached_task_results: int | None = None,
+        max_task_ids: int | None = None,
     ) -> None:
         self.device = device
         self.backend = backend
@@ -407,10 +416,15 @@ class Runner:
         self.task_result_provider = task_result_provider
         self.commit_sink = commit_sink
         self.max_events = max_events
+        check_limit("max_events", max_events)
+        check_limit("max_cached_task_results", max_cached_task_results)
+        check_limit("max_task_ids", max_task_ids)
+        self.max_cached_task_results = max_cached_task_results
+        self.max_task_ids = max_task_ids
         self.quarantined: set[str] = set()
-        self._task_results: dict[str, TaskResultParameters] = {}
+        self._task_results: OrderedDict[str, TaskResultParameters] = OrderedDict()
         self._measurement_seq = 0
-        self._used_task_ids: set[str] = set()
+        self._used_task_ids: OrderedDict[str, None] = OrderedDict()
         self._clock = clock
         self._clock0 = clock()
         self._offset = 0.0
@@ -418,8 +432,8 @@ class Runner:
 
     @property
     def task_results(self) -> dict[str, TaskResultParameters]:
-        """A copy of the recorded parameters of every committed measurement, by
-        :func:`task_id_of`."""
+        """A copy of the recorded parameters of every committed measurement still kept
+        (see ``max_cached_task_results``), by :func:`task_id_of`."""
         return copy.deepcopy(self._task_results)
 
     def task_result(self, task_id: str) -> TaskResultParameters | None:
@@ -834,7 +848,12 @@ class Runner:
                         self._error(ctx, op, reason, ambiguous=status == "ambiguous")
                     continue
                 self.units.update(accepted.units)
-                self._task_results[task_id] = copy.deepcopy(entry.task_result)
+                remember(
+                    self._task_results,
+                    task_id,
+                    copy.deepcopy(entry.task_result),
+                    self.max_cached_task_results,
+                )
                 committed = MappingProxyType(dict(accepted.outputs))
                 for observer in self.observers:
                     # Each observer gets its own copy: one that edits the result (to save a
@@ -870,11 +889,15 @@ class Runner:
             raise ValueError(
                 f"task ID {task_id!r} already names an earlier result or a stored value"
             )
-        self._used_task_ids.add(task_id)
+        remember(self._used_task_ids, task_id, None, self.max_task_ids)
         return task_id
 
     def _task_id_taken(self, task_id: str) -> bool:
-        return task_id in self._used_task_ids or self.store.has_task_id(task_id)
+        return (
+            task_id in self._used_task_ids
+            or task_id in self._task_results
+            or self.store.has_task_id(task_id)
+        )
 
     def _persist(
         self,

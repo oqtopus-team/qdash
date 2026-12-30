@@ -61,6 +61,7 @@ __all__ = [
     "TaskRun",
     "analyze_feasibility",
     "canonical_json",
+    "check_limit",
     "check_measurement",
     "check_ttl",
     "content_key",
@@ -310,6 +311,13 @@ def check_measurement(value: Any, where: str) -> None:
     problem = measurement_problem(value)
     if problem is not None:
         raise ValueError(f"{where} is {problem}: {value!r}")
+
+
+def check_limit(name: str, limit: object) -> None:
+    """Refuse a size bound that is not ``None`` or an ``int`` of at least 1 (a bool, a float
+    such as ``1.5``, NaN or infinity, and a string are refused too)."""
+    if limit is not None and (isinstance(limit, bool) or not isinstance(limit, int) or limit < 1):
+        raise ValueError(f"{name} must be an int of at least 1, not {limit!r}")
 
 
 def check_ttl(ttl_s: float | None, owner: str) -> None:

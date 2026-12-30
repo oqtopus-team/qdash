@@ -11,7 +11,7 @@ follows the same lifecycle in :mod:`qdash.workflow.engine.task.batch`.
 import logging
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from qdash.datamodel.task import BaseTaskResultModel, TaskStatusModel
 from qdash.plugin_sdk import RunResult
@@ -53,12 +53,17 @@ from qdash.workflow.engine.task.types import (
 
 logger = logging.getLogger(__name__)
 
+BeforeRunStage = Literal["check", "measure"]
+"""When ``TaskRunner.before_run`` is called: before the backend's pre-measurement checks,
+or right before the hardware is touched."""
+
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Mapping, Sequence
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task import NativeExportRecord
     from qdash.plugin_sdk import BaseBackend
+    from qdash.repository.calibration_state import CalibrationStateStore
     from qdash.workflow.engine.execution.record import ExecutionRecord
 
 
@@ -82,8 +87,14 @@ class TaskRunner:
 
     ``state`` holds task state, ``result_processor`` validates results,
     ``history_recorder`` records task history, and ``data_saver`` saves figures and raw
-    data, for the run ``execution_id`` of ``username`` under ``calib_dir``.
+    data, for the run ``execution_id`` of ``username`` under ``calib_dir``. Accepted
+    outputs are written to ``calibration_state`` (MongoDB when None). ``before_run``, when
+    given, is called once the inputs are resolved and applied: with ``"check"`` before the
+    backend's pre-measurement checks, then with ``"measure"`` right before the hardware is
+    touched. Raising stops the run there.
     """
+
+    before_run: "Callable[[BeforeRunStage], None] | None" = None
 
     def __init__(
         self,
@@ -99,8 +110,11 @@ class TaskRunner:
         source_task_id: str | None = None,
         update_calibration_parameters: bool = True,
         mux_mapping: "MuxMapping | None" = None,
+        calibration_state: "CalibrationStateStore | None" = None,
+        before_run: "Callable[[BeforeRunStage], None] | None" = None,
     ) -> None:
         self.state = state
+        self.before_run = before_run
         self.execution_id = execution_id
         self.task_manager_id = task_manager_id
         self.username = username
@@ -114,6 +128,7 @@ class TaskRunner:
             calib_dir=calib_dir,
             task_manager_id=task_manager_id,
             update_calibration_parameters=update_calibration_parameters,
+            calibration_state=calibration_state,
             export_checkpoint=self._checkpoint_native_export,
         )
         self._events = TaskEventEmitter(execution_id)
@@ -516,8 +531,14 @@ class TaskRunner:
         qid: str,
     ) -> RunResult | None:
         """Run the main task logic after the backend's pre-measurement check."""
+        self.call_before_run("check")
         run_before_task_hook(backend, task.get_name(), qid)
+        self.call_before_run("measure")
         return task.run(backend, qid)
+
+    def call_before_run(self, stage: "BeforeRunStage") -> None:
+        if self.before_run is not None:
+            self.before_run(stage)
 
     def _progress_context(
         self,

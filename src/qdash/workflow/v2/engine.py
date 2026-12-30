@@ -51,6 +51,7 @@ from qdash.workflow.v2.model import (
     ParamKey,
     ResourceSpec,
     TaskRun,
+    check_limit,
 )
 from qdash.workflow.v2.policy import Context
 from qdash.workflow.v2.state import DependencyTracker, ParamStore
@@ -147,8 +148,7 @@ class EventLog:
     """
 
     def __init__(self, *, max_events: int | None = None) -> None:
-        if max_events is not None and (isinstance(max_events, bool) or max_events < 1):
-            raise ValueError(f"max_events must be at least 1, not {max_events}")
+        check_limit("max_events", max_events)
         self.max_events = max_events
         self._events: deque[Event] = deque(maxlen=max_events)
         self._seq = 0
@@ -845,6 +845,32 @@ class Engine:
                 if record.expires_at is not None and record.expires_at <= horizon:
                     return False
         return True
+
+    def batch_relevant_reads(self, batch_id: str) -> tuple[ParamKey, ...]:
+        """The reads that decided a running batch's inputs when it was bound (shadowed
+        alternatives excluded)."""
+        batch = self._running[batch_id].batch
+        return tuple(
+            dict.fromkeys(
+                key for op in batch.ops for key in self._bound_relevant(self._ops[op.op_id])
+            )
+        )
+
+    def batch_latest_start(self, batch_id: str) -> float | None:
+        """The time from which a running batch may no longer start measuring: at or after
+        it, :meth:`batch_bound_inputs_valid` fails, since a bound input expires before the
+        batch's acquisition would end. ``None`` when no bound input expires."""
+        batch = self._running[batch_id].batch
+        infos = [self._ops[op.op_id].info for op in batch.ops]
+        acquisition = self.profile.acquire_end_s(
+            sum(info.targets for info in infos), max(info.acquire_s for info in infos)
+        )
+        ends = [
+            record.expires_at
+            for key in self.batch_relevant_reads(batch_id)
+            if (record := self.store.current(key)) is not None and record.expires_at is not None
+        ]
+        return min(ends) - acquisition if ends else None
 
     def expiring_inputs(self, op: TaskRun, now: float) -> tuple[ParamKey, ...]:
         """Recorded inputs of ``op`` that are invalidated, or that expire before ``op`` run

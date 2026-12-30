@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 from bisect import bisect_left
+from collections import OrderedDict
 from dataclasses import dataclass, field, replace
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol
@@ -20,6 +21,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from qdash.workflow.v2.model import (
     ParamKey,
     TaskRun,
+    check_limit,
     check_measurement,
     check_ttl,
     content_key,
@@ -133,6 +135,15 @@ class PreparedCommit:
         return MappingProxyType({key: record.value for key, record in self.records.items()})
 
 
+def remember(cache: OrderedDict[Any, Any], key: Any, value: Any, limit: int | None) -> None:
+    """Put ``key`` last in ``cache``, then forget the oldest entries beyond ``limit``."""
+    cache[key] = value
+    cache.move_to_end(key)
+    if limit is not None:
+        while len(cache) > limit:
+            cache.popitem(last=False)
+
+
 class ParamStore:
     """In-memory versioned store of calibration facts.
 
@@ -140,20 +151,26 @@ class ParamStore:
     recent versions (the current one included) plus any version :meth:`pin` holds.
     ``None`` keeps every version. Validity, tolerance, and invalidation never need an old
     version, so pruning changes only what :meth:`history` and :meth:`record` can return.
+
+    ``max_task_ids`` bounds the task IDs :meth:`has_task_id` remembers: the oldest are
+    forgotten first. ``None`` remembers every one.
     """
 
-    def __init__(self, *, max_history_per_key: int | None = None) -> None:
-        if max_history_per_key is not None and (
-            isinstance(max_history_per_key, bool) or max_history_per_key < 1
-        ):
-            raise ValueError(f"max_history_per_key must be at least 1, not {max_history_per_key}")
+    def __init__(
+        self, *, max_history_per_key: int | None = None, max_task_ids: int | None = None
+    ) -> None:
+        check_limit("max_history_per_key", max_history_per_key)
+        check_limit("max_task_ids", max_task_ids)
         self.max_history_per_key = max_history_per_key
+        self.max_task_ids = max_task_ids
         self._history: dict[ParamKey, list[ParamValue]] = {}
         self._dependents: dict[ParamKey, set[ParamKey]] = {}
         self._pins: dict[ParamKey, dict[int, int]] = {}
         self._commits = 0
         self._revision = 0
-        self._task_ids: set[str] = set()
+        self._task_ids: OrderedDict[str, None] = OrderedDict()
+        # How many held records carry each task ID: never forgotten while one is held.
+        self._held_ids: dict[str, int] = {}
 
     @property
     def revision(self) -> int:
@@ -161,9 +178,10 @@ class ParamStore:
         return self._revision
 
     def has_task_id(self, task_id: str) -> bool:
-        """Whether ``task_id`` names a record ever committed here, pruned ones included: its
-        explicit ``task_id`` or, without one, the ID :func:`task_id_of` derives for it."""
-        return task_id in self._task_ids
+        """Whether ``task_id`` names a record committed here: its explicit ``task_id`` or,
+        without one, the ID :func:`task_id_of` derives for it. Every record still held is
+        known, whatever ``max_task_ids``; a pruned one only within ``max_task_ids``."""
+        return task_id in self._held_ids or task_id in self._task_ids
 
     @property
     def next_commit_id(self) -> int:
@@ -209,9 +227,22 @@ class ParamStore:
             return
         pinned = self._pins.get(key, {})
         cut = len(history) - limit
-        self._history[key] = [
-            record for i, record in enumerate(history) if i >= cut or record.version in pinned
-        ]
+        # One pass by position: records are never compared by value (a NumPy array value
+        # would make that ambiguous and leave the commit half applied).
+        kept: list[ParamValue] = []
+        for i, record in enumerate(history):
+            if i >= cut or record.version in pinned:
+                kept.append(record)
+            else:
+                self._release_id(task_id_of(record))
+        self._history[key] = kept
+
+    def _release_id(self, task_id: str) -> None:
+        held = self._held_ids.get(task_id, 0) - 1
+        if held > 0:
+            self._held_ids[task_id] = held
+        else:
+            self._held_ids.pop(task_id, None)
 
     def version(self, key: ParamKey) -> int:
         record = self.current(key)
@@ -380,7 +411,9 @@ class ParamStore:
                 for dep in before.dependency_versions:
                     self._dependents.get(dep, set()).discard(key)
             self._history.setdefault(key, []).append(record)
-            self._task_ids.add(task_id_of(record))
+            task_id = task_id_of(record)
+            self._held_ids[task_id] = self._held_ids.get(task_id, 0) + 1
+            remember(self._task_ids, task_id, None, self.max_task_ids)
             self._prune(key)
             for dep in record.dependency_versions:
                 self._dependents.setdefault(dep, set()).add(key)

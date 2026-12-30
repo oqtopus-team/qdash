@@ -1,120 +1,92 @@
-"""Persist Workflow Core V2 runs the way QDash persists V1 executions.
+"""Run Workflow Core V2 plans on QDash's V1 execution and persistence stack.
 
-The V2 core (:mod:`qdash.workflow.v2`) imports no database. This module connects it to QDash
-through the two hooks V2 offers, which differ in what a failure means:
+The V2 core (:mod:`qdash.workflow.v2`) only schedules: its :class:`~qdash.workflow.v2.Engine`
+decides which ops may run together now (dependencies, parameter versions, TTLs, resources,
+crosstalk) from a lightweight in-memory :class:`~qdash.workflow.v2.ParamStore`. It neither
+executes tasks nor stores anything.
 
-* :class:`QDashCommitSink` is V2's mandatory :class:`~qdash.workflow.v2.CommitSink`. Before a
-  result is stored in the V2 :class:`~qdash.workflow.v2.ParamStore`, it saves the figures and
-  raw data, writes the calibration parameters through the authoritative
-  :class:`~qdash.repository.calibration_state.CalibrationStateStore`, and records the task
-  result (and its W3C PROV-DM provenance) through :class:`TaskHistoryRecorder`. If any write
-  fails, the targets already written are rolled back and it raises: V2 then stores nothing,
-  fails the op, and blocks its dependents.
-* :class:`QDashRunObserver` is a best-effort :class:`~qdash.workflow.v2.RunObserver`: it
-  records failed, blocked, and ambiguous ops in the task history and quarantine events in the
-  execution note.
+:class:`V2ExecutionSession` drives it. It asks the engine for up to ``max_workers``
+non-conflicting batches, runs each on V1's ``TaskRunner`` (``execute`` for one op,
+``execute_batch`` for a fused one), and reports each outcome back to the engine. Every result
+is therefore resolved, validated, saved, exported, and recorded exactly as a V1 run does it:
+parameter resolution, ``CalibrationStateStore`` writes, task history and provenance, native
+export records, and calibration notes all come from V1, unchanged.
 
-:class:`HistoryTaskResultProvider` lets tasks look up the recorded parameters of earlier
-results, also across process restarts; :func:`seed_store_from_chip` loads stored calibration,
-with its provenance, units, and remaining TTL, into a V2 store. :class:`V2ExecutionSession`
-keeps one V2 :class:`~qdash.workflow.v2.Runner` for a backend across executions, so its
-quarantine, clock, and store carry over; :func:`run_v2_execution` runs one plan through one.
-
-Every accepted result gets one UUID task ID, from V2's ``task_id_factory``: the V2 store,
-the calibration state, the task history, and provenance all name it the same way.
+The scheduler's store is a cache of the calibration database: before each run, and after
+each batch, the session compares every parameter's ``data_revisions`` entry with the one it
+last saw and reloads any a V1 run, a manual edit, or another workflow changed or deleted, so
+dependent values are invalidated. :class:`SessionFreshness` decides when the backend's
+session must be recreated between batches.
 """
 
 from __future__ import annotations
 
 import logging
-import math
+import threading
 import time
-from collections.abc import Callable, Iterable, Mapping, MutableMapping, Sequence
+from collections import deque
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import datetime
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
-from uuid import uuid4
 
 from pydantic import BaseModel
 from typing_extensions import override
 
-from qdash.common.utils.datetime import now as wall_clock_now
-from qdash.datamodel.task import (
-    CalibDataModel,
-    CouplingTaskModel,
-    QubitTaskModel,
-    TaskStatusModel,
-)
-from qdash.datamodel.task_invocation import TaskInvocation
-from qdash.plugin_sdk import (
-    CalibrationNoteCapability,
-    ParameterModel,
-    TaskTypes,
-    TaskWarning,
-)
-from qdash.repository.calibration_state import (
-    CalibrationRollbackResult,
-    CalibrationSettleResult,
-    CalibrationTarget,
-    CalibrationWriteOptions,
-)
-from qdash.repository.filesystem import FIGURE_SAVE_FAILED, RAW_DATA_SAVE_FAILED
-from qdash.workflow.backends.adapters import backend_params_updater, resolve_backend_capability
+from qdash.plugin_sdk import TaskTypes
+from qdash.repository.calibration_state import CalibrationTarget
 from qdash.workflow.calibtasks import backend_tasks
-from qdash.workflow.calibtasks.raw_data import to_raw_data_artifacts
-from qdash.workflow.engine.task.results.result_saver import BACKEND_PARAMS_EXPORT_FAILED
+from qdash.workflow.engine.execution.record import ExecutionRecord
+from qdash.workflow.engine.task.context import TaskRunContext
+from qdash.workflow.engine.task.errors import ends_batch
+from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.engine.worker_pool import WorkerPool
 from qdash.workflow.v2 import (
+    Engine,
+    HardwareProfile,
     ParamStore,
-    Runner,
-    RunObserver,
     TargetId,
+    WavefrontPolicy,
     device_from_backend,
 )
-from qdash.workflow.v2.adapter import published_names
+from qdash.workflow.v2.adapter import output_refs
 from qdash.workflow.v2.model import content_key, freeze_value
+from qdash.workflow.v2.plan import resolve_param
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+    from concurrent.futures import Executor, Future
+
     from qdash.datamodel.execution import ExecutionModel
-    from qdash.datamodel.task import BaseTaskResultModel
-    from qdash.plugin_sdk import BaseBackend, BaseTask, OutputParameterModel, PostProcessResult
+    from qdash.datamodel.task import BaseTaskResultModel, NativeExportRecord
+    from qdash.plugin_sdk import BaseBackend, BaseTask, TaskProgress
     from qdash.plugin_sdk.backend import TaskResultParameters
     from qdash.repository.calibration_state import (
+        CalibrationWriteOptions,
         CalibrationWriteResult,
-        DeferrableCalibrationStateStore,
-        PendingWrite,
+        RevisionedCalibrationStateStore,
     )
-    from qdash.repository.protocols import CalibDataSaver, ChipRepository
-    from qdash.workflow.engine.execution.record import ExecutionRecord
-    from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+    from qdash.workflow.engine.task.runner import BeforeRunStage
+    from qdash.workflow.engine.task.types import TaskExecutionResult
     from qdash.workflow.v2 import (
         CalibrationPlan,
         CrosstalkRule,
         Device,
-        HardwareProfile,
         Policy,
-        RunSummary,
         TaskResultProvider,
         TaskRun,
     )
     from qdash.workflow.v2.model import Batch, ParamKey
 
 __all__ = [
-    "CALIBRATION_NOTE_FAILED",
-    "CALIBRATION_SETTLE_FAILED",
-    "CALIBRATION_SUPERSEDED",
     "QUARANTINE_NOTE_KEY",
-    "V2_STORE_NOT_UPDATED",
     "HistoryTaskResultProvider",
-    "PersistenceError",
-    "QDashCommitSink",
-    "QDashRunObserver",
-    "StoredTaskResult",
-    "TaskResultLookup",
+    "SessionFingerprint",
+    "SessionFreshness",
+    "SessionReusePolicy",
+    "StoreCalibrationDataProvider",
     "V2ExecutionSession",
-    "run_v2_execution",
-    "seed_store_from_chip",
+    "V2RunSummary",
     "validate_plan",
 ]
 
@@ -122,158 +94,31 @@ logger = logging.getLogger(__name__)
 
 QUARANTINE_NOTE_KEY: Final = "v2_quarantine"
 """Execution note key under which the quarantine events of V2 runs are listed."""
-CALIBRATION_NOTE_FAILED: Final = "calibration_note_failed"
-"""Task warning code of a result the backend's calibration note did not receive."""
-CALIBRATION_SUPERSEDED: Final = "calibration_superseded"
-"""Task warning code of a persisted result another write was confirmed over meanwhile."""
-CALIBRATION_SETTLE_FAILED: Final = "calibration_settle_failed"
-"""Task warning code of a persisted result whose calibration write could not be confirmed."""
-V2_STORE_NOT_UPDATED: Final = "v2_store_not_updated"
-"""Task warning code of a result persisted to the database that the V2 store did not take."""
 
-TargetKind = Literal["qubit", "coupling"]
+SessionReusePolicy = Literal["none", "safe"]
+"""``none`` recreates the backend session between batches; ``safe`` reuses it while its
+freshness invariants hold (see :class:`SessionFreshness`)."""
+
+_UNBOUND: Final = object()
 
 
-class PersistenceError(RuntimeError):
-    """A result could not be persisted; whatever it had written was rolled back."""
+def _value(item: object) -> Any:
+    """A stored or reported parameter's value; a legacy entry may be a bare value."""
+    if isinstance(item, BaseModel):
+        return item.model_dump().get("value")
+    if isinstance(item, dict):
+        return item.get("value")
+    return item
 
 
-def _target_kind(target: str) -> TargetKind | None:
-    kind = TargetId(target).kind
-    return kind if kind in ("qubit", "coupling") else None
+def _same(left: Any, right: Any) -> bool:
+    try:
+        return content_key(freeze_value(left)) == content_key(freeze_value(right))
+    except (TypeError, ValueError):
+        return False
 
 
-def _as_mapping(value: Any) -> Any:
-    return value.model_dump() if isinstance(value, BaseModel) else deepcopy(value)
-
-
-# --- Restart recovery ---------------------------------------------------------------
-
-
-def _calibrated_at(record: Mapping[str, Any]) -> datetime | None:
-    stamp = record.get("calibrated_at")
-    if isinstance(stamp, datetime):
-        return stamp
-    if isinstance(stamp, str) and stamp:
-        try:
-            return datetime.fromisoformat(stamp)
-        except ValueError:
-            return None
-    return None
-
-
-def _age_s(wall: datetime, calibrated_at: datetime | None) -> float:
-    """Seconds since ``calibrated_at``; unknown is infinite. A naive time (a legacy
-    record) is read in the wall clock's time zone."""
-    if calibrated_at is None:
-        return math.inf
-    if (calibrated_at.tzinfo is None) != (wall.tzinfo is None):
-        calibrated_at = calibrated_at.replace(tzinfo=wall.tzinfo)
-    return (wall - calibrated_at).total_seconds()
-
-
-def _valid_from(
-    at: float, ttl: float | None, wall: datetime, calibrated_at: datetime | None
-) -> float:
-    """When a stored value became valid on the store's clock (``at`` is now): since it was
-    calibrated, when it has a TTL; an unknown calibration time counts as expired."""
-    if ttl is None:
-        return at
-    return at - min(max(_age_s(wall, calibrated_at), 0.0), ttl)
-
-
-def _seed_record(
-    record: object,
-) -> tuple[Any, str, str, datetime | None]:
-    """A stored entry's value, unit, task ID, and calibration time; a legacy entry may be
-    a bare value. Raises for a malformed entry."""
-    if not isinstance(record, Mapping):
-        return record, "", "", None
-    unit = record.get("unit")
-    if unit is not None and not isinstance(unit, str):
-        raise TypeError(f"unit {unit!r} is not a string")
-    task_id = record.get("task_id")
-    if task_id is not None and not isinstance(task_id, str):
-        raise TypeError(f"task_id {task_id!r} is not a string")
-    return record.get("value"), unit or "", task_id or "", _calibrated_at(record)
-
-
-def seed_store_from_chip(
-    state_store: DeferrableCalibrationStateStore,
-    *,
-    project_id: str,
-    chip_id: str,
-    qids: Iterable[str] = (),
-    couplings: Iterable[str] = (),
-    chip_repo: ChipRepository | None = None,
-    at: float = 0.0,
-    store: ParamStore | None = None,
-    units: MutableMapping[ParamKey, str] | None = None,
-    ttl_s: float | Mapping[str, float] | None = None,
-    wall_now: Callable[[], datetime] = wall_clock_now,
-) -> ParamStore:
-    """A V2 store holding the chip's current calibration parameters, as after a restart.
-
-    Reads only the qubits in ``qids`` and couplings in ``couplings`` (all of the chip's,
-    from ``chip_repo``, when both are empty) and commits each stored value with
-    ``source_op_id="seed"`` and the ``task_id`` it was recorded with, so tasks can still
-    look up its provenance. ``units`` (when given) receives each value's unit.
-
-    ``ttl_s`` (one TTL, or one per parameter name) restores how long a value stays usable:
-    it became valid at its ``calibrated_at`` on the store's clock (``at`` is now) and
-    expires ``ttl_s`` after that, so a calibration that expired while the process was down
-    is not treated as fresh. A value whose calibration time is unknown counts as expired.
-
-    Scientific semantics are kept: a measured ``0`` stays ``0``; a missing value (``None``)
-    is skipped; a malformed legacy entry (a non-string name, unit, or task ID, a bool, NaN,
-    an infinity, an unfreezable value) is skipped with a warning, never coerced and never
-    fatal, and the entries after it are still seeded.
-    """
-    store = store if store is not None else ParamStore()
-    qubit_ids = list(dict.fromkeys(qids))
-    coupling_ids = list(dict.fromkeys(couplings))
-    if not qubit_ids and not coupling_ids and chip_repo is not None:
-        qubit_ids = chip_repo.get_qubit_ids(project_id, chip_id)
-        coupling_ids = chip_repo.get_coupling_ids(project_id, chip_id)
-    targets: list[tuple[str, TargetKind]] = [
-        *((qid, "qubit") for qid in qubit_ids),
-        *((qid, "coupling") for qid in coupling_ids),
-    ]
-    wall = wall_now() if ttl_s is not None else None
-    for qid, kind in targets:
-        target = CalibrationTarget(project_id, chip_id, qid, kind)
-        # Only confirmed values: a write still pending may yet be rolled back.
-        data = state_store.read_settled_parameters(target)
-        named: list[tuple[str, object]] = []
-        for name, record in (data or {}).items():
-            if isinstance(name, str):
-                named.append((name, record))
-            else:
-                logger.warning("Not seeding %s %s parameter named %r", kind, qid, name)
-        for name, record in sorted(named, key=lambda item: item[0]):
-            try:
-                value, unit, task_id, calibrated_at = _seed_record(record)
-                if value is None:
-                    continue
-                ttl = ttl_s.get(name) if isinstance(ttl_s, Mapping) else ttl_s
-                valid_from = at if wall is None else _valid_from(at, ttl, wall, calibrated_at)
-                store.commit(
-                    (qid, name),
-                    value,
-                    at=valid_from,
-                    source_op_id="seed",
-                    ttl_s=ttl,
-                    task_id=task_id,
-                )
-            except Exception as err:
-                logger.warning("Not seeding %s %s %s: %s", kind, qid, name, err)
-                continue
-            if units is not None:
-                units[(qid, name)] = unit
-    return store
-
-
-# --- Provenance lookups ---------------------------------------------------------------
+# --- What tasks read ---------------------------------------------------------------
 
 
 class StoredTaskResult(Protocol):
@@ -294,12 +139,7 @@ class TaskResultLookup(Protocol):
 
 @dataclass(frozen=True)
 class HistoryTaskResultProvider:
-    """A V2 :class:`~qdash.workflow.v2.TaskResultProvider` over the task-result history.
-
-    A V2 runner asks it only for a task ID a task looks up and the runner did not record,
-    such as the provenance of a value seeded after a restart. Task IDs are unique within a
-    project, so the lookup does not filter by chip.
-    """
+    """Recorded input and run parameters of a project's task results, by task ID."""
 
     lookup: TaskResultLookup
     project_id: str
@@ -308,29 +148,92 @@ class HistoryTaskResultProvider:
         found = self.lookup.find_by_task_id(project_id=self.project_id, task_id=task_id)
         if found is None:
             return None
+
+        def plain(items: Mapping[str, Any]) -> dict[str, Any]:
+            return {
+                name: item.model_dump() if isinstance(item, BaseModel) else deepcopy(item)
+                for name, item in items.items()
+            }
+
         return {
-            "input_parameters": {
-                name: _as_mapping(value) for name, value in found.input_parameters.items()
-            },
-            "run_parameters": {
-                name: _as_mapping(value) for name, value in found.run_parameters.items()
-            },
+            "input_parameters": plain(found.input_parameters),
+            "run_parameters": plain(found.run_parameters),
         }
 
 
-# --- Plan validation --------------------------------------------------------------
+_Snapshot = dict[str, tuple[dict[str, Any], frozenset[str]]]
+"""Per site, what the database held for some parameter names (absent ones left out)."""
+
+
+class _Pins(threading.local):
+    def __init__(self) -> None:
+        self.snapshot: _Snapshot = {}
+
+
+@dataclass(frozen=True)
+class StoreCalibrationDataProvider:
+    """The backend's calibration data provider, read from the calibration state store the
+    run writes to, so tasks resolve their inputs from the same authority V1 uses.
+
+    An execution without a project reads nothing. A thread that :meth:`pinned` a snapshot
+    reads the snapshot's parameters from it, and only the others from the store.
+    """
+
+    state_store: RevisionedCalibrationStateStore
+    project_id: str | None
+    chip_id: str
+    task_results: TaskResultProvider | None = None
+    _pins: _Pins = field(default_factory=_Pins, init=False, repr=False, compare=False)
+
+    @contextmanager
+    def pinned(self, snapshot: _Snapshot) -> Generator[None]:
+        """Serve ``snapshot`` to this thread until the block ends."""
+        self._pins.snapshot = snapshot
+        try:
+            yield
+        finally:
+            self._pins.snapshot = {}
+
+    def _read(self, qid: str, kind: Literal["qubit", "coupling"]) -> Mapping[str, Any]:
+        if self.project_id is None:
+            return {}
+        target = CalibrationTarget(self.project_id, self.chip_id, qid, kind)
+        live = self.state_store.read_parameters(target) or {}
+        pinned = self._pins.snapshot.get(qid)
+        if pinned is None:
+            return live
+        data, names = pinned
+        # A copy: a task changing what it was given never changes what it reads next.
+        return {**{name: v for name, v in live.items() if name not in names}, **deepcopy(data)}
+
+    def get_qubit_calibration_data(self, qid: str) -> Mapping[str, Any]:
+        return self._read(qid, "qubit")
+
+    def get_coupling_calibration_data(self, qid: str) -> Mapping[str, Any]:
+        return self._read(qid, "coupling")
+
+    def get_task_result_parameters(self, task_id: str) -> TaskResultParameters | None:
+        if self.task_results is None:
+            return None
+        return self.task_results.get_task_result_parameters(task_id)
+
+
+# --- Plan checks -----------------------------------------------------------------
 
 
 def validate_plan(plan: CalibrationPlan, task_registry: Mapping[str, type[BaseTask]]) -> None:
     """Refuse a plan V2 cannot run, before anything reaches the hardware.
 
     Every op other than a barrier must name a registered qubit or coupling task that is not
-    MUX-level and run on exactly one target of its task's kind: a qubit task on a qubit, a
-    coupling task on a coupling. MUX and other targets are refused.
+    MUX-level and run on exactly one target of its task's kind. An op that publishes must
+    write its own target only: V1 stores every output of a task on the task's target, so an
+    output planned for another one (a coupling task's ``qid_role="control"`` output) would
+    land elsewhere in the database than in the scheduler.
 
     Raises:
         ValueError: The first op that breaks a rule, with the reason.
     """
+    kinds = {TaskTypes.QUBIT: "qubit", TaskTypes.COUPLING: "coupling"}
     for op in plan.ops:
         if op.is_barrier:
             continue
@@ -339,11 +242,8 @@ def validate_plan(plan: CalibrationPlan, task_registry: Mapping[str, type[BaseTa
             raise ValueError(f"{op.op_id}: task {op.task_name!r} is not registered")
         if task_cls.is_mux_level:
             raise ValueError(f"{op.op_id}: MUX-level task {op.task_name} is not supported in V2")
-        if task_cls.task_type == TaskTypes.QUBIT:
-            expected: TargetKind = "qubit"
-        elif task_cls.task_type == TaskTypes.COUPLING:
-            expected = "coupling"
-        else:
+        expected = kinds.get(task_cls.task_type)
+        if expected is None:
             raise ValueError(
                 f"{op.op_id}: {task_cls.task_type} task {op.task_name} is not supported in V2"
             )
@@ -354,1190 +254,260 @@ def validate_plan(plan: CalibrationPlan, task_registry: Mapping[str, type[BaseTa
             raise ValueError(
                 f"{op.op_id}: {op.task_name} is a {expected} task, but {op.sites[0]!r} is a {kind}"
             )
+        try:
+            task_cls(params={"run": dict(op.run_params), "input": dict(op.input_params)})
+        except Exception as err:
+            raise ValueError(f"{op.op_id}: {op.task_name} cannot be built: {err}") from err
+        elsewhere = sorted({site for site, _ in op.writes} - {op.sites[0]})
+        if op.update_params and elsewhere:
+            raise ValueError(
+                f"{op.op_id}: {op.task_name} would publish to {elsewhere}, but V1 stores its "
+                f"outputs on {op.sites[0]!r}; call it with update_params=False"
+            )
 
 
-def _plan_targets(plan: CalibrationPlan) -> tuple[list[str], list[str]]:
-    qubits: dict[str, None] = {}
-    couplings: dict[str, None] = {}
-    for op in plan.ops:
-        qubits.update(dict.fromkeys(op.qubits))
-        couplings.update(dict.fromkeys(s for s in op.sites if TargetId(s).kind == "coupling"))
-    return list(qubits), list(couplings)
+def _targets(plan: CalibrationPlan) -> set[str]:
+    return {site for op in plan.ops for site in (*op.qubits, *op.sites)}
 
 
-# --- Persistence -------------------------------------------------------------------
-
-
-_REJECTED_PREFIX: Final = "analysis failed:"
-"""How a V2 runner reports a measured result its analysis rejected (as opposed to an op
-that never ran, was blocked, or left the device in an unknown state)."""
-
-
-@dataclass(frozen=True)
-class _Unpersisted:
-    """What a result that failed to persist left behind, for its failed task record."""
-
-    task_id: str
-    figure_path: list[str]
-    json_figure_path: list[str]
-    raw_data_path: list[str]
-    warnings: list[TaskWarning]
+# --- Backend session freshness -----------------------------------------------------
 
 
 @dataclass(frozen=True)
-class _Window:
-    """When a measured value is valid, and what it was computed from, as V2 commits it."""
+class SessionFingerprint:
+    """The configuration a backend session runs a batch with.
 
-    valid_from: float
-    ttl_s: float | None
-    dependency_versions: Mapping[ParamKey, int]
-    source_op_id: str
-
-
-def _dependencies_current(store: ParamStore, dependencies: Mapping[ParamKey, int]) -> bool:
-    """Whether every input a value was computed from is still the valid version it used;
-    an input it found absent (version 0) must still be absent."""
-    for key, version in dependencies.items():
-        if version == 0:
-            if store.version(key) != 0:
-                return False
-            continue
-        record = store.current(key)
-        if record is None or record.invalidated_by is not None or record.version != version:
-            return False
-    return True
-
-
-def _relevant_reads(op: TaskRun, present: Callable[[ParamKey], bool]) -> list[ParamKey]:
-    """The reads that decided ``op``'s inputs, as ``Engine.relevant_reads`` selects them:
-    every plain read, and in each alternatives group the keys up to and including the
-    first one holding a value; lower-priority alternatives are shadowed."""
-    grouped = {key for group in op.alternatives for key in group}
-    relevant = {key for key in op.reads if key not in grouped}
-    for group in op.alternatives:
-        for key in group:
-            relevant.add(key)
-            if present(key):
-                break
-    return sorted(relevant)
-
-
-def _bound_inputs(store: ParamStore, op: TaskRun) -> dict[ParamKey, tuple[int, bool]]:
-    return {key: (store.version(key), store.value(key) is not None) for key in op.reads}
-
-
-@dataclass
-class _Persisted:
-    """A result recorded as completed, which V2 may still fail to store.
-
-    ``task`` is the live record, so every later warning extends the one saved last;
-    ``handled`` means the sink already reported V2 not storing it. ``window`` is how V2
-    would have committed it, so a later read-back keeps that validity and lineage.
+    ``revisions`` are the ``(present, revision)`` states of the ``hardware_sync_params`` of
+    the run's targets: the values a session loads when it connects.
     """
 
-    task: QubitTaskModel | CouplingTaskModel
-    keys: tuple[ParamKey, ...]
-    window: _Window | None = None
-    handled: bool = False
+    chip_id: str
+    mode: str
+    readout_duration: str
+    targets: tuple[str, ...]
+    revisions: tuple[tuple[ParamKey, tuple[bool, int]], ...]
 
 
 @dataclass
-class _RunState:
-    """State the sink and the observer of one run share."""
+class SessionFreshness:
+    """Whether a batch may use the backend's current session as it is.
 
-    started: dict[str, datetime] = field(default_factory=dict)
-    unpersisted: dict[str, _Unpersisted] = field(default_factory=dict)
-    persisted: dict[str, _Persisted] = field(default_factory=dict)
-    unresolved: set[ParamKey] = field(default_factory=set)
-    """Keys whose stored value V2 may no longer match: the session reads them again from
-    the calibration state store before its next run."""
-    failed_rollbacks: list[PendingWrite] = field(default_factory=list)
-    """Writes whose rollback did not finish: the session retries them before its next run."""
-    failed_settlements: list[PendingWrite] = field(default_factory=list)
-    """Persisted writes not yet confirmed: the session settles them before its next run."""
-    input_versions: dict[str, dict[ParamKey, tuple[int, bool]]] = field(default_factory=dict)
-    """By op, the store version of each read and whether it held a value when its batch
-    started, as the op was bound (version 0: absent)."""
-    windows: dict[tuple[ParamKey, str], _Window] = field(default_factory=dict)
-    """By key and task ID, how persisted values V2 did not store were measured: the
-    session commits the value with that window when it reads the very value back."""
+    The caller connects the session before the first batch, which then claims it. Under
+    ``none``, every later batch gets a session of its own: it waits until no batch uses
+    the current one, which is then recreated. Under ``safe``, a batch shares the session,
+    also with batches still running, while it needs the same :class:`SessionFingerprint`
+    and no batch on it failed or left the device in an unknown state; otherwise it waits
+    for the session to be free and recreates it.
+    """
 
+    policy: SessionReusePolicy = "none"
+    hardware_sync_params: tuple[str, ...] = ("control_frequency", "readout_frequency")
+    active: SessionFingerprint | None = field(default=None, init=False)
+    spoiled: bool = field(default=False, init=False)
 
-def _refuse_unconfirmed(
-    op: TaskRun, task: BaseTaskResultModel, unconfirmed: list[str], superseded: list[str]
-) -> None:
-    """Warn on the persisted record, then fail the commit: V2 must not store a value the
-    database has not confirmed, nor one it confirmed another write over."""
-    if unconfirmed:
-        task.warnings = [
-            *task.warnings,
-            TaskWarning(
-                code=CALIBRATION_SETTLE_FAILED,
-                message=f"The calibration write of {op.task_name} was recorded but not "
-                f"confirmed for {', '.join(unconfirmed)}; it is confirmed before the next run",
-            ),
-        ]
-        raise PersistenceError(
-            f"{op.op_id}: calibration write not confirmed for {', '.join(unconfirmed)}"
-        )
-    task.warnings = [
-        *task.warnings,
-        TaskWarning(
-            code=CALIBRATION_SUPERSEDED,
-            message=f"The calibration write of {op.task_name} was recorded, but a newer "
-            f"write was confirmed over it for {', '.join(superseded)}",
-        ),
-    ]
-    raise PersistenceError(
-        f"{op.op_id}: calibration write superseded by a newer confirmed value for "
-        f"{', '.join(superseded)}"
-    )
+    def admits(self, fingerprint: SessionFingerprint) -> bool:
+        if self.active is None:
+            return True
+        return self.policy == "safe" and not self.spoiled and fingerprint == self.active
+
+    def claim(self, fingerprint: SessionFingerprint) -> None:
+        if self.active is None:
+            self.active = fingerprint
+
+    def recreated(self, fingerprint: SessionFingerprint) -> None:
+        self.active, self.spoiled = fingerprint, False
+
+    def spoil(self) -> None:
+        self.spoiled = True
 
 
-def _not_stored(
-    run_state: _RunState,
-    param_store: ParamStore | None,
-    history: TaskHistoryRecorder,
-    record: ExecutionRecord,
-    persisted: _Persisted,
-    reason: str,
-) -> None:
-    """Report a persisted result V2 did not store: its keys are invalidated and read back
-    before the next run, and its one completed record gains a warning."""
-    _unresolve(run_state, param_store, persisted.keys, by="persisted but not stored")
-    if persisted.window is not None:
-        for key in persisted.keys:
-            run_state.windows[(key, persisted.task.task_id)] = persisted.window
-    persisted.handled = True
-    task = persisted.task
-    task.warnings = [
-        *task.warnings,
-        TaskWarning(
-            code=V2_STORE_NOT_UPDATED,
-            message=f"Persisted to the calibration database, but the V2 store kept its "
-            f"previous values, now invalidated: {reason}",
-        ),
-    ]
-    _resave(history, task, record)
+def _recreate(backend: BaseBackend, fingerprint: SessionFingerprint) -> None:
+    """Reconnect ``backend``; one whose session depends on ``fingerprint`` applies it in a
+    ``recreate`` of its own."""
+    backend.disconnect()
+    backend.connect()
 
 
-def _unresolve(
-    run_state: _RunState, param_store: ParamStore | None, keys: Iterable[ParamKey], by: str
-) -> None:
-    """Invalidate ``keys`` in V2 now and have the session read them again before its next
-    run; a key V2 holds no record of cannot be invalidated, so it is only re-read."""
-    for key in keys:
-        run_state.unresolved.add(key)
-        if param_store is not None:
-            param_store.invalidate(key, by=by)
+# --- Sessions --------------------------------------------------------------------
 
 
 @dataclass(frozen=True)
-class _SiteWrite:
-    target: CalibrationTarget
-    parameters: dict[str, dict[str, Any]]
-    result: CalibrationWriteResult
+class V2RunSummary:
+    """What one :meth:`V2ExecutionSession.run` did."""
 
-
-@dataclass
-class _Rollback:
-    """How a rollback ended, parameter by parameter (``site/name``)."""
-
-    restored: list[str] = field(default_factory=list)
-    superseded: list[str] = field(default_factory=list)
-    failed: list[str] = field(default_factory=list)
-
-    def describe(self) -> str:
-        parts = []
-        if self.restored:
-            parts.append(f"rolled back {', '.join(self.restored)}")
-        if self.superseded:
-            parts.append(
-                f"kept {', '.join(self.superseded)}, which a concurrent writer changed since"
-            )
-        if self.failed:
-            parts.append(f"rollback failed for {'; '.join(self.failed)}")
-        return f" ({'; '.join(parts)})" if parts else ""
-
-
-@dataclass(frozen=True)
-class _BackendHooks:
-    """The backend's calibration note and parameter-file export, both best effort."""
-
-    backend: BaseBackend | None
-    task_registry: Mapping[str, type[BaseTask]]
-    username: str
-    calibration_note_dir: str | None = None
-    task_manager_id: str = ""
-    export_backend_params: bool = False
-
-    def update_note(
-        self,
-        record: ExecutionRecord,
-        op: TaskRun,
-        target: str,
-        measured: TaskResultParameters | None = None,
-    ) -> TaskWarning | None:
-        """Let the backend update its note for ``op``, when enabled; a warning on failure.
-
-        The task the note sees holds the effective input and run parameters ``op`` was
-        measured with: ``measured`` when the runner recorded them, else resolved again
-        from the calibration snapshot the backend still serves, with ``op``'s input
-        overrides on top, as the V2 runner resolved them.
-        """
-        if self.calibration_note_dir is None or self.backend is None:
-            return None
-        try:
-            notes = resolve_backend_capability(self.backend, CalibrationNoteCapability)
-            if notes is None:
-                return None
-            task = self._measured_task(op, target, measured)
-            notes.update_note(
-                username=self.username,
-                chip_id=record.chip_id,
-                calib_dir=self.calibration_note_dir,
-                execution_id=record.execution_id,
-                task_manager_id=self.task_manager_id or record.execution_id,
-                project_id=record.project_id,
-                qid=target,
-                task=task,
-            )
-        except Exception as err:
-            logger.warning("Calibration note of %s was not updated", op.op_id, exc_info=True)
-            return TaskWarning(
-                code=CALIBRATION_NOTE_FAILED,
-                message=f"Calibration note of {op.task_name} was not updated "
-                f"({type(err).__name__}: {err})",
-            )
-        return None
-
-    def _measured_task(
-        self, op: TaskRun, target: str, measured: TaskResultParameters | None
-    ) -> BaseTask:
-        task = self.task_registry[op.task_name](
-            params={"run": dict(op.run_params), "input": dict(op.input_params)}
-        )
-        backend = self.backend
-        if measured is None and backend is not None:
-            task.resolve_inputs(backend, target)
-            for name, value in task.input_overrides.items():
-                if name in task.input_parameters:
-                    task.input_parameters[name].value = value
-            task.resolve_run_parameters(backend, target)
-            return task
-        if measured is not None:
-            for models, recorded in (
-                (task.input_parameters, measured["input_parameters"]),
-                (task.run_parameters, measured["run_parameters"]),
-            ):
-                for name, item in recorded.items():
-                    model = models.get(name)
-                    if model is not None and isinstance(item, Mapping):
-                        model.value = deepcopy(item.get("value"))
-        return task
-
-    def export(
-        self, record: ExecutionRecord, op: TaskRun, written: Sequence[_SiteWrite]
-    ) -> TaskWarning | None:
-        """Export written qubit parameters to the backend's files, when enabled."""
-        if not self.export_backend_params or self.backend is None or not written:
-            return None
-        try:
-            updater = backend_params_updater(self.backend, record.chip_id)
-            if updater is None:
-                return None
-            for write in written:
-                if write.target.target_type == "qubit":
-                    updater.update(write.target.qid, deepcopy(write.parameters))
-        except Exception as err:
-            logger.warning("Backend params of %s were not exported", op.op_id, exc_info=True)
-            return TaskWarning(
-                code=BACKEND_PARAMS_EXPORT_FAILED,
-                message=f"Outputs of {op.task_name} were saved to the calibration database "
-                f"but not exported to the {self.backend.name} parameter files "
-                f"({type(err).__name__}: {err})",
-            )
-        return None
-
-
-def _task_model(
-    op: TaskRun,
-    kind: TargetKind,
-    target: str,
-    *,
-    project_id: str | None,
-    task_id: str,
-    status: TaskStatusModel,
-    start: datetime | None,
-    end: datetime,
-) -> QubitTaskModel | CouplingTaskModel:
-    fields: dict[str, Any] = {
-        "project_id": project_id,
-        "task_id": task_id,
-        "name": op.task_name,
-        "status": status,
-        "qid": target,
-        "start_at": start,
-        "end_at": end,
-        "elapsed_time": end - start if start is not None else None,
-        "invocation": TaskInvocation(step_id=op.step_id, call_id=op.call_id),
-    }
-    if kind == "coupling":
-        return CouplingTaskModel(**fields)
-    return QubitTaskModel(**fields)
-
-
-def _resave(
-    history: TaskHistoryRecorder, task: BaseTaskResultModel, record: ExecutionRecord
-) -> None:
-    """Store a recorded task result again (its provenance stays as recorded); best effort."""
-    try:
-        history.task_result_history_repo.save(task, record.to_datamodel())
-    except Exception:
-        logger.warning("Task result %s was not updated", task.task_id, exc_info=True)
-
-
-@dataclass
-class QDashCommitSink:
-    """Mandatory persistence of each accepted V2 result (a V2 ``CommitSink``).
-
-    Figures and raw data are saved first (a file that cannot be saved becomes a
-    ``TaskWarning``, as in V1). Then, as one compensated transaction: the committed outputs
-    are written through ``state_store``, one target at a time, after every target was
-    checked to exist; and the task result is recorded through ``history`` (with provenance
-    when it has a ``ProvenanceRecorder``). Each output records whether it reached the
-    database, the value it replaced, and one update per published name, as V1's
-    ``ResultSaver`` records them; each input names its stored parameter and qubit role, so
-    provenance links the parameters it used.
-
-    If either step fails, or is interrupted, every parameter written is restored exactly,
-    while it still holds what this result wrote, and the failure is raised (an interrupt as
-    itself, anything else as :class:`PersistenceError` naming what was rolled back, kept
-    because a concurrent writer changed it, or could not be restored): V2 then stores
-    nothing and fails the op. A kept parameter is invalidated in ``param_store``, since the
-    database no longer holds what V2 has.
-
-    Only once both succeeded are the written values merged into the execution's
-    ``calib_data``, and the backend's calibration note and parameter files updated, all
-    best effort: a failure there is logged and added to the recorded result as a warning,
-    never undoing an already persisted result.
-
-    A call with ``update_params=False`` writes no calibration, marks every output
-    ``database_updated=False``, and is still recorded with its files and provenance.
-    """
-
-    execution_record: ExecutionRecord
-    state_store: DeferrableCalibrationStateStore
-    history: TaskHistoryRecorder
-    hooks: _BackendHooks
-    data_saver: CalibDataSaver | None = None
-    param_store: ParamStore | None = None
-    now_fn: Callable[[], datetime] = wall_clock_now
-    run_state: _RunState = field(default_factory=_RunState)
-
-    def persist_commit(
-        self,
-        op: TaskRun,
-        target: str,
-        result: PostProcessResult,
-        committed: Mapping[ParamKey, Any],
-        *,
-        task_id: str,
-        task_result: TaskResultParameters,
-        now: float,
-    ) -> None:
-        # Before anything that may run other code (a history callback) and move the inputs.
-        window = self._window(op, committed, now)
-        kind = _target_kind(target)
-        if kind is None:
-            raise PersistenceError(f"{op.op_id}: {target!r} is not a qubit or coupling")
-        task_cls = self.hooks.task_registry[op.task_name]
-        record = self.execution_record
-        end = self.now_fn()
-        warnings = list(result.warnings)
-        figure_path, json_figure_path = self._save_figures(op, kind, target, result, warnings)
-        raw_data_path = self._save_raw_data(op, kind, target, result, warnings)
-        outputs = {
-            name: self._stamped(model, name, task_id, end)
-            for name, model in result.output_parameters.items()
-        }
-        names = {
-            name: published_names(task_cls, name) if name in task_cls.output_spec else (name,)
-            for name in outputs
-        }
-        written: list[_SiteWrite] = []
-        try:
-            self._write_calibration(op, committed, outputs, names, written)
-            task = _task_model(
-                op,
-                kind,
-                target,
-                project_id=record.project_id,
-                task_id=task_id,
-                status=TaskStatusModel.COMPLETED,
-                start=self.run_state.started.get(op.op_id),
-                end=end,
-            )
-            task.put_output_parameter(self._history_outputs(outputs, names, committed, written))
-            task.put_input_parameter(_history_inputs(task_cls, task_result["input_parameters"]))
-            task.put_run_parameter(dict(task_result["run_parameters"]))
-            task.quality_metrics = dict(result.quality_metrics)
-            task.warnings = warnings
-            task.figure_path = figure_path
-            task.json_figure_path = json_figure_path
-            task.raw_data_path = raw_data_path
-            self.history.record_task_result(task, record.to_datamodel())
-        except BaseException as err:
-            self.run_state.unpersisted[op.op_id] = _Unpersisted(
-                task_id, figure_path, json_figure_path, raw_data_path, warnings
-            )
-            rollback = self._rollback(written)
-            if not isinstance(err, Exception):
-                raise
-            raise PersistenceError(
-                f"{op.op_id}: {type(err).__name__}: {err}{rollback.describe()}"
-            ) from err
-        # Persisted from here on: whatever happens next, it is reported on this one record.
-        persisted = _Persisted(task, tuple(committed), window)
-        self.run_state.persisted[op.op_id] = persisted
-        self.run_state.started.pop(op.op_id, None)
-        settled = False
-        try:
-            unconfirmed, superseded = self._settle(written)
-            settled = True
-            if unconfirmed or superseded:
-                _refuse_unconfirmed(op, task, unconfirmed, superseded)
-            self._merge_calib_data(op, written)
-            later = [
-                warning
-                for warning in (
-                    self.hooks.export(record, op, written),
-                    self.hooks.update_note(record, op, target, task_result),
-                )
-                if warning is not None
-            ]
-            if later:
-                task.warnings = [*task.warnings, *later]
-                _resave(self.history, task, record)
-        except BaseException as err:
-            # Failed or interrupted after the result was persisted: V2 will not store it,
-            # so its keys are read back from the database before the next run.
-            if not settled:
-                self._settle(written)
-            _not_stored(
-                self.run_state,
-                self.param_store,
-                self.history,
-                record,
-                persisted,
-                f"{type(err).__name__} after persisting: {err}",
-            )
-            raise
-
-    def _window(self, op: TaskRun, committed: Mapping[ParamKey, Any], now: float) -> _Window:
-        """The window V2 commits ``op``'s values with: from ``now``, for the op's TTL, on
-        the inputs it was bound to when its batch started (else, as the commit was just
-        checked not to be stale, the current ones). As the engine records them, these are
-        the reads that decided its inputs (shadowed aliases excluded), an absent one at
-        version 0, minus the keys it writes."""
-        bound = self.run_state.input_versions.pop(op.op_id, None)
-        store = self.param_store
-        if bound is None:
-            bound = _bound_inputs(store, op) if store is not None else {}
-        relevant = _relevant_reads(op, lambda key: bound.get(key, (0, False))[1])
-        dependencies = {
-            key: bound.get(key, (0, False))[0] for key in relevant if key not in committed
-        }
-        return _Window(now, op.validity_ttl_s, MappingProxyType(dependencies), op.op_id)
-
-    def _settle(self, written: Sequence[_SiteWrite]) -> tuple[list[str], list[str]]:
-        """Confirm the writes now that their history is recorded; never raises.
-
-        Returns the ``site/name`` of every parameter left unconfirmed, whose write is kept
-        for the session to settle before the next run, and of every parameter another
-        write was confirmed over meanwhile, which has nothing left to settle.
-        """
-        unconfirmed: list[str] = []
-        superseded: list[str] = []
-        for write in written:
-            pending = write.result.pending
-            if pending is None:
-                continue
-            site = write.target.qid
-            try:
-                result = self.state_store.settle_write(pending)
-            except Exception:
-                logger.warning("Write to %s was not settled", site, exc_info=True)
-                result = CalibrationSettleResult(failed=pending.names)
-            if result.failed:
-                self.run_state.failed_settlements.append(pending)
-                unconfirmed.extend(f"{site}/{name}" for name in result.failed)
-            superseded.extend(f"{site}/{name}" for name in result.superseded)
-        return unconfirmed, superseded
-
-    def _stamped(
-        self, model: OutputParameterModel, name: str, task_id: str, end: datetime
-    ) -> dict[str, Any]:
-        return model.model_copy(
-            update={
-                "parameter_name": model.parameter_name or name,
-                "execution_id": self.execution_record.execution_id,
-                "task_id": task_id,
-                "calibrated_at": end,
-            },
-            deep=True,
-        ).model_dump()
-
-    def _write_calibration(
-        self,
-        op: TaskRun,
-        committed: Mapping[ParamKey, Any],
-        outputs: Mapping[str, dict[str, Any]],
-        names: Mapping[str, tuple[str, ...]],
-        written: list[_SiteWrite],
-    ) -> None:
-        """Write the committed outputs target by target, appending each success."""
-        owner = {published: name for name, targets in names.items() for published in targets}
-        by_site: dict[str, dict[str, dict[str, Any]]] = {}
-        for site, published in committed:
-            output = owner.get(published)
-            if output is None:
-                raise PersistenceError(f"{op.op_id}: {published!r} is no output's name")
-            item = deepcopy(outputs[output])
-            item["parameter_name"] = published
-            by_site.setdefault(site, {})[published] = item
-        targets: list[tuple[CalibrationTarget, dict[str, dict[str, Any]]]] = []
-        for site, parameters in sorted(by_site.items()):
-            kind = _target_kind(site)
-            if kind is None:
-                raise PersistenceError(f"{op.op_id}: {site!r} is not a qubit or coupling")
-            target = CalibrationTarget(
-                self.execution_record.project_id, self.execution_record.chip_id, site, kind
-            )
-            if self.state_store.read_parameters(target, names=list(parameters)) is None:
-                raise PersistenceError(f"{op.op_id}: calibration target {site!r} does not exist")
-            targets.append((target, parameters))
-        # Pending until the history record succeeds, so overlapping failed writes unwind to
-        # the last confirmed value, never to one another's.
-        options = CalibrationWriteOptions(
-            username=self.hooks.username, source="workflow", defer_settlement=True
-        )
-        for target, parameters in targets:
-            result = self.state_store.apply_parameters(target, parameters, options)
-            written.append(_SiteWrite(target, parameters, result))
-
-    def _rollback(self, written: Sequence[_SiteWrite]) -> _Rollback:
-        """Roll each pending write back exactly, newest first.
-
-        A parameter goes back to the latest write still standing before this one (the last
-        confirmed value, never another failed write's); one a later write holds is kept.
-        Every written key is read back before the session's next run (a restored one may
-        be another session's value confirmed meanwhile); a kept or uncertain one is also
-        invalidated in ``param_store`` at once, and a write whose rollback did not finish
-        is retried before that run.
-        """
-        outcome = _Rollback()
-        for write in reversed(written):
-            site = write.target.qid
-            reported = len(outcome.failed)
-            result = self._roll_back_one(write, outcome)
-            if len(outcome.failed) == reported:
-                outcome.failed.extend(f"{site}/{name}" for name in result.failed)
-            outcome.restored.extend(f"{site}/{name}" for name in result.restored)
-            outcome.superseded.extend(f"{site}/{name}" for name in result.superseded)
-            if result.failed and write.result.pending is not None:
-                self.run_state.failed_rollbacks.append(write.result.pending)
-            # A restored key may hold another session's value confirmed meanwhile: read back.
-            self.run_state.unresolved.update((site, name) for name in write.parameters)
-            _unresolve(
-                self.run_state,
-                self.param_store,
-                ((site, name) for name in result.superseded),
-                by="superseded during rollback",
-            )
-            _unresolve(
-                self.run_state,
-                self.param_store,
-                ((site, name) for name in result.failed),
-                by="rollback failed",
-            )
-        return outcome
-
-    def _roll_back_one(self, write: _SiteWrite, outcome: _Rollback) -> CalibrationRollbackResult:
-        """Roll one target's write back; a write that cannot be, fails every parameter."""
-        site, names = write.target.qid, tuple(sorted(write.parameters))
-        pending = write.result.pending
-        if pending is None:
-            outcome.failed.extend(f"{site}/{name}: the write is not pending" for name in names)
-            return CalibrationRollbackResult(failed=names)
-        try:
-            return self.state_store.roll_back_write(pending)
-        except Exception as err:
-            logger.exception("Could not roll back %s", site)
-            outcome.failed.extend(f"{site}/{name}: {err!r}" for name in names)
-            return CalibrationRollbackResult(failed=names)
-
-    @staticmethod
-    def _history_outputs(
-        outputs: Mapping[str, dict[str, Any]],
-        names: Mapping[str, tuple[str, ...]],
-        committed: Mapping[ParamKey, Any],
-        written: Sequence[_SiteWrite],
-    ) -> dict[str, Any]:
-        """Outputs as task history records them, with V1's ``database_updated``,
-        ``previous_database_value``, and one ``database_updates`` entry per published name."""
-        site_of = {published: site for site, published in committed}
-        results = {write.target.qid: write.result for write in written}
-        history: dict[str, Any] = {}
-        for name, item in outputs.items():
-            current = deepcopy(item)
-            updates = []
-            for published in names[name]:
-                site = site_of.get(published)
-                result = results.get(site) if site is not None else None
-                previous = result.previous_values.get(published) if result is not None else None
-                updates.append(
-                    {
-                        "parameter_name": published,
-                        "previous_value": deepcopy(
-                            previous.get("value") if isinstance(previous, Mapping) else previous
-                        ),
-                        "updated_value": deepcopy(current.get("value")),
-                        "updated": result is not None,
-                    }
-                )
-            current["database_updated"] = all(u["updated"] for u in updates)
-            current["previous_database_value"] = (
-                updates[0]["previous_value"] if current["database_updated"] else None
-            )
-            current["database_updates"] = updates
-            history[name] = current
-        return history
-
-    def _merge_calib_data(self, op: TaskRun, written: Sequence[_SiteWrite]) -> None:
-        """Merge the written values into the execution's ``calib_data``; best effort, since
-        the result is already persisted."""
-        try:
-            calib = CalibDataModel()
-            for write in written:
-                for name, item in write.parameters.items():
-                    merged = ParameterModel.model_validate(
-                        write.result.updated_values.get(name, item)
-                    )
-                    if write.target.target_type == "coupling":
-                        calib.put_coupling_data(write.target.qid, name, merged)
-                    else:
-                        calib.put_qubit_data(write.target.qid, name, merged)
-            if calib.qubit or calib.coupling:
-                self.execution_record.merge_calib_data(calib)
-        except Exception:
-            logger.warning("calib_data of %s was not merged", op.op_id, exc_info=True)
-
-    def _save_figures(
-        self,
-        op: TaskRun,
-        kind: TargetKind,
-        target: str,
-        result: PostProcessResult,
-        warnings: list[TaskWarning],
-    ) -> tuple[list[str], list[str]]:
-        if self.data_saver is None or not result.figures:
-            return [], []
-        try:
-            png, json = self.data_saver.save_figures(
-                result.figures, op.task_name, kind, target, warnings=warnings
-            )
-        except Exception as err:
-            logger.warning("Figures of %s were not saved", op.op_id, exc_info=True)
-            warnings.append(
-                TaskWarning(
-                    code=FIGURE_SAVE_FAILED,
-                    message=f"Figures of {op.task_name} were not saved "
-                    f"({type(err).__name__}: {err})",
-                )
-            )
-            return [], []
-        return list(png), list(json)
-
-    def _save_raw_data(
-        self,
-        op: TaskRun,
-        kind: TargetKind,
-        target: str,
-        result: PostProcessResult,
-        warnings: list[TaskWarning],
-    ) -> list[str]:
-        if self.data_saver is None or not result.raw_data:
-            return []
-        saved: list[str] = []
-        try:
-            self.data_saver.save_raw_data(
-                to_raw_data_artifacts(result.raw_data), op.task_name, kind, target, saved=saved
-            )
-        except Exception as err:
-            logger.warning("Raw data of %s was not fully saved", op.op_id, exc_info=True)
-            warnings.append(
-                TaskWarning(
-                    code=RAW_DATA_SAVE_FAILED,
-                    message=f"Raw data of {op.task_name} was not fully saved "
-                    f"({type(err).__name__}: {err})",
-                )
-            )
-        return saved
-
-
-def _history_inputs(task_cls: type[BaseTask], inputs: Mapping[str, Any]) -> dict[str, Any]:
-    """Inputs as task history records them: each names the stored parameter it read and
-    the qubit role it was read on, so provenance resolves, for a coupling task, the
-    control's ``qubit_frequency`` rather than a ``control_frequency`` of the coupling."""
-    recorded: dict[str, Any] = {}
-    for name, item in inputs.items():
-        entry = dict(item) if isinstance(item, Mapping) else {"value": item}
-        spec = task_cls.input_spec.get(name)
-        if spec is not None:
-            entry.setdefault("parameter_name", spec.parameter_name or name)
-            entry.setdefault("qid_role", spec.qid_role)
-        recorded[name] = entry
-    return recorded
-
-
-@dataclass
-class QDashRunObserver(RunObserver):
-    """Best-effort notifications of a V2 run: failed task records and quarantine notes.
-
-    Each failed, blocked, or ambiguous op becomes a ``FAILED`` task result in ``history``.
-    A result that failed to persist keeps the task ID, files, and warnings its sink left,
-    and its message carries the persistence error. A result that was persisted but that V2
-    then could not store (the store changed while it was persisted) keeps its one completed
-    record, which gains a warning; its values are invalidated in ``param_store``, since the
-    database holds them and V2 does not. A measured result the analysis rejected also lets
-    the backend update its calibration note, as V1 does. Quarantine events are appended to
-    the execution note under :data:`QUARANTINE_NOTE_KEY` with an optimistic lock, against
-    the latest stored note, so concurrent note updates never overwrite each other.
-    """
-
-    execution_record: ExecutionRecord
-    history: TaskHistoryRecorder
-    hooks: _BackendHooks | None = None
-    param_store: ParamStore | None = None
-    now_fn: Callable[[], datetime] = wall_clock_now
-    task_id_fn: Callable[[], str] = field(default=lambda: str(uuid4()))
-    run_state: _RunState = field(default_factory=_RunState)
-
-    @override
-    def on_batch_start(self, batch: Batch, now: float) -> None:
-        started = self.now_fn()
-        store = self.param_store
-        for op in batch.ops:
-            self.run_state.started[op.op_id] = started
-            if store is not None:
-                self.run_state.input_versions[op.op_id] = _bound_inputs(store, op)
-
-    @override
-    def on_task_result(
-        self,
-        op: TaskRun,
-        target: str,
-        result: PostProcessResult,
-        committed: Mapping[ParamKey, Any],
-        now: float,
-    ) -> None:
-        self.run_state.persisted.pop(op.op_id, None)
-        self.run_state.input_versions.pop(op.op_id, None)
-
-    @override
-    def on_task_error(
-        self, op: TaskRun, target: str, error: str, *, ambiguous: bool, now: float
-    ) -> None:
-        if not target:
-            logger.info("V2 barrier %s ended: %s", op.op_id, error)
-            return
-        kind = _target_kind(target)
-        if kind is None:
-            logger.warning("Not recording %s: %r is not a qubit or coupling", op.op_id, target)
-            return
-        self.run_state.input_versions.pop(op.op_id, None)
-        persisted = self.run_state.persisted.pop(op.op_id, None)
-        if persisted is not None:
-            if not persisted.handled:
-                _not_stored(
-                    self.run_state,
-                    self.param_store,
-                    self.history,
-                    self.execution_record,
-                    persisted,
-                    error,
-                )
-            return
-        left = self.run_state.unpersisted.pop(op.op_id, None)
-        task = _task_model(
-            op,
-            kind,
-            target,
-            project_id=self.execution_record.project_id,
-            task_id=left.task_id if left is not None else self.task_id_fn(),
-            status=TaskStatusModel.FAILED,
-            start=self.run_state.started.pop(op.op_id, None),
-            end=self.now_fn(),
-        )
-        task.message = f"[ambiguous hardware state] {error}" if ambiguous else error
-        if left is not None:
-            task.figure_path = left.figure_path
-            task.json_figure_path = left.json_figure_path
-            task.raw_data_path = left.raw_data_path
-            task.warnings = left.warnings
-        if self.hooks is not None and error.startswith(_REJECTED_PREFIX):
-            warning = self.hooks.update_note(self.execution_record, op, target)
-            if warning is not None:
-                task.warnings = [*task.warnings, warning]
-        self.history.record_task_result(task, self.execution_record.to_datamodel())
-
-    @override
-    def on_quarantine(self, resources: tuple[str, ...], reason: str, now: float) -> None:
-        event = {
-            "resources": list(resources),
-            "reason": reason,
-            "store_time": now,
-            "recorded_at": self.now_fn().isoformat(),
-        }
-
-        def append(model: ExecutionModel) -> None:
-            existing = model.note.get(QUARANTINE_NOTE_KEY)
-            events = list(existing) if isinstance(existing, list) else []
-            model.note[QUARANTINE_NOTE_KEY] = [*events, event]
-
-        record = self.execution_record
-        updated = record.repository.update_with_optimistic_lock(
-            execution_id=record.execution_id,
-            update_func=append,
-            initial_model=record.to_datamodel(),
-        )
-        record.state.note.extra[QUARANTINE_NOTE_KEY] = deepcopy(
-            updated.note.get(QUARANTINE_NOTE_KEY)
-        )
-
-
-# --- Sessions ---------------------------------------------------------------------
-
-
-def _new_task_id() -> str:
-    return str(uuid4())
-
-
-_UNBOUND: Final = object()
+    status_counts: Mapping[str, int]
+    failed_ops: tuple[str, ...]
+    errors: Mapping[str, str]
+    quarantined_resources: tuple[str, ...]
+    batches_executed: int
+    peak_concurrency: int
+    sessions_recreated: int
 
 
 class V2ExecutionSession:
-    """One V2 :class:`Runner` for a backend, reused for every execution it runs.
+    """Runs V2 plans on one backend with V1's task runner, keeping scheduling state across
+    executions.
 
-    The runner keeps its quarantine (released only by
-    ``session.runner.release_quarantine``), its clock epoch, and its parameter store across
-    :meth:`run` calls, so a resource quarantined in one execution stays quarantined in the
-    next and TTLs never reset. Every accepted result is named by a UUID.
+    The scheduler's store, quarantine (released only by :meth:`release_quarantine`), and
+    clock carry over from one :meth:`run` to the next, and the session belongs to one
+    project: ``project_id``, else the project of its first execution (``None``: unscoped,
+    which may only measure). Up to ``max_workers`` non-conflicting batches run at once, on
+    ``executor`` or worker threads; the backend must then be safe to use from several
+    threads. With one worker, batches run inline.
 
-    A session belongs to one project: ``project_id``, else the project of its first
-    execution (``None`` for an unscoped one). Its store holds that project's calibration
-    only, so an execution of another project is refused.
-
-    The device is ``device``, else the backend's wiring for ``chip_id``. When the session
-    creates its own store, each target a plan touches is seeded from ``state_store`` once,
-    at the runner's current time (see :func:`seed_store_from_chip` for ``seed_ttl_s``).
-    ``task_result_provider`` (for example a :class:`HistoryTaskResultProvider`) answers
-    provenance lookups for results recorded before this session.
-
-    ``calibration_note_dir`` enables the backend's calibration note updates, and
-    ``export_backend_params`` its parameter-file exports; both are off by default.
+    Memory stays bounded on long sessions: the store keeps two versions per key and
+    ``10_000`` task IDs, and each run's event log ``10_000`` events.
     """
 
     def __init__(
         self,
         backend: BaseBackend,
         *,
-        state_store: DeferrableCalibrationStateStore,
+        state_store: RevisionedCalibrationStateStore,
         history: TaskHistoryRecorder,
         username: str,
         chip_id: str,
+        calib_dir: str,
         project_id: str | object | None = _UNBOUND,
         qid_to_mux: Mapping[str, int] | None = None,
         couplings: Iterable[tuple[str, str]] = (),
         device: Device | None = None,
-        data_saver: CalibDataSaver | None = None,
         task_registry: Mapping[str, type[BaseTask]] | None = None,
         task_result_provider: TaskResultProvider | None = None,
-        store: ParamStore | None = None,
-        units: Mapping[ParamKey, str] | None = None,
-        seed_ttl_s: float | Mapping[str, float] | None = None,
         profile: HardwareProfile | None = None,
         policy: Policy | None = None,
         crosstalk: CrosstalkRule | None = None,
-        clean_errors: tuple[type[Exception], ...] = (),
+        max_workers: int = 1,
+        executor: Executor | None = None,
+        session_reuse: SessionReusePolicy = "none",
+        hardware_sync_params: Sequence[str] = ("control_frequency", "readout_frequency"),
+        recreate: Callable[[BaseBackend, SessionFingerprint], None] = _recreate,
         clock: Callable[[], float] = time.monotonic,
-        wall_clock: Callable[[], datetime] = wall_clock_now,
-        calibration_note_dir: str | None = None,
-        task_manager_id: str = "",
-        export_backend_params: bool = False,
     ) -> None:
         self.backend = backend
         self.state_store = state_store
         self.history = history
+        self.username = username
         self.chip_id = chip_id
+        self.calib_dir = calib_dir
         self._bound = project_id is not _UNBOUND
         self._project = project_id if isinstance(project_id, str) else None
-        self.data_saver = data_saver
-        self.seed_ttl_s = seed_ttl_s
-        self.wall_clock = wall_clock
-        self._seeds = store is None
-        self._seeded: set[str] = set()
-        self._unresolved: set[ParamKey] = set()
-        self._failed_rollbacks: list[PendingWrite] = []
-        self._failed_settlements: list[PendingWrite] = []
-        self._windows: dict[tuple[ParamKey, str], _Window] = {}
-        registry = task_registry if task_registry is not None else backend_tasks(backend.name)
-        self.hooks = _BackendHooks(
-            backend=backend,
-            task_registry=registry,
-            username=username,
-            calibration_note_dir=calibration_note_dir,
-            task_manager_id=task_manager_id,
-            export_backend_params=export_backend_params,
+        self.task_registry = (
+            dict(task_registry) if task_registry is not None else dict(backend_tasks(backend.name))
         )
-        if device is None:
-            device = device_from_backend(
-                backend, qid_to_mux or {}, couplings=couplings, chip_id=chip_id
-            )
-        self.runner = Runner(
-            device,
-            backend,
-            registry,
-            profile=profile,
-            policy=policy,
-            crosstalk=crosstalk,
-            store=store if store is not None else ParamStore(),
-            clean_errors=clean_errors,
-            units=units,
-            clock=clock,
-            task_id_factory=_new_task_id,
-            task_result_provider=task_result_provider,
+        self.task_result_provider = task_result_provider
+        self.device = device or device_from_backend(
+            backend, qid_to_mux or {}, couplings=couplings, chip_id=chip_id
         )
+        self.profile = profile or HardwareProfile("conservative")
+        self.policy: Policy = policy or WavefrontPolicy()
+        self.crosstalk = crosstalk
+        self.max_workers = max_workers
+        self.executor = executor
+        self.freshness = SessionFreshness(session_reuse, tuple(hardware_sync_params))
+        self.recreate = recreate
+        self.store = ParamStore(max_history_per_key=2, max_task_ids=10_000)
+        self.last_revisions: dict[ParamKey, tuple[bool, int]] = {}
+        """Each parameter's ``(present, data_revisions entry)`` as last read."""
+        self.quarantined: set[str] = set()
+        self.engine: Engine | None = None
+        self.last_task_ids: dict[str, str] = {}
+        self._tracked: set[str] = set()
+        self._unfinished = 0
+        """Workers of an interrupted run still finishing: until they all have, the backend
+        keeps that run's data provider and the session refuses to run."""
+        self._unfinished_lock = threading.RLock()
+        self._clock = clock
+        self._clock0 = clock()
 
     @property
     def project_id(self) -> str | None:
-        """The project the session is bound to (``None``: unscoped, or not bound yet)."""
         return self._project
 
-    @property
-    def unresolved_keys(self) -> frozenset[ParamKey]:
-        """Keys the next run reads again from the calibration state store first."""
-        return frozenset(self._unresolved)
+    def now(self) -> float:
+        return self._clock() - self._clock0
 
-    def _reconcile(self, project_id: str) -> None:
-        """Read every unresolved key from the calibration state store into the V2 store.
+    def release_quarantine(self, resource: str) -> None:
+        """Operator action: the device behind ``resource`` was checked and may be used."""
+        self.quarantined.discard(resource)
 
-        Settlements and rollbacks that did not finish are retried first. Then a key a failed or unstored
-        result left uncertain gets the confirmed stored value (and its provenance and unit),
-        or becomes missing when nothing is confirmed, so the next run never measures from,
-        or publishes over, a value the database no longer holds, nor one still pending. A
-        key whose V2 record already holds that very value keeps its record, validity
-        window, and dependencies, so an expired value is never revived.
+    def sync(self, project_id: str, targets: Iterable[str], names: Iterable[str] = ()) -> None:
+        """Bring the scheduler's store in line with the database for ``targets``.
 
-        Raises:
-            ValueError: A settlement or rollback still does not finish, or a target cannot
-                be read; nothing reaches the hardware then.
+        A parameter whose presence or revision differs from the one last seen (written,
+        changed, or deleted by anyone, a legacy revision-0 one included) is committed again with the stored value, or as missing, which
+        invalidates what V2 computed from it; one V2 already holds unchanged is left alone.
+        ``names`` limits the read to those parameters.
         """
-        self._retry_settlements()
-        self._retry_rollbacks()
-        if not self._unresolved:
-            return
-        by_site: dict[str, set[str]] = {}
-        for site, name in self._unresolved:
-            by_site.setdefault(site, set()).add(name)
-        at = self.runner.now()
-        wall = self.wall_clock()
-        for site, names in sorted(by_site.items()):
-            data = self._read_back(project_id, site, names)
-            for name in sorted(names):
-                if self._commit_measured(site, name, data.get(name)) or self._keep_identical(
-                    site, name, data.get(name)
-                ):
-                    self._forget_windows((site, name))
-                    self._unresolved.discard((site, name))
+        wanted = sorted(set(names)) or None
+        for site in sorted(set(targets)):
+            kind = TargetId(site).kind
+            if kind != "qubit" and kind != "coupling":
+                continue
+            target = CalibrationTarget(project_id, self.chip_id, site, kind)
+            found = self.state_store.read_parameters_with_revisions(target, names=wanted)
+            data, revisions = found if found is not None else ({}, {})
+            known = {name for s, name in self.last_revisions if s == site}
+            if wanted is not None:
+                known &= set(wanted)
+            for name in sorted({*data, *known}):
+                key = (site, name)
+                state = (name in data, revisions.get(name, 0))
+                if self.last_revisions.get(key) == state:
                     continue
-                try:
-                    value, unit, task_id, calibrated_at = _seed_record(data.get(name))
-                    ttl = (
-                        self.seed_ttl_s.get(name)
-                        if isinstance(self.seed_ttl_s, Mapping)
-                        else self.seed_ttl_s
-                    )
-                    self.runner.store.commit(
-                        (site, name),
-                        value,
-                        at=_valid_from(at, ttl, wall, calibrated_at) if value is not None else at,
-                        source_op_id="reconcile",
-                        ttl_s=ttl if value is not None else None,
-                        task_id=task_id,
-                    )
-                except Exception as err:
-                    raise ValueError(f"cannot read back {site} {name}: {err}") from err
-                self.runner.units[(site, name)] = unit
-                self._forget_windows((site, name))
-                self._unresolved.discard((site, name))
+                value = _value(data.get(name))
+                current = self.store.current(key)
+                if (
+                    current is None
+                    or current.invalidated_by is not None
+                    or not _same(current.value, value)
+                ):
+                    self._commit_stored(key, value)
+                self.last_revisions[key] = state
+            self._tracked.add(site)
 
-    def _retry_settlements(self) -> None:
-        unfinished: list[PendingWrite] = []
-        problems: list[str] = []
-        for pending in self._failed_settlements:
-            try:
-                failed = self.state_store.settle_write(pending).failed
-            except Exception as err:
-                unfinished.append(pending)
-                problems.append(f"{pending.target.qid}: {err!r}")
-                continue
-            if failed:
-                unfinished.append(pending)
-                problems.append(f"{pending.target.qid} {list(failed)}")
-        self._failed_settlements[:] = unfinished
-        if problems:
-            raise ValueError(
-                "an earlier result's calibration write is still not settled: " + "; ".join(problems)
-            )
+    def _restore_when_finished(
+        self,
+        abandoned: Sequence[Future[Any]],
+        settle: Callable[[Future[Any]], None],
+        restore: Callable[[], None],
+    ) -> None:
+        """``settle`` each abandoned worker once it finished, then run ``restore`` after the
+        last one. Until then the session refuses to run (see :meth:`run`)."""
+        with self._unfinished_lock:
+            pending = [future for future in abandoned if not future.done()]
+            for future in abandoned:
+                if future not in pending:
+                    settle(future)
+            if not pending:
+                restore()
+                return
+            self._unfinished = len(pending)
 
-    def _retry_rollbacks(self) -> None:
-        unfinished: list[PendingWrite] = []
-        problems: list[str] = []
-        for pending in self._failed_rollbacks:
-            try:
-                result = self.state_store.roll_back_write(pending)
-            except Exception as err:
-                unfinished.append(pending)
-                problems.append(f"{pending.target.qid}: {err!r}")
-                continue
-            if result.failed:
-                unfinished.append(pending)
-                problems.append(f"{pending.target.qid} {list(result.failed)}")
-        self._failed_rollbacks[:] = unfinished
-        if problems:
-            raise ValueError(
-                "an earlier result's calibration write is still not rolled back: "
-                + "; ".join(problems)
-            )
+        def finished(future: Future[Any]) -> None:
+            # Under the lock: settlements never overlap, and no run starts before the
+            # provider is restored.
+            with self._unfinished_lock:
+                settle(future)
+                self._unfinished -= 1
+                if not self._unfinished:
+                    restore()
 
-    def _commit_measured(self, site: str, name: str, record: object) -> bool:
-        """Commit a read-back value V2 did not store when it was measured, with the window
-        it was measured with, when ``record`` is that very value (same task ID).
+        for future in pending:
+            future.add_done_callback(finished)
 
-        It then expires when it would have, and is invalidated at once if an input it was
-        computed from changed since. Returns whether it was committed.
-        """
-        key = (site, name)
-        try:
-            value, unit, task_id, _ = _seed_record(record)
-        except Exception:
-            return False
-        window = self._windows.get((key, task_id)) if task_id else None
-        if window is None or value is None:
-            return False
-        store = self.runner.store
-        store.commit(
-            key,
-            value,
-            at=window.valid_from,
-            source_op_id=window.source_op_id,
-            ttl_s=window.ttl_s,
-            dependency_versions=window.dependency_versions,
-            task_id=task_id,
-        )
-        self.runner.units[key] = unit
-        if not _dependencies_current(store, window.dependency_versions):
-            store.invalidate(key, by="an input changed since it was measured")
-        return True
-
-    def _forget_windows(self, key: ParamKey) -> None:
-        """Drop the saved windows of ``key`` once it was read back successfully."""
-        for stale in [k for k in self._windows if k[0] == key]:
-            del self._windows[stale]
-
-    def _keep_identical(self, site: str, name: str, record: object) -> bool:
-        """Keep V2's record of ``(site, name)`` when it holds the stored ``record`` already.
-
-        A valid record is left as it is. One invalidated only because its rollback could
-        not finish at first is committed again with its own validity window, dependencies,
-        and task ID, so an expired value stays expired, but only while every input it was
-        computed from is still that valid version; one invalidated for any other reason
-        (an input changed) stays invalidated. Returns whether V2 holds ``record`` now.
-        """
-        key = (site, name)
-        current = self.runner.store.current(key)
-        if current is None:
-            return False
-        try:
-            value, unit, task_id, _ = _seed_record(record)
-            same = content_key(freeze_value(value)) == content_key(current.value)
-        except Exception:
-            return False
-        if not (
-            same
-            and unit == self.runner.units.get(key, "")
-            and (not task_id or task_id == current.task_id)
-        ):
-            return False
-        if current.invalidated_by is None:
-            return True
-        if current.invalidated_by != "rollback failed" or not _dependencies_current(
-            self.runner.store, current.dependency_versions
-        ):
-            return True
-        ttl = None if current.expires_at is None else current.expires_at - current.valid_from
-        if ttl is not None and ttl <= 0:
-            return True
-        self.runner.store.commit(
-            key,
-            current.value,
-            at=current.valid_from,
-            source_op_id=current.source_op_id,
-            ttl_s=ttl,
-            dependency_versions=current.dependency_versions,
-            task_id=current.task_id,
-        )
-        return True
-
-    def _read_back(self, project_id: str, site: str, names: Iterable[str]) -> dict[str, Any]:
-        kind = _target_kind(site)
-        if kind is None:
-            raise ValueError(f"cannot read back {site!r}: not a qubit or coupling")
-        target = CalibrationTarget(project_id, self.chip_id, site, kind)
-        try:
-            data = self.state_store.read_settled_parameters(target, names=sorted(names))
-        except Exception as err:
-            raise ValueError(f"cannot read back {site}: {err}") from err
-        if data is None:
-            raise ValueError(f"cannot read back {site}: the calibration target does not exist")
-        return data
-
-    def _seed(self, plan: CalibrationPlan, project_id: str) -> None:
-        qubits, couplings = _plan_targets(plan)
-        new_qubits = [q for q in qubits if q not in self._seeded]
-        new_couplings = [c for c in couplings if c not in self._seeded]
-        if not new_qubits and not new_couplings:
+    def _commit_stored(self, key: ParamKey, value: Any) -> None:
+        if value is None and self.store.current(key) is None:
             return
-        seed_store_from_chip(
-            self.state_store,
-            project_id=project_id,
-            chip_id=self.chip_id,
-            qids=new_qubits,
-            couplings=new_couplings,
-            at=self.runner.now(),
-            store=self.runner.store,
-            units=self.runner.units,
-            ttl_s=self.seed_ttl_s,
-            wall_now=self.wall_clock,
-        )
-        self._seeded.update((*new_qubits, *new_couplings))
+        try:
+            self.store.commit(key, value, at=self.now(), source_op_id="database")
+        except (TypeError, ValueError) as err:
+            # A legacy value V2 cannot hold (a bool, NaN): what was computed from it is void.
+            logger.warning("Not loading %s from the database: %s", key, err)
+            self.store.invalidate(key, by="unreadable database value")
 
     def _check(self, plan: CalibrationPlan, execution_record: ExecutionRecord) -> None:
-        """Refuse what must never reach the hardware; see :meth:`run`."""
-        runner = self.runner
-        validate_plan(plan, runner.task_registry)
+        validate_plan(plan, self.task_registry)
         if execution_record.chip_id != self.chip_id:
             raise ValueError(
                 f"execution {execution_record.execution_id} is on chip "
@@ -1557,124 +527,679 @@ class V2ExecutionSession:
                     f"calibration cannot be written; ops {publishing} would publish (call "
                     "them with update_params=False to measure only)"
                 )
-        if any(isinstance(o, QDashRunObserver) for o in runner.observers):
-            raise ValueError("the runner already has a QDashRunObserver")
-        if runner.commit_sink is not None:
-            raise ValueError("the runner already has a commit sink")
 
-    def run(
-        self,
-        plan: CalibrationPlan,
-        *,
-        execution_record: ExecutionRecord,
-        observers: Sequence[RunObserver] = (),
-    ) -> RunSummary:
-        """Validate ``plan``, then run it and persist it on ``execution_record``.
+    def run(self, plan: CalibrationPlan, *, execution_record: ExecutionRecord) -> V2RunSummary:
+        """Run ``plan`` and persist it on ``execution_record`` through V1's task runner.
 
-        The execution's lifecycle (``start``, ``complete``, ``fail``) stays with the caller;
-        as in V1, the merged ``calib_data`` lives on the record in memory.
+        The execution's lifecycle (``start``, ``complete``, ``fail``) stays with the caller.
 
         Raises:
-            ValueError: The plan cannot run (see :func:`validate_plan`); the execution is
-                on another chip or in another project than the session; it has no project
-                and the plan publishes calibration; or persistence is already attached (a
-                :class:`QDashRunObserver` among the observers, or a commit sink on the
-                runner). Nothing reaches the hardware then.
+            ValueError: The plan cannot run (see :func:`validate_plan`), or the execution is
+                on another chip or in another project than the session, or has no project
+                and the plan publishes calibration. Nothing reaches the hardware then.
         """
-        if any(isinstance(o, QDashRunObserver) for o in observers):
-            raise ValueError(
-                "observers already hold a QDashRunObserver; a second one would record "
-                "every failure twice"
-            )
+        with self._unfinished_lock:
+            if self._unfinished:
+                raise RuntimeError("abandoned workers from an interrupted run are still finishing")
         self._check(plan, execution_record)
         project_id = execution_record.project_id
         self._bound, self._project = True, project_id
-        runner = self.runner
         if project_id is not None:
-            self._reconcile(project_id)
-            if self._seeds:
-                self._seed(plan, project_id)
-        run_state = _RunState(
-            unresolved=self._unresolved,
-            failed_rollbacks=self._failed_rollbacks,
-            failed_settlements=self._failed_settlements,
-            windows=self._windows,
+            self.sync(project_id, self._tracked | _targets(plan))
+        engine = Engine(
+            self.device,
+            self.profile,
+            store=self.store,
+            crosstalk=self.crosstalk,
+            max_events=10_000,
         )
-        runner.commit_sink = QDashCommitSink(
-            execution_record=execution_record,
-            state_store=self.state_store,
-            history=self.history,
-            hooks=self.hooks,
-            data_saver=self.data_saver,
-            param_store=runner.store,
-            now_fn=self.wall_clock,
-            run_state=run_state,
+        engine.tracker.quarantined.update(self.quarantined)
+        self.engine = engine
+        backend = self.backend
+        previous = backend._calibration_data_provider
+        provider = StoreCalibrationDataProvider(
+            self.state_store, project_id, self.chip_id, self.task_result_provider
         )
-        own = runner.observers
-        runner.observers = (
-            QDashRunObserver(
-                execution_record=execution_record,
-                history=self.history,
-                hooks=self.hooks,
-                param_store=runner.store,
-                now_fn=self.wall_clock,
-                run_state=run_state,
-            ),
-            *own,
-            *observers,
-        )
+        driver = _Driver(self, engine, execution_record, sorted(_targets(plan)), provider)
+
+        def restore() -> None:
+            if previous is not None:
+                backend.bind_calibration_data_provider(previous)
+            else:
+                backend._calibration_data_provider = None
+
+        backend.bind_calibration_data_provider(provider)
         try:
-            return runner.run(plan)
+            engine.submit(plan.ops, self.now())
+            driver.drive()
         finally:
-            runner.observers = own
-            runner.commit_sink = None
+            self.quarantined = set(engine.tracker.quarantined)
+            driver.report_unsuccessful()
+            self._restore_when_finished(driver.abandoned, driver.settle, restore)
+        return driver.summary()
 
 
-def run_v2_execution(
-    plan: CalibrationPlan,
-    backend: BaseBackend,
-    execution_record: ExecutionRecord,
-    *,
-    state_store: DeferrableCalibrationStateStore,
-    history: TaskHistoryRecorder,
-    username: str,
-    qid_to_mux: Mapping[str, int] | None = None,
-    couplings: Iterable[tuple[str, str]] = (),
-    device: Device | None = None,
-    data_saver: CalibDataSaver | None = None,
-    task_registry: Mapping[str, type[BaseTask]] | None = None,
-    task_result_provider: TaskResultProvider | None = None,
-    seed_ttl_s: float | Mapping[str, float] | None = None,
-    profile: HardwareProfile | None = None,
-    policy: Policy | None = None,
-    crosstalk: CrosstalkRule | None = None,
-    observers: Sequence[RunObserver] = (),
-    clean_errors: tuple[type[Exception], ...] = (),
-    clock: Callable[[], float] = time.monotonic,
-) -> RunSummary:
-    """Run one V2 plan on a connected ``backend`` and persist it on ``execution_record``.
+# --- Cancellation ----------------------------------------------------------------
 
-    A one-execution :class:`V2ExecutionSession` on the execution's chip and project; keep a
-    session instead to carry quarantine, clock, and store over to the next execution.
-    """
-    session = V2ExecutionSession(
-        backend,
-        state_store=state_store,
-        history=history,
-        username=username,
-        chip_id=execution_record.chip_id,
-        project_id=execution_record.project_id,
-        qid_to_mux=qid_to_mux,
-        couplings=couplings,
-        device=device,
-        data_saver=data_saver,
-        task_registry=task_registry,
-        task_result_provider=task_result_provider,
-        seed_ttl_s=seed_ttl_s,
-        profile=profile,
-        policy=policy,
-        crosstalk=crosstalk,
-        clean_errors=clean_errors,
-        clock=clock,
-    )
-    return session.run(plan, execution_record=execution_record, observers=observers)
+
+class _Cancellation:
+    """Set when a run is interrupted: from then on, a worker may only finish a write it
+    had already started. ``lock`` is held only for these checks, never across a write."""
+
+    def __init__(self) -> None:
+        self.event = threading.Event()
+        self.owner = threading.get_ident()
+        self.lock = threading.Lock()
+
+    def refuses(self, persisting: bool) -> bool:
+        return self.event.is_set() and threading.get_ident() != self.owner and not persisting
+
+
+@dataclass
+class _Writes:
+    """Whether a job started writing its results: it then finishes them, even after the
+    run was interrupted, so the database and its history agree."""
+
+    persisting: bool = False
+
+
+class _GuardedHistory(TaskHistoryRecorder):
+    """The session's history recorder, closed to a job of an interrupted run that had not
+    started persisting, so it can never turn a result recorded as failed into a completed
+    one."""
+
+    def __init__(
+        self, inner: TaskHistoryRecorder, cancellation: _Cancellation, writes: _Writes
+    ) -> None:
+        super().__init__(
+            inner.task_result_history_repo, inner.chip_history_repo, inner.provenance_recorder
+        )
+        self._cancellation = cancellation
+        self._writes = writes
+
+    def _check(self) -> None:
+        if self._cancellation.refuses(self._writes.persisting):
+            raise RuntimeError("run cancelled")
+
+    @override
+    def record_task_result(
+        self, task: BaseTaskResultModel, execution_model: ExecutionModel
+    ) -> None:
+        self._check()
+        super().record_task_result(task, execution_model)
+
+    @override
+    def update_progress(
+        self, *, project_id: str | None, task_ids: Sequence[str], progress: TaskProgress
+    ) -> None:
+        self._check()
+        super().update_progress(project_id=project_id, task_ids=task_ids, progress=progress)
+
+    @override
+    def update_raw_data_path(
+        self, *, project_id: str | None, task_id: str, raw_data_path: list[str]
+    ) -> None:
+        self._check()
+        super().update_raw_data_path(
+            project_id=project_id, task_id=task_id, raw_data_path=raw_data_path
+        )
+
+    @override
+    def checkpoint_native_export(
+        self,
+        task: BaseTaskResultModel,
+        execution_model: ExecutionModel,
+        expected: NativeExportRecord | None = None,
+    ) -> bool:
+        self._check()
+        return super().checkpoint_native_export(task, execution_model, expected)
+
+
+@dataclass(frozen=True)
+class _GuardedStore:
+    """The calibration state store, closed to a job of an interrupted run that had not
+    started writing; one that had may finish."""
+
+    inner: RevisionedCalibrationStateStore
+    cancellation: _Cancellation
+    writes: _Writes
+
+    def read_parameters(
+        self, target: CalibrationTarget, names: Sequence[str] | None = None
+    ) -> dict[str, Any] | None:
+        return self.inner.read_parameters(target, names)
+
+    def _begin(self) -> None:
+        with self.cancellation.lock:
+            if self.cancellation.refuses(self.writes.persisting):
+                raise RuntimeError("run cancelled")
+            self.writes.persisting = True
+
+    def apply_parameters(
+        self,
+        target: CalibrationTarget,
+        parameters: Mapping[str, Any],
+        options: CalibrationWriteOptions,
+    ) -> CalibrationWriteResult:
+        self._begin()
+        return self.inner.apply_parameters(target, parameters, options)
+
+    def delete_parameter(
+        self, target: CalibrationTarget, name: str, options: CalibrationWriteOptions
+    ) -> CalibrationWriteResult:
+        self._begin()
+        return self.inner.delete_parameter(target, name, options)
+
+
+# --- One run ---------------------------------------------------------------------
+
+
+@dataclass
+class _Job:
+    """One admitted batch, run on its own V1 task context."""
+
+    batch: Batch
+    task_cls: type[BaseTask]
+    context: TaskRunContext
+    record: ExecutionRecord
+    writes: _Writes
+    latest_start: float | None = None
+    """It must not start measuring at or after this time: a bound input would expire
+    before its acquisition ends (see ``Engine.batch_latest_start``)."""
+    expected: tuple[tuple[ParamKey, tuple[bool, int]], ...] = ()
+    """The database states of what it was bound to, upstream values and absent keys
+    included."""
+    expected_hw: tuple[tuple[ParamKey, tuple[bool, int]], ...] = ()
+    """The database states of the session's hardware settings it was started with."""
+    expired: bool = False
+    started_hardware: bool = False
+    """Set by V1, through :meth:`_Driver._before_run`, right before it measures."""
+
+
+@dataclass
+class _Done:
+    job: _Job
+    results: dict[str, TaskExecutionResult] = field(default_factory=dict)
+    error: Exception | None = None
+    expired: bool = False
+    stale: bool = False
+    hw_stale: bool = False
+    started_hardware: bool = False
+
+
+class _Driver:
+    """One run: dispatch, execute on V1, report back, until nothing more can run."""
+
+    def __init__(
+        self,
+        session: V2ExecutionSession,
+        engine: Engine,
+        record: ExecutionRecord,
+        targets: Sequence[str],
+        provider: StoreCalibrationDataProvider,
+    ) -> None:
+        self.session = session
+        self.engine = engine
+        self.record = record
+        self.targets = tuple(targets)
+        self.provider = provider
+        sync = session.freshness.hardware_sync_params
+        self.hw_sync_keys = tuple((site, name) for site in self.targets for name in sync)
+        """The hardware settings of every target, which configure the backend session."""
+        self.pool: WorkerPool[_Done] = WorkerPool(session.max_workers, session.executor)
+        self.admitted: deque[_Job] = deque()
+        self.running: dict[Future[_Done], _Job] = {}
+        self.cancellation = _Cancellation()
+        self.abandoned: list[Future[_Done]] = []
+        self.unsettled: dict[Future[_Done], _Job] = {}
+        self.errors: dict[str, str] = {}
+        self.batches = 0
+        self.peak = 0
+        self.recreated = 0
+
+    def drive(self) -> None:
+        try:
+            self._loop()
+        except BaseException as err:
+            # Interrupted or broken. First stop every worker that has not started writing;
+            # then end what was still measuring, whose device state is unknown. A finished
+            # job is settled now, and one still writing once it finished (see settle).
+            with self.cancellation.lock:
+                self.cancellation.event.set()
+                self.unsettled = {
+                    future: job
+                    for future, job in self.running.items()
+                    if future.done() or job.writes.persisting
+                }
+            self.session.freshness.spoil()
+            measuring = [job for f, job in self.running.items() if f not in self.unsettled]
+            if measuring:
+                self._abandon(measuring, err)
+            for future in [future for future in self.unsettled if future.done()]:
+                self.settle(future)
+            self.abandoned = list(self.running)
+            self.running.clear()
+            self._withdraw()
+            self.pool.shutdown(wait=False)
+            raise
+        self.pool.shutdown()
+
+    def settle(self, future: Future[_Done]) -> None:
+        """Report a job of an interrupted run that finished: one that raised is abandoned,
+        so neither its V1 runs nor its ops are left running."""
+        job = self.unsettled.pop(future, None)
+        if job is None:
+            return
+        try:
+            try:
+                done = future.result()
+            except BaseException as err:
+                self._abandon([job], err)
+            else:
+                self._complete(done)
+                if done.error is not None:
+                    self._fail_running(job, done.error)
+            self.session.quarantined |= self.engine.tracker.quarantined
+        except Exception:
+            logger.exception("The interrupted batch %s was not settled", job.batch.batch_id)
+
+    def _loop(self) -> None:
+        engine, session = self.engine, self.session
+        while True:
+            free = self.pool.free - len(self.admitted)
+            if free > 0:
+                for batch in engine.dispatch(session.policy, session.now(), max_batches=free):
+                    self.admitted.append(self._job(batch))
+            withdrew = False
+            while self.admitted:
+                started = self._start(self.admitted[0])
+                if started is None:
+                    break
+                job = self.admitted.popleft()
+                if not started:
+                    # Its ops are ready again, to be admitted with what is valid now.
+                    withdrew = True
+                    continue
+                self.running[self.pool.submit(lambda job=job: self._execute(job))] = job
+                self.peak = max(self.peak, self.pool.in_flight)
+            if not self.pool.in_flight:
+                if self.admitted or withdrew:
+                    continue
+                return
+            for future in self.pool.wait_any():
+                job = self.running.pop(future)
+                try:
+                    done = future.result()
+                except BaseException:
+                    # Abandoned with the rest, once every worker was told to stop.
+                    self.running[future] = job
+                    raise
+                self._complete(done)
+
+    def _start(self, job: _Job) -> bool | None:
+        """Prepare ``job`` to measure now: ``True`` to start it, ``False`` when it was
+        withdrawn instead, ``None`` to wait for the backend session to be free.
+
+        Its inputs and everything upstream of them are read again from the database;
+        then it gets a fresh session when it needs one, and the database is read again;
+        last, right before measuring, its bound inputs are checked once more, so an input
+        that expired or changed meanwhile never reaches the hardware.
+        """
+        engine, session, batch = self.engine, self.session, job.batch
+        self._sync_inputs(batch)
+        fingerprint = self._fingerprint(batch)
+        freshness = session.freshness
+        if freshness.admits(fingerprint):
+            freshness.claim(fingerprint)
+        elif self.pool.in_flight:
+            return None
+        else:
+            # Spoiled until the new session is up: a failed recreate leaves nothing to reuse.
+            freshness.spoil()
+            session.recreate(session.backend, fingerprint)
+            freshness.recreated(fingerprint)
+            self.recreated += 1
+            # Recreating may have taken a while, or changed the database.
+            self._sync_inputs(batch)
+            if self._fingerprint(batch) != fingerprint:
+                # The session was set up with settings changed meanwhile: set it up again.
+                freshness.spoil()
+                return self._withdraw_one(batch, spend_attempt=True)
+        now = session.now()
+        if not engine.batch_bound_inputs_valid(batch.batch_id, now):
+            changed = engine.batch_inputs_changed(batch.batch_id)
+            return self._withdraw_one(batch, spend_attempt=changed)
+        job.latest_start = engine.batch_latest_start(batch.batch_id)
+        # A key never seen is expected absent, so one that appears is a change too.
+        seen = session.last_revisions
+        upstream = self._upstream(engine.batch_relevant_reads(batch.batch_id))
+        job.expected = tuple(sorted((key, seen.get(key, (False, 0))) for key in upstream))
+        job.expected_hw = tuple((key, seen.get(key, (False, 0))) for key in self.hw_sync_keys)
+        return True
+
+    def _withdraw_one(self, batch: Batch, *, spend_attempt: bool) -> bool:
+        engine = self.engine
+        engine.cancel(batch.batch_id, self.session.now(), spend_attempt=spend_attempt)
+        for op in batch.ops:
+            if engine.status(op.op_id) == "failed":
+                self.errors[op.op_id] = engine.failure_reason(op.op_id)
+        return False
+
+    def _upstream(self, keys: Iterable[ParamKey]) -> set[ParamKey]:
+        """``keys`` and, transitively, everything their stored values were computed from."""
+        reachable: set[ParamKey] = set()
+        pending = list(keys)
+        while pending:
+            key = pending.pop()
+            if key in reachable:
+                continue
+            reachable.add(key)
+            record = self.session.store.current(key)
+            if record is not None:
+                pending.extend(record.dependency_versions)
+        return reachable
+
+    def _sync_inputs(self, batch: Batch) -> None:
+        """Read from the database the batch's inputs, everything they were computed from,
+        and the hardware settings of every target, so a change anywhere upstream
+        invalidates what the batch would read, and a changed setting the session."""
+        session = self.session
+        project_id = session.project_id
+        if project_id is None:
+            return
+        reachable = self._upstream(key for op in batch.ops for key in op.reads)
+        reachable.update(self.hw_sync_keys)
+        for site in sorted({site for site, _ in reachable}):
+            session.sync(project_id, [site], [name for s, name in reachable if s == site])
+
+    def _read(self, expected: Iterable[tuple[ParamKey, tuple[bool, int]]]) -> _Snapshot | None:
+        """Read the ``expected`` keys from the database (read only): what it holds for them,
+        or ``None`` when one is no longer in its expected ``(present, revision)`` state."""
+        session, project_id = self.session, self.session.project_id
+        snapshot: _Snapshot = {}
+        if project_id is None:
+            return snapshot
+        by_site: dict[str, dict[str, tuple[bool, int]]] = {}
+        for (site, name), state in expected:
+            by_site.setdefault(site, {})[name] = state
+        for site, states in by_site.items():
+            kind = TargetId(site).kind
+            if kind != "qubit" and kind != "coupling":
+                continue
+            target = CalibrationTarget(project_id, session.chip_id, site, kind)
+            found = session.state_store.read_parameters_with_revisions(target, sorted(states))
+            data, revisions = found if found is not None else ({}, {})
+            if any((name in data, revisions.get(name, 0)) != s for name, s in states.items()):
+                return None
+            snapshot[site] = (data, frozenset(states))
+        return snapshot
+
+    def _fingerprint(self, batch: Batch) -> SessionFingerprint:
+        session = self.session
+        seen = session.last_revisions
+        revisions = tuple(sorted((key, seen[key]) for key in self.hw_sync_keys if key in seen))
+        duration = content_key(batch.ops[0].run_params.get("readout_duration"))
+        return SessionFingerprint(session.chip_id, batch.mode, duration, self.targets, revisions)
+
+    def _job(self, batch: Batch) -> _Job:
+        session, first = self.session, batch.ops[0]
+        writes = _Writes()
+        job: _Job | None = None
+
+        def before_run(stage: BeforeRunStage) -> None:
+            if job is not None:
+                self._before_run(job, stage)
+
+        context = TaskRunContext(
+            username=session.username,
+            execution_id=self.record.execution_id,
+            qids=[op.sites[0] for op in batch.ops],
+            calib_dir=session.calib_dir,
+            history_recorder=_GuardedHistory(session.history, self.cancellation, writes),
+            update_calibration_parameters=first.update_params,
+            calibration_state=_GuardedStore(session.state_store, self.cancellation, writes),
+            before_run=before_run,
+        )
+        context.set_upstream_task_ids_by_qid(session.last_task_ids)
+        # Concurrent batches never share a record; only their own results are merged back.
+        record = (
+            ExecutionRecord(
+                deepcopy(self.record.state),
+                self.record.repository,
+                backend=self.record.backend,
+                qids=self.record.qids,
+            )
+            if session.max_workers > 1
+            else self.record
+        )
+        job = _Job(batch, session.task_registry[first.task_name], context, record, writes)
+        return job
+
+    def _before_run(self, job: _Job, stage: BeforeRunStage) -> None:
+        """Called by V1 before the backend's pre-measurement checks, then right before it
+        touches the hardware: never once the run was interrupted, nor once a bound input
+        would expire before its acquisition ends (resolving the inputs, preparing the run,
+        and the backend's checks may each have taken a while).
+
+        Under the cancellation lock, so a run interrupted meanwhile sees the batch either
+        refused here or already measuring."""
+        with self.cancellation.lock:
+            if self.cancellation.event.is_set():
+                raise RuntimeError("run cancelled")
+            if job.latest_start is not None and self.session.now() >= job.latest_start:
+                job.expired = True
+                raise RuntimeError("inputs expired before measurement")
+            if stage == "measure":
+                job.started_hardware = True
+
+    def _execute(self, job: _Job) -> _Done:
+        """Run one batch on V1's task runner (on a worker thread with several workers).
+
+        It does nothing once the run was interrupted, nor when, by the time a worker took
+        it, the database no longer holds the session's hardware settings or what the batch
+        was bound to, or, right before measuring, a bound input would expire before its
+        acquisition ends. V1 then resolves the inputs from the snapshot checked here.
+        """
+        ops, first = job.batch.ops, job.batch.ops[0]
+        backend, runner = self.session.backend, job.context.runner
+        done = _Done(job)
+        if self.cancellation.event.is_set():
+            return done
+        try:
+            if self._read(job.expected_hw) is None:
+                done.hw_stale = True
+                return done
+            snapshot = self._read(job.expected)
+            if snapshot is None:
+                done.stale = True
+                return done
+            task = job.task_cls(
+                params={"run": dict(first.run_params), "input": dict(first.input_params)}
+            )
+            if job.latest_start is not None and self.session.now() >= job.latest_start:
+                done.expired = True
+                return done
+            with self.provider.pinned(snapshot):
+                if len(ops) == 1:
+                    _, result = runner.execute(task, backend, first.sites[0], job.record)
+                    done.results = {first.sites[0]: result}
+                else:
+                    qids = [op.sites[0] for op in ops]
+                    _, results = runner.execute_batch(task, backend, qids, job.record)
+                    done.results = dict(results)
+        except Exception as err:
+            done.error = err
+        done.expired, done.started_hardware = job.expired, job.started_hardware
+        return done
+
+    def _merge(self, job: _Job) -> None:
+        """Merge only what this batch produced into the shared execution record."""
+        if job.record is not self.record:
+            self.record.merge_calib_data(job.context.state.calib_data)
+
+    def _complete(self, done: _Done) -> None:
+        """Report a finished batch to the engine, then resynchronize what it wrote."""
+        engine, session, job = self.engine, self.session, done.job
+        batch, now, error = job.batch, session.now(), done.error
+        if done.expired:
+            # Never measured: its ops are admitted again with what is valid now.
+            engine.cancel(batch.batch_id, now)
+            return
+        if done.stale or done.hw_stale:
+            # The database changed while it waited: load the change, then admit it again,
+            # on a session set up again when a hardware setting changed.
+            if done.hw_stale:
+                session.freshness.spoil()
+            self._sync_inputs(batch)
+            self._withdraw_one(batch, spend_attempt=True)
+            return
+        if done.started_hardware:
+            self.batches += 1
+        self._merge(job)
+        if error is not None and ends_batch(error):
+            # The device state is unknown: quarantine, never replay.
+            self._quarantine(job, f"ambiguous: {error!r}")
+        else:
+            failed: list[str] = []
+            for op in batch.ops:
+                result = done.results.get(op.sites[0])
+                if error is not None or result is None or not result.success:
+                    failed.append(op.op_id)
+                    self.errors[op.op_id] = (
+                        repr(error)
+                        if error is not None
+                        else (result.message if result is not None else "no result")
+                    )
+            engine.finish_hardware(batch.batch_id, now, failed=failed)
+            self._commit(done)
+            if failed and done.started_hardware:
+                session.freshness.spoil()
+        project_id = session.project_id
+        if project_id is not None:
+            written = {key for op in batch.ops for key in op.writes}
+            for site in {site for site, _ in written}:
+                session.sync(project_id, [site], [name for s, name in written if s == site])
+
+    def _quarantine(self, job: _Job, reason: str) -> None:
+        engine, batch = self.engine, job.batch
+        before = set(engine.tracker.quarantined)
+        engine.finish_hardware(batch.batch_id, self.session.now(), ambiguous=True)
+        for op in batch.ops:
+            self.errors[op.op_id] = reason
+        self._note_quarantine(tuple(sorted(engine.tracker.quarantined - before)), reason)
+        self.session.freshness.spoil()
+
+    def _abandon(self, jobs: Sequence[_Job], error: BaseException) -> None:
+        """End batches whose measurement was interrupted: quarantine their resources, fail
+        their V1 runs still recorded as running, and spoil the backend session."""
+        for job in jobs:
+            self._merge(job)
+            if self.engine.status(job.batch.ops[0].op_id) == "hardware":
+                self._quarantine(job, f"interrupted: {error!r}")
+            self._fail_running(job, error)
+
+    def _fail_running(self, job: _Job, error: BaseException) -> None:
+        """Fail ``job``'s V1 runs still recorded as running (none twice)."""
+        failure = error if isinstance(error, Exception) else RuntimeError(f"interrupted: {error!r}")
+        try:
+            job.context.runner.fail_running_tasks(
+                job.task_cls.name,
+                job.task_cls.task_type,
+                [op.sites[0] for op in job.batch.ops],
+                failure,
+                job.record,
+                backend=self.session.backend,
+            )
+        except Exception:
+            logger.exception("Interrupted runs of %s were not recorded", job.task_cls.name)
+
+    def _withdraw(self) -> None:
+        """Release the batches admitted but never started."""
+        now = self.session.now()
+        while self.admitted:
+            self.engine.cancel(self.admitted.popleft().batch.batch_id, now)
+
+    def _commit(self, done: _Done) -> None:
+        engine, session, job = self.engine, self.session, done.job
+        waiting = {
+            op.op_id for op in job.batch.ops if engine.status(op.op_id) == "awaiting_analysis"
+        }
+        while waiting and (started := engine.start_analyses(session.now())):
+            for op in started:
+                if op.op_id not in waiting:
+                    continue
+                waiting.discard(op.op_id)
+                qid, now = op.sites[0], session.now()
+                result = done.results[qid]
+                try:
+                    engine.finish_analyze(op.op_id, now, outputs=_outputs(op, job.task_cls, result))
+                except ValueError as err:
+                    engine.finish_analyze(op.op_id, now, outcome="failed")
+                    self.errors[op.op_id] = f"outputs do not match the plan: {err}"
+                    continue
+                task_id = job.context.state.get_task(op.task_name, job.task_cls.task_type, qid)
+                session.last_task_ids[qid] = task_id.task_id
+                if not engine.commit(op.op_id, now, task_id=task_id.task_id):
+                    self.errors[op.op_id] = engine.failure_reason(op.op_id) or "not committed"
+
+    def _note_quarantine(self, resources: tuple[str, ...], reason: str) -> None:
+        if not resources:
+            return
+        event = {"resources": list(resources), "reason": reason, "store_time": self.session.now()}
+
+        def append(model: ExecutionModel) -> None:
+            existing = model.note.get(QUARANTINE_NOTE_KEY)
+            events = list(existing) if isinstance(existing, list) else []
+            model.note[QUARANTINE_NOTE_KEY] = [*events, event]
+
+        record = self.record
+        try:
+            updated = record.repository.update_with_optimistic_lock(
+                execution_id=record.execution_id,
+                update_func=append,
+                initial_model=record.to_datamodel(),
+            )
+        except Exception:
+            logger.exception("Quarantine of %s was not noted on the execution", resources)
+            return
+        record.state.note.extra[QUARANTINE_NOTE_KEY] = deepcopy(
+            updated.note.get(QUARANTINE_NOTE_KEY)
+        )
+
+    def report_unsuccessful(self) -> None:
+        for op_id in self.engine.drain_unsuccessful():
+            self.errors.setdefault(op_id, self.engine.failure_reason(op_id))
+
+    def summary(self) -> V2RunSummary:
+        engine = self.engine
+        unsuccessful = ("failed", "blocked", "ambiguous")
+        return V2RunSummary(
+            status_counts=engine.counts(),
+            failed_ops=tuple(
+                op.op_id for op in engine.ops() if engine.status(op.op_id) in unsuccessful
+            ),
+            errors=dict(self.errors),
+            quarantined_resources=tuple(sorted(engine.tracker.quarantined)),
+            batches_executed=self.batches,
+            peak_concurrency=self.peak,
+            sessions_recreated=self.recreated,
+        )
+
+
+def _outputs(
+    op: TaskRun, task_cls: type[BaseTask], result: TaskExecutionResult
+) -> dict[ParamKey, Any]:
+    """The store values of an accepted V1 result, under the keys ``op`` was planned to
+    write; nothing for a measurement-only call."""
+    if not op.update_params:
+        return {}
+    found: dict[ParamKey, Any] = {}
+    for name, item in result.output_parameters.items():
+        value = _value(item)
+        if value is None or name not in task_cls.output_spec:
+            continue
+        for ref in output_refs(task_cls, name):
+            for key in resolve_param(op.sites[0], ref):
+                if key in op.writes:
+                    found[key] = value
+    return found

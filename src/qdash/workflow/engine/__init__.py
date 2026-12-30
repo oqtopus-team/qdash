@@ -31,11 +31,11 @@ The engine is organized into layers:
    - Protocol-based abstractions with MongoDB, filesystem, and in-memory
      implementations, used by both the API and the workflow
 
-6. **Workflow Core V2 bridge** (v2_bridge.py)
-   - Persists runs of the database-free V2 core (``qdash.workflow.v2``): a mandatory
-     commit sink writes the calibration state store, task history and provenance, and
-     artifact files before V2 stores a result; a best-effort observer records failures
-     and quarantine notes; sessions keep one V2 runner across executions
+6. **Workflow Core V2 driver** (v2_bridge.py, worker_pool.py)
+   - The database-free V2 core (``qdash.workflow.v2``) schedules; the driver runs each
+     admitted batch on the V1 ``TaskRunner`` above, so results are persisted exactly as in
+     V1, and keeps the scheduler's store in line with the calibration database
+   - Several non-conflicting batches may run at once on a worker pool
 
 7. **Backend Abstraction** (``qdash.workflow.backends``)
    - Lives outside the engine; the engine depends only on ``BaseBackend``

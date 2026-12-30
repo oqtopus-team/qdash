@@ -18,7 +18,11 @@ from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.state import TaskState
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from qdash.common.mux_mapping import MuxMapping
+    from qdash.repository.calibration_state import CalibrationStateStore
+    from qdash.workflow.engine.task.runner import BeforeRunStage
 
 logger = logging.getLogger(__name__)
 
@@ -89,6 +93,8 @@ class TaskRunContext:
         source_task_id: str | None = None,
         update_calibration_parameters: bool = True,
         mux_mapping: "MuxMapping | None" = None,
+        calibration_state: "CalibrationStateStore | None" = None,
+        before_run: "Callable[[BeforeRunStage], None] | None" = None,
     ) -> None:
         self.id = context_id or str(uuid.uuid4())
         self.username = username
@@ -116,6 +122,8 @@ class TaskRunContext:
             source_task_id=source_task_id,
             update_calibration_parameters=update_calibration_parameters,
             mux_mapping=mux_mapping,
+            calibration_state=calibration_state,
+            before_run=before_run,
         )
 
         # Initialize containers for coupling qids (only if state was not injected)
