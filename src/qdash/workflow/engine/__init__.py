@@ -31,11 +31,13 @@ The engine is organized into layers:
    - Protocol-based abstractions with MongoDB, filesystem, and in-memory
      implementations, used by both the API and the workflow
 
-6. **Workflow Core V2 driver** (v2_bridge.py, worker_pool.py)
+6. **Workflow Core V2 driver** (v2_bridge.py, v2_graph.py, v2_runner.py, worker_pool.py)
    - The database-free V2 core (``qdash.workflow.v2``) schedules; the driver runs each
      admitted batch on the V1 ``TaskRunner`` above, so results are persisted exactly as in
      V1, and keeps the scheduler's store in line with the calibration database
    - Several non-conflicting batches may run at once on a worker pool
+   - ``run_segments`` runs a spec's lowered segments in order, with barrier steps on the
+     step runtime
 
 7. **Backend Abstraction** (``qdash.workflow.backends``)
    - Lives outside the engine; the engine depends only on ``BaseBackend``
@@ -132,6 +134,9 @@ from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.state import TaskState
 from qdash.workflow.engine.task.types import TaskExecutionError
 
+# Workflow Core V2 segment runner
+from qdash.workflow.engine.v2_runner import SegmentOutcome, V2SegmentRunResult, run_segments
+
 __all__ = [
     "BOX_A",
     "BOX_B",
@@ -156,10 +161,13 @@ __all__ = [
     "OneQubitStageInfo",
     "OrderingContext",
     "R2ValidationError",
+    "SegmentOutcome",
     "TaskExecutionError",
     "TaskHistoryRecorder",
     "TaskResultProcessor",
     "TaskRunContext",
     "TaskRunner",
     "TaskState",
+    "V2SegmentRunResult",
+    "run_segments",
 ]

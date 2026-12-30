@@ -1,0 +1,520 @@
+"""A calibration spec's segments run in order on one V2 session, under their caps."""
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from typing_extensions import override
+
+from qdash.datamodel.calibration_spec import CalibrationSpec
+from qdash.repository.calibration_state import (
+    CalibrationTarget,
+    CalibrationWriteOptions,
+    InMemoryCalibrationStateStore,
+)
+from qdash.workflow.engine import run_segments
+from qdash.workflow.engine.v2_graph import (
+    BarrierSegment,
+    CalibrationSegment,
+    lower_calibration_spec,
+)
+from qdash.workflow.v2 import BatchPolicy, Engine, HardwareProfile, TaskCall, plan_from_steps
+from qdash.workflow.v2.engine import OpOutcome
+from qdash.workflow.v2.model import Batch
+
+from ..v2.fakes import FREQ, AmplitudeRunner, CheckAmplitude, CheckFreq, FakeBackend
+from ..v2.v2_helpers import line_device, op
+from .test_v2_bridge import (
+    CHIP,
+    PROJECT,
+    TASKS,
+    Recording,
+    Timed,
+    calibration,
+    disjoint_device,
+    eventually,
+    execution,
+    plan_of,
+    session,
+    stored,
+)
+from .test_v2_graph import TimedCR
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from pathlib import Path
+
+    from qdash.plugin_sdk import BaseBackend, RunResult
+    from qdash.workflow.engine import SegmentOutcome
+    from qdash.workflow.engine.v2_bridge import V2ExecutionSession
+    from qdash.workflow.engine.v2_graph import ExecutionSegment
+
+QUBITS = [str(q) for q in range(6)]
+
+
+class SlowRunner(AmplitudeRunner):
+    @override
+    def run(self, backend: Any, qids: list[str]) -> RunResult:
+        return _timed(backend, qids, lambda: super(SlowRunner, self).run(backend, qids))
+
+
+class Slow(CheckAmplitude):
+    """An amplitude check that may measure many qubits in one call, logging each one's
+    start and end."""
+
+    name = "Slow"
+
+    def __init__(self, params: dict[str, Any] | None = None) -> None:
+        super().__init__(params)
+        self._runner = SlowRunner()
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return _timed(backend, [qid], lambda: super(Slow, self).run(backend, qid))
+
+
+def _timed(backend: Any, qids: list[str], measure: Callable[[], RunResult]) -> RunResult:
+    assert isinstance(backend, FakeBackend)
+    backend.events.extend(("start", "slow", qid, time.monotonic()) for qid in qids)
+    time.sleep(0.05)
+    backend.events.extend(("end", "slow", qid, time.monotonic()) for qid in qids)
+    return measure()
+
+
+TASKS.update({"Slow": Slow, "TimedCR": TimedCR})
+
+
+def peak(events: list[tuple[Any, ...]]) -> int:
+    """The most ops measuring at once, from their logged starts and ends."""
+    current = highest = 0
+    for event in events:
+        if event[0] == "start":
+            current += 1
+            highest = max(highest, current)
+        elif event[0] == "end":
+            current -= 1
+    return highest
+
+
+def measuring(events: list[tuple[Any, ...]]) -> int:
+    """How many ops are still measuring after ``events``."""
+    return sum(1 for e in events if e[0] == "start") - sum(1 for e in events if e[0] == "end")
+
+
+def six_qubits(**values: float) -> InMemoryCalibrationStateStore:
+    store = InMemoryCalibrationStateStore()
+    for qid in QUBITS:
+        value = values.get(f"q{qid}", 5.0)
+        store.seed(CalibrationTarget(PROJECT, CHIP, qid, "qubit"), {FREQ: {"value": value}})
+    for coupling in ("0-1", "2-3", "4-5"):
+        store.seed(CalibrationTarget(PROJECT, CHIP, coupling, "coupling"), {})
+    return store
+
+
+def six_qubit_session(tmp_path: Path, **kwargs: Any) -> tuple[V2ExecutionSession, Recording]:
+    backend = Recording()
+    kwargs.setdefault("session_reuse", "safe")
+    kwargs.setdefault("max_workers", 4)
+    running, _ = session(
+        six_qubits(), tmp_path, backend=backend, device=line_device(6, mux_size=1),
+        profile=HardwareProfile("fake", max_batch_size=4), policy=BatchPolicy(), **kwargs,
+    )  # fmt: skip
+    return running, backend
+
+
+def parse(*steps: dict[str, Any]) -> CalibrationSpec:
+    return CalibrationSpec.model_validate(
+        {"spec_version": 3, "targets": {"qids": QUBITS}, "steps": list(steps)}
+    )
+
+
+def one_qubit(step_id: str, task: str, **fields: Any) -> dict[str, Any]:
+    return {"type": "OneQubit", "step_id": step_id, "tasks": [{"name": task}], **fields}
+
+
+def timed(step_id: str, step: int, **fields: Any) -> dict[str, Any]:
+    call = {"name": "Timed", "call_id": step_id, "run": {"step": step}}
+    return {"type": "OneQubit", "step_id": step_id, "tasks": [call], **fields}
+
+
+def two_qubit(step_id: str, **fields: Any) -> dict[str, Any]:
+    call = {"name": "TimedCR", "update_calibration_parameters": False}
+    return {"type": "TwoQubit", "step_id": step_id, "tasks": [call], **fields}
+
+
+def lower(
+    spec: CalibrationSpec, targets: dict[str, list[str]], backend: FakeBackend
+) -> tuple[ExecutionSegment, ...]:
+    return lower_calibration_spec(spec, step_targets=targets, task_registry=TASKS, backend=backend)
+
+
+def records(segment: CalibrationSegment) -> Any:
+    return execution(f"20261230-{segment.segment_id}")
+
+
+@pytest.mark.parametrize(("cap", "expected"), [(2, 2), (None, 6)], ids=["capped", "uncapped"])
+def test_no_more_ops_than_the_cap_measure_at_once(
+    tmp_path: Path, cap: int | None, expected: int
+) -> None:
+    running, backend = six_qubit_session(tmp_path)
+    [segment] = lower(parse(one_qubit("amp", "Slow")), {"amp": QUBITS}, backend)
+    assert isinstance(segment, CalibrationSegment)
+
+    summary = running.run(segment.plan, execution_record=execution(), max_concurrency=cap)
+
+    assert summary.status_counts == {"succeeded": 6} and summary.ok
+    assert peak(backend.events) == expected
+
+
+def test_a_fused_proposal_starts_as_far_as_the_cap_leaves_room() -> None:
+    ops = [op(f"a{i}", [str(i)]) for i in range(4)]
+    engine = Engine(
+        line_device(4, mux_size=1), HardwareProfile("p", max_batch_size=4), max_in_flight_ops=2
+    )
+    engine.submit(ops)
+    engine.admit(Batch("first", (ops[0],)), 0.0)
+
+    # One op runs and one slot is left: the four-op proposal starts one op, not none.
+    [second] = engine.dispatch(BatchPolicy(), 0.0)
+    assert second.op_ids == ("a1",)
+    assert engine.dispatch(BatchPolicy(), 0.0) == []
+    refused = engine.can_admit(Batch(engine.new_batch_id(), (ops[2],)), 0.0)
+    assert (refused.ok, refused.reason) == (False, "a2: in_flight_cap")
+
+    engine.complete_batch("first", {"a0": OpOutcome("succeeded")}, 1.0)
+    [third] = engine.dispatch(BatchPolicy(), 1.0)
+    assert third.op_ids == ("a2",)
+
+
+@pytest.mark.parametrize("cap", [0, -1, True, 1.5])
+def test_an_invalid_cap_is_refused_before_the_hardware(tmp_path: Path, cap: Any) -> None:
+    running, backend = six_qubit_session(tmp_path)
+    [segment] = lower(parse(one_qubit("amp", "Slow")), {"amp": QUBITS}, backend)
+    assert isinstance(segment, CalibrationSegment)
+
+    with pytest.raises(ValueError, match="max_concurrency must be an int of at least 1"):
+        running.run(segment.plan, execution_record=execution(), max_concurrency=cap)
+    with pytest.raises(ValueError, match="max_in_flight_ops must be an int of at least 1"):
+        Engine(line_device(1), HardwareProfile("p"), max_in_flight_ops=cap)
+
+    assert backend.events == []
+
+
+PIPELINE = parse(
+    {"type": "ConfigureAll"},
+    timed("sched", 1),
+    timed("seq", 2, execution_mode="sequential"),
+    timed("man", 3, execution_mode="manual", rounds=[["0", "2", "4"], ["1", "3", "5"]]),
+    {"type": "FilterByStatus", "step": "sched"},
+    two_qubit("cr_auto", max_parallel_ops=2),
+    two_qubit("cr_man", execution_mode="manual", rounds=[[["0", "1"], ["2", "3"]], [["4", "5"]]]),
+    one_qubit("batch", "CheckFreq", execution_mode="parallel_batch"),
+)
+PIPELINE_TARGETS = {
+    "sched": QUBITS,
+    "seq": ["0", "1", "2"],
+    "man": QUBITS,
+    "cr_auto": ["0-1", "2-3", "4-5"],
+    "cr_man": ["0-1", "2-3", "4-5"],
+}
+
+
+class Barriers:
+    """The step runtime of the barrier steps: logs each, and ConfigureAll writes the
+    calibration database as a hardware setup step may."""
+
+    def __init__(self, store: InMemoryCalibrationStateStore, backend: Recording) -> None:
+        self.store, self.backend = store, backend
+
+    def __call__(self, segment: BarrierSegment) -> str:
+        self.backend.events.append(("barrier", segment.node.key))
+        if segment.node.key == "configure_all":
+            options = CalibrationWriteOptions(username="bob", source="workflow")
+            target = CalibrationTarget(PROJECT, CHIP, "0", "qubit")
+            self.store.apply_parameters(target, {FREQ: {"value": 6.5, "unit": ""}}, options)
+            target = CalibrationTarget(PROJECT, CHIP, "2", "qubit")
+            self.store.apply_parameters(target, {"bias": {"value": 0.25, "unit": ""}}, options)
+        return f"ran {segment.node.key}"
+
+
+def test_a_whole_spec_runs_segment_after_segment(tmp_path: Path) -> None:
+    Timed.DELAYS.clear()
+    TimedCR.DELAYS.clear()
+    # Long enough that three independent couplings would all measure at once uncapped.
+    TimedCR.DELAYS.update(dict.fromkeys(["0-1", "2-3", "4-5"], 0.1))
+    store, backend, recreated = six_qubits(), Recording(), []
+    running, history = session(
+        store, tmp_path, backend=backend, device=line_device(6, mux_size=1),
+        profile=HardwareProfile("fake", max_batch_size=4), policy=BatchPolicy(),
+        max_workers=4, session_reuse="safe",
+        recreate=lambda _backend, fingerprint: recreated.append(fingerprint),
+    )  # fmt: skip
+    segments = lower(PIPELINE, PIPELINE_TARGETS, backend)
+    ends: list[tuple[str, int]] = []
+
+    def completed(_segment: ExecutionSegment, outcome: SegmentOutcome) -> None:
+        ends.append((outcome.segment_id, len(backend.events)))
+
+    result = run_segments(
+        segments,
+        running,
+        execution_factory=records,
+        barrier_runner=Barriers(store, backend),
+        on_segment_complete=completed,
+    )
+
+    assert [(o.segment_id, o.kind, o.step_ids) for o in result.outcomes] == [
+        ("configure_all", "barrier", ("configure_all",)),
+        ("segment-1", "calibration", ("sched", "seq", "man")),
+        ("filter_by_status", "barrier", ("filter_by_status",)),
+        ("segment-2", "calibration", ("cr_auto",)),
+        ("segment-3", "calibration", ("cr_man",)),
+        ("batch", "barrier", ("batch",)),
+    ]
+    assert result.ok and result.failed_segments == ()
+    assert result.outcomes[0].barrier_result == "ran configure_all"
+    assert result.outcomes[0].barrier_reason == "hardware_mode"
+    assert result.outcomes[2].barrier_reason == "transform"
+    # No op measures across a barrier, and each barrier runs in its place.
+    barriers = [
+        backend.events.index(("barrier", key))
+        for key in ("configure_all", "filter_by_status", "batch")
+    ]
+    assert barriers == sorted(barriers) and barriers[0] == 0
+    assert all(measuring(backend.events[:at]) == 0 for at in barriers)
+    first_cr = next(i for i, e in enumerate(backend.events) if e[:2] == ("start", "cr"))
+    assert first_cr > barriers[1]
+    bounds = dict(ends)
+    cr_events = backend.events[bounds["filter_by_status"] : bounds["segment-2"]]
+    assert peak(cr_events) == 2
+    summaries = {o.segment_id: o.summary for o in result.outcomes if o.summary is not None}
+    assert summaries["segment-2"] is not None and summaries["segment-2"].status_counts == {
+        "succeeded": 3
+    }
+    # The value ConfigureAll wrote is what the first segment measured from, and what the
+    # session's store holds for a parameter no op writes.
+    assert history.final("Timed", "0").input_parameters[FREQ].value == 6.5
+    bias = running.store.current(("2", "bias"))
+    assert bias is not None and bias.value == 0.25 and bias.source_op_id == "database"
+    # ConfigureAll set the hardware up: the first segment recreated the session.
+    first = summaries["segment-1"]
+    assert first is not None and first.sessions_recreated == 1
+    assert stored(store, "0")[FREQ]["value"] == 6.5
+
+
+@pytest.mark.parametrize(
+    ("reason", "recreations"),
+    [("transform", 0), ("hardware_mode", 1), ("explicit", 1)],
+)
+def test_only_a_barrier_that_may_set_the_hardware_up_recreates_the_session(
+    tmp_path: Path, reason: str, recreations: int
+) -> None:
+    store, backend, recreated = six_qubits(), Recording(), []
+    running, _ = session(
+        store, tmp_path, backend=backend, device=line_device(6, mux_size=1),
+        session_reuse="safe", recreate=lambda _b, fingerprint: recreated.append(fingerprint),
+    )  # fmt: skip
+    spec = parse(timed("s1", 1), {"type": "FilterByStatus", "step": "s1"}, timed("s2", 2))
+    first, barrier, second = lower(spec, {"s1": QUBITS, "s2": QUBITS}, backend)
+    assert isinstance(barrier, BarrierSegment) and barrier.reason == "transform"
+
+    result = run_segments(
+        [first, replace(barrier, reason=reason), second],
+        running,
+        execution_factory=records,
+        barrier_runner=lambda _segment: None,
+    )
+
+    summaries = [o.summary for o in result.outcomes if o.summary is not None]
+    assert [s.sessions_recreated for s in summaries] == [0, recreations]
+    assert len(recreated) == recreations
+
+
+def test_a_barrier_without_a_runner_is_refused_before_anything_runs(tmp_path: Path) -> None:
+    running, backend = six_qubit_session(tmp_path)
+    segments = lower(PIPELINE, PIPELINE_TARGETS, backend)
+    made: list[str] = []
+
+    def factory(segment: CalibrationSegment) -> Any:
+        made.append(segment.segment_id)
+        return records(segment)
+
+    # The calibration segment before the first barrier does not run either.
+    assert isinstance(segments[1], CalibrationSegment)
+    with pytest.raises(ValueError, match="'filter_by_status' is a transform barrier"):
+        run_segments(segments[1:], running, execution_factory=factory)
+
+    assert made == [] and backend.events == []
+
+
+def test_an_invalid_segment_cap_is_refused_before_anything_runs(tmp_path: Path) -> None:
+    running, backend = six_qubit_session(tmp_path)
+    first, *_ = (
+        s for s in lower(PIPELINE, PIPELINE_TARGETS, backend) if isinstance(s, CalibrationSegment)
+    )
+    broken = replace(first, segment_id="broken", max_concurrency=0)
+
+    with pytest.raises(ValueError, match="broken: max_concurrency must be an int of at least 1"):
+        run_segments([first, broken], running, execution_factory=records)
+
+    assert backend.events == []
+
+
+@pytest.mark.parametrize("failing", ["barrier", "factory"])
+def test_a_raising_segment_stops_the_run(tmp_path: Path, failing: str) -> None:
+    running, backend = six_qubit_session(tmp_path)
+    spec = parse(timed("s1", 1), {"type": "ConfigureAll"}, timed("s2", 2))
+    segments = lower(spec, {"s1": QUBITS, "s2": QUBITS}, backend)
+    made: list[str] = []
+
+    def factory(segment: CalibrationSegment) -> Any:
+        made.append(segment.segment_id)
+        if failing == "factory" and segment.segment_id == "segment-2":
+            raise RuntimeError("no execution record")
+        return records(segment)
+
+    def barrier(_segment: BarrierSegment) -> None:
+        if failing == "barrier":
+            raise RuntimeError("box unreachable")
+
+    with pytest.raises(RuntimeError, match=r"box unreachable|no execution record"):
+        run_segments(segments, running, execution_factory=factory, barrier_runner=barrier)
+
+    assert made == (["segment-1"] if failing == "barrier" else ["segment-1", "segment-2"])
+    assert not [e for e in backend.events if e[:2] == ("start", 2)]
+    # The barrier may have touched the hardware even though it raised.
+    assert running.freshness.invalidated
+
+
+def test_a_segment_with_ops_left_unrun_is_not_ok(tmp_path: Path) -> None:
+    running, backend = six_qubit_session(tmp_path)
+    # Qubit 0's drive line was quarantined by an earlier run: its op can never start.
+    running.quarantined.add("drive:0")
+    [segment] = lower(parse(timed("s", 1)), {"s": ["0", "1"]}, backend)
+    assert isinstance(segment, CalibrationSegment)
+
+    result = run_segments([segment], running, execution_factory=records)
+
+    [outcome] = result.outcomes
+    summary = outcome.summary
+    assert summary is not None
+    assert summary.status_counts == {"succeeded": 1, "ready": 1}
+    assert summary.failed_ops == () and not summary.ok
+    assert not result.ok and result.failed_segments == ("segment-1",)
+
+
+def test_ops_the_host_cannot_fit_leave_the_segment_not_ok(tmp_path: Path) -> None:
+    running, _ = session(
+        six_qubits(), tmp_path, device=line_device(6, mux_size=1),
+        profile=HardwareProfile("fake", memory_mib_per_target=2.0, memory_budget_mib=1.0),
+    )  # fmt: skip
+    plan = plan_of(("s", ["0"], [TaskCall("CheckFreq")]))
+    segment = CalibrationSegment("segment-1", (), plan)
+
+    result = run_segments([segment], running, execution_factory=records)
+
+    summary = result.outcomes[0].summary
+    assert summary is not None and summary.batches_executed == 0
+    assert summary.failed_ops == () and "succeeded" not in summary.status_counts
+    assert not summary.ok and not result.ok and result.failed_segments == ("segment-1",)
+
+
+def test_an_empty_segment_is_ok(tmp_path: Path) -> None:
+    running, backend = six_qubit_session(tmp_path)
+    segment = CalibrationSegment("segment-1", (), plan_from_steps([], TASKS, name="empty"))
+
+    result = run_segments([segment], running, execution_factory=records)
+
+    summary = result.outcomes[0].summary
+    assert summary is not None and summary.status_counts == {} and summary.ok
+    assert result.ok and backend.events == []
+
+
+@pytest.mark.parametrize("reason", ["hardware_mode", "explicit"])
+def test_no_barrier_sets_the_hardware_up_while_abandoned_workers_still_measure(
+    tmp_path: Path, reason: str
+) -> None:
+    measuring, release = threading.Event(), threading.Event()
+
+    class Held(CheckFreq):
+        """Measures until the test lets it finish."""
+
+        name = "Held"
+
+        @override
+        def run(self, backend: BaseBackend, qid: str) -> RunResult:
+            measuring.set()
+            assert release.wait(timeout=5.0)
+            return super().run(backend, qid)
+
+    class Stops(CheckFreq):
+        """The operator stops the run once the other worker is measuring."""
+
+        name = "Stops"
+
+        @override
+        def run(self, backend: BaseBackend, qid: str) -> RunResult:
+            assert measuring.wait(timeout=5.0)
+            raise KeyboardInterrupt
+
+    TASKS.update({"Held": Held, "Stops": Stops})
+    backend = Recording()
+    running, _ = session(
+        calibration(q0=5.0, q2=5.0), tmp_path, backend=backend, device=disjoint_device(),
+        max_workers=2, session_reuse="safe",
+    )  # fmt: skip
+    interrupted = plan_of(
+        ("held", ["0"], [TaskCall("Held", update_params=False)]),
+        ("stop", ["2"], [TaskCall("Stops", update_params=False)]),
+    )
+    with pytest.raises(KeyboardInterrupt):
+        running.run(interrupted, execution_record=execution())
+    spec = parse({"type": "ConfigureAll"}, timed("s", 1))
+    barrier, segment = lower(spec, {"s": ["2"]}, backend)
+    assert isinstance(barrier, BarrierSegment) and isinstance(segment, CalibrationSegment)
+    segments = [replace(barrier, reason=reason), segment]
+    ran: list[str] = []
+
+    def setup(step: BarrierSegment) -> None:
+        ran.append(step.node.key)
+
+    try:
+        with pytest.raises(RuntimeError, match=r"abandoned workers .* still finishing"):
+            run_segments(segments, running, execution_factory=records, barrier_runner=setup)
+        assert ran == []
+    finally:
+        release.set()
+
+    eventually(lambda: not running._unfinished)
+    # The interrupted measurement quarantined its target until an operator checked it.
+    for resource in sorted(running.quarantined):
+        running.release_quarantine(resource)
+    result = run_segments(segments, running, execution_factory=records, barrier_runner=setup)
+    assert ran == ["configure_all"] and result.ok
+
+
+def test_a_barrier_after_a_segment_waits_for_abandoned_workers(tmp_path: Path) -> None:
+    running, backend = six_qubit_session(tmp_path)
+    segments = lower(parse(timed("s", 1), {"type": "ConfigureAll"}), {"s": ["0"]}, backend)
+    ran: list[str] = []
+
+    def completed(segment: ExecutionSegment, _outcome: SegmentOutcome) -> None:
+        if isinstance(segment, CalibrationSegment):
+            # As if a worker of this segment were still measuring after an interrupt.
+            running._unfinished = 1
+
+    with pytest.raises(RuntimeError, match="abandoned workers"):
+        run_segments(
+            segments,
+            running,
+            execution_factory=records,
+            barrier_runner=lambda b: ran.append(b.node.key),
+            on_segment_complete=completed,
+        )
+
+    assert ran == []
+    assert [e for e in backend.events if e[0] == "start"]

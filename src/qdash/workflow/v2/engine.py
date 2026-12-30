@@ -78,7 +78,9 @@ IN_FLIGHT: frozenset[str] = frozenset({"running"})
 _NEW_HOLDER = "#new"
 """Holder used to check claims for a batch not admitted yet; never generated."""
 _EPS = 1e-9
-_BATCH_BOUND = frozenset({"batch_full", "incompatible", "not_fusable", "same_qubit", "stale_input"})
+_BATCH_BOUND = frozenset(
+    {"batch_full", "in_flight_cap", "incompatible", "not_fusable", "same_qubit", "stale_input"}
+)
 """Refusals that depend on the batch an op would join: alone or in another, it may start.
 Every other refusal holds for the rest of a dispatch, whose admissions only take more."""
 
@@ -420,6 +422,9 @@ class Engine:
     and each dispatch offers its policy one mode at a time: while a batch runs, its mode;
     with nothing running, the last mode first, and another mode only when none of its ops
     can start (see :meth:`_mode_phases`).
+
+    ``max_in_flight_ops`` caps how many ops run at once, over every running batch: a
+    proposal larger than the room left starts as far as it fits.
     """
 
     def __init__(
@@ -432,7 +437,10 @@ class Engine:
         max_attempts: int = 3,
         max_events: int | None = None,
         serial_modes: bool = False,
+        max_in_flight_ops: int | None = None,
     ) -> None:
+        check_limit("max_in_flight_ops", max_in_flight_ops)
+        self.max_in_flight_ops = max_in_flight_ops
         self.device = device
         self.profile = profile
         self.store = store if store is not None else ParamStore()
@@ -719,6 +727,8 @@ class Engine:
             return "mode_mismatch"
         if op.op_id in candidate.ids:
             return "duplicate"
+        if self._at_cap(candidate):
+            return "in_flight_cap"
         if candidate.ops:
             if len(candidate.ops) >= self.profile.max_batch_size:
                 return "batch_full"
@@ -764,6 +774,11 @@ class Engine:
         )
         return None
 
+    def _at_cap(self, candidate: _Candidate) -> bool:
+        """Whether one more op in ``candidate`` would run more than ``max_in_flight_ops``."""
+        cap = self.max_in_flight_ops
+        return cap is not None and len(self._flying) + len(candidate.ops) >= cap
+
     def _check(
         self, ops: Iterable[TaskRun], batch_id: str, mode: str, now: float, *, strict: bool
     ) -> tuple[_Candidate, str | None]:
@@ -775,7 +790,8 @@ class Engine:
         candidate = _Candidate(batch_id, mode)
         try:
             for op in ops:
-                if not strict and len(candidate.ops) >= self.profile.max_batch_size:
+                full = len(candidate.ops) >= self.profile.max_batch_size
+                if not strict and (full or self._at_cap(candidate)):
                     break
                 reason = self._place(candidate, op, now)
                 if reason is None:

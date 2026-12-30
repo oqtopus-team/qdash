@@ -27,7 +27,7 @@ import time
 from collections import deque
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 
 from pydantic import BaseModel
@@ -53,7 +53,7 @@ from qdash.workflow.v2 import (
 )
 from qdash.workflow.v2.adapter import output_refs
 from qdash.workflow.v2.engine import UNSUCCESSFUL, OpOutcome
-from qdash.workflow.v2.model import content_key
+from qdash.workflow.v2.model import check_limit, content_key
 from qdash.workflow.v2.plan import resolve_param
 
 if TYPE_CHECKING:
@@ -343,15 +343,19 @@ class SessionFreshness:
     the current one, which is then recreated. Under ``safe``, a batch shares the session,
     also with batches still running, while it needs the same :class:`SessionFingerprint`
     and no batch on it failed or left the device in an unknown state; otherwise it waits
-    for the session to be free and recreates it.
+    for the session to be free and recreates it. After :meth:`invalidate`, the next batch
+    recreates it whatever the policy, the first batch too.
     """
 
     policy: SessionReusePolicy = "none"
     hardware_sync_params: tuple[str, ...] = ("control_frequency", "readout_frequency")
     active: SessionFingerprint | None = field(default=None, init=False)
     spoiled: bool = field(default=False, init=False)
+    invalidated: bool = field(default=False, init=False)
 
     def admits(self, fingerprint: SessionFingerprint) -> bool:
+        if self.invalidated:
+            return False
         if self.active is None:
             return True
         return self.policy == "safe" and not self.spoiled and fingerprint == self.active
@@ -361,10 +365,14 @@ class SessionFreshness:
             self.active = fingerprint
 
     def recreated(self, fingerprint: SessionFingerprint) -> None:
-        self.active, self.spoiled = fingerprint, False
+        self.active, self.spoiled, self.invalidated = fingerprint, False, False
 
     def spoil(self) -> None:
         self.spoiled = True
+
+    def invalidate(self) -> None:
+        """The hardware was set up outside the session (by a barrier step, say)."""
+        self.invalidated = True
 
 
 def _recreate(backend: BaseBackend, fingerprint: SessionFingerprint) -> None:
@@ -388,6 +396,12 @@ class V2RunSummary:
     batches_executed: int
     peak_concurrency: int
     sessions_recreated: int
+
+    @property
+    def ok(self) -> bool:
+        """Whether every op succeeded: none failed, and none was left unrun (an op whose
+        resources were quarantined, say, stays ready)."""
+        return not self.failed_ops and all(status == "succeeded" for status in self.status_counts)
 
 
 class V2ExecutionSession:
@@ -619,7 +633,13 @@ class V2ExecutionSession:
         self.last_revisions[key] = (True, revision)
         self.last_units[key] = unit
 
-    def _check(self, plan: CalibrationPlan, execution_record: ExecutionRecord) -> None:
+    def _check(
+        self,
+        plan: CalibrationPlan,
+        execution_record: ExecutionRecord,
+        max_concurrency: int | None,
+    ) -> None:
+        check_limit("max_concurrency", max_concurrency)
         validate_plan(plan, self.task_registry)
         if execution_record.chip_id != self.chip_id:
             raise ValueError(
@@ -641,33 +661,64 @@ class V2ExecutionSession:
                     "them with update_params=False to measure only)"
                 )
 
-    def run(self, plan: CalibrationPlan, *, execution_record: ExecutionRecord) -> V2RunSummary:
-        """Run ``plan`` and persist it on ``execution_record`` through V1's task runner.
-
-        The execution's lifecycle (``start``, ``complete``, ``fail``) stays with the caller.
+    def ensure_idle(self) -> None:
+        """Refuse to go on while workers of an interrupted run may still be measuring:
+        nothing may run on the hardware, nor set it up, until they finished.
 
         Raises:
-            ValueError: The plan cannot run (see :func:`validate_plan`), or the execution is
-                on another chip or in another project than the session, or has no project
-                and the plan publishes calibration. Nothing reaches the hardware then.
+            RuntimeError: Abandoned workers are still finishing.
         """
         with self._unfinished_lock:
             if self._unfinished:
                 raise RuntimeError("abandoned workers from an interrupted run are still finishing")
-        self._check(plan, execution_record)
+
+    def invalidate_hardware_session(self) -> None:
+        """Make the next batch recreate the backend's session: the hardware was set up
+        outside the session (a ConfigureAll, a hardware-mode step), so its configuration
+        is no longer the one the session holds."""
+        self.freshness.invalidate()
+
+    def run(
+        self,
+        plan: CalibrationPlan,
+        *,
+        execution_record: ExecutionRecord,
+        max_concurrency: int | None = None,
+    ) -> V2RunSummary:
+        """Run ``plan`` and persist it on ``execution_record`` through V1's task runner.
+
+        The execution's lifecycle (``start``, ``complete``, ``fail``) stays with the caller.
+        ``max_concurrency`` caps how many ops run at once, over every batch and worker.
+
+        Raises:
+            ValueError: The plan cannot run (see :func:`validate_plan`), or the execution is
+                on another chip or in another project than the session, or has no project
+                and the plan publishes calibration, or ``max_concurrency`` is not ``None``
+                or an int of at least 1. Nothing reaches the hardware then.
+            RuntimeError: Workers of an interrupted run are still finishing (see
+                :meth:`ensure_idle`).
+        """
+        self.ensure_idle()
+        self._check(plan, execution_record, max_concurrency)
         project_id = execution_record.project_id
         self._bound, self._project = True, project_id
         targets = {site for op in plan.ops for site in (*op.qubits, *op.sites)}
         if project_id is not None:
             self.sync(project_id, self._tracked | targets)
+        profile, workers = self.profile, self.max_workers
+        if max_concurrency is not None:
+            batch_size = min(profile.max_batch_size, max_concurrency)
+            profile = replace(profile, max_batch_size=batch_size)
+            workers = min(workers, max_concurrency)
         engine = Engine(
             self.device,
-            self.profile,
+            profile,
             store=self.store,
             crosstalk=self.crosstalk,
             max_events=10_000,
             # One backend session serves the whole chip in one mode at a time.
             serial_modes=True,
+            max_in_flight_ops=max_concurrency,
         )
         engine.tracker.quarantined.update(self.quarantined)
         self.engine = engine
@@ -676,7 +727,7 @@ class V2ExecutionSession:
         provider = StoreCalibrationDataProvider(
             self.state_store, project_id, self.chip_id, self.task_result_provider
         )
-        driver = _Driver(self, engine, execution_record, sorted(targets), provider)
+        driver = _Driver(self, engine, execution_record, sorted(targets), provider, workers)
 
         def restore() -> None:
             if previous is not None:
@@ -874,6 +925,7 @@ class _Driver:
         record: ExecutionRecord,
         targets: Sequence[str],
         provider: StoreCalibrationDataProvider,
+        workers: int,
     ) -> None:
         self.session = session
         self.engine = engine
@@ -883,7 +935,7 @@ class _Driver:
         sync = session.freshness.hardware_sync_params
         self.hw_sync_keys = tuple((site, name) for site in self.targets for name in sync)
         """The hardware settings of every target, which configure the backend session."""
-        self.pool: WorkerPool[_Done] = WorkerPool(session.max_workers, session.executor)
+        self.pool: WorkerPool[_Done] = WorkerPool(workers, session.executor)
         self.admitted: deque[_Job] = deque()
         self.running: dict[Future[_Done], _Job] = {}
         self.cancellation = _Cancellation()
@@ -1148,7 +1200,7 @@ class _Driver:
                 backend=self.record.backend,
                 qids=self.record.qids,
             )
-            if session.max_workers > 1
+            if self.pool.max_workers > 1
             else self.record
         )
         job = _Job(batch, session.task_registry[first.task_name], context, record, writes)
