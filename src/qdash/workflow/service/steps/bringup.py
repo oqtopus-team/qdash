@@ -18,7 +18,8 @@ from typing_extensions import override
 
 from qdash.datamodel.calibration_spec import BRINGUP_METRICS
 from qdash.datamodel.one_qubit_execution_mode import (
-    OneQubitExecutionMode,
+    BringUpExecutionMode,
+    scheduled_one_qubit_mode,
     validate_max_parallel_workers,
     validate_one_qubit_execution_mode,
 )
@@ -99,7 +100,7 @@ class BringUp(CalibrationStep):
         ])
     """
 
-    execution_mode: OneQubitExecutionMode = "parallel_by_mux"
+    execution_mode: BringUpExecutionMode = "parallel_by_mux"
     tasks: list[TaskCall] = field(default_factory=lambda: list(BRINGUP_TASKS))
     resonator_assignment_order: list[int] | None = None
     continue_on_failure: bool = False
@@ -108,7 +109,10 @@ class BringUp(CalibrationStep):
     step_metrics: ClassVar[tuple[str, ...]] = BRINGUP_METRICS
 
     def __post_init__(self) -> None:
-        self.execution_mode = validate_one_qubit_execution_mode(self.execution_mode)
+        # "auto" is the scheduler's choice, which this runtime makes as parallel_by_mux.
+        self.execution_mode = validate_one_qubit_execution_mode(
+            scheduled_one_qubit_mode(self.execution_mode, default="parallel_by_mux")
+        )
         self.max_parallel_workers = validate_max_parallel_workers(
             self.execution_mode, self.max_parallel_workers, step=self.name
         )

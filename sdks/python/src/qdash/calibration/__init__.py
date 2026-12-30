@@ -66,6 +66,8 @@ from qdash.calibration.targets import (
     CouplingTargets,
     MuxTargets,
     QubitTargets,
+    resolve_targets,
+    targets_from_rounds,
 )
 
 __all__ = [
@@ -93,8 +95,10 @@ __all__ = [
     "TwoQubit",
     "TwoQubitExecutionMode",
     "calibration_spec",
+    "resolve_targets",
     "step_spec",
     "sweep",
+    "targets_from_rounds",
     "targets_spec",
 ]
 

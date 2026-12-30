@@ -41,7 +41,7 @@ def test_validate_accepts_every_canonical_mode(mode: str) -> None:
 def test_scheduled_modes_exclude_manual_which_only_steps_accept() -> None:
     # Templates and BringUp take the scheduled modes; manual needs rounds on a step.
     assert "manual" not in ONE_QUBIT_EXECUTION_MODES
-    assert (*ONE_QUBIT_EXECUTION_MODES, "manual") == ONE_QUBIT_STEP_EXECUTION_MODES
+    assert (*ONE_QUBIT_EXECUTION_MODES, "manual", "auto") == ONE_QUBIT_STEP_EXECUTION_MODES
     with pytest.raises(ValueError, match="Unknown execution_mode 'manual'"):
         validate_one_qubit_execution_mode("manual")
 

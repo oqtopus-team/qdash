@@ -55,11 +55,17 @@ another); ``simultaneous_spectroscopy`` keeps its own batch schedule, and
     them before any qubit runs. Only calibration steps accept ``manual``
     (:data:`OneQubitStepExecutionMode`); flow templates and ``BringUp`` take the
     scheduled modes of :data:`OneQubitExecutionMode`.
+
+``auto``
+    Leave the order to the scheduler. Workflow Core V2 runs the targets as soon as their
+    data and hardware allow; the V1 step runtime runs ``OneQubit`` as ``parallel_by_round``
+    and ``BringUp`` as ``parallel_by_mux`` (:func:`scheduled_one_qubit_mode`). A step that
+    lists ``rounds`` with ``auto``, or without a mode, runs them as ``manual``.
 """
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import Final, Literal
 
 OneQubitExecutionMode = Literal[
     "parallel_by_round",
@@ -78,6 +84,24 @@ ONE_QUBIT_EXECUTION_MODES: tuple[OneQubitExecutionMode, ...] = (
 )
 
 
+AUTO_EXECUTION_MODE: Final = "auto"
+"""The mode that leaves a step's order to the scheduler."""
+
+BringUpExecutionMode = Literal[
+    "parallel_by_round",
+    "parallel_by_mux",
+    "simultaneous_spectroscopy",
+    "sequential",
+    "parallel_batch",
+    "auto",
+]
+"""Modes of the ``BringUp`` step: the scheduled modes and ``auto``."""
+
+BRING_UP_EXECUTION_MODES: tuple[BringUpExecutionMode, ...] = (
+    *ONE_QUBIT_EXECUTION_MODES,
+    "auto",
+)
+
 OneQubitStepExecutionMode = Literal[
     "parallel_by_round",
     "parallel_by_mux",
@@ -85,13 +109,20 @@ OneQubitStepExecutionMode = Literal[
     "sequential",
     "parallel_batch",
     "manual",
+    "auto",
 ]
 """Modes of the ``OneQubit`` step."""
 
 ONE_QUBIT_STEP_EXECUTION_MODES: tuple[OneQubitStepExecutionMode, ...] = (
     *ONE_QUBIT_EXECUTION_MODES,
     "manual",
+    "auto",
 )
+
+
+def scheduled_one_qubit_mode(mode: str, *, default: OneQubitExecutionMode) -> str:
+    """The mode the V1 step runtime runs ``mode`` in: ``auto`` is the step's ``default``."""
+    return default if mode == AUTO_EXECUTION_MODE else mode
 
 
 def validate_one_qubit_execution_mode(value: object) -> OneQubitExecutionMode:

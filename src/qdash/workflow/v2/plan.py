@@ -97,6 +97,10 @@ class TaskCall:
     ttl_s: float | None = None
     # Keyword-only and last, so positional calls written before it bind as they did.
     run_defaults: Mapping[str, Any] | None = field(default=None, kw_only=True)
+    fusable: bool = field(default=True, kw_only=True)
+    """``False`` keeps each of the call's ops in a hardware call of its own (a step's
+    ``batch=False``), whatever its task supports; ops on independent hardware still run
+    at once."""
 
     def __post_init__(self) -> None:
         check_ttl(self.ttl_s, f"call {self.resolved_call_id!r}")
@@ -340,7 +344,7 @@ def _lower(
         after=after,
         # Input overrides apply per call on the single-target path; a fused batch runner
         # resolves its own inputs and would silently ignore them.
-        fusable=spec.fusable and len(call.input or {}) == 0,
+        fusable=spec.fusable and call.fusable and len(call.input or {}) == 0,
         optional_writes=writes if spec.outputs_optional else frozenset(),
         alternatives=alternatives,
         update_params=call.update_params,

@@ -13,12 +13,20 @@ export interface OneQubitStep {
     step_id?: (string | null) | undefined;
     /** Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Put a {"name": "Configure"} call first to configure each qubit before its tasks. */
     tasks: QDashApi.TaskCall[];
-    /** Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written. */
+    /** Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_round). */
     execution_mode?: QDashApi.OneQubitStepExecutionMode | undefined;
-    /** Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [["0", "8"], ["1", "9"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped. */
+    /** Required with execution_mode manual, which listing them with the mode omitted or auto selects, and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [["0", "8"], ["1", "9"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped. */
     rounds?: (string[][] | null) | undefined;
     /** Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call. */
     continue_on_failure?: boolean | undefined;
     /** parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value. */
     max_parallel_workers?: (number | null) | undefined;
+    /** Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds. */
+    scheduler?: (string | null) | undefined;
+    /** Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds. */
+    scheduler_options?: (Record<string, unknown> | null) | undefined;
+    /** Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition. */
+    batch?: (boolean | null) | undefined;
+    /** The most of the step's targets that run at once under Workflow Core V2. Omitted: as many as the hardware allows. Rejected with manual rounds and with max_parallel_workers. */
+    max_parallel_ops?: (number | null) | undefined;
 }

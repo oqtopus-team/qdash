@@ -15,7 +15,7 @@ own name), on the qubit its ``qid_role`` names, as V1 publishes it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
@@ -256,6 +256,11 @@ class StepPlanInput:
     ``priorities`` and ``batch_hints`` give each target's ops a soft dispatch priority and
     batch affinity (see ``TaskRun.priority`` and ``TaskRun.batch_hint``); neither ever
     makes an op wait.
+
+    ``batch`` controls native batching: ``None`` leaves it to each task; ``False`` keeps
+    every op in a hardware call of its own (ops on independent hardware still run at once);
+    ``True`` requires every call to be batchable (a task with batch execution and no input
+    overrides) and hints the step's targets into shared calls where a planner gave none.
     """
 
     step_id: str
@@ -268,6 +273,7 @@ class StepPlanInput:
     rounds: tuple[tuple[str, ...], ...] | None = None
     priorities: Mapping[str, int] | None = None
     batch_hints: Mapping[str, str] | None = None
+    batch: bool | None = None
 
 
 def _step_specs(
@@ -299,6 +305,19 @@ def _step_specs(
         if task_cls.task_type != expected:
             raise ValueError(f"{call.name} is a {task_cls.task_type} task, targets are {kind}s")
         specs[call.name] = task_spec_from_base_task(task_cls, mode=_mode(backend, call.name))
+    if step.batch is False:
+        v2_calls = [replace(call, fusable=False) for call in v2_calls]
+    elif step.batch is True:
+        for call in v2_calls:
+            if not specs[call.name].fusable:
+                raise ValueError(
+                    f"step {step.step_id!r}: batch=true, but {call.name} has no batch execution"
+                )
+            if len(call.input or {}) > 0:
+                raise ValueError(
+                    f"step {step.step_id!r}: batch=true, but call {call.resolved_call_id!r} "
+                    "overrides inputs, which run per target"
+                )
     return v2_calls, specs
 
 
@@ -342,6 +361,9 @@ def plan_from_steps(
         if has_ops and before is not None:
             builder.barrier(on_failure=before)
         ranks, hints = step.priorities, step.batch_hints
+        if step.batch is True:
+            # One shared hint asks the targets into one call; a planner's own hints win.
+            hints = dict.fromkeys(step.targets, f"batch:{step.step_id}") | dict(hints or {})
         if step.rounds is None:
             builder.add_sites(
                 step.step_id, step.targets, calls, priorities=ranks, batch_hints=hints

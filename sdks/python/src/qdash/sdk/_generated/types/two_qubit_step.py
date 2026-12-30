@@ -29,7 +29,7 @@ class TwoQubitStep(UniversalBaseModel):
 
     execution_mode: typing.Optional[TwoQubitStepExecutionMode] = pydantic.Field(default=None)
     """
-    automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.
+    automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 asks the step's target planner (the V1 step runtime runs automatic).
     """
 
     rounds: typing.Optional[typing.List[typing.List[typing.List[str]]]] = pydantic.Field(default=None)
@@ -45,6 +45,26 @@ class TwoQubitStep(UniversalBaseModel):
     continue_on_failure: typing.Optional[bool] = pydantic.Field(default=None)
     """
     Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
+    """
+
+    scheduler: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
+    """
+
+    scheduler_options: typing.Optional[typing.Dict[str, typing.Any]] = pydantic.Field(default=None)
+    """
+    Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
+    """
+
+    batch: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition.
+    """
+
+    targets_from: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, scheduler_options and manual rounds.
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

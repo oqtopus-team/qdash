@@ -234,3 +234,63 @@ def test_an_sdk_without_target_planning_loads_the_plugin_without_its_planner(
         monkeypatch.undo()
         importlib.reload(plugin_module)
     assert [scheduler.name for scheduler in plugin_module.PLUGIN.schedulers] == ["qm-cluster"]
+
+
+def test_a_qm_spec_lowers_and_previews_with_the_backend_s_planner() -> None:
+    from qdash.datamodel.calibration_spec import CalibrationSpec
+    from qdash.workflow.engine.v2_graph import (
+        CalibrationSegment,
+        PlanningContext,
+        lower_calibration_spec,
+        preview_spec_target_plans,
+    )
+    from qdash_qm.tasks.one_qubit_coarse import CheckRabi
+
+    spec = CalibrationSpec.model_validate(
+        {
+            "spec_version": 3,
+            "targets": {"qids": list(QUBITS)},
+            "steps": [
+                {
+                    "type": "OneQubit",
+                    "step_id": "rabi",
+                    "tasks": [{"name": "CheckRabi"}],
+                    "execution_mode": "auto",
+                },
+                {
+                    "type": "TwoQubit",
+                    "step_id": "cr",
+                    "tasks": [{"name": "CheckCR"}],
+                    "execution_mode": "auto",
+                    "scheduler_options": {"frequency_groups": {"1-2": 0}},
+                },
+            ],
+        }
+    )
+    # No MUX: the QM backend's default planner hints by controller and FEM.
+    planning = PlanningContext(
+        chip_id="qm-chip",
+        candidate_qids=frozenset(QUBITS) - {"3"},
+        topology=TOPOLOGY,
+        wiring=WIRING,
+        backend=QMBackend,
+    )
+
+    plans = preview_spec_target_plans(spec, planning=planning, step_targets={"rabi": QUBITS})
+
+    assert plans["rabi"].selected_targets == ("0", "1", "2")
+    assert plans["rabi"].excluded == (ExcludedTarget("3", "qubits ['3'] are no longer candidates"),)
+    assert plans["cr"].selected_targets == ("1-2", "0-1")
+    assert dict(plans["cr"].batch_hints) == {"0-1": "qm:con1/1", "1-2": "qm:con1/1+con1/2"}
+    only_rabi = CalibrationSpec.model_validate(
+        {**spec.model_dump(mode="json"), "steps": [spec.model_dump(mode="json")["steps"][0]]}
+    )
+    [segment] = lower_calibration_spec(
+        only_rabi,
+        step_targets={"rabi": QUBITS},
+        task_registry={"CheckRabi": CheckRabi},
+        planning=planning,
+    )
+    assert isinstance(segment, CalibrationSegment)
+    hints = {op.sites[0]: op.batch_hint for op in segment.plan.ops}
+    assert hints == {"0": "qm:con1/1", "1": "qm:con1/1", "2": "qm:con1/2"}

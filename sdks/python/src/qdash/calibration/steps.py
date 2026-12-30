@@ -16,9 +16,18 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StrictInt, field_validator, model_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    field_validator,
+    model_validator,
+)
 
 from qdash.calibration._task_call import CALL_ID_PATTERN, TaskCall
+from qdash.calibration.targets import ordered_rounds
 
 __all__ = [
     "DEFAULT_MAX_PARALLEL_OPS",
@@ -38,6 +47,8 @@ __all__ = [
 ]
 
 STEP_ID_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
+SCHEDULER_PATTERN = r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
+_HARDWARE_BATCH_MODES = frozenset({"parallel_batch", "simultaneous_spectroscopy"})
 
 OneQubitExecutionMode = Literal[
     "parallel_by_round",
@@ -45,8 +56,10 @@ OneQubitExecutionMode = Literal[
     "simultaneous_spectroscopy",
     "sequential",
     "parallel_batch",
+    "auto",
 ]
-"""Modes of ``BringUp``; it has no manual rounds."""
+"""Modes of ``BringUp``; it has no manual rounds. ``"auto"`` leaves the order to the
+scheduler."""
 
 OneQubitStepExecutionMode = Literal[
     "parallel_by_round",
@@ -55,10 +68,12 @@ OneQubitStepExecutionMode = Literal[
     "sequential",
     "parallel_batch",
     "manual",
+    "auto",
 ]
-"""Modes of ``OneQubit``."""
+"""Modes of ``OneQubit``. Listing ``rounds`` with the mode unset or ``"auto"`` means
+``"manual"``."""
 
-TwoQubitExecutionMode = Literal["automatic", "manual"]
+TwoQubitExecutionMode = Literal["automatic", "manual", "auto"]
 
 DEFAULT_MAX_PARALLEL_OPS = 10
 """Pairs per automatically generated CR group when ``max_parallel_ops`` is unset."""
@@ -102,11 +117,52 @@ class ExecutionStep(BaseModel):
         return {"type": self.type, **self.model_dump(mode="json", exclude_unset=True)}
 
 
+def _rounds_mean_manual(data: Any) -> Any:
+    """Rounds listed with the mode left out or ``"auto"`` run as written: ``"manual"``. A
+    ``None`` mode is refused, as the server refuses a ``null`` one."""
+    if (
+        isinstance(data, dict)
+        and data.get("rounds") is not None
+        and ("execution_mode" not in data or data["execution_mode"] == "auto")
+    ):
+        return {**data, "execution_mode": "manual"}
+    return data
+
+
 def _check_qubit_rounds(mode: str, rounds: Sequence[Sequence[str]] | None, step: str) -> None:
     if mode == "manual" and rounds is None:
         raise ValueError(f"{step}: execution_mode 'manual' needs rounds")
     if mode != "manual" and rounds is not None:
-        raise ValueError(f"{step}: rounds need execution_mode 'manual'")
+        raise ValueError(f"{step}: rounds need execution_mode 'manual', 'auto' or none")
+
+
+def _check_scheduling(step: Any) -> None:
+    """The server's checks of the Workflow Core V2 scheduling fields, as one message."""
+    mode, manual = step.execution_mode, step.execution_mode == "manual"
+    problems: list[str] = []
+    if step.batch is True and mode == "sequential":
+        problems.append("batch=true runs targets together, execution_mode 'sequential' one by one")
+    if step.batch is True and manual:
+        problems.append("batch=true would regroup the rounds, which run as written")
+    if step.batch is False and mode in _HARDWARE_BATCH_MODES:
+        problems.append(f"batch=false contradicts execution_mode {mode!r}, which batches")
+    if manual and (step.scheduler is not None or step.scheduler_options is not None):
+        problems.append("a scheduler plans the targets the rounds already fix")
+    if not isinstance(step, TwoQubit) and step.max_parallel_ops is not None:
+        if manual:
+            problems.append("max_parallel_ops would split the rounds, which run as written")
+        if step.max_parallel_workers is not None:
+            problems.append(
+                "max_parallel_workers caps the worker processes of parallel_batch and "
+                "max_parallel_ops the ops of a Workflow Core V2 step; set one of them"
+            )
+    if isinstance(step, TwoQubit) and step.targets_from is not None:
+        if step.scheduler is not None or step.scheduler_options is not None:
+            problems.append("targets_from reuses an earlier plan; it takes no scheduler")
+        if manual:
+            problems.append("targets_from reuses an earlier plan; manual rounds fix their own")
+    if problems:
+        raise ValueError(f"{step.step_id or step.type}: " + "; ".join(problems))
 
 
 def _check_pair_rounds(
@@ -155,17 +211,26 @@ class BringUp(ExecutionStep):
     execution_mode: OneQubitExecutionMode = "parallel_by_mux"
     continue_on_failure: bool = False
     max_parallel_workers: StrictInt | None = Field(default=None, ge=1)
+    scheduler: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
+    scheduler_options: dict[str, Any] | None = None
+    batch: StrictBool | None = None
+    max_parallel_ops: StrictInt | None = Field(default=None, ge=1)
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
 
     @model_validator(mode="after")
     def _workers(self) -> BringUp:
+        _check_scheduling(self)
         if self.max_parallel_workers is not None and self.execution_mode != "parallel_batch":
             raise ValueError(
                 f"{self.step_id or self.type}: max_parallel_workers applies only to "
                 f"execution_mode 'parallel_batch', not {self.execution_mode!r}"
             )
         return self
+
+
+def _qubit_rounds(value: Any) -> Any:
+    return None if value is None else ordered_rounds(value, pairs=False)
 
 
 class OneQubit(ExecutionStep):
@@ -187,12 +252,19 @@ class OneQubit(ExecutionStep):
     rounds: list[list[str]] | None = None
     continue_on_failure: bool = False
     max_parallel_workers: StrictInt | None = Field(default=None, ge=1)
+    scheduler: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
+    scheduler_options: dict[str, Any] | None = None
+    batch: StrictBool | None = None
+    max_parallel_ops: StrictInt | None = Field(default=None, ge=1)
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
+    _ordered_rounds = field_validator("rounds", mode="before")(_qubit_rounds)
+    _manual = model_validator(mode="before")(_rounds_mean_manual)
 
     @model_validator(mode="after")
     def _rounds(self) -> OneQubit:
         _check_qubit_rounds(self.execution_mode, self.rounds, self.step_id or self.type)
+        _check_scheduling(self)
         if self.max_parallel_workers is not None and self.execution_mode != "parallel_batch":
             raise ValueError(
                 f"{self.step_id or self.type}: max_parallel_workers applies only to "
@@ -244,7 +316,20 @@ class GenerateCRSchedule(ExecutionStep):
 def _pair_rounds(value: Any) -> Any:
     if value is None:
         return None
-    return [[tuple(pair) for pair in round_] for round_ in value]
+    # Checked before any pair becomes a tuple: a set's order would set its direction, a
+    # mapping would give its keys, and a string would split into its characters. Only the
+    # checked lists are turned into tuples; anything else is left for the field to refuse.
+    rounds = ordered_rounds(value, pairs=True)
+    if not _listed(rounds):
+        return rounds
+    return [
+        [tuple(pair) if _listed(pair) else pair for pair in round_] if _listed(round_) else round_
+        for round_ in rounds
+    ]
+
+
+def _listed(value: Any) -> bool:
+    return isinstance(value, Sequence) and not isinstance(value, str | bytes)
 
 
 class TwoQubit(ExecutionStep):
@@ -253,7 +338,12 @@ class TwoQubit(ExecutionStep):
     ``tasks`` is required. ``execution_mode="automatic"`` (the default) runs an earlier
     ``GenerateCRSchedule`` or groups the candidates itself, capped by ``max_parallel_ops``;
     ``"manual"`` runs the directed ``(control, target)`` pairs of ``rounds`` exactly as
-    written. ``step_id`` defaults to ``"two_qubit"``.
+    written (listing ``rounds`` alone selects it). ``step_id`` defaults to ``"two_qubit"``.
+
+    Workflow Core V2 reads ``scheduler`` (a target planner such as ``"qubex-cr"``) with its
+    ``scheduler_options``, ``batch`` (``None``: the backend decides; ``False``: no native
+    batching), and ``targets_from`` (the step_id of an earlier ``TwoQubit`` whose planned
+    couplings this step runs again); the V1 step runtime ignores them.
     """
 
     type: ClassVar[str] = "TwoQubit"
@@ -264,15 +354,21 @@ class TwoQubit(ExecutionStep):
     rounds: list[list[tuple[str, str]]] | None = None
     max_parallel_ops: int | None = Field(default=None, ge=1, le=100)
     continue_on_failure: bool = False
+    scheduler: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
+    scheduler_options: dict[str, Any] | None = None
+    batch: StrictBool | None = None
+    targets_from: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
     _normalize_rounds = field_validator("rounds", mode="before")(_pair_rounds)
+    _manual = model_validator(mode="before")(_rounds_mean_manual)
 
     @model_validator(mode="after")
     def _rounds(self) -> TwoQubit:
         _check_pair_rounds(
             self.execution_mode, self.rounds, self.max_parallel_ops, self.step_id or self.type
         )
+        _check_scheduling(self)
         return self
 
 

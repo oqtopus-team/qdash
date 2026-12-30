@@ -6,10 +6,14 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { TaskCall } from './taskCall';
+import type { TwoQubitStepBatch } from './twoQubitStepBatch';
 import type { TwoQubitStepExecutionMode } from './twoQubitStepExecutionMode';
 import type { TwoQubitStepMaxParallelOps } from './twoQubitStepMaxParallelOps';
 import type { TwoQubitStepRounds } from './twoQubitStepRounds';
+import type { TwoQubitStepScheduler } from './twoQubitStepScheduler';
+import type { TwoQubitStepSchedulerOptions } from './twoQubitStepSchedulerOptions';
 import type { TwoQubitStepStepId } from './twoQubitStepStepId';
+import type { TwoQubitStepTargetsFrom } from './twoQubitStepTargetsFrom';
 
 /**
  * The listed coupling task calls, in order, on the candidate couplings.
@@ -27,7 +31,7 @@ export interface TwoQubitStep {
      * @minItems 1
      */
   tasks: TaskCall[];
-  /** automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written. */
+  /** automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 asks the step's target planner (the V1 step runtime runs automatic). */
   execution_mode?: TwoQubitStepExecutionMode;
   /** Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of directed [control, target] pairs, e.g. [[["0", "1"], ["4", "5"]], [["8", "9"]]]. Each pair must be a chip coupling in that direction, the pairs of a round may not share a qubit, a MUX or a modeled readout/control module, and both qubits of every pair must be current candidates. Rounds are never regrouped, reversed or split. */
   rounds?: TwoQubitStepRounds;
@@ -35,4 +39,12 @@ export interface TwoQubitStep {
   max_parallel_ops?: TwoQubitStepMaxParallelOps;
   /** Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call. */
   continue_on_failure?: boolean;
+  /** Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds. */
+  scheduler?: TwoQubitStepScheduler;
+  /** Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds. */
+  scheduler_options?: TwoQubitStepSchedulerOptions;
+  /** Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition. */
+  batch?: TwoQubitStepBatch;
+  /** step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, scheduler_options and manual rounds. */
+  targets_from?: TwoQubitStepTargetsFrom;
 }

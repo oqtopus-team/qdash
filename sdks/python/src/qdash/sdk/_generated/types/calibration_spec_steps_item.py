@@ -20,6 +20,10 @@ class CalibrationSpecStepsItem_BringUp(UniversalBaseModel):
     execution_mode: typing.Optional[BringUpStepExecutionMode] = None
     continue_on_failure: typing.Optional[bool] = None
     max_parallel_workers: typing.Optional[int] = None
+    scheduler: typing.Optional[str] = None
+    scheduler_options: typing.Optional[typing.Dict[str, typing.Any]] = None
+    batch: typing.Optional[bool] = None
+    max_parallel_ops: typing.Optional[int] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
 
@@ -67,6 +71,10 @@ class CalibrationSpecStepsItem_OneQubit(UniversalBaseModel):
     rounds: typing.Optional[typing.List[typing.List[str]]] = None
     continue_on_failure: typing.Optional[bool] = None
     max_parallel_workers: typing.Optional[int] = None
+    scheduler: typing.Optional[str] = None
+    scheduler_options: typing.Optional[typing.Dict[str, typing.Any]] = None
+    batch: typing.Optional[bool] = None
+    max_parallel_ops: typing.Optional[int] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
 
@@ -79,6 +87,10 @@ class CalibrationSpecStepsItem_TwoQubit(UniversalBaseModel):
     rounds: typing.Optional[typing.List[typing.List[typing.List[str]]]] = None
     max_parallel_ops: typing.Optional[int] = None
     continue_on_failure: typing.Optional[bool] = None
+    scheduler: typing.Optional[str] = None
+    scheduler_options: typing.Optional[typing.Dict[str, typing.Any]] = None
+    batch: typing.Optional[bool] = None
+    targets_from: typing.Optional[str] = None
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
 

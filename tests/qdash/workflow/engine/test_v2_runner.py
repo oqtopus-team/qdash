@@ -11,17 +11,20 @@ import pytest
 from typing_extensions import override
 
 from qdash.datamodel.calibration_spec import CalibrationSpec
+from qdash.plugin_sdk import TopologyView
 from qdash.repository.calibration_state import (
     CalibrationTarget,
     CalibrationWriteOptions,
     InMemoryCalibrationStateStore,
 )
-from qdash.workflow.engine import run_segments
+from qdash.workflow.engine import run_segments, run_spec
 from qdash.workflow.engine.v2_graph import (
     BarrierSegment,
     CalibrationSegment,
+    PlanningContext,
     lower_calibration_spec,
 )
+from qdash.workflow.engine.v2_runner import TARGET_PLAN_NOTE_KEY, calibration_state_from_store
 from qdash.workflow.v2 import BatchPolicy, Engine, HardwareProfile, TaskCall, plan_from_steps
 from qdash.workflow.v2.engine import OpOutcome
 from qdash.workflow.v2.model import Batch
@@ -518,3 +521,231 @@ def test_a_barrier_after_a_segment_waits_for_abandoned_workers(tmp_path: Path) -
 
     assert ran == []
     assert [e for e in backend.events if e[0] == "start"]
+
+
+# --- Planning again after a filter ---------------------------------------------------------
+
+RISING = {f"q{qid}": 5.0 + int(qid) / 10 for qid in QUBITS}
+"""Frequencies rising with the qubit ID: a CR runs from qubit i to i + 1."""
+
+
+def line_planning(**overrides: Any) -> PlanningContext:
+    couplings = tuple(
+        pair for i in range(5) for pair in ((str(i), str(i + 1)), (str(i + 1), str(i)))
+    )
+    fields: dict[str, Any] = {
+        "chip_id": CHIP,
+        "candidate_qids": frozenset(QUBITS),
+        "topology": TopologyView(qubits=tuple(QUBITS), couplings=couplings),
+        "qid_to_mux": {qid: int(qid) // 2 for qid in QUBITS},
+    }
+    return PlanningContext(**{**fields, **overrides})
+
+
+def cr_step(step_id: str, **fields: Any) -> dict[str, Any]:
+    call = {"name": "TimedCR", "call_id": step_id, "update_calibration_parameters": False}
+    return {"type": "TwoQubit", "step_id": step_id, "tasks": [call], **fields}
+
+
+class Filter:
+    """A FilterByStatus barrier that drops ``dropped``, and the replanning after it: the
+    survivors, and the calibration the store holds now."""
+
+    def __init__(self, store: InMemoryCalibrationStateStore, dropped: set[str]) -> None:
+        self.store, self.dropped = store, dropped
+        self.ran: list[str] = []
+
+    def __call__(self, segment: BarrierSegment) -> frozenset[str]:
+        self.ran.append(segment.node.key)
+        return frozenset(QUBITS) - self.dropped
+
+    def replan(
+        self, segment: BarrierSegment, survivors: frozenset[str], planning: PlanningContext
+    ) -> PlanningContext:
+        state = calibration_state_from_store(
+            self.store, project_id=PROJECT, chip_id=CHIP, targets=survivors
+        )
+        return replace(planning, candidate_qids=survivors, calibration_state=state)
+
+
+def test_a_two_qubit_step_after_a_filter_plans_its_couplings_among_the_survivors(
+    tmp_path: Path,
+) -> None:
+    TimedCR.DELAYS.clear()
+    store = six_qubits(**RISING)
+    backend = Recording()
+    running, _ = session(
+        store, tmp_path, backend=backend, device=line_device(6, mux_size=1),
+        profile=HardwareProfile("fake", max_batch_size=4), session_reuse="safe", max_workers=4,
+    )  # fmt: skip
+    spec = parse(
+        one_qubit("freq", "CheckFreq"),
+        cr_step("cr", execution_mode="auto", scheduler="qubex-cr"),
+        {"type": "FilterByStatus", "step": "freq"},
+        cr_step("cr_after", scheduler="qubex-cr"),
+        cr_step("zx", targets_from="cr"),
+    )
+    state = calibration_state_from_store(store, project_id=PROJECT, chip_id=CHIP, targets=QUBITS)
+    planning = line_planning(calibration_state=state)
+    filtering = Filter(store, dropped={"2"})
+    records: dict[str, Any] = {}
+
+    def execution_factory(segment: CalibrationSegment) -> Any:
+        records[segment.segment_id] = execution(f"20261231-{segment.segment_id}")
+        return records[segment.segment_id]
+
+    result = run_spec(
+        spec,
+        running,
+        planning=planning,
+        task_registry=TASKS,
+        execution_factory=execution_factory,
+        step_targets={"freq": QUBITS},
+        barrier_runner=filtering,
+        replan=filtering.replan,
+    )
+
+    assert result.ok and filtering.ran == ["filter_by_status"]
+    plans = result.target_plans
+    assert set(plans["cr"].selected_targets) == {"0-1", "1-2", "2-3", "3-4", "4-5"}
+    # Planned again on the survivors: nothing on qubit 2, and the planner says why.
+    assert set(plans["cr_after"].selected_targets) == {"0-1", "3-4", "4-5"}
+    reasons = {e.target: e.reason for e in plans["cr_after"].excluded}
+    assert reasons["1-2"] == reasons["2-3"] == "qubits ['2'] are not candidate qubits"
+    # The reused plan is cr's, less what the filter dropped since.
+    assert set(plans["zx"].selected_targets) == {"0-1", "3-4", "4-5"}
+    assert (
+        "were dropped after step 'cr' planned it"
+        in {e.target: e.reason for e in plans["zx"].excluded}["1-2"]
+    )
+    ran = [event[2] for event in backend.events if event[:2] == ("start", "cr")]
+    assert sorted(ran) == sorted(
+        [*plans["cr"].selected_targets, *plans["cr_after"].selected_targets,
+         *plans["zx"].selected_targets]
+    )  # fmt: skip
+    # Each segment's execution notes the plan each of its steps ran with.
+    first, second = records["segment-1"], records["segment-2"]
+    assert set(first.state.note.extra[TARGET_PLAN_NOTE_KEY]) == {"freq", "cr"}
+    noted = second.state.note.extra[TARGET_PLAN_NOTE_KEY]
+    assert set(noted) == {"cr_after", "zx"}
+    assert sorted(noted["cr_after"]["selected_targets"]) == ["0-1", "3-4", "4-5"]
+    assert {"target": "1-2", "reason": "qubits ['2'] are not candidate qubits"} in noted[
+        "cr_after"
+    ]["excluded"]
+    persisted = second.repository.find_by_id(second.execution_id)
+    assert persisted is not None and persisted.note[TARGET_PLAN_NOTE_KEY] == noted
+
+
+def test_without_replanning_the_steps_after_a_barrier_keep_the_run_s_candidates(
+    tmp_path: Path,
+) -> None:
+    TimedCR.DELAYS.clear()
+    store = six_qubits(**RISING)
+    running, _ = session(
+        store, tmp_path, backend=Recording(), device=line_device(6, mux_size=1),
+        profile=HardwareProfile("fake", max_batch_size=4), session_reuse="safe",
+    )  # fmt: skip
+    spec = parse(
+        one_qubit("freq", "CheckFreq"),
+        {"type": "FilterByStatus", "step": "freq"},
+        cr_step("cr", scheduler="qubex-cr"),
+    )
+    state = calibration_state_from_store(store, project_id=PROJECT, chip_id=CHIP, targets=QUBITS)
+
+    result = run_spec(
+        spec,
+        running,
+        planning=line_planning(calibration_state=state),
+        task_registry=TASKS,
+        execution_factory=records,
+        step_targets={"freq": QUBITS},
+        barrier_runner=lambda segment: None,
+    )
+
+    assert result.ok
+    assert set(result.target_plans["cr"].selected_targets) == {"0-1", "1-2", "2-3", "3-4", "4-5"}
+
+
+def run_filtered(
+    tmp_path: Path,
+    spec: CalibrationSpec,
+    dropped: set[str],
+    targets: dict[str, list[str]] | None = None,
+) -> tuple[Any, Recording, Filter]:
+    TimedCR.DELAYS.clear()
+    store = six_qubits(**RISING)
+    backend = Recording()
+    running, _ = session(
+        store, tmp_path, backend=backend, device=line_device(6, mux_size=1),
+        profile=HardwareProfile("fake", max_batch_size=4), session_reuse="safe",
+    )  # fmt: skip
+    state = calibration_state_from_store(store, project_id=PROJECT, chip_id=CHIP, targets=QUBITS)
+    filtering = Filter(store, dropped=dropped)
+    result = run_spec(
+        spec,
+        running,
+        planning=line_planning(calibration_state=state),
+        task_registry=TASKS,
+        execution_factory=records,
+        step_targets={"freq": QUBITS, "after": QUBITS, **(targets or {})},
+        barrier_runner=filtering,
+        replan=filtering.replan,
+    )
+    return result, backend, filtering
+
+
+def test_after_a_filter_that_drops_every_qubit_nothing_more_is_measured(tmp_path: Path) -> None:
+    spec = parse(
+        one_qubit("freq", "CheckFreq"),
+        cr_step("cr", scheduler="qubex-cr"),
+        {"type": "FilterByStatus", "step": "freq"},
+        one_qubit("after", "Slow"),
+        cr_step("cr_after", scheduler="qubex-cr"),
+        cr_step("zx", targets_from="cr"),
+    )
+
+    result, backend, _ = run_filtered(tmp_path, spec, dropped=set(QUBITS))
+
+    plans = result.target_plans
+    assert set(plans["cr"].selected_targets) == {"0-1", "1-2", "2-3", "3-4", "4-5"}
+    for key in ("after", "cr_after", "zx"):
+        assert plans[key].selected_targets == (), key
+        assert plans[key].excluded, key
+    measured = {event[2] for event in backend.events if event[0] == "start"}
+    # Only the couplings planned before the filter ran; nothing after it.
+    assert measured == set(plans["cr"].selected_targets)
+    assert result.outcomes[-1].summary is not None and result.outcomes[-1].summary.ok
+
+
+def test_manual_rounds_after_a_filter_are_refused_before_they_measure(tmp_path: Path) -> None:
+    spec = parse(
+        timed("early", 1, rounds=[["0", "2"], ["4"]]),
+        one_qubit("freq", "CheckFreq"),
+        {"type": "FilterByStatus", "step": "freq"},
+        cr_step("late", rounds=[[["0", "1"]], [["2", "3"]]]),
+    )
+
+    with pytest.raises(ValueError, match=r"step 'late': its manual rounds run qubits \['2'\]"):
+        run_filtered(
+            tmp_path,
+            spec,
+            dropped={"2"},
+            targets={"early": ["0", "2", "4"], "late": ["0-1", "2-3"]},
+        )
+
+
+def test_manual_rounds_that_ran_before_a_filter_are_not_checked_again(tmp_path: Path) -> None:
+    spec = parse(
+        timed("early", 1, rounds=[["0", "2"], ["4"]]),
+        one_qubit("freq", "CheckFreq"),
+        {"type": "FilterByStatus", "step": "freq"},
+        cr_step("late", rounds=[[["0", "1"]], [["4", "5"]]]),
+    )
+
+    result, backend, filtering = run_filtered(
+        tmp_path, spec, dropped={"2"}, targets={"early": ["0", "2", "4"], "late": ["0-1", "4-5"]}
+    )
+
+    assert result.ok and filtering.ran == ["filter_by_status"]
+    late = [event[2] for event in backend.events if event[:2] == ("start", "cr")]
+    assert sorted(late) == ["0-1", "4-5"]

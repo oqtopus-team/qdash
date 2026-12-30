@@ -37,17 +37,18 @@ export type CalibrationStepType =
   | "GenerateCRSchedule"
   | "TwoQubit";
 
-/** Modes of `BringUp`; it has no manual rounds. */
+/** Modes of `BringUp`; it has no manual rounds. `"auto"` leaves the order to the scheduler. */
 export type OneQubitExecutionMode =
   | "parallel_by_round"
   | "parallel_by_mux"
   | "simultaneous_spectroscopy"
   | "sequential"
-  | "parallel_batch";
-/** Modes of `OneQubit`. */
+  | "parallel_batch"
+  | "auto";
+/** Modes of `OneQubit`. Listing `rounds` with the mode unset or `"auto"` means `"manual"`. */
 export type OneQubitStepExecutionMode = OneQubitExecutionMode | "manual";
-/** Modes of `TwoQubit`. */
-export type TwoQubitExecutionMode = "automatic" | "manual";
+/** Modes of `TwoQubit`. Listing `rounds` with the mode unset or `"auto"` means `"manual"`. */
+export type TwoQubitExecutionMode = "automatic" | "manual" | "auto";
 
 /** A swept run parameter in the spec's wire format; the worker expands it. */
 export interface SweepDeclaration {
@@ -165,15 +166,18 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   const STEP_ID_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
   const TASK_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,127}$/;
   const CALL_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
+  const SCHEDULER_PATTERN = /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/;
   const ONE_QUBIT_MODES = [
     "parallel_by_round",
     "parallel_by_mux",
     "simultaneous_spectroscopy",
     "sequential",
     "parallel_batch",
+    "auto",
   ];
   const ONE_QUBIT_STEP_MODES = [...ONE_QUBIT_MODES, "manual"];
-  const TWO_QUBIT_MODES = ["automatic", "manual"];
+  const TWO_QUBIT_MODES = ["automatic", "manual", "auto"];
+  const HARDWARE_BATCH_MODES = ["parallel_batch", "simultaneous_spectroscopy"];
   const ON_FAILURE = ["continue", "stop"];
   // Sweeps this module made, so `input` can refuse them as the Python TaskCall does.
   const sweeps = new WeakSet<object>();
@@ -430,13 +434,59 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     (fields.step_id as string | null | undefined) ?? type;
 
   const checkRounds = (owner: string, label: string, fields: Fields, defaultMode: string): void => {
-    const mode = (fields.execution_mode as string | undefined) ?? defaultMode;
     const rounds = fields.rounds ?? null;
+    // Rounds listed with the mode unset or "auto" run as written, as the Python definitions do.
+    if (
+      rounds !== null &&
+      (fields.execution_mode === undefined || fields.execution_mode === "auto")
+    )
+      fields.execution_mode = "manual";
+    const mode = (fields.execution_mode as string | undefined) ?? defaultMode;
     if (mode === "manual" && rounds === null)
       fail(owner, `${label}: execution_mode "manual" needs rounds`);
     if (mode !== "manual" && rounds !== null)
-      fail(owner, `${label}: rounds need execution_mode "manual"`);
+      fail(owner, `${label}: rounds need execution_mode "manual", "auto" or none`);
   };
+  /** The Python definitions' checks of the Workflow Core V2 scheduling fields. */
+  const checkScheduling = (
+    owner: string,
+    label: string,
+    fields: Fields,
+    defaultMode: string,
+    twoQubit: boolean,
+  ): void => {
+    const mode = (fields.execution_mode as string | undefined) ?? defaultMode;
+    const manual = mode === "manual";
+    const set = (key: string): boolean => fields[key] !== undefined && fields[key] !== null;
+    const problems: string[] = [];
+    if (fields.batch === true && mode === "sequential")
+      problems.push(`batch=true runs targets together, execution_mode "sequential" one by one`);
+    if (fields.batch === true && manual)
+      problems.push("batch=true would regroup the rounds, which run as written");
+    if (fields.batch === false && HARDWARE_BATCH_MODES.includes(mode))
+      problems.push(`batch=false contradicts execution_mode ${show(mode)}, which batches`);
+    if (manual && (set("scheduler") || set("scheduler_options")))
+      problems.push("a scheduler plans the targets the rounds already fix");
+    if (!twoQubit && set("max_parallel_ops")) {
+      if (manual) problems.push("max_parallel_ops would split the rounds, which run as written");
+      if (set("max_parallel_workers"))
+        problems.push(
+          "max_parallel_workers caps the worker processes of parallel_batch and max_parallel_ops the ops of a Workflow Core V2 step; set one of them",
+        );
+    }
+    if (twoQubit && set("targets_from")) {
+      if (set("scheduler") || set("scheduler_options"))
+        problems.push("targets_from reuses an earlier plan; it takes no scheduler");
+      if (manual) problems.push("targets_from reuses an earlier plan; manual rounds fix their own");
+    }
+    if (problems.length > 0) fail(owner, `${label}: ${problems.join("; ")}`);
+  };
+  const scheduling = (cap: boolean): Record<string, FieldRule> => ({
+    scheduler: { check: string(SCHEDULER_PATTERN), nullable: true },
+    scheduler_options: { check: mapping, nullable: true },
+    batch: { check: boolean, nullable: true },
+    ...(cap ? { max_parallel_ops: { check: integer(1), nullable: true } } : {}),
+  });
   const checkPairRounds = (owner: string, label: string, fields: Fields): void => {
     checkRounds(owner, label, fields, "automatic");
     const mode = (fields.execution_mode as string | undefined) ?? "automatic";
@@ -485,8 +535,10 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
         execution_mode: { check: oneOf(ONE_QUBIT_MODES) },
         continue_on_failure: flag,
         max_parallel_workers: { check: integer(1), nullable: true },
+        ...scheduling(true),
       },
       check: (owner, fields) => {
+        checkScheduling(owner, label("BringUp", fields), fields, "parallel_by_mux", false);
         const mode = (fields.execution_mode as string | undefined) ?? "parallel_by_mux";
         if ((fields.max_parallel_workers ?? null) !== null && mode !== "parallel_batch") {
           fail(
@@ -504,9 +556,11 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
         rounds: qubitRounds,
         continue_on_failure: flag,
         max_parallel_workers: { check: integer(1), nullable: true },
+        ...scheduling(true),
       },
       check: (owner, fields) => {
         checkRounds(owner, label("OneQubit", fields), fields, "parallel_by_round");
+        checkScheduling(owner, label("OneQubit", fields), fields, "parallel_by_round", false);
         const mode = (fields.execution_mode as string | undefined) ?? "parallel_by_round";
         if ((fields.max_parallel_workers ?? null) !== null && mode !== "parallel_batch") {
           fail(
@@ -532,8 +586,13 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
         rounds: pairRounds,
         max_parallel_ops: { check: integer(1, 100), nullable: true },
         continue_on_failure: flag,
+        ...scheduling(false),
+        targets_from: { check: string(STEP_ID_PATTERN), nullable: true },
       },
-      check: (owner, fields) => checkPairRounds(owner, label("TwoQubit", fields), fields),
+      check: (owner, fields) => {
+        checkPairRounds(owner, label("TwoQubit", fields), fields);
+        checkScheduling(owner, label("TwoQubit", fields), fields, "automatic", true);
+      },
     },
   };
   const STEP_TYPES = Object.keys(STEPS) as CalibrationStepType[];

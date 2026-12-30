@@ -266,6 +266,10 @@ FULL_SPEC_JSON: dict[str, Any] = {
             "execution_mode": "sequential",
             "continue_on_failure": True,
             "max_parallel_workers": None,
+            "scheduler": None,
+            "scheduler_options": None,
+            "batch": None,
+            "max_parallel_ops": None,
         },
         {
             "type": "OneQubit",
@@ -284,6 +288,10 @@ FULL_SPEC_JSON: dict[str, Any] = {
             "rounds": [["0", "1"]],
             "continue_on_failure": False,
             "max_parallel_workers": None,
+            "scheduler": None,
+            "scheduler_options": None,
+            "batch": None,
+            "max_parallel_ops": None,
         },
         {
             "type": "TwoQubit",
@@ -293,6 +301,10 @@ FULL_SPEC_JSON: dict[str, Any] = {
             "rounds": [[["0", "1"], ["2", "3"]]],
             "max_parallel_ops": 5,
             "continue_on_failure": False,
+            "scheduler": None,
+            "scheduler_options": None,
+            "batch": None,
+            "targets_from": None,
         },
         {"step": "one", "call_id": "t1_a", "type": "FilterByStatus"},
         {

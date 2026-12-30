@@ -31,6 +31,8 @@ from qdash.datamodel.calibration_spec.steps import (
     ConfigureAllStep,
     FilterByMetricStep,
     FilterByStatusStep,
+    OneQubitStep,
+    TwoQubitStep,
 )
 from qdash.datamodel.calibration_spec.targets import (
     CalibrationSpecTargets,  # noqa: TC001 - Pydantic field
@@ -174,6 +176,9 @@ def step_chain_item(step: CalibrationSpecStep) -> StepChainItem:
         call_ids=tuple(call.resolved_call_id for call in step_calls(step)),
         step_metrics=entry.step_metrics,
         reference=reference,
+        targets_from=step.targets_from if isinstance(step, TwoQubitStep) else None,
+        manual_rounds=isinstance(step, OneQubitStep | TwoQubitStep)
+        and step.execution_mode == "manual",
     )
 
 
@@ -242,6 +247,22 @@ def step_chain_error(problem: StepChainProblem) -> str:
             return (
                 f"{label} reuses step_id {item.step_id!r} of step {problem.first_index}; "
                 "set a unique step_id on repeated steps"
+            )
+        case "invalid_targets_from":
+            if source is None:
+                known = ", ".join(problem.earlier) or "none"
+                return (
+                    f"{label} has targets_from {problem.source_id!r}, which is not an earlier "
+                    f"step ({known})"
+                )
+            if source.type == item.type:
+                return (
+                    f"{label} has targets_from {problem.source_id!r}, which runs manual rounds "
+                    "and so plans no couplings to reuse; list the rounds on this step too"
+                )
+            return (
+                f"{label} has targets_from {problem.source_id!r}, a {source.type} step; it "
+                f"reuses the couplings of an earlier {item.type} step"
             )
 
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import json
 import time
 from typing import TYPE_CHECKING, Any, ClassVar
 
@@ -10,12 +11,17 @@ import pytest
 from typing_extensions import override
 
 from qdash.datamodel.calibration_spec import CalibrationSpec, step_calls
+from qdash.plugin_sdk import ExcludedTarget, TopologyView
 from qdash.workflow.engine.v2_graph import (
     BarrierSegment,
     CalibrationSegment,
+    PlanningContext,
     StepExecution,
     lower_calibration_spec,
     lower_logical_graph,
+    plan_spec_targets,
+    preview_spec_target_plans,
+    target_plan_summary,
 )
 from qdash.workflow.v2 import (
     BatchPolicy,
@@ -817,3 +823,306 @@ def test_an_automatic_coupling_cap_below_one_is_refused(cap: int) -> None:
 
     with pytest.raises(ValueError, match=f"'a': max_parallel_ops must be >= 1, got {cap}"):
         lower_calibration_spec(capped, step_targets={"a": ["0-1"]}, task_registry=REGISTRY)
+
+
+# --- Target planners, batching and reused plans ----------------------------------------------
+
+SIX = tuple(str(q) for q in range(6))
+LINE_TOPOLOGY = TopologyView(
+    qubits=SIX,
+    couplings=tuple(
+        pair for i in range(5) for pair in ((str(i), str(i + 1)), (str(i + 1), str(i)))
+    ),
+)
+# MUXes of two qubits; the frequency rises with the qubit ID, so a CR runs i -> i + 1.
+PAIRED_MUXES = {qid: int(qid) // 2 for qid in SIX}
+
+
+def six_qubit_planning(**overrides: Any) -> PlanningContext:
+    fields: dict[str, Any] = {
+        "chip_id": "chip",
+        "candidate_qids": frozenset(SIX),
+        "topology": LINE_TOPOLOGY,
+        "qid_to_mux": PAIRED_MUXES,
+        "calibration_state": {
+            qid: {FREQ: {"value": 5.0 + int(qid) / 10, "unit": "GHz"}} for qid in SIX
+        },
+    }
+    return PlanningContext(**{**fields, **overrides})
+
+
+def six_qubits_spec(*steps: dict[str, Any]) -> CalibrationSpec:
+    return CalibrationSpec.model_validate(
+        {"spec_version": 3, "targets": {"qids": list(SIX)}, "steps": list(steps)}
+    )
+
+
+def cr(step_id: str, **fields: Any) -> dict[str, Any]:
+    call = {"name": "CheckCR", "call_id": step_id, "update_calibration_parameters": False}
+    return {"type": "TwoQubit", "step_id": step_id, "tasks": [call], **fields}
+
+
+def scheduled_segment(spec: CalibrationSpec, **kwargs: Any) -> CalibrationSegment:
+    [segment] = lower_calibration_spec(spec, task_registry=TASKS, **kwargs)
+    assert isinstance(segment, CalibrationSegment)
+    return segment
+
+
+def step_ops(segment: CalibrationSegment, step_id: str) -> list[Any]:
+    return [op for op in segment.plan.ops if op.step_id == step_id]
+
+
+def test_a_two_qubit_step_runs_the_couplings_its_cr_planner_selects() -> None:
+    spec = six_qubits_spec(cr("cr", execution_mode="auto", scheduler="qubex-cr"))
+
+    segment = scheduled_segment(spec, step_targets={}, planning=six_qubit_planning())
+
+    ops = {op.sites[0]: op for op in step_ops(segment, "cr")}
+    assert set(ops) == {"0-1", "1-2", "2-3", "3-4", "4-5"}
+    # Intra-MUX couplings rank first, with no barrier between them and the others.
+    assert {site for site, op in ops.items() if op.priority == 10} == {"0-1", "2-3", "4-5"}
+    assert not any(op.op_id.startswith("barrier") for op in segment.plan.ops)
+
+
+def test_a_planner_s_strict_rounds_become_the_step_s_rounds() -> None:
+    options = {"strict_rounds": True}
+    step = {
+        "type": "OneQubit",
+        "step_id": "rabi",
+        "tasks": [{"name": "CheckFreq"}],
+        "scheduler": "qubex-local-slot",
+        "scheduler_options": options,
+    }
+
+    segment = scheduled_segment(
+        six_qubits_spec(step), step_targets={"rabi": SIX}, planning=six_qubit_planning()
+    )
+
+    # Slot 0 of every MUX, then slot 1, each round after the one before.
+    assert [op.op_id for op in segment.plan.ops] == [
+        "rabi:CheckFreq@0", "rabi:CheckFreq@2", "rabi:CheckFreq@4", "barrier:1",
+        "rabi:CheckFreq@1", "rabi:CheckFreq@3", "rabi:CheckFreq@5",
+    ]  # fmt: skip
+    hints = {op.sites[0]: op.batch_hint for op in segment.plan.ops if op.sites}
+    assert hints == {q: f"slot-{int(q) % 2}" for q in SIX}
+
+
+def test_a_sequential_step_runs_its_plan_one_target_at_a_time() -> None:
+    step = {
+        "type": "OneQubit",
+        "step_id": "t1",
+        "tasks": [{"name": "CheckFreq"}],
+        "execution_mode": "sequential",
+        "scheduler": "qubex-local-slot",
+    }
+
+    segment = scheduled_segment(
+        six_qubits_spec(step), step_targets={"t1": SIX[:3]}, planning=six_qubit_planning()
+    )
+
+    assert [op.op_id for op in segment.plan.ops] == [
+        "t1:CheckFreq@0", "barrier:1", "t1:CheckFreq@2", "barrier:2", "t1:CheckFreq@1",
+    ]  # fmt: skip
+
+
+def test_the_preview_lists_each_step_s_plan_and_why_targets_are_left_out() -> None:
+    spec = six_qubits_spec(
+        {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "CheckFreq"}]},
+        cr("cr", scheduler="qubex-cr", scheduler_options={"strict_phase_order": True}),
+    )
+    planning = six_qubit_planning(candidate_qids=frozenset(SIX) - {"5"})
+
+    plans = preview_spec_target_plans(spec, planning=planning, step_targets={"freq": SIX})
+
+    assert list(plans) == ["freq", "cr"]
+    # The given qubit that is no longer a candidate is left out, and said so.
+    assert plans["freq"].selected_targets == SIX[:5]
+    assert plans["freq"].excluded == (ExcludedTarget("5", "qubits ['5'] are no longer candidates"),)
+    summary = target_plan_summary(plans["cr"])
+    assert summary["selected_targets"] == ["0-1", "2-3", "1-2", "3-4"]
+    assert summary["ordering_groups"] == [["0-1", "2-3"], ["1-2", "3-4"]]
+    reasons = {entry["target"]: entry["reason"] for entry in summary["excluded"]}
+    assert reasons["4-5"] == "qubits ['5'] are not candidate qubits"
+    assert reasons["1-0"] == "by measured qubit_frequency, 1-0 runs forward only as 0-1"
+    assert summary["metadata"]["planner_name"] == "qubex-cr"
+    assert json.loads(json.dumps(summary)) == summary
+
+
+def test_a_step_reusing_targets_from_runs_its_source_s_couplings() -> None:
+    spec = six_qubits_spec(cr("cr", scheduler="qubex-cr"), cr("zx", targets_from="cr"))
+
+    segment = scheduled_segment(spec, step_targets={}, planning=six_qubit_planning())
+
+    sites = [op.sites[0] for op in step_ops(segment, "cr")]
+    assert sites and [op.sites[0] for op in step_ops(segment, "zx")] == sites
+
+
+def test_a_reused_plan_leaves_out_couplings_on_qubits_dropped_since() -> None:
+    spec = six_qubits_spec(cr("cr", scheduler="qubex-cr"), cr("zx", targets_from="cr"))
+    first = plan_spec_targets(spec, planning=six_qubit_planning())
+
+    later = plan_spec_targets(
+        spec,
+        planning=six_qubit_planning(candidate_qids=frozenset(SIX) - {"2"}),
+        fixed={"cr": first["cr"]},
+    )
+
+    assert later["cr"] is first["cr"]
+    assert later["zx"].selected_targets == ("0-1", "4-5", "3-4")
+    dropped = {e.target: e.reason for e in later["zx"].excluded if "dropped" in e.reason}
+    assert dropped == {
+        "2-3": "qubits ['2'] were dropped after step 'cr' planned it",
+        "1-2": "qubits ['2'] were dropped after step 'cr' planned it",
+    }
+    assert later["zx"].metadata["targets_from"] == "cr"
+
+
+@pytest.mark.parametrize(("batch", "fusable"), [(None, True), (False, False)])
+def test_batch_false_keeps_every_op_in_a_call_of_its_own(batch: bool | None, fusable: bool) -> None:
+    step: dict[str, Any] = {
+        "type": "OneQubit",
+        "step_id": "amp",
+        "tasks": [{"name": "CheckAmplitude"}],
+    }
+    if batch is not None:
+        step["batch"] = batch
+
+    segment = scheduled_segment(six_qubits_spec(step), step_targets={"amp": SIX})
+
+    assert {op.fusable for op in segment.plan.ops} == {fusable}
+
+
+def test_batch_true_hints_the_targets_into_one_call_and_needs_a_batched_task() -> None:
+    batched = {"type": "OneQubit", "step_id": "amp", "tasks": [{"name": "CheckAmplitude"}],
+               "batch": True}  # fmt: skip
+
+    segment = scheduled_segment(six_qubits_spec(batched), step_targets={"amp": SIX})
+
+    assert {op.batch_hint for op in segment.plan.ops} == {"batch:amp"}
+    single = {**batched, "step_id": "freq", "tasks": [{"name": "CheckFreq"}]}
+    with pytest.raises(ValueError, match="batch=true, but CheckFreq has no batch execution"):
+        scheduled_segment(six_qubits_spec(single), step_targets={"freq": SIX})
+
+
+def test_a_step_cap_caps_its_own_segment() -> None:
+    step = {"type": "OneQubit", "step_id": "amp", "tasks": [{"name": "CheckAmplitude"}],
+            "max_parallel_ops": 2}  # fmt: skip
+
+    segment = scheduled_segment(six_qubits_spec(step), step_targets={"amp": SIX})
+
+    assert segment.max_concurrency == 2
+
+
+def test_a_scheduled_step_needs_a_planning_context() -> None:
+    spec = six_qubits_spec(cr("cr", scheduler="qubex-cr"))
+
+    with pytest.raises(ValueError, match="needs a planning context"):
+        lower_calibration_spec(spec, step_targets={"cr": ["0-1"]}, task_registry=TASKS)
+
+
+# --- No candidate left, manual rounds after a filter, and given targets of a reused plan --
+
+
+def test_with_no_candidate_left_no_step_runs_any_target() -> None:
+    spec = six_qubits_spec(
+        {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "CheckFreq"}]},
+        cr("cr", scheduler="qubex-cr"),
+        cr("zx", targets_from="cr"),
+        cr("ww", targets_from="zx"),
+    )
+    first = plan_spec_targets(spec, planning=six_qubit_planning(), step_targets={"freq": SIX})
+    nobody = six_qubit_planning(candidate_qids=frozenset())
+
+    plans = plan_spec_targets(
+        spec, planning=nobody, step_targets={"freq": SIX}, fixed={"cr": first["cr"]}
+    )
+    fresh = plan_spec_targets(spec, planning=nobody, step_targets={"freq": SIX})
+
+    # The step already committed keeps its plan; nothing else runs a target.
+    assert plans["cr"] is first["cr"]
+    assert all(plan.selected_targets == () for key, plan in plans.items() if key != "cr")
+    assert {e.reason for e in plans["freq"].excluded} == {
+        f"qubits ['{q}'] are no longer candidates" for q in SIX
+    }
+    # A reused plan, and one reused from it, keep none of their source's couplings.
+    assert {e.target for e in plans["zx"].excluded} >= set(first["cr"].selected_targets)
+    assert {e.target for e in plans["ww"].excluded} >= set(first["cr"].selected_targets)
+    # A planner left with no candidate is not asked: every coupling is left out, and why.
+    assert fresh["cr"].selected_targets == ()
+    assert {e.reason for e in fresh["cr"].excluded} == {"no candidate qubit is left"}
+    assert len(fresh["cr"].excluded) == len(LINE_TOPOLOGY.couplings)
+    segment = scheduled_segment(spec, step_targets={"freq": SIX}, planning=nobody, plans=plans)
+    assert {op.step_id for op in segment.plan.ops} == {"cr"}
+
+
+def test_no_candidate_bound_leaves_every_target_to_the_planner() -> None:
+    spec = six_qubits_spec(
+        {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "CheckFreq"}]},
+        cr("cr", scheduler="qubex-cr"),
+    )
+
+    plans = plan_spec_targets(
+        spec, planning=six_qubit_planning(candidate_qids=None), step_targets={"freq": SIX}
+    )
+
+    assert plans["freq"].selected_targets == SIX
+    assert set(plans["cr"].selected_targets) == {"0-1", "1-2", "2-3", "3-4", "4-5"}
+
+
+@pytest.mark.parametrize(
+    ("step", "dropped"),
+    [
+        (
+            {
+                "type": "OneQubit",
+                "step_id": "man",
+                "tasks": [{"name": "CheckFreq"}],
+                "rounds": [["0", "2"], ["4"]],
+            },
+            "['2', '4']",
+        ),
+        (cr("man", rounds=[[["0", "1"]], [["2", "3"]]]), "['2']"),
+    ],
+)
+def test_manual_rounds_may_not_run_a_qubit_no_longer_a_candidate(
+    step: dict[str, Any], dropped: str
+) -> None:
+    survivors = frozenset(SIX) - {"2", "4"}
+    spec = six_qubits_spec(step)
+    targets = {"man": ["0-1", "2-3"] if step["type"] == "TwoQubit" else ["0", "2", "4"]}
+
+    with pytest.raises(ValueError, match=rf"its manual rounds run qubits \{dropped}"):
+        lower_calibration_spec(
+            spec,
+            step_targets=targets,
+            task_registry=TASKS,
+            planning=six_qubit_planning(candidate_qids=survivors),
+        )
+    # A step that already ran is not checked again, nor are rounds without a bound.
+    lower_calibration_spec(
+        spec,
+        step_targets=targets,
+        task_registry=TASKS,
+        planning=six_qubit_planning(candidate_qids=survivors),
+        ran=("man",),
+    )
+    lower_calibration_spec(
+        spec,
+        step_targets=targets,
+        task_registry=TASKS,
+        planning=six_qubit_planning(candidate_qids=None),
+    )
+
+
+def test_a_reused_plan_runs_only_the_couplings_its_step_is_given() -> None:
+    spec = six_qubits_spec(cr("cr", scheduler="qubex-cr"), cr("zx", targets_from="cr"))
+    targets = {"zx": ["0-1", "2-3", "5-4"]}
+
+    plans = preview_spec_target_plans(spec, planning=six_qubit_planning(), step_targets=targets)
+    segment = scheduled_segment(spec, step_targets=targets, planning=six_qubit_planning())
+
+    assert plans["zx"].selected_targets == ("0-1", "2-3")
+    reasons = {e.target: e.reason for e in plans["zx"].excluded}
+    assert reasons["4-5"] == "step 'cr' planned it, but it is not among the step's targets"
+    # The preview is what runs.
+    assert [op.sites[0] for op in step_ops(segment, "zx")] == ["0-1", "2-3"]

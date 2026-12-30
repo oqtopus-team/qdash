@@ -111,8 +111,11 @@ def test_one_qubit_steps_take_manual_rounds(build: Any) -> None:
     assert step.rounds == ONE_QUBIT_ROUNDS
     with pytest.raises(ManualRoundsError, match="requires rounds"):
         build(execution_mode="manual")
+    # Rounds alone, or with "auto", run as written.
+    assert build(rounds=ONE_QUBIT_ROUNDS).execution_mode == "manual"
+    assert build(execution_mode="auto", rounds=ONE_QUBIT_ROUNDS).execution_mode == "manual"
     with pytest.raises(ValueError, match="rounds is only accepted"):
-        build(rounds=ONE_QUBIT_ROUNDS)
+        build(execution_mode="parallel_by_mux", rounds=ONE_QUBIT_ROUNDS)
     with pytest.raises(ValueError, match="Unknown execution_mode 'manaul'"):
         build(execution_mode="manaul", rounds=ONE_QUBIT_ROUNDS)
     with pytest.raises(ManualRoundsError, match="qubit 8 already runs in round 1"):
@@ -126,8 +129,9 @@ def test_two_qubit_steps_take_manual_rounds(build: Any) -> None:
     assert step.rounds == PAIR_ROUNDS
     with pytest.raises(ValueError, match="max_parallel_ops only caps automatic CR groups"):
         build(execution_mode="manual", rounds=PAIR_ROUNDS, max_parallel_ops=10)
-    with pytest.raises(ValueError, match="rounds is only accepted"):
-        build(rounds=PAIR_ROUNDS)
+    # Rounds alone, or with "auto", run as written.
+    assert build(rounds=PAIR_ROUNDS).execution_mode == "manual"
+    assert build(execution_mode="auto", rounds=PAIR_ROUNDS).execution_mode == "manual"
     with pytest.raises(ValueError, match="Unknown execution_mode 'scheduled'"):
         build(execution_mode="scheduled")
     with pytest.raises(ManualRoundsError, match="a pair needs two different qubits"):

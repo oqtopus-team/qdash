@@ -2,8 +2,9 @@
 
 A calibration's steps must run in an order where each step finds what it needs: every
 context key a step requires is provided by an earlier step, calibration step ids are
-well formed and unique, and a filter reads an earlier step with per-qubit results (and,
-when it names one, a call that step runs). The API validates a
+well formed and unique, a filter reads an earlier step with per-qubit results (and,
+when it names one, a call that step runs), and a two-qubit step's ``targets_from`` names an
+earlier two-qubit step that plans its couplings (not one in manual rounds). The API validates a
 :class:`~qdash.datamodel.calibration_spec.CalibrationSpec` and the worker validates the
 ``Step`` objects it built from it; both describe their steps as :class:`StepChainItem`
 values and run :func:`check_step_chain`, so the two can never disagree on a rule. Each
@@ -33,6 +34,7 @@ StepChainProblemKind = Literal[
     "no_step_metric",
     "invalid_step_id",
     "duplicate_step_id",
+    "invalid_targets_from",
 ]
 
 
@@ -65,6 +67,10 @@ class StepChainItem:
     call_ids: tuple[str, ...] = ()
     step_metrics: tuple[str, ...] = ()
     reference: FilterReference | None = None
+    targets_from: str | None = None
+    """The earlier two-qubit step whose planned couplings this step reuses."""
+    manual_rounds: bool = False
+    """Whether the step runs manual rounds, so it plans no targets another step can reuse."""
 
 
 @dataclass(frozen=True)
@@ -131,6 +137,19 @@ def check_step_chain(items: Sequence[StepChainItem]) -> StepChainCheck:
                     missing=frozenset(missing),
                 )
             )
+        if item.targets_from is not None:
+            found = earlier.get(item.targets_from)
+            if found is None or found[1].type != item.type or found[1].manual_rounds:
+                problems.append(
+                    StepChainProblem(
+                        "invalid_targets_from",
+                        index,
+                        item,
+                        source=found[1] if found is not None else None,
+                        source_id=item.targets_from,
+                        earlier=tuple(earlier),
+                    )
+                )
         own_id = item.step_id
         if own_id is not None:
             if not _STEP_ID.fullmatch(own_id):

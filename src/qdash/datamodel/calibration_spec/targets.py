@@ -2,11 +2,66 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Set as AbstractSet
+from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 QubitIdPair = Annotated[list[str], Field(min_length=2, max_length=2)]
+
+
+def _ordered(value: Any, what: str) -> Any:
+    """``value`` where order is meaning: a list or tuple as it is, any other ordered iterable
+    (``zip``, a generator, ``dict.values()``) as the list it yields, read once, so every item
+    in it is checked. A string or a mapping is left to the field's own validation.
+
+    Raises:
+        ValueError: ``value`` is a set (a ``set``, ``frozenset`` or dict view): Pydantic would
+            turn it into a list in hash order, so a pair's direction or a round's order
+            would follow the hash seed. Pydantic reports a ValueError as the field's.
+    """
+    is_set = isinstance(value, AbstractSet)
+    if is_set:
+        msg = f"{what} must be an ordered list, not a {type(value).__name__}"
+        raise ValueError(msg)
+    if isinstance(value, Iterable) and not isinstance(value, Sequence | str | bytes | Mapping):
+        return list(value)
+    return value
+
+
+def _items(value: Any) -> bool:
+    return isinstance(value, Sequence) and not isinstance(value, str | bytes)
+
+
+def ordered_pairs(value: Any) -> Any:
+    """``value``, a list of ``[control, target]`` pairs, with every iterator in it read once
+    into a list.
+
+    Raises:
+        ValueError: The pairs, or a pair, is a set.
+    """
+    pairs = _ordered(value, "pairs")
+    if not _items(pairs):
+        return pairs
+    return [_ordered(pair, "each [control, target] pair") for pair in pairs]
+
+
+def ordered_rounds(value: Any, *, pairs: bool) -> Any:
+    """``value``, a list of rounds (of qubit IDs, or of pairs), with every iterator in it
+    read once into a list.
+
+    Raises:
+        ValueError: The rounds, a round, or a pair is a set.
+    """
+    rounds = _ordered(value, "rounds")
+    if not _items(rounds):
+        return rounds
+    kept: list[Any] = []
+    for round_ in rounds:
+        items = _ordered(round_, "each round")
+        kept.append(ordered_pairs(items) if pairs else items)
+    return kept
 
 
 class CalibrationSpecTargets(BaseModel):
@@ -48,6 +103,8 @@ class CalibrationSpecTargets(BaseModel):
         default=[],
         description="Qubits to leave out of the MUX targets. Must be empty with qids or pairs.",
     )
+
+    _ordered_pairs = field_validator("pairs", mode="before")(ordered_pairs)
 
     @model_validator(mode="after")
     def _exactly_one_kind(self) -> CalibrationSpecTargets:

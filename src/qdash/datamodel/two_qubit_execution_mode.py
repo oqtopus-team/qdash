@@ -15,18 +15,28 @@
     regrouped, reordered, reversed or split, an earlier CR schedule is not used,
     and ``max_parallel_ops`` is rejected because it only caps automatic groups.
     :mod:`qdash.common.manual_rounds` checks the rounds before any pair runs.
+
+``auto``
+    Leave the couplings and their order to the scheduler: Workflow Core V2 asks the step's
+    target planner; the V1 step runtime runs it as ``automatic``. A step that lists
+    ``rounds`` with ``auto``, or without a mode, runs them as ``manual``.
 """
 
 from __future__ import annotations
 
 from typing import Literal
 
-TwoQubitExecutionMode = Literal["automatic", "manual"]
+TwoQubitExecutionMode = Literal["automatic", "manual", "auto"]
 
-TWO_QUBIT_EXECUTION_MODES: tuple[TwoQubitExecutionMode, ...] = ("automatic", "manual")
+TWO_QUBIT_EXECUTION_MODES: tuple[TwoQubitExecutionMode, ...] = ("automatic", "manual", "auto")
 
 DEFAULT_MAX_PARALLEL_OPS = 10
 """Pairs per group of an automatic CR schedule when ``max_parallel_ops`` is unset."""
+
+
+def scheduled_two_qubit_mode(mode: str) -> str:
+    """The mode the V1 step runtime runs ``mode`` in: ``auto`` is ``automatic``."""
+    return "automatic" if mode == "auto" else mode
 
 
 def validate_two_qubit_execution_mode(value: object) -> TwoQubitExecutionMode:

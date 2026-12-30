@@ -8,12 +8,12 @@
   "task_call_fields": ["name", "call_id", "run", "input", "update_calibration_parameters", "on_failure"],
   "step_fields": {
     "ConfigureAll": ["step_id", "mux_ids", "call"],
-    "BringUp": ["step_id", "tasks", "execution_mode", "continue_on_failure", "max_parallel_workers"],
-    "OneQubit": ["step_id", "tasks", "execution_mode", "rounds", "continue_on_failure", "max_parallel_workers"],
+    "BringUp": ["step_id", "tasks", "execution_mode", "continue_on_failure", "max_parallel_workers", "scheduler", "scheduler_options", "batch", "max_parallel_ops"],
+    "OneQubit": ["step_id", "tasks", "execution_mode", "rounds", "continue_on_failure", "max_parallel_workers", "scheduler", "scheduler_options", "batch", "max_parallel_ops"],
     "FilterByStatus": ["step", "call_id"],
     "FilterByMetric": ["step", "call_id", "metric", "threshold"],
     "GenerateCRSchedule": ["max_parallel_ops", "inverse"],
-    "TwoQubit": ["step_id", "tasks", "execution_mode", "rounds", "max_parallel_ops", "continue_on_failure"]
+    "TwoQubit": ["step_id", "tasks", "execution_mode", "rounds", "max_parallel_ops", "continue_on_failure", "scheduler", "scheduler_options", "batch", "targets_from"]
   },
   "valid": [
     {
@@ -394,6 +394,55 @@
         ],
         "tags": []
       }
+    },
+    {
+      "name": "rounds without the manual mode run as manual rounds",
+      "kind": "step",
+      "type": "OneQubit",
+      "fields": { "rounds": [["0"]], "tasks": [{ "name": "CheckT1" }] },
+      "expected": { "type": "OneQubit", "rounds": [["0"]], "tasks": [{ "name": "CheckT1" }], "execution_mode": "manual" }
+    },
+    {
+      "name": "rounds with the auto mode run as manual rounds",
+      "kind": "step",
+      "type": "OneQubit",
+      "fields": { "execution_mode": "auto", "rounds": [["0"], ["1"]], "tasks": [{ "name": "CheckT1" }] },
+      "expected": { "type": "OneQubit", "execution_mode": "manual", "rounds": [["0"], ["1"]], "tasks": [{ "name": "CheckT1" }] }
+    },
+    {
+      "name": "pair rounds without the manual mode run as manual rounds",
+      "kind": "step",
+      "type": "TwoQubit",
+      "fields": { "rounds": [[["0", "1"]]], "tasks": [{ "name": "CheckCrossResonance" }] },
+      "expected": { "type": "TwoQubit", "rounds": [[["0", "1"]]], "tasks": [{ "name": "CheckCrossResonance" }], "execution_mode": "manual" }
+    },
+    {
+      "name": "OneQubit in auto mode with a scheduler, unbatched and capped",
+      "kind": "step",
+      "type": "OneQubit",
+      "fields": { "tasks": [{ "name": "CheckRabi" }], "execution_mode": "auto", "scheduler": "qubex-local-slot", "scheduler_options": { "strict_rounds": true }, "batch": false, "max_parallel_ops": 4 },
+      "expected": { "type": "OneQubit", "tasks": [{ "name": "CheckRabi" }], "execution_mode": "auto", "scheduler": "qubex-local-slot", "scheduler_options": { "strict_rounds": true }, "batch": false, "max_parallel_ops": 4 }
+    },
+    {
+      "name": "BringUp in auto mode with native batching",
+      "kind": "step",
+      "type": "BringUp",
+      "fields": { "execution_mode": "auto", "batch": true },
+      "expected": { "type": "BringUp", "execution_mode": "auto", "batch": true }
+    },
+    {
+      "name": "TwoQubit in auto mode with the CR planner",
+      "kind": "step",
+      "type": "TwoQubit",
+      "fields": { "tasks": [{ "name": "CheckCrossResonance" }], "execution_mode": "auto", "scheduler": "qubex-cr", "scheduler_options": { "strict_phase_order": true } },
+      "expected": { "type": "TwoQubit", "tasks": [{ "name": "CheckCrossResonance" }], "execution_mode": "auto", "scheduler": "qubex-cr", "scheduler_options": { "strict_phase_order": true } }
+    },
+    {
+      "name": "TwoQubit reusing an earlier step's couplings",
+      "kind": "step",
+      "type": "TwoQubit",
+      "fields": { "step_id": "zx90", "tasks": [{ "name": "CheckZX90" }], "targets_from": "cr", "batch": true },
+      "expected": { "type": "TwoQubit", "step_id": "zx90", "tasks": [{ "name": "CheckZX90" }], "targets_from": "cr", "batch": true }
     }
   ],
   "server_only": [
@@ -471,7 +520,6 @@
     { "name": "OneQubit with an empty task list", "kind": "step", "type": "OneQubit", "fields": { "tasks": [] }, "server_rejects": true },
     { "name": "a plain task name in tasks", "kind": "step", "type": "OneQubit", "fields": { "tasks": ["CheckT1"] }, "server_rejects": true },
     { "name": "a step id with capitals and a dash", "kind": "step", "type": "OneQubit", "fields": { "step_id": "Bad-Name", "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
-    { "name": "rounds without the manual mode", "kind": "step", "type": "OneQubit", "fields": { "rounds": [["0"]], "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
     { "name": "the manual mode without rounds", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "manual", "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
     { "name": "the manual mode with null rounds", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "manual", "rounds": null, "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
     { "name": "an unknown execution mode", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "fast", "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
@@ -498,7 +546,17 @@
     { "name": "TwoQubit without tasks", "kind": "step", "type": "TwoQubit", "fields": { "max_parallel_ops": 4 }, "server_rejects": true },
     { "name": "TwoQubit manual mode without rounds", "kind": "step", "type": "TwoQubit", "fields": { "execution_mode": "manual", "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true },
     { "name": "a cap with manual rounds", "kind": "step", "type": "TwoQubit", "fields": { "execution_mode": "manual", "rounds": [[["0", "1"]]], "max_parallel_ops": 4, "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true },
-    { "name": "pair rounds without the manual mode", "kind": "step", "type": "TwoQubit", "fields": { "rounds": [[["0", "1"]]], "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true },
-    { "name": "a round pair of three qubits", "kind": "step", "type": "TwoQubit", "fields": { "execution_mode": "manual", "rounds": [[["0", "1", "2"]]], "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true }
+    { "name": "a round pair of three qubits", "kind": "step", "type": "TwoQubit", "fields": { "execution_mode": "manual", "rounds": [[["0", "1", "2"]]], "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true },
+    { "name": "rounds with an explicit scheduled mode", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "parallel_by_round", "rounds": [["0"]], "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
+    { "name": "native batching with the sequential mode", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "sequential", "batch": true, "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
+    { "name": "native batching with manual rounds", "kind": "step", "type": "OneQubit", "fields": { "rounds": [["0"]], "batch": true, "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
+    { "name": "batch=false with parallel_batch", "kind": "step", "type": "BringUp", "fields": { "execution_mode": "parallel_batch", "batch": false }, "server_rejects": true },
+    { "name": "a V2 cap with a worker cap", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "parallel_batch", "max_parallel_workers": 2, "max_parallel_ops": 2, "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
+    { "name": "a scheduler with manual rounds", "kind": "step", "type": "TwoQubit", "fields": { "rounds": [[["0", "1"]]], "scheduler": "qubex-cr", "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true },
+    { "name": "targets_from with a scheduler", "kind": "step", "type": "TwoQubit", "fields": { "targets_from": "cr", "scheduler": "qubex-cr", "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true },
+    { "name": "a scheduler name that is no plugin name", "kind": "step", "type": "OneQubit", "fields": { "scheduler": "Qubex CR", "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
+    { "name": "rounds with a null execution mode", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": null, "rounds": [["0"]], "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
+    { "name": "batch given as a string", "kind": "step", "type": "OneQubit", "fields": { "batch": "false", "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
+    { "name": "batch given as a number", "kind": "step", "type": "TwoQubit", "fields": { "batch": 1, "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true }
   ]
 }

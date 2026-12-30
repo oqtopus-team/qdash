@@ -23,11 +23,12 @@ from typing import TYPE_CHECKING, cast
 from prefect import get_run_logger
 from typing_extensions import override
 
-from qdash.common.manual_rounds import PairRounds, pair_rounds_for_mode
+from qdash.common.manual_rounds import PairRounds, mode_for_rounds, pair_rounds_for_mode
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.datamodel.two_qubit_execution_mode import (
     DEFAULT_MAX_PARALLEL_OPS,
     TwoQubitExecutionMode,
+    scheduled_two_qubit_mode,
     validate_two_qubit_execution_mode,
 )
 from qdash.workflow.service.results import TwoQubitResult, build_two_qubit_result
@@ -309,7 +310,12 @@ class TwoQubit(CalibrationStep):
     _rounds: PairRounds | None = field(default=None, init=False, repr=False, compare=False)
 
     def __post_init__(self) -> None:
-        self.execution_mode = validate_two_qubit_execution_mode(self.execution_mode)
+        # Rounds with the mode at its default or "auto" run as written; "auto" otherwise is
+        # the scheduler's choice, which this runtime makes as automatic.
+        mode = mode_for_rounds(
+            self.execution_mode, self.rounds, mode_given=self.execution_mode != "automatic"
+        )
+        self.execution_mode = validate_two_qubit_execution_mode(scheduled_two_qubit_mode(mode))
         rounds = pair_rounds_for_mode(
             self.execution_mode, self.rounds, self.max_parallel_ops, step=self.name
         )

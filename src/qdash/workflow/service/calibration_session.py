@@ -37,7 +37,8 @@ itself, so the flow does not pass it on.
 from __future__ import annotations
 
 import copy
-from typing import TYPE_CHECKING, Any
+from collections.abc import Mapping, Sequence
+from typing import TYPE_CHECKING, Any, cast
 
 from typing_extensions import override
 
@@ -46,8 +47,6 @@ from qdash.workflow.engine.task_parameters import normalize_default_run_paramete
 from qdash.workflow.service.context import CalibContext
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
-
     from qdash.calibration import CalibrationTargets, ExecutionStep
     from qdash.workflow.service.steps.base import Step
     from qdash.workflow.service.targets import Target
@@ -92,6 +91,26 @@ class CalibrationSession:
             raise TypeError("context must come from resolve_calib_context(...)")
         return cls(context, _token=_FROM_CONTEXT)
 
+    @classmethod
+    def open(
+        cls,
+        username: str,
+        chip_id: str,
+        *,
+        project_id: str | None = None,
+        backend: str | None = None,
+    ) -> CalibrationSession:
+        """Resolve the context of ``username`` on ``chip_id`` and bind to its session: the
+        same as ``CalibrationSession.from_context(resolve_calib_context(...))``.
+
+        Raises:
+            CalibContextError: As :func:`~qdash.workflow.resolve_calib_context` raises.
+        """
+        from qdash.workflow.service.context import resolve_calib_context
+
+        context = resolve_calib_context(username, chip_id, project_id=project_id, backend=backend)
+        return cls.from_context(context)
+
     @property
     def context(self) -> CalibContext:
         """The validated user, chip, project and backend of every run."""
@@ -121,8 +140,8 @@ class CalibrationSession:
 
     def validate(
         self,
-        targets: SessionTargets,
-        steps: Sequence[SessionStep],
+        targets: SessionTargets | None = None,
+        steps: Sequence[SessionStep] | None = None,
         *,
         default_run_parameters: Mapping[str, Any] | None = None,
         name: str | None = None,
@@ -136,13 +155,19 @@ class CalibrationSession:
         run when the run starts. Reads and records nothing; ``name`` and ``tags`` are run
         metadata and are not checked.
         """
-        from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
+        from qdash.workflow.service._internal.definitions import (
+            built_steps,
+            runtime_target,
+            validated_steps,
+        )
         from qdash.workflow.service.steps import StepSequence
 
         del name, tags
         try:
-            runtime_target(targets)
-            StepSequence(runtime_steps(steps))
+            # Each step is validated once, so an iterator in a spec mapping is read once.
+            validated = validated_steps(_step_list(steps))
+            runtime_target(_targets_or_rounds(targets, validated))
+            StepSequence(built_steps(validated))
             if default_run_parameters is not None and len(default_run_parameters) > 0:
                 normalize_default_run_parameters(dict(default_run_parameters))
         except (TypeError, ValueError) as exc:
@@ -151,8 +176,8 @@ class CalibrationSession:
 
     def run(
         self,
-        targets: SessionTargets,
-        steps: Sequence[SessionStep],
+        targets: SessionTargets | None = None,
+        steps: Sequence[SessionStep] | None = None,
         *,
         default_run_parameters: Mapping[str, Any] | None = None,
         name: str | None = None,
@@ -164,7 +189,8 @@ class CalibrationSession:
         Args:
             targets: ``QubitTargets``, ``MuxTargets`` or ``CouplingTargets`` from
                 :mod:`qdash.calibration`. Targets selected in the QDash UI for this launch
-                replace them.
+                replace them. Omitted, they are the qubits or pairs the first step's
+                ``rounds`` name.
             steps: Steps from :mod:`qdash.calibration`, run in order. Runtime steps,
                 including custom ``Step`` subclasses, are accepted on this worker-only path.
             default_run_parameters: Run values every task call starts from, plain or as
@@ -185,12 +211,17 @@ class CalibrationSession:
             ``details["transforms"]``.
 
         Raises:
+            ValueError: ``targets`` is omitted and the first step lists no rounds.
             Exception: A step that fails raises its own exception, after its Execution is
                 closed; nothing is turned into a returned failure.
         """
         from qdash.repository.initialize import initialize_repository
         from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
-        from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
+        from qdash.workflow.service._internal.definitions import (
+            built_steps,
+            runtime_target,
+            validated_steps,
+        )
         from qdash.workflow.service._internal.execution.dask_runner import persistent_dask_cluster
         from qdash.workflow.service._internal.runs import (
             resolve_launch_names,
@@ -198,8 +229,10 @@ class CalibrationSession:
             workflow_settings,
         )
 
-        runtime_targets = runtime_target(targets)
-        built = runtime_steps(steps)
+        # Each step is validated once, so an iterator in a spec mapping is read once.
+        validated = validated_steps(_step_list(steps))
+        runtime_targets = runtime_target(_targets_or_rounds(targets, validated))
+        built = built_steps(validated)
         # The context may have been resolved in another process, such as the parent of a
         # Dask task. Connect before the saved defaults are read, which only warns on failure.
         initialize_repository()
@@ -236,3 +269,40 @@ class CalibrationSession:
 
 
 _FROM_CONTEXT = object()
+
+
+def _step_list(steps: object) -> Sequence[SessionStep]:
+    """``steps`` if it is a list of steps (never a mapping or a string).
+
+    Raises:
+        TypeError: It is not.
+    """
+    if isinstance(steps, str | bytes | Mapping) or not isinstance(steps, Sequence):
+        raise TypeError(f"steps must be a list of steps, got {type(steps).__name__}")
+    return cast("Sequence[SessionStep]", steps)
+
+
+def _targets_or_rounds(targets: SessionTargets | None, steps: Sequence[Any]) -> SessionTargets:
+    """``targets``, else the qubits or pairs the first step's ``rounds`` name. The steps are
+    runtime steps, validated spec steps, definitions or spec mappings.
+
+    Raises:
+        ValueError: ``targets`` is omitted and the first step lists no rounds.
+    """
+    if targets is not None:
+        return targets
+    if not steps:
+        raise ValueError("targets are omitted and there is no step to take them from")
+    from qdash.calibration import CouplingTargets, QubitTargets, targets_from_rounds
+    from qdash.datamodel.calibration_spec import OneQubitStep, TwoQubitStep
+    from qdash.workflow.service.steps import OneQubit, TwoQubit
+
+    first = steps[0]
+    if isinstance(first, OneQubitStep | TwoQubitStep):
+        return targets_from_rounds(first.model_dump(mode="json"))
+    if isinstance(first, OneQubit) and first.rounds is not None:
+        return QubitTargets(list(dict.fromkeys(q for round_ in first.rounds for q in round_)))
+    if isinstance(first, TwoQubit) and first.rounds is not None:
+        pairs = (tuple(pair) for round_ in first.rounds for pair in round_)
+        return CouplingTargets(list(dict.fromkeys(pairs)))
+    return targets_from_rounds(first)

@@ -9448,7 +9448,7 @@ class StepId(RootModel[str]):
 
 class ExecutionMode(StrEnum):
     """
-    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
+    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_mux). Bring-up has no manual rounds.
     """
 
     parallel_by_round = "parallel_by_round"
@@ -9456,12 +9456,27 @@ class ExecutionMode(StrEnum):
     simultaneous_spectroscopy = "simultaneous_spectroscopy"
     sequential = "sequential"
     parallel_batch = "parallel_batch"
+    auto = "auto"
 
 
 class MaxParallelWorkers(RootModel[int]):
     root: Annotated[int, Field(ge=1, title="Max Parallel Workers")]
     """
     parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
+    """
+
+
+class Scheduler(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$", title="Scheduler")]
+    """
+    Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
+    """
+
+
+class MaxParallelOps(RootModel[int]):
+    root: Annotated[int, Field(ge=1, title="Max Parallel Ops")]
+    """
+    The most of the step's targets that run at once under Workflow Core V2. Omitted: as many as the hardware allows. Rejected with manual rounds and with max_parallel_workers.
     """
 
 
@@ -9486,7 +9501,7 @@ class BringUpStep(BaseModel):
         ExecutionMode.parallel_by_mux
     )
     """
-    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
+    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_mux). Bring-up has no manual rounds.
     """
     continue_on_failure: Annotated[bool, Field(title="Continue On Failure")] = False
     """
@@ -9497,6 +9512,22 @@ class BringUpStep(BaseModel):
     ] = None
     """
     parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
+    """
+    scheduler: Annotated[Scheduler | None, Field(title="Scheduler")] = None
+    """
+    Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
+    """
+    scheduler_options: Annotated[dict[str, Any] | None, Field(title="Scheduler Options")] = None
+    """
+    Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
+    """
+    batch: Annotated[bool | None, Field(title="Batch")] = None
+    """
+    Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition.
+    """
+    max_parallel_ops: Annotated[MaxParallelOps | None, Field(title="Max Parallel Ops")] = None
+    """
+    The most of the step's targets that run at once under Workflow Core V2. Omitted: as many as the hardware allows. Rejected with manual rounds and with max_parallel_workers.
     """
 
 
@@ -9707,7 +9738,7 @@ class StepId2(RootModel[str]):
 
 class ExecutionMode1(StrEnum):
     """
-    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.
+    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_round).
     """
 
     parallel_by_round = "parallel_by_round"
@@ -9716,6 +9747,7 @@ class ExecutionMode1(StrEnum):
     sequential = "sequential"
     parallel_batch = "parallel_batch"
     manual = "manual"
+    auto = "auto"
 
 
 class OneQubitStep(BaseModel):
@@ -9742,11 +9774,11 @@ class OneQubitStep(BaseModel):
         ExecutionMode1.parallel_by_round
     )
     """
-    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.
+    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_round).
     """
     rounds: Annotated[list[list[str]] | None, Field(title="Rounds")] = None
     """
-    Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [["0", "8"], ["1", "9"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped.
+    Required with execution_mode manual, which listing them with the mode omitted or auto selects, and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [["0", "8"], ["1", "9"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped.
     """
     continue_on_failure: Annotated[bool, Field(title="Continue On Failure")] = False
     """
@@ -9757,6 +9789,22 @@ class OneQubitStep(BaseModel):
     ] = None
     """
     parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
+    """
+    scheduler: Annotated[Scheduler | None, Field(title="Scheduler")] = None
+    """
+    Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
+    """
+    scheduler_options: Annotated[dict[str, Any] | None, Field(title="Scheduler Options")] = None
+    """
+    Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
+    """
+    batch: Annotated[bool | None, Field(title="Batch")] = None
+    """
+    Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition.
+    """
+    max_parallel_ops: Annotated[MaxParallelOps | None, Field(title="Max Parallel Ops")] = None
+    """
+    The most of the step's targets that run at once under Workflow Core V2. Omitted: as many as the hardware allows. Rejected with manual rounds and with max_parallel_workers.
     """
 
 
@@ -9797,21 +9845,29 @@ class StepId3(RootModel[str]):
 
 class ExecutionMode2(StrEnum):
     """
-    automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.
+    automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 asks the step's target planner (the V1 step runtime runs automatic).
     """
 
     automatic = "automatic"
     manual = "manual"
+    auto = "auto"
 
 
 class Round(RootModel[list[str]]):
     root: Annotated[list[str], Field(max_length=2, min_length=2)]
 
 
-class MaxParallelOps(RootModel[int]):
+class MaxParallelOps2(RootModel[int]):
     root: Annotated[int, Field(ge=1, le=100, title="Max Parallel Ops")]
     """
     Pairs per automatically generated CR group; omitted or null uses 10. Rejected with execution_mode manual unless omitted or null.
+    """
+
+
+class TargetsFrom(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,63}$", title="Targets From")]
+    """
+    step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, scheduler_options and manual rounds.
     """
 
 
@@ -9840,19 +9896,35 @@ class TwoQubitStep(BaseModel):
         ExecutionMode2.automatic
     )
     """
-    automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.
+    automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 asks the step's target planner (the V1 step runtime runs automatic).
     """
     rounds: Annotated[list[list[Round]] | None, Field(title="Rounds")] = None
     """
     Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of directed [control, target] pairs, e.g. [[["0", "1"], ["4", "5"]], [["8", "9"]]]. Each pair must be a chip coupling in that direction, the pairs of a round may not share a qubit, a MUX or a modeled readout/control module, and both qubits of every pair must be current candidates. Rounds are never regrouped, reversed or split.
     """
-    max_parallel_ops: Annotated[MaxParallelOps | None, Field(title="Max Parallel Ops")] = None
+    max_parallel_ops: Annotated[MaxParallelOps2 | None, Field(title="Max Parallel Ops")] = None
     """
     Pairs per automatically generated CR group; omitted or null uses 10. Rejected with execution_mode manual unless omitted or null.
     """
     continue_on_failure: Annotated[bool, Field(title="Continue On Failure")] = False
     """
     Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
+    """
+    scheduler: Annotated[Scheduler | None, Field(title="Scheduler")] = None
+    """
+    Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
+    """
+    scheduler_options: Annotated[dict[str, Any] | None, Field(title="Scheduler Options")] = None
+    """
+    Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
+    """
+    batch: Annotated[bool | None, Field(title="Batch")] = None
+    """
+    Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition.
+    """
+    targets_from: Annotated[TargetsFrom | None, Field(title="Targets From")] = None
+    """
+    step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, scheduler_options and manual rounds.
     """
 
 

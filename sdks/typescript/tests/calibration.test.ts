@@ -230,8 +230,18 @@ describe("calibration builders", () => {
     expect(() => oneQubit({ step_id: "t1", tasks, execution_mode: "manual" })).toThrow(
       'oneQubit: t1: execution_mode "manual" needs rounds',
     );
-    expect(() => oneQubit({ tasks, rounds: [["0"]] })).toThrow(
-      'OneQubit: rounds need execution_mode "manual"',
+    // Rounds alone, or with "auto", run as written.
+    expect(oneQubit({ tasks, rounds: [["0"]] })).toEqual({
+      type: "OneQubit",
+      tasks: [{ name: "CheckT1" }],
+      rounds: [["0"]],
+      execution_mode: "manual",
+    });
+    expect(oneQubit({ tasks, execution_mode: "auto", rounds: [["0"]] }).execution_mode).toBe(
+      "manual",
+    );
+    expect(() => oneQubit({ tasks, execution_mode: "parallel_by_mux", rounds: [["0"]] })).toThrow(
+      'OneQubit: rounds need execution_mode "manual", "auto" or none',
     );
     expect(() => oneQubit({ tasks, configure: true } as never)).toThrow(/has no field "configure"/);
     expect(() => oneQubit({ tasks, max_parallel_workers: 2 })).toThrow(
@@ -248,7 +258,8 @@ describe("calibration builders", () => {
     });
     expect(() => twoQubit({ tasks: [] })).toThrow(RangeError);
     expect(() => twoQubit({ tasks, execution_mode: "manual" })).toThrow(/needs rounds/);
-    expect(() => twoQubit({ tasks, rounds: [[["0", "1"]]] })).toThrow(
+    expect(twoQubit({ tasks, rounds: [[["0", "1"]]] }).execution_mode).toBe("manual");
+    expect(() => twoQubit({ tasks, execution_mode: "automatic", rounds: [[["0", "1"]]] })).toThrow(
       /rounds need execution_mode "manual"/,
     );
     expect(() =>

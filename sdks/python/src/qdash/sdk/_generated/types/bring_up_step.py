@@ -25,7 +25,7 @@ class BringUpStep(UniversalBaseModel):
 
     execution_mode: typing.Optional[BringUpStepExecutionMode] = pydantic.Field(default=None)
     """
-    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
+    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_mux). Bring-up has no manual rounds.
     """
 
     continue_on_failure: typing.Optional[bool] = pydantic.Field(default=None)
@@ -36,6 +36,26 @@ class BringUpStep(UniversalBaseModel):
     max_parallel_workers: typing.Optional[int] = pydantic.Field(default=None)
     """
     parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
+    """
+
+    scheduler: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
+    """
+
+    scheduler_options: typing.Optional[typing.Dict[str, typing.Any]] = pydantic.Field(default=None)
+    """
+    Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
+    """
+
+    batch: typing.Optional[bool] = pydantic.Field(default=None)
+    """
+    Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition.
+    """
+
+    max_parallel_ops: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    The most of the step's targets that run at once under Workflow Core V2. Omitted: as many as the hardware allows. Rejected with manual rounds and with max_parallel_workers.
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

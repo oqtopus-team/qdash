@@ -15,8 +15,10 @@ Example:
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping, Sequence
+from collections.abc import Set as AbstractSet
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from typing_extensions import override
 
@@ -207,6 +209,26 @@ class QubitTargets(Target):
         return _scheduled_coupling_ids(chip_id, self.qids, project_id, mux_mapping, backend_name)
 
 
+def _ordered(value: Any, what: str) -> Any:
+    """``value``, unless it is a set or a mapping.
+
+    Raises:
+        TypeError: ``value`` is a set, whose order would follow the hash seed, or a mapping,
+            whose keys would be read as the items.
+    """
+    if isinstance(value, AbstractSet | Mapping):
+        name = type(value).__name__
+        raise TypeError(f"CouplingTargets {what} must be an ordered list, not a {name}")
+    return value
+
+
+def _pair(pair: Any) -> Any:
+    """One ``(control, target)`` pair, never a string split into its characters."""
+    if isinstance(pair, str | bytes):
+        raise TypeError(f"CouplingTargets each pair must be two qubit IDs, not {pair!r}")
+    return pair if isinstance(pair, Sequence) else tuple(_ordered(pair, "each pair"))
+
+
 @dataclass
 class CouplingTargets(Target):
     """Target specific coupling pairs.
@@ -222,6 +244,13 @@ class CouplingTargets(Target):
     """
 
     pairs: list[tuple[str, str]]
+
+    def __post_init__(self) -> None:
+        # A set's order would follow the hash seed, and with it each pair's direction. The
+        # pairs are read once into a list, so an iterator (``zip``, a generator) is kept in
+        # order for every later read.
+        pairs = _ordered(self.pairs, "pairs")
+        self.pairs = [_pair(pair) for pair in pairs]
 
     @override
     def to_qids(

@@ -57280,10 +57280,11 @@
               "parallel_by_mux",
               "simultaneous_spectroscopy",
               "sequential",
-              "parallel_batch"
+              "parallel_batch",
+              "auto"
             ],
             "title": "Execution Mode",
-            "description": "How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.",
+            "description": "How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_mux). Bring-up has no manual rounds.",
             "default": "parallel_by_mux"
           },
           "continue_on_failure": {
@@ -57304,6 +57305,57 @@
             ],
             "title": "Max Parallel Workers",
             "description": "parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value."
+          },
+          "scheduler": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler",
+            "description": "Target planner of Workflow Core V2 that selects and ranks the step's targets, such as \"qubex-cr\" or \"qubex-local-slot\". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds."
+          },
+          "scheduler_options": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler Options",
+            "description": "Settings for the step's target planner, e.g. {\"strict_phase_order\": true}; what each planner reads is its own. Rejected with manual rounds."
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch",
+            "description": "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition."
+          },
+          "max_parallel_ops": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Parallel Ops",
+            "description": "The most of the step's targets that run at once under Workflow Core V2. Omitted: as many as the hardware allows. Rejected with manual rounds and with max_parallel_workers."
           }
         },
         "additionalProperties": false,
@@ -57804,10 +57856,11 @@
               "simultaneous_spectroscopy",
               "sequential",
               "parallel_batch",
-              "manual"
+              "manual",
+              "auto"
             ],
             "title": "Execution Mode",
-            "description": "Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.",
+            "description": "Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_round).",
             "default": "parallel_by_round"
           },
           "rounds": {
@@ -57826,7 +57879,7 @@
               }
             ],
             "title": "Rounds",
-            "description": "Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [[\"0\", \"8\"], [\"1\", \"9\"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped."
+            "description": "Required with execution_mode manual, which listing them with the mode omitted or auto selects, and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [[\"0\", \"8\"], [\"1\", \"9\"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped."
           },
           "continue_on_failure": {
             "type": "boolean",
@@ -57846,6 +57899,57 @@
             ],
             "title": "Max Parallel Workers",
             "description": "parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value."
+          },
+          "scheduler": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler",
+            "description": "Target planner of Workflow Core V2 that selects and ranks the step's targets, such as \"qubex-cr\" or \"qubex-local-slot\". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds."
+          },
+          "scheduler_options": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler Options",
+            "description": "Settings for the step's target planner, e.g. {\"strict_phase_order\": true}; what each planner reads is its own. Rejected with manual rounds."
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch",
+            "description": "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition."
+          },
+          "max_parallel_ops": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Parallel Ops",
+            "description": "The most of the step's targets that run at once under Workflow Core V2. Omitted: as many as the hardware allows. Rejected with manual rounds and with max_parallel_workers."
           }
         },
         "additionalProperties": false,
@@ -57936,10 +58040,11 @@
             "type": "string",
             "enum": [
               "automatic",
-              "manual"
+              "manual",
+              "auto"
             ],
             "title": "Execution Mode",
-            "description": "automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.",
+            "description": "automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 asks the step's target planner (the V1 step runtime runs automatic).",
             "default": "automatic"
           },
           "rounds": {
@@ -57984,6 +58089,57 @@
             "title": "Continue On Failure",
             "description": "Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.",
             "default": false
+          },
+          "scheduler": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler",
+            "description": "Target planner of Workflow Core V2 that selects and ranks the step's targets, such as \"qubex-cr\" or \"qubex-local-slot\". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds."
+          },
+          "scheduler_options": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler Options",
+            "description": "Settings for the step's target planner, e.g. {\"strict_phase_order\": true}; what each planner reads is its own. Rejected with manual rounds."
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch",
+            "description": "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition."
+          },
+          "targets_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,63}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targets From",
+            "description": "step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, scheduler_options and manual rounds."
           }
         },
         "additionalProperties": false,

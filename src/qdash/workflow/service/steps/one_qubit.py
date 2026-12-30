@@ -24,10 +24,11 @@ from typing import TYPE_CHECKING, ClassVar
 from prefect import get_run_logger
 from typing_extensions import override
 
-from qdash.common.manual_rounds import QubitRounds, qubit_rounds_for_mode
+from qdash.common.manual_rounds import QubitRounds, mode_for_rounds, qubit_rounds_for_mode
 from qdash.datamodel.one_qubit_execution_mode import (
     OneQubitExecutionMode,
     OneQubitStepExecutionMode,
+    scheduled_one_qubit_mode,
     validate_max_parallel_workers,
     validate_one_qubit_execution_mode,
     validate_one_qubit_step_execution_mode,
@@ -147,7 +148,16 @@ class OneQubit(CalibrationStep):
     step_metrics: ClassVar[tuple[str, ...]] = ()
 
     def __post_init__(self) -> None:
-        self.execution_mode = validate_one_qubit_step_execution_mode(self.execution_mode)
+        # Rounds with the mode at its default or "auto" run as written; "auto" otherwise is
+        # the scheduler's choice, which this runtime makes as parallel_by_round.
+        mode = mode_for_rounds(
+            self.execution_mode,
+            self.rounds,
+            mode_given=self.execution_mode != "parallel_by_round",
+        )
+        self.execution_mode = validate_one_qubit_step_execution_mode(
+            scheduled_one_qubit_mode(mode, default="parallel_by_round")
+        )
         self.max_parallel_workers = validate_max_parallel_workers(
             self.execution_mode, self.max_parallel_workers, step=self.name
         )

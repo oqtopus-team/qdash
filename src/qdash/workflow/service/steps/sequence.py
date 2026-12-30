@@ -100,6 +100,8 @@ def chain_item(step: Step) -> StepChainItem:
         StepReferenceFilter,
         has_one_qubit_result,
     )
+    from qdash.workflow.service.steps.one_qubit import OneQubit
+    from qdash.workflow.service.steps.two_qubit import TwoQubit
 
     reference = None
     if isinstance(step, StepReferenceFilter):
@@ -123,6 +125,7 @@ def chain_item(step: Step) -> StepChainItem:
         call_ids=tuple(call.resolved_call_id for call in step.calls()),
         step_metrics=tuple(step.step_metrics),
         reference=reference,
+        manual_rounds=isinstance(step, OneQubit | TwoQubit) and step.execution_mode == "manual",
     )
 
 
@@ -171,4 +174,10 @@ def _chain_error(problem: StepChainProblem) -> str:
             return (
                 f"Two steps use step_id {item.step_id!r}; set a unique step_id "
                 "on repeated steps so results stay addressable"
+            )
+        case "invalid_targets_from":
+            known = ", ".join(problem.earlier) or "none"
+            return (
+                f"{item.name}: targets_from {source_id!r} is not an earlier {item.type} step "
+                f"(earlier: {known})"
             )

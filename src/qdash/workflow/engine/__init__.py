@@ -37,7 +37,8 @@ The engine is organized into layers:
      V1, and keeps the scheduler's store in line with the calibration database
    - Several non-conflicting batches may run at once on a worker pool
    - ``run_segments`` runs a spec's lowered segments in order, with barrier steps on the
-     step runtime
+     step runtime; ``run_spec`` lowers a spec with its steps' target plans and plans the
+     later steps again after every barrier
 
 7. **Backend Abstraction** (``qdash.workflow.backends``)
    - Lives outside the engine; the engine depends only on ``BaseBackend``
@@ -135,7 +136,13 @@ from qdash.workflow.engine.task.state import TaskState
 from qdash.workflow.engine.task.types import TaskExecutionError
 
 # Workflow Core V2 segment runner
-from qdash.workflow.engine.v2_runner import SegmentOutcome, V2SegmentRunResult, run_segments
+from qdash.workflow.engine.v2_runner import (
+    SegmentOutcome,
+    V2SegmentRunResult,
+    V2SpecRunResult,
+    run_segments,
+    run_spec,
+)
 
 __all__ = [
     "BOX_A",
@@ -169,5 +176,7 @@ __all__ = [
     "TaskRunner",
     "TaskState",
     "V2SegmentRunResult",
+    "V2SpecRunResult",
     "run_segments",
+    "run_spec",
 ]

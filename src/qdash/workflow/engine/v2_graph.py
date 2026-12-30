@@ -18,14 +18,24 @@ concurrency gets a segment of its own carrying the cap.
 A step's targets may come from a :class:`~qdash.plugin_sdk.TargetPlanner`: its plan's
 ``ordering_groups`` become rounds, and its ``priorities`` and ``batch_hints`` only order
 and group what V2 proposes. :func:`run_target_planner` checks a plan against its request
-first, so a planner can select only targets the request offers.
+first, so a planner can select only targets the request offers. Given a
+:class:`PlanningContext`, :func:`lower_calibration_spec` asks each scheduled step's planner
+(the step's ``scheduler``, else the backend's default, else ``identity``); a two-qubit step
+with ``targets_from`` runs an earlier step's plan again, less what a filter dropped since.
+:func:`preview_spec_target_plans` makes the same plans without lowering anything, and
+:func:`target_plan_summary` writes one as JSON.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from typing_extensions import TypeIs
+
+from qdash.common.manual_rounds import round_qids
 from qdash.datamodel.calibration_spec import (
     BringUpStep,
     OneQubitStep,
@@ -36,7 +46,7 @@ from qdash.datamodel.calibration_spec import (
 )
 from qdash.datamodel.calibration_spec import step_calls as spec_step_calls
 from qdash.datamodel.two_qubit_execution_mode import DEFAULT_MAX_PARALLEL_OPS
-from qdash.plugin_sdk import TargetPlan, TargetPlanRequest
+from qdash.plugin_sdk import ExcludedTarget, TargetPlan, TargetPlanRequest
 from qdash.workflow.engine.task_parameters import (
     normalize_default_run_parameters,
     resolve_task_params,
@@ -45,7 +55,7 @@ from qdash.workflow.engine.task_parameters import (
 from qdash.workflow.v2 import StepPlanInput, TargetId, TaskCall, plan_from_steps
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Sequence
 
     from qdash.datamodel.calibration_spec import (
         CalibrationSpec,
@@ -54,17 +64,21 @@ if TYPE_CHECKING:
         LogicalWorkflowGraph,
     )
     from qdash.datamodel.task_call import TaskCall as SpecTaskCall
-    from qdash.plugin_sdk import BaseBackend, BaseTask, TargetPlanner
+    from qdash.plugin_sdk import BaseBackend, BaseTask, TargetPlanner, TopologyView, WiringIR
     from qdash.workflow.v2 import CalibrationPlan
 
 __all__ = [
     "BarrierSegment",
     "CalibrationSegment",
     "ExecutionSegment",
+    "PlanningContext",
     "StepExecution",
     "lower_calibration_spec",
     "lower_logical_graph",
+    "plan_spec_targets",
+    "preview_spec_target_plans",
     "run_target_planner",
+    "target_plan_summary",
     "validate_target_plan",
 ]
 
@@ -104,12 +118,15 @@ class StepExecution:
     :func:`run_target_planner`): its selected targets replace the step's, its
     ``ordering_groups`` are the step's rounds, and its ``priorities`` and ``batch_hints``
     go to the step's ops. It takes no ``rounds`` of its own and runs no hardware mode.
+
+    ``batch`` is the step's native batching (see :class:`~qdash.workflow.v2.StepPlanInput`).
     """
 
     rounds: tuple[tuple[str, ...], ...] | None = None
     max_concurrency: int | None = None
     hardware_mode: bool = False
     target_plan: TargetPlan | None = None
+    batch: bool | None = None
 
     def __post_init__(self) -> None:
         if self.target_plan is None:
@@ -254,6 +271,7 @@ def lower_logical_graph(
             rounds=rounds,
             priorities=plan.priorities if plan is not None else None,
             batch_hints=plan.batch_hints if plan is not None else None,
+            batch=execution.batch,
         )
 
     def flush(max_concurrency: int | None = None) -> None:
@@ -401,28 +419,50 @@ def _check_rounds(
             raise ValueError(f"step {node.key!r}: targets {unnamed} are in no round")
 
 
+def _runs_on_hardware_mode(
+    step: CalibrationSpecStep, task_registry: Mapping[str, type[BaseTask]]
+) -> bool:
+    """Whether ``step`` batches the hardware itself and so stays with the step runtime."""
+    if not isinstance(step, BringUpStep | OneQubitStep):
+        return False
+    mux_level = isinstance(step, BringUpStep) and any(
+        (task_cls := task_registry.get(call.name)) is not None and task_cls.is_mux_level
+        for call in spec_step_calls(step)
+    )
+    return step.execution_mode in _HARDWARE_MODES or mux_level
+
+
 def _step_execution(
     step: CalibrationSpecStep,
     targets: Sequence[str],
     task_registry: Mapping[str, type[BaseTask]],
+    plan: TargetPlan | None = None,
 ) -> StepExecution:
-    """How ``step`` runs ``targets``, from its execution mode, rounds and cap.
+    """How ``step`` runs ``targets``, from its execution mode, rounds, cap, batching and
+    target ``plan``.
 
-    ``parallel_by_round``, ``parallel_by_mux`` and ``automatic`` leave the order to V2,
-    under the device's claims. ``sequential`` runs one target at a time, in order, and
-    ``manual`` the step's rounds. ``simultaneous_spectroscopy`` and ``parallel_batch``
-    (which ``max_parallel_workers`` belongs to), and a bring-up with a MUX-level task,
-    batch the hardware themselves and stay with the step runtime.
+    ``auto``, ``parallel_by_round``, ``parallel_by_mux`` and ``automatic`` leave the order
+    to V2, under the device's claims. ``sequential`` runs one target at a time, in order
+    (the plan's selection, when there is one), and ``manual`` the step's rounds.
+    ``simultaneous_spectroscopy`` and ``parallel_batch`` (which ``max_parallel_workers``
+    belongs to), and a bring-up with a MUX-level task, batch the hardware themselves and
+    stay with the step runtime. ``max_parallel_ops`` caps a step's concurrency.
     """
+    batch = step.batch if isinstance(step, BringUpStep | OneQubitStep | TwoQubitStep) else None
+    if _runs_on_hardware_mode(step, task_registry):
+        return StepExecution(hardware_mode=True)
     if isinstance(step, BringUpStep | OneQubitStep):
-        mux_level = isinstance(step, BringUpStep) and any(
-            (task_cls := task_registry.get(call.name)) is not None and task_cls.is_mux_level
-            for call in spec_step_calls(step)
-        )
-        if step.execution_mode in _HARDWARE_MODES or mux_level:
-            return StepExecution(hardware_mode=True)
+        cap = step.max_parallel_ops
         if step.execution_mode == "sequential":
-            return StepExecution(rounds=tuple((target,) for target in targets))
+            if plan is not None:
+                return StepExecution(
+                    target_plan=_one_at_a_time(plan), max_concurrency=cap, batch=batch
+                )
+            return StepExecution(
+                rounds=tuple((target,) for target in targets), max_concurrency=cap, batch=batch
+            )
+        if step.execution_mode != "manual":
+            return StepExecution(max_concurrency=cap, target_plan=plan, batch=batch)
     manual = step_manual_rounds(step)
     if isinstance(step, TwoQubitStep) and step.max_parallel_ops is not None:
         cap = step.max_parallel_ops
@@ -436,16 +476,28 @@ def _step_execution(
             raise ValueError(f"step {step_name(step)!r}: max_parallel_ops must be >= 1, got {cap}")
         # The default cap is no constraint: a spec dump writes it for an unset one.
         if cap != DEFAULT_MAX_PARALLEL_OPS:
-            return StepExecution(max_concurrency=cap)
+            return StepExecution(max_concurrency=cap, target_plan=plan, batch=batch)
     if manual is None:
-        return _FREE
+        return StepExecution(target_plan=plan, batch=batch)
     if manual[0] == "qubit":
-        return StepExecution(rounds=manual[1])
+        return StepExecution(rounds=manual[1], batch=batch)
     couplings = tuple(
         tuple(TargetId.coupling(control, target).id for control, target in round_)
         for round_ in manual[1]
     )
-    return StepExecution(rounds=couplings)
+    return StepExecution(rounds=couplings, batch=batch)
+
+
+def _one_at_a_time(plan: TargetPlan) -> TargetPlan:
+    """``plan`` with each selected target in an ordering group of its own, in order."""
+    return TargetPlan(
+        selected_targets=plan.selected_targets,
+        excluded=plan.excluded,
+        priorities=plan.priorities,
+        ordering_groups=tuple((target,) for target in plan.selected_targets) or None,
+        batch_hints=plan.batch_hints,
+        metadata=plan.metadata,
+    )
 
 
 def _resolved_call(
@@ -486,34 +538,350 @@ def _resolved_call(
     )
 
 
+@dataclass(frozen=True)
+class PlanningContext:
+    """What a step's target planner is told about the chip, as a run knows it now.
+
+    ``candidate_qids`` are the qubits still candidates (the run's, less what filters
+    dropped): ``None`` puts no bound on the targets, while an empty set means no qubit is
+    left, so no step runs any target. ``calibration_state`` is the current parameters by
+    target, as a planner reads them. ``backend`` (a class, an instance or a backend name) gives the default planner of
+    a step that names none; ``planners`` are planner instances by name, which win over the
+    registry (a test's, or a deployment's own).
+    """
+
+    chip_id: str
+    candidate_qids: frozenset[str] | None = None
+    topology: TopologyView | None = None
+    wiring: WiringIR | None = None
+    qid_to_mux: Mapping[str, int] = field(default_factory=dict)
+    calibration_state: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    backend_capabilities: frozenset[str] = frozenset()
+    backend: type[BaseBackend] | BaseBackend | str | None = None
+    planners: Mapping[str, TargetPlanner] = field(default_factory=dict)
+
+
+_PLAN_KINDS: Mapping[str, Literal["one_qubit", "two_qubit", "bringup"]] = {
+    "OneQubit": "one_qubit",
+    "TwoQubit": "two_qubit",
+    "BringUp": "bringup",
+}
+
+
+def _planner(
+    step: BringUpStep | OneQubitStep | TwoQubitStep, planning: PlanningContext
+) -> TargetPlanner:
+    """The planner of ``step``: the one it names, else its backend's default, else
+    ``identity``."""
+    from qdash.workflow.engine.scheduler.registry import (
+        SchedulerRegistrationError,
+        resolve_target_planner,
+    )
+
+    kind = _PLAN_KINDS[step.type]
+    name = step.scheduler
+    planner = planning.planners.get(name) if name is not None else None
+    if planner is None:
+        return resolve_target_planner(kind, name, backend=planning.backend)
+    if kind not in planner.supported_kinds:
+        msg = f"Target planner {name!r} does not plan {kind!r} steps"
+        raise SchedulerRegistrationError(msg)
+    return planner
+
+
+def _plannable(
+    step: CalibrationSpecStep, task_registry: Mapping[str, type[BaseTask]]
+) -> TypeIs[BringUpStep | OneQubitStep | TwoQubitStep]:
+    """Whether V2 plans ``step``'s targets: a calibration step it runs, not in manual rounds."""
+    if not isinstance(step, BringUpStep | OneQubitStep | TwoQubitStep):
+        return False
+    return not _runs_on_hardware_mode(step, task_registry) and step.execution_mode != "manual"
+
+
+def plan_spec_targets(
+    spec: CalibrationSpec,
+    *,
+    planning: PlanningContext,
+    step_targets: Mapping[str, Sequence[str]] | None = None,
+    task_registry: Mapping[str, type[BaseTask]] | None = None,
+    fixed: Mapping[str, TargetPlan] | None = None,
+) -> dict[str, TargetPlan]:
+    """The target plan of every step V2 plans, by step key, in step order.
+
+    A step's request offers the targets ``step_targets`` gives it (none: the planner picks
+    among the candidate qubits) and its ``scheduler_options``; a given target on a qubit no
+    longer a candidate is left out with why, and a step left with none of its given targets
+    runs none. With no candidate qubit left at all, no step runs any target: each one the
+    step was given, or the topology offers it, is left out with why. A two-qubit step with
+    ``targets_from`` reuses that step's plan, less the couplings on qubits no longer
+    candidates and, when ``step_targets`` gives it targets, less those it was not given. A
+    plan in ``fixed`` (one a run already committed to) is kept as it is. Nothing is read or
+    written: planners see only ``planning``.
+
+    Raises:
+        ValueError: A plan breaks its request (see :func:`validate_target_plan`), or a
+            ``targets_from`` step was not planned.
+        SchedulerRegistrationError: A step names a planner that does not plan its kind.
+    """
+    given = step_targets or {}
+    registry = task_registry or {}
+    kept = dict(fixed or {})
+    plans: dict[str, TargetPlan] = {}
+    graph = spec.logical_graph()
+    for node, step in zip(graph.nodes, spec.steps, strict=True):
+        if node.kind != "calibration" or _barrier_reason(node) is not None:
+            continue
+        if not _plannable(step, registry):
+            continue
+        if node.key in kept:
+            plans[node.key] = kept[node.key]
+            continue
+        source = step.targets_from if isinstance(step, TwoQubitStep) else None
+        if source is not None:
+            earlier = plans.get(source)
+            if earlier is None:
+                raise ValueError(f"step {node.key!r}: targets_from {source!r} has no plan")
+            plans[node.key] = _reused_plan(
+                earlier, source, planning.candidate_qids, given.get(node.key)
+            )
+            continue
+        candidates = planning.candidate_qids
+        offered, dropped = _offered(given.get(node.key), candidates)
+        if offered is not None and not offered:
+            plans[node.key] = TargetPlan((), excluded=dropped, metadata={"planner": "none"})
+            continue
+        if offered is None and candidates is not None and not candidates:
+            plans[node.key] = _nothing_left(_PLAN_KINDS[step.type], planning.topology)
+            continue
+        if candidates is None:
+            # No bound: every qubit of the chip, as far as the topology knows it.
+            topology = planning.topology
+            candidates = frozenset(topology.qubits) if topology is not None else frozenset()
+        request = TargetPlanRequest(
+            planning.chip_id,
+            _PLAN_KINDS[step.type],
+            task_names=tuple(call.name for call in spec_step_calls(step)),
+            candidate_targets=offered or (),
+            candidate_qids=candidates,
+            topology=planning.topology,
+            wiring=planning.wiring,
+            qid_to_mux=planning.qid_to_mux,
+            calibration_state=planning.calibration_state,
+            backend_capabilities=planning.backend_capabilities,
+            options=step.scheduler_options or {},
+        )
+        plan = run_target_planner(_planner(step, planning), request)
+        plans[node.key] = _with_excluded(plan, dropped) if dropped else plan
+    return plans
+
+
+def _offered(
+    given: Sequence[str] | None, candidates: frozenset[str] | None
+) -> tuple[tuple[str, ...] | None, tuple[ExcludedTarget, ...]]:
+    """The given targets still on candidate qubits (``None``: none were given), and why each
+    other one is left out. ``candidates`` of ``None`` bound nothing; an empty set leaves
+    out every given target."""
+    if given is None:
+        return None, ()
+    if candidates is None:
+        return tuple(given), ()
+    offered: list[str] = []
+    dropped: list[ExcludedTarget] = []
+    for target in given:
+        missing = sorted(set(TargetId(target).qubits) - candidates)
+        if missing:
+            dropped.append(ExcludedTarget(target, f"qubits {missing} are no longer candidates"))
+        else:
+            offered.append(target)
+    return tuple(offered), tuple(dropped)
+
+
+_NO_CANDIDATES = "no candidate qubit is left"
+
+
+def _nothing_left(kind: str, topology: TopologyView | None) -> TargetPlan:
+    """The plan of a step offered no target once every qubit was dropped: the targets the
+    topology would offer it, each left out."""
+    if topology is None:
+        targets: tuple[str, ...] = ()
+    elif kind == "two_qubit":
+        targets = tuple(
+            dict.fromkeys(f"{control}-{target}" for control, target in topology.couplings)
+        )
+    else:
+        targets = tuple(dict.fromkeys(topology.qubits))
+    return TargetPlan(
+        (),
+        excluded=tuple(ExcludedTarget(target, _NO_CANDIDATES) for target in targets),
+        metadata={"planner": "none", "reason": _NO_CANDIDATES},
+    )
+
+
+def _with_excluded(plan: TargetPlan, excluded: tuple[ExcludedTarget, ...]) -> TargetPlan:
+    return TargetPlan(
+        selected_targets=plan.selected_targets,
+        excluded=plan.excluded + excluded,
+        priorities=plan.priorities,
+        ordering_groups=plan.ordering_groups,
+        batch_hints=plan.batch_hints,
+        metadata=plan.metadata,
+    )
+
+
+def preview_spec_target_plans(
+    spec: CalibrationSpec,
+    *,
+    planning: PlanningContext,
+    step_targets: Mapping[str, Sequence[str]] | None = None,
+    task_registry: Mapping[str, type[BaseTask]] | None = None,
+) -> dict[str, TargetPlan]:
+    """The target plan each scheduled step would run with, by step key, before anything
+    runs: what :func:`plan_spec_targets` makes, with no side effect. A step after a filter
+    is previewed on the candidates of ``planning``; the run plans it again once the filter
+    ran (see :func:`~qdash.workflow.engine.v2_runner.run_spec`)."""
+    return plan_spec_targets(
+        spec, planning=planning, step_targets=step_targets, task_registry=task_registry
+    )
+
+
+def _reused_plan(
+    earlier: TargetPlan,
+    source: str,
+    candidates: frozenset[str] | None,
+    given: Sequence[str] | None = None,
+) -> TargetPlan:
+    """``earlier`` again, without the couplings on qubits no longer in ``candidates``
+    (``None``: no bound; empty: every one) and, when the step was ``given`` targets, without
+    those it was not given."""
+    reasons: dict[str, str] = {}
+    for target in earlier.selected_targets:
+        if candidates is not None:
+            missing = sorted(set(TargetId(target).qubits) - candidates)
+            if missing:
+                reasons[target] = f"qubits {missing} were dropped after step {source!r} planned it"
+                continue
+        if given is not None and target not in given:
+            reasons[target] = f"step {source!r} planned it, but it is not among the step's targets"
+    selected = tuple(target for target in earlier.selected_targets if target not in reasons)
+    excluded = earlier.excluded + tuple(
+        ExcludedTarget(target, reason) for target, reason in reasons.items()
+    )
+    groups = earlier.ordering_groups
+    if groups is not None:
+        kept = tuple(group for g in groups if (group := tuple(t for t in g if t in selected)))
+        groups = kept or None
+    return TargetPlan(
+        selected_targets=selected,
+        excluded=excluded,
+        priorities={t: rank for t, rank in earlier.priorities.items() if t in selected},
+        ordering_groups=groups,
+        batch_hints={t: hint for t, hint in earlier.batch_hints.items() if t in selected},
+        metadata={**earlier.metadata, "targets_from": source},
+    )
+
+
+def target_plan_summary(plan: TargetPlan) -> dict[str, Any]:
+    """``plan`` as plain JSON: its selected targets, each excluded target with why, its
+    ordering groups (``None``: no fixed order) and its metadata."""
+    groups = plan.ordering_groups
+    return {
+        "selected_targets": list(plan.selected_targets),
+        "excluded": [{"target": e.target, "reason": e.reason} for e in plan.excluded],
+        "ordering_groups": None if groups is None else [list(group) for group in groups],
+        "metadata": _json(plan.metadata),
+    }
+
+
+def _json(value: Any) -> Any:
+    """``value`` with read-only mappings as dicts, sequences as lists, and anything else
+    that is not plain JSON (a non-finite number included) as its text."""
+    if isinstance(value, Mapping):
+        return {str(key): _json(item) for key, item in value.items()}
+    if isinstance(value, list | tuple | set | frozenset):
+        items = sorted(value, key=str) if isinstance(value, set | frozenset) else value
+        return [_json(item) for item in items]
+    if value is None or isinstance(value, str | bool | int):
+        return value
+    if isinstance(value, float):
+        return value if math.isfinite(value) else str(value)
+    return str(value)
+
+
+def _check_rounds_on_candidates(
+    key: str, step: CalibrationSpecStep, candidates: frozenset[str]
+) -> None:
+    """Refuse manual rounds that would run a qubit no longer a candidate: they are never
+    planned again, so nothing else keeps a dropped qubit off the hardware."""
+    manual = step_manual_rounds(step)
+    if manual is None:
+        return
+    named = round_qids(manual[1])
+    dropped = sorted(set(named) - candidates, key=named.index)
+    if dropped:
+        raise ValueError(
+            f"step {key!r}: its manual rounds run qubits {dropped}, which are no longer "
+            "candidates; remove them from the rounds"
+        )
+
+
 def lower_calibration_spec(
     spec: CalibrationSpec,
     *,
     step_targets: Mapping[str, Sequence[str]],
     task_registry: Mapping[str, type[BaseTask]],
     backend: BaseBackend | None = None,
+    planning: PlanningContext | None = None,
+    plans: Mapping[str, TargetPlan] | None = None,
+    ran: Collection[str] = (),
 ) -> tuple[ExecutionSegment, ...]:
     """Lower ``spec`` (see :func:`lower_logical_graph`), taking each step's calls from it.
 
     ``step_targets`` gives each calibration step's targets by its node key (its step_id).
     Each call carries the settings V1 would run it with: the spec's
     ``default_run_parameters`` and ``task_parameters`` under the call's own settings. Each
-    step runs its targets as its execution mode, rounds and cap say (see
+    step runs its targets as its execution mode, rounds, cap and ``batch`` say (see
     :class:`StepExecution`); a step left to the step runtime needs no targets here.
 
+    With ``planning``, every step V2 schedules runs the targets its planner selects (see
+    :func:`plan_spec_targets`); ``plans`` are plans already made for this context, by step
+    key, used as they are. Without it, a step that names a ``scheduler`` or reuses
+    ``targets_from`` is refused: it has nothing to plan with. Manual rounds are never
+    planned, so with candidate qubits in ``planning`` a step's rounds may name only
+    candidates; the steps of ``ran`` (a run's, already run) are not checked again.
+
     Raises:
-        ValueError: As :func:`lower_logical_graph` raises.
+        ValueError: As :func:`lower_logical_graph` raises, a step needs planning without a
+            ``planning`` context, a plan breaks its request, or a step not yet run lists
+            manual rounds on a qubit that is no longer a candidate.
     """
     graph = spec.logical_graph()
+    if plans is None and planning is not None:
+        plans = plan_spec_targets(
+            spec, planning=planning, step_targets=step_targets, task_registry=task_registry
+        )
+    planned = plans or {}
     calls: dict[str, list[TaskCall]] = {}
     executions: dict[str, StepExecution] = {}
     for node, step in zip(graph.nodes, spec.steps, strict=True):
         if node.kind != "calibration" or _barrier_reason(node) is not None:
             continue
-        execution = _step_execution(step, step_targets.get(node.key, ()), task_registry)
+        needs_planning = isinstance(step, BringUpStep | OneQubitStep | TwoQubitStep) and (
+            step.scheduler is not None
+            or (isinstance(step, TwoQubitStep) and step.targets_from is not None)
+        )
+        if planning is None and needs_planning:
+            raise ValueError(
+                f"step {node.key!r} names a scheduler or targets_from, which needs a "
+                "planning context to lower"
+            )
+        execution = _step_execution(
+            step, step_targets.get(node.key, ()), task_registry, planned.get(node.key)
+        )
         executions[node.key] = execution
         if execution.hardware_mode:
             continue
+        if planning is not None and planning.candidate_qids is not None and node.key not in ran:
+            _check_rounds_on_candidates(node.key, step, planning.candidate_qids)
         calls[node.key] = [
             _resolved_call(call, step, spec, task_registry) for call in spec_step_calls(step)
         ]

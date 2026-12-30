@@ -7,24 +7,52 @@ runs them one after another: each calibration segment on the session, under its
 the hardware up (``explicit``, ``hardware_mode``) makes the next batch recreate the
 backend's session; whatever a barrier wrote to the calibration database is read by the next
 segment's own sync before it plans anything.
+
+:func:`run_spec` lowers and runs a spec whose steps' targets come from target planners. After
+each barrier (a filter that dropped qubits, a ConfigureAll) it plans every later step again on
+what the run knows now (``replan`` gives the new :class:`PlanningContext`), so a two-qubit
+step after a filter plans its couplings among the qubits that survived. The plan each step
+ran with is recorded in its execution's note under ``target_plan``.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Any, Final, Literal
 
-from qdash.workflow.engine.v2_graph import BarrierSegment, CalibrationSegment
+from qdash.repository.calibration_state import CalibrationTarget
+from qdash.workflow.engine.v2_graph import (
+    BarrierSegment,
+    CalibrationSegment,
+    lower_calibration_spec,
+    plan_spec_targets,
+    target_plan_summary,
+)
+from qdash.workflow.v2 import TargetId
 from qdash.workflow.v2.model import check_limit
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Iterable, Mapping, Sequence
 
+    from qdash.datamodel.calibration_spec import CalibrationSpec
+    from qdash.plugin_sdk import BaseBackend, BaseTask, TargetPlan
+    from qdash.repository.calibration_state import RevisionedCalibrationStateStore
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.v2_bridge import V2ExecutionSession, V2RunSummary
-    from qdash.workflow.engine.v2_graph import BarrierReason, ExecutionSegment
+    from qdash.workflow.engine.v2_graph import BarrierReason, ExecutionSegment, PlanningContext
 
-__all__ = ["SegmentOutcome", "V2SegmentRunResult", "run_segments"]
+__all__ = [
+    "TARGET_PLAN_NOTE_KEY",
+    "SegmentOutcome",
+    "V2SegmentRunResult",
+    "V2SpecRunResult",
+    "calibration_state_from_store",
+    "run_segments",
+    "run_spec",
+]
+
+TARGET_PLAN_NOTE_KEY: Final = "target_plan"
+"""Execution note key under which each step's target plan is recorded, by step key."""
 
 # Barriers that may leave the hardware set up otherwise than the session holds it.
 _HARDWARE_BARRIERS: frozenset[str] = frozenset({"explicit", "hardware_mode"})
@@ -64,6 +92,13 @@ class V2SegmentRunResult:
         return not self.failed_segments
 
 
+@dataclass(frozen=True)
+class V2SpecRunResult(V2SegmentRunResult):
+    """The outcome of every segment of a spec, and the target plan each step ran with."""
+
+    target_plans: Mapping[str, TargetPlan] = field(default_factory=dict)
+
+
 def run_segments(
     segments: Sequence[ExecutionSegment],
     session: V2ExecutionSession,
@@ -89,14 +124,7 @@ def run_segments(
         RuntimeError: Workers of an interrupted run are still finishing, before anything
             runs or before a barrier.
     """
-    for segment in segments:
-        if isinstance(segment, BarrierSegment) and barrier_runner is None:
-            raise ValueError(
-                f"step {segment.node.key!r} is a {segment.reason} barrier, but no "
-                "barrier_runner was given to run it"
-            )
-        if isinstance(segment, CalibrationSegment):
-            check_limit(f"{segment.segment_id}: max_concurrency", segment.max_concurrency)
+    _check_runnable(segments, barrier_runner)
     session.ensure_idle()
     outcomes: list[SegmentOutcome] = []
     for segment in segments:
@@ -114,6 +142,151 @@ def run_segments(
         if on_segment_complete is not None:
             on_segment_complete(segment, outcome)
     return V2SegmentRunResult(tuple(outcomes))
+
+
+def _check_runnable(
+    segments: Sequence[ExecutionSegment], barrier_runner: Callable[[BarrierSegment], Any] | None
+) -> None:
+    for segment in segments:
+        if isinstance(segment, BarrierSegment) and barrier_runner is None:
+            raise ValueError(
+                f"step {segment.node.key!r} is a {segment.reason} barrier, but no "
+                "barrier_runner was given to run it"
+            )
+        if isinstance(segment, CalibrationSegment):
+            check_limit(f"{segment.segment_id}: max_concurrency", segment.max_concurrency)
+
+
+def run_spec(
+    spec: CalibrationSpec,
+    session: V2ExecutionSession,
+    *,
+    planning: PlanningContext,
+    task_registry: Mapping[str, type[BaseTask]],
+    execution_factory: Callable[[CalibrationSegment], ExecutionRecord],
+    step_targets: Mapping[str, Sequence[str]] | None = None,
+    barrier_runner: Callable[[BarrierSegment], Any] | None = None,
+    replan: Callable[[BarrierSegment, Any, PlanningContext], PlanningContext] | None = None,
+    backend: BaseBackend | None = None,
+    on_segment_complete: Callable[[ExecutionSegment, SegmentOutcome], None] | None = None,
+) -> V2SpecRunResult:
+    """Lower ``spec`` with its steps' target plans and run it on ``session``, planning again
+    after every barrier.
+
+    Each step V2 schedules runs the targets its planner selects for ``planning`` (see
+    :func:`~qdash.workflow.engine.v2_graph.plan_spec_targets`); ``step_targets`` are the
+    targets a step is given, by step key. A calibration segment runs as
+    :func:`run_segments` runs it; before it runs, the plan of each of its steps is written to
+    its execution's note under :data:`TARGET_PLAN_NOTE_KEY`, and from then on the step keeps
+    that plan. After a barrier, ``replan(barrier, its result, planning)`` gives what the run
+    knows now (the candidates a filter kept, the calibration it read again; ``None``: the
+    same context), and every later step is planned and lowered again on it: a two-qubit step
+    plans couplings only among the qubits that survived, and one with ``targets_from`` runs
+    its source's committed plan less the couplings a filter dropped. A step not yet run whose
+    manual rounds name a qubit a filter dropped is refused before it measures.
+
+    Raises:
+        ValueError: Before anything runs, as :func:`run_segments` refuses its segments or
+            as lowering and planning refuse the spec; or later, when planning again is.
+        RuntimeError: Planning again changed which segments the spec runs, or workers of
+            an interrupted run are still finishing.
+    """
+    lowering_backend = backend if backend is not None else session.backend
+    given = dict(step_targets or {})
+    committed: dict[str, TargetPlan] = {}
+    ran: set[str] = set()
+
+    def lower(
+        context: PlanningContext,
+    ) -> tuple[tuple[ExecutionSegment, ...], dict[str, TargetPlan]]:
+        plans = plan_spec_targets(
+            spec,
+            planning=context,
+            step_targets=given,
+            task_registry=task_registry,
+            fixed=committed,
+        )
+        lowered = lower_calibration_spec(
+            spec,
+            step_targets=given,
+            task_registry=task_registry,
+            backend=lowering_backend,
+            planning=context,
+            plans=plans,
+            ran=ran,
+        )
+        return lowered, plans
+
+    current = planning
+    segments, plans = lower(current)
+    _check_runnable(segments, barrier_runner)
+    session.ensure_idle()
+    outcomes: list[SegmentOutcome] = []
+    index = 0
+    while index < len(segments):
+        segment = segments[index]
+        if isinstance(segment, CalibrationSegment):
+            record = execution_factory(segment)
+            chosen = {node.key: plans[node.key] for node in segment.steps if node.key in plans}
+            if chosen:
+                summary_by_step = {key: target_plan_summary(plan) for key, plan in chosen.items()}
+                record.update_note(TARGET_PLAN_NOTE_KEY, summary_by_step)
+            committed.update(chosen)
+            summary = session.run(
+                segment.plan, execution_record=record, max_concurrency=segment.max_concurrency
+            )
+            steps = tuple(node.key for node in segment.steps)
+            ran.update(steps)
+            outcome = SegmentOutcome(segment.segment_id, "calibration", steps, summary=summary)
+        else:
+            outcome = _run_barrier(segment, session, barrier_runner)
+            ran.add(segment.node.key)
+            if replan is not None:
+                current = replan(segment, outcome.barrier_result, current)
+            replanned, plans = lower(current)
+            _check_same_segments(segments, replanned)
+            segments = replanned
+        outcomes.append(outcome)
+        if on_segment_complete is not None:
+            on_segment_complete(segment, outcome)
+        index += 1
+    return V2SpecRunResult(tuple(outcomes), target_plans=dict(committed))
+
+
+def _check_same_segments(
+    before: Sequence[ExecutionSegment], after: Sequence[ExecutionSegment]
+) -> None:
+    """Refuse a plan that moved a barrier: segments are run by their place in the spec."""
+
+    def shape(segments: Sequence[ExecutionSegment]) -> list[tuple[str, ...]]:
+        return [
+            (segment.node.key,)
+            if isinstance(segment, BarrierSegment)
+            else tuple(node.key for node in segment.steps)
+            for segment in segments
+        ]
+
+    if shape(before) != shape(after):
+        raise RuntimeError("planning the spec again changed the segments it runs")
+
+
+def calibration_state_from_store(
+    store: RevisionedCalibrationStateStore,
+    *,
+    project_id: str,
+    chip_id: str,
+    targets: Iterable[str],
+) -> dict[str, dict[str, Any]]:
+    """The stored parameters of each of ``targets`` (qubits, or couplings such as ``"0-1"``),
+    as a planner reads them (``{name: {"value": ..., "unit": ...}}``); a target with no
+    record has none."""
+    state: dict[str, dict[str, Any]] = {}
+    for target in targets:
+        kind = "coupling" if TargetId(target).kind == "coupling" else "qubit"
+        stored = store.read_parameters(CalibrationTarget(project_id, chip_id, target, kind))
+        if stored is not None and len(stored) > 0:
+            state[target] = {name: dict(value) for name, value in stored.items()}
+    return state
 
 
 def _run_barrier(
