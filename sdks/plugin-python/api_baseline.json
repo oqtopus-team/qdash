@@ -416,6 +416,17 @@
           "kind": "classmethod",
           "parameters": []
         },
+        "default_target_planner": {
+          "abstract": false,
+          "kind": "classmethod",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "kind",
+              "required": true
+            }
+          ]
+        },
         "default_two_qubit_scheduler_plugin": {
           "abstract": false,
           "kind": "classmethod",

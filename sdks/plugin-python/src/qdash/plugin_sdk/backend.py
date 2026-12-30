@@ -28,7 +28,12 @@ from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter
 from qdash.plugin_sdk.protocols import ExecutionConfigProtocol, TaskDescriptorProtocol
 
 if TYPE_CHECKING:
-    from qdash.plugin_sdk.scheduler import OneQubitSchedulerPlugin, TwoQubitSchedulerPlugin
+    from qdash.plugin_sdk.scheduler import (
+        OneQubitSchedulerPlugin,
+        TargetPlanKind,
+        TargetPlanner,
+        TwoQubitSchedulerPlugin,
+    )
     from qdash.plugin_sdk.wiring import WiringIR
 
 __all__ = [
@@ -174,6 +179,16 @@ class BaseBackend(ABC):
         """The 2-qubit scheduler plugin a run uses when it names none.
 
         ``None``, the default, selects QDash's ``resource-conflict-2q`` plugin.
+        """
+        return None
+
+    @classmethod
+    def default_target_planner(cls, kind: "TargetPlanKind") -> "TargetPlanner | None":
+        """The target planner a Workflow Core V2 step of ``kind`` uses when it names none.
+
+        ``None``, the default, selects QDash's ``identity`` planner, which runs every
+        candidate as given. A backend whose steps need scientific target selection (a
+        direction for cross-resonance couplings, say) returns its own planner here.
         """
         return None
 

@@ -17,6 +17,8 @@ from qdash.plugin_sdk import (
     ExcludedTarget,
     IdentityTargetPlanner,
     ParameterModel,
+    PluginSpec,
+    SchedulerSpec,
     TargetPlan,
     TargetPlanner,
     TargetPlanRequest,
@@ -953,3 +955,46 @@ def test_fitting_a_batch_changes_nothing() -> None:
     assert engine.in_flight == 0 and {engine.status(op.op_id) for op in ops} == {"ready"}
     assert engine.fit_batch(ops, 0.0, modes=frozenset({"other"})) is None
     assert engine.fit_batch((), 0.0) is None
+
+
+def test_a_target_planner_spec_is_no_v1_scheduler_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
+    lab = PluginSpec(
+        id="lab",
+        name="Lab",
+        version="0.1.0",
+        sdk_api_version="1.4.0",
+        schedulers=(
+            SchedulerSpec(name="lab-reverse", target=f"{__name__}:Reverse", kind="target_planner"),
+            SchedulerSpec(
+                name="lab-1q", target="qdash.plugin_sdk:ResourceConflictOneQubitScheduler"
+            ),
+        ),
+    )
+    monkeypatch.setattr(
+        registry, "iter_scheduler_specs", lambda: tuple((lab, s) for s in lab.schedulers)
+    )
+    monkeypatch.setattr(registry, "_registered", {})
+    monkeypatch.setattr(registry, "_registered_planners", {})
+
+    # Listed without importing anything, and only where it can be used.
+    assert registry.available_scheduler_plugins() == (
+        "resource-conflict-1q",
+        "resource-conflict-2q",
+        "lab-1q",
+    )
+    with pytest.raises(ValueError, match="Unknown scheduler plugin 'lab-reverse'"):
+        registry.get_scheduler_plugin("lab-reverse")
+    assert isinstance(registry.get_target_planner("lab-reverse"), Reverse)
+    assert registry.list_target_planners() == ["identity", "lab-reverse"]
+
+
+def test_a_scheduler_spec_is_a_v1_plugin_unless_it_says_otherwise() -> None:
+    assert SchedulerSpec(name="lab-1q", target="lab.schedulers:One").kind == "v1"
+    with pytest.raises(ValueError, match="kind 'planner' is unknown"):
+        SchedulerSpec(name="lab-1q", target="lab.schedulers:One", kind="planner")  # ty: ignore[invalid-argument-type]
+
+
+def test_the_default_planner_too_must_plan_the_step_s_kind() -> None:
+    assert registry.resolve_target_planner("one_qubit").name == "identity"
+    with pytest.raises(registry.SchedulerRegistrationError, match="does not plan 'invalid'"):
+        registry.resolve_target_planner("invalid")  # ty: ignore[invalid-argument-type]

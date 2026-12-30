@@ -38,6 +38,7 @@ from qdash_qm.backend.session import (
 )
 
 if TYPE_CHECKING:
+    from qdash.plugin_sdk import TargetPlanKind, TargetPlanner
     from qdash_qm.backend.session import QuaProgramRequest, QuaProgramResult
 
 MISSING_QM_MESSAGE: Final = (
@@ -107,6 +108,18 @@ class QMBackend(BaseBackend):
         self._session: ClusterSession | None = None
         # The loaded QuAM state and the cluster it resolves to, kept until disconnect().
         self._resolved: tuple[QuamState, ClusterTarget] | None = None
+
+    @override
+    @classmethod
+    def default_target_planner(cls, kind: TargetPlanKind) -> TargetPlanner | None:
+        """``qm-cluster`` for every step it plans: the cluster has no MUX to order by, so it
+        only hints which targets share a QUA program."""
+        # Imported here: the planner needs the target-planning names of a newer plugin SDK
+        # than the 1.3.0 contract the backend itself requires.
+        from qdash_qm.schedulers import QMTargetPlanner
+
+        planner = QMTargetPlanner()
+        return planner if kind in planner.supported_kinds else None
 
     @property
     def config(self) -> Mapping[str, Any]:

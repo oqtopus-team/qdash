@@ -18,7 +18,9 @@ the targets of one step and may rank them (``priorities``), suggest which ones s
 hardware call (``batch_hints``), or fix their order (``ordering_groups``). Only the last is
 a constraint; QDash's scheduler still decides what runs together, under the device's
 resource claims, so a planner can make a run slower but never unsafe.
-:class:`IdentityTargetPlanner` selects every candidate as it is.
+:class:`IdentityTargetPlanner` selects every candidate as it is. A planner registers through
+a ``SchedulerSpec`` as a scheduler plugin does, and a backend may return its default one
+from ``BaseBackend.default_target_planner``.
 """
 
 from __future__ import annotations

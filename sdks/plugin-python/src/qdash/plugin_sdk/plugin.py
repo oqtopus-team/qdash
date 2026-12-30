@@ -21,7 +21,7 @@ import keyword
 import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from qdash.plugin_sdk._freeze import freeze
 from qdash.plugin_sdk.compatibility import parse_semver
@@ -159,6 +159,13 @@ class BackendSpec:
             _check_reference(f"Backend {self.name!r} task catalog", self.task_catalog)
 
 
+SchedulerKind = Literal["v1", "target_planner"]
+"""What a :class:`SchedulerSpec` adds: a 1-qubit or 2-qubit scheduler plugin (``"v1"``) or
+a Workflow Core V2 ``TargetPlanner`` (``"target_planner"``)."""
+
+_SCHEDULER_KINDS: Final[frozenset[str]] = frozenset({"v1", "target_planner"})
+
+
 @dataclass(frozen=True)
 class SchedulerSpec:
     """A scheduler plugin a plugin adds.
@@ -169,19 +176,29 @@ class SchedulerSpec:
             factory that builds one. A class or factory that takes a ``config`` parameter
             receives the plugin's validated ``plugins.yaml`` config; otherwise it is called
             without arguments.
+        kind: ``"v1"`` (the default) for a 1-qubit or 2-qubit scheduler plugin, or
+            ``"target_planner"`` for a ``TargetPlanner``, which QDash lists only among
+            the target planners. Names are unique across both kinds.
     """
 
     name: str
     target: str
+    kind: SchedulerKind = "v1"
 
     def __post_init__(self) -> None:
-        """Reject a malformed name or target.
+        """Reject a malformed name, target or kind.
 
         Raises:
-            ValueError: The name or target is malformed.
+            ValueError: The name or target is malformed, or the kind is unknown.
         """
         _check_pattern("scheduler plugin name", self.name, _SLUG_PATTERN, "my-lab-1q")
         _check_reference(f"Scheduler plugin {self.name!r} target", self.target)
+        if self.kind not in _SCHEDULER_KINDS:
+            msg = (
+                f"Scheduler plugin {self.name!r} kind {self.kind!r} is unknown: use one of "
+                f"{sorted(_SCHEDULER_KINDS)}"
+            )
+            raise ValueError(msg)
 
 
 @dataclass(frozen=True)

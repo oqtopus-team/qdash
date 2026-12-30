@@ -7,7 +7,7 @@ from ``qdash.plugin_sdk``. Plugins come from these sources in increasing precede
    which plan from the backend's ``WiringIR``.
 2. The ``SchedulerSpec`` entries of installed ``qdash.plugins`` plugins (see
    ``qdash.common.plugins``). None may claim a built-in name, and no two may claim the
-   same name.
+   same name. A spec of kind ``"target_planner"`` is only a target planner (below).
 3. An in-process :func:`register_scheduler_plugin` call, which replaces a plugin's
    scheduler of the same name.
 
@@ -21,6 +21,8 @@ Workflow Core V2 asks a ``TargetPlanner`` instead (:func:`get_target_planner`): 
 ``identity`` planner, a ``SchedulerSpec`` whose target is a ``TargetPlanner`` (one with a
 str ``name``, a frozenset of str ``supported_kinds`` and a ``plan(request)`` method), and
 :func:`register_target_planner` registrations, which replace a plugin's of the same name.
+:func:`resolve_target_planner` picks the planner of a step: the one it names, else its
+backend's ``default_target_planner``, else ``identity``.
 """
 
 from __future__ import annotations
@@ -55,7 +57,7 @@ from qdash.workflow.backends.registry import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from qdash.plugin_sdk import PluginSpec
+    from qdash.plugin_sdk import BaseBackend, PluginSpec, TargetPlanKind
 
 SchedulerPlugin = OneQubitSchedulerPlugin | TwoQubitSchedulerPlugin
 """A plugin that plans 1-qubit or 2-qubit rounds."""
@@ -92,6 +94,8 @@ class _PluginSource:
     load: Callable[[], object]
     plugin: PluginSpec | None = None
     """The ``qdash.plugins`` plugin that contributes the scheduler, whose config it gets."""
+    target_planner: bool = False
+    """Whether its ``SchedulerSpec`` declares a target planner, never a V1 scheduler plugin."""
 
 
 def validate_scheduler_plugin_name(name: str) -> str:
@@ -197,7 +201,13 @@ def _spec_sources() -> dict[str, _PluginSource]:
             raise SchedulerRegistrationError(msg)
         module, _, attribute = scheduler.target.partition(":")
         target = AdapterSpec(module=module, attribute=attribute)
-        sources[name] = _PluginSource(name=name, origin=origin, load=target.load, plugin=plugin)
+        sources[name] = _PluginSource(
+            name=name,
+            origin=origin,
+            load=target.load,
+            plugin=plugin,
+            target_planner=scheduler.kind == "target_planner",
+        )
     return sources
 
 
@@ -206,7 +216,10 @@ def _plugin_sources() -> dict[str, _PluginSource]:
         name: _PluginSource(name=name, origin="built-in plugin", load=lambda f=factory: f)
         for name, factory in _BUILTIN_PLUGINS.items()
     }
-    sources.update(_spec_sources())
+    # A spec declared a target planner plans V2 steps only: it is no V1 scheduler plugin.
+    sources.update(
+        (name, source) for name, source in _spec_sources().items() if not source.target_planner
+    )
     with _registry_lock:
         registered = dict(_registered)
     for name, target in registered.items():
@@ -575,3 +588,43 @@ def _is_scheduler_plugin(source: _PluginSource) -> bool:
     except SchedulerRegistrationError:
         return False
     return True
+
+
+def resolve_target_planner(
+    kind: TargetPlanKind,
+    planner_name: str | None = None,
+    *,
+    backend: type[BaseBackend] | BaseBackend | str | None = None,
+) -> TargetPlanner:
+    """The target planner of a Workflow Core V2 step of ``kind``.
+
+    An explicit ``planner_name`` wins, looked up as :func:`get_target_planner` does (a
+    registration, then a plugin's ``SchedulerSpec``, then a built-in planner). Without
+    one, ``backend`` (a backend class, an instance, or a backend name) is asked for its
+    ``default_target_planner(kind)``; without a backend, or when it has none, the step
+    gets the ``identity`` planner.
+
+    Raises:
+        ValueError: No planner has ``planner_name``.
+        SchedulerRegistrationError: The planner named, or the backend's default, is not a
+            target planner or does not plan steps of ``kind``.
+        ImportError: The named planner's module cannot be imported.
+    """
+    if planner_name is not None:
+        planner = get_target_planner(planner_name)
+        label = f"{planner_name!r}"
+    else:
+        default = None
+        if backend is not None:
+            owner = backend_class(backend) if isinstance(backend, str) else backend
+            default = owner.default_target_planner(kind)
+        if default is None:
+            planner: TargetPlanner = IdentityTargetPlanner()
+            label = f"{planner.name!r} (the default)"
+        else:
+            planner = validate_target_planner("backend default", default)
+            label = f"{planner.name!r} (the backend default)"
+    if kind not in planner.supported_kinds:
+        msg = f"Target planner {label} does not plan {kind!r} steps"
+        raise SchedulerRegistrationError(msg)
+    return planner
