@@ -49,7 +49,7 @@ def runners(monkeypatch: pytest.MonkeyPatch) -> list[_RecordingRunner]:
         return lambda fn: lambda *args: {"ran": len(args)}
 
     monkeypatch.setattr(dask_runner, "_DASK_AVAILABLE", True)
-    monkeypatch.setattr(dask_runner, "DaskTaskRunner", make_runner)
+    monkeypatch.setattr(dask_runner, "_isolated_runner_class", lambda: make_runner)
     monkeypatch.setattr(dask_runner, "flow", fake_flow)
     monkeypatch.delenv(ENV, raising=False)
     monkeypatch.delenv(MEMORY_ENV, raising=False)
@@ -231,7 +231,7 @@ def shared(monkeypatch: pytest.MonkeyPatch) -> _Recorded:
     monkeypatch.setattr(dask_runner, "_DASK_AVAILABLE", True)
     monkeypatch.setattr(dask_runner, "LocalCluster", make_cluster)
     monkeypatch.setattr(dask_runner, "DaskTaskRunner", make_runner)
-    monkeypatch.setattr(dask_runner, "_scoped_runner_class", lambda: make_runner)
+    monkeypatch.setattr(dask_runner, "_isolated_runner_class", lambda: make_runner)
     monkeypatch.setattr(dask_runner, "flow", fake_flow)
     monkeypatch.delenv(ENV, raising=False)
     monkeypatch.delenv(MEMORY_ENV, raising=False)
@@ -520,4 +520,78 @@ def test_a_scope_never_runs_on_an_ambient_default_client() -> None:
     assert seen["scoped"]["address"] != seen["ambient"]
     assert seen["scoped"]["allowed_failures"] == 0
     assert seen["scoped"]["ran_on"] == seen["scoped"]["address"]
+    assert seen["ambient_still_default"]
+
+
+_UNSCOPED_AMBIENT_CLIENT_PROBE = textwrap.dedent(
+    """
+    import json
+
+    import distributed
+
+    from qdash.workflow.service._internal.execution import dask_runner
+
+
+    def in_process(**kwargs):
+        return distributed.LocalCluster(**{**kwargs, "processes": False})
+
+
+    def failures(dask_scheduler):
+        return dask_scheduler.allowed_failures
+
+
+    def scheduler_of_worker():
+        return distributed.get_worker().scheduler.address
+
+
+    dask_runner.LocalCluster = in_process
+    with (
+        distributed.LocalCluster(
+            n_workers=1,
+            processes=False,
+            dashboard_address=None,
+            scheduler_kwargs={"allowed_failures": 1},
+        ) as ambient_cluster,
+        distributed.Client(ambient_cluster) as ambient,
+    ):
+        cluster_kwargs = dask_runner._cluster_kwargs(1)
+        plain = dask_runner.DaskTaskRunner(cluster_kwargs=cluster_kwargs).duplicate()
+        with plain:
+            plain_address = plain.client.scheduler.address
+        runner = dask_runner.get_dask_task_runner(1).duplicate()
+        with runner:
+            client = runner.client
+            own = {
+                "address": client.scheduler.address,
+                "allowed_failures": client.run_on_scheduler(failures),
+                "ran_on": client.submit(scheduler_of_worker, pure=False).result(),
+            }
+        ambient_still_default = distributed.get_client() is ambient
+        print(json.dumps({
+            "ambient": ambient.scheduler.address,
+            "plain": plain_address,
+            "own": own,
+            "ambient_still_default": ambient_still_default,
+        }))
+    """
+)
+
+
+def test_an_unscoped_runner_never_runs_on_an_ambient_default_client() -> None:
+    pytest.importorskip("distributed")
+    done = subprocess.run(  # noqa: S603 - our own interpreter and script
+        [sys.executable, "-I", "-c", _UNSCOPED_AMBIENT_CLIENT_PROBE],
+        capture_output=True,
+        text=True,
+        timeout=120,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    seen = json.loads(done.stdout.strip().splitlines()[-1])
+
+    # Prefect's own runner would submit to the ambient client instead of its own cluster.
+    assert seen["plain"] == seen["ambient"]
+    assert seen["own"]["address"] != seen["ambient"]
+    assert seen["own"]["allowed_failures"] == 0
+    assert seen["own"]["ran_on"] == seen["own"]["address"]
     assert seen["ambient_still_default"]

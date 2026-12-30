@@ -39,8 +39,6 @@ from qdash.workflow.service.results import (
 from qdash.workflow.service.steps.base import CandidateSnapshot, TransformStep
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
-
     from qdash.workflow.service._internal.runtime_protocol import StepRuntime
     from qdash.workflow.service.steps.base import CalibrationStep
     from qdash.workflow.service.steps.context import StepContext
@@ -84,48 +82,6 @@ class StepReferenceFilter(TransformStep):
         if self.call_id is None:
             return f"step {source}" if self.step is not None else source
         return f"{source}.{self.call_id}"
-
-    def validate_reference(
-        self,
-        earlier: Mapping[str, CalibrationStep],
-        latest_one_qubit: CalibrationStep | None = None,
-    ) -> None:
-        """Raise if the step or call the filter reads does not run before it.
-
-        ``latest_one_qubit`` is the latest earlier OneQubit or BringUp step, which a
-        filter without ``step`` reads.
-        """
-        if self.step is None:
-            if latest_one_qubit is None:
-                raise ValueError(
-                    f"{self.name}: reads the latest earlier OneQubit or BringUp step, but none "
-                    "runs before it; add one before the filter or set step"
-                )
-            target = latest_one_qubit
-        else:
-            found = earlier.get(self.step)
-            if found is None:
-                known = ", ".join(earlier) or "none"
-                raise ValueError(
-                    f"{self.name}: step {self.step!r} is not an earlier step (earlier: {known})"
-                )
-            target = found
-        if not has_one_qubit_result(target):
-            raise ValueError(
-                f"{self.name}: step {target.resolved_step_id!r} is a {type(target).__name__}, "
-                "which has no per-qubit result"
-            )
-        if self.call_id is not None:
-            call_ids = [call.resolved_call_id for call in target.calls()]
-            if self.call_id not in call_ids:
-                raise ValueError(
-                    f"{self.name}: step {target.resolved_step_id!r} has no call "
-                    f"{self.call_id!r} (calls: {', '.join(call_ids)})"
-                )
-        self._validate_step_level(target)
-
-    def _validate_step_level(self, target: CalibrationStep) -> None:
-        """Hook for checks that depend on the filter kind."""
 
     def _exclusion_reason(self, result: OneQubitResult, qid: str) -> str:
         """Why ``qid`` did not pass, read from the same result the filter selected with."""
@@ -278,19 +234,6 @@ class FilterByMetric(StepReferenceFilter):
             .result_record(before, ctx)
             .model_copy(update={"metric": self.metric, "threshold": self.threshold})
         )
-
-    @override
-    def _validate_step_level(self, target: CalibrationStep) -> None:
-        if self.call_id is not None:
-            return
-        metrics = getattr(target, "step_metrics", ())
-        if self.metric not in metrics:
-            derived = ", ".join(metrics) or "none"
-            raise ValueError(
-                f"{self.name}: step {target.resolved_step_id!r} derives the metrics {derived}; "
-                f"set call_id to read an output parameter of one of its calls, e.g. "
-                'call_id="X90InterleavedRandomizedBenchmarking", metric="x90_gate_fidelity"'
-            )
 
     @override
     def _select_qids(self, result: OneQubitResult) -> list[str]:

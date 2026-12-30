@@ -181,7 +181,8 @@ def get_dask_task_runner(n_workers: int | None = None) -> Any:
 
     The scheduler allows no task failures: a hardware task whose worker
     process dies fails with ``KilledWorker`` instead of being replayed on
-    another worker.
+    another worker. The runner starts its own cluster even when a default Dask
+    client of another cluster exists (see :func:`_isolated_runner_class`).
 
     Raises:
         ImportError: If prefect-dask is not installed
@@ -196,7 +197,7 @@ def get_dask_task_runner(n_workers: int | None = None) -> Any:
             "Install with: pip install prefect-dask"
         )
         raise ImportError(msg)
-    return DaskTaskRunner(cluster_kwargs=_cluster_kwargs(n_workers))
+    return _isolated_runner_class()(cluster_kwargs=_cluster_kwargs(n_workers))
 
 
 class _Cluster(Protocol):
@@ -209,30 +210,37 @@ class _Cluster(Protocol):
 
 
 @cache
-def _scoped_runner_class() -> Any:
-    """``DaskTaskRunner`` bound to one scheduler address only.
+def _isolated_runner_class() -> Any:
+    """``DaskTaskRunner`` that runs on its own cluster or its given address only.
 
     Prefect's runner first asks ``distributed.get_client()`` for a default client and
-    submits to that client's cluster, ignoring ``address``. A default client of another
-    cluster, which may replay a task whose worker died, must never run hardware tasks
-    of a scope, so this runner connects to its address alone and does not become the
-    default client either. Built on first use, since prefect-dask is optional.
+    submits to that client's cluster, ignoring both ``address`` and ``cluster_kwargs``. A
+    default client of another cluster, which may replay a task whose worker died, must
+    never run hardware tasks, so this runner connects to its ``address`` or starts a
+    ``LocalCluster`` from its ``cluster_kwargs``, as Prefect does without a default client,
+    and never becomes the default client itself. Built on first use, since prefect-dask
+    is optional.
     """
     from prefect_dask.client import PrefectDaskClient
 
-    class ScopedDaskTaskRunner(DaskTaskRunner):
+    class IsolatedDaskTaskRunner(DaskTaskRunner):
         @property
         def client(self) -> Any:
             if not self._client:
-                self._connect_to = self.address
+                if self.address:
+                    self._connect_to = self.address
+                else:
+                    self._connect_to = self._cluster = self._exit_stack.enter_context(
+                        LocalCluster(**self.cluster_kwargs)
+                    )
                 self._client = self._exit_stack.enter_context(
                     PrefectDaskClient(
-                        self.address, **{**self.client_kwargs, "set_as_default": False}
+                        self._connect_to, **{**self.client_kwargs, "set_as_default": False}
                     )
                 )
             return self._client
 
-    return ScopedDaskTaskRunner
+    return IsolatedDaskTaskRunner
 
 
 @dataclass(eq=False)
@@ -357,7 +365,7 @@ def _task_runner(task_count: int) -> Any:
     shared = _shared_cluster.get()
     if shared is None:
         return get_dask_task_runner(min(task_count, max_workers))
-    return _scoped_runner_class()(address=shared.scheduler_address())
+    return _isolated_runner_class()(address=shared.scheduler_address())
 
 
 def _log_subprocess_failures(logger: Any, kind: str, results: TargetResultsMap) -> None:

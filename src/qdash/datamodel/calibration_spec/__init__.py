@@ -22,8 +22,10 @@ Step class's ``requires`` / ``provides``; ``tests/qdash/workflow`` asserts the
 two agree.
 
 Submodules: :mod:`.defaults` (default task calls), :mod:`.targets`, :mod:`.steps`
-(step models), :mod:`.catalog` (step catalog and step helpers), :mod:`.spec`
-(spec model and validation), and :mod:`.legacy` (rejection of older specs).
+(step models), :mod:`.catalog` (step catalog and step helpers), :mod:`.chain` (the
+step-chain check the worker's step sequence shares), :mod:`.spec` (spec model and
+validation), :mod:`.graph` (the logical workflow graph of a spec), and :mod:`.legacy`
+(rejection of older specs).
 """
 
 from qdash.datamodel.calibration_spec.catalog import (
@@ -41,12 +43,29 @@ from qdash.datamodel.calibration_spec.catalog import (
     step_provides,
     step_tasks,
 )
+from qdash.datamodel.calibration_spec.chain import (
+    FilterReference,
+    StepChainCheck,
+    StepChainItem,
+    StepChainProblem,
+    StepChainProblemKind,
+    check_step_chain,
+)
 from qdash.datamodel.calibration_spec.defaults import (
     BRINGUP_TASKS,
     CONFIGURE_ALL_CALL,
     SPEC_VERSION,
     STEP_ID_PATTERN,
     configure_all_call,
+)
+from qdash.datamodel.calibration_spec.graph import (
+    BarrierMode,
+    ControlEdge,
+    ControlEdgeReason,
+    LogicalStepNode,
+    LogicalWorkflowGraph,
+    StepKind,
+    build_logical_workflow_graph,
 )
 from qdash.datamodel.calibration_spec.legacy import (
     FORMER_ONE_QUBIT_METRICS,
@@ -60,6 +79,8 @@ from qdash.datamodel.calibration_spec.spec import (
     CalibrationSpec,
     calibration_spec_json_schema,
     calibration_spec_warnings,
+    step_chain_error,
+    step_chain_item,
     validate_step_chain,
 )
 from qdash.datamodel.calibration_spec.steps import (
@@ -88,27 +109,42 @@ __all__ = [
     "SPEC_VERSION",
     "STEP_CATALOG",
     "STEP_ID_PATTERN",
+    "BarrierMode",
     "BringUpStep",
     "CalibrationSpec",
     "CalibrationSpecStep",
     "CalibrationSpecStepKind",
     "CalibrationSpecTargets",
     "ConfigureAllStep",
+    "ControlEdge",
+    "ControlEdgeReason",
     "FilterByMetricStep",
     "FilterByStatusStep",
+    "FilterReference",
     "GenerateCRScheduleStep",
+    "LogicalStepNode",
+    "LogicalWorkflowGraph",
     "OneQubitStep",
     "QubitIdPair",
     "StepCatalogEntry",
+    "StepChainCheck",
+    "StepChainItem",
+    "StepChainProblem",
+    "StepChainProblemKind",
+    "StepKind",
     "TaskScope",
     "TwoQubitStep",
     "UnsupportedCalibrationSpecError",
+    "build_logical_workflow_graph",
     "calibration_spec_json_schema",
     "calibration_spec_warnings",
     "check_spec_version",
+    "check_step_chain",
     "configure_all_call",
     "legacy_spec_problems",
     "step_calls",
+    "step_chain_error",
+    "step_chain_item",
     "step_continue_on_failure",
     "step_id",
     "step_manual_rounds",

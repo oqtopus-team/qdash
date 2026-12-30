@@ -130,7 +130,9 @@ def step_name(step: CalibrationSpecStep) -> str:
     if isinstance(step, FilterByMetricStep):
         return f"filter_by_{step.metric}"
     own = getattr(step, "step_id", None)
-    return str(own) if own else STEP_CATALOG[step.type].name
+    # An explicit step_id is kept as given, even "", so validation rejects it as the
+    # worker's step sequence does, instead of falling back to the default name.
+    return STEP_CATALOG[step.type].name if own is None else str(own)
 
 
 def step_id(step: CalibrationSpecStep) -> str | None:

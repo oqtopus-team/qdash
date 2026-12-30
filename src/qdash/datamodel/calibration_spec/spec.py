@@ -9,12 +9,16 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_vali
 from pydantic.json_schema import SkipJsonSchema  # noqa: TC002 - pydantic resolves it at runtime
 
 from qdash.datamodel.calibration_spec.catalog import (
-    INITIAL_CONTEXT_KEYS,
     STEP_CATALOG,
     step_calls,
     step_id,
     step_name,
-    step_provides,
+)
+from qdash.datamodel.calibration_spec.chain import (
+    FilterReference,
+    StepChainItem,
+    StepChainProblem,
+    check_step_chain,
 )
 from qdash.datamodel.calibration_spec.defaults import CONFIGURE_ALL_CALL, SPEC_VERSION
 from qdash.datamodel.calibration_spec.legacy import (
@@ -36,6 +40,7 @@ from qdash.datamodel.task_call import TaskCall, TaskSettings, calls_json, plan_d
 if TYPE_CHECKING:
     from pydantic.config import JsonDict
 
+    from qdash.datamodel.calibration_spec.graph import LogicalWorkflowGraph
     from qdash.datamodel.task_settings import TaskParametersDict
 
 _RUN_NAME_PATTERN = r"^[A-Za-z][A-Za-z0-9_-]{0,63}$"
@@ -145,94 +150,99 @@ class CalibrationSpec(BaseModel):
         """A stable version identifier of the full spec, as validated."""
         return plan_digest(self.model_dump(mode="json"))
 
+    def logical_graph(self) -> LogicalWorkflowGraph:
+        """The spec's steps as a logical workflow graph (see :mod:`.graph`)."""
+        from qdash.datamodel.calibration_spec.graph import build_logical_workflow_graph
 
-def _reference_errors(
-    index: int,
-    step: FilterByStatusStep | FilterByMetricStep,
-    earlier: Mapping[str, CalibrationSpecStep],
-    latest_one_qubit: str | None,
-) -> list[str]:
-    """Problems with the step or call a filter reads; empty when it resolves."""
-    label = f"step {index} ({step.type})"
-    if step.step is None:
-        if latest_one_qubit is None:
-            return [
-                (
-                    f"{label} reads the latest earlier OneQubit or BringUp step, but none runs "
-                    "before it; add one before the filter or set step"
-                )
-            ]
-        source_id = latest_one_qubit
-        source = f"the latest earlier one-qubit step {source_id!r}"
-    else:
-        source_id = step.step
-        source = f"step {source_id!r}"
-    target = earlier.get(source_id)
-    if target is None:
-        known = ", ".join(sorted(earlier)) or "none"
-        return [f"{label} references step {source_id!r}, which is not an earlier step ({known})"]
-    entry = STEP_CATALOG[target.type]
-    if not entry.one_qubit_result:
-        return [f"{label} references step {source_id!r}, a {target.type} without qubit results"]
-    if step.call_id is not None:
-        call_ids = [call.resolved_call_id for call in step_calls(target)]
-        if step.call_id not in call_ids:
-            return [
-                (
-                    f"{label} references call {step.call_id!r}, which {source} does not "
-                    f"run ({', '.join(call_ids)})"
-                )
-            ]
-        return []
-    if isinstance(step, FilterByMetricStep) and step.metric not in entry.step_metrics:
-        derived = ", ".join(entry.step_metrics) or "none"
-        return [
-            (
-                f"{label} reads metric {step.metric!r} from {source}, a {target.type} whose "
-                f"step-level metrics are {derived}; set call_id to read an output parameter of "
-                f"one of its calls, {_metric_hint(step.metric)}"
-            )
-        ]
-    return []
+        return build_logical_workflow_graph(self)
+
+
+def step_chain_item(step: CalibrationSpecStep) -> StepChainItem:
+    """``step`` as the shared step-chain check sees it (see :mod:`.chain`)."""
+    entry = STEP_CATALOG[step.type]
+    reference = None
+    if isinstance(step, FilterByStatusStep | FilterByMetricStep):
+        metric = step.metric if isinstance(step, FilterByMetricStep) else None
+        reference = FilterReference(step.step, step.call_id, metric)
+    return StepChainItem(
+        type=step.type,
+        name=step_name(step),
+        step_id=step_id(step),
+        requires=entry.requires,
+        provides=entry.provides,
+        one_qubit_result=entry.one_qubit_result,
+        call_ids=tuple(call.resolved_call_id for call in step_calls(step)),
+        step_metrics=entry.step_metrics,
+        reference=reference,
+    )
 
 
 def validate_step_chain(steps: Sequence[CalibrationSpecStep]) -> list[str]:
-    """Check step order the way ``StepSequence._validate`` does, plus identity rules.
+    """Check step order with the worker's rules (:func:`.chain.check_step_chain`).
 
     A filter reads the step it names, or the latest OneQubit or BringUp step before it,
     so that step must run earlier, and a referenced call must be one of its calls.
     Calibration step ids must be unique. Returns human-readable problems; empty means
     sound.
     """
-    errors: list[str] = []
-    available: set[str] = set(INITIAL_CONTEXT_KEYS)
-    seen_ids: dict[str, int] = {}
-    earlier: dict[str, CalibrationSpecStep] = {}
-    latest_one_qubit: str | None = None
-    for index, step in enumerate(steps, start=1):
-        entry = STEP_CATALOG[step.type]
-        if isinstance(step, FilterByStatusStep | FilterByMetricStep):
-            errors.extend(_reference_errors(index, step, earlier, latest_one_qubit))
-        elif entry.requires and not (entry.requires & available):
-            wanted = " or ".join(sorted(entry.requires))
-            errors.append(
-                f"step {index} ({step.type}) needs {wanted} from an earlier step, "
-                f"but only {', '.join(sorted(available))} are available"
+    check = check_step_chain([step_chain_item(step) for step in steps])
+    return [step_chain_error(problem) for problem in check.problems]
+
+
+def step_chain_error(problem: StepChainProblem) -> str:
+    """``problem`` worded for a spec author, naming steps by position and type."""
+    item, source = problem.item, problem.source
+    label = f"step {problem.index} ({item.type})"
+    reference = item.reference or FilterReference()
+    if reference.step is None:
+        read = f"the latest earlier one-qubit step {problem.source_id!r}"
+    else:
+        read = f"step {problem.source_id!r}"
+    kind = source.type if source is not None else "step"
+    match problem.kind:
+        case "missing_requires":
+            wanted = ", ".join(sorted(problem.missing))
+            return (
+                f"{label} needs {wanted} from an earlier step, "
+                f"but only {', '.join(sorted(problem.available))} are available"
             )
-        own_id = step_id(step)
-        if own_id is not None and own_id != "":
-            if own_id in seen_ids:
-                errors.append(
-                    f"step {index} ({step.type}) reuses step_id {own_id!r} of step "
-                    f"{seen_ids[own_id]}; set a unique step_id on repeated steps"
-                )
-            else:
-                seen_ids[own_id] = index
-                earlier[own_id] = step
-                if entry.one_qubit_result:
-                    latest_one_qubit = own_id
-        available |= step_provides(step)
-    return errors
+        case "no_one_qubit_source":
+            return (
+                f"{label} reads the latest earlier OneQubit or BringUp step, but none runs "
+                "before it; add one before the filter or set step"
+            )
+        case "unknown_step":
+            known = ", ".join(sorted(problem.earlier)) or "none"
+            return (
+                f"{label} references step {problem.source_id!r}, which is not an earlier "
+                f"step ({known})"
+            )
+        case "no_qubit_result":
+            return f"{label} references step {problem.source_id!r}, a {kind} without qubit results"
+        case "unknown_call":
+            calls = ", ".join(source.call_ids) if source is not None else ""
+            return (
+                f"{label} references call {reference.call_id!r}, which {read} does not "
+                f"run ({calls})"
+            )
+        case "no_step_metric":
+            metrics = ", ".join(source.step_metrics) if source is not None else ""
+            metric = reference.metric or ""
+            return (
+                f"{label} reads metric {metric!r} from {read}, a {kind} whose "
+                f"step-level metrics are {metrics or 'none'}; set call_id to read an output "
+                f"parameter of one of its calls, {_metric_hint(metric)}"
+            )
+        case "invalid_step_id":
+            return (
+                f"{label} has step_id {item.step_id!r}; a step_id starts with a lowercase "
+                "letter and uses lowercase letters, digits and underscores (at most 64)"
+            )
+        case "duplicate_step_id":
+            return (
+                f"{label} reuses step_id {item.step_id!r} of step {problem.first_index}; "
+                "set a unique step_id on repeated steps"
+            )
 
 
 def calibration_spec_warnings(spec: CalibrationSpec) -> list[tuple[str, str]]:

@@ -261,7 +261,7 @@ def test_a_dask_worker_that_dies_mid_task_is_not_replayed(
         return object()
 
     monkeypatch.setattr(dask_runner, "_DASK_AVAILABLE", True)
-    monkeypatch.setattr(dask_runner, "DaskTaskRunner", capture, raising=False)
+    monkeypatch.setattr(dask_runner, "_isolated_runner_class", lambda: capture)
     dask_runner.get_dask_task_runner(1)
     attempts = tmp_path / "attempts"
 

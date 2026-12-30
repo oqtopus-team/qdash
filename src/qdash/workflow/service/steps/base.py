@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, ClassVar
 
 from qdash.datamodel.task_call import StepCalls, TaskCall
 
@@ -107,11 +107,17 @@ class CalibrationStep(Step):
     """
 
     step_id: str | None = field(default=None, kw_only=True)
+    step_metrics: ClassVar[tuple[str, ...]] = ()
+    """Metrics the step derives per qubit, which a FilterByMetric without call_id reads."""
 
     @property
     def resolved_step_id(self) -> str:
-        """Plan-scoped identifier of this step; filters reference it."""
-        return self.step_id or self.name
+        """Plan-scoped identifier of this step; filters reference it.
+
+        An explicit ``step_id`` is kept as given, even an invalid one such as ``""``, so
+        the step sequence rejects it as the spec validator does.
+        """
+        return self.name if self.step_id is None else self.step_id
 
     def calls(self) -> tuple[TaskCall, ...]:
         """The normalized calls the step runs on each target, in order."""
