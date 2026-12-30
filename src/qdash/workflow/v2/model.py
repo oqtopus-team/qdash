@@ -2,7 +2,7 @@
 
 Everything here is immutable data plus small pure helpers. A :class:`Device` says which
 physical resources each site claims (fixed wiring); a :class:`HardwareProfile` says what a
-backend can do at the QDash layer (batch size, host memory per target, stage costs). Neither
+backend can do at the QDash layer (batch size, host claims, hardware stage costs). Neither
 knows about pulses, sequencers, or controller memory: the backend keeps those.
 
 Resource kinds
@@ -20,12 +20,10 @@ from __future__ import annotations
 
 import datetime as dt
 import enum
-import hashlib
 import json
 import math
 import numbers
 import re
-from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -38,10 +36,8 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk.wiring import WiringIR
 
 __all__ = [
-    "ANY_ROLE",
     "BARRIER_TASK",
     "CHIP_SCOPE",
-    "HARDWARE_STAGES",
     "HOST_ACQUIRE",
     "HOST_LAYOUT",
     "HOST_MEMORY",
@@ -50,32 +46,26 @@ __all__ = [
     "Batch",
     "Claim",
     "Device",
-    "FeasibilityReport",
     "HardwareProfile",
     "ParamKey",
     "ResourceKind",
     "ResourceSpec",
-    "Stage",
     "TargetId",
     "TaskRun",
-    "analyze_feasibility",
     "canonical_json",
     "check_limit",
     "check_measurement",
     "check_ttl",
     "content_key",
     "freeze_value",
-    "measurement_problem",
 ]
 
 ParamKey = tuple[str, str]
 """``(site_id, param_name)``, e.g. ``("0", "qubit_frequency")``."""
 
 ResourceKind = Literal["exclusive", "count", "budget", "mode"]
-Stage = Literal["prepare", "upload", "arm_acquire", "drain", "analyze", "commit"]
-STAGES: tuple[Stage, ...] = ("prepare", "upload", "arm_acquire", "drain", "analyze", "commit")
-HARDWARE_STAGES: tuple[Stage, ...] = ("prepare", "upload", "arm_acquire", "drain")
-"""Phase 1 runs these four atomically as the ``hardware`` macro-phase."""
+STAGES: tuple[str, ...] = ("prepare", "upload", "arm_acquire", "drain")
+"""The stages of one hardware call, which a profile may give costs."""
 
 ANY_ROLE = "*"
 """Wiring role that matches every role of a site."""
@@ -142,10 +132,6 @@ class TargetId:
         if self.kind == "coupling":
             return tuple(self.id.split("-"))
         return ()
-
-
-def site_qubits(site_id: str) -> tuple[str, ...]:
-    return TargetId(site_id).qubits
 
 
 @dataclass(frozen=True, slots=True)
@@ -405,7 +391,7 @@ class TaskRun:
         check_ttl(self.validity_ttl_s, f"op {self.op_id!r}")
         if self.tolerance is not None and (math.isnan(self.tolerance) or self.tolerance < 0):
             raise ValueError(f"op {self.op_id!r}: tolerance must be >= 0")
-        qubits = tuple(dict.fromkeys(q for site in self.sites for q in site_qubits(site)))
+        qubits = tuple(dict.fromkeys(q for site in self.sites for q in TargetId(site).qubits))
         object.__setattr__(self, "qubits", qubits)
         if not self.update_params and (self.writes or self.output_writes):
             raise ValueError(f"op {self.op_id!r}: a measurement-only op cannot write")
@@ -453,10 +439,6 @@ class TaskRun:
             return self.run_params[name]
         return self.run_defaults.get(name)
 
-    def is_intentional(self, a: str, b: str) -> bool:
-        pairs = self.intentional_couplings
-        return (a, b) in pairs or (b, a) in pairs
-
     def to_json(self) -> dict[str, Any]:
         """Canonical JSON form, used for plan digests."""
         return {
@@ -498,15 +480,6 @@ class Batch:
     def op_ids(self) -> tuple[str, ...]:
         return tuple(op.op_id for op in self.ops)
 
-    @property
-    def target_count(self) -> int:
-        return sum(max(1, len(op.qubits)) for op in self.ops)
-
-
-def _digest(payload: object) -> str:
-    text = json.dumps(payload, sort_keys=True, separators=(",", ":"), default=str)
-    return hashlib.sha256(text.encode()).hexdigest()
-
 
 @dataclass(frozen=True)
 class Device:
@@ -522,9 +495,6 @@ class Device:
     resources: Mapping[str, ResourceSpec]
     wiring: Mapping[tuple[str, str], frozenset[Claim]]
     adjacency: Mapping[str, frozenset[str]] = field(default_factory=dict)
-    _balls: dict[tuple[str, int], frozenset[str]] = field(
-        default_factory=dict, init=False, repr=False, compare=False
-    )
 
     def __post_init__(self) -> None:
         resources = dict(self.resources)
@@ -537,13 +507,6 @@ class Device:
             MappingProxyType({q: frozenset(n) for q, n in self.adjacency.items()}),
         )
 
-    @property
-    def qubits(self) -> tuple[str, ...]:
-        found = dict.fromkeys(self.adjacency)
-        for site, _role in self.wiring:
-            found.update(dict.fromkeys(site_qubits(site)))
-        return tuple(found)
-
     def claims_for(self, site: str, role: str) -> frozenset[Claim] | None:
         """Claims of ``role`` on ``site``, or ``None`` when the wiring does not map it.
 
@@ -554,7 +517,7 @@ class Device:
             direct = self.wiring.get(key)
             if direct is not None and len(direct) > 0:
                 return direct
-        qubits = site_qubits(site)
+        qubits = TargetId(site).qubits
         if len(qubits) < 2:
             return None
         merged: set[Claim] = set()
@@ -585,51 +548,6 @@ class Device:
         scope = SHARED_SCOPE if mapped and claims else f"exclusive:{op.op_id}"
         claims.add(Claim(CHIP_SCOPE, mode=scope))
         return frozenset(claims)
-
-    def spec(self, resource: str) -> ResourceSpec:
-        """The spec of ``resource``; an unknown resource is treated as exclusive."""
-        found = self.resources.get(resource)
-        return found if found is not None else ResourceSpec(resource)
-
-    def ball(self, qid: str, radius: int) -> frozenset[str]:
-        """Qubits within ``radius`` hops of ``qid`` (including it), cached."""
-        key = (qid, radius)
-        cached = self._balls.get(key)
-        if cached is not None:
-            return cached
-        seen = {qid}
-        frontier = deque([(qid, 0)])
-        while frontier:
-            node, depth = frontier.popleft()
-            if depth == radius:
-                continue
-            for nxt in self.adjacency.get(node, ()):
-                if nxt not in seen:
-                    seen.add(nxt)
-                    frontier.append((nxt, depth + 1))
-        result = frozenset(seen)
-        self._balls[key] = result
-        return result
-
-    def distance(self, a: str, b: str, limit: int = 64) -> float:
-        """Hop distance between two qubits, ``inf`` beyond ``limit`` or when disconnected."""
-        for radius in range(limit + 1):
-            if b in self.ball(a, radius):
-                return float(radius)
-        return math.inf
-
-    def digest(self) -> str:
-        return _digest(
-            {
-                "name": self.name,
-                "resources": sorted((s.name, s.kind, s.capacity) for s in self.resources.values()),
-                "wiring": sorted(
-                    (site, role, sorted((c.resource, c.amount, c.mode or "") for c in claims))
-                    for (site, role), claims in self.wiring.items()
-                ),
-                "adjacency": sorted((q, sorted(n)) for q, n in self.adjacency.items()),
-            }
-        )
 
     @classmethod
     def from_wiring_ir(
@@ -687,11 +605,14 @@ class Device:
 
 @dataclass(frozen=True)
 class HardwareProfile:
-    """What a backend can do at the QDash layer, and what its stages cost.
+    """What a backend can do at the QDash layer, and what its hardware stages cost.
 
-    Durations are per hardware call: ``stage_fixed_s`` is paid once per batch,
-    ``stage_per_target_s`` once per target qubit in it. Acquisition of a fused batch runs its
-    ops in parallel, so ``arm_acquire`` adds the slowest op's ``acquire_s_by_task`` entry.
+    ``max_batch_size`` ops of one task call may share a hardware call. Host memory
+    (``memory_mib_per_target`` of ``memory_budget_mib``), acquisition targets and a shared
+    layout become host claims. Durations are per hardware call: ``stage_fixed_s`` is paid
+    once per batch, ``stage_per_target_s`` once per target qubit in it, and acquisition of
+    a fused batch adds its slowest op's ``acquire_s_by_task`` entry. They decide how long
+    an op's inputs must stay valid: through the end of its acquisition.
     """
 
     name: str
@@ -704,17 +625,9 @@ class HardwareProfile:
     stage_per_target_s: Mapping[str, float] = field(default_factory=dict)
     acquire_s_by_task: Mapping[str, float] = field(default_factory=dict)
     default_acquire_s: float = 1.0
-    analyze_s_by_task: Mapping[str, float] = field(default_factory=dict)
-    default_analyze_s: float = 0.5
-    commit_s: float = 0.01
 
     def __post_init__(self) -> None:
-        for name in (
-            "stage_fixed_s",
-            "stage_per_target_s",
-            "acquire_s_by_task",
-            "analyze_s_by_task",
-        ):
+        for name in ("stage_fixed_s", "stage_per_target_s", "acquire_s_by_task"):
             object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
         if self.max_batch_size < 1:
             raise ValueError("max_batch_size must be at least 1")
@@ -730,19 +643,12 @@ class HardwareProfile:
         durations = [
             self.memory_mib_per_target,
             self.default_acquire_s,
-            self.default_analyze_s,
-            self.commit_s,
             *self.stage_fixed_s.values(),
             *self.stage_per_target_s.values(),
             *self.acquire_s_by_task.values(),
-            *self.analyze_s_by_task.values(),
         ]
         if any(not math.isfinite(v) or v < 0 for v in durations):
             raise ValueError("profile costs and durations must be finite and >= 0")
-
-    @property
-    def supports_batching(self) -> bool:
-        return self.max_batch_size > 1
 
     def batch_compatibility_key(self, op: TaskRun) -> str:
         """Ops with equal keys may share one hardware call: same task call, same mode, same
@@ -775,7 +681,8 @@ class HardwareProfile:
             claims.append(Claim(HOST_LAYOUT, mode=None))
         return tuple(claims)
 
-    def _stage(self, stage: str, targets: int) -> float:
+    def stage_s(self, stage: str, targets: int) -> float:
+        """Seconds ``stage`` of one call with ``targets`` targets costs, acquisition aside."""
         return self.stage_fixed_s.get(stage, 0.0) + targets * self.stage_per_target_s.get(
             stage, 0.0
         )
@@ -783,81 +690,13 @@ class HardwareProfile:
     def acquire_s(self, op: TaskRun) -> float:
         return self.acquire_s_by_task.get(op.task_name, self.default_acquire_s)
 
-    def stage_durations(self, targets: int, acquire_s: float) -> dict[str, float]:
-        """Seconds per hardware stage of one call with ``targets`` targets whose slowest
-        acquisition takes ``acquire_s``."""
-        durations: dict[str, float] = {s: self._stage(s, targets) for s in HARDWARE_STAGES}
-        durations["arm_acquire"] += acquire_s
-        return durations
-
     def acquire_end_s(self, targets: int, acquire_s: float) -> float:
         """Seconds from admission to the end of acquisition."""
-        return (
-            self._stage("prepare", targets)
-            + self._stage("upload", targets)
-            + self._stage("arm_acquire", targets)
-            + acquire_s
-        )
-
-    def estimate_stage_durations(self, ops: Sequence[TaskRun]) -> dict[str, float]:
-        """Seconds per hardware stage for one call running ``ops`` together."""
-        targets = sum(max(1, len(op.qubits)) for op in ops)
-        return self.stage_durations(targets, max((self.acquire_s(op) for op in ops), default=0.0))
+        return sum(self.stage_s(stage, targets) for stage in STAGES[:3]) + acquire_s
 
     def estimate_hardware_duration(self, batch: Batch | Sequence[TaskRun]) -> float:
+        """Seconds one call running ``batch`` takes, from admission to the end of drain."""
         ops = batch.ops if isinstance(batch, Batch) else batch
-        return sum(self.estimate_stage_durations(ops).values())
-
-    def estimate_analyze_duration(self, op: TaskRun) -> float:
-        return self.analyze_s_by_task.get(op.task_name, self.default_analyze_s) + self._stage(
-            "analyze", 0
-        )
-
-
-@dataclass(frozen=True)
-class FeasibilityReport:
-    """Refresh load per resource against its capacity.
-
-    ``loads[r]`` is :math:`\\rho_r = \\sum_{o \\ni r} a_o d_o / L_o`: each op ``o`` that
-    claims ``r`` with amount ``a_o``, runs ``d_o`` seconds and stays valid ``L_o`` seconds
-    must be re-run that often to stay valid. ``rho_r > cap_r`` means no schedule keeps every
-    output valid at once. The bound assumes unbatched calls, so batching can only help.
-    """
-
-    loads: Mapping[str, float]
-    capacities: Mapping[str, float]
-    infeasible: tuple[str, ...]
-    bottlenecks: tuple[tuple[str, float], ...]
-
-    @property
-    def feasible(self) -> bool:
-        return not self.infeasible
-
-
-def analyze_feasibility(
-    ops: Iterable[TaskRun], device: Device, profile: HardwareProfile, *, top: int = 5
-) -> FeasibilityReport:
-    """Flag resources whose refresh load exceeds capacity, and the top bottlenecks."""
-    specs = {**device.resources, **profile.resource_specs()}
-    loads: dict[str, float] = {}
-    for op in ops:
-        ttl = op.validity_ttl_s
-        if ttl is None or op.is_barrier:
-            continue
-        rate = profile.estimate_hardware_duration((op,)) / ttl
-        for claim in (*device.op_claims(op), *profile.host_claims(op)):
-            spec = specs.get(claim.resource) or ResourceSpec(claim.resource)
-            if spec.kind == "mode":
-                continue
-            amount = 1.0 if spec.kind == "exclusive" else claim.amount
-            loads[claim.resource] = loads.get(claim.resource, 0.0) + amount * rate
-    capacities = {r: (specs[r].capacity if r in specs else 1.0) for r in sorted(loads, key=str)}
-    ratio = {r: loads[r] / capacities[r] for r in capacities}
-    infeasible = tuple(r for r in capacities if ratio[r] > 1.0 + 1e-12)
-    ranked = sorted(ratio.items(), key=lambda item: (-item[1], item[0]))[:top]
-    return FeasibilityReport(
-        loads=MappingProxyType(dict(loads)),
-        capacities=MappingProxyType(capacities),
-        infeasible=infeasible,
-        bottlenecks=tuple(ranked),
-    )
+        targets = sum(max(1, len(op.qubits)) for op in ops)
+        acquire = max((self.acquire_s(op) for op in ops), default=0.0)
+        return self.acquire_end_s(targets, acquire) + self.stage_s("drain", targets)

@@ -27,7 +27,7 @@ Modules, in reading order:
 * :mod:`~qdash.workflow.v2.policy`: policies that propose batches to the engine.
 * :mod:`~qdash.workflow.v2.adapter`: plugin ``BaseTask``/``BaseBackend``/``TaskCall`` to V2.
 
-Plumbing types (resource tracking, event logs, dependency tracking, feasibility reports)
+Plumbing types (resource tracking, event logs, dependency tracking)
 stay importable from their modules.
 """
 
@@ -38,7 +38,7 @@ from qdash.workflow.v2.adapter import (
     plan_from_steps,
     task_spec_from_base_task,
 )
-from qdash.workflow.v2.crosstalk import CrosstalkBudget, CrosstalkRule, DistanceRule, NoCrosstalk
+from qdash.workflow.v2.crosstalk import CrosstalkRule, NoCrosstalk
 from qdash.workflow.v2.engine import Engine, OpOutcome
 from qdash.workflow.v2.model import Device, HardwareProfile, TargetId, TaskRun
 from qdash.workflow.v2.plan import CalibrationPlan, PlanBuilder, TaskCall, TaskSpec
@@ -49,10 +49,8 @@ __all__ = [
     "BatchPolicy",
     "CalibrationPlan",
     "Context",
-    "CrosstalkBudget",
     "CrosstalkRule",
     "Device",
-    "DistanceRule",
     "Engine",
     "HardwareProfile",
     "NoCrosstalk",

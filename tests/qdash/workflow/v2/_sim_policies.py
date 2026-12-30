@@ -10,6 +10,8 @@ from typing_extensions import override
 from qdash.workflow.v2.engine import TERMINAL
 from qdash.workflow.v2.policy import fused
 
+from ._sim_model import SimProfile
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
@@ -23,7 +25,8 @@ def estimate_s(engine: Engine, op: TaskRun) -> float:
     if op.is_barrier:
         return 0.0
     profile = engine.profile
-    return profile.estimate_hardware_duration((op,)) + profile.estimate_analyze_duration(op)
+    analyze = profile.estimate_analyze_duration(op) if isinstance(profile, SimProfile) else 0.0
+    return profile.estimate_hardware_duration((op,)) + analyze
 
 
 class PriorityPolicy:

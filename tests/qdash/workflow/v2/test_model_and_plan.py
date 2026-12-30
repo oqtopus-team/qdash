@@ -20,11 +20,12 @@ from qdash.workflow.v2.model import (
     HardwareProfile,
     ResourceSpec,
     TargetId,
-    analyze_feasibility,
 )
 from qdash.workflow.v2.plan import PlanBuilder, TaskCall, TaskSpec
 from qdash.workflow.v2.state import derive_rw_dependencies
 
+from ._sim_crosstalk import distance
+from ._sim_model import SimProfile, analyze_feasibility
 from .v2_helpers import line_device, op, profile
 
 V2_SOURCES = Path(__file__).resolve().parents[4] / "src" / "qdash" / "workflow" / "v2"
@@ -137,7 +138,7 @@ def test_from_wiring_ir_bridges_modules_by_role_and_conflicts_shared_modules():
     assert device.claims_for("mux:2", "drive") == frozenset(
         {Claim("module:read_out:R30B"), Claim("module:ctrl:Q80A")}
     )
-    assert device.distance("0", "8") == 2.0
+    assert distance(device, "0", "8") == 2.0
     engine = Engine(device, profile())
     a, b, c = op("a", ["0"]), op("b", ["4"]), op("c", ["8"])
     engine.submit([a, b, c])
@@ -148,13 +149,8 @@ def test_from_wiring_ir_bridges_modules_by_role_and_conflicts_shared_modules():
     assert unmapped == frozenset({Claim("qubit:5"), Claim(CHIP_SCOPE, mode="exclusive:u")})
 
 
-def test_device_digest_is_stable_and_tracks_wiring():
-    assert line_device(4).digest() == line_device(4).digest()
-    assert line_device(4).digest() != line_device(4, mux_size=4).digest()
-
-
 def test_control_profile_costs_amortize_over_batch():
-    prof = HardwareProfile(
+    prof = SimProfile(
         "p",
         max_batch_size=8,
         stage_fixed_s={"prepare": 2.0, "upload": 1.0},
@@ -170,7 +166,6 @@ def test_control_profile_costs_amortize_over_batch():
     slow = op("s", ["5"], task="Slow")
     assert prof.estimate_hardware_duration([single, slow]) == pytest.approx(3.0 + 0.2 + 5.0)
     assert prof.estimate_analyze_duration(slow) == 2.0
-    assert prof.supports_batching
     assert prof.batch_compatibility_key(single) != prof.batch_compatibility_key(slow)
     with pytest.raises(ValueError, match="unknown stages"):
         HardwareProfile("bad", stage_fixed_s={"compile": 1.0})
@@ -313,3 +308,12 @@ def test_feasibility_counts_budget_amounts():
     report = analyze_feasibility(ops, line_device(4), prof)
     assert report.loads[HOST_MEMORY] == pytest.approx(4 * 120.0 * 2.0 / 2.0)
     assert HOST_MEMORY in report.infeasible
+
+
+def test_task_spec_settings_after_tolerance_are_keyword_only():
+    reads, writes, roles = (), ("amplitude",), ("drive", "readout")
+    with pytest.raises(TypeError):
+        # The field order before binds_at was removed: mode and fusable would shift.
+        TaskSpec("CheckAmplitude", reads, writes, roles, None, None, "prepare", "qubit", False)  # ty: ignore[too-many-positional-arguments]
+    spec = TaskSpec("CheckAmplitude", reads, writes, roles, None, None, mode="qubit", fusable=False)
+    assert (spec.mode, spec.fusable, spec.tolerance) == ("qubit", False, None)

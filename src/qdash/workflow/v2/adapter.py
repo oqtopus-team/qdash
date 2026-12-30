@@ -33,14 +33,10 @@ if TYPE_CHECKING:
 
 __all__ = [
     "StepPlanInput",
-    "check_publish_collisions",
     "device_from_backend",
-    "input_refs",
-    "output_ref",
     "output_refs",
     "plan_from_calls",
     "plan_from_steps",
-    "published_names",
     "task_spec_from_base_task",
 ]
 
@@ -63,12 +59,6 @@ def input_refs(task_cls: type[BaseTask], name: str) -> tuple[str, ...]:
         return ()
     names = (spec.parameter_name or name, *spec.parameter_aliases, *spec.fallback_parameter_names)
     return tuple(dict.fromkeys(_ref(spec.qid_role, n) for n in names))
-
-
-def output_ref(task_cls: type[BaseTask], name: str) -> str:
-    """The plan parameter reference of output ``name`` of ``task_cls`` under its own name,
-    whatever it publishes; see :func:`output_refs` for what is stored."""
-    return _ref(task_cls.output_spec[name].qid_role, name)
 
 
 def _check_published_name(task_name: str, output: str, target: object) -> str:

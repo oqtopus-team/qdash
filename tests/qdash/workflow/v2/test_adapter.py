@@ -17,6 +17,7 @@ from qdash.workflow.v2 import (
 )
 from qdash.workflow.v2.model import CHIP_SCOPE, Claim
 
+from ._sim_crosstalk import distance
 from .fakes import (
     CW,
     FREQ,
@@ -70,7 +71,7 @@ def test_device_from_backend_uses_wiring_or_stays_unmapped():
     backend = FakeBackend()
     device = device_from_backend(backend, QID_TO_MUX, couplings=[("0", "2")], chip_id="chip")
     assert device.claims_for("0", "readout") == frozenset({Claim("module:read_out:R21B")})
-    assert device.distance("0", "2") == 1.0
+    assert distance(device, "0", "2") == 1.0
     unmapped = device_from_backend(backend, QID_TO_MUX)
     claims = unmapped.op_claims(plan_from_calls(["0"], [TaskCall("CheckFreq")], REGISTRY).ops[0])
     assert Claim(CHIP_SCOPE, mode="exclusive:step:CheckFreq@0") in claims

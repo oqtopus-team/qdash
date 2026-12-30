@@ -29,7 +29,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import KW_ONLY, dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
@@ -41,7 +41,6 @@ if TYPE_CHECKING:
 
 __all__ = ["CalibrationPlan", "PlanBuilder", "TaskCall", "TaskSpec"]
 
-BindsAt = Literal["prepare", "upload", "arm_acquire"]
 OnFailure = Literal["stop", "continue"]
 
 
@@ -52,7 +51,8 @@ class TaskSpec:
 
     ``fusable=False`` means the task measures one target per hardware call (it has no batch
     runner). ``outputs_optional`` means a successful result may leave declared outputs out,
-    as a QDash ``BaseTask`` may.
+    as a QDash ``BaseTask`` may. Everything from ``mode`` on is keyword-only, so a call
+    written for an older field order fails instead of binding to the wrong field.
     """
 
     name: str
@@ -61,7 +61,7 @@ class TaskSpec:
     roles: tuple[str, ...] = ("drive", "readout")
     default_ttl_s: float | None = None
     tolerance: float | None = None
-    binds_at: BindsAt = "prepare"
+    _: KW_ONLY
     mode: str = "default"
     fusable: bool = True
     outputs_optional: bool = False
@@ -249,7 +249,6 @@ def _lower(
         reads=reads,
         writes=writes,
         roles=spec.roles,
-        binds_at=spec.binds_at,
         intentional_couplings=frozenset(call.intentional_couplings),
         on_failure=call.on_failure,
         validity_ttl_s=call.ttl_s if call.ttl_s is not None else spec.default_ttl_s,

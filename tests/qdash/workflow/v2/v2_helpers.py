@@ -8,8 +8,10 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from qdash.workflow.v2.engine import OpOutcome
-from qdash.workflow.v2.model import Claim, Device, HardwareProfile, ResourceSpec, TaskRun
+from qdash.workflow.v2.model import Claim, Device, ResourceSpec, TaskRun
 from qdash.workflow.v2.policy import fused
+
+from ._sim_model import SimProfile
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -44,7 +46,7 @@ def line_device(
     return Device(f"line-{n}", resources, wiring, line_adjacency(n))
 
 
-def profile(**overrides: Any) -> HardwareProfile:
+def profile(**overrides: Any) -> SimProfile:
     settings: dict[str, Any] = {
         "name": "test",
         "stage_fixed_s": {"prepare": 1.0},
@@ -52,7 +54,7 @@ def profile(**overrides: Any) -> HardwareProfile:
         "default_analyze_s": 0.5,
     }
     settings.update(overrides)
-    return HardwareProfile(**settings)
+    return SimProfile(**settings)
 
 
 def op(

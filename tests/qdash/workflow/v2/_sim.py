@@ -22,28 +22,29 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from qdash.workflow.v2.crosstalk import CrosstalkRule, DistanceRule
 from qdash.workflow.v2.engine import Engine, OpOutcome
 from qdash.workflow.v2.model import (
     HOST_MEMORY,
     Batch,
     Claim,
     Device,
-    FeasibilityReport,
-    HardwareProfile,
     ParamKey,
     ResourceSpec,
+    TargetId,
     TaskRun,
-    analyze_feasibility,
 )
 from qdash.workflow.v2.plan import CalibrationPlan, PlanBuilder, TaskCall, TaskSpec
 from qdash.workflow.v2.policy import BatchPolicy, Policy, SerialPolicy
 from qdash.workflow.v2.state import ParamStore
 
+from ._sim_crosstalk import DistanceRule
+from ._sim_model import FeasibilityReport, SimProfile, analyze_feasibility
 from ._sim_policies import StepPolicy, WavefrontPolicy, estimate_s
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
+
+    from qdash.workflow.v2.crosstalk import CrosstalkRule
 
 __all__ = [
     "POLICIES",
@@ -54,6 +55,7 @@ __all__ = [
     "ValueFn",
     "cross_region_couplings",
     "device_couplings",
+    "device_qubits",
     "full_chip_profile",
     "heavy_hex_adjacency",
     "heterogeneous_workload",
@@ -191,9 +193,9 @@ def cross_region_couplings(device: Device) -> tuple[tuple[str, str], ...]:
     return tuple(crossing[::2])
 
 
-def quel1_profile() -> HardwareProfile:
+def quel1_profile() -> SimProfile:
     """Opaque QuEL-1: one op per hardware call, high setup cost, 120 MiB per target."""
-    return HardwareProfile(
+    return SimProfile(
         name="quel1-opaque",
         max_batch_size=1,
         memory_mib_per_target=MEMORY_MIB_PER_TARGET,
@@ -205,9 +207,9 @@ def quel1_profile() -> HardwareProfile:
     )
 
 
-def quel3_profile() -> HardwareProfile:
+def quel3_profile() -> SimProfile:
     """Multiplexed QuEL-3: up to 16 ops of one task call fused per call."""
-    return HardwareProfile(
+    return SimProfile(
         name="quel3-mux",
         max_batch_size=16,
         memory_mib_per_target=MEMORY_MIB_PER_TARGET,
@@ -220,9 +222,9 @@ def quel3_profile() -> HardwareProfile:
     )
 
 
-def full_chip_profile() -> HardwareProfile:
+def full_chip_profile() -> SimProfile:
     """Full-chip batch backend: very large calls, expensive setup, one session layout."""
-    return HardwareProfile(
+    return SimProfile(
         name="full-chip",
         max_batch_size=4096,
         memory_mib_per_target=MEMORY_MIB_PER_TARGET,
@@ -235,7 +237,7 @@ def full_chip_profile() -> HardwareProfile:
     )
 
 
-PROFILES: dict[str, Callable[[], HardwareProfile]] = {
+PROFILES: dict[str, Callable[[], SimProfile]] = {
     "quel1-opaque": quel1_profile,
     "quel3-mux": quel3_profile,
     "full-chip": full_chip_profile,
@@ -265,7 +267,7 @@ def sim_task_specs(ttl_s: float | None = None) -> tuple[TaskSpec, ...]:
 
 def homogeneous_workload(device: Device, ttl_s: float | None = None) -> CalibrationPlan:
     """The same one-qubit chain on every qubit."""
-    qubits = device.qubits
+    qubits = device_qubits(device)
     return (
         PlanBuilder("homogeneous")
         .add_1q("rabi", qubits, [TaskCall("CheckRabi"), TaskCall("CreateHPIPulse")])
@@ -276,7 +278,7 @@ def homogeneous_workload(device: Device, ttl_s: float | None = None) -> Calibrat
 
 def heterogeneous_workload(device: Device, ttl_s: float | None = 4 * 3600.0) -> CalibrationPlan:
     """The one-qubit chain, then cross-resonance on couplings that cross box boundaries."""
-    qubits = device.qubits
+    qubits = device_qubits(device)
     return (
         PlanBuilder("heterogeneous")
         .add_1q("rabi", qubits, [TaskCall("CheckRabi"), TaskCall("CreateHPIPulse")])
@@ -347,13 +349,21 @@ def expiring_inputs(engine: Engine, op: TaskRun, now: float) -> tuple[ParamKey, 
     return tuple(found)
 
 
+def device_qubits(device: Device) -> tuple[str, ...]:
+    """Every qubit of ``device``: its topology's, then its wiring's, in order."""
+    found = dict.fromkeys(device.adjacency)
+    for site, _role in device.wiring:
+        found.update(dict.fromkeys(TargetId(site).qubits))
+    return tuple(found)
+
+
 class Simulator:
     """Discrete-event run of one plan on one device, profile and policy."""
 
     def __init__(
         self,
         device: Device,
-        profile: HardwareProfile,
+        profile: SimProfile,
         policy: Policy,
         *,
         crosstalk: CrosstalkRule | None = None,
@@ -375,7 +385,7 @@ class Simulator:
         self._rng = np.random.default_rng(self.config.seed)
         self._slow = {
             q: self.config.slow_factor
-            for q in device.qubits
+            for q in device_qubits(device)
             if self._rng.random() < self.config.slow_qubit_fraction or q in self.config.slow_qubits
         }
         self._heap: list[tuple[float, int, str, str]] = []
@@ -408,7 +418,8 @@ class Simulator:
             * max((self._slow.get(q, 1.0) for q in op.qubits), default=1.0)
             for op in batch.ops
         )
-        stages = self.profile.stage_durations(batch.target_count, acquire_s)
+        targets = sum(max(1, len(op.qubits)) for op in batch.ops)
+        stages = self.profile.stage_durations(targets, acquire_s)
         return sum(stages.values()) * self._noise()
 
     def _push(self, at: float, kind: str, ident: str) -> None:

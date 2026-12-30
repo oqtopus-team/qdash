@@ -8,7 +8,6 @@ from typing import Any
 import pytest
 from typing_extensions import override
 
-from qdash.workflow.v2.crosstalk import DistanceRule
 from qdash.workflow.v2.model import HOST_MEMORY, TaskRun
 from qdash.workflow.v2.plan import PlanBuilder, TaskCall, TaskSpec
 from qdash.workflow.v2.policy import BatchPolicy, Context, SerialPolicy
@@ -17,6 +16,7 @@ from ._sim import (
     SimConfig,
     Simulator,
     cross_region_couplings,
+    device_qubits,
     full_chip_profile,
     heavy_hex_adjacency,
     heterogeneous_workload,
@@ -27,6 +27,7 @@ from ._sim import (
     square_lattice_adjacency,
     synthetic_device,
 )
+from ._sim_crosstalk import DistanceRule
 from ._sim_policies import PriorityPolicy, StepPolicy, WavefrontPolicy, estimate_s
 from .v2_helpers import hashed_value, line_device, op, profile
 
@@ -55,7 +56,7 @@ def test_square_and_heavy_hex_generators():
     assert max(len(n) for n in heavy.values()) <= 3
     assert all(a in heavy[b] for a, nbrs in heavy.items() for b in nbrs)
     big = synthetic_device(2048, "heavy_hex")
-    assert len(big.qubits) == 2048
+    assert len(device_qubits(big)) == 2048
     assert big.op_claims(op("a", ["2047"]))
 
 

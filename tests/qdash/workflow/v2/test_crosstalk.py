@@ -7,16 +7,12 @@ import math
 import numpy as np
 import pytest
 
-from qdash.workflow.v2.crosstalk import (
-    ActiveSet,
-    CrosstalkBudget,
-    DistanceRule,
-    NoCrosstalk,
-)
+from qdash.workflow.v2.crosstalk import ActiveSet, NoCrosstalk
 from qdash.workflow.v2.engine import Engine
 from qdash.workflow.v2.model import Batch, TaskRun
 from qdash.workflow.v2.state import ParamStore
 
+from ._sim_crosstalk import CrosstalkBudget, DistanceRule
 from .v2_helpers import line_adjacency, line_device, op, profile
 
 LINE = line_adjacency(12)
