@@ -489,14 +489,15 @@ class Engine:
             for pred_id in sorted(preds, key=lambda p: self._ops[p].index):
                 pred = self._ops[pred_id]
                 if pred.status in TERMINAL:
-                    blocked = blocked or not self._satisfies(pred)
+                    blocked = blocked or not self._satisfies(pred, state)
                     continue
                 state.waiting += 1
                 self._succ.setdefault(pred_id, []).append(op.op_id)
             for reader in moved:
                 self._order_after(state, self._ops[reader])
             if blocked:
-                self._block([op.op_id], now, cause="upstream")
+                for barrier in self._block([op.op_id], now, cause="upstream"):
+                    self._finish(barrier, "succeeded", now, "barrier")
             elif state.waiting == 0:
                 self._make_ready(state, now)
         self.revision += 1
@@ -1113,7 +1114,12 @@ class Engine:
         else:
             self._ready.pop(op_id, None)
 
-    def _satisfies(self, pred: _OpState) -> bool:
+    def _satisfies(self, pred: _OpState, succ: _OpState) -> bool:
+        """Whether ``succ`` may go on after ``pred`` ended."""
+        if succ.op.is_barrier and succ.op.on_failure == "continue":
+            # An ordering barrier: any end of an op will do, but not a barrier that was
+            # skipped (a stopping barrier before it saw a failure).
+            return not pred.op.is_barrier or pred.status == "succeeded"
         if pred.unstored:
             return False
         if pred.status == "succeeded":
@@ -1151,8 +1157,9 @@ class Engine:
                 succ = self._ops[succ_id]
                 if succ.status != "pending":
                     continue
-                if not self._satisfies(state):
-                    self._block([succ_id], now, cause=current)
+                if not self._satisfies(state, succ):
+                    released = self._block([succ_id], now, cause=current)
+                    work.extend((barrier, "succeeded", "barrier") for barrier in released)
                     continue
                 succ.waiting -= 1
                 if succ.waiting == 0:
@@ -1162,7 +1169,11 @@ class Engine:
                         self._set(succ, "ready")
         self.revision += 1
 
-    def _block(self, op_ids: list[str], now: float, cause: str) -> None:
+    def _block(self, op_ids: list[str], now: float, cause: str) -> list[str]:
+        """Skip ``op_ids`` and everything waiting on them, except ordering barriers: those
+        only stop waiting for a skipped op that is not a barrier. Returns the ones that no
+        longer wait at all, for the caller to finish."""
+        released: list[str] = []
         stack = list(op_ids)
         while stack:
             op_id = stack.pop()
@@ -1172,4 +1183,14 @@ class Engine:
             self._close(state, "skipped")
             state.reason = f"skipped: {cause} did not succeed"
             self.events.append(now, "skipped", (op_id,), detail=cause)
-            stack.extend(s for s in self._succ.get(op_id, ()) if self._ops[s].status == "pending")
+            for succ_id in self._succ.get(op_id, ()):
+                succ = self._ops[succ_id]
+                if succ.status != "pending":
+                    continue
+                if not self._satisfies(state, succ):
+                    stack.append(succ_id)
+                    continue
+                succ.waiting -= 1
+                if succ.waiting == 0:
+                    released.append(succ_id)
+        return released

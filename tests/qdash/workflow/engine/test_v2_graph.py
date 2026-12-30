@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import itertools
+import time
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from typing_extensions import override
@@ -11,12 +13,19 @@ from qdash.datamodel.calibration_spec import CalibrationSpec, step_calls
 from qdash.workflow.engine.v2_graph import (
     BarrierSegment,
     CalibrationSegment,
+    StepExecution,
     lower_calibration_spec,
     lower_logical_graph,
 )
-from qdash.workflow.v2 import BatchPolicy, HardwareProfile, TaskCall
+from qdash.workflow.v2 import (
+    BatchPolicy,
+    HardwareProfile,
+    StepPlanInput,
+    TaskCall,
+    plan_from_steps,
+)
 
-from ..v2.fakes import FREQ, REGISTRY, CheckFreq, FakeBackend
+from ..v2.fakes import FREQ, REGISTRY, CheckCR, CheckFreq, FakeBackend
 from .test_v2_bridge import (
     TASKS,
     Recording,
@@ -345,41 +354,6 @@ def test_spec_defaults_task_parameters_and_call_settings_resolve_as_in_v1(
     assert measured.output_parameters[FREQ]["value"] == 7.0
 
 
-@pytest.mark.parametrize(
-    ("step", "fixed"),
-    [
-        ({**one_qubit("a", "CheckFreq"), "execution_mode": "sequential"}, "'sequential'"),
-        (
-            {
-                **one_qubit("a", "CheckFreq"),
-                "execution_mode": "manual",
-                "rounds": [["0", "2"], ["1", "3"]],
-            },
-            "execution_mode='manual', rounds",
-        ),
-        (
-            {
-                **one_qubit("a", "CheckFreq"),
-                "execution_mode": "parallel_batch",
-                "max_parallel_workers": 2,
-            },
-            "max_parallel_workers=2",
-        ),
-        (
-            {**two_qubit("a"), "execution_mode": "manual", "rounds": [[["0", "1"]], [["2", "3"]]]},
-            "execution_mode='manual', rounds",
-        ),
-        ({**two_qubit("a"), "max_parallel_ops": 2}, "max_parallel_ops=2"),
-    ],
-    ids=["sequential", "manual-rounds", "batch-workers", "2q-manual-rounds", "2q-max-ops"],
-)
-def test_a_step_fixing_its_own_execution_is_refused(step: dict[str, Any], fixed: str) -> None:
-    targets = ["0-1", "2-3"] if step["type"] == "TwoQubit" else QUBITS
-
-    with pytest.raises(ValueError, match=f"step 'a' sets .*{fixed}.*V2 scheduling does not keep"):
-        lower_calibration_spec(parse(step), step_targets={"a": targets}, task_registry=TASKS)
-
-
 def test_a_steps_continue_on_failure_lets_its_later_calls_run(tmp_path: Path) -> None:
     TASKS["FailsOnZero"] = FailsOnZero
     spec = parse(
@@ -499,8 +473,347 @@ def test_an_automatic_two_qubit_step_lowers_the_same_after_a_round_trip() -> Non
     assert _lowered(parse({**two_qubit("c"), "max_parallel_ops": 10})) == digests[0]
 
 
+def _capped(spec: CalibrationSpec) -> list[tuple[list[str], int | None]]:
+    segments = lower_calibration_spec(
+        spec,
+        step_targets={"freq": QUBITS, "c": ["0-1", "2-3"], "amp": QUBITS},
+        task_registry=REGISTRY,
+    )
+    assert all(isinstance(s, CalibrationSegment) for s in segments)
+    return [
+        ([node.key for node in s.steps], s.max_concurrency)
+        for s in segments
+        if isinstance(s, CalibrationSegment)
+    ]
+
+
 @pytest.mark.parametrize("cap", [1, 2])
-def test_an_explicit_two_qubit_cap_is_refused_after_a_round_trip(cap: int) -> None:
-    for copy in _round_trips(parse({**two_qubit("c"), "max_parallel_ops": cap})):
-        with pytest.raises(ValueError, match=f"max_parallel_ops={cap}"):
-            _lowered(copy)
+def test_an_explicit_two_qubit_cap_gets_a_segment_of_its_own_after_a_round_trip(
+    cap: int,
+) -> None:
+    spec = parse(
+        one_qubit("freq", "CheckFreq"),
+        {**two_qubit("c"), "max_parallel_ops": cap},
+        one_qubit("amp", "CheckAmplitude"),
+    )
+
+    for copy in _round_trips(spec):
+        assert _capped(copy) == [(["freq"], None), (["c"], cap), (["amp"], None)]
+
+
+@pytest.mark.parametrize("cap", [None, 10], ids=["unset", "default"])
+def test_the_default_two_qubit_cap_is_no_constraint(cap: int | None) -> None:
+    spec = parse(
+        one_qubit("freq", "CheckFreq"),
+        {**two_qubit("c"), "max_parallel_ops": cap},
+        one_qubit("amp", "CheckAmplitude"),
+    )
+
+    for copy in _round_trips(spec):
+        assert _capped(copy) == [(["freq", "c", "amp"], None)]
+
+
+def _index(backend: Recording, *event: Any) -> int:
+    """Where the first event starting with ``event`` is in the backend's log."""
+    return next(i for i, e in enumerate(backend.events) if e[: len(event)] == event)
+
+
+def test_a_sequential_step_runs_one_target_at_a_time_isolated_from_its_neighbors(
+    tmp_path: Path,
+) -> None:
+    Timed.DELAYS.clear()
+    Timed.DELAYS.update({("3", 1): 0.3, ("0", 2): 0.2})
+    order = ["0", "2", "1"]
+    spec = parse(
+        one_qubit("before", "Timed", step=1),
+        {
+            "type": "OneQubit",
+            "step_id": "seq",
+            "execution_mode": "sequential",
+            "tasks": [{"name": "Timed", "run": {"step": 2}}, {"name": "CheckAmplitude"}],
+        },
+        one_qubit("after", "Timed", step=3),
+    )
+
+    _, backend, summary = _run(
+        spec, {"before": ["3"], "seq": order, "after": ["3"]}, tmp_path,
+        max_workers=2, session_reuse="safe", policy=BatchPolicy(),
+        profile=HardwareProfile("fake", max_batch_size=8),
+    )  # fmt: skip
+
+    # Eight ops and four barriers: before the step, between its targets, after it.
+    assert summary.status_counts == {"succeeded": 12}
+    assert not [e for e in backend.events if e[0] == "batch"]
+    # Qubit 0 shares nothing with qubit 3, yet waits for the step before.
+    assert _index(backend, "end", 1, "3") < _index(backend, "start", 2, "0")
+    for done, following in itertools.pairwise(order):
+        assert _index(backend, "run", "CheckAmplitude", done) < _index(
+            backend, "start", 2, following
+        )
+    assert _index(backend, "run", "CheckAmplitude", "1") < _index(backend, "start", 3, "3")
+
+
+def _manual(task: str, rounds: list[list[Any]], *, two_qubit_step: bool = False) -> Any:
+    step = two_qubit("a", task) if two_qubit_step else one_qubit("a", task)
+    return parse({**step, "execution_mode": "manual", "rounds": rounds})
+
+
+def test_manual_qubit_rounds_run_round_after_round(tmp_path: Path) -> None:
+    Timed.DELAYS.clear()
+    Timed.DELAYS[("0", 1)] = 0.3
+    spec = _manual("Timed", [["0", "2"], ["1", "3"]])
+    segment = _segment(spec, {"a": QUBITS})
+    assert [op.op_id for op in segment.plan.ops] == [
+        "a:Timed@0", "a:Timed@2", "barrier:1", "a:Timed@1", "a:Timed@3",
+    ]  # fmt: skip
+
+    _, backend, summary = _run(spec, {"a": QUBITS}, tmp_path, max_workers=2, session_reuse="safe")
+
+    assert summary.status_counts == {"succeeded": 5}  # with the barrier between rounds
+    first_done = max(_index(backend, "end", 1, qid) for qid in ("0", "2"))
+    assert first_done < min(_index(backend, "start", 1, qid) for qid in ("1", "3"))
+
+
+def test_a_failure_in_a_manual_round_holds_back_only_what_depends_on_it(tmp_path: Path) -> None:
+    TASKS["FailsOnZero"] = FailsOnZero
+    spec = parse(
+        {**one_qubit("a", "FailsOnZero"), "execution_mode": "manual", "rounds": [["0"], ["1"]]},
+        one_qubit("amp", "CheckAmplitude"),
+    )
+
+    running, _, summary = _run(spec, {"a": ["0", "1"], "amp": ["0", "1"]}, tmp_path)
+
+    engine = running.engine
+    assert engine is not None
+    status = {op.op_id: engine.status(op.op_id) for op in engine.ops() if not op.is_barrier}
+    assert status == {
+        "a:FailsOnZero@0": "failed",
+        "a:FailsOnZero@1": "succeeded",
+        "amp:CheckAmplitude@0": "skipped",
+        "amp:CheckAmplitude@1": "succeeded",
+    }
+    assert summary.status_counts["failed"] == 1
+
+
+class TimedCR(CheckCR):
+    """CheckCR that takes ``DELAYS[coupling]`` seconds and logs when it ran."""
+
+    name = "TimedCR"
+    DELAYS: ClassVar[dict[str, float]] = {}
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        assert isinstance(backend, FakeBackend)
+        backend.events.append(("start", "cr", qid, time.monotonic()))
+        time.sleep(self.DELAYS.get(qid, 0.0))
+        backend.events.append(("end", "cr", qid, time.monotonic()))
+        return super().run(backend, qid)
+
+
+def test_manual_coupling_rounds_run_round_after_round(tmp_path: Path) -> None:
+    TASKS["TimedCR"] = TimedCR
+    TimedCR.DELAYS.clear()
+    TimedCR.DELAYS["0-1"] = 0.3
+    spec = _manual("TimedCR", [[["0", "1"]], [["2", "3"]]], two_qubit_step=True)
+    segment = _segment(spec, {"a": ["0-1", "2-3"]})
+    assert [op.op_id for op in segment.plan.ops] == [
+        "a:TimedCR@0-1",
+        "barrier:1",
+        "a:TimedCR@2-3",
+    ]
+
+    _, backend, summary = _run(
+        spec, {"a": ["0-1", "2-3"]}, tmp_path, max_workers=2, session_reuse="safe"
+    )
+
+    assert summary.status_counts == {"succeeded": 3}  # with the barrier between rounds
+    assert _index(backend, "end", "cr", "0-1") < _index(backend, "start", "cr", "2-3")
+
+
+@pytest.mark.parametrize(
+    ("step", "targets", "message"),
+    [
+        (_manual("CheckFreq", [["0", "2"], ["1", "3"]]), ["0", "1", "2"], "name \\['3'\\]"),
+        (_manual("CheckFreq", [["0", "2"], ["1"]]), QUBITS, "targets \\['3'\\] are in no round"),
+        (
+            _manual("CheckCR", [[["0", "1"]], [["2", "3"]]], two_qubit_step=True),
+            ["0-1"],
+            "name \\['2-3'\\]",
+        ),
+    ],
+    ids=["unknown-qubit", "unnamed-qubit", "unknown-coupling"],
+)
+def test_manual_rounds_must_match_the_steps_targets(
+    step: CalibrationSpec, targets: list[str], message: str
+) -> None:
+    with pytest.raises(ValueError, match=f"step 'a': .*{message}"):
+        lower_calibration_spec(step, step_targets={"a": targets}, task_registry=REGISTRY)
+
+
+def test_coupling_rounds_may_run_only_some_of_the_steps_targets() -> None:
+    spec = _manual("CheckCR", [[["2", "3"]]], two_qubit_step=True)
+
+    segment = _segment(spec, {"a": ["0-1", "2-3"]})
+
+    assert [op.op_id for op in segment.plan.ops] == ["a:CheckCR@2-3"]
+
+
+class MuxLevel(CheckFreq):
+    """A task that runs once per MUX and fans its results out to the MUX's qubits."""
+
+    name = "MuxLevel"
+    is_mux_level = True
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {**one_qubit("a", "CheckFreq"), "execution_mode": "simultaneous_spectroscopy"},
+        {
+            **one_qubit("a", "CheckFreq"),
+            "execution_mode": "parallel_batch",
+            "max_parallel_workers": 2,
+        },
+        {
+            "type": "BringUp",
+            "step_id": "a",
+            "execution_mode": "parallel_batch",
+            "max_parallel_workers": 2,
+            "tasks": [{"name": "CheckAmplitude"}],
+        },
+        {"type": "BringUp", "step_id": "a", "tasks": [{"name": "CheckFreq"}, {"name": "MuxLevel"}]},
+    ],
+    ids=["simultaneous", "parallel-batch-workers", "bring-up-batch", "bring-up-mux-level"],
+)
+def test_a_step_in_a_hardware_mode_is_left_to_the_step_runtime(step: dict[str, Any]) -> None:
+    spec = parse(one_qubit("freq", "CheckFreq"), step, one_qubit("amp", "CheckAmplitude"))
+
+    first, hardware, last = lower_calibration_spec(
+        spec,
+        step_targets={"freq": QUBITS, "amp": QUBITS},
+        task_registry={**REGISTRY, "MuxLevel": MuxLevel},
+    )
+
+    assert isinstance(hardware, BarrierSegment)
+    assert (hardware.node.key, hardware.reason) == ("a", "hardware_mode")
+    assert isinstance(first, CalibrationSegment) and [n.key for n in first.steps] == ["freq"]
+    assert isinstance(last, CalibrationSegment) and [n.key for n in last.steps] == ["amp"]
+
+
+def test_a_qubit_level_bring_up_is_scheduled_by_v2() -> None:
+    spec = parse({"type": "BringUp", "step_id": "a", "tasks": [{"name": "CheckFreq"}]})
+
+    segment = _segment(spec, {"a": ["0", "1"]})
+
+    assert [op.op_id for op in segment.plan.ops] == ["a:CheckFreq@0", "a:CheckFreq@1"]
+
+
+def test_a_mixed_pipeline_lowers_without_refusal() -> None:
+    spec = parse(
+        {"type": "BringUp", "step_id": "bring_up", "tasks": [{"name": "MuxLevel"}]},
+        one_qubit("freq", "CheckFreq"),
+        {"type": "FilterByStatus", "step": "freq"},
+        two_qubit("cr"),
+    )
+
+    segments = lower_calibration_spec(
+        spec,
+        step_targets={"freq": QUBITS, "cr": ["0-1", "2-3"]},
+        task_registry={**REGISTRY, "MuxLevel": MuxLevel},
+    )
+
+    assert [
+        (type(s).__name__, s.reason if isinstance(s, BarrierSegment) else s.segment_id)
+        for s in segments
+    ] == [
+        ("BarrierSegment", "hardware_mode"),
+        ("CalibrationSegment", "segment-1"),
+        ("BarrierSegment", "transform"),
+        ("CalibrationSegment", "segment-2"),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("task", "ended"),
+    [("Rejecting", "failed"), ("LosesTheDevice", "ambiguous")],
+    ids=["failed", "ambiguous"],
+)
+def test_nothing_after_a_stopping_barrier_runs_when_a_step_before_it_did_not_succeed(
+    tmp_path: Path, task: str, ended: str
+) -> None:
+    backend = Recording()
+    plan = plan_from_steps(
+        [
+            StepPlanInput("a", ("0",), (TaskCall(task),), barrier_after=True),
+            StepPlanInput("r", ("1", "2"), (TaskCall("CheckFreq"),), rounds=(("1",), ("2",))),
+            StepPlanInput("t", ("3",), (TaskCall("CheckFreq"),)),
+        ],
+        TASKS,
+        backend=backend,
+    )
+    running, _ = session(
+        calibration(q0=5.0, q1=5.0, q2=5.0, q3=5.0), tmp_path, backend=backend,
+        device=disjoint_device(), max_workers=2, session_reuse="safe",
+    )  # fmt: skip
+
+    running.run(plan, execution_record=execution())
+
+    engine = running.engine
+    assert engine is not None
+    assert {op.op_id: engine.status(op.op_id) for op in engine.ops()} == {
+        f"a:{task}@0": ended,
+        "barrier:1": "skipped",
+        "r:CheckFreq@1": "skipped",
+        "barrier:2": "skipped",
+        "r:CheckFreq@2": "skipped",
+        "barrier:3": "skipped",
+        "t:CheckFreq@3": "skipped",
+    }
+    assert not [e for e in backend.events if e[:2] == ("run", "CheckFreq")]
+
+
+@pytest.mark.parametrize(
+    ("rounds", "targets", "message"),
+    [
+        ((), ["0"], "rounds must be non-empty"),
+        (((),), ["0"], "rounds must be non-empty"),
+        ((("0",), ()), ["0"], "rounds must be non-empty"),
+        ((("0",),), ["0", "0"], "targets repeat: \\['0'\\]"),
+    ],
+    ids=["no-rounds", "one-empty-round", "a-later-empty-round", "repeated-target"],
+)
+def test_rounds_and_their_targets_are_checked_before_planning(
+    rounds: tuple[tuple[str, ...], ...], targets: list[str], message: str
+) -> None:
+    spec = parse(one_qubit("a", "CheckFreq"))
+
+    with pytest.raises(ValueError, match=f"step 'a': {message}"):
+        lower_logical_graph(
+            spec.logical_graph(),
+            step_targets={"a": targets},
+            step_calls={"a": step_calls(spec.steps[0])},
+            task_registry=REGISTRY,
+            step_execution={"a": StepExecution(rounds=rounds)},
+        )
+
+
+def _with_cap(spec: CalibrationSpec, cap: int) -> CalibrationSpec:
+    """``spec`` with its step's cap set after validation, as a mutated model would have it."""
+    step = spec.steps[0].model_copy(update={"max_parallel_ops": cap})
+    return spec.model_copy(update={"steps": [step]})
+
+
+@pytest.mark.parametrize("cap", [0, 3, 10])
+def test_a_manual_coupling_step_with_a_cap_set_after_validation_is_refused(cap: int) -> None:
+    capped = _with_cap(_manual("CheckCR", [[["0", "1"]]], two_qubit_step=True), cap)
+
+    with pytest.raises(ValueError, match=f"'a': manual rounds take no max_parallel_ops={cap}"):
+        lower_calibration_spec(capped, step_targets={"a": ["0-1"]}, task_registry=REGISTRY)
+
+
+@pytest.mark.parametrize("cap", [0, -1])
+def test_an_automatic_coupling_cap_below_one_is_refused(cap: int) -> None:
+    capped = _with_cap(parse(two_qubit("a")), cap)
+
+    with pytest.raises(ValueError, match=f"'a': max_parallel_ops must be >= 1, got {cap}"):
+        lower_calibration_spec(capped, step_targets={"a": ["0-1"]}, task_registry=REGISTRY)

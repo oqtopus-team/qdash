@@ -2,17 +2,30 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import pytest
 
-from qdash.workflow.v2 import StepPlanInput, TaskCall, TaskRun, plan_from_calls, plan_from_steps
+from qdash.workflow.v2 import (
+    BatchPolicy,
+    Engine,
+    HardwareProfile,
+    StepPlanInput,
+    TaskCall,
+    TaskRun,
+    plan_from_calls,
+    plan_from_steps,
+)
+from qdash.workflow.v2.engine import OpOutcome
 
 from .fakes import REGISTRY, FakeBackend
+from .v2_helpers import line_device
 
 QUBITS = ("0", "1", "2", "3")
 
 
 def step(
-    step_id: str, *names: str, targets: tuple[str, ...] = QUBITS, **flags: bool
+    step_id: str, *names: str, targets: tuple[str, ...] = QUBITS, **flags: Any
 ) -> StepPlanInput:
     two_qubit = any("-" in target for target in targets)
     calls = tuple(TaskCall(name) for name in names)
@@ -79,6 +92,8 @@ def test_one_step_plans_the_same_as_plan_from_calls() -> None:
         ([StepPlanInput("a", ("0-1",), (TaskCall("CheckFreq"),))], "'0-1' is not a qubit"),
         ([step("a", "CheckCR")], "CheckCR is a coupling task, targets are qubits"),
         ([step("a", "Missing")], "task 'Missing' is not registered"),
+        ([step("a", "CheckFreq", rounds=(("0", "1"),))], "rounds .* must name its targets"),
+        ([step("a", "CheckFreq", rounds=((), QUBITS))], "step 'a' has an empty round"),
     ],
 )
 def test_a_step_that_cannot_be_planned_is_refused(steps: list[StepPlanInput], message: str) -> None:
@@ -86,8 +101,16 @@ def test_a_step_that_cannot_be_planned_is_refused(steps: list[StepPlanInput], me
         plan_from_steps(steps, REGISTRY)
 
 
-def empty(step_id: str, **flags: bool) -> StepPlanInput:
-    return StepPlanInput(step_id, (), (TaskCall("CheckFreq"),), **flags)
+def empty(
+    step_id: str, *, barrier_before: bool = False, barrier_after: bool = False
+) -> StepPlanInput:
+    return StepPlanInput(
+        step_id,
+        (),
+        (TaskCall("CheckFreq"),),
+        barrier_before=barrier_before,
+        barrier_after=barrier_after,
+    )
 
 
 @pytest.mark.parametrize(
@@ -166,3 +189,174 @@ def test_a_plain_run_default_means_its_value() -> None:
         }
     )
     assert a.run_key == b.run_key
+
+
+def test_rounds_run_in_order_isolated_by_ordering_barriers() -> None:
+    plan = plan_from_steps(
+        [
+            step("x", "CheckFreq"),
+            step("a", "CheckAmplitude", rounds=(("0", "2"), ("1", "3"))),
+            step("y", "CheckFreq"),
+        ],
+        REGISTRY,
+    )
+
+    sequence = [op.op_id for op in plan.ops if op.step_id != "x" and op.step_id != "y"]
+    assert sequence == [
+        "barrier:1",
+        "a:CheckAmplitude@0",
+        "a:CheckAmplitude@2",
+        "barrier:2",
+        "a:CheckAmplitude@1",
+        "a:CheckAmplitude@3",
+        "barrier:3",
+    ]
+    assert {op.on_failure for op in plan.ops if op.is_barrier} == {"continue"}
+    assert plan.dependencies["a:CheckAmplitude@1"] >= {"barrier:2"}
+    assert plan.dependencies["y:CheckFreq@0"] >= {"barrier:3"}
+
+
+def test_a_stopping_barrier_wins_over_an_ordering_one() -> None:
+    plan = plan_from_steps(
+        [
+            step("a", "CheckFreq", rounds=(QUBITS,), barrier_after=True),
+            step("b", "CheckAmplitude"),
+        ],
+        REGISTRY,
+    )
+
+    assert [(op.op_id, op.on_failure) for op in plan.ops if op.is_barrier] == [
+        ("barrier:1", "stop")
+    ]
+
+
+def drive(
+    steps: list[StepPlanInput], failing: str, *, ambiguous: bool = False
+) -> tuple[dict[str, str], list[list[str]]]:
+    """Run ``steps`` with ``failing`` failing (or leaving the device in an unknown state):
+    each op's status, and what started together."""
+    plan = plan_from_steps(steps, REGISTRY)
+    engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"))
+    engine.submit(plan.ops)
+    waves: list[list[str]] = []
+    now = 0.0
+    while batches := engine.dispatch(BatchPolicy(), now):
+        waves.append(sorted(op.op_id for batch in batches for op in batch.ops))
+        for batch in batches:
+            now += 1.0
+            if ambiguous and failing in batch.op_ids:
+                engine.complete_batch(batch.batch_id, {}, now, ambiguous=True)
+                continue
+            outcomes = {
+                op.op_id: OpOutcome("failed", error="no fit")
+                if op.op_id == failing
+                else OpOutcome("succeeded")
+                for op in batch.ops
+            }
+            engine.complete_batch(batch.batch_id, outcomes, now)
+    return {op.op_id: engine.status(op.op_id) for op in plan.ops if not op.is_barrier}, waves
+
+
+def test_a_failure_in_a_round_skips_only_what_depends_on_it() -> None:
+    status, waves = drive(
+        [step("a", "CheckFreq", rounds=(("0", "2"), ("1", "3"))), step("b", "CheckAmplitude")],
+        failing="a:CheckFreq@0",
+    )
+
+    assert waves[:2] == [
+        ["a:CheckFreq@0", "a:CheckFreq@2"],
+        ["a:CheckFreq@1", "a:CheckFreq@3"],
+    ]
+    assert status == {
+        "a:CheckFreq@0": "failed",
+        "a:CheckFreq@2": "succeeded",
+        "a:CheckFreq@1": "succeeded",
+        "a:CheckFreq@3": "succeeded",
+        "b:CheckAmplitude@0": "skipped",
+        "b:CheckAmplitude@1": "succeeded",
+        "b:CheckAmplitude@2": "succeeded",
+        "b:CheckAmplitude@3": "succeeded",
+    }
+
+
+def test_a_failure_before_a_stopping_barrier_skips_everything_after_it() -> None:
+    status, _ = drive(
+        [step("a", "CheckFreq", barrier_after=True), step("b", "CheckAmplitude")],
+        failing="a:CheckFreq@0",
+    )
+
+    assert [status[f"b:CheckAmplitude@{q}"] for q in QUBITS] == ["skipped"] * 4
+
+
+def test_an_op_skipped_before_an_ordering_barrier_still_releases_it() -> None:
+    # c@0 is skipped (its input failed) before the ordering barrier of "d"; "d" still runs.
+    status, _ = drive(
+        [
+            step("a", "CheckFreq"),
+            step("c", "CheckAmplitude"),
+            step("d", "CheckFreq", targets=("1",), rounds=(("1",),)),
+        ],
+        failing="a:CheckFreq@0",
+    )
+
+    assert status["c:CheckAmplitude@0"] == "skipped"
+    assert status["d:CheckFreq@1"] == "succeeded"
+
+
+STOP_THEN_ROUNDS = [
+    step("a", "CheckFreq", targets=("0",), barrier_after=True),
+    step("r", "CheckFreq", targets=("1", "2"), rounds=(("1",), ("2",))),
+    step("t", "CheckFreq", targets=("3",)),
+]
+
+
+@pytest.mark.parametrize("ambiguous", [False, True], ids=["failed", "ambiguous"])
+def test_a_skipped_stopping_barrier_skips_the_ordering_barriers_after_it(ambiguous: bool) -> None:
+    status, waves = drive(STOP_THEN_ROUNDS, failing="a:CheckFreq@0", ambiguous=ambiguous)
+
+    assert waves == [["a:CheckFreq@0"]]
+    assert status == {
+        "a:CheckFreq@0": "ambiguous" if ambiguous else "failed",
+        "r:CheckFreq@1": "skipped",
+        "r:CheckFreq@2": "skipped",
+        "t:CheckFreq@3": "skipped",
+    }
+
+
+def test_an_ordering_barrier_waits_for_the_stopping_barrier_before_it() -> None:
+    steps = [step("a", "CheckFreq", targets=("0", "3"), barrier_after=True), *STOP_THEN_ROUNDS[1:]]
+    plan = plan_from_steps(steps, REGISTRY)
+    engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"))
+    engine.submit(plan.ops)
+    batches = {op.op_id: b for b in engine.dispatch(BatchPolicy(), 0.0) for op in b.ops}
+    assert set(batches) == {"a:CheckFreq@0", "a:CheckFreq@3"}
+
+    engine.complete_batch(
+        batches["a:CheckFreq@0"].batch_id,
+        {"a:CheckFreq@0": OpOutcome("failed", error="no fit")},
+        1.0,
+    )
+
+    # a@3 still runs, yet nothing after the stopping barrier is left to start.
+    assert engine.status("a:CheckFreq@3") == "running"
+    later = [op.op_id for op in plan.ops if not op.op_id.startswith("a:")]
+    assert {engine.status(op_id) for op_id in later} == {"skipped"}
+    assert engine.dispatch(BatchPolicy(), 1.0) == []
+
+
+def test_a_stopping_barrier_after_rounds_sees_a_failure_in_an_earlier_round() -> None:
+    steps = [
+        step("a", "CheckFreq", targets=("0", "1"), rounds=(("0",), ("1",)), barrier_after=True),
+        step("b", "CheckFreq", targets=("2",)),
+    ]
+    plan = plan_from_steps(steps, REGISTRY)
+    stop = next(op for op in plan.ops if op.is_barrier and op.on_failure == "stop")
+    assert "a:CheckFreq@0" in plan.dependencies[stop.op_id]
+
+    status, _ = drive(steps, failing="a:CheckFreq@0")
+
+    assert status == {
+        "a:CheckFreq@0": "failed",
+        "a:CheckFreq@1": "succeeded",
+        "b:CheckFreq@2": "skipped",
+    }

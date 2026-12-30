@@ -23,7 +23,7 @@ import yaml
 from qdash.plugin_sdk import BaseTask, SessionModeCapability, TaskTypes, WiringCapability
 from qdash.plugin_sdk.wiring import wiring_rows, wiring_rows_to_ir
 from qdash.workflow.v2.model import Device, TargetId
-from qdash.workflow.v2.plan import CalibrationPlan, PlanBuilder, TaskCall, TaskSpec
+from qdash.workflow.v2.plan import CalibrationPlan, OnFailure, PlanBuilder, TaskCall, TaskSpec
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -247,6 +247,11 @@ class StepPlanInput:
     consecutive steps wait only for the ops they read from or write over.
     ``continue_on_failure`` is the step's failure policy for a QDash call that sets no
     ``on_failure`` of its own.
+
+    ``rounds``, when set, fix the order of ``targets`` (which they must name exactly): each
+    round starts once every op before it ended, however it ended, and the step is isolated
+    the same way from the ops before and after it. A failure then skips only what depends
+    on it, as when V1 runs rounds.
     """
 
     step_id: str
@@ -256,6 +261,7 @@ class StepPlanInput:
     barrier_before: bool = False
     barrier_after: bool = False
     continue_on_failure: bool = False
+    rounds: tuple[tuple[str, ...], ...] | None = None
 
 
 def _step_specs(
@@ -270,6 +276,13 @@ def _step_specs(
             raise ValueError(f"step {step.step_id!r}: target {target!r} is not a {kind}")
     if len(set(step.targets)) != len(step.targets):
         raise ValueError(f"step {step.step_id!r}: targets repeat: {list(step.targets)}")
+    if step.rounds is not None:
+        named = [target for round_ in step.rounds for target in round_]
+        if sorted(named) != sorted(step.targets):
+            raise ValueError(
+                f"step {step.step_id!r}: rounds {[list(r) for r in step.rounds]} must name "
+                f"its targets {list(step.targets)} once each"
+            )
     v2_calls = [_v2_call(call, continue_on_failure=step.continue_on_failure) for call in step.calls]
     specs: dict[str, TaskSpec] = {}
     expected = TaskTypes.COUPLING if step.is_two_qubit else TaskTypes.QUBIT
@@ -296,8 +309,8 @@ def plan_from_steps(
     for the earlier ops whose outputs it reads or overwrites (its target's, or for a
     coupling its control's and target's): a qubit that finished step 1 starts step 2 while
     slower qubits still run step 1. A step's ``barrier_before`` or ``barrier_after`` adds
-    one barrier there; adjacent requests, and requests at the start or end of the plan,
-    add none; a step without targets or calls runs nothing and neither separates steps nor
+    one barrier there, and ``rounds`` an ordering one before and after the step; adjacent
+    requests share one, and requests at the start or end of the plan add none; a step without targets or calls runs nothing and neither separates steps nor
     places a barrier. Targets and calls are used as :func:`plan_from_calls` uses them.
 
     Raises:
@@ -311,18 +324,32 @@ def plan_from_steps(
         raise ValueError(f"steps repeat a step_id: {repeated}")
     builder = PlanBuilder(name)
     specs: dict[str, TaskSpec] = {}
-    has_ops = barrier_pending = False
+    has_ops = False
+    pending: OnFailure | None = None
     for step in steps:
         calls, step_specs = _step_specs(step, task_registry, backend)
         specs |= step_specs
         if not (step.targets and calls):
             continue
-        if has_ops and (barrier_pending or step.barrier_before):
-            builder.barrier()
-        builder.add_sites(step.step_id, step.targets, calls)
+        isolated: OnFailure | None = "continue" if step.rounds is not None else None
+        before = _barrier(pending, "stop" if step.barrier_before else None, isolated)
+        if has_ops and before is not None:
+            builder.barrier(on_failure=before)
+        if step.rounds is None:
+            builder.add_sites(step.step_id, step.targets, calls)
+        else:
+            builder.add_rounds(step.step_id, step.rounds, calls)
         has_ops = True
-        barrier_pending = step.barrier_after
+        pending = _barrier("stop" if step.barrier_after else None, isolated)
     return builder.build(specs)
+
+
+def _barrier(*requests: OnFailure | None) -> OnFailure | None:
+    """The one barrier that serves ``requests`` (``None``: none asked for): a stopping one
+    when any asks to stop, since it orders as well."""
+    if "stop" in requests:
+        return "stop"
+    return "continue" if "continue" in requests else None
 
 
 def plan_from_calls(

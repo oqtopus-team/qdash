@@ -340,7 +340,10 @@ class TaskRun:
     be empty), and its results are reported without being stored.
 
     Every op except a barrier needs at least one site and one role, so that the device model
-    can tell what it touches.
+    can tell what it touches. A barrier with ``on_failure="continue"`` only orders: it is
+    done once everything before it ended, however it ended, so an earlier failure skips only
+    the later ops that depend on it. A stopping barrier before it that was skipped skips it
+    too, and a stopping barrier after it still sees the failures before it.
     """
 
     op_id: str

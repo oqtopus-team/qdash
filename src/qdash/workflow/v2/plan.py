@@ -150,7 +150,8 @@ class PlanBuilder:
     """Builder of a :class:`CalibrationPlan` from steps of task calls."""
 
     name: str = "recipe"
-    _entries: list[_Step | None] = field(default_factory=list)
+    _entries: list[_Step | OnFailure] = field(default_factory=list)
+    """Steps, and barriers by their ``on_failure``."""
 
     def add_sites(
         self, step_id: str, sites: Iterable[str], calls: Sequence[TaskCall]
@@ -159,9 +160,24 @@ class PlanBuilder:
         call_ids = [call.resolved_call_id for call in calls]
         if len(set(call_ids)) != len(call_ids):
             raise ValueError(f"step {step_id!r} repeats a call_id: {call_ids}")
-        if any(e is not None and e.step_id == step_id for e in self._entries):
+        if any(isinstance(e, _Step) and e.step_id == step_id for e in self._entries):
             raise ValueError(f"step {step_id!r} is already in the recipe")
         self._entries.append(_Step(step_id, tuple(dict.fromkeys(sites)), tuple(calls)))
+        return self
+
+    def add_rounds(
+        self, step_id: str, rounds: Sequence[Sequence[str]], calls: Sequence[TaskCall]
+    ) -> PlanBuilder:
+        """A step running ``calls`` on the sites of each round, round after round: a round
+        starts once every op before it ended, however it ended (see :meth:`barrier`)."""
+        sites = [site for round_ in rounds for site in round_]
+        if not rounds or not all(rounds):
+            raise ValueError(f"step {step_id!r} has an empty round: {list(map(list, rounds))}")
+        if len(set(sites)) != len(sites):
+            raise ValueError(f"step {step_id!r} runs a site twice in its rounds: {sites}")
+        self.add_sites(step_id, rounds[0], calls)
+        for round_ in rounds[1:]:
+            self._entries.extend(["continue", _Step(step_id, tuple(round_), tuple(calls))])
         return self
 
     def add_1q(
@@ -178,9 +194,12 @@ class PlanBuilder:
         sites = (c if isinstance(c, str) else TargetId.coupling(*c).id for c in couplings)
         return self.add_sites(step_id, sites, calls)
 
-    def barrier(self) -> PlanBuilder:
-        """Make every later op wait for every earlier one."""
-        self._entries.append(None)
+    def barrier(self, *, on_failure: OnFailure = "stop") -> PlanBuilder:
+        """Make every later op wait for every earlier one. With ``"stop"``, an earlier op
+        that did not succeed (before any ordering barrier in between, too) skips every later
+        one; with ``"continue"``, the barrier only orders, and a failure skips only the later
+        ops that depend on it, unless a stopping barrier before it was skipped."""
+        self._entries.append(on_failure)
         return self
 
     def build(self, task_specs: Mapping[str, TaskSpec] | Iterable[TaskSpec]) -> CalibrationPlan:
@@ -192,7 +211,7 @@ class PlanBuilder:
         ops: list[TaskRun] = []
         barriers = 0
         for entry in self._entries:
-            if entry is None:
+            if not isinstance(entry, _Step):
                 barriers += 1
                 ops.append(
                     TaskRun(
@@ -202,6 +221,7 @@ class PlanBuilder:
                         task_name=BARRIER_TASK,
                         sites=(),
                         roles=(),
+                        on_failure=entry,
                     )
                 )
                 continue

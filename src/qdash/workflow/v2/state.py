@@ -380,13 +380,18 @@ class DependencyTracker:
 
     Each :meth:`add` costs time linear in the op's reads and writes plus the edges it gets:
     every read creates at most one write-after-read edge later, so the total stays linear.
-    A barrier op depends on every op since the previous barrier; later ops depend on it.
+    A barrier op depends on the previous barrier and every op since it; later ops depend on
+    it. A stopping barrier (``on_failure="stop"``) depends on every op since the previous
+    stopping one, across ordering barriers (``"continue"``), so a failure before an ordering
+    barrier still stops it; an ordering barrier depends on the last stopping one too.
     """
 
     _last_writer: dict[ParamKey, str] = field(default_factory=dict)
     _readers: dict[ParamKey, list[str]] = field(default_factory=dict)
     _since_barrier: list[str] = field(default_factory=list)
     _barrier: str | None = None
+    _since_stop_barrier: list[str] = field(default_factory=list)
+    _stop_barrier: str | None = None
     _reads: dict[str, frozenset[ParamKey]] = field(default_factory=dict)
     _all_readers: dict[ParamKey, list[str]] = field(default_factory=dict)
     _writers: dict[ParamKey, list[str]] = field(default_factory=dict)
@@ -419,11 +424,16 @@ class DependencyTracker:
     ) -> tuple[frozenset[str], tuple[str, ...]]:
         preds: dict[str, None] = {}
         if op.is_barrier:
-            preds.update(dict.fromkeys(self._since_barrier))
-            if self._barrier is not None:
-                preds[self._barrier] = None
+            stops = op.on_failure == "stop"
+            preds.update(dict.fromkeys(self._since_stop_barrier if stops else self._since_barrier))
+            for barrier in (self._barrier, self._stop_barrier):
+                if barrier is not None:
+                    preds[barrier] = None
             self._barrier = op.op_id
             self._since_barrier = []
+            if stops:
+                self._stop_barrier = op.op_id
+                self._since_stop_barrier = []
             self._reads[op.op_id] = frozenset()
             return frozenset(preds), ()
         sources = {w for key in op.reads if (w := self._last_writer.get(key)) is not None}
@@ -516,6 +526,7 @@ class DependencyTracker:
             self._last_writer[key] = op.op_id
             self._readers[key] = deferred.get(key, [])
         self._since_barrier.append(op.op_id)
+        self._since_stop_barrier.append(op.op_id)
         preds.pop(op.op_id, None)
         return frozenset(p for p in preds if p not in moved), tuple(moved)
 

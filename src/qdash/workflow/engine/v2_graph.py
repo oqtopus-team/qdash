@@ -6,9 +6,14 @@ overwrites. This module keeps the order only where the graph says it is needed. 
 consecutive calibration steps without barriers becomes one :class:`CalibrationSegment`, a
 single V2 plan whose dependencies V2 derives op by op, so a qubit finished with step 1
 starts step 2 while others still run step 1. A step that reconfigures the hardware or
-rewrites the targets (a ConfigureAll, a filter, CR scheduling) becomes a
-:class:`BarrierSegment` that every segment before it must finish and every one after it
-must wait for; it is run by the existing step runtime, not by V2.
+rewrites the targets (a ConfigureAll, a filter, CR scheduling), or runs its targets in a
+hardware mode V2 does not schedule, becomes a :class:`BarrierSegment` that every segment
+before it must finish and every one after it must wait for; it is run by the existing step
+runtime, not by V2.
+
+A step that fixes the order of its targets (manual ``rounds``, ``sequential``) keeps it in
+its plan: round after round, isolated from the steps around it. A step that caps its
+concurrency gets a segment of its own carrying the cap.
 """
 
 from __future__ import annotations
@@ -21,6 +26,8 @@ from qdash.datamodel.calibration_spec import (
     OneQubitStep,
     TwoQubitStep,
     step_continue_on_failure,
+    step_manual_rounds,
+    step_name,
 )
 from qdash.datamodel.calibration_spec import step_calls as spec_step_calls
 from qdash.datamodel.two_qubit_execution_mode import DEFAULT_MAX_PARALLEL_OPS
@@ -48,6 +55,7 @@ __all__ = [
     "BarrierSegment",
     "CalibrationSegment",
     "ExecutionSegment",
+    "StepExecution",
     "lower_calibration_spec",
     "lower_logical_graph",
 ]
@@ -57,19 +65,40 @@ BarrierReason = Literal["hardware_mode", "transform", "explicit"]
 # Step types whose targets are couplings, and those whose targets are qubits.
 _TWO_QUBIT_TYPES = frozenset({"TwoQubit"})
 _ONE_QUBIT_TYPES = frozenset({"OneQubit", "BringUp"})
-# Execution modes that leave the order and grouping of targets to the scheduler, which V2
-# schedules itself under the device's claims. Every other mode fixes them, as do rounds.
-_SCHEDULED_ONE_QUBIT_MODES = frozenset({"parallel_by_round", "parallel_by_mux"})
-_SCHEDULED_TWO_QUBIT_MODES = frozenset({"automatic"})
+# One-qubit modes that batch or chunk the hardware themselves: the step runtime runs them.
+_HARDWARE_MODES = frozenset({"simultaneous_spectroscopy", "parallel_batch"})
 
 
 @dataclass(frozen=True)
 class CalibrationSegment:
-    """Consecutive calibration steps run as one V2 plan, ordered only by their data."""
+    """Consecutive calibration steps run as one V2 plan, ordered only by their data.
+
+    ``max_concurrency`` is the most ops of the segment its runner may run at once (a step's
+    ``max_parallel_ops``); ``None`` leaves that to the device's claims alone.
+    """
 
     segment_id: str
     steps: tuple[LogicalStepNode, ...]
     plan: CalibrationPlan
+    max_concurrency: int | None = None
+
+
+@dataclass(frozen=True)
+class StepExecution:
+    """How a calibration step runs its targets, where V2 must not schedule them freely.
+
+    ``rounds`` run the targets they name in that order (see
+    :class:`~qdash.workflow.v2.StepPlanInput`); a qubit step's rounds must name every
+    target. ``max_concurrency`` caps the step, in a segment of its own. ``hardware_mode``
+    leaves the step to the step runtime, as a hardware-mode :class:`BarrierSegment`.
+    """
+
+    rounds: tuple[tuple[str, ...], ...] | None = None
+    max_concurrency: int | None = None
+    hardware_mode: bool = False
+
+
+_FREE = StepExecution()
 
 
 @dataclass(frozen=True)
@@ -111,6 +140,7 @@ def lower_logical_graph(
     task_registry: Mapping[str, type[BaseTask]],
     backend: BaseBackend | None = None,
     step_two_qubit: Mapping[str, bool] | None = None,
+    step_execution: Mapping[str, StepExecution] | None = None,
 ) -> tuple[ExecutionSegment, ...]:
     """Lower ``graph`` into execution segments, in step order.
 
@@ -119,7 +149,8 @@ def lower_logical_graph(
     :class:`CalibrationSegment` (``segment-1``, ``segment-2``, ...); a hardware-mode,
     transform, or explicit barrier step forms a :class:`BarrierSegment`. A step runs on
     couplings when ``step_two_qubit`` says so, else when it is a TwoQubit step, else when
-    its targets are couplings.
+    its targets are couplings. ``step_execution`` fixes how a step runs its targets (see
+    :class:`StepExecution`); a capped step forms a segment of its own.
 
     A calibration step's calls must be the ones the graph declares for it, task names and
     call ids in order; a QDash call without ``on_failure`` takes the step's
@@ -127,12 +158,21 @@ def lower_logical_graph(
 
     Raises:
         ValueError: A calibration step has no targets or no calls given, or empty ones, its
-            calls differ from the graph's, or its plan cannot be built (see
+            calls differ from the graph's, its rounds name a target it does not have (or,
+            for qubits, leave one out), or its plan cannot be built (see
             :func:`~qdash.workflow.v2.plan_from_steps`).
     """
     two_qubit = step_two_qubit or {}
+    executions = step_execution or {}
+
+    def reason_of(node: LogicalStepNode) -> BarrierReason | None:
+        reason = _barrier_reason(node)
+        if reason is None and executions.get(node.key, _FREE).hardware_mode:
+            return "hardware_mode"
+        return reason
+
     calibration = [
-        node for node in graph.nodes if _barrier_reason(node) is None and node.kind == "calibration"
+        node for node in graph.nodes if reason_of(node) is None and node.kind == "calibration"
     ]
     missing = [
         node.key
@@ -150,60 +190,121 @@ def lower_logical_graph(
                 f"step {node.key!r} runs {list(zip(names, call_ids, strict=True))}, but the "
                 f"graph declares {list(zip(node.task_names, node.call_ids, strict=True))}"
             )
+        rounds = executions.get(node.key, _FREE).rounds
+        if rounds is not None:
+            _check_rounds(node, rounds, step_targets[node.key], two_qubit)
 
     segments: list[ExecutionSegment] = []
     open_steps: list[LogicalStepNode] = []
 
-    def flush() -> None:
+    def plan_input(node: LogicalStepNode) -> StepPlanInput:
+        rounds = executions.get(node.key, _FREE).rounds
+        targets = step_targets[node.key]
+        return StepPlanInput(
+            step_id=node.key,
+            # A coupling step's rounds may run only some of its targets.
+            targets=tuple(targets) if rounds is None else tuple(t for r in rounds for t in r),
+            calls=tuple(step_calls[node.key]),
+            is_two_qubit=_is_two_qubit(node, targets, two_qubit),
+            continue_on_failure=node.continue_on_failure,
+            rounds=rounds,
+        )
+
+    def flush(max_concurrency: int | None = None) -> None:
         if not open_steps:
             return
         segment_id = f"segment-{sum(isinstance(s, CalibrationSegment) for s in segments) + 1}"
-        inputs = [
-            StepPlanInput(
-                step_id=node.key,
-                targets=tuple(step_targets[node.key]),
-                calls=tuple(step_calls[node.key]),
-                is_two_qubit=_is_two_qubit(node, step_targets[node.key], two_qubit),
-                continue_on_failure=node.continue_on_failure,
-            )
-            for node in open_steps
-        ]
+        inputs = [plan_input(node) for node in open_steps]
         plan = plan_from_steps(inputs, task_registry, name=segment_id, backend=backend)
-        segments.append(CalibrationSegment(segment_id, tuple(open_steps), plan))
+        segments.append(CalibrationSegment(segment_id, tuple(open_steps), plan, max_concurrency))
         open_steps.clear()
 
     for node in graph.nodes:
-        reason = _barrier_reason(node)
+        reason = reason_of(node)
         if reason is not None:
             flush()
             segments.append(BarrierSegment(node, reason))
-        elif node.kind == "calibration":
-            open_steps.append(node)
-        else:
+        elif node.kind != "calibration":
             raise ValueError(f"step {node.key!r} is a {node.kind} step without a barrier mode")
+        elif (cap := executions.get(node.key, _FREE).max_concurrency) is not None:
+            flush()
+            open_steps.append(node)
+            flush(cap)
+        else:
+            open_steps.append(node)
     flush()
     return tuple(segments)
 
 
-def _fixed_execution(step: CalibrationSpecStep) -> list[str]:
-    """The settings of ``step`` that fix the order, rounds or concurrency of its targets."""
-    fixed: list[str] = []
+def _check_rounds(
+    node: LogicalStepNode,
+    rounds: Sequence[Sequence[str]],
+    targets: Sequence[str],
+    step_two_qubit: Mapping[str, bool],
+) -> None:
+    """Refuse empty rounds, repeated targets, and rounds that run a target the step does
+    not have or, on qubits, leave one of its targets out: as V1 does, nothing is added or
+    dropped silently."""
+    if not rounds or not all(rounds):
+        raise ValueError(f"step {node.key!r}: rounds must be non-empty, as must each round")
+    repeated = sorted({target for target in targets if list(targets).count(target) > 1})
+    if repeated:
+        raise ValueError(f"step {node.key!r}: targets repeat: {repeated}")
+    named = [target for round_ in rounds for target in round_]
+    unknown = sorted(set(named) - set(targets))
+    if unknown:
+        raise ValueError(f"step {node.key!r}: rounds name {unknown}, which are not its targets")
+    if not _is_two_qubit(node, targets, step_two_qubit):
+        unnamed = sorted(set(targets) - set(named))
+        if unnamed:
+            raise ValueError(f"step {node.key!r}: targets {unnamed} are in no round")
+
+
+def _step_execution(
+    step: CalibrationSpecStep,
+    targets: Sequence[str],
+    task_registry: Mapping[str, type[BaseTask]],
+) -> StepExecution:
+    """How ``step`` runs ``targets``, from its execution mode, rounds and cap.
+
+    ``parallel_by_round``, ``parallel_by_mux`` and ``automatic`` leave the order to V2,
+    under the device's claims. ``sequential`` runs one target at a time, in order, and
+    ``manual`` the step's rounds. ``simultaneous_spectroscopy`` and ``parallel_batch``
+    (which ``max_parallel_workers`` belongs to), and a bring-up with a MUX-level task,
+    batch the hardware themselves and stay with the step runtime.
+    """
     if isinstance(step, BringUpStep | OneQubitStep):
-        if step.execution_mode not in _SCHEDULED_ONE_QUBIT_MODES:
-            fixed.append(f"execution_mode={step.execution_mode!r}")
-        if step.max_parallel_workers is not None:
-            fixed.append(f"max_parallel_workers={step.max_parallel_workers}")
-    if isinstance(step, OneQubitStep) and step.rounds is not None:
-        fixed.append("rounds")
-    if isinstance(step, TwoQubitStep):
-        if step.execution_mode not in _SCHEDULED_TWO_QUBIT_MODES:
-            fixed.append(f"execution_mode={step.execution_mode!r}")
-        if step.rounds is not None:
-            fixed.append("rounds")
-        # An unset cap runs as the default one, and a spec dump writes it as such.
-        if (step.max_parallel_ops or DEFAULT_MAX_PARALLEL_OPS) != DEFAULT_MAX_PARALLEL_OPS:
-            fixed.append(f"max_parallel_ops={step.max_parallel_ops}")
-    return fixed
+        mux_level = isinstance(step, BringUpStep) and any(
+            (task_cls := task_registry.get(call.name)) is not None and task_cls.is_mux_level
+            for call in spec_step_calls(step)
+        )
+        if step.execution_mode in _HARDWARE_MODES or mux_level:
+            return StepExecution(hardware_mode=True)
+        if step.execution_mode == "sequential":
+            return StepExecution(rounds=tuple((target,) for target in targets))
+    manual = step_manual_rounds(step)
+    if isinstance(step, TwoQubitStep) and step.max_parallel_ops is not None:
+        cap = step.max_parallel_ops
+        if manual is not None:
+            # As the spec refuses any cap, the default one too: it only groups
+            # automatically scheduled pairs, and manual rounds run as written.
+            raise ValueError(
+                f"step {step_name(step)!r}: manual rounds take no max_parallel_ops={cap}"
+            )
+        if cap < 1:
+            raise ValueError(f"step {step_name(step)!r}: max_parallel_ops must be >= 1, got {cap}")
+        # The default cap is no constraint: a spec dump writes it for an unset one.
+        if cap != DEFAULT_MAX_PARALLEL_OPS:
+            return StepExecution(max_concurrency=cap)
+    if manual is None:
+        return _FREE
+    if manual[0] == "qubit":
+        return StepExecution(rounds=manual[1])
+    couplings = tuple(
+        tuple(TargetId.coupling(control, target).id for control, target in round_)
+        for round_ in manual[1]
+    )
+    return StepExecution(rounds=couplings)
 
 
 def _resolved_call(
@@ -255,27 +356,23 @@ def lower_calibration_spec(
 
     ``step_targets`` gives each calibration step's targets by its node key (its step_id).
     Each call carries the settings V1 would run it with: the spec's
-    ``default_run_parameters`` and ``task_parameters`` under the call's own settings.
+    ``default_run_parameters`` and ``task_parameters`` under the call's own settings. Each
+    step runs its targets as its execution mode, rounds and cap say (see
+    :class:`StepExecution`); a step left to the step runtime needs no targets here.
 
     Raises:
-        ValueError: A calibration step fixes the order, rounds or concurrency of its targets
-            (an execution mode other than ``parallel_by_round``, ``parallel_by_mux`` or
-            ``automatic``, manual ``rounds``, ``max_parallel_workers``, or a
-            ``max_parallel_ops`` other than the default), which V2's own scheduling would not
-            keep; or as
-            :func:`lower_logical_graph` raises.
+        ValueError: As :func:`lower_logical_graph` raises.
     """
     graph = spec.logical_graph()
     calls: dict[str, list[TaskCall]] = {}
+    executions: dict[str, StepExecution] = {}
     for node, step in zip(graph.nodes, spec.steps, strict=True):
         if node.kind != "calibration" or _barrier_reason(node) is not None:
             continue
-        fixed = _fixed_execution(step)
-        if fixed:
-            raise ValueError(
-                f"step {node.key!r} sets {', '.join(fixed)}, which V2 scheduling does not "
-                "keep; run it as its own step instead"
-            )
+        execution = _step_execution(step, step_targets.get(node.key, ()), task_registry)
+        executions[node.key] = execution
+        if execution.hardware_mode:
+            continue
         calls[node.key] = [
             _resolved_call(call, step, spec, task_registry) for call in spec_step_calls(step)
         ]
@@ -285,4 +382,5 @@ def lower_calibration_spec(
         step_calls=calls,
         task_registry=task_registry,
         backend=backend,
+        step_execution=executions,
     )
