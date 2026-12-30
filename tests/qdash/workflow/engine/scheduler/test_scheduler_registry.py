@@ -18,6 +18,7 @@ from qdash.common.plugins import registry as plugin_registry
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
     BaseBackend,
+    IdentityTargetPlanner,
     OneQubitScheduleInput,
     OneQubitSchedulerPlugin,
     PluginSpec,
@@ -25,6 +26,8 @@ from qdash.plugin_sdk import (
     ResourceConflictTwoQubitScheduler,
     SchedulePlan,
     SchedulerSpec,
+    TargetPlan,
+    TargetPlanRequest,
     TwoQubitScheduleInput,
     TwoQubitSchedulerPlugin,
 )
@@ -33,7 +36,10 @@ from qdash.workflow.engine.scheduler.registry import (
     SchedulerRegistrationError,
     available_scheduler_plugins,
     get_scheduler_plugin,
+    get_target_planner,
+    list_target_planners,
     register_scheduler_plugin,
+    register_target_planner,
     resolve_one_qubit_scheduler_plugin,
     resolve_two_qubit_scheduler_plugin,
 )
@@ -68,6 +74,26 @@ class WideTwoQubit:
 
     def plan(self, request: WideTwoQubitInput) -> SchedulePlan:
         return SchedulePlan(rounds=(request.pairs,))
+
+
+class LabPlanner:
+    name = "lab-planner"
+    supported_kinds = frozenset({"one_qubit"})
+
+    def plan(self, request: TargetPlanRequest) -> TargetPlan:
+        return TargetPlan(tuple(reversed(request.candidate_targets)))
+
+
+class MutableKindsPlanner:
+    """A malformed planner: its kinds are a mutable set, not a frozenset."""
+
+    name = "mutable-planner"
+
+    def __init__(self) -> None:
+        self.supported_kinds = {"one_qubit"}
+
+    def plan(self, request: TargetPlanRequest) -> TargetPlan:
+        return TargetPlan(request.candidate_targets)
 
 
 def make_wide_two_qubit() -> WideTwoQubit:
@@ -120,12 +146,15 @@ InstallPlugins = Callable[..., None]
 def isolated_registry(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """Start each test with no registrations, no plugins and a test scheduler module."""
     monkeypatch.setattr(registry, "_registered", {})
+    monkeypatch.setattr(registry, "_registered_planners", {})
     monkeypatch.setattr(plugin_registry, "entry_points", lambda *, group: EntryPoints(()))
     clear_plugin_registry_cache()
     module = ModuleType(PLUGINS)
     module.LabOneQubit = LabOneQubit  # ty: ignore[missing-attribute]
     module.lab_two_qubit = LabTwoQubit()  # ty: ignore[missing-attribute]
     module.NeedsArguments = NeedsArguments  # ty: ignore[missing-attribute]
+    module.LabPlanner = LabPlanner  # ty: ignore[missing-attribute]
+    module.MutableKindsPlanner = MutableKindsPlanner  # ty: ignore[missing-attribute]
     monkeypatch.setitem(sys.modules, PLUGINS, module)
     yield
     clear_plugin_registry_cache()
@@ -352,3 +381,81 @@ def test_a_wrong_kind_scheduler_spec_names_its_plugin(
     with pytest.raises(SchedulerRegistrationError, match="plans TwoQubitScheduleInput") as excinfo:
         resolve_one_qubit_scheduler_plugin("any", "lab-2q")
     assert "plugin 'my-lab'" in str(excinfo.value)
+
+
+def test_the_built_in_target_planner_is_identity() -> None:
+    assert list_target_planners() == ["identity"]
+    assert isinstance(get_target_planner("identity"), IdentityTargetPlanner)
+
+
+def test_a_scheduler_spec_may_contribute_a_target_planner(install_plugins: InstallPlugins) -> None:
+    install_plugins(
+        ("my-lab", {"lab-planner": f"{PLUGINS}:LabPlanner", "lab-1q": f"{PLUGINS}:LabOneQubit"})
+    )
+
+    # The 1-qubit scheduler stays a scheduler plugin; only the planner is listed as one.
+    assert list_target_planners() == ["identity", "lab-planner"]
+    planner = get_target_planner("lab-planner")
+    request = TargetPlanRequest("chip", "one_qubit", candidate_targets=("0", "1"))
+    assert planner.plan(request).selected_targets == ("1", "0")
+    with pytest.raises(SchedulerRegistrationError, match="is not a target planner"):
+        get_target_planner("lab-1q")
+    assert isinstance(get_scheduler_plugin("lab-1q"), LabOneQubit)
+
+
+def test_target_planner_registration_rules(install_plugins: InstallPlugins) -> None:
+    install_plugins(("my-lab", {"lab-planner": f"{PLUGINS}:LabPlanner"}))
+
+    with pytest.raises(SchedulerRegistrationError, match="is built in"):
+        register_target_planner("identity", IdentityTargetPlanner)
+    with pytest.raises(SchedulerRegistrationError, match="is not a target planner"):
+        # A scheduler plugin is refused at run time, whatever the caller's types say.
+        register_target_planner("lab-1q", LabOneQubit())  # ty: ignore[invalid-argument-type]
+    register_target_planner("lab-planner", IdentityTargetPlanner)
+    # A registration replaces the plugin's planner of the same name.
+    assert isinstance(get_target_planner("lab-planner"), IdentityTargetPlanner)
+    with pytest.raises(SchedulerRegistrationError, match="already registered"):
+        register_target_planner("lab-planner", LabPlanner)
+    register_target_planner("lab-planner", LabPlanner, overwrite=True)
+    assert isinstance(get_target_planner("lab-planner"), LabPlanner)
+    with pytest.raises(ValueError, match="Unknown target planner 'missing'"):
+        get_target_planner("missing")
+
+
+def test_a_plugin_cannot_claim_the_built_in_planner_name(
+    install_plugins: InstallPlugins,
+) -> None:
+    install_plugins(("my-lab", {"identity": f"{PLUGINS}:LabPlanner"}))
+
+    with pytest.raises(SchedulerRegistrationError, match="'identity' is built in"):
+        list_target_planners()
+
+
+def test_a_planner_module_that_cannot_be_imported_is_not_hidden(
+    install_plugins: InstallPlugins,
+) -> None:
+    install_plugins(("my-lab", {"lazy-planner": "qdash_missing_planner_module:Planner"}))
+
+    with pytest.raises(ImportError, match="'lazy-planner' could not be imported"):
+        list_target_planners()
+
+
+def test_a_target_planner_is_never_a_scheduler_plugin(install_plugins: InstallPlugins) -> None:
+    install_plugins(("my-lab", {"lab-planner": f"{PLUGINS}:LabPlanner"}))
+
+    with pytest.raises(SchedulerRegistrationError, match="is not a scheduler plugin"):
+        get_scheduler_plugin("lab-planner")
+    with pytest.raises(SchedulerRegistrationError, match="is not a scheduler plugin"):
+        # Refused at run time, whatever the caller's types say.
+        register_scheduler_plugin("planner-as-1q", LabPlanner())  # ty: ignore[invalid-argument-type]
+
+
+def test_a_malformed_target_planner_is_reported_not_left_out(
+    install_plugins: InstallPlugins,
+) -> None:
+    install_plugins(("my-lab", {"mutable-planner": f"{PLUGINS}:MutableKindsPlanner"}))
+
+    with pytest.raises(SchedulerRegistrationError, match="frozenset of str 'supported_kinds'"):
+        list_target_planners()
+    with pytest.raises(SchedulerRegistrationError, match="is not a scheduler plugin"):
+        get_scheduler_plugin("mutable-planner")

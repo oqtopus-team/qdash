@@ -54,7 +54,7 @@ from qdash.workflow.v2.policy import Context
 from qdash.workflow.v2.state import DependencyTracker, ParamStore
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 
     from qdash.workflow.v2.policy import Policy
 
@@ -826,6 +826,24 @@ class Engine:
             )
         return Admission(reason is None, reason or "")
 
+    def fit_batch(
+        self, ops: Sequence[TaskRun], now: float, *, modes: frozenset[str] | None = None
+    ) -> Batch | None:
+        """The batch ``ops`` would start as now, read only: in their order, each that may join
+        the ones before it, up to the profile's batch size, as :meth:`dispatch` takes a
+        proposal; ``None`` when none may, or the first op's mode is not one of ``modes``.
+
+        One pass over ``ops``, so a policy can learn what fits one call without probing each
+        op against the ones before it.
+        """
+        if not ops or (modes is not None and ops[0].mode not in modes):
+            return None
+        batch_id, mode = self.new_batch_id(), ops[0].mode
+        candidate, _ = self._check(list(ops), batch_id, mode, now, strict=False)
+        if not candidate.ops:
+            return None
+        return Batch(batch_id, tuple(candidate.ops), mode)
+
     def admit(self, batch: Batch, now: float) -> float:
         """Start the hardware phase of ``batch``; returns its estimated duration.
 
@@ -903,6 +921,9 @@ class Engine:
                 for proposal in policy.select(view):
                     if modes is None or proposal.mode in modes:
                         self._admit_proposal(proposal, now, max_batches, admitted)
+                    # Before asking for another: a lazy policy builds nothing it need not.
+                    if max_batches is not None and len(admitted) >= max_batches:
+                        break
                 if admitted:
                     break
         except BaseException:

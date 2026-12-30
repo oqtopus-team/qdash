@@ -7,12 +7,13 @@ resource, validity and crosstalk checks), so a buggy policy can be slow but neve
 
 from __future__ import annotations
 
+from itertools import islice
 from typing import TYPE_CHECKING, Protocol
 
 from qdash.workflow.v2.model import Batch, TaskRun
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Iterator, Sequence
 
     from qdash.workflow.v2.engine import Admission, Engine
     from qdash.workflow.v2.model import HardwareProfile
@@ -69,37 +70,125 @@ class Context:
         """Whether ``batch`` could start now next to what runs, in a mode on offer."""
         return self.engine.can_admit(batch, self.now, modes=self.modes)
 
+    def fit_batch(self, ops: Sequence[TaskRun]) -> Batch | None:
+        """What of ``ops`` would start now as one batch (see ``Engine.fit_batch``)."""
+        return self.engine.fit_batch(ops, self.now, modes=self.modes)
+
 
 class Policy(Protocol):
-    def select(self, view: Context) -> Sequence[Batch]: ...
+    def select(self, view: Context) -> Iterable[Batch]:
+        """Proposed batches, in the order to admit them. The engine reads them one at a
+        time and stops once it took as many as it may, so they may be made lazily."""
+        ...
 
 
 def fused(view: Context, ops: Iterable[TaskRun]) -> list[Batch]:
     """``ops`` grouped by what may share a hardware call (one mode, one compatibility key,
-    whatever the profile's key leaves out), each group in order: the engine starts as much
-    of each as fits, in batches of the profile's size."""
-    groups: dict[tuple[str, str], list[TaskRun]] = {}
+    whatever the profile's key leaves out) and by ``batch_hint``, each group in order: the
+    engine starts as much of each as fits, in batches of the profile's size. Ops with
+    different hints are never proposed together; ops without one group as before."""
+    groups: dict[tuple[str, str, str | None], list[TaskRun]] = {}
     for op in ops:
-        groups.setdefault((op.mode, view.profile.batch_compatibility_key(op)), []).append(op)
+        key = (op.mode, view.profile.batch_compatibility_key(op), op.batch_hint)
+        groups.setdefault(key, []).append(op)
     return [view.batch(group) for group in groups.values()]
 
 
+def by_priority(ops: Iterable[TaskRun]) -> list[TaskRun]:
+    """``ops`` with the highest ``priority`` first, ties in their given (plan) order."""
+    return sorted(ops, key=lambda op: -op.priority)
+
+
 class BatchPolicy:
-    """Fuse every compatible ready op, in plan order, and stay in one mode while it can.
+    """Fuse every compatible ready op, highest ``priority`` first and then in plan order,
+    and stay in one mode while it can.
 
     While a mode runs (or was started last), ready ops of that mode go first, and other
     modes are proposed only once no op of it can start: a chip that switches between
     one-qubit and cross-resonance work per batch would set its session up again each time.
     No op waits forever on that: a mode with nothing that can start never holds back another.
+
+    Priorities never hold a free op back behind a busy one, as the engine starts whatever
+    fits of each proposal in turn. With one op per hardware call, each op is proposed alone,
+    highest first. When ops of different priorities may share a call, batches are made one
+    at a time, each led by the highest-priority op that can start after the engine admitted
+    the batches before it (see :func:`_ranked_groups`), so a busy op never gives its batch
+    hint's group a place ahead of an op of higher priority that can start. With one
+    priority, the ops are grouped as they are, in plan order, without probing each. Lazy
+    proposals cost nothing past the batches a dispatch takes.
     """
 
-    def select(self, view: Context) -> Sequence[Batch]:
-        ready = view.ready
+    def select(self, view: Context) -> Iterable[Batch]:
+        ready = by_priority(view.ready)
         current = view.engine.running_modes() or {view.engine.last_mode}
         staying = [op for op in ready if op.mode in current]
-        if len(staying) < len(ready) and any(view.can_admit(view.batch((op,))) for op in staying):
-            return fused(view, staying)
-        return fused(view, ready)
+        stays = len(staying) < len(ready) and any(
+            view.can_admit(view.batch((op,))) for op in staying
+        )
+        chosen = staying if stays else ready
+        if view.profile.max_batch_size <= 1:
+            # Made one at a time: a dispatch that takes one batch builds no other.
+            return (view.batch((op,)) for op in chosen)
+        if len({op.priority for op in chosen}) <= 1:
+            return fused(view, chosen)
+        return _ranked_groups(view, chosen)
+
+
+def _ranked_groups(view: Context, ops: Sequence[TaskRun]) -> Iterator[Batch]:
+    """``ops``, in priority order, as batches made one at a time: each is the
+    highest-priority op that can start now, with as many later ready ops of its group (as
+    :func:`fused` groups them) as start with it in one hardware call. Made lazily, each is
+    judged after the engine admitted the ones before it, so whatever those claim (an
+    exclusive line, a count or budget, a mode, a crosstalk neighborhood), an op they leave
+    no room for is never proposed ahead of a lower-priority op that can start. An op its
+    group's call has no room for keeps its own place: it is never carried, in a second
+    call of that group, ahead of a higher-priority op of another group.
+
+    Each op is proposed, or found unable to start, at most once: nothing is released while
+    a dispatch runs, so an op that cannot start now cannot start later in it either.
+    """
+    engine, profile = view.engine, view.profile
+    seen: set[str] = set()
+    keys: dict[str, str] = {}
+
+    def key(op: TaskRun) -> str:
+        found = keys.get(op.op_id)
+        if found is None:
+            found = keys[op.op_id] = profile.batch_compatibility_key(op)
+        return found
+
+    def ready(op: TaskRun) -> bool:
+        state = engine.state(op.op_id)
+        return state is not None and state.status == "ready"
+
+    size = profile.max_batch_size
+    for index, op in enumerate(ops):
+        if op.op_id in seen or not ready(op):
+            continue
+        seen.add(op.op_id)
+        if not view.can_admit(view.batch((op,))):
+            continue
+        batch: Batch | None = view.batch((op,))
+        # An op that is not fusable shares no call: nothing to gather or fit.
+        if op.fusable and size > 1:
+            others = [
+                other
+                for other in islice(ops, index + 1, None)
+                if other.op_id not in seen
+                and other.fusable
+                and other.mode == op.mode
+                and other.batch_hint == op.batch_hint
+                and key(other) == key(op)
+                and ready(other)
+            ]
+            if others:
+                # One pass, as the engine takes a proposal: op first, then each that fits.
+                batch = view.fit_batch([op, *others])
+        if batch is None:
+            continue
+        # Only what the batch holds: the rest keep their own place in priority order.
+        seen.update(member.op_id for member in batch.ops)
+        yield batch
 
 
 class SerialPolicy:

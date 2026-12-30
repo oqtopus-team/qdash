@@ -10,7 +10,8 @@ from types import MappingProxyType
 def freeze(value: object, *, copy_leaves: bool = False) -> object:
     """Return a deep, read-only copy of JSON-like ``value``.
 
-    Mappings become ``MappingProxyType`` and lists and tuples become tuples, recursively.
+    Mappings become ``MappingProxyType``, lists and tuples become tuples, and sets and
+    frozensets become frozensets, recursively.
     Array-likes with ``tolist`` (such as NumPy arrays and scalars) are copied through
     ``tolist()`` so the caller's buffer is not shared, and ``bytearray`` becomes ``bytes``.
     Any other value is kept as is, or deep-copied with ``copy_leaves``, so a later change to
@@ -22,6 +23,8 @@ def freeze(value: object, *, copy_leaves: bool = False) -> object:
         )
     if isinstance(value, list | tuple):
         return tuple(freeze(item, copy_leaves=copy_leaves) for item in value)
+    if isinstance(value, set | frozenset):
+        return frozenset(freeze(item, copy_leaves=copy_leaves) for item in value)
     if isinstance(value, str | bytes):
         return value
     if isinstance(value, bytearray):

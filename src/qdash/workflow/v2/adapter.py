@@ -252,6 +252,10 @@ class StepPlanInput:
     round starts once every op before it ended, however it ended, and the step is isolated
     the same way from the ops before and after it. A failure then skips only what depends
     on it, as when V1 runs rounds.
+
+    ``priorities`` and ``batch_hints`` give each target's ops a soft dispatch priority and
+    batch affinity (see ``TaskRun.priority`` and ``TaskRun.batch_hint``); neither ever
+    makes an op wait.
     """
 
     step_id: str
@@ -262,6 +266,8 @@ class StepPlanInput:
     barrier_after: bool = False
     continue_on_failure: bool = False
     rounds: tuple[tuple[str, ...], ...] | None = None
+    priorities: Mapping[str, int] | None = None
+    batch_hints: Mapping[str, str] | None = None
 
 
 def _step_specs(
@@ -335,10 +341,15 @@ def plan_from_steps(
         before = _barrier(pending, "stop" if step.barrier_before else None, isolated)
         if has_ops and before is not None:
             builder.barrier(on_failure=before)
+        ranks, hints = step.priorities, step.batch_hints
         if step.rounds is None:
-            builder.add_sites(step.step_id, step.targets, calls)
+            builder.add_sites(
+                step.step_id, step.targets, calls, priorities=ranks, batch_hints=hints
+            )
         else:
-            builder.add_rounds(step.step_id, step.rounds, calls)
+            builder.add_rounds(
+                step.step_id, step.rounds, calls, priorities=ranks, batch_hints=hints
+            )
         has_ops = True
         pending = _barrier("stop" if step.barrier_after else None, isolated)
     return builder.build(specs)

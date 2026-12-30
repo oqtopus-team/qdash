@@ -381,6 +381,12 @@ class TaskRun:
     run_defaults: Mapping[str, Any] = field(
         default_factory=lambda: MappingProxyType({}), hash=False, compare=False, kw_only=True
     )
+    priority: int = field(default=0, kw_only=True)
+    """Soft dispatch priority: a policy may start a higher one first among what may start
+    now. It never makes an op wait for another."""
+    batch_hint: str | None = field(default=None, kw_only=True)
+    """Soft affinity: a policy proposes ops with the same hint for one hardware call when
+    they may share one. It never makes an op wait for another."""
     qubits: tuple[str, ...] = field(init=False, repr=False, hash=False, compare=False)
     """Distinct qubits of every site, in order (derived from ``sites``)."""
     run_key: str = field(init=False, repr=False)
@@ -392,6 +398,12 @@ class TaskRun:
         if not self.is_barrier and not (self.sites and self.roles):
             raise ValueError(f"op {self.op_id!r} needs at least one site and one role")
         check_ttl(self.validity_ttl_s, f"op {self.op_id!r}")
+        if isinstance(self.priority, bool) or not isinstance(self.priority, int):
+            raise TypeError(f"op {self.op_id!r}: priority must be an int, got {self.priority!r}")
+        if self.batch_hint is not None and (
+            not isinstance(self.batch_hint, str) or not self.batch_hint
+        ):
+            raise ValueError(f"op {self.op_id!r}: a batch hint must be a non-empty string")
         if self.tolerance is not None and (math.isnan(self.tolerance) or self.tolerance < 0):
             raise ValueError(f"op {self.op_id!r}: tolerance must be >= 0")
         qubits = tuple(dict.fromkeys(q for site in self.sites for q in TargetId(site).qubits))
@@ -468,6 +480,9 @@ class TaskRun:
             "alternatives": [list(group) for group in self.alternatives],
             "update_params": self.update_params,
             "output_writes": [[name, list(keys)] for name, keys in self.output_writes],
+            # Only when set, so a plan without either keeps the digest it had before them.
+            **({"priority": self.priority} if self.priority else {}),
+            **({"batch_hint": self.batch_hint} if self.batch_hint is not None else {}),
         }
 
 

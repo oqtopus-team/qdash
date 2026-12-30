@@ -214,6 +214,14 @@ _EXPERIMENTAL: Final = frozenset(
         "TwoQubitSchedulerPlugin",
         "ResourceConflictOneQubitScheduler",
         "ResourceConflictTwoQubitScheduler",
+        # Target planning for Workflow Core V2.
+        "TargetPlanKind",
+        "TopologyView",
+        "TargetPlanRequest",
+        "ExcludedTarget",
+        "TargetPlan",
+        "TargetPlanner",
+        "IdentityTargetPlanner",
         # Raw data.
         "ArrayRawData",
         "PreFitRawData",

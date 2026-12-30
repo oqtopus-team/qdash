@@ -143,6 +143,22 @@ class _Step:
     step_id: str
     sites: tuple[str, ...]
     calls: tuple[TaskCall, ...]
+    priorities: Mapping[str, int] = field(default_factory=dict)
+    batch_hints: Mapping[str, str] = field(default_factory=dict)
+
+
+def _per_site(
+    step_id: str,
+    sites: Sequence[str],
+    priorities: Mapping[str, int] | None,
+    batch_hints: Mapping[str, str] | None,
+) -> tuple[dict[str, int], dict[str, str]]:
+    """``priorities`` and ``batch_hints`` as copies, refusing a site the step lacks."""
+    given = {**(priorities or {}), **(batch_hints or {})}
+    unknown = sorted(set(given) - set(sites))
+    if unknown:
+        raise ValueError(f"step {step_id!r} has no sites {unknown} to rank or hint")
+    return dict(priorities or {}), dict(batch_hints or {})
 
 
 @dataclass
@@ -154,30 +170,59 @@ class PlanBuilder:
     """Steps, and barriers by their ``on_failure``."""
 
     def add_sites(
-        self, step_id: str, sites: Iterable[str], calls: Sequence[TaskCall]
+        self,
+        step_id: str,
+        sites: Iterable[str],
+        calls: Sequence[TaskCall],
+        *,
+        priorities: Mapping[str, int] | None = None,
+        batch_hints: Mapping[str, str] | None = None,
     ) -> PlanBuilder:
-        """A step running ``calls`` in order on each site (qubit, coupling, or MUX)."""
+        """A step running ``calls`` in order on each site (qubit, coupling, or MUX).
+
+        ``priorities`` and ``batch_hints`` give a site's ops their ``TaskRun.priority``
+        (default 0) and ``TaskRun.batch_hint`` (default none): soft preferences that never
+        make an op wait.
+        """
         call_ids = [call.resolved_call_id for call in calls]
         if len(set(call_ids)) != len(call_ids):
             raise ValueError(f"step {step_id!r} repeats a call_id: {call_ids}")
         if any(isinstance(e, _Step) and e.step_id == step_id for e in self._entries):
             raise ValueError(f"step {step_id!r} is already in the recipe")
-        self._entries.append(_Step(step_id, tuple(dict.fromkeys(sites)), tuple(calls)))
+        unique = tuple(dict.fromkeys(sites))
+        ranks, hints = _per_site(step_id, unique, priorities, batch_hints)
+        self._entries.append(_Step(step_id, unique, tuple(calls), ranks, hints))
         return self
 
     def add_rounds(
-        self, step_id: str, rounds: Sequence[Sequence[str]], calls: Sequence[TaskCall]
+        self,
+        step_id: str,
+        rounds: Sequence[Sequence[str]],
+        calls: Sequence[TaskCall],
+        *,
+        priorities: Mapping[str, int] | None = None,
+        batch_hints: Mapping[str, str] | None = None,
     ) -> PlanBuilder:
         """A step running ``calls`` on the sites of each round, round after round: a round
-        starts once every op before it ended, however it ended (see :meth:`barrier`)."""
+        starts once every op before it ended, however it ended (see :meth:`barrier`).
+        ``priorities`` and ``batch_hints`` apply as in :meth:`add_sites`."""
         sites = [site for round_ in rounds for site in round_]
         if not rounds or not all(rounds):
             raise ValueError(f"step {step_id!r} has an empty round: {list(map(list, rounds))}")
         if len(set(sites)) != len(sites):
             raise ValueError(f"step {step_id!r} runs a site twice in its rounds: {sites}")
-        self.add_sites(step_id, rounds[0], calls)
+        ranks, hints = _per_site(step_id, sites, priorities, batch_hints)
+        first = set(rounds[0])
+        self.add_sites(
+            step_id,
+            rounds[0],
+            calls,
+            priorities={site: rank for site, rank in ranks.items() if site in first},
+            batch_hints={site: hint for site, hint in hints.items() if site in first},
+        )
         for round_ in rounds[1:]:
-            self._entries.extend(["continue", _Step(step_id, tuple(round_), tuple(calls))])
+            later = _Step(step_id, tuple(round_), tuple(calls), ranks, hints)
+            self._entries.extend(["continue", later])
         return self
 
     def add_1q(
@@ -231,7 +276,15 @@ class PlanBuilder:
                     spec = specs.get(call.name)
                     if spec is None:
                         raise ValueError(f"no TaskSpec for task {call.name!r}")
-                    lowered = _lower(entry.step_id, site, call, spec, previous)
+                    lowered = _lower(
+                        entry.step_id,
+                        site,
+                        call,
+                        spec,
+                        previous,
+                        priority=entry.priorities.get(site, 0),
+                        batch_hint=entry.batch_hints.get(site),
+                    )
                     ops.append(lowered)
                     previous = frozenset({lowered.op_id})
         frozen = tuple(ops)
@@ -247,7 +300,14 @@ class PlanBuilder:
 
 
 def _lower(
-    step_id: str, site: str, call: TaskCall, spec: TaskSpec, after: frozenset[str]
+    step_id: str,
+    site: str,
+    call: TaskCall,
+    spec: TaskSpec,
+    after: frozenset[str],
+    *,
+    priority: int = 0,
+    batch_hint: str | None = None,
 ) -> TaskRun:
     reads = frozenset(k for ref in spec.reads for k in resolve_param(site, ref))
     alternatives = tuple(
@@ -292,4 +352,6 @@ def _lower(
             if call.update_params
             else ()
         ),
+        priority=priority,
+        batch_hint=batch_hint,
     )
