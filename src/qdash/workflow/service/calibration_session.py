@@ -191,6 +191,7 @@ class CalibrationSession:
         from qdash.repository.initialize import initialize_repository
         from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
         from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
+        from qdash.workflow.service._internal.execution.dask_runner import persistent_dask_cluster
         from qdash.workflow.service._internal.runs import (
             resolve_launch_names,
             run_calibration_with_runtime,
@@ -215,7 +216,10 @@ class CalibrationSession:
                 else None
             ),
         )
-        results, runtime = run_calibration_with_runtime(settings, runtime_targets, built)
+        # Every parallel stage, round and CR group of the run shares one Dask cluster
+        # instead of starting worker processes for each call.
+        with persistent_dask_cluster():
+            results, runtime = run_calibration_with_runtime(settings, runtime_targets, built)
         identity = runtime.run_identity
         self._calibration_session_id = identity.get(NOTE_SESSION_KEY, self._calibration_session_id)
         self._run_id = identity.get(NOTE_RUN_KEY, self._run_id)

@@ -11,6 +11,7 @@ import concurrent.futures
 from collections.abc import Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
+from dataclasses import dataclass
 
 from qdash_qubex.tasks._runtime.quel3_workarounds import aborts_hardware_use, linked_errors
 
@@ -56,21 +57,69 @@ def in_measured_batch(task: object) -> bool:
 
 @contextmanager
 def batch_note_save(task: object, name: str) -> Generator[None, None, None]:
-    """Turn a failed note write in ``task``'s batch scope into ``CalibrationNoteSaveError``.
+    """Turn a failed note save in ``task``'s batch scope into ``CalibrationNoteSaveError``.
 
     Within :func:`measured_batch_scope` every save follows a completed
-    measurement, so a failed write (``OSError``) must never make QDash measure
-    the batch again MUX by MUX. Outside it the error passes unchanged.
+    measurement, so no error of the save, whatever its type, may make QDash
+    measure the batch again: each becomes ``CalibrationNoteSaveError``, except a
+    cancellation or a hardware state error, which ends the batch as it is (see
+    :func:`ends_batch`). Outside the scope the error passes unchanged.
+
+    Qubex's own ``CalibrationNote.save()`` logs a failed write and returns, so only
+    an error a save raises, such as one of another note implementation, is seen here.
     """
     if not in_measured_batch(task):
         yield
         return
     try:
         yield
-    except OSError as error:
+    except CalibrationNoteSaveError:
+        raise
+    except Exception as error:
+        if ends_batch(error):
+            raise
         raise CalibrationNoteSaveError(
-            f"{name} measured its batch but could not save the calibration note: {error}"
+            f"{name} measured its batch but could not save the calibration note: {error!r}"
         ) from error
+
+
+@dataclass
+class DeferredNoteSave:
+    """The note saves of ``task`` held back until its batch ends: ``requested`` once any
+    of its runs asked for one."""
+
+    task: object
+    requested: bool = False
+
+
+# Set while a batch runs each of its targets with the task's own ``run``, which saves
+# the note after every measurement; the batch saves it once at its end instead.
+_DEFERRED_NOTE_SAVE: ContextVar[DeferredNoteSave | None] = ContextVar(
+    "qdash_qubex_deferred_note_save", default=None
+)
+
+
+@contextmanager
+def deferred_note_saves(task: object) -> Generator[DeferredNoteSave, None, None]:
+    """Hold back ``task``'s note saves until the block ends; the caller saves once.
+
+    The previous scope is restored afterwards.
+    """
+    deferred = DeferredNoteSave(task)
+    token = _DEFERRED_NOTE_SAVE.set(deferred)
+    try:
+        yield deferred
+    finally:
+        _DEFERRED_NOTE_SAVE.reset(token)
+
+
+def defer_note_save(task: object) -> bool:
+    """Record a note save of ``task`` when its saves are held back; whether they are."""
+    deferred = _DEFERRED_NOTE_SAVE.get()
+    if deferred is None or deferred.task is not task:
+        return False
+    deferred.requested = True
+    return True
 
 
 def is_cancellation(error: BaseException) -> bool:

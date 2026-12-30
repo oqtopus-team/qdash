@@ -5,32 +5,44 @@ in a flow on a ``DaskTaskRunner`` with ``processes=True``: each task gets its ow
 process, which avoids qubex's global state (boxpool, device_controller) without locks.
 This module sizes that cluster, works around Prefect logging in Dask worker processes,
 and merges what the worker processes return.
+
+Each call starts and closes its own ``LocalCluster`` unless it runs inside
+:func:`persistent_dask_cluster`, which shares one cluster across the calls of a
+calibration run.
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
+from dataclasses import dataclass, field
+from functools import cache
 from importlib import import_module
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol, cast
 
 from prefect import flow
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Generator, Iterable
 
     from qdash.workflow.service._internal.types import TargetResultsMap
 
 # DaskTaskRunner is optional - only needed for multiprocess parallel execution
 DaskTaskRunner: Any
+LocalCluster: Any
 try:
     prefect_dask: Any = import_module("prefect_dask")
     DaskTaskRunner = prefect_dask.DaskTaskRunner
+    LocalCluster = import_module("distributed").LocalCluster
 
     _DASK_AVAILABLE = True
 except ImportError:
     _DASK_AVAILABLE = False
     DaskTaskRunner = None
+    LocalCluster = None
 except Exception as exc:
     # psutil can observe a stale container PID while Dask determines CPU
     # affinity during import. Treat that environment race like an unavailable
@@ -39,6 +51,9 @@ except Exception as exc:
         raise
     _DASK_AVAILABLE = False
     DaskTaskRunner = None
+    LocalCluster = None
+
+logger = logging.getLogger(__name__)
 
 MAX_PARALLEL_WORKERS_ENV = "QDASH_MAX_PARALLEL_WORKERS"
 _DEFAULT_DASK_WORKERS = 16
@@ -131,6 +146,32 @@ def resolve_dask_worker_memory_limit() -> str | None:
     return raw or None
 
 
+def _check_workers(n_workers: object) -> None:
+    """Refuse a worker count that is not an ``int`` of at least 1 (a bool is not one).
+
+    Raises:
+        ValueError: ``n_workers`` is not a positive ``int``.
+    """
+    if isinstance(n_workers, bool) or not isinstance(n_workers, int) or n_workers < 1:
+        raise ValueError(f"n_workers must be an int of at least 1, not {n_workers!r}")
+
+
+def _cluster_kwargs(n_workers: int) -> dict[str, Any]:
+    """Return the ``LocalCluster`` settings every multiprocess calibration cluster uses."""
+    cluster_kwargs: dict[str, Any] = {
+        "n_workers": n_workers,
+        "threads_per_worker": 1,
+        "processes": True,
+        # A task that was running when its worker died may have left the
+        # hardware mid-measurement, so the scheduler must never resubmit it.
+        "scheduler_kwargs": {"allowed_failures": 0},
+    }
+    memory_limit = resolve_dask_worker_memory_limit()
+    if memory_limit is not None:
+        cluster_kwargs["memory_limit"] = memory_limit
+    return cluster_kwargs
+
+
 def get_dask_task_runner(n_workers: int | None = None) -> Any:
     """Get DaskTaskRunner configured for multiprocess execution.
 
@@ -144,28 +185,148 @@ def get_dask_task_runner(n_workers: int | None = None) -> Any:
 
     Raises:
         ImportError: If prefect-dask is not installed
-        ValueError: If ``QDASH_MAX_PARALLEL_WORKERS`` is invalid
+        ValueError: If ``n_workers`` or ``QDASH_MAX_PARALLEL_WORKERS`` is invalid
     """
     if n_workers is None:
         n_workers = resolve_max_parallel_workers()
+    _check_workers(n_workers)
     if not _DASK_AVAILABLE:
         msg = (
             "prefect-dask is required for multiprocess parallel execution. "
             "Install with: pip install prefect-dask"
         )
         raise ImportError(msg)
-    cluster_kwargs: dict[str, Any] = {
-        "n_workers": n_workers,
-        "threads_per_worker": 1,
-        "processes": True,
-        # A task that was running when its worker died may have left the
-        # hardware mid-measurement, so the scheduler must never resubmit it.
-        "scheduler_kwargs": {"allowed_failures": 0},
-    }
-    memory_limit = resolve_dask_worker_memory_limit()
-    if memory_limit is not None:
-        cluster_kwargs["memory_limit"] = memory_limit
-    return DaskTaskRunner(cluster_kwargs=cluster_kwargs)
+    return DaskTaskRunner(cluster_kwargs=_cluster_kwargs(n_workers))
+
+
+class _Cluster(Protocol):
+    """The part of ``distributed.LocalCluster`` a shared scope uses."""
+
+    @property
+    def scheduler_address(self) -> str: ...
+
+    def close(self) -> None: ...
+
+
+@cache
+def _scoped_runner_class() -> Any:
+    """``DaskTaskRunner`` bound to one scheduler address only.
+
+    Prefect's runner first asks ``distributed.get_client()`` for a default client and
+    submits to that client's cluster, ignoring ``address``. A default client of another
+    cluster, which may replay a task whose worker died, must never run hardware tasks
+    of a scope, so this runner connects to its address alone and does not become the
+    default client either. Built on first use, since prefect-dask is optional.
+    """
+    from prefect_dask.client import PrefectDaskClient
+
+    class ScopedDaskTaskRunner(DaskTaskRunner):
+        @property
+        def client(self) -> Any:
+            if not self._client:
+                self._connect_to = self.address
+                self._client = self._exit_stack.enter_context(
+                    PrefectDaskClient(
+                        self.address, **{**self.client_kwargs, "set_as_default": False}
+                    )
+                )
+            return self._client
+
+    return ScopedDaskTaskRunner
+
+
+@dataclass(eq=False)
+class _SharedCluster:
+    """The cluster of one :func:`persistent_dask_cluster` scope, started on first use.
+
+    Starting and closing hold ``lock``: a close waits for a start under way and closes
+    what it started, and once closed the scope starts no cluster again, also from a
+    context copied before it closed.
+    """
+
+    n_workers: int | None
+    cluster: _Cluster | None = None
+    closed: bool = False
+    lock: threading.Lock = field(default_factory=threading.Lock)
+
+    def scheduler_address(self) -> str:
+        """The scope's scheduler address, starting its cluster on first use.
+
+        Raises:
+            RuntimeError: The scope already exited.
+        """
+        with self.lock:
+            if self.closed:
+                raise RuntimeError("the shared Dask cluster of this scope is already closed")
+            if self.cluster is None:
+                # The calls of a run differ in task count, so the shared cluster is sized
+                # to the server cap rather than to the first call. Each call still runs at
+                # most ``task_count`` tasks at once (one thread per worker), so a step's
+                # parallelism matches a per-call cluster of ``min(task_count, cap)``.
+                n_workers = (
+                    self.n_workers if self.n_workers is not None else resolve_max_parallel_workers()
+                )
+                # The cluster lives for the whole run; nobody reads its dashboard, so it
+                # does not hold an HTTP port for that long.
+                self.cluster = cast(
+                    "_Cluster", LocalCluster(**_cluster_kwargs(n_workers), dashboard_address=None)
+                )
+            return self.cluster.scheduler_address
+
+    def close(self) -> None:
+        """Close the cluster, if one started, and refuse to start one from now on."""
+        with self.lock:
+            self.closed = True
+            cluster, self.cluster = self.cluster, None
+        if cluster is not None:
+            cluster.close()
+
+
+_shared_cluster: ContextVar[_SharedCluster | None] = ContextVar(
+    "qdash_shared_dask_cluster", default=None
+)
+
+
+@contextmanager
+def persistent_dask_cluster(n_workers: int | None = None) -> Generator[None]:
+    """Share one multiprocess Dask cluster across the :func:`run_dask_flow` calls inside.
+
+    The ``LocalCluster`` starts on the first call that has a task, so a scope that never
+    runs a parallel step starts no process, and it closes when the scope exits, also on
+    an exception. It uses the per-call cluster settings, including no task replay, and
+    every call connects to it alone, never to a default Dask client of another cluster.
+
+    A nested scope reuses the outer scope's cluster and ignores its own ``n_workers``,
+    so a run never holds two clusters. Without prefect-dask the scope does nothing and
+    :func:`run_dask_flow` fails as it does outside a scope. A failure to close the
+    cluster after the body raised is logged, so the body's error propagates unmasked.
+
+    Args:
+        n_workers: Number of worker processes. ``None`` uses ``QDASH_MAX_PARALLEL_WORKERS``
+            (default 16), read when the cluster starts.
+
+    Raises:
+        ValueError: ``n_workers`` is given but not an ``int`` of at least 1.
+    """
+    if n_workers is not None:
+        _check_workers(n_workers)
+    if not _DASK_AVAILABLE or _shared_cluster.get() is not None:
+        yield
+        return
+    shared = _SharedCluster(n_workers)
+    token = _shared_cluster.set(shared)
+    try:
+        yield
+    except BaseException:
+        try:
+            shared.close()
+        except Exception:
+            logger.exception("Closing the shared Dask cluster failed")
+        raise
+    else:
+        shared.close()
+    finally:
+        _shared_cluster.reset(token)
 
 
 def run_dask_flow(
@@ -175,15 +336,28 @@ def run_dask_flow(
 
     The cluster gets ``min(task_count, QDASH_MAX_PARALLEL_WORKERS)`` workers, so
     a step never starts processes it has no task for. With no tasks the flow
-    does not run and no cluster starts.
+    does not run and no cluster starts. Inside :func:`persistent_dask_cluster`
+    the flow runs on the scope's shared cluster instead, and only on it.
 
     The runner is built at call time so importing this module does not need
     prefect-dask. Prefect names the flow after ``flow_fn``.
+
+    Raises:
+        RuntimeError: The flow runs in the context of a scope that already exited.
     """
     if task_count < 1:
         return {}
-    n_workers = min(task_count, resolve_max_parallel_workers())
-    return flow(task_runner=get_dask_task_runner(n_workers))(flow_fn)(*args)
+    return flow(task_runner=_task_runner(task_count))(flow_fn)(*args)
+
+
+def _task_runner(task_count: int) -> Any:
+    """The Dask task runner of a call with ``task_count`` tasks (see :func:`run_dask_flow`)."""
+    # Read the cap on every call so an invalid value fails before any cluster starts.
+    max_workers = resolve_max_parallel_workers()
+    shared = _shared_cluster.get()
+    if shared is None:
+        return get_dask_task_runner(min(task_count, max_workers))
+    return _scoped_runner_class()(address=shared.scheduler_address())
 
 
 def _log_subprocess_failures(logger: Any, kind: str, results: TargetResultsMap) -> None:

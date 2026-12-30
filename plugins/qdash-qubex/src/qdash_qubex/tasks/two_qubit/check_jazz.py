@@ -1,5 +1,6 @@
 """Measure static ZZ interaction with Qubex JAZZ."""
 
+from functools import cached_property
 from typing import Any, ClassVar
 
 import numpy as np
@@ -19,6 +20,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
+from qdash_qubex.tasks._multiplexed.two_qubit import TwoQubitBatchRunner
 from qdash_qubex.tasks._runtime.fit_quality import optional_r2, reports_fit_r2
 from qdash_qubex.tasks._runtime.output_units import from_ghz
 from qdash_qubex.tasks._runtime.validation import finite_value_error
@@ -122,6 +124,12 @@ class CheckJAZZ(QubexTask):
         if error is not None or static_zz is None:
             return self.reject(error or "static_zz_interaction is missing", figures=figures)
         return self.accept(outputs={"static_zz_interaction": static_zz}, figures=figures)
+
+    @cached_property
+    @override
+    def batch_runner(self) -> TwoQubitBatchRunner:
+        """Runs a batch of couplings in one session, saving the note once at its end."""
+        return TwoQubitBatchRunner(self)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

@@ -1,3 +1,4 @@
+from functools import cached_property
 from typing import ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
@@ -17,6 +18,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
+from qdash_qubex.tasks._multiplexed.two_qubit import TwoQubitBatchRunner
 from qdash_qubex.tasks.base import (
     readout_duration_run_parameter,
     required_rabi_normalization_inputs,
@@ -143,6 +145,12 @@ class ZX90InterleavedRandomizedBenchmarking(InterleavedRBTask):
             fidelity_name="zx90_gate_fidelity",
             depolarizing_rate_name="zx90_depolarizing_rate",
         )
+
+    @cached_property
+    @override
+    def batch_runner(self) -> TwoQubitBatchRunner:
+        """Runs a batch of couplings in one session, saving the note once at its end."""
+        return TwoQubitBatchRunner(self)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

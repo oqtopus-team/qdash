@@ -9,7 +9,7 @@ from __future__ import annotations
 import math
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar
@@ -24,6 +24,7 @@ from qdash.plugin_sdk import (
     CalibrationNoteCapability,
     FigureArtifact,
     InputParameterSpec,
+    OutputParameterSpec,
     ParameterExportCapability,
     PostProcessResult,
     RunParameterSpec,
@@ -73,6 +74,7 @@ from ..v2.test_runner import (
     CheckFreq,
     FakeBackend,
     FakeModes,
+    FakeTask,
 )
 
 if TYPE_CHECKING:
@@ -1766,3 +1768,109 @@ def test_r6_i1_a_refusal_by_the_backend_check_neither_counts_nor_spoils(
     summary = running.run(plan, execution_record=execution())
     assert summary.status_counts == {"failed": len(qids)} and summary.batches_executed == 0
     assert amplitude_runs(backend) == [] and not running.freshness.spoiled
+
+
+class ThreadPerJob(Executor):
+    """Runs every job on a new thread, so no two batches share a worker."""
+
+    @override
+    def submit(self, fn: Any, /, *args: Any, **kwargs: Any) -> Any:
+        future: Future[Any] = Future()
+
+        def work() -> None:
+            if not future.set_running_or_notify_cancel():
+                return
+            try:
+                future.set_result(fn(*args, **kwargs))
+            except BaseException as err:
+                future.set_exception(err)
+
+        threading.Thread(target=work, daemon=True).start()
+        return future
+
+
+RABI = {"rabi_amplitude": 0.123456789, "rabi_frequency": 0.0125}
+
+
+class HandoffRabi(FakeTask):
+    """A Rabi fit that writes the amplitude and frequency DRAG calibrates from."""
+
+    name = "HandoffRabi"
+    THREADS: ClassVar[list[str]] = []
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {
+        name: OutputParameterSpec() for name in RABI
+    }
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        assert isinstance(backend, FakeBackend)
+        backend.events.append(("run", self.name, qid))
+        self.THREADS.append(threading.current_thread().name)
+        return RunResult(raw_result=dict(RABI))
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        return self.accept(outputs=run_result.raw_result)
+
+
+class HandoffDrag(FakeTask):
+    """A DRAG calibration that needs the stored Rabi fit and records what it read."""
+
+    name = "HandoffDrag"
+    SEEN: ClassVar[list[tuple[str, dict[str, float | None]]]] = []
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {
+        name: InputParameterSpec.required_database() for name in RABI
+    }
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {"drag_beta": OutputParameterSpec()}
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        assert isinstance(backend, FakeBackend)
+        backend.events.append(("run", self.name, qid))
+        seen = {name: self.input_float(name) for name in RABI}
+        self.SEEN.append((threading.current_thread().name, seen))
+        return RunResult(raw_result=(seen["rabi_amplitude"] or 0.0) * 2)
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        return self.accept(outputs={"drag_beta": run_result.raw_result})
+
+
+def test_drag_on_another_worker_reads_the_rabi_fit_rabi_persisted(tmp_path: Path):
+    HandoffRabi.THREADS.clear()
+    HandoffDrag.SEEN.clear()
+    TASKS.update({"HandoffRabi": HandoffRabi, "HandoffDrag": HandoffDrag})
+    store, requested = calibration(q0=5.0), []
+    # The session is set up with each qubit's Rabi fit, so a new fit needs a new session.
+    running, history = session(
+        store, tmp_path, max_workers=2, executor=ThreadPerJob(), session_reuse="safe",
+        hardware_sync_params=tuple(RABI),
+        recreate=lambda _backend, fingerprint: requested.append(fingerprint),
+    )  # fmt: skip
+    plan = plan_of(
+        ("rabi", ["0"], [TaskCall("HandoffRabi")]), ("drag", ["0"], [TaskCall("HandoffDrag")])
+    )
+    summary = running.run(plan, execution_record=execution())
+    assert summary.status_counts == {"committed": 2} and summary.batches_executed == 2
+    (rabi_thread,) = HandoffRabi.THREADS
+    ((drag_thread, seen),) = HandoffDrag.SEEN
+    assert rabi_thread != drag_thread
+    persisted = {name: stored(store, "0")[name]["value"] for name in RABI}
+    assert persisted == RABI and seen == persisted
+    # The revision Rabi wrote spoiled the session it ran on: DRAG ran on a new one.
+    assert summary.sessions_recreated == 1
+    (fingerprint,) = requested
+    assert fingerprint.revisions == tuple((("0", name), (True, 1)) for name in sorted(RABI))
+    assert running.freshness.active == fingerprint
+    rabi_task = history.final("HandoffRabi", "0").task_id
+    drag = history.final("HandoffDrag", "0")
+    assert {name: drag.input_parameters[name].value for name in RABI} == persisted
+    assert {drag.input_parameters[name].task_id for name in RABI} == {rabi_task}
+    beta = running.store.current(("0", "drag_beta"))
+    amplitude = running.store.current(("0", "rabi_amplitude"))
+    assert beta is not None and amplitude is not None and amplitude.task_id == rabi_task
+    assert beta.dependency_versions[("0", "rabi_amplitude")] == amplitude.version
