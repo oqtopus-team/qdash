@@ -37,14 +37,10 @@ from qdash.workflow.v2.model import (
     analyze_feasibility,
 )
 from qdash.workflow.v2.plan import CalibrationPlan, PlanBuilder, TaskCall, TaskSpec
-from qdash.workflow.v2.policy import (
-    BatchPolicy,
-    Policy,
-    SerialPolicy,
-    StepPolicy,
-    WavefrontPolicy,
-)
+from qdash.workflow.v2.policy import BatchPolicy, Policy, SerialPolicy
 from qdash.workflow.v2.state import ParamStore
+
+from ._sim_policies import StepPolicy, WavefrontPolicy, estimate_s
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
@@ -334,6 +330,23 @@ class SimulationMetrics:
         return sum(values) / len(values) if values else 0.0
 
 
+def expiring_inputs(engine: Engine, op: TaskRun, now: float) -> tuple[ParamKey, ...]:
+    """Recorded inputs of ``op`` that are invalidated, or that expire before ``op`` run
+    alone from ``now`` would finish acquiring: what a refresh must renew first."""
+    state = engine.state(op.op_id)
+    assert state is not None
+    horizon = now + engine.profile.acquire_end_s(state.info.targets, state.info.acquire_s)
+    found: list[ParamKey] = []
+    for key in engine.relevant_reads(op, lambda k: engine.store.value(k) is not None):
+        record = engine.store.current(key)
+        if record is None:
+            continue
+        expiring = record.expires_at is not None and record.expires_at <= horizon
+        if record.invalidated_by is not None or expiring:
+            found.append(key)
+    return tuple(found)
+
+
 class Simulator:
     """Discrete-event run of one plan on one device, profile and policy."""
 
@@ -346,7 +359,6 @@ class Simulator:
         crosstalk: CrosstalkRule | None = None,
         config: SimConfig | None = None,
         value_fn: ValueFn | None = None,
-        fast_paths: bool = True,
     ) -> None:
         self.device = device
         self.profile = profile
@@ -358,7 +370,6 @@ class Simulator:
             store=ParamStore(),
             crosstalk=crosstalk,
             max_attempts=self.config.max_attempts,
-            fast_paths=fast_paths,
         )
         self._value_fn = value_fn or self._drift_value
         self._rng = np.random.default_rng(self.config.seed)
@@ -460,14 +471,14 @@ class Simulator:
         validity = store.validate_snapshot(required, now)
         stack = list(validity.expired + validity.invalidated)
         for waiting in engine.ready_ops():
-            stack.extend(engine.expiring_inputs(waiting, now))
+            stack.extend(expiring_inputs(engine, waiting, now))
         chosen: dict[str, TaskRun] = {}
         while stack:
             writer = self._producer(stack.pop())
             if writer is None or writer.op_id in chosen:
                 continue
             chosen[writer.op_id] = writer
-            horizon = now + 2 * engine.estimate_s(writer)
+            horizon = now + 2 * estimate_s(engine, writer)
             stack.extend(
                 k
                 for k in writer.reads

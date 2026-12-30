@@ -1,30 +1,29 @@
 """The admission engine: the only place that decides what may touch the hardware now.
 
-A policy proposes batches; the engine admits a batch only when every check passes:
+A policy proposes batches; the engine admits an op into a batch only when every check passes:
 
-* every op is the one submitted under its ID and is ready: its read/write predecessors are
-  done;
+* it is the op submitted under its ID and is ready: its read/write predecessors are done;
 * every input is valid in the store from now through the batch's estimated end of
   acquisition;
 * every resource claim fits (``exclusive``, ``count``, ``budget``, ``mode``), none is
   quarantined, and the batch respects the profile's size and compatibility;
-* the crosstalk rule admits each op next to everything already on the hardware.
+* the crosstalk rule admits it next to everything already on the hardware.
 
-An admitted op is ``running`` until the executor reports its whole batch done with
-:meth:`Engine.complete_batch`, which releases the batch's claims and ends every op in it at
-once: ``succeeded`` (its published values reach the store), ``failed``, or ``ambiguous``.
-An op that cannot run because an upstream op did not succeed is ``skipped``. What ran is
-never replayed: only :meth:`Engine.cancel`, before anything touched the hardware, returns
-ops to ``ready``.
+A batch is checked first and only then held: the checks never change the engine, and once
+they all pass its claims are taken in one step. An admitted op is ``running`` until the
+executor reports its whole batch done with :meth:`Engine.complete_batch`, which releases the
+batch's claims and ends every op in it at once: ``succeeded`` (its published values reach
+the store), ``failed``, or ``ambiguous``. An op that cannot run because an upstream op did
+not succeed is ``skipped``. What ran is never replayed: only :meth:`Engine.cancel`, before
+anything touched the hardware, returns ops to ``ready``.
 
 A hardware failure whose effect is unknown (``ambiguous``) quarantines the physical
 resources it held: nothing is replayed on them until an operator releases them, because a
 measurement may have left the device in an unknown state. While anything is quarantined, an
 op that would run alone on the whole chip (an unmapped site or role) is not admitted either.
 
-Resources are held by internal holder IDs (``#h<n>``), never by caller-visible batch IDs, so no batch ID a caller chooses can release or reuse
-another batch's claims. Every placement is tentative until :meth:`Engine.admit`
-commits it, and every failure path rolls it back.
+Resources are held by internal holder IDs (``#h<n>``), never by caller-visible batch IDs, so
+no batch ID a caller chooses can release or reuse another batch's claims.
 
 The engine never reads a clock: callers pass ``now``. The simulator and a live executor
 drive the same engine.
@@ -55,7 +54,7 @@ from qdash.workflow.v2.policy import Context
 from qdash.workflow.v2.state import DependencyTracker, ParamStore
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Container, Iterable, Iterator, Mapping
+    from collections.abc import Callable, Iterable, Iterator, Mapping
 
     from qdash.workflow.v2.policy import Policy
 
@@ -76,11 +75,12 @@ OpStatus = Literal["pending", "ready", "running", "succeeded", "failed", "skippe
 TERMINAL: frozenset[str] = frozenset({"succeeded", "failed", "skipped", "ambiguous"})
 UNSUCCESSFUL: frozenset[str] = frozenset({"failed", "skipped", "ambiguous"})
 IN_FLIGHT: frozenset[str] = frozenset({"running"})
-QUARANTINE = "quarantine"
-"""Blocker name of an op waiting on a quarantine, woken by an operator release."""
 _NEW_HOLDER = "#new"
-"""Holder used to check a claim set for a slot not created yet; never generated."""
+"""Holder used to check claims for a batch not admitted yet; never generated."""
 _EPS = 1e-9
+_BATCH_BOUND = frozenset({"batch_full", "incompatible", "not_fusable", "same_qubit", "stale_input"})
+"""Refusals that depend on the batch an op would join: alone or in another, it may start.
+Every other refusal holds for the rest of a dispatch, whose admissions only take more."""
 
 
 @dataclass(frozen=True)
@@ -199,10 +199,10 @@ def _whole_chip(claim: Claim) -> bool:
 class ResourceTracker:
     """Who holds what, per resource kind, with per-holder contributions.
 
-    Claims of one holder (a batch) are acquired atomically and released together in
-    ``O(|claims|)``. An ``exclusive`` resource may be re-claimed by the holder that has it,
-    so ops fused into one batch share it. ``peak`` changes only through :meth:`note_peak`,
-    which the engine calls for committed holders, so tentative placements never show up.
+    Claims are checked without changing anything (:meth:`check`) and then held, all of a
+    holder's at once (:meth:`hold`); they are released together in ``O(|claims|)``. An
+    ``exclusive`` resource may be re-claimed by the holder that has it, so ops fused into
+    one batch share it. ``peak`` changes only through :meth:`note_peak`.
     """
 
     def __init__(self, specs: Mapping[str, ResourceSpec]) -> None:
@@ -233,10 +233,6 @@ class ResourceTracker:
         """How many holders hold anything; zero once all work has released its claims."""
         return len(self._held)
 
-    def held_by(self, holder: str) -> dict[str, float]:
-        """``resource -> amount`` that ``holder`` holds (a copy)."""
-        return dict(self._held.get(holder, {}))
-
     def _quarantine_reason(self, claim: Claim) -> str | None:
         if claim.resource in self.quarantined:
             return f"quarantined:{claim.resource}"
@@ -244,10 +240,24 @@ class ResourceTracker:
             return f"quarantined:{min(self.quarantined)}"
         return None
 
-    def check(self, holder: str, claims: Iterable[Claim]) -> str | None:
-        """Why ``claims`` cannot be acquired by ``holder`` now, or ``None`` if they can."""
+    def check(
+        self,
+        holder: str,
+        claims: Iterable[Claim],
+        *,
+        pending: Mapping[str, float] | None = None,
+        pending_modes: Mapping[str, str] | None = None,
+    ) -> str | None:
+        """Why ``claims`` cannot be acquired by ``holder`` now, or ``None`` if they can.
+
+        ``pending`` amounts and ``pending_modes`` are what a batch being built already
+        claims besides: they count as held. Nothing changes either way.
+
+        Raises:
+            ValueError: A mode claim has no mode, or a count claim is not integral.
+        """
         extra: dict[str, float] = {}
-        modes: dict[str, str] = {}
+        modes: dict[str, str] = dict(pending_modes or {})
         for claim in claims:
             name = claim.resource
             quarantined = self._quarantine_reason(claim)
@@ -271,7 +281,8 @@ class ResourceTracker:
                     raise ValueError(f"count claim on {name!r} needs an integral amount")
                 extra[name] = extra.get(name, 0.0) + claim.amount
         for name, amount in extra.items():
-            if self.used(name) + amount > self.spec(name).capacity + _EPS:
+            held = self.used(name) + (pending or {}).get(name, 0.0)
+            if held + amount > self.spec(name).capacity + _EPS:
                 return f"capacity:{name}"
         return None
 
@@ -281,9 +292,10 @@ class ResourceTracker:
         reason = self.check(holder, claims)
         if reason is not None:
             raise AdmissionError(reason)
-        self._apply(holder, claims)
+        self.hold(holder, claims)
 
-    def _apply(self, holder: str, claims: Iterable[Claim]) -> None:
+    def hold(self, holder: str, claims: Iterable[Claim]) -> None:
+        """Take ``claims`` for ``holder``; :meth:`check` must have passed for them."""
         held = self._held.setdefault(holder, {})
         for claim in claims:
             name = claim.resource
@@ -320,33 +332,6 @@ class ResourceTracker:
                 self._modes.pop(name, None)
                 self._used.pop(name, None)
         return held
-
-    def blockers(self, claims: Iterable[Claim], running: Container[str]) -> tuple[str, ...]:
-        """Running holders that alone keep ``claims`` from fitting, until one releases.
-
-        Empty when tentative (not yet running) holders share the blame, so the caller never
-        memoizes a conflict that a rollback would remove. :data:`QUARANTINE` names a
-        quarantine, which only an operator release lifts.
-        """
-        for claim in claims:
-            if self._quarantine_reason(claim) is not None:
-                return (QUARANTINE,)
-            name = claim.resource
-            holders = self._holders.get(name, {})
-            if not holders:
-                continue
-            active = tuple(h for h in holders if h in running)
-            if not active:
-                continue
-            kind = self.spec(name).kind
-            if kind == "exclusive":
-                return active
-            if kind == "mode":
-                if len(active) == len(holders) and self._modes.get(name) != claim.mode:
-                    return active
-            elif sum(holders[h] for h in active) + claim.amount > self.spec(name).capacity + _EPS:
-                return active
-        return ()
 
 
 @dataclass(frozen=True)
@@ -388,19 +373,6 @@ class _Running:
     holder: str
 
 
-@dataclass
-class _Slot:
-    batch_id: str
-    holder: str
-    key: str
-    mode: str
-    ops: list[TaskRun] = field(default_factory=list)
-    qubits: set[str] = field(default_factory=set)
-    targets: int = 0
-    acquire_s: float = 0.0
-    expires_at: float = float("inf")
-
-
 def _may_fuse(first: TaskRun, other: TaskRun) -> bool:
     """Fusion rules no profile can relax: both ops fusable, same task and call id, mode,
     run parameters, input overrides, and publication: one hardware call either publishes
@@ -417,131 +389,37 @@ def _may_fuse(first: TaskRun, other: TaskRun) -> bool:
     )
 
 
-SLOT_INDEPENDENT = frozenset(
-    {"not_ready", "mismatch", "duplicate", "blocked", "crosstalk", "future_input"}
-)
-"""Rejections that no other batch slot would avoid."""
+@dataclass
+class _Candidate:
+    """A batch being checked: what its ops claim together, held only once admitted."""
 
-
-class _Tx:
-    """Tentative placements on the live tracker and active set, undone by :meth:`rollback`.
-
-    A closed transaction (rolled back, superseded, or committed by ``admit``) refuses every
-    further placement, so a stale handle can never take claims.
-    """
-
-    def __init__(self, engine: Engine, now: float) -> None:
-        self.engine = engine
-        self.now = now
-        self.store = engine.store.view(now)
-        self.slots: list[_Slot] = []
-        self.placed: set[str] = set()
-        self.open = True
-
-    def try_place(self, op: TaskRun, slot: _Slot | None, batch_id: str | None = None) -> str | None:
-        """Place ``op`` in ``slot`` (a new one when ``None``) if every check passes.
-
-        Returns ``None`` on success, the new slot being ``self.slots[-1]``; otherwise why not.
-        Nothing is mutated before the last check passes, so an exception raised by a check
-        (a crosstalk rule, say) leaves this placement undone.
-        """
-        if not self.open:
-            raise RuntimeError("selection transaction is closed")
-        engine = self.engine
-        profile = engine.profile
-        state = engine.state(op.op_id)
-        if state is None or state.status != "ready":
-            return "not_ready"
-        if state.op is not op and state.op != op:
-            return "mismatch"
-        op = state.op
-        if op.op_id in self.placed:
-            return "duplicate"
-        if engine.is_memo_blocked(op.op_id):
-            return "blocked"
-        info = state.info
-        if slot is not None:
-            if len(slot.ops) >= profile.max_batch_size:
-                return "batch_full"
-            if info.key != slot.key or op.mode != slot.mode:
-                return "incompatible"
-            if not _may_fuse(slot.ops[0], op):
-                return "not_fusable"
-            if not slot.qubits.isdisjoint(op.qubits):
-                return "same_qubit"
-            holder, targets, acquire_s = slot.holder, slot.targets, slot.acquire_s
-            expires_at = slot.expires_at
-        else:
-            if engine.serial_mode_conflict(op.mode, self):
-                return "serial_mode"
-            holder, targets, acquire_s, expires_at = _NEW_HOLDER, 0, 0.0, float("inf")
-        reason = engine.tracker.check(holder, info.claims)
-        if reason is not None:
-            engine.remember_blockers(op.op_id, info.claims)
-            return reason
-        valid_from, input_until = engine.input_window(op)
-        if valid_from > self.now:
-            return "future_input"
-        targets += info.targets
-        acquire_s = max(acquire_s, info.acquire_s)
-        expires_at = min(expires_at, input_until)
-        if expires_at <= self.now + profile.acquire_end_s(targets, acquire_s):
-            return "stale_input"
-        if not engine.crosstalk.admissible(op, engine.active, self.store):
-            return "crosstalk"
-        if slot is None:
-            slot = _Slot(
-                batch_id or engine.new_batch_id(), engine.new_holder("h"), info.key, op.mode
-            )
-            self.slots.append(slot)
-        engine.tracker._apply(slot.holder, info.claims)
-        engine.active.add(op)
-        slot.ops.append(op)
-        slot.qubits.update(op.qubits)
-        slot.targets, slot.acquire_s, slot.expires_at = targets, acquire_s, expires_at
-        self.placed.add(op.op_id)
-        return None
-
-    def is_saturated(self) -> bool:
-        """Whether a host resource every hardware op claims is too full for even the
-        smallest such op, so no further op can be placed in this transaction."""
-        tracker = self.engine.tracker
-        return any(
-            tracker.used(name) + amount > tracker.spec(name).capacity + _EPS
-            for name, amount in self.engine.host_floor
-        )
-
-    @staticmethod
-    def slot_independent(reason: str) -> bool:
-        """Whether no other batch slot could avoid this rejection."""
-        return reason in SLOT_INDEPENDENT
-
-    def rollback(self) -> None:
-        if not self.open:
-            return
-        self.open = False
-        for slot in self.slots:
-            self.engine.tracker.release(slot.holder)
-            for op in slot.ops:
-                self.engine.active.remove(op.op_id)
-        self.slots.clear()
-        self.placed.clear()
+    batch_id: str
+    mode: str
+    ops: list[TaskRun] = field(default_factory=list)
+    ids: set[str] = field(default_factory=set)
+    refused: set[str] = field(default_factory=set)
+    """Ops left out for a reason no other batch of this dispatch avoids."""
+    key: str = ""
+    qubits: set[str] = field(default_factory=set)
+    claims: list[Claim] = field(default_factory=list)
+    amounts: dict[str, float] = field(default_factory=dict)
+    modes: dict[str, str] = field(default_factory=dict)
+    targets: int = 0
+    acquire_s: float = 0.0
+    expires_at: float = float("inf")
 
 
 class Engine:
     """Authoritative admission, phase tracking, and store commits for one run.
 
-    ``fast_paths`` enables two exact shortcuts: skipping ops a running batch is known to
-    block until it finishes, and stopping a scan once a host resource every op needs is
-    full. Turning it off gives the reference behavior the shortcuts must reproduce.
     ``max_events`` bounds the :class:`EventLog`.
 
     ``serial_modes`` is for a backend whose session serves one mode for the whole chip, so
     switching modes means waiting for every running batch and setting the session up again.
-    Admission refuses a batch whose mode differs from a running batch's or from one the
-    open selection placed (``serial_mode``), and each dispatch offers its policy one mode
-    at a time: while a batch runs, its mode; with nothing running, the last mode first,
-    and another mode only when none of its ops can start (see :meth:`_mode_phases`).
+    Admission refuses a batch whose mode differs from a running batch's (``serial_mode``),
+    and each dispatch offers its policy one mode at a time: while a batch runs, its mode;
+    with nothing running, the last mode first, and another mode only when none of its ops
+    can start (see :meth:`_mode_phases`).
     """
 
     def __init__(
@@ -552,7 +430,6 @@ class Engine:
         store: ParamStore | None = None,
         crosstalk: CrosstalkRule | None = None,
         max_attempts: int = 3,
-        fast_paths: bool = True,
         max_events: int | None = None,
         serial_modes: bool = False,
     ) -> None:
@@ -561,9 +438,9 @@ class Engine:
         self.store = store if store is not None else ParamStore()
         self.crosstalk: CrosstalkRule = crosstalk if crosstalk is not None else NoCrosstalk()
         self.max_attempts = max_attempts
-        self.fast_paths = fast_paths
         self.serial_modes = serial_modes
-        self._last_mode: str | None = None
+        self.last_mode: str | None = None
+        """The mode of the batch admitted last."""
         self.events = EventLog(max_events=max_events)
         self.tracker = ResourceTracker({**device.resources, **profile.resource_specs()})
         self.active = ActiveSet()
@@ -575,25 +452,10 @@ class Engine:
         self._ready: dict[str, None] = {}
         self._flying: set[str] = set()
         self._running: dict[str, _Running] = {}
-        self._running_holders: dict[str, str] = {}
         self._used_batch_ids: set[str] = set()
         self._unsuccessful: deque[str] = deque()
-        self._blocked: dict[str, tuple[str, ...]] = {}
-        self._waiters: dict[str, set[str]] = {}
-        self._step_rank: dict[str, int] = {}
-        self._open_in_step: dict[int, int] = {}
-        self._chain: dict[str, float] | None = None
-        self._estimates: dict[str, float] = {}
         self._batch_seq = 0
         self._holder_seq = 0
-        self._tx: _Tx | None = None
-        floor = profile.min_host_claims() if fast_paths else None
-        self.host_floor: tuple[tuple[str, float], ...] = tuple(
-            (claim.resource, claim.amount)
-            for claim in floor or ()
-            if self.tracker.spec(claim.resource).kind in ("count", "budget") and claim.amount > 0
-        )
-        """Host claims every hardware op makes at least; empty disables the saturation stop."""
 
     def submit(self, ops: Iterable[TaskRun], now: float = 0.0, *, refresh: bool = False) -> None:
         """Append ops to the canonical order; dependencies follow from their reads/writes.
@@ -622,8 +484,6 @@ class Engine:
                 preds, moved = self._deps.add(op), ()
             state = _OpState(op, len(self._ops), info, preds)
             self._ops[op.op_id] = state
-            rank = self._step_rank.setdefault(op.step_id, len(self._step_rank))
-            self._open_in_step[rank] = self._open_in_step.get(rank, 0) + 1
             self.events.append(now, "submit", (op.op_id,), detail=",".join(sorted(preds)))
             blocked = False
             for pred_id in sorted(preds, key=lambda p: self._ops[p].index):
@@ -639,7 +499,6 @@ class Engine:
                 self._block([op.op_id], now, cause="upstream")
             elif state.waiting == 0:
                 self._make_ready(state, now)
-        self._chain = None
         self.revision += 1
 
     def _order_after(self, writer: _OpState, reader: _OpState) -> None:
@@ -703,13 +562,6 @@ class Engine:
     def index(self, op_id: str) -> int:
         return self._ops[op_id].index
 
-    def step_rank(self, op_id: str) -> int:
-        return self._step_rank[self._ops[op_id].op.step_id]
-
-    def earliest_open_step(self) -> int | None:
-        open_ranks = [rank for rank, count in self._open_in_step.items() if count > 0]
-        return min(open_ranks) if open_ranks else None
-
     def writer_op(self, key: ParamKey) -> TaskRun | None:
         """The op that writes ``key`` last in the logical (serial) order; a refresh writer
         placed ahead of a read-modify-write op is not it."""
@@ -720,24 +572,12 @@ class Engine:
         """Input values ``op_id`` was bound to at admission."""
         return dict(self._ops[op_id].bound_values)
 
-    def bound_versions(self, op_id: str) -> dict[ParamKey, int]:
-        """Store versions ``op_id`` was bound to at admission (0 for a missing input)."""
-        return dict(self._ops[op_id].bound)
-
     def outputs(self, op_id: str) -> dict[ParamKey, Any]:
         return dict(self._ops[op_id].outputs)
 
     def ready_ops(self) -> tuple[TaskRun, ...]:
         """Ops whose predecessors are done, in canonical order."""
         states = sorted((self._ops[i] for i in self._ready), key=lambda s: s.index)
-        return tuple(s.op for s in states)
-
-    def startable_ops(self) -> tuple[TaskRun, ...]:
-        """Ready ops not known to be blocked by a running batch, in canonical order."""
-        blocked = self._blocked
-        states = sorted(
-            (self._ops[i] for i in self._ready if i not in blocked), key=lambda s: s.index
-        )
         return tuple(s.op for s in states)
 
     @property
@@ -757,38 +597,6 @@ class Engine:
         for state in self._ops.values():
             found[state.status] = found.get(state.status, 0) + 1
         return found
-
-    def estimate_s(self, op: TaskRun) -> float:
-        cached = self._estimates.get(op.op_id)
-        if cached is None:
-            if op.is_barrier:
-                cached = 0.0
-            else:
-                cached = self.profile.estimate_hardware_duration(
-                    (op,)
-                ) + self.profile.estimate_analyze_duration(op)
-            self._estimates[op.op_id] = cached
-        return cached
-
-    def remaining_chain_s(self, op_id: str) -> float:
-        """Estimated seconds from starting ``op_id`` to the end of its longest descendant chain."""
-        if self._chain is None:
-            self._chain = {}
-        chain = self._chain
-        stack = [op_id]
-        while stack:
-            current = stack[-1]
-            if current in chain:
-                stack.pop()
-                continue
-            pending = [s for s in self._succ.get(current, ()) if s not in chain]
-            if pending:
-                stack.extend(pending)
-                continue
-            tail = max((chain[s] for s in self._succ.get(current, ())), default=0.0)
-            chain[current] = self.estimate_s(self._ops[current].op) + tail
-            stack.pop()
-        return chain[op_id]
 
     def relevant_reads(self, op: TaskRun, present: Callable[[ParamKey], bool]) -> list[ParamKey]:
         """The reads that decide ``op``'s inputs, given which keys ``present`` says hold a
@@ -889,21 +697,6 @@ class Engine:
         ]
         return min(ends) - acquisition if ends else None
 
-    def expiring_inputs(self, op: TaskRun, now: float) -> tuple[ParamKey, ...]:
-        """Recorded inputs of ``op`` that are invalidated, or that expire before ``op`` run
-        alone from ``now`` would finish acquiring: what a refresh must renew first."""
-        state = self._ops[op.op_id]
-        horizon = now + self.profile.acquire_end_s(state.info.targets, state.info.acquire_s)
-        found: list[ParamKey] = []
-        for key in self.relevant_reads(op, self._present):
-            record = self.store.current(key)
-            if record is None:
-                continue
-            expiring = record.expires_at is not None and record.expires_at <= horizon
-            if record.invalidated_by is not None or expiring:
-                found.append(key)
-        return tuple(found)
-
     def new_batch_id(self) -> str:
         """A batch ID no admitted batch has used."""
         while True:
@@ -912,137 +705,152 @@ class Engine:
             if batch_id not in self._used_batch_ids:
                 return batch_id
 
-    def new_holder(self, kind: str) -> str:
-        self._holder_seq += 1
-        return f"#{kind}{self._holder_seq}"
-
-    def is_memo_blocked(self, op_id: str) -> bool:
-        """Whether a running batch is known to block ``op_id`` until it finishes."""
-        return op_id in self._blocked
-
-    def remember_blockers(self, op_id: str, claims: Iterable[Claim]) -> None:
-        """Skip ``op_id`` until one of the running batches that block it finishes.
-
-        Only conflicts with running batches (or a quarantine) are remembered, and those last
-        until a release, so skipping never changes an admission decision.
-        """
-        if not self.fast_paths:
-            return
-        blockers = self.tracker.blockers(claims, self._running_holders)
-        if blockers:
-            self._unblock(op_id)
-            self._blocked[op_id] = blockers
-            for blocker in blockers:
-                self._waiters.setdefault(blocker, set()).add(op_id)
-
-    def _unblock(self, op_id: str) -> None:
-        for blocker in self._blocked.pop(op_id, ()):
-            waiting = self._waiters.get(blocker)
-            if waiting is not None:
-                waiting.discard(op_id)
-                if not waiting:
-                    del self._waiters[blocker]
-
-    def _wake(self, blocker: str) -> None:
-        for op_id in sorted(self._waiters.get(blocker, ())):
-            self._unblock(op_id)
-        self._waiters.pop(blocker, None)
-
-    def begin(self, now: float) -> _Tx:
-        """Open the selection transaction a :class:`Context` places ops in; any
-        previous one is rolled back and closed."""
-        self.rollback()
-        self._tx = _Tx(self, now)
-        return self._tx
-
-    def rollback(self) -> None:
-        if self._tx is not None:
-            self._tx.rollback()
-            self._tx = None
-
-    def _place_batch(
-        self, batch: Batch, now: float, modes: frozenset[str] | None = None
-    ) -> tuple[_Tx, str | None]:
-        """Place every op of ``batch`` in one slot; on any rejection or exception the
-        transaction is rolled back before returning or re-raising. ``modes``, when given,
-        are the only modes the batch may have."""
-        tx = _Tx(self, now)
-        if modes is not None and batch.mode not in modes:
-            reason = "mode_not_offered"
-        elif not batch.batch_id:
-            reason = "empty_batch_id"
-        elif batch.batch_id in self._used_batch_ids:
-            reason = "duplicate_batch"
-        elif not batch.ops:
-            reason = "empty"
-        else:
-            reason = None
-            try:
-                for op in batch.ops:
-                    if op.mode != batch.mode:
-                        reason = f"{op.op_id}: mode_mismatch"
-                        break
-                    found = tx.try_place(op, tx.slots[0] if tx.slots else None, batch.batch_id)
-                    if found is not None:
-                        reason = f"{op.op_id}: {found}"
-                        break
-            except BaseException:
-                tx.rollback()
-                raise
+    def _place(self, candidate: _Candidate, op: TaskRun, now: float) -> str | None:
+        """Add ``op`` to ``candidate`` if every check passes, or return why not. Nothing of
+        the engine changes: the candidate only records what the batch would claim."""
+        state = self._ops.get(op.op_id)
+        if state is None or state.status != "ready":
+            return "not_ready"
+        if state.op is not op and state.op != op:
+            return "mismatch"
+        op, info = state.op, state.info
+        if op.mode != candidate.mode:
+            return "mode_mismatch"
+        if op.op_id in candidate.ids:
+            return "duplicate"
+        if candidate.ops:
+            if len(candidate.ops) >= self.profile.max_batch_size:
+                return "batch_full"
+            if info.key != candidate.key:
+                return "incompatible"
+            if not _may_fuse(candidate.ops[0], op):
+                return "not_fusable"
+            if not candidate.qubits.isdisjoint(op.qubits):
+                return "same_qubit"
+        elif self.serial_modes and any(m != op.mode for m in self.running_modes()):
+            return "serial_mode"
+        reason = self.tracker.check(
+            _NEW_HOLDER, info.claims, pending=candidate.amounts, pending_modes=candidate.modes
+        )
         if reason is not None:
-            tx.rollback()
-        return tx, reason
+            return reason
+        valid_from, input_until = self.input_window(op)
+        if valid_from > now:
+            return "future_input"
+        targets = candidate.targets + info.targets
+        acquire_s = max(candidate.acquire_s, info.acquire_s)
+        expires_at = min(candidate.expires_at, input_until)
+        if expires_at <= now + self.profile.acquire_end_s(targets, acquire_s):
+            return "stale_input"
+        if not self.crosstalk.admissible(op, self.active, self.store.view(now)):
+            return "crosstalk"
+        candidate.key = info.key
+        candidate.ops.append(op)
+        candidate.ids.add(op.op_id)
+        candidate.qubits.update(op.qubits)
+        candidate.claims.extend(info.claims)
+        for claim in info.claims:
+            kind = self.tracker.spec(claim.resource).kind
+            if kind == "mode":
+                candidate.modes[claim.resource] = claim.mode or ""
+            elif kind != "exclusive":
+                amounts = candidate.amounts
+                amounts[claim.resource] = amounts.get(claim.resource, 0.0) + claim.amount
+        candidate.targets, candidate.acquire_s, candidate.expires_at = (
+            targets,
+            acquire_s,
+            expires_at,
+        )
+        return None
+
+    def _check(
+        self, ops: Iterable[TaskRun], batch_id: str, mode: str, now: float, *, strict: bool
+    ) -> tuple[_Candidate, str | None]:
+        """Check ``ops`` as one batch, in order. ``strict`` stops at the first op that
+        cannot join, with why; otherwise that op is left out (and noted as ``refused`` when
+        no other batch would take it either), until the batch is full. Ops placed earlier
+        count as active for the crosstalk check of later ones, and are removed again
+        whatever happens, so the engine is as before."""
+        candidate = _Candidate(batch_id, mode)
+        try:
+            for op in ops:
+                if not strict and len(candidate.ops) >= self.profile.max_batch_size:
+                    break
+                reason = self._place(candidate, op, now)
+                if reason is None:
+                    self.active.add(op)
+                elif strict:
+                    return candidate, f"{op.op_id}: {reason}"
+                elif reason not in _BATCH_BOUND:
+                    candidate.refused.add(op.op_id)
+            return candidate, None
+        finally:
+            for op in candidate.ops:
+                self.active.remove(op.op_id)
+
+    def _refusal(self, batch: Batch, modes: frozenset[str] | None) -> str | None:
+        if modes is not None and batch.mode not in modes:
+            return "mode_not_offered"
+        if not batch.batch_id:
+            return "empty_batch_id"
+        if batch.batch_id in self._used_batch_ids:
+            return "duplicate_batch"
+        return None if batch.ops else "empty"
 
     def can_admit(
         self, batch: Batch, now: float, *, modes: frozenset[str] | None = None
     ) -> Admission:
-        """Whether ``batch`` could start now, without changing any state.
-
-        While a policy's selection is open, the answer counts what it has already placed.
-        ``modes``, when given, refuses a batch of any other mode (``mode_not_offered``).
-        """
-        tx, reason = self._place_batch(batch, now, modes)
-        tx.rollback()
+        """Whether ``batch`` could start now, without changing any state. ``modes``, when
+        given, refuses a batch of any other mode (``mode_not_offered``)."""
+        reason = self._refusal(batch, modes)
+        if reason is None:
+            _candidate, reason = self._check(
+                batch.ops, batch.batch_id, batch.mode, now, strict=True
+            )
         return Admission(reason is None, reason or "")
 
     def admit(self, batch: Batch, now: float) -> float:
         """Start the hardware phase of ``batch``; returns its estimated duration.
 
-        Every call that can fail (placement, the profile's estimate, input binding) runs while
-        the placement can still be rolled back; engine state changes only after all succeed.
+        Raises:
+            AdmissionError: Some op of it cannot start now; nothing changed.
         """
-        self.rollback()
-        tx, reason = self._place_batch(batch, now)
-        if reason is not None:
-            self.events.append(now, "reject", batch.op_ids, batch.batch_id or None, reason)
+        reason = self._refusal(batch, None)
+        candidate = None
+        if reason is None:
+            candidate, reason = self._check(batch.ops, batch.batch_id, batch.mode, now, strict=True)
+        if reason is not None or candidate is None:
+            self.events.append(now, "reject", batch.op_ids, batch.batch_id or None, reason or "")
             raise AdmissionError(reason)
-        slot = tx.slots[0]
-        canonical = Batch(batch.batch_id, tuple(slot.ops), batch.mode)
-        try:
-            estimate = float(self.profile.estimate_hardware_duration(canonical))
-            bindings = {
-                op.op_id: (
-                    {key: self.store.version(key) for key in sorted(op.reads)},
-                    {key: self.store.value(key) for key in sorted(op.reads)},
-                )
-                for op in canonical.ops
-            }
-        except BaseException:
-            tx.rollback()
-            raise
-        tx.open = False
-        self.tracker.note_peak(slot.holder)
+        return self._start(candidate, now)
+
+    def _start(self, candidate: _Candidate, now: float) -> float:
+        """Hold ``candidate``'s claims and start its ops. What can fail (the profile's
+        estimate, binding the inputs) runs first, so a failure changes nothing."""
+        batch = Batch(candidate.batch_id, tuple(candidate.ops), candidate.mode)
+        estimate = float(self.profile.estimate_hardware_duration(batch))
+        bindings = {
+            op.op_id: (
+                {key: self.store.version(key) for key in sorted(op.reads)},
+                {key: self.store.value(key) for key in sorted(op.reads)},
+            )
+            for op in batch.ops
+        }
+        self._holder_seq += 1
+        holder = f"#h{self._holder_seq}"
+        self.tracker.hold(holder, candidate.claims)
+        self.tracker.note_peak(holder)
         self._used_batch_ids.add(batch.batch_id)
-        self._running[batch.batch_id] = _Running(canonical, now, slot.holder)
-        self._last_mode = canonical.mode
-        self._running_holders[slot.holder] = batch.batch_id
-        for op in canonical.ops:
+        self._running[batch.batch_id] = _Running(batch, now, holder)
+        self.last_mode = batch.mode
+        for op in batch.ops:
+            self.active.add(op)
             state = self._ops[op.op_id]
             self._set(state, "running")
             state.batch_id = batch.batch_id
             state.attempts += 1
             state.bound, state.bound_values = bindings[op.op_id]
-        self.events.append(now, "admit", canonical.op_ids, batch.batch_id, f"{estimate:.6f}")
+        self.events.append(now, "admit", batch.op_ids, batch.batch_id, f"{estimate:.6f}")
         self.revision += 1
         return estimate
 
@@ -1057,34 +865,37 @@ class Engine:
     def dispatch(
         self, policy: Policy, now: float, *, max_batches: int | None = None
     ) -> list[Batch]:
-        """Ask ``policy`` for batches, admit the admissible ones, and detect stalls.
+        """Ask ``policy`` for batches, admit what can start, and detect stalls.
 
-        ``max_batches`` stops after that many batches were admitted (proposals the engine
-        rejects do not count), for a caller that executes one batch at a time. The policy is
-        told the limit, so it stops placing ops once that many batches are full instead of
-        planning batches the caller would discard.
+        Each proposed batch is admitted as far as it can start now, in its order: an op
+        that cannot join is left for later, and what a batch's size or claims leave over
+        starts as a further batch. ``max_batches`` stops after that many batches were
+        admitted, for a caller that executes a few at a time.
+
+        Raises:
+            PolicyStallError: Nothing was admitted, nothing is running, and some ready op
+                could have started alone.
         """
         if max_batches is not None and max_batches < 1:
             raise ValueError("max_batches must be at least 1")
         admitted: list[Batch] = []
-        for modes in self._mode_phases():
-            view = Context(self, now, max_batches=max_batches, modes=modes)
-            try:
-                proposed = list(policy.select(view))
-            finally:
-                self.rollback()
-            for batch in proposed:
-                if max_batches is not None and len(admitted) >= max_batches:
+        last_mode = self.last_mode
+        try:
+            for modes in self._mode_phases():
+                view = Context(self, now, max_batches=max_batches, modes=modes)
+                for proposal in policy.select(view):
+                    if modes is None or proposal.mode in modes:
+                        self._admit_proposal(proposal, now, max_batches, admitted)
+                if admitted:
                     break
-                if modes is not None and batch.mode not in modes:
-                    continue
-                try:
-                    self.admit(batch, now)
-                except AdmissionError:
-                    continue
-                admitted.append(self._running[batch.batch_id].batch)
-            if admitted:
-                break
+        except BaseException:
+            # The caller never learns of what this dispatch admitted (an interrupt included):
+            # undo all of it.
+            for batch in reversed(admitted):
+                self.cancel(batch.batch_id, now)
+                self._used_batch_ids.discard(batch.batch_id)
+            self.last_mode = last_mode
+            raise
         if not admitted and self.in_flight == 0 and self._ready and self.has_admissible(now):
             raise PolicyStallError(
                 f"policy {type(policy).__name__} chose nothing at t={now} while "
@@ -1092,19 +903,25 @@ class Engine:
             )
         return admitted
 
+    def _admit_proposal(
+        self, proposal: Batch, now: float, max_batches: int | None, admitted: list[Batch]
+    ) -> None:
+        """Admit as much of ``proposal`` as can start now, in batches, onto ``admitted``."""
+        batch_id, pending = proposal.batch_id, list(proposal.ops)
+        while pending and (max_batches is None or len(admitted) < max_batches):
+            if not batch_id or batch_id in self._used_batch_ids:
+                batch_id = self.new_batch_id()
+            candidate, _ = self._check(pending, batch_id, proposal.mode, now, strict=False)
+            if not candidate.ops:
+                return
+            self._start(candidate, now)
+            admitted.append(self._running[batch_id].batch)
+            done = candidate.ids | candidate.refused
+            pending, batch_id = [op for op in pending if op.op_id not in done], ""
+
     def running_modes(self) -> frozenset[str]:
         """Modes of the batches in their hardware phase."""
         return frozenset(running.batch.mode for running in self._running.values())
-
-    def serial_mode_conflict(self, mode: str, tx: _Tx) -> bool:
-        """Whether ``serial_modes`` keeps a new batch of ``mode`` from starting: a running
-        batch, one the open selection placed, or one ``tx`` placed has another mode."""
-        if not self.serial_modes:
-            return False
-        if any(running.batch.mode != mode for running in self._running.values()):
-            return True
-        selection = self._tx.slots if self._tx is not None and self._tx is not tx else ()
-        return any(slot.mode != mode for slot in (*tx.slots, *selection))
 
     def _mode_phases(self) -> list[frozenset[str] | None]:
         """The modes a dispatch offers the policy, in turn, until one admits a batch
@@ -1112,7 +929,7 @@ class Engine:
 
         With ``serial_modes`` each phase offers one mode: the running one while a batch
         runs (another would wait for it anyway, holding capacity it could use); else the
-        last mode, then every other mode with startable ops in plan order. A mode is left
+        last mode, then every other mode with ready ops in plan order. A mode is left
         only when none of its ops can start, so a chain of modes never waits on a mode with
         nothing left to run.
         """
@@ -1122,10 +939,10 @@ class Engine:
         if running:
             # One mode at most: admission refuses a second next to a running one.
             return [frozenset({mode}) for mode in sorted(running)]
-        modes = list(dict.fromkeys(op.mode for op in self.startable_ops()))
-        if self._last_mode in modes:
-            modes.remove(self._last_mode)
-            modes.insert(0, self._last_mode)
+        modes = list(dict.fromkeys(op.mode for op in self.ready_ops()))
+        if self.last_mode in modes:
+            modes.remove(self.last_mode)
+            modes.insert(0, self.last_mode)
         return [frozenset({mode}) for mode in modes] or [None]
 
     def _release(self, holder: str, started: float, now: float) -> None:
@@ -1175,8 +992,6 @@ class Engine:
         if unknown:
             raise ValueError(f"batch {batch_id!r} has no ops {unknown}")
         del self._running[batch_id]
-        del self._running_holders[running.holder]
-        self._wake(running.holder)
         for op in batch.ops:
             self.active.remove(op.op_id)
         self._release(running.holder, running.started, now)
@@ -1265,8 +1080,6 @@ class Engine:
         cannot keep a batch cycling.
         """
         running = self._running.pop(batch_id)
-        del self._running_holders[running.holder]
-        self._wake(running.holder)
         for op in running.batch.ops:
             self.active.remove(op.op_id)
         self.tracker.release(running.holder)
@@ -1285,7 +1098,6 @@ class Engine:
     def release_quarantine(self, resource: str, now: float) -> None:
         """Operator action: the device behind ``resource`` was checked and may be used again."""
         self.tracker.quarantined.discard(resource)
-        self._wake(QUARANTINE)
         self.events.append(now, "release_quarantine", detail=resource)
         self.revision += 1
 
@@ -1300,7 +1112,6 @@ class Engine:
             self._ready[op_id] = None
         else:
             self._ready.pop(op_id, None)
-            self._unblock(op_id)
 
     def _satisfies(self, pred: _OpState) -> bool:
         if pred.unstored:
@@ -1317,8 +1128,6 @@ class Engine:
 
     def _close(self, state: _OpState, status: OpStatus) -> None:
         self._set(state, status)
-        rank = self._step_rank[state.op.step_id]
-        self._open_in_step[rank] -= 1
         if status in UNSUCCESSFUL:
             self._unsuccessful.append(state.op.op_id)
 

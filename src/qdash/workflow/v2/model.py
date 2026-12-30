@@ -775,20 +775,6 @@ class HardwareProfile:
             claims.append(Claim(HOST_LAYOUT, mode=None))
         return tuple(claims)
 
-    def min_host_claims(self) -> tuple[Claim, ...] | None:
-        """Host claims that *every* hardware op makes at least, or ``None`` if unknown.
-
-        The engine stops scanning candidates once one of these no longer fits. The default
-        :meth:`host_claims` charges per target, so one target is a true floor; a subclass that
-        overrides :meth:`host_claims` gets ``None`` until it declares its own floor here.
-        """
-        overridden = any(
-            "host_claims" in vars(cls) for cls in type(self).__mro__ if cls is not HardwareProfile
-        )
-        if overridden:
-            return None
-        return self.host_claims(TaskRun("floor", "floor", "floor", "floor", ("0",)))
-
     def _stage(self, stage: str, targets: int) -> float:
         return self.stage_fixed_s.get(stage, 0.0) + targets * self.stage_per_target_s.get(
             stage, 0.0

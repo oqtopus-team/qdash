@@ -44,11 +44,11 @@ from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecor
 from qdash.workflow.engine.task.types import TaskPersistenceError
 from qdash.workflow.engine.worker_pool import WorkerPool
 from qdash.workflow.v2 import (
+    BatchPolicy,
     Engine,
     HardwareProfile,
     ParamStore,
     TargetId,
-    WavefrontPolicy,
     device_from_backend,
 )
 from qdash.workflow.v2.adapter import output_refs
@@ -473,7 +473,7 @@ class V2ExecutionSession:
             backend, qid_to_mux or {}, couplings=couplings, chip_id=chip_id
         )
         self.profile = profile or HardwareProfile("conservative")
-        self.policy: Policy = policy or WavefrontPolicy()
+        self.policy: Policy = policy or BatchPolicy()
         self.crosstalk = crosstalk
         self.max_workers = max_workers
         self.executor = executor

@@ -9,6 +9,7 @@ import numpy as np
 
 from qdash.workflow.v2.engine import OpOutcome
 from qdash.workflow.v2.model import Claim, Device, HardwareProfile, ResourceSpec, TaskRun
+from qdash.workflow.v2.policy import fused
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -116,17 +117,19 @@ class RandomPolicy:
         self._rng = np.random.default_rng(seed)
 
     def select(self, view: Context) -> tuple[Any, ...]:
-        tx = view.begin()
         candidates = list(view.ready)
         self._rng.shuffle(candidates)
-        for candidate in candidates:
-            if self._rng.random() < 0.6:
-                tx.add(candidate, fuse=bool(self._rng.random() < 0.5))
-        if not len(tx) and view.in_flight == 0:
-            for candidate in candidates:
-                if tx.add(candidate):
-                    break
-        return tx.batches()
+        chosen = [op for op in candidates if self._rng.random() < 0.6]
+        if bool(self._rng.random() < 0.5):
+            proposed = list(fused(view, chosen))
+        else:
+            proposed = [view.batch((op,)) for op in chosen]
+        if view.in_flight == 0 and not any(view.can_admit(batch) for batch in proposed):
+            # Nothing chosen can start and nothing runs: add the first candidate that can.
+            alone = (view.batch((op,)) for op in candidates)
+            first = next((batch for batch in alone if view.can_admit(batch)), None)
+            proposed += [] if first is None else [first]
+        return tuple(proposed)
 
 
 class NothingPolicy:

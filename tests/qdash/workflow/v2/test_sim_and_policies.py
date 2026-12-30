@@ -11,14 +11,7 @@ from typing_extensions import override
 from qdash.workflow.v2.crosstalk import DistanceRule
 from qdash.workflow.v2.model import HOST_MEMORY, TaskRun
 from qdash.workflow.v2.plan import PlanBuilder, TaskCall, TaskSpec
-from qdash.workflow.v2.policy import (
-    BatchPolicy,
-    Context,
-    PriorityPolicy,
-    SerialPolicy,
-    StepPolicy,
-    WavefrontPolicy,
-)
+from qdash.workflow.v2.policy import BatchPolicy, Context, SerialPolicy
 
 from ._sim import (
     SimConfig,
@@ -34,6 +27,7 @@ from ._sim import (
     square_lattice_adjacency,
     synthetic_device,
 )
+from ._sim_policies import PriorityPolicy, StepPolicy, WavefrontPolicy, estimate_s
 from .v2_helpers import hashed_value, line_device, op, profile
 
 HETEROGENEOUS = SimConfig(
@@ -180,7 +174,7 @@ def test_rank_policy_is_a_ten_line_extension_point():
     class ShortestFirst(PriorityPolicy):
         @override
         def rank(self, op: TaskRun, view: Context) -> tuple[Any, ...]:
-            return (view.estimate_s(op), view.index(op))
+            return (estimate_s(view.engine, op), view.engine.index(op.op_id))
 
     device = synthetic_device(16)
     plan = heterogeneous_workload(device, ttl_s=None)

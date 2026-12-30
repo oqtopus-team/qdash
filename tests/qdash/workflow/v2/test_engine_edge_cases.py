@@ -139,13 +139,12 @@ def drive(engine: Engine, outputs: Mapping[str, Mapping[Any, Any]]) -> list[set[
     return rounds
 
 
-@pytest.mark.parametrize("fast", [True, False])
-def test_refresh_respects_transitive_ancestors_of_pinned_ops(fast):
+def test_refresh_respects_transitive_ancestors_of_pinned_ops():
     x, y, z = ("0", "x"), ("0", "y"), ("0", "z")
     a = op("a", ["0"], writes=[x, y])
     b = op("b", ["1"], reads=[x], writes=[x, z])
     d = op("d", ["2"], reads=[z], writes=[y])
-    engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"), fast_paths=fast)
+    engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"))
     engine.submit([a, b, d])
     engine.admit(Batch("ba", (a,)), 0.0)
     assert finish(engine, "a", 1.0, {x: 1.0, y: 1.0})

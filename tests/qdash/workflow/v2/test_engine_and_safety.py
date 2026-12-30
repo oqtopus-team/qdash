@@ -4,10 +4,11 @@ stalls, and randomized conflict-serializability against a serial run."""
 from __future__ import annotations
 
 import math
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
+from typing_extensions import override
 
 from qdash.workflow.v2.engine import (
     AdmissionError,
@@ -16,8 +17,8 @@ from qdash.workflow.v2.engine import (
     PolicyStallError,
     ResourceTracker,
 )
-from qdash.workflow.v2.model import Batch, Claim, ResourceSpec, TaskRun
-from qdash.workflow.v2.policy import BatchPolicy, Context, SerialPolicy
+from qdash.workflow.v2.model import Batch, Claim, HardwareProfile, ResourceSpec, TaskRun
+from qdash.workflow.v2.policy import BatchPolicy, SerialPolicy
 from qdash.workflow.v2.state import ParamStore
 
 from ._sim import SimConfig, Simulator
@@ -30,6 +31,9 @@ from .v2_helpers import (
     op,
     profile,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 def engine_for(ops, *, device=None, prof=None, **kwargs) -> Engine:
@@ -341,16 +345,41 @@ def test_random_schedules_are_conflict_serializable(seed):
     assert metrics.peak_memory_mib <= 600.0
 
 
-def test_probing_inside_a_selection_keeps_the_selection():
-    a, b = op("a", ["0"]), op("b", ["1"])
-    engine = engine_for([a, b])
-    view = Context(engine, 0.0)
-    tx = view.begin()
-    assert tx.add(a)
-    assert view.can_admit(Batch("probe", (b,))).reason == "b: busy:ro:0"
-    assert [batch.op_ids for batch in tx.batches()] == [("a",)]
-    engine.rollback()
-    assert view.can_admit(Batch("probe", (b,)))
+@pytest.mark.parametrize(
+    "later",
+    [Claim("x"), Claim("slots", 1.5), Claim("lo", mode=None)],
+    ids=["contended", "non-integral", "modeless"],
+)
+def test_a_refused_claim_set_holds_nothing_of_its_earlier_claims(later):
+    tracker = ResourceTracker(
+        {
+            "x": ResourceSpec("x"),
+            "slots": ResourceSpec("slots", "count", 2),
+            "mem": ResourceSpec("mem", "budget", 100.0),
+            "lo": ResourceSpec("lo", "mode"),
+        }
+    )
+    tracker.acquire("busy", [Claim("x")])
+    claims = [Claim("slots"), Claim("mem", 60.0), Claim("lo", mode="q"), later]
+    with pytest.raises((AdmissionError, ValueError)):
+        tracker.acquire("h", claims)
+    assert tracker.holders("slots") == tracker.holders("mem") == tracker.holders("lo") == {}
+    assert (tracker.used("slots"), tracker.used("mem"), tracker.mode("lo")) == (0.0, 0.0, None)
+    assert tracker.holder_count == 1
+
+
+def test_a_batch_refused_by_a_later_op_holds_nothing():
+    device = line_device(
+        4, mux_size=1, extra={"slots": ResourceSpec("slots", "count", 2)},
+        drive_extra={str(i): [Claim("slots")] for i in range(4)},
+    )  # fmt: skip
+    a, b, c = op("a", ["0"]), op("b", ["1"]), op("c", ["2"])
+    engine = engine_for([a, b, c], device=device, prof=profile(max_batch_size=4))
+    with pytest.raises(AdmissionError, match="c: capacity:slots"):
+        engine.admit(Batch("abc", (a, b, c)), 0.0)
+    assert engine.tracker.holder_count == 0 and len(engine.active) == 0
+    assert engine.tracker.used("slots") == 0.0
+    assert {engine.status(i) for i in "abc"} == {"ready"}
 
 
 def test_a_read_modify_write_of_several_outputs_keeps_them_all_valid():
@@ -369,3 +398,72 @@ def test_a_read_modify_write_of_several_outputs_keeps_them_all_valid():
         record = store.current(key)
         assert record is not None and record.invalidated_by is None
     assert kernel.can_admit(Batch("b2", (rabi,)), 3.0)
+
+
+def test_a_failing_dispatch_unwinds_what_it_admitted():
+    device = line_device(
+        4,
+        mux_size=1,
+        extra={"slots": ResourceSpec("slots", "count", 4)},
+        drive_extra={"0": [Claim("slots")], "1": [Claim("slots", 1.5)], "2": [Claim("slots")]},
+    )
+    a, b, running = op("a", ["0"]), op("b", ["1"]), op("c", ["2"])
+    engine = engine_for([running, a, b], device=device, prof=profile(max_batch_size=1))
+    engine.admit(Batch("before", (running,)), 0.0)
+    held = engine.tracker.holders("slots")
+    # Batch 1 (op a) is admitted, then op b's malformed claim raises.
+    with pytest.raises(ValueError, match="integral"):
+        engine.dispatch(BatchPolicy(), 0.0)
+    for unwound in ("a", "b"):
+        state = engine.state(unwound)
+        assert state is not None and (state.status, state.attempts) == ("ready", 0)
+    assert engine.status("c") == "running" and engine.tracker.holders("slots") == held
+    assert engine.in_flight == 1 and engine.tracker.holder_count == 1
+    assert [o.op_id for o in engine.active] == ["c"]
+    assert engine.last_mode == "default"
+
+
+class ByTaskOnly(HardwareProfile):
+    """A coarse compatibility key that leaves the mode out."""
+
+    @override
+    def batch_compatibility_key(self, op: TaskRun) -> str:
+        return op.task_name
+
+
+@pytest.mark.parametrize("expired", [False, True], ids=["both-valid", "a-expired"])
+def test_ops_of_two_modes_under_one_key_are_proposed_apart(expired):
+    k = ("0", "k")
+    store = ParamStore()
+    store.commit(k, 1.0, at=0.0, source_op_id="seed", ttl_s=0.5 if expired else None)
+    in_a, in_b = op("x", ["0"], reads=[k], mode="a"), op("y", ["1"], mode="b")
+    engine = Engine(line_device(4, mux_size=1), ByTaskOnly("coarse", max_batch_size=4), store=store)
+    engine.submit([in_a, in_b])
+    admitted = engine.dispatch(BatchPolicy(), 1.0)
+    expected = [("y",)] if expired else [("x",), ("y",)]
+    assert sorted(b.op_ids for b in admitted) == expected
+    assert all(len({o.mode for o in b.ops}) == 1 for b in admitted)
+
+
+class InterruptedOnB(HardwareProfile):
+    """The operator interrupts while op ``b``'s batch is being admitted."""
+
+    @override
+    def estimate_hardware_duration(self, batch: Batch | Sequence[TaskRun]) -> float:
+        ops = batch.ops if isinstance(batch, Batch) else batch
+        if any(o.op_id == "b" for o in ops):
+            raise KeyboardInterrupt
+        return super().estimate_hardware_duration(batch)
+
+
+def test_an_interrupted_dispatch_unwinds_what_it_admitted():
+    a, b = op("a", ["0"]), op("b", ["1"])
+    engine = engine_for([a, b], device=line_device(4, mux_size=1), prof=InterruptedOnB("p"))
+    with pytest.raises(KeyboardInterrupt):
+        engine.dispatch(BatchPolicy(), 0.0)
+    for unwound in ("a", "b"):
+        state = engine.state(unwound)
+        assert state is not None and (state.status, state.attempts) == ("ready", 0)
+    assert engine.in_flight == 0 and engine.tracker.holder_count == 0
+    assert len(engine.active) == 0 and engine.last_mode is None
+    assert [b.op_ids for b in engine.dispatch(SerialPolicy(), 1.0)] == [("a",)]

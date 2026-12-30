@@ -6,7 +6,7 @@ import pytest
 
 from qdash.workflow.v2 import BatchPolicy, Engine
 from qdash.workflow.v2.engine import AdmissionError
-from qdash.workflow.v2.model import Batch
+from qdash.workflow.v2.model import Batch, Claim, ResourceSpec
 from qdash.workflow.v2.policy import Context
 
 from .v2_helpers import RandomPolicy, complete, line_device, op, profile
@@ -135,31 +135,29 @@ def test_direct_admission_refuses_another_mode_while_one_runs(serial: bool) -> N
         assert engine.running_modes() == {"default"}
 
 
-def test_a_selection_cannot_open_a_second_mode_next_to_one_it_placed() -> None:
+class ProposesBothModes:
+    def select(self, view: Context) -> tuple[Batch, ...]:
+        return tuple(view.batch((op,)) for op in view.engine.ready_ops())
+
+
+def test_one_dispatch_never_admits_two_modes_whatever_the_policy_proposes() -> None:
     engine = engine_of(serial=True)
     qubit, cr = op("q0", ["0"]), op("cr", ["1"], task="CR", mode="cr")
     engine.submit([qubit, cr], 0.0)
-    view = Context(engine, 0.0)
-    builder = view.begin()
-
-    assert builder.add(qubit)
-    assert not builder.add(cr)
-    assert not view.can_admit(Batch("b2", (cr,), "cr"))
-    engine.rollback()
+    admitted = engine.dispatch(ProposesBothModes(), 0.0)
+    assert [b.op_ids for b in admitted] == [("q0",)]
+    assert not engine.can_admit(Batch("b2", (cr,), "cr"), 0.0)
 
 
-def test_a_policy_sees_and_places_only_the_modes_on_offer() -> None:
+def test_a_policy_sees_only_the_modes_on_offer() -> None:
     engine = engine_of(serial=True)
     qubit, cr = op("q0", ["0"]), op("cr", ["1"], task="CR", mode="cr")
     engine.submit([qubit, cr], 0.0)
     view = Context(engine, 0.0, modes=frozenset({"cr"}))
 
-    assert view.ready == (cr,) and view.startable == (cr,)
+    assert view.ready == (cr,)
     assert not view.can_admit(Batch("b1", (qubit,), "default"))
-    builder = view.begin()
-    assert not builder.add(qubit)
-    assert builder.add(cr)
-    engine.rollback()
+    assert view.can_admit(Batch("b1", (cr,), "cr"))
 
 
 def test_a_random_policy_one_batch_at_a_time_never_stalls_across_modes() -> None:
@@ -177,3 +175,29 @@ def test_a_random_policy_one_batch_at_a_time_never_stalls_across_modes() -> None
         t += 1.0
 
     assert engine.counts() == {"succeeded": 8}
+
+
+def test_batch_policy_finishes_a_mode_before_switching_and_starves_none() -> None:
+    # Every qubit shares one LO, which serves one mode at a time; the engine itself would
+    # start ops of either mode whenever the LO is free.
+    device = line_device(
+        8,
+        mux_size=1,
+        extra={"lo": ResourceSpec("lo", "mode")},
+        drive_extra={str(i): [Claim("lo")] for i in range(8)},
+    )
+    engine = Engine(device, profile(max_batch_size=4), serial_modes=False)
+    first = [op(f"a{i}", [str(i)], writes=[(str(i), "x")]) for i in range(4)]
+    cross = [op(f"cr{i}", [str(i)], task="CR", mode="cr") for i in range(4, 8)]
+    second = [op(f"b{i}", [str(i)], reads=[(str(i), "x")], task="B") for i in range(4)]
+    engine.submit([*first, *cross, *second], 0.0)
+    modes: list[str] = []
+    t = 0.0
+    while batches := engine.dispatch(BatchPolicy(), t):
+        modes += [batch.mode for batch in batches]
+        finish(engine, batches, t + 1.0)
+        t += 1.0
+    # The second qubit step follows the first in their mode; the cross-resonance work waits
+    # for it, then runs: one switch, nothing left behind.
+    assert modes == ["default", "default", "cr"]
+    assert engine.counts() == {"succeeded": 12}

@@ -28,13 +28,7 @@ from qdash.workflow.v2.model import (
     TaskRun,
 )
 from qdash.workflow.v2.plan import TaskCall, TaskSpec
-from qdash.workflow.v2.policy import (
-    BatchPolicy,
-    Context,
-    SerialPolicy,
-    StepPolicy,
-    WavefrontPolicy,
-)
+from qdash.workflow.v2.policy import BatchPolicy, Context, SerialPolicy
 from qdash.workflow.v2.state import ParamStore, ParamStoreView
 
 from ._sim import (
@@ -45,6 +39,7 @@ from ._sim import (
     quel3_profile,
     synthetic_device,
 )
+from ._sim_policies import StepPolicy, WavefrontPolicy
 from .v2_helpers import RandomPolicy, complete, line_device, op, profile
 
 if TYPE_CHECKING:
@@ -65,15 +60,11 @@ def finish(engine: Engine, batch: Batch, now: float, outputs: dict[Any, Any] | N
     complete(engine, batch, now, {only.op_id: outputs or {}})
 
 
-def test_b1_rollback_of_generated_ids_never_releases_a_running_batch():
+def test_b1_generated_ids_never_reuse_a_running_batch():
     a, b, c = op("a", ["0"]), op("b", ["2"]), op("c", ["0"])
     engine = engine_for([a, b, c])
     engine.admit(Batch("b1", (a,)), 0.0)
-    view = Context(engine, 0.0)
-    tx = view.begin()
-    assert tx.add(b)
-    assert tx.batches()[0].batch_id != "b1"
-    engine.rollback()
+    assert Context(engine, 0.0).batch((b,)).batch_id != "b1"
     assert engine.can_admit(Batch("probe", (c,)), 0.0).reason == "c: busy:drive:0"
     assert engine.tracker.holders("drive:0")
 
@@ -132,10 +123,7 @@ def test_b2_crosstalk_exception_leaves_no_claims():
 
     class AddsBoth:
         def select(self, view: Context) -> tuple[Batch, ...]:
-            tx = view.begin()
-            tx.add(a)
-            tx.add(b)
-            return tx.batches()
+            return (view.batch((a, b)),)
 
     with pytest.raises(RuntimeError, match="model failure"):
         engine.dispatch(AddsBoth(), 0.0)
@@ -143,30 +131,11 @@ def test_b2_crosstalk_exception_leaves_no_claims():
     assert len(engine.active) == 0
 
 
-def test_b2_closed_selection_refuses_placements():
-    a, b = op("a", ["0"]), op("b", ["1"])
-    engine = engine_for([a, b])
-    view = Context(engine, 0.0)
-    stale = view.begin()
-    view.begin()
-    with pytest.raises(RuntimeError, match="closed"):
-        stale.add(a)
-    engine.rollback()
-    with pytest.raises(RuntimeError, match="closed"):
-        stale.add(b)
-    assert engine.tracker.holders("drive:0") == {}
-
-
-def test_b2_probes_and_rollbacks_never_move_peak():
+def test_b2_probes_never_move_peak():
     ops = [op(str(i), [str(i)]) for i in range(3)]
     prof = profile(max_batch_size=4, memory_mib_per_target=100.0, memory_budget_mib=1000.0)
     engine = engine_for(ops, prof=prof)
     assert engine.can_admit(Batch("p", tuple(ops)), 0.0)
-    view = Context(engine, 0.0)
-    tx = view.begin()
-    for candidate in ops:
-        assert tx.add(candidate)
-    engine.rollback()
     assert engine.tracker.peak.get(HOST_MEMORY, 0.0) == 0.0
     engine.admit(Batch("real", (ops[0],)), 0.0)
     assert engine.tracker.peak[HOST_MEMORY] == 100.0
@@ -306,18 +275,14 @@ class PerTaskMemory(HardwareProfile):
         return (Claim(HOST_MEMORY, 10.0 if op.task_name == "Small" else 150.0),)
 
 
-def test_i1_custom_host_costs_disable_the_saturation_shortcut():
+def test_i1_custom_host_costs_are_charged_per_op():
     prof = PerTaskMemory("custom", memory_budget_mib=200.0, max_batch_size=1)
-    assert prof.min_host_claims() is None
     big, small = op("big", ["0"], task="Big"), op("small", ["1"], task="Small")
     engine = engine_for([big, small], prof=prof)
-    assert engine.host_floor == ()
     engine.admit(Batch("b1", (big,)), 0.0)
     admitted = engine.dispatch(BatchPolicy(), 0.0)
     assert [b.op_ids for b in admitted] == [("small",)]
-    floor = quel3_profile().min_host_claims()
-    assert floor is not None
-    assert {c.resource for c in floor} >= {HOST_MEMORY}
+    assert engine.tracker.used(HOST_MEMORY) == 160.0
 
 
 def test_i2_claims_are_fixed_at_submit():
@@ -334,7 +299,7 @@ def test_i2_claims_are_fixed_at_submit():
     assert engine.tracker.used(HOST_MEMORY) == 50.0
 
 
-def test_i2_wakeup_clears_every_waiter_entry_of_an_op():
+def test_i2_an_op_refused_for_capacity_starts_once_a_holder_completes():
     device = line_device(
         4,
         mux_size=1,
@@ -345,11 +310,8 @@ def test_i2_wakeup_clears_every_waiter_entry_of_an_op():
     engine = engine_for(ops, device=device)
     engine.admit(Batch("b0", (ops[0],)), 0.0)
     engine.admit(Batch("b1", (ops[1],)), 0.0)
-    assert not engine.can_admit(Batch("b2", (ops[2],)), 0.0)
-    assert engine.is_memo_blocked("2")
+    assert engine.can_admit(Batch("b2", (ops[2],)), 0.0).reason == "2: capacity:awg"
     engine.complete_batch("b0", {"0": OpOutcome("succeeded")}, 1.0)
-    assert not engine.is_memo_blocked("2")
-    assert not any("2" in waiting for waiting in engine._waiters.values())
     assert engine.can_admit(Batch("b3", (ops[2],)), 1.0)
 
 
@@ -469,7 +431,7 @@ def _differential_ops(seed: int) -> list[TaskRun]:
 
 
 @pytest.mark.parametrize("seed", range(30))
-def test_fast_paths_match_the_reference_engine(seed):
+def test_every_policy_replays_a_faulty_run_identically(seed):
     device = synthetic_device(32)
     prof = replace(quel3_profile(), memory_budget_mib=600.0, max_acquire_targets=6)
     config = SimConfig(
@@ -487,14 +449,12 @@ def test_fast_paths_match_the_reference_engine(seed):
         lambda: RandomPolicy(seed),
     ]
     for make_policy in policies:
-        runs = [
-            Simulator(device, prof, make_policy(), config=config, fast_paths=fast).run(ops)
-            for fast in (True, False)
-        ]
-        fast, reference = runs
-        assert fast.event_digest == reference.event_digest
-        assert fast.final_values == reference.final_values
-        assert fast.status_counts == reference.status_counts
+        first, again = (
+            Simulator(device, prof, make_policy(), config=config).run(ops) for _ in range(2)
+        )
+        assert first.event_digest == again.event_digest
+        assert first.final_values == again.final_values
+        assert first.status_counts == again.status_counts
 
 
 def test_r1_empty_mux_wiring_runs_alone_and_quarantines_the_chip():
@@ -680,12 +640,12 @@ def test_r8_ttls_must_be_finite_and_positive(ttl):
 
 
 @pytest.mark.parametrize("policy", [WavefrontPolicy, BatchPolicy, StepPolicy])
-def test_feasible_workload_completes_in_both_engine_modes(policy):
+def test_feasible_workload_completes_and_replays(policy):
     device = synthetic_device(32)
     plan = heterogeneous_workload(device, ttl_s=None)
     digests = set()
-    for fast in (True, False):
-        sim = Simulator(device, quel3_profile(), policy(), fast_paths=fast)
+    for _ in range(2):
+        sim = Simulator(device, quel3_profile(), policy())
         metrics = sim.run(plan.ops, plan.writes)
         assert metrics.status_counts == {"succeeded": len(plan.ops)}
         assert metrics.t_ready_s is not None
