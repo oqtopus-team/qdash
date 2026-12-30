@@ -6,7 +6,7 @@ import pytest
 
 from qdash.workflow.v2 import StepPlanInput, TaskCall, TaskRun, plan_from_calls, plan_from_steps
 
-from .test_runner import REGISTRY, FakeBackend
+from .fakes import REGISTRY, FakeBackend
 
 QUBITS = ("0", "1", "2", "3")
 

@@ -17,9 +17,9 @@ from qdash.workflow.v2.engine import (
 )
 from qdash.workflow.v2.model import Batch, Claim, ResourceSpec, TaskRun
 from qdash.workflow.v2.policy import BatchPolicy, Context, SerialPolicy
-from qdash.workflow.v2.sim import SimConfig, Simulator
 from qdash.workflow.v2.state import ParamStore
 
+from ._sim import SimConfig, Simulator
 from .v2_helpers import (
     NothingPolicy,
     RandomPolicy,

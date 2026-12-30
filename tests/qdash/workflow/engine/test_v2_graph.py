@@ -16,7 +16,7 @@ from qdash.workflow.engine.v2_graph import (
 )
 from qdash.workflow.v2 import BatchPolicy, HardwareProfile, TaskCall
 
-from ..v2.test_runner import FREQ, REGISTRY, CheckFreq, FakeBackend
+from ..v2.fakes import FREQ, REGISTRY, CheckFreq, FakeBackend
 from .test_v2_bridge import (
     TASKS,
     Recording,

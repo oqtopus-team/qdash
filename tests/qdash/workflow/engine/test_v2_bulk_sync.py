@@ -14,7 +14,7 @@ from qdash.repository.calibration_state import (
 )
 from qdash.workflow.v2 import BatchPolicy, Device, HardwareProfile, TaskCall
 
-from ..v2.test_runner import FREQ
+from ..v2.fakes import FREQ
 from .test_v2_bridge import CHIP, PROJECT, disjoint_device, execution, plan_of, session
 
 if TYPE_CHECKING:

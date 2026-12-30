@@ -74,7 +74,6 @@ if TYPE_CHECKING:
         CrosstalkRule,
         Device,
         Policy,
-        TaskResultProvider,
         TaskRun,
     )
     from qdash.workflow.v2.model import Batch, ParamKey
@@ -86,6 +85,7 @@ __all__ = [
     "SessionFreshness",
     "SessionReusePolicy",
     "StoreCalibrationDataProvider",
+    "TaskResultProvider",
     "V2ExecutionSession",
     "V2RunSummary",
     "validate_plan",
@@ -120,6 +120,13 @@ def _same(left: Any, right: Any) -> bool:
 
 
 # --- What tasks read ---------------------------------------------------------------
+
+
+class TaskResultProvider(Protocol):
+    """Where the recorded input and run parameters of earlier measurements come from,
+    by task-result ID (a database, for QDash); asked only for the IDs a task looks up."""
+
+    def get_task_result_parameters(self, task_id: str) -> TaskResultParameters | None: ...
 
 
 class StoredTaskResult(Protocol):

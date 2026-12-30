@@ -4,7 +4,8 @@
 :class:`~qdash.workflow.v2.policy.Policy` a live run uses; only time, durations, faults and
 measured values are synthetic. There is no second scheduler to drift out of sync.
 
-Run ``python -m qdash.workflow.v2.sim --sizes 64 144 1024`` for a policy comparison table.
+Run ``uv run python -m tests.qdash.workflow.v2._sim --sizes 64 144 1024`` from the repository
+root for a policy comparison table.
 """
 
 from __future__ import annotations

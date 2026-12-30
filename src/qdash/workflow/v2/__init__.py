@@ -1,13 +1,19 @@
-"""Workflow Core V2: plan calibrations, schedule them safely, and run or simulate them.
+"""Workflow Core V2: plan calibrations and schedule them safely.
 
 The core stays at the QDash orchestration layer. A backend says how the chip is wired
 (:class:`Device`) and what its hardware can do (:class:`HardwareProfile`); QDash decides
 which task runs go together, in what order, whether running them is safe, and which
 calibration values are valid. Nothing here imports Prefect, MongoDB, or a backend plugin.
 
+This package is the pure scheduling core. It decides; it never measures. The production
+driver is :class:`qdash.workflow.engine.v2_bridge.V2ExecutionSession`, which runs the
+batches the engine admits on V1's task runner and persists their results:
+
 ```python
 plan = plan_from_calls(["0", "1"], calls, registry, backend=backend)
-summary = Runner(device_from_backend(backend, qid_to_mux), backend, registry).run(plan)
+engine = Engine(device_from_backend(backend, qid_to_mux), profile, store=ParamStore())
+engine.submit(plan.ops, now)
+batches = engine.dispatch(BatchPolicy(), now)  # then finish_hardware, analyze, commit
 ```
 
 Modules, in reading order:
@@ -19,9 +25,6 @@ Modules, in reading order:
 * :mod:`~qdash.workflow.v2.engine`: the engine, the only authority on what starts.
 * :mod:`~qdash.workflow.v2.policy`: policies that propose batches to the engine.
 * :mod:`~qdash.workflow.v2.adapter`: plugin ``BaseTask``/``BaseBackend``/``TaskCall`` to V2.
-* :mod:`~qdash.workflow.v2.runner`: run a plan on a real backend.
-* :mod:`~qdash.workflow.v2.sim`: the same engine on a virtual clock, with synthetic chips
-  (imported on its own, as ``qdash.workflow.v2.sim``).
 
 Plumbing types (resource tracking, event logs, dependency tracking, feasibility reports)
 stay importable from their modules.
@@ -47,19 +50,11 @@ from qdash.workflow.v2.policy import (
     StepPolicy,
     WavefrontPolicy,
 )
-from qdash.workflow.v2.runner import (
-    CommitSink,
-    Runner,
-    RunObserver,
-    RunSummary,
-    TaskResultProvider,
-)
 from qdash.workflow.v2.state import ParamStore, task_id_of
 
 __all__ = [
     "BatchPolicy",
     "CalibrationPlan",
-    "CommitSink",
     "Context",
     "CrosstalkBudget",
     "CrosstalkRule",
@@ -72,15 +67,11 @@ __all__ = [
     "PlanBuilder",
     "Policy",
     "PriorityPolicy",
-    "RunObserver",
-    "RunSummary",
-    "Runner",
     "SerialPolicy",
     "StepPlanInput",
     "StepPolicy",
     "TargetId",
     "TaskCall",
-    "TaskResultProvider",
     "TaskRun",
     "TaskSpec",
     "WavefrontPolicy",

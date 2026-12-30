@@ -19,7 +19,8 @@ from qdash.workflow.v2.policy import (
     StepPolicy,
     WavefrontPolicy,
 )
-from qdash.workflow.v2.sim import (
+
+from ._sim import (
     SimConfig,
     Simulator,
     cross_region_couplings,
@@ -33,7 +34,6 @@ from qdash.workflow.v2.sim import (
     square_lattice_adjacency,
     synthetic_device,
 )
-
 from .v2_helpers import hashed_value, line_device, op, profile
 
 HETEROGENEOUS = SimConfig(

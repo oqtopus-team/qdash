@@ -36,7 +36,9 @@ from qdash.workflow.v2.policy import (
     StepPolicy,
     WavefrontPolicy,
 )
-from qdash.workflow.v2.sim import (
+from qdash.workflow.v2.state import ParamStore, ParamStoreView
+
+from ._sim import (
     SimConfig,
     Simulator,
     device_couplings,
@@ -44,8 +46,6 @@ from qdash.workflow.v2.sim import (
     quel3_profile,
     synthetic_device,
 )
-from qdash.workflow.v2.state import ParamStore, ParamStoreView
-
 from .v2_helpers import RandomPolicy, line_device, op, profile
 
 if TYPE_CHECKING:

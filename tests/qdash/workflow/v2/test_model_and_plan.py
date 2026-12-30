@@ -54,7 +54,7 @@ SPECS = (
 
 def test_v2_core_imports_no_runtime_coupling():
     scanned = sorted(V2_SOURCES.rglob("*.py"))
-    assert {"adapter.py", "runner.py", "engine.py"} <= {p.name for p in scanned}
+    assert {"adapter.py", "engine.py", "policy.py"} <= {p.name for p in scanned}
     for path in scanned:
         tree = ast.parse(path.read_text())
         for node in ast.walk(tree):

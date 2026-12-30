@@ -66,7 +66,7 @@ from qdash.workflow.v2 import (
 )
 from qdash.workflow.v2.model import Claim, ResourceSpec
 
-from ..v2.test_runner import (
+from ..v2.fakes import (
     FREQ,
     QID_TO_MUX,
     REGISTRY,
