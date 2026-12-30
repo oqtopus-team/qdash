@@ -13,7 +13,6 @@ from qdash_qubex.tasks.cw.check_qubit_frequency_window import CheckQubitFrequenc
 from qdash_qubex.tasks.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy
 from qdash_qubex.tasks.one_qubit_coarse._adaptive_chevron import ChevronInputs
 from qdash_qubex.tasks.one_qubit_coarse.check_adaptive_chevron import CheckAdaptiveChevron
-from qdash_qubex.tasks.one_qubit_coarse.check_chevron import CheckChevron
 
 if TYPE_CHECKING:
     from qdash_qubex.backend import QubexBackend
@@ -51,17 +50,6 @@ def _record_overrides(monkeypatch: pytest.MonkeyPatch, task: QubexTask) -> list[
 def _set_inputs(task: QubexTask, **values: float) -> None:
     for name, value in values.items():
         task.input_parameters[name] = InputParameterModel(value=value)
-
-
-def _chevron(task: QubexTask, backend: "QubexBackend") -> None:
-    _set_inputs(
-        task,
-        control_frequency=5.0,
-        readout_frequency=6.5,
-        readout_amplitude=0.1,
-        control_amplitude=0.2,
-    )
-    task.run(backend, "0")
 
 
 def _adaptive_chevron(task: QubexTask, backend: "QubexBackend") -> None:
@@ -102,7 +90,6 @@ def _spectroscopy_batch(task: QubexTask, backend: "QubexBackend") -> None:
 @pytest.mark.parametrize(
     ("task_type", "invoke"),
     [
-        (CheckChevron, _chevron),
         (CheckAdaptiveChevron, _adaptive_chevron),
         (CheckAdaptiveChevron, _adaptive_chevron_single),
         (CheckQubitFrequencyWindow, _readout_frequency_run),
@@ -110,7 +97,6 @@ def _spectroscopy_batch(task: QubexTask, backend: "QubexBackend") -> None:
         (CheckQubitSpectroscopy, _spectroscopy_batch),
     ],
     ids=[
-        "chevron",
         "adaptive-chevron",
         "adaptive-chevron-batch-single",
         "frequency-window",

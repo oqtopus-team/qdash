@@ -3,6 +3,7 @@
 from contextlib import nullcontext
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import MagicMock
 
 import numpy as np
 import plotly.graph_objects as go
@@ -86,6 +87,36 @@ def test_check_chevron_run_executes_one_fixed_grid_sweep(monkeypatch) -> None:
     assert captured["shot_interval"] == 153600.0
     assert captured["plot"] is False
     assert captured["save_image"] is False
+
+
+def test_check_chevron_run_does_not_reconfigure_backend_settings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Reconfiguring the readout port would shift the readout phase of the whole MUX."""
+
+    class _HardwareExperiment(_DummyExperiment):
+        def __init__(self) -> None:
+            super().__init__()
+            self.ctx = MagicMock()
+            self.system_manager = MagicMock()
+
+    task = _configured_task()
+    experiment = _HardwareExperiment()
+    estimate = MagicMock()
+    monkeypatch.setattr(task, "get_experiment", lambda _backend: experiment)
+    monkeypatch.setattr(task, "get_resonator_label", lambda _backend, _qid: "RES0")
+    monkeypatch.setattr(task, "save_calibration", lambda _backend: None)
+    monkeypatch.setattr(
+        "qdash_qubex.tasks.one_qubit_coarse.check_chevron.estimate_qubit_frequency_from_chevron",
+        estimate,
+    )
+
+    task.run(backend=cast("QubexBackend", object()), qid="0")
+
+    estimate.assert_called_once()
+    experiment.system_manager.modified_backend_settings.assert_not_called()
+    assert experiment.modified_frequency_calls == [{"Q00": 4.25, "RES0": 6.1}]
+    assert experiment.params.readout_amplitude["Q00"] == 0.0
 
 
 def test_check_chevron_postprocess_extracts_frequency_and_figures(monkeypatch) -> None:
