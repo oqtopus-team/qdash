@@ -45,11 +45,17 @@ class BatchBuilder:
     """Ops a policy has placed so far, grouped into batches; nothing is admitted yet."""
 
     def __init__(
-        self, tx: _Tx, profile: HardwareProfile, *, max_batches: int | None = None
+        self,
+        tx: _Tx,
+        profile: HardwareProfile,
+        *,
+        max_batches: int | None = None,
+        modes: frozenset[str] | None = None,
     ) -> None:
         self._tx = tx
         self._profile = profile
         self._max_batches = max_batches
+        self._modes = modes
         self._open: dict[str, list[_Slot]] = {}
 
     def _may_open(self) -> bool:
@@ -59,12 +65,14 @@ class BatchBuilder:
         """Place ``op``, into a compatible open batch when ``fuse``; ``False`` if it cannot
         start now next to what is running and what was placed before it.
 
-        No new batch is opened once the caller's ``max_batches`` are open: the caller
-        would not take it.
+        No new batch is opened once the caller's ``max_batches`` are open, and no op of a
+        mode the decision does not offer is placed: the caller would not take either.
 
         Raises :class:`RuntimeError` once the transaction is closed (a later
         :meth:`Context.begin`, or the end of the policy's turn).
         """
+        if self._modes is not None and op.mode not in self._modes:
+            return False
         key = self._profile.batch_compatibility_key(op)
         if fuse and self._profile.supports_batching:
             for slot in self._open.get(key, ()):
@@ -106,18 +114,31 @@ class BatchBuilder:
 class Context:
     """Read-only snapshot of the engine at ``now`` for one policy decision."""
 
-    def __init__(self, engine: Engine, now: float, *, max_batches: int | None = None) -> None:
+    def __init__(
+        self,
+        engine: Engine,
+        now: float,
+        *,
+        max_batches: int | None = None,
+        modes: frozenset[str] | None = None,
+    ) -> None:
         self._engine = engine
         self.now = now
         self.max_batches = max_batches
         """How many batches the caller will take from this decision (``None``: all)."""
+        self.modes = modes
+        """The modes the engine will start ops of in this decision (``None``: any)."""
         self._ready: tuple[TaskRun, ...] | None = None
 
     @property
     def ready(self) -> tuple[TaskRun, ...]:
-        """Ops whose predecessors are done, in canonical (submission) order."""
+        """Ops whose predecessors are done, of the modes on offer, in canonical
+        (submission) order."""
         if self._ready is None:
-            self._ready = self._engine.ready_ops()
+            ops = self._engine.ready_ops()
+            if self.modes is not None:
+                ops = tuple(op for op in ops if op.mode in self.modes)
+            self._ready = ops
         return self._ready
 
     @property
@@ -125,9 +146,12 @@ class Context:
         """Ready ops minus those a running batch is known to block, in canonical order.
 
         A policy loses nothing by considering only these: the engine would reject the others
-        until the blocking batch finishes.
+        until the blocking batch finishes, and ops of a mode it does not start now.
         """
-        return self._engine.startable_ops()
+        ops = self._engine.startable_ops()
+        if self.modes is None:
+            return ops
+        return tuple(op for op in ops if op.mode in self.modes)
 
     @property
     def profile(self) -> HardwareProfile:
@@ -175,13 +199,16 @@ class Context:
 
     def can_admit(self, batch: Batch) -> Admission:
         """Whether ``batch`` could start next to the running batches and to what the open
-        selection has placed so far."""
-        return self._engine.can_admit(batch, self.now)
+        selection has placed so far, in a mode on offer."""
+        return self._engine.can_admit(batch, self.now, modes=self.modes)
 
     def begin(self) -> BatchBuilder:
         """Start placing ops; a new transaction discards the previous one."""
         return BatchBuilder(
-            self._engine.begin(self.now), self._engine.profile, max_batches=self.max_batches
+            self._engine.begin(self.now),
+            self._engine.profile,
+            max_batches=self.max_batches,
+            modes=self.modes,
         )
 
 

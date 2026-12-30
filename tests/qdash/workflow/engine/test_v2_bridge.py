@@ -1446,6 +1446,40 @@ def test_r4_b3_a_hardware_setting_changed_while_queued_recreates(tmp_path: Path)
     assert running.freshness.active == requested[0] and not running.freshness.spoiled
 
 
+def test_a_setting_changed_before_its_target_is_dispatched_recreates_then(tmp_path: Path):
+    store, backend = calibration(q0=5.0, q2=5.0), Recording()
+    change = write_once(store, "2", "control_frequency", 7.0)
+
+    class ChangesAnotherTarget(CheckFreq):
+        """Someone retunes qubit 2 while qubit 0 is measured."""
+
+        name = "ChangesAnotherTarget"
+
+        @override
+        def run(self, backend: BaseBackend, qid: str) -> RunResult:
+            change()
+            return super().run(backend, qid)
+
+    TASKS["ChangesAnotherTarget"] = ChangesAnotherTarget
+    requested: list[SessionFingerprint] = []
+    running, _ = session(
+        store, tmp_path, backend=backend, session_reuse="safe",
+        recreate=lambda _backend, f: requested.append(f),
+    )  # fmt: skip
+    plan = plan_of(
+        ("f", ["0"], [TaskCall("ChangesAnotherTarget", update_params=False)]),
+        ("a", ["2"], [TaskCall("CheckAmplitude", update_params=False)]),
+    )
+    summary = running.run(plan, execution_record=execution())
+    assert summary.status_counts == {"committed": 2} and summary.batches_executed == 2
+    # Qubit 0's batch reads only its own settings, so it runs; qubit 2's reads the change
+    # when it is dispatched and gets a session set up with it, before any hardware.
+    assert cancels(running) == [] and len(runs(backend)) == 2
+    assert summary.sessions_recreated == 1
+    assert (("2", "control_frequency"), (True, 1)) in requested[0].revisions
+    assert running.freshness.active == requested[0] and not running.freshness.spoiled
+
+
 def test_r4_b3_another_targets_setting_changed_while_recreating_is_seen(tmp_path: Path):
     store, backend = calibration(q0=5.0, q2=5.0, q3=5.0), Recording()
     store.seed(CalibrationTarget(PROJECT, CHIP, "2-3", "coupling"), {})

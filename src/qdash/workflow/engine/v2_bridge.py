@@ -33,6 +33,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 from pydantic import BaseModel
 from typing_extensions import override
 
+from qdash.datamodel.task import CalibDataModel
 from qdash.plugin_sdk import TaskTypes
 from qdash.repository.calibration_state import BulkRevisionReader, CalibrationTarget
 from qdash.workflow.calibtasks import backend_tasks
@@ -611,6 +612,8 @@ class V2ExecutionSession:
             store=self.store,
             crosstalk=self.crosstalk,
             max_events=10_000,
+            # One backend session serves the whole chip in one mode at a time.
+            serial_modes=True,
         )
         engine.tracker.quarantined.update(self.quarantined)
         self.engine = engine
@@ -899,10 +902,16 @@ class _Driver:
         """Prepare ``job`` to measure now: ``True`` to start it, ``False`` when it was
         withdrawn instead, ``None`` to wait for the backend session to be free.
 
-        Its inputs and everything upstream of them are read again from the database;
-        then it gets a fresh session when it needs one, and the database is read again;
-        last, right before measuring, its bound inputs are checked once more, so an input
-        that expired or changed meanwhile never reaches the hardware.
+        Its inputs, everything upstream of them, and the hardware settings of its own
+        targets are read again from the database. A batch that needs a fresh session reads
+        the hardware settings of every target, which the new session is set up with, before
+        and after recreating it. Last, right before measuring, its bound inputs are checked
+        once more, so an input or a setting that expired or changed meanwhile never reaches
+        the hardware.
+
+        Reading every target's settings only around a recreate keeps a dispatch's reads to
+        its own batch: a setting of another target that changes is read, and the session
+        set up again, before the first batch on that target measures.
         """
         engine, session, batch = self.engine, self.session, job.batch
         self._sync_inputs(batch)
@@ -915,11 +924,13 @@ class _Driver:
         else:
             # Spoiled until the new session is up: a failed recreate leaves nothing to reuse.
             freshness.spoil()
+            self._sync_inputs(batch, every_target=True)
+            fingerprint = self._fingerprint(batch)
             session.recreate(session.backend, fingerprint)
             freshness.recreated(fingerprint)
             self.recreated += 1
             # Recreating may have taken a while, or changed the database.
-            self._sync_inputs(batch)
+            self._sync_inputs(batch, every_target=True)
             if self._fingerprint(batch) != fingerprint:
                 # The session was set up with settings changed meanwhile: set it up again.
                 freshness.spoil()
@@ -933,8 +944,16 @@ class _Driver:
         seen = session.last_revisions
         upstream = self._upstream(engine.batch_relevant_reads(batch.batch_id))
         job.expected = tuple(sorted((key, seen.get(key, (False, 0))) for key in upstream))
-        job.expected_hw = tuple((key, seen.get(key, (False, 0))) for key in self.hw_sync_keys)
+        job.expected_hw = tuple(
+            (key, seen.get(key, (False, 0))) for key in sorted(self._hw_keys(batch))
+        )
         return True
+
+    def _hw_keys(self, batch: Batch) -> set[ParamKey]:
+        """The hardware settings of the batch's own targets and their qubits."""
+        sync = self.session.freshness.hardware_sync_params
+        sites = {site for op in batch.ops for site in (*op.sites, *op.qubits)}
+        return {(site, name) for site in sites for name in sync}
 
     def _withdraw_one(self, batch: Batch, *, spend_attempt: bool) -> bool:
         engine = self.engine
@@ -958,16 +977,17 @@ class _Driver:
                 pending.extend(record.dependency_versions)
         return reachable
 
-    def _sync_inputs(self, batch: Batch) -> None:
+    def _sync_inputs(self, batch: Batch, *, every_target: bool = False) -> None:
         """Read from the database the batch's inputs, everything they were computed from,
-        and the hardware settings of every target, so a change anywhere upstream
-        invalidates what the batch would read, and a changed setting the session."""
+        and the hardware settings of its own targets (of every target when
+        ``every_target``), so a change anywhere upstream invalidates what the batch would
+        read, and a changed setting the session."""
         session = self.session
         project_id = session.project_id
         if project_id is None:
             return
         reachable = self._upstream(key for op in batch.ops for key in op.reads)
-        reachable.update(self.hw_sync_keys)
+        reachable.update(self.hw_sync_keys if every_target else self._hw_keys(batch))
         wanted: dict[str, set[str]] = {}
         for site, name in reachable:
             wanted.setdefault(site, set()).add(name)
@@ -1027,9 +1047,16 @@ class _Driver:
         )
         context.set_upstream_task_ids_by_qid(session.last_task_ids)
         # Concurrent batches never share a record; only their own results are merged back.
+        # The copy starts without the calibration data the run collected so far, which only
+        # grows and which the batch neither reads nor persists, so a batch costs the same
+        # however many came before it.
         record = (
             ExecutionRecord(
-                deepcopy(self.record.state),
+                deepcopy(
+                    self.record.state.model_copy(
+                        update={"calib_data": CalibDataModel(qubit={}, coupling={})}
+                    )
+                ),
                 self.record.repository,
                 backend=self.record.backend,
                 qids=self.record.qids,

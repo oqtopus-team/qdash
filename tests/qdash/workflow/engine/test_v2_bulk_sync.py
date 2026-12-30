@@ -163,17 +163,20 @@ def test_bulk_and_per_target_reads_see_the_same_database(tmp_path: Path) -> None
 
 def test_a_run_over_many_qubits_reads_them_in_bulk(tmp_path: Path) -> None:
     store = seeded(CountingStore())
-    running, _ = session(store, tmp_path, device=Device("unmapped", {}, {}, {}))
+    running, _ = session(
+        store, tmp_path, device=Device("unmapped", {}, {}, {}), session_reuse="safe"
+    )
     plan = plan_of(("f", QUBITS, [TaskCall("CheckFreq", update_params=False)]))
 
     summary = running.run(plan, execution_record=execution())
 
-    assert summary.status_counts == {"committed": 64}
+    assert summary.status_counts == {"committed": 64} and summary.sessions_recreated == 0
     assert store.single == 0
-    # Every batch reads its inputs and every target's hardware settings in at most a few
-    # bulk calls (sync before and after recreating, then the final checks), never 64.
-    assert len(store.bulk) <= 1 + 4 * summary.batches_executed
-    assert max(count for _, count in store.bulk) == 64
+    # The run reads every target once; after that each batch reads only its own targets
+    # (inputs and hardware settings, then the final checks), never the whole chip again.
+    assert store.bulk[0] == ("qubit", 64)
+    assert summary.batches_executed == 64
+    assert store.bulk[1:] == [("qubit", 1)] * 3 * 64
 
 
 def test_a_store_without_bulk_reads_runs_target_by_target(tmp_path: Path) -> None:

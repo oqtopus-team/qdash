@@ -29,8 +29,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections import defaultdict
-from dataclasses import dataclass
-from functools import cache
+from dataclasses import dataclass, field
 from importlib.metadata import EntryPoint, entry_points
 from typing import Final
 
@@ -94,6 +93,61 @@ logger = logging.getLogger(__name__)
 
 _reported_load_errors: set[tuple[str, str]] = set()
 """The ``(plugin id, error)`` pairs already logged, so a broken plugin warns once."""
+
+
+@dataclass
+class _DiscoveryCache:
+    """What discovery found, guarded by ``_registry_lock``: the entry points claiming each
+    plugin id, the specs loaded from them, and their origins (claimed ids only).
+
+    A lookup reads ``generation`` with what it needs, computes a miss outside the lock, and
+    stores the result only if ``generation`` is unchanged; a clear resets everything and
+    bumps it at once, so nothing read before a clear is ever kept after it.
+    """
+
+    generation: int = 0
+    claims: dict[str, tuple[EntryPoint, ...]] | None = None
+    specs: dict[str, PluginSpec] = field(default_factory=dict)
+    origins: dict[str, str] = field(default_factory=dict)
+
+
+_discovery = _DiscoveryCache()
+
+
+@dataclass(frozen=True)
+class _Snapshot:
+    """The entry points claiming each plugin id, as discovered in one cache ``generation``.
+
+    An operation that looks up several things takes one snapshot and passes it on, so every
+    step sees the same entry points even when the cache is cleared in between.
+    """
+
+    claims: dict[str, tuple[EntryPoint, ...]]
+    generation: int
+
+    def _is_current(self) -> bool:
+        """Whether the cache still holds this generation; the caller holds the lock."""
+        return _discovery.generation == self.generation
+
+    def cached_spec(self, plugin_id: str) -> PluginSpec | None:
+        with _registry_lock:
+            return _discovery.specs.get(plugin_id) if self._is_current() else None
+
+    def cached_origin(self, plugin_id: str) -> str | None:
+        with _registry_lock:
+            return _discovery.origins.get(plugin_id) if self._is_current() else None
+
+    def keep_spec(self, plugin_id: str, spec: PluginSpec) -> None:
+        """Cache ``spec`` for ``plugin_id``, unless the cache was cleared since."""
+        with _registry_lock:
+            if self._is_current():
+                _discovery.specs[plugin_id] = spec
+
+    def keep_origin(self, plugin_id: str, origin: str) -> None:
+        """Cache ``origin`` for ``plugin_id``, unless the cache was cleared since."""
+        with _registry_lock:
+            if self._is_current():
+                _discovery.origins[plugin_id] = origin
 
 
 RESERVED_PLUGIN_IDS: Final = frozenset({"agent-tools"})
@@ -175,38 +229,49 @@ def _load_entry_point(entry_point: EntryPoint) -> PluginSpec:
     return spec
 
 
-@cache
-def _entry_point_claims() -> dict[str, tuple[EntryPoint, ...]]:
-    """Return the ``qdash.plugins`` entry points claiming each plugin id, without loading them."""
-    claims: defaultdict[str, list[EntryPoint]] = defaultdict(list)
+def _claims_snapshot() -> _Snapshot:
+    """The ``qdash.plugins`` entry points claiming each plugin id, without loading them."""
+    with _registry_lock:
+        cached, generation = _discovery.claims, _discovery.generation
+    if cached is not None:
+        return _Snapshot(cached, generation)
+    found: defaultdict[str, list[EntryPoint]] = defaultdict(list)
     for entry_point in entry_points(group=PLUGIN_ENTRY_POINT_GROUP):
-        claims[entry_point.name].append(entry_point)
-    return {plugin_id: tuple(claimants) for plugin_id, claimants in claims.items()}
+        found[entry_point.name].append(entry_point)
+    claims = {plugin_id: tuple(claimants) for plugin_id, claimants in found.items()}
+    with _registry_lock:
+        if _discovery.generation == generation:
+            _discovery.claims = claims
+    return _Snapshot(claims, generation)
 
 
-@cache
-def _entry_point_spec(plugin_id: str) -> PluginSpec:
-    """Load the spec of the one ``qdash.plugins`` entry point claiming ``plugin_id``, unchecked.
+def _entry_point_spec(plugin_id: str, snapshot: _Snapshot) -> PluginSpec:
+    """Load the spec of the one entry point in ``snapshot`` claiming ``plugin_id``, unchecked.
 
     Raises:
         PluginRegistrationError: Several entry points claim ``plugin_id``.
     """
-    claimants = _entry_point_claims()[plugin_id]
+    cached = snapshot.cached_spec(plugin_id)
+    if cached is not None:
+        return cached
+    claimants = snapshot.claims[plugin_id]
     if len(claimants) > 1:
         listed = "; ".join(_entry_point_origin(entry_point) for entry_point in claimants)
         msg = f"Plugin {plugin_id!r} is claimed by several entry points: {listed}"
         raise PluginRegistrationError(msg)
-    return _load_entry_point(claimants[0])
+    spec = _load_entry_point(claimants[0])
+    snapshot.keep_spec(plugin_id, spec)
+    return spec
 
 
-def _entry_point_plugin(plugin_id: str) -> PluginSpec:
+def _entry_point_plugin(plugin_id: str, snapshot: _Snapshot) -> PluginSpec:
     """Load the spec of ``plugin_id``'s entry point and check its contract version.
 
     Raises:
         PluginCompatibilityError: QDash cannot honor the spec's ``sdk_api_version``.
     """
-    spec = _entry_point_spec(plugin_id)
-    origin = _claims_origin(plugin_id)
+    spec = _entry_point_spec(plugin_id, snapshot)
+    origin = _claims_origin(plugin_id, snapshot)
     check_sdk_api_compatibility(spec.sdk_api_version, plugin_name=f"{spec.id} ({origin})")
     return spec
 
@@ -245,8 +310,10 @@ def clear_plugin_registry_cache() -> None:
     with _registry_lock:
         _registered.clear()
         _reported_load_errors.clear()
-    _entry_point_claims.cache_clear()
-    _entry_point_spec.cache_clear()
+        _discovery.generation += 1
+        _discovery.claims = None
+        _discovery.specs.clear()
+        _discovery.origins.clear()
 
 
 def _wanted(plugin_id: str, *, include_disabled: bool) -> bool:
@@ -271,10 +338,11 @@ def discover_plugins(*, include_disabled: bool = False) -> tuple[PluginSpec, ...
         for plugin_id, spec in registered.items()
         if _wanted(plugin_id, include_disabled=include_disabled)
     }
-    for plugin_id in _entry_point_claims():
+    snapshot = _claims_snapshot()
+    for plugin_id in snapshot.claims:
         if plugin_id in registered or not _wanted(plugin_id, include_disabled=include_disabled):
             continue
-        plugins[plugin_id] = _entry_point_plugin(plugin_id)
+        plugins[plugin_id] = _entry_point_plugin(plugin_id, snapshot)
     return tuple(plugins[plugin_id] for plugin_id in sorted(plugins))
 
 
@@ -296,9 +364,18 @@ class PluginLoadError:
     required_sdk_api_version: str | None = None
 
 
-def _claims_origin(plugin_id: str) -> str:
-    claimants = _entry_point_claims().get(plugin_id, ())
-    return "; ".join(_entry_point_origin(entry_point) for entry_point in claimants)
+def _claims_origin(plugin_id: str, snapshot: _Snapshot) -> str:
+    # Naming a distribution parses its metadata, and discovery runs once per result event,
+    # so the origin of each claimed id is kept until the next clear. Unclaimed ids are not
+    # kept: any caller may ask about any id.
+    cached = snapshot.cached_origin(plugin_id)
+    if cached is not None:
+        return cached
+    claimants = snapshot.claims.get(plugin_id, ())
+    origin = "; ".join(_entry_point_origin(entry_point) for entry_point in claimants)
+    if claimants:
+        snapshot.keep_origin(plugin_id, origin)
+    return origin
 
 
 def discover_plugins_with_errors(
@@ -319,44 +396,44 @@ def discover_plugins_with_errors(
     }
     errors: list[PluginLoadError] = []
     try:
-        claimed = sorted(_entry_point_claims())
+        snapshot = _claims_snapshot()
     except Exception as error:
-        claimed = []
+        snapshot = _Snapshot({}, generation=-1)  # never current: caches nothing
         errors.append(PluginLoadError("*", f"{PLUGIN_ENTRY_POINT_GROUP} entry points", error))
-    for plugin_id in claimed:
+    for plugin_id in sorted(snapshot.claims):
         if plugin_id in registered or not _wanted(plugin_id, include_disabled=include_disabled):
             continue
         try:
-            plugins[plugin_id] = _entry_point_plugin(plugin_id)
+            plugins[plugin_id] = _entry_point_plugin(plugin_id, snapshot)
         except Exception as error:
-            errors.append(_load_error(plugin_id, error))
+            errors.append(_load_error(plugin_id, error, snapshot))
     specs = tuple(plugins[plugin_id] for plugin_id in sorted(plugins))
     return specs, tuple(errors)
 
 
-def _load_error(plugin_id: str, error: Exception) -> PluginLoadError:
+def _load_error(plugin_id: str, error: Exception, snapshot: _Snapshot) -> PluginLoadError:
     required = (
-        _declared_sdk_api_version(plugin_id)
+        _declared_sdk_api_version(plugin_id, snapshot)
         if isinstance(error, PluginCompatibilityError)
         else None
     )
     return PluginLoadError(
         plugin_id,
-        _claims_origin(plugin_id),
+        _claims_origin(plugin_id, snapshot),
         error,
-        distribution_version=_distribution_version(plugin_id),
+        distribution_version=_distribution_version(plugin_id, snapshot),
         required_sdk_api_version=required,
     )
 
 
-def _declared_sdk_api_version(plugin_id: str) -> str | None:
+def _declared_sdk_api_version(plugin_id: str, snapshot: _Snapshot) -> str | None:
     """The well-formed contract version ``plugin_id``'s spec declares, or ``None``.
 
     A malformed version is dropped, since it is an arbitrary string the plugin controls.
     """
     try:
         # The spec loaded before the version check refused it, so this reads the cache.
-        declared = _entry_point_spec(plugin_id).sdk_api_version
+        declared = _entry_point_spec(plugin_id, snapshot).sdk_api_version
         parse_semver(declared)
     except (PluginError, PluginCompatibilityError):
         # Either the spec itself failed to load or its version is malformed.
@@ -364,8 +441,8 @@ def _declared_sdk_api_version(plugin_id: str) -> str | None:
     return declared
 
 
-def _distribution_version(plugin_id: str) -> str | None:
-    claimants = _entry_point_claims().get(plugin_id, ())
+def _distribution_version(plugin_id: str, snapshot: _Snapshot) -> str | None:
+    claimants = snapshot.claims.get(plugin_id, ())
     dist = claimants[0].dist if len(claimants) == 1 else None
     return dist.version if dist is not None else None
 
@@ -379,7 +456,7 @@ def plugin_distribution_version(plugin_id: str) -> str | None:
     with _registry_lock:
         if plugin_id in _registered:
             return None
-    return _distribution_version(plugin_id)
+    return _distribution_version(plugin_id, _claims_snapshot())
 
 
 @dataclass(frozen=True)
@@ -396,12 +473,12 @@ class DisabledPluginClaim:
     distribution_version: str | None
 
 
-def _claim_description(plugin_id: str) -> DisabledPluginClaim:
-    claimants = _entry_point_claims()[plugin_id]
+def _claim_description(plugin_id: str, snapshot: _Snapshot) -> DisabledPluginClaim:
+    claimants = snapshot.claims[plugin_id]
     dist = claimants[0].dist if len(claimants) == 1 else None
     return DisabledPluginClaim(
         plugin_id=plugin_id,
-        origin=_claims_origin(plugin_id),
+        origin=_claims_origin(plugin_id, snapshot),
         name=dist.name if dist is not None else plugin_id,
         distribution_version=dist.version if dist is not None else None,
     )
@@ -420,9 +497,10 @@ def discover_disabled_plugins() -> tuple[tuple[PluginSpec, ...], tuple[DisabledP
         for plugin_id in sorted(registered)
         if not is_plugin_enabled(plugin_id)
     )
+    snapshot = _claims_snapshot()
     claims = tuple(
-        _claim_description(plugin_id)
-        for plugin_id in sorted(_entry_point_claims())
+        _claim_description(plugin_id, snapshot)
+        for plugin_id in sorted(snapshot.claims)
         if plugin_id not in registered and not is_plugin_enabled(plugin_id)
     )
     return specs, claims
@@ -437,12 +515,12 @@ def plugin_source(plugin_id: str) -> str:
     with _registry_lock:
         if plugin_id in _registered:
             return "register_plugin()"
-    return _claims_origin(plugin_id)
+    return _claims_origin(plugin_id, _claims_snapshot())
 
 
 def installed_plugin_ids() -> tuple[str, ...]:
     """Every registered or installed plugin id, enabled or not, sorted; nothing is loaded."""
-    return tuple(sorted({*_registered_snapshot(), *_entry_point_claims()}))
+    return tuple(sorted({*_registered_snapshot(), *_claims_snapshot().claims}))
 
 
 def get_plugin(plugin_id: str, *, include_disabled: bool = False) -> PluginSpec | None:
@@ -456,9 +534,10 @@ def get_plugin(plugin_id: str, *, include_disabled: bool = False) -> PluginSpec 
         registered = _registered.get(plugin_id)
     if registered is not None:
         return registered
-    if plugin_id not in _entry_point_claims():
+    snapshot = _claims_snapshot()
+    if plugin_id not in snapshot.claims:
         return None
-    return _entry_point_plugin(plugin_id)
+    return _entry_point_plugin(plugin_id, snapshot)
 
 
 def _loadable_plugins(*, include_disabled: bool = False) -> tuple[PluginSpec, ...]:

@@ -469,6 +469,8 @@ class _Tx:
             holder, targets, acquire_s = slot.holder, slot.targets, slot.acquire_s
             expires_at = slot.expires_at
         else:
+            if engine.serial_mode_conflict(op.mode, self):
+                return "serial_mode"
             holder, targets, acquire_s, expires_at = _NEW_HOLDER, 0, 0.0, float("inf")
         reason = engine.tracker.check(holder, info.claims)
         if reason is not None:
@@ -530,6 +532,13 @@ class Engine:
     block until it finishes, and stopping a scan once a host resource every op needs is
     full. Turning it off gives the reference behavior the shortcuts must reproduce.
     ``max_events`` bounds the :class:`EventLog`.
+
+    ``serial_modes`` is for a backend whose session serves one mode for the whole chip, so
+    switching modes means waiting for every running batch and setting the session up again.
+    Admission refuses a batch whose mode differs from a running batch's or from one the
+    open selection placed (``serial_mode``), and each dispatch offers its policy one mode
+    at a time: while a batch runs, its mode; with nothing running, the last mode first,
+    and another mode only when none of its ops can start (see :meth:`_mode_phases`).
     """
 
     def __init__(
@@ -542,6 +551,7 @@ class Engine:
         max_attempts: int = 3,
         fast_paths: bool = True,
         max_events: int | None = None,
+        serial_modes: bool = False,
     ) -> None:
         self.device = device
         self.profile = profile
@@ -549,6 +559,8 @@ class Engine:
         self.crosstalk: CrosstalkRule = crosstalk if crosstalk is not None else NoCrosstalk()
         self.max_attempts = max_attempts
         self.fast_paths = fast_paths
+        self.serial_modes = serial_modes
+        self._last_mode: str | None = None
         self.events = EventLog(max_events=max_events)
         self.tracker = ResourceTracker({**device.resources, **profile.resource_specs()})
         self.active = ActiveSet()
@@ -946,11 +958,16 @@ class Engine:
             self._tx.rollback()
             self._tx = None
 
-    def _place_batch(self, batch: Batch, now: float) -> tuple[_Tx, str | None]:
+    def _place_batch(
+        self, batch: Batch, now: float, modes: frozenset[str] | None = None
+    ) -> tuple[_Tx, str | None]:
         """Place every op of ``batch`` in one slot; on any rejection or exception the
-        transaction is rolled back before returning or re-raising."""
+        transaction is rolled back before returning or re-raising. ``modes``, when given,
+        are the only modes the batch may have."""
         tx = _Tx(self, now)
-        if not batch.batch_id:
+        if modes is not None and batch.mode not in modes:
+            reason = "mode_not_offered"
+        elif not batch.batch_id:
             reason = "empty_batch_id"
         elif batch.batch_id in self._used_batch_ids:
             reason = "duplicate_batch"
@@ -974,12 +991,15 @@ class Engine:
             tx.rollback()
         return tx, reason
 
-    def can_admit(self, batch: Batch, now: float) -> Admission:
+    def can_admit(
+        self, batch: Batch, now: float, *, modes: frozenset[str] | None = None
+    ) -> Admission:
         """Whether ``batch`` could start now, without changing any state.
 
         While a policy's selection is open, the answer counts what it has already placed.
+        ``modes``, when given, refuses a batch of any other mode (``mode_not_offered``).
         """
-        tx, reason = self._place_batch(batch, now)
+        tx, reason = self._place_batch(batch, now, modes)
         tx.rollback()
         return Admission(reason is None, reason or "")
 
@@ -1012,6 +1032,7 @@ class Engine:
         self.tracker.note_peak(slot.holder)
         self._used_batch_ids.add(batch.batch_id)
         self._running[batch.batch_id] = _Running(canonical, now, slot.holder)
+        self._last_mode = canonical.mode
         self._running_holders[slot.holder] = batch.batch_id
         for op in canonical.ops:
             state = self._ops[op.op_id]
@@ -1043,26 +1064,67 @@ class Engine:
         """
         if max_batches is not None and max_batches < 1:
             raise ValueError("max_batches must be at least 1")
-        view = Context(self, now, max_batches=max_batches)
-        try:
-            proposed = list(policy.select(view))
-        finally:
-            self.rollback()
         admitted: list[Batch] = []
-        for batch in proposed:
-            if max_batches is not None and len(admitted) >= max_batches:
-                break
+        for modes in self._mode_phases():
+            view = Context(self, now, max_batches=max_batches, modes=modes)
             try:
-                self.admit(batch, now)
-            except AdmissionError:
-                continue
-            admitted.append(self._running[batch.batch_id].batch)
+                proposed = list(policy.select(view))
+            finally:
+                self.rollback()
+            for batch in proposed:
+                if max_batches is not None and len(admitted) >= max_batches:
+                    break
+                if modes is not None and batch.mode not in modes:
+                    continue
+                try:
+                    self.admit(batch, now)
+                except AdmissionError:
+                    continue
+                admitted.append(self._running[batch.batch_id].batch)
+            if admitted:
+                break
         if not admitted and self.in_flight == 0 and self._ready and self.has_admissible(now):
             raise PolicyStallError(
                 f"policy {type(policy).__name__} chose nothing at t={now} while "
                 f"{len(self._ready)} ops were ready and nothing was running"
             )
         return admitted
+
+    def running_modes(self) -> frozenset[str]:
+        """Modes of the batches in their hardware phase."""
+        return frozenset(running.batch.mode for running in self._running.values())
+
+    def serial_mode_conflict(self, mode: str, tx: _Tx) -> bool:
+        """Whether ``serial_modes`` keeps a new batch of ``mode`` from starting: a running
+        batch, one the open selection placed, or one ``tx`` placed has another mode."""
+        if not self.serial_modes:
+            return False
+        if any(running.batch.mode != mode for running in self._running.values()):
+            return True
+        selection = self._tx.slots if self._tx is not None and self._tx is not tx else ()
+        return any(slot.mode != mode for slot in (*tx.slots, *selection))
+
+    def _mode_phases(self) -> list[frozenset[str] | None]:
+        """The modes a dispatch offers the policy, in turn, until one admits a batch
+        (``None``: every mode). Without ``serial_modes``, every mode at once.
+
+        With ``serial_modes`` each phase offers one mode: the running one while a batch
+        runs (another would wait for it anyway, holding capacity it could use); else the
+        last mode, then every other mode with startable ops in plan order. A mode is left
+        only when none of its ops can start, so a chain of modes never waits on a mode with
+        nothing left to run.
+        """
+        if not self.serial_modes:
+            return [None]
+        running = self.running_modes()
+        if running:
+            # One mode at most: admission refuses a second next to a running one.
+            return [frozenset({mode}) for mode in sorted(running)]
+        modes = list(dict.fromkeys(op.mode for op in self.startable_ops()))
+        if self._last_mode in modes:
+            modes.remove(self._last_mode)
+            modes.insert(0, self._last_mode)
+        return [frozenset({mode}) for mode in modes] or [None]
 
     def _release(self, holder: str, started: float, now: float) -> None:
         for name, amount in self.tracker.release(holder).items():
