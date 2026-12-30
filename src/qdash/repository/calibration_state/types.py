@@ -108,6 +108,11 @@ class CalibrationWriteOptions:
     rollback_on_history_failure
         Whether a failed history snapshot reverts the parameters this write changed, each
         one only while it still holds what this write stored.
+    defer_settlement
+        Whether the write stays pending after its history snapshot, so the caller can
+        settle or roll it back once its own record of the write succeeds or fails (see
+        ``DeferrableCalibrationStateStore``). Needs ``record_history`` and
+        ``rollback_on_history_failure``.
     expected_parameters
         Compare-and-set guard: the write applies only while each named parameter is still
         stored exactly as given (or still absent), and otherwise writes nothing.
@@ -120,6 +125,7 @@ class CalibrationWriteOptions:
     create_if_missing: bool = False
     rollback_on_history_failure: bool = True
     expected_parameters: Mapping[str, StoredParameter] | None = None
+    defer_settlement: bool = False
 
 
 @dataclass(frozen=True)
@@ -139,6 +145,8 @@ class CalibrationWriteResult:
     updated_values
         The touched parameters as this write stored them (after merging); empty for a
         deletion or when nothing was applied.
+    pending
+        The write to settle or roll back, when it was applied with ``defer_settlement``.
 
     """
 
@@ -146,6 +154,62 @@ class CalibrationWriteResult:
     created: bool
     previous_values: dict[str, Any] = field(default_factory=dict)
     updated_values: dict[str, Any] = field(default_factory=dict)
+    pending: PendingWrite | None = None
+
+
+@dataclass(frozen=True)
+class PendingWrite:
+    """A write applied with ``defer_settlement``: stored, and still undone exactly by
+    ``roll_back_write`` until ``settle_write`` confirms it. ``token`` is the store's own."""
+
+    target: CalibrationTarget
+    names: tuple[str, ...]
+    token: object = field(compare=False, repr=False)
+
+
+@dataclass(frozen=True)
+class CalibrationSettleResult:
+    """What settling one pending write did, per parameter.
+
+    Attributes
+    ----------
+    settled
+        Parameters now confirmed with this write's value: settled now, or earlier and
+        still what the store holds.
+    superseded
+        Parameters this write no longer holds: another write was confirmed over it, or it
+        was rolled back. Its value is not the confirmed one, and there is nothing to retry.
+    failed
+        Parameters whose settlement raised or lost every race: still pending, so a settled
+        read does not show them yet, and settling again may finish them.
+
+    """
+
+    settled: tuple[str, ...] = ()
+    superseded: tuple[str, ...] = ()
+    failed: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class CalibrationRollbackResult:
+    """What rolling back one pending write did, per parameter.
+
+    Attributes
+    ----------
+    restored
+        Parameters put back to the latest write still standing before this one: the last
+        settled value, or a still pending earlier write; never a write rolled back already.
+    superseded
+        Parameters left alone because a later write holds them: a settled write that
+        replaced this one, or a later pending write.
+    failed
+        Parameters whose rollback raised or lost every race; their state is unknown.
+
+    """
+
+    restored: tuple[str, ...] = ()
+    superseded: tuple[str, ...] = ()
+    failed: tuple[str, ...] = ()
 
 
 class CalibrationStateStore(Protocol):
@@ -176,5 +240,35 @@ class CalibrationStateStore(Protocol):
         """Remove one current parameter; history snapshots keep it.
 
         Raises ``ValueError`` when the target or the parameter does not exist.
+        """
+        ...
+
+
+class DeferrableCalibrationStateStore(CalibrationStateStore, Protocol):
+    """A calibration state store whose writes can stay pending until their caller's own
+    record of them succeeds (``CalibrationWriteOptions.defer_settlement``)."""
+
+    def read_settled_parameters(
+        self, target: CalibrationTarget, names: Sequence[str] | None = None
+    ) -> dict[str, Any] | None:
+        """The confirmed parameters (only ``names`` when given), or None when the target is
+        absent: a parameter with a pending write reads as the last settled state before it
+        (absent when there was none), so nobody consumes a value that may still be undone."""
+        ...
+
+    def settle_write(self, pending: PendingWrite) -> CalibrationSettleResult:
+        """Confirm a pending write, parameter by parameter; a later rollback of an
+        overlapping write then restores it. One parameter's failure never stops the others.
+        Settling a write no longer pending changes nothing, and reports it settled only
+        while the store still holds it as confirmed, else superseded."""
+        ...
+
+    def roll_back_write(self, pending: PendingWrite) -> CalibrationRollbackResult:
+        """Undo a pending write exactly, parameter by parameter.
+
+        Each parameter goes back to the latest write still standing before this one, as
+        it was stored, fields and ``None`` included; overlapping pending writes therefore
+        end at the last settled value, whatever order they fail in. A parameter a later
+        write holds is left alone. One parameter's failure never stops the others.
         """
         ...

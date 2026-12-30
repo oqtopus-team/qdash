@@ -45,12 +45,16 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum, auto
 from typing import TYPE_CHECKING, Any
+from uuid import uuid4
 
 from qdash.dbmodel.odm import encode_bson
 from qdash.repository.calibration_state.types import (
+    CalibrationRollbackResult,
+    CalibrationSettleResult,
     CalibrationTarget,
     CalibrationWriteOptions,
     CalibrationWriteResult,
+    PendingWrite,
     StoredParameter,
     parameter_matches,
 )
@@ -117,10 +121,15 @@ class StoredTarget:
 
 @dataclass(frozen=True)
 class Revisioned:
-    """A parameter's stored form at one ``data_revisions`` entry (0 for none)."""
+    """A parameter's stored form at one ``data_revisions`` entry (0 for none).
+
+    ``write_id`` names the write that stored it, unique per write: revisions alone repeat
+    once a rollback restores an earlier one, so pending writes are matched by it.
+    """
 
     revision: int
     parameter: StoredParameter
+    write_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -130,13 +139,13 @@ class Unsettled:
     base: Revisioned
     pending: tuple[Revisioned, ...]
 
-    def without(self, revision: int) -> tuple[Revisioned, ...]:
-        """The pending writes other than ``revision``."""
-        return tuple(item for item in self.pending if item.revision != revision)
+    def without(self, write_id: str) -> tuple[Revisioned, ...]:
+        """The pending writes other than ``write_id``."""
+        return tuple(item for item in self.pending if item.write_id != write_id)
 
-    def is_pending(self, revision: int) -> bool:
-        """Whether the write at ``revision`` is still pending."""
-        return any(item.revision == revision for item in self.pending)
+    def is_pending(self, write_id: str) -> bool:
+        """Whether the write ``write_id`` is still pending."""
+        return bool(write_id) and any(item.write_id == write_id for item in self.pending)
 
     def as_record(self) -> dict[str, Any]:
         """The stored ``data_unsettled.<name>`` record."""
@@ -144,11 +153,13 @@ class Unsettled:
             "base_present": self.base.parameter.present,
             "base_value": _stored_value(self.base.parameter),
             "base_revision": self.base.revision,
+            "base_write_id": self.base.write_id,
             "pending": [
                 {
                     "revision": item.revision,
                     "present": item.parameter.present,
                     "value": _stored_value(item.parameter),
+                    "write_id": item.write_id,
                 }
                 for item in self.pending
             ],
@@ -160,13 +171,18 @@ class Unsettled:
         if not isinstance(record, Mapping):
             return None
         base = _revisioned(
-            record.get("base_revision"), record.get("base_present"), record.get("base_value")
+            record.get("base_revision"),
+            record.get("base_present"),
+            record.get("base_value"),
+            record.get("base_write_id"),
         )
         items = record.get("pending")
         if base is None or not isinstance(items, list):
             return None
         pending = [
-            _revisioned(item.get("revision"), item.get("present"), item.get("value"))
+            _revisioned(
+                item.get("revision"), item.get("present"), item.get("value"), item.get("write_id")
+            )
             if isinstance(item, Mapping)
             else None
             for item in items
@@ -184,6 +200,7 @@ class _Written:
     revision: int
     previous: StoredParameter
     previous_revision: int
+    write_id: str = ""
 
 
 @dataclass(frozen=True)
@@ -317,6 +334,10 @@ class AtomicCalibrationStateStore(ABC):
         values = {name: self._normalize(encode_bson(value)) for name, value in parameters.items()}
         merged_names = {name for name, value in parameters.items() if isinstance(value, Mapping)}
         expected = self._checked_expected(options)
+        if options.defer_settlement and not _rolls_back(options):
+            raise ValueError(
+                "a deferred write needs record_history and rollback_on_history_failure"
+            )
         attribution = Attribution(options.username, self._user_id(options.username))
 
         for _ in range(_MAX_ATTEMPTS):
@@ -344,7 +365,8 @@ class AtomicCalibrationStateStore(ABC):
                 )
                 for name, value in values.items()
             }
-            before = self._write(stored, expected, written, attribution, options)
+            write_id = uuid4().hex
+            before = self._write(stored, expected, written, attribution, options, write_id)
             if before is None:
                 continue
             logger.debug(
@@ -357,12 +379,15 @@ class AtomicCalibrationStateStore(ABC):
                 sorted(written),
             )
             after = {**before.data, **{name: p.value for name, p in written.items()}}
-            self._settle_or_roll_back(target, stored, before, after, written, options, attribution)
+            changes = self._settle_or_roll_back(
+                target, stored, before, after, written, options, attribution, write_id
+            )
             return CalibrationWriteResult(
                 applied=True,
                 created=False,
                 previous_values=_present(before.data, written),
                 updated_values={name: deepcopy(p.value) for name, p in written.items()},
+                pending=_pending(target, stored, changes, options),
             )
         raise RuntimeError(_contended_message(target))
 
@@ -372,6 +397,8 @@ class AtomicCalibrationStateStore(ABC):
         """Atomically remove ``name``; see ``CalibrationStateStore.delete_parameter``."""
         check_target(target)
         check_parameter_name(name)
+        if options.defer_settlement:
+            raise ValueError("delete_parameter does not support defer_settlement")
         expected = self._checked_expected(options)
         attribution = Attribution(options.username, self._user_id(options.username))
 
@@ -389,15 +416,124 @@ class AtomicCalibrationStateStore(ABC):
                     applied=False, created=False, previous_values=_present(data, (name,))
                 )
             written = {name: StoredParameter(False)}
-            before = self._write(stored, expected, written, attribution, options)
+            write_id = uuid4().hex
+            before = self._write(stored, expected, written, attribution, options, write_id)
             if before is None:
                 continue
             after = {key: value for key, value in before.data.items() if key != name}
-            self._settle_or_roll_back(target, stored, before, after, written, options, attribution)
+            self._settle_or_roll_back(
+                target, stored, before, after, written, options, attribution, write_id
+            )
             return CalibrationWriteResult(
                 applied=True, created=False, previous_values=_present(before.data, (name,))
             )
         raise RuntimeError(_contended_message(target))
+
+    def read_settled_parameters(
+        self, target: CalibrationTarget, names: Sequence[str] | None = None
+    ) -> dict[str, Any] | None:
+        """The confirmed parameters (only ``names`` when given), or None when the target is
+        absent; see ``DeferrableCalibrationStateStore.read_settled_parameters``."""
+        check_target(target)
+        if target.project_id is None:
+            raise ValueError("Only a calibration target in a project can be read")
+        wanted = None if names is None else {check_parameter_name(name) for name in names}
+        stored = self._find(target, "")
+        if stored is None:
+            return None
+        state = stored.state
+        settled: dict[str, Any] = {}
+        for name in {*state.data, *state.unsettled}:
+            if wanted is not None and name not in wanted:
+                continue
+            entry = Unsettled.from_record(state.unsettled.get(name))
+            parameter = (
+                entry.base.parameter if entry is not None else StoredParameter.of(state.data, name)
+            )
+            if parameter.present:
+                settled[name] = deepcopy(parameter.value)
+        return settled
+
+    def settle_write(self, pending: PendingWrite) -> CalibrationSettleResult:
+        """Confirm a deferred write; see ``DeferrableCalibrationStateStore.settle_write``."""
+        token = _token(pending)
+        target = pending.target
+        settled: list[str] = []
+        superseded: list[str] = []
+        failed: list[str] = []
+        for name in sorted(token.changes):
+            change = token.changes[name]
+            try:
+                resolution = self._resolve(token.stored.key, name, change, _settled)
+                if resolution is _Unresolved.EXHAUSTED:
+                    failed.append(name)
+                elif resolution is not None or self._holds_settled(token, name, change):
+                    settled.append(name)
+                else:
+                    superseded.append(name)
+            except Exception:
+                logger.exception(
+                    "Calibration %s %s/%s: settling %s failed",
+                    target.target_type,
+                    target.chip_id,
+                    target.qid,
+                    name,
+                )
+                failed.append(name)
+        return CalibrationSettleResult(tuple(settled), tuple(superseded), tuple(failed))
+
+    def _holds_settled(self, token: _PendingToken, name: str, change: _Written) -> bool:
+        """Whether a write no longer pending is still what the store holds as confirmed:
+        the base of later pending writes, or, with none, the stored value at its revision."""
+        state = self._load(token.stored.key)
+        if state is None:
+            return False
+        entry = Unsettled.from_record(state.unsettled.get(name))
+        if entry is not None and entry.base.write_id:
+            return bool(change.write_id) and entry.base.write_id == change.write_id
+        if entry is not None:
+            # A base taken from a write settled before this entry existed has no write ID:
+            # it is this write when it holds this write's revision and value.
+            base = entry.base
+            return base.revision == change.revision and parameter_matches(
+                base.parameter, change.parameter
+            )
+        return state.revisions.get(name, 0) == change.revision and parameter_matches(
+            StoredParameter.of(state.data, name), change.parameter
+        )
+
+    def roll_back_write(self, pending: PendingWrite) -> CalibrationRollbackResult:
+        """Undo a deferred write; see ``DeferrableCalibrationStateStore.roll_back_write``."""
+        token = _token(pending)
+        target = pending.target
+        restored: list[str] = []
+        superseded: list[str] = []
+        failed: list[str] = []
+        for name in sorted(token.changes):
+            try:
+                resolution = self._roll_back_one(token, name)
+            except Exception:
+                logger.exception(
+                    "Calibration %s %s/%s: rollback of %s failed",
+                    target.target_type,
+                    target.chip_id,
+                    target.qid,
+                    name,
+                )
+                failed.append(name)
+                continue
+            if resolution is _Unresolved.EXHAUSTED:
+                failed.append(name)
+            elif resolution is None or resolution.restore is None:
+                superseded.append(name)
+            else:
+                restored.append(name)
+        if restored:
+            self._reconcile_history(target, token.stored)
+        return CalibrationRollbackResult(tuple(restored), tuple(superseded), tuple(failed))
+
+    def _roll_back_one(self, token: _PendingToken, name: str) -> _Resolution | _Unresolved | None:
+        return self._resolve(token.stored.key, name, token.changes[name], _rolled_back)
 
     def _write(
         self,
@@ -406,6 +542,7 @@ class AtomicCalibrationStateStore(ABC):
         written: Mapping[str, StoredParameter],
         attribution: Attribution,
         options: CalibrationWriteOptions,
+        write_id: str,
     ) -> TargetState | None:
         """Store ``written`` while the target is as read; its state before, or None on a miss.
 
@@ -417,7 +554,7 @@ class AtomicCalibrationStateStore(ABC):
         bookkeeping: dict[str, dict[str, Any] | None] = {}
         for name, parameter in written.items():
             previous = state.revisions.get(name, 0)
-            this = Revisioned(previous + 1, parameter)
+            this = Revisioned(previous + 1, parameter, write_id)
             if not tracked:
                 # Settled at once and the latest value: every pending write is superseded.
                 bookkeeping[name] = None
@@ -466,11 +603,12 @@ class AtomicCalibrationStateStore(ABC):
         """Create the missing target; None when a concurrent writer created it first."""
         if target.project_id is None:
             raise ValueError("Only a calibration target in a project can be created")
+        write_id = uuid4().hex
         bookkeeping = (
             {
                 name: Unsettled(
                     Revisioned(0, StoredParameter(False)),
-                    (Revisioned(1, StoredParameter(True, value)),),
+                    (Revisioned(1, StoredParameter(True, value), write_id),),
                 ).as_record()
                 for name, value in values.items()
             }
@@ -480,7 +618,7 @@ class AtomicCalibrationStateStore(ABC):
         created = self._insert(target, deepcopy(values), attribution, bookkeeping)
         if created is None:
             return None
-        self._settle_or_roll_back(
+        changes = self._settle_or_roll_back(
             target,
             created,
             TargetState(data={}),
@@ -488,8 +626,14 @@ class AtomicCalibrationStateStore(ABC):
             {name: StoredParameter(True, value) for name, value in values.items()},
             options,
             attribution,
+            write_id,
         )
-        return CalibrationWriteResult(applied=True, created=True, updated_values=deepcopy(values))
+        return CalibrationWriteResult(
+            applied=True,
+            created=True,
+            updated_values=deepcopy(values),
+            pending=_pending(target, created, changes, options),
+        )
 
     def _settle_or_roll_back(
         self,
@@ -500,16 +644,20 @@ class AtomicCalibrationStateStore(ABC):
         written: Mapping[str, StoredParameter],
         options: CalibrationWriteOptions,
         attribution: Attribution,
-    ) -> None:
-        """Record the history snapshot, then settle the write, or roll it back and re-raise."""
+        write_id: str,
+    ) -> dict[str, _Written]:
+        """Record the history snapshot, then settle the write (unless its settlement is
+        deferred), or roll it back and re-raise, an interrupt included. Returns the changes,
+        which a deferred write settles or rolls back later."""
         if not options.record_history:
-            return
+            return {}
         changes = {
             name: _Written(
                 parameter,
                 before.revisions.get(name, 0) + 1,
                 StoredParameter.of(before.data, name),
                 before.revisions.get(name, 0),
+                write_id,
             )
             for name, parameter in written.items()
         }
@@ -521,12 +669,15 @@ class AtomicCalibrationStateStore(ABC):
                 attribution,
                 stored.snapshot_source(before.revision + 1),
             )
-        except Exception:
+        except BaseException:
+            # Interrupted or failed after the update: the write must not outlive its missing
+            # snapshot, so it is reverted before the error propagates.
             if options.rollback_on_history_failure:
                 self._roll_back(target, stored, changes)
             raise
-        if options.rollback_on_history_failure:
+        if options.rollback_on_history_failure and not options.defer_settlement:
             self._settle(target, stored, changes)
+        return changes
 
     def _settle(
         self, target: CalibrationTarget, stored: StoredTarget, changes: Mapping[str, _Written]
@@ -664,34 +815,57 @@ class AtomicCalibrationStateStore(ABC):
 def _settled(entry: Unsettled | None, current: int, change: _Written) -> _Resolution | None:
     """Settle ``change``: it becomes the base, superseding every older pending write."""
     del current
-    if entry is None or not entry.is_pending(change.revision):
+    if entry is None or not entry.is_pending(change.write_id):
         return None
     base = (
-        Revisioned(change.revision, change.parameter)
+        Revisioned(change.revision, change.parameter, change.write_id)
         if change.revision > entry.base.revision
         else entry.base
     )
-    later = tuple(item for item in entry.pending if item.revision > change.revision)
+    position = next(i for i, item in enumerate(entry.pending) if item.write_id == change.write_id)
+    later = entry.pending[position + 1 :]
     return _Resolution(None, 0, Unsettled(base, later).as_record() if later else None)
 
 
 def _rolled_back(entry: Unsettled | None, current: int, change: _Written) -> _Resolution | None:
-    """Roll back ``change`` to the latest write still standing, never undoing a later one."""
-    if entry is None:
-        # Untracked (no bookkeeping was ever written for it): revert to the pre-image only
-        # while this write is still the latest.
-        if current != change.revision:
-            return _Resolution(None, 0, None, keep_unsettled=True)
-        return _Resolution(change.previous, change.previous_revision, None, keep_unsettled=True)
-    if not entry.is_pending(change.revision):
-        # Superseded by a later settled write; nothing of it is left to undo.
+    """Roll back ``change`` to the latest write still standing, never undoing a later one.
+
+    A write no longer pending (settled, rolled back, or superseded by a later settled write)
+    has nothing left to undo: its value, if still stored, is confirmed.
+    """
+    if entry is None or not entry.is_pending(change.write_id):
         return None
-    remaining = entry.without(change.revision)
+    remaining = entry.without(change.write_id)
     left = Unsettled(entry.base, remaining).as_record() if remaining else None
     if current != change.revision:
         return _Resolution(None, 0, left)
     standing = remaining[-1] if remaining else entry.base
     return _Resolution(standing.parameter, standing.revision, left)
+
+
+@dataclass(frozen=True)
+class _PendingToken:
+    """What a deferred write needs to be settled or rolled back later."""
+
+    stored: StoredTarget
+    changes: Mapping[str, _Written]
+
+
+def _pending(
+    target: CalibrationTarget,
+    stored: StoredTarget,
+    changes: Mapping[str, _Written],
+    options: CalibrationWriteOptions,
+) -> PendingWrite | None:
+    if not options.defer_settlement or not changes:
+        return None
+    return PendingWrite(target, tuple(sorted(changes)), _PendingToken(stored, dict(changes)))
+
+
+def _token(pending: PendingWrite) -> _PendingToken:
+    if not isinstance(pending.token, _PendingToken):
+        raise TypeError(f"{pending!r} was not written by this store")
+    return pending.token
 
 
 def _rolls_back(options: CalibrationWriteOptions) -> bool:
@@ -703,11 +877,18 @@ def _stored_value(parameter: StoredParameter) -> Any:
     return deepcopy(parameter.value) if parameter.present else None
 
 
-def _revisioned(revision: Any, present: Any, value: Any) -> Revisioned | None:
-    """A ``Revisioned`` read back from a record, or None when its fields are malformed."""
+def _revisioned(revision: Any, present: Any, value: Any, write_id: Any = "") -> Revisioned | None:
+    """A ``Revisioned`` read back from a record, or None when its fields are malformed.
+
+    A pending write recorded before write IDs existed has none, so no token matches it.
+    """
     if not isinstance(revision, int) or isinstance(revision, bool) or not isinstance(present, bool):
         return None
-    return Revisioned(revision, StoredParameter(present, value if present else None))
+    return Revisioned(
+        revision,
+        StoredParameter(present, value if present else None),
+        write_id if isinstance(write_id, str) else "",
+    )
 
 
 def _present(data: Mapping[str, Any], names: Iterable[str]) -> dict[str, Any]:

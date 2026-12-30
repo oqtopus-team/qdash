@@ -31,7 +31,13 @@ The engine is organized into layers:
    - Protocol-based abstractions with MongoDB, filesystem, and in-memory
      implementations, used by both the API and the workflow
 
-6. **Backend Abstraction** (``qdash.workflow.backends``)
+6. **Workflow Core V2 bridge** (v2_bridge.py)
+   - Persists runs of the database-free V2 core (``qdash.workflow.v2``): a mandatory
+     commit sink writes the calibration state store, task history and provenance, and
+     artifact files before V2 stores a result; a best-effort observer records failures
+     and quarantine notes; sessions keep one V2 runner across executions
+
+7. **Backend Abstraction** (``qdash.workflow.backends``)
    - Lives outside the engine; the engine depends only on ``BaseBackend``
      and the backend factory
    - QubexBackend (real hardware) and QubexEmulatorBackend (simulation) load

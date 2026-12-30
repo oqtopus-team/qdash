@@ -21,9 +21,10 @@ from qdash.repository.calibration_state import (
     CalibrationWriteOptions,
     InMemoryCalibrationStateStore,
     MongoCalibrationStateStore,
+    PendingWrite,
     StoredParameter,
 )
-from qdash.repository.calibration_state._atomic import _MAX_ATTEMPTS
+from qdash.repository.calibration_state._atomic import _MAX_ATTEMPTS, _settled
 from qdash.repository.daily_history import create_qubit_history
 
 if TYPE_CHECKING:
@@ -1332,3 +1333,263 @@ def test_a_project_import_is_never_reverted_by_pending_writes(
     assert harness.data(QUBIT) == {"x": {"value": 5}}
     assert harness.history(QUBIT) == [{"x": {"value": 5}}]
     assert harness.unsettled(QUBIT) == {}
+
+
+DEFERRED = CalibrationWriteOptions(username="alice", source="workflow", defer_settlement=True)
+FREQ_RECORD = {"value": 5.0, "unit": "GHz", "description": "seeded"}
+
+
+def _deferred(harness: Harness, value: float, task_id: str) -> PendingWrite:
+    written = harness.store.apply_parameters(
+        QUBIT, {"f": {"value": value, "task_id": task_id, "execution_id": task_id}}, DEFERRED
+    )
+    assert written.pending is not None
+    return written.pending
+
+
+def test_overlapping_failed_writes_end_at_the_last_settled_value(harness: Harness) -> None:
+    harness.seed(QUBIT, {"f": dict(FREQ_RECORD), "n": None})
+    a = _deferred(harness, 6.0, "a")
+    b = _deferred(harness, 8.0, "b")
+
+    first = harness.store.roll_back_write(a)
+    assert first.superseded == ("f",) and first.restored == ()
+    assert harness.data(QUBIT)["f"]["value"] == 8.0  # ty: ignore[not-subscriptable]
+
+    second = harness.store.roll_back_write(b)
+    assert second.restored == ("f",)
+    # Exactly the seeded record: neither failed write's fields, nor A's value, survive.
+    assert harness.data(QUBIT) == {"f": FREQ_RECORD, "n": None}
+    assert harness.unsettled(QUBIT) == {}
+
+
+def test_a_settled_earlier_write_is_what_a_later_rollback_restores(harness: Harness) -> None:
+    harness.seed(QUBIT, {"f": dict(FREQ_RECORD)})
+    a = _deferred(harness, 6.0, "a")
+    b = _deferred(harness, 8.0, "b")
+
+    harness.store.settle_write(a)
+    result = harness.store.roll_back_write(b)
+
+    assert result.restored == ("f",)
+    assert harness.data(QUBIT) == {
+        "f": {**FREQ_RECORD, "value": 6.0, "task_id": "a", "execution_id": "a"}
+    }
+    assert harness.unsettled(QUBIT) == {}
+
+
+def test_an_ordinary_write_supersedes_a_pending_one(harness: Harness) -> None:
+    harness.seed(QUBIT, {"f": dict(FREQ_RECORD)})
+    a = _deferred(harness, 6.0, "a")
+    harness.store.apply_parameters(QUBIT, {"f": {"value": 9.0}}, WORKFLOW)
+
+    result = harness.store.roll_back_write(a)
+
+    assert result.superseded == ("f",)
+    assert harness.data(QUBIT)["f"]["value"] == 9.0  # ty: ignore[not-subscriptable]
+
+
+def test_a_rolled_back_write_that_never_existed_before_is_removed(harness: Harness) -> None:
+    harness.seed(QUBIT, {"keep": {"value": 1.0}})
+    written = harness.store.apply_parameters(QUBIT, {"new": {"value": 2.0}}, DEFERRED)
+    assert written.pending is not None
+
+    assert harness.store.roll_back_write(written.pending).restored == ("new",)
+    assert harness.data(QUBIT) == {"keep": {"value": 1.0}}
+
+
+def test_one_failed_parameter_never_loses_the_others(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness.seed(QUBIT, {"a": {"value": 1.0}, "b": {"value": 2.0}})
+    written = harness.store.apply_parameters(
+        QUBIT, {"a": {"value": 10.0}, "b": {"value": 20.0}}, DEFERRED
+    )
+    assert written.pending is not None
+    real = harness.store._roll_back_one
+
+    def failing(token: Any, name: str) -> Any:
+        if name == "b":
+            raise OSError("disk gone")
+        return real(token, name)
+
+    monkeypatch.setattr(harness.store, "_roll_back_one", failing)
+    result = harness.store.roll_back_write(written.pending)
+
+    assert (result.restored, result.superseded, result.failed) == (("a",), (), ("b",))
+    assert harness.data(QUBIT) == {"a": {"value": 1.0}, "b": {"value": 20.0}}
+
+
+def test_an_interrupted_history_snapshot_reverts_the_write(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness.seed(QUBIT, {"a": {"value": 1.0}})
+
+    def interrupt(*_args: Any, **_kwargs: Any) -> None:
+        monkeypatch.undo()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(harness.store, "_record_history", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        harness.store.apply_parameters(QUBIT, {"a": {"value": 2.0}}, WORKFLOW)
+
+    assert harness.data(QUBIT) == {"a": {"value": 1.0}}
+    assert harness.unsettled(QUBIT) == {}
+
+
+def test_a_deferred_write_needs_its_rollback_bookkeeping(harness: Harness) -> None:
+    harness.seed(QUBIT, {"a": {"value": 1.0}})
+    with pytest.raises(ValueError, match="deferred write"):
+        harness.store.apply_parameters(
+            QUBIT,
+            {"a": {"value": 2.0}},
+            CalibrationWriteOptions(
+                username="alice", source="workflow", record_history=False, defer_settlement=True
+            ),
+        )
+    assert harness.data(QUBIT) == {"a": {"value": 1.0}}
+
+
+def test_a_settled_token_rolls_nothing_back(harness: Harness) -> None:
+    harness.seed(QUBIT, {"f": dict(FREQ_RECORD)})
+    a = _deferred(harness, 6.0, "a")
+    harness.store.settle_write(a)
+
+    result = harness.store.roll_back_write(a)
+
+    assert result.superseded == ("f",) and result.restored == ()
+    assert harness.data(QUBIT)["f"]["value"] == 6.0  # ty: ignore[not-subscriptable]
+    assert harness.unsettled(QUBIT) == {}
+
+
+def test_a_stale_token_never_touches_a_newer_write(harness: Harness) -> None:
+    harness.seed(QUBIT, {"f": dict(FREQ_RECORD)})
+    a = _deferred(harness, 6.0, "a")
+    assert harness.store.roll_back_write(a).restored == ("f",)
+    b = _deferred(harness, 8.0, "b")  # The same revision A had.
+
+    harness.store.settle_write(a)
+    assert harness.store.roll_back_write(a).superseded == ("f",)
+    assert harness.data(QUBIT)["f"]["value"] == 8.0  # ty: ignore[not-subscriptable]
+    assert harness.unsettled(QUBIT) != {}
+
+    assert harness.store.roll_back_write(b).restored == ("f",)
+    assert harness.data(QUBIT) == {"f": FREQ_RECORD}
+
+
+def test_a_deferred_delete_is_refused(harness: Harness) -> None:
+    harness.seed(QUBIT, {"a": {"value": 1.0}})
+    with pytest.raises(ValueError, match="does not support defer_settlement"):
+        harness.store.delete_parameter(QUBIT, "a", DEFERRED)
+    assert harness.data(QUBIT) == {"a": {"value": 1.0}}
+    assert harness.unsettled(QUBIT) == {}
+
+
+def test_settled_reads_hide_pending_writes(harness: Harness) -> None:
+    harness.seed(QUBIT, {"f": dict(FREQ_RECORD), "keep": {"value": 1.0}})
+    a = _deferred(harness, 6.0, "a")
+    added = harness.store.apply_parameters(QUBIT, {"new": {"value": 2.0}}, DEFERRED)
+    assert added.pending is not None
+
+    assert harness.store.read_settled_parameters(QUBIT) == {
+        "f": FREQ_RECORD,
+        "keep": {"value": 1.0},
+    }
+    assert harness.store.read_settled_parameters(QUBIT, names=["f"]) == {"f": FREQ_RECORD}
+    harness.store.settle_write(a)
+    settled = harness.store.read_settled_parameters(QUBIT, names=["f", "new"])
+    assert settled == {"f": {**FREQ_RECORD, "value": 6.0, "task_id": "a", "execution_id": "a"}}
+    assert harness.store.read_settled_parameters(COUPLING) is None
+
+
+def _fail_settling_once(
+    monkeypatch: pytest.MonkeyPatch, store: AtomicCalibrationStateStore
+) -> None:
+    """Make the next settlement of one parameter raise; everything else runs as usual."""
+    real = store._resolve
+    failed = [False]
+
+    def resolve(key: Any, name: str, change: Any, decide: Any) -> Any:
+        if decide is _settled and not failed[0]:
+            failed[0] = True
+            raise OSError("disk gone")
+        return real(key, name, change, decide)
+
+    monkeypatch.setattr(store, "_resolve", resolve)
+
+
+def test_a_failed_settlement_is_reported_and_can_be_retried(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness.seed(QUBIT, {"f": dict(FREQ_RECORD), "g": {"value": 1.0}})
+    written = harness.store.apply_parameters(
+        QUBIT, {"f": {"value": 7.0}, "g": {"value": 2.0}}, DEFERRED
+    )
+    assert written.pending is not None
+    _fail_settling_once(monkeypatch, harness.store)
+
+    first = harness.store.settle_write(written.pending)
+
+    assert (first.settled, first.failed) == (("g",), ("f",))
+    assert harness.store.read_settled_parameters(QUBIT, names=["f", "g"]) == {
+        "f": FREQ_RECORD,
+        "g": {"value": 2.0},
+    }
+    again = harness.store.settle_write(written.pending)
+    assert (again.settled, again.failed) == (("f", "g"), ())
+    settled = harness.store.read_settled_parameters(QUBIT, names=["f"])
+    assert settled is not None and settled["f"]["value"] == 7.0
+    assert harness.unsettled(QUBIT) == {}
+
+
+def test_settling_a_write_confirmed_over_reports_it_superseded(harness: Harness) -> None:
+    harness.seed(QUBIT, {"f": dict(FREQ_RECORD)})
+    a = _deferred(harness, 6.0, "a")
+    b = _deferred(harness, 8.0, "b")
+    assert harness.store.settle_write(b).settled == ("f",)
+
+    late = harness.store.settle_write(a)
+
+    assert (late.settled, late.superseded, late.failed) == ((), ("f",), ())
+    assert harness.data(QUBIT)["f"]["value"] == 8.0  # ty: ignore[not-subscriptable]
+    again = harness.store.settle_write(b)
+    assert (again.settled, again.superseded) == (("f",), ())
+    rolled = _deferred(harness, 9.0, "c")
+    harness.store.roll_back_write(rolled)
+    assert harness.store.settle_write(rolled).superseded == ("f",)
+
+
+def test_a_settled_base_keeps_its_identity_while_later_writes_pend(harness: Harness) -> None:
+    harness.seed(QUBIT, {"f": dict(FREQ_RECORD)})
+    p = _deferred(harness, 10.0, "p")
+    q = _deferred(harness, 11.0, "q")
+
+    assert harness.store.settle_write(p).settled == ("f",)
+    again = harness.store.settle_write(p)
+    assert (again.settled, again.superseded) == (("f",), ())
+
+    harness.store.roll_back_write(q)
+    settled = harness.store.read_settled_parameters(QUBIT, names=["f"])
+    assert settled is not None and settled["f"]["value"] == 10.0
+
+
+def test_a_write_settled_before_a_newer_one_starts_stays_settled(harness: Harness) -> None:
+    harness.seed(QUBIT, {"f": dict(FREQ_RECORD)})
+    p = _deferred(harness, 12.0, "p")
+    assert harness.store.settle_write(p).settled == ("f",)
+    q = _deferred(harness, 13.0, "q")
+
+    again = harness.store.settle_write(p)
+
+    assert (again.settled, again.superseded) == (("f",), ())
+    assert harness.store.settle_write(q).settled == ("f",)
+    assert harness.store.settle_write(p).superseded == ("f",)
+
+
+def test_a_write_confirmed_over_after_settling_is_superseded(harness: Harness) -> None:
+    harness.seed(QUBIT, {"f": dict(FREQ_RECORD)})
+    p = _deferred(harness, 12.0, "p")
+    assert harness.store.settle_write(p).settled == ("f",)
+    harness.store.apply_parameters(QUBIT, {"f": {"value": 9.0}}, WORKFLOW)
+
+    assert harness.store.settle_write(p).superseded == ("f",)

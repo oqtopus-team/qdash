@@ -15,28 +15,36 @@ from qdash.repository.calibration_state.inmemory import (
 )
 from qdash.repository.calibration_state.mongo import MongoCalibrationStateStore
 from qdash.repository.calibration_state.types import (
+    CalibrationRollbackResult,
+    CalibrationSettleResult,
     CalibrationStateStore,
     CalibrationTarget,
     CalibrationTargetType,
     CalibrationWriteOptions,
     CalibrationWriteResult,
     CalibrationWriteSource,
+    DeferrableCalibrationStateStore,
+    PendingWrite,
     StoredParameter,
     parameter_matches,
 )
 from qdash.repository.calibration_state.validation import check_parameters
 
 __all__ = [
+    "CalibrationRollbackResult",
+    "CalibrationSettleResult",
     "CalibrationStateStore",
     "CalibrationTarget",
     "CalibrationTargetType",
     "CalibrationWriteOptions",
     "CalibrationWriteResult",
     "CalibrationWriteSource",
+    "DeferrableCalibrationStateStore",
     "InMemoryCalibrationRecord",
     "InMemoryCalibrationStateStore",
     "InMemoryHistoryEntry",
     "MongoCalibrationStateStore",
+    "PendingWrite",
     "StoredParameter",
     "check_parameters",
     "parameter_matches",
