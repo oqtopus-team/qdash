@@ -34,7 +34,7 @@ from pydantic import BaseModel
 from typing_extensions import override
 
 from qdash.datamodel.task import CalibDataModel
-from qdash.plugin_sdk import TaskTypes
+from qdash.plugin_sdk import TaskResultProvider, TaskTypes
 from qdash.repository.calibration_state import BulkRevisionReader, CalibrationTarget
 from qdash.workflow.calibtasks import backend_tasks
 from qdash.workflow.engine.execution.record import ExecutionRecord
@@ -96,9 +96,9 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 QUARANTINE_NOTE_KEY: Final = "v2_quarantine"
+"""Execution note key under which the quarantine events of V2 runs are listed."""
 MAX_UNVERIFIED_TASKS_PER_KEY: Final = 64
 """How many writes that did not succeed are remembered per parameter (the oldest go)."""
-"""Execution note key under which the quarantine events of V2 runs are listed."""
 
 SessionReusePolicy = Literal["none", "safe"]
 """``none`` recreates the backend session between batches; ``safe`` reuses it while its
@@ -107,40 +107,20 @@ freshness invariants hold (see :class:`SessionFreshness`)."""
 _UNBOUND: Final = object()
 
 
-def _value(item: object) -> Any:
-    """A stored or reported parameter's value; a legacy entry may be a bare value."""
-    if isinstance(item, BaseModel):
-        return item.model_dump().get("value")
-    if isinstance(item, dict):
-        return item.get("value")
-    return item
-
-
-def _task_id(item: object) -> str | None:
-    """The task-result ID a stored or reported parameter carries, if any."""
+def _parts(item: object) -> tuple[Any, Any, str | None]:
+    """A stored or reported parameter's ``(value, unit, task_id)``: a legacy entry may be a
+    bare value, with no unit and no task ID."""
     if isinstance(item, BaseModel):
         item = item.model_dump()
-    found = item.get("task_id") if isinstance(item, dict) else None
-    return found if isinstance(found, str) and found else None
-
-
-def _unit(item: object) -> Any:
-    """A stored or reported parameter's unit; ``None`` for a bare value or none given."""
-    if isinstance(item, BaseModel):
-        return item.model_dump().get("unit")
-    if isinstance(item, dict):
-        return item.get("unit")
-    return None
+    if not isinstance(item, dict):
+        return item, None, None
+    task_id = item.get("task_id")
+    if not (isinstance(task_id, str) and task_id):
+        task_id = None
+    return item.get("value"), item.get("unit"), task_id
 
 
 # --- What tasks read ---------------------------------------------------------------
-
-
-class TaskResultProvider(Protocol):
-    """Where the recorded input and run parameters of earlier measurements come from,
-    by task-result ID (a database, for QDash); asked only for the IDs a task looks up."""
-
-    def get_task_result_parameters(self, task_id: str) -> TaskResultParameters | None: ...
 
 
 class StoredTaskResult(Protocol):
@@ -245,49 +225,46 @@ class StoreCalibrationDataProvider:
 _Read = tuple[dict[str, Any], dict[str, int]]
 
 
-def _only(read: _Read, names: frozenset[str] | None) -> _Read:
-    """``read`` restricted to ``names`` (all of it for None)."""
-    if names is None:
-        return read
-    data = {name: value for name, value in read[0].items() if name in names}
-    return data, {name: read[1].get(name, 0) for name in data}
-
-
 def _read_targets(
     store: RevisionedCalibrationStateStore,
     project_id: str,
     chip_id: str,
     wanted: Mapping[str, frozenset[str] | None],
-) -> dict[str, _Read | None]:
+) -> dict[str, _Read]:
     """Each qubit and coupling of ``wanted`` with its stored parameters and revisions, as
     ``read_parameters_with_revisions`` reads them: only its wanted names (every name for
-    None), or None when the target is absent. Other sites are left out.
+    None), nothing for an absent target. Other sites are left out.
 
     A store that reads many targets together reads each target type in one call, for the
     names any of its sites wants; any other store is read site by site.
     """
-    qubits = [site for site in wanted if TargetId(site).kind == "qubit"]
-    couplings = [site for site in wanted if TargetId(site).kind == "coupling"]
-    found: dict[str, _Read | None] = {}
-    for kind, sites in (("qubit", qubits), ("coupling", couplings)):
+    found: dict[str, _Read] = {}
+    for kind in ("qubit", "coupling"):
+        sites = [site for site in wanted if TargetId(site).kind == kind]
         if not sites:
             continue
-        if isinstance(store, BulkRevisionReader):
-            every = any(wanted[site] is None for site in sites)
-            names = None if every else sorted({n for site in sites for n in wanted[site] or ()})
-            many = store.read_many_parameters_with_revisions(
-                project_id=project_id, chip_id=chip_id, target_type=kind, qids=sites, names=names
-            )
+        if not isinstance(store, BulkRevisionReader):
             for site in sites:
-                read = many.get(site)
-                found[site] = None if read is None else _only(read, wanted[site])
+                site_names = wanted[site]
+                read = store.read_parameters_with_revisions(
+                    CalibrationTarget(project_id, chip_id, site, kind),
+                    None if site_names is None else sorted(site_names),
+                )
+                found[site] = read if read is not None else ({}, {})
             continue
+        every = any(wanted[site] is None for site in sites)
+        names = None if every else sorted({n for site in sites for n in wanted[site] or ()})
+        many = store.read_many_parameters_with_revisions(
+            project_id=project_id, chip_id=chip_id, target_type=kind, qids=sites, names=names
+        )
         for site in sites:
+            data, revisions = many.get(site) or ({}, {})
             site_names = wanted[site]
-            found[site] = store.read_parameters_with_revisions(
-                CalibrationTarget(project_id, chip_id, site, kind),
-                None if site_names is None else sorted(site_names),
-            )
+            if site_names is not None:
+                # The call read the union of every site's names: keep this site's own.
+                data = {name: value for name, value in data.items() if name in site_names}
+                revisions = {name: revisions.get(name, 0) for name in data}
+            found[site] = data, revisions
     return found
 
 
@@ -337,10 +314,6 @@ def validate_plan(plan: CalibrationPlan, task_registry: Mapping[str, type[BaseTa
                 f"{op.op_id}: {op.task_name} would publish to {elsewhere}, but V1 stores its "
                 f"outputs on {op.sites[0]!r}; call it with update_params=False"
             )
-
-
-def _targets(plan: CalibrationPlan) -> set[str]:
-    return {site for op in plan.ops for site in (*op.qubits, *op.sites)}
 
 
 # --- Backend session freshness -----------------------------------------------------
@@ -395,8 +368,8 @@ class SessionFreshness:
 
 
 def _recreate(backend: BaseBackend, fingerprint: SessionFingerprint) -> None:
-    """Reconnect ``backend``; one whose session depends on ``fingerprint`` applies it in a
-    ``recreate`` of its own."""
+    """The default ``recreate``; a backend whose session depends on ``fingerprint`` needs
+    one of its own."""
     backend.disconnect()
     backend.connect()
 
@@ -514,31 +487,24 @@ class V2ExecutionSession:
         self.quarantined.discard(resource)
 
     def sync(self, project_id: str, targets: Iterable[str], names: Iterable[str] = ()) -> None:
-        """Bring the scheduler's store in line with the database for ``targets``.
+        """Bring the scheduler's store in line with the database for ``targets`` (only
+        ``names``, when given).
 
-        A parameter whose presence or revision differs from the one last seen (written,
-        changed, or deleted by anyone, a legacy revision-0 one included) is committed again
-        with its stored value and revision, or as missing. A changed value or unit
-        invalidates what V2 computed from it; a value written again unchanged, in the same
-        unit (a re-calibration to the same result), is only a new revision. One whose
-        revision V2 already holds is left alone.
-        ``names`` limits the read to those parameters.
+        A parameter whose presence or revision differs from the one last seen (a legacy
+        revision-0 one included) is committed again with its stored value and revision, or
+        as missing. Only a changed value or unit invalidates what V2 computed from it; the
+        same value in the same unit is only a new revision.
         """
         self.sync_sites(project_id, dict.fromkeys(targets, frozenset(names) or None))
 
     def sync_sites(self, project_id: str, wanted: Mapping[str, frozenset[str] | None]) -> None:
-        """:meth:`sync` each site of ``wanted`` for its names (every name for None).
-
-        With a store that reads many targets together, all qubits are read in one query and
-        all couplings in another, however many sites there are.
-        """
+        """:meth:`sync` each site of ``wanted`` for its names (every name for None)."""
         found = _read_targets(self.state_store, project_id, self.chip_id, wanted)
         known_by_site: dict[str, set[str]] = {}
         for site, name in (*self.last_revisions, *self.unverified, *self.unverified_tasks):
             known_by_site.setdefault(site, set()).add(name)
         for site in sorted(found):
-            read = found[site]
-            data, revisions = read if read is not None else ({}, {})
+            data, revisions = found[site]
             known = known_by_site.get(site, set())
             site_names = wanted[site]
             if site_names is not None:
@@ -556,12 +522,9 @@ class V2ExecutionSession:
                     continue
                 if self.last_revisions.get(key) == state:
                     continue
-                item = data.get(name)
-                unit = _unit(item)
+                value, unit, _ = _parts(data.get(name))
                 relabeled = key in self.last_units and self.last_units[key] != unit
-                self._commit_stored(
-                    key, _value(item), state[1] if state[0] else None, relabeled=relabeled
-                )
+                self._commit_stored(key, value, state[1] if state[0] else None, relabeled=relabeled)
                 self.last_revisions[key] = state
                 self.last_units[key] = unit
             self._tracked.add(site)
@@ -599,13 +562,9 @@ class V2ExecutionSession:
     def _commit_stored(
         self, key: ParamKey, value: Any, revision: int | None, *, relabeled: bool = False
     ) -> None:
-        """Hold what the database stores for ``key`` (``None``: nothing) at ``revision``.
-
-        The read time is when V2 learned the value, never when it was calibrated, which a
-        read does not tell (``calibrated_at`` stays unknown). Only a different value, or a
-        value in another unit (``relabeled``), is a change for what was computed from the
-        old one.
-        """
+        """Hold what the database stores for ``key`` (``None``: nothing) at ``revision``,
+        as learned now (``calibrated_at`` stays unknown). Only a different value, or one in
+        another unit (``relabeled``), invalidates what was computed from the old one."""
         if value is None and self.store.current(key) is None:
             return
         try:
@@ -623,13 +582,12 @@ class V2ExecutionSession:
             self.store.invalidate(key, by="unreadable database value")
 
     def suspect(self, keys: Mapping[ParamKey, str | None], *, by: str) -> None:
-        """Note that a write that did not succeed may have reached ``keys`` (each with the
-        task ID its value carries), though the database never acknowledged it.
+        """Note that an unacknowledged write that did not succeed may have reached ``keys``
+        (each with the task ID its value carries).
 
-        A value carrying one of those task IDs is held invalid whenever it lands, even
-        after a read that found the key unchanged; a value carrying another task ID is
-        someone else's and is read as valid. Only for a write whose value carried no task
-        ID does the next read hold whatever revision landed since as invalid."""
+        A value carrying one of those task IDs is held invalid whenever it lands; one
+        carrying another task ID is someone else's. For a write with no task ID, the next
+        read holds whatever revision landed since as invalid."""
         for key, task_id in keys.items():
             if task_id is None:
                 self.unverified[key] = by
@@ -642,7 +600,7 @@ class V2ExecutionSession:
     def _failed_task(self, key: ParamKey, item: object) -> str | None:
         """Why the value ``item`` of ``key`` comes from a write that did not succeed, or
         ``None``; the record of that write is dropped once its value is seen."""
-        task_id = _task_id(item)
+        task_id = _parts(item)[2]
         failed = self.unverified_tasks.get(key)
         if task_id is None or failed is None or task_id not in failed:
             return None
@@ -655,10 +613,11 @@ class V2ExecutionSession:
         """Hold what a write that did not succeed stored for ``key`` at ``revision``, as
         invalid: a reader never takes it for verified, and a later read of the same
         revision never turns it valid again. A new revision is read as any other."""
-        self._commit_stored(key, _value(item), revision)
+        value, unit, _ = _parts(item)
+        self._commit_stored(key, value, revision)
         self.store.invalidate(key, by=by)
         self.last_revisions[key] = (True, revision)
-        self.last_units[key] = _unit(item)
+        self.last_units[key] = unit
 
     def _check(self, plan: CalibrationPlan, execution_record: ExecutionRecord) -> None:
         validate_plan(plan, self.task_registry)
@@ -698,8 +657,9 @@ class V2ExecutionSession:
         self._check(plan, execution_record)
         project_id = execution_record.project_id
         self._bound, self._project = True, project_id
+        targets = {site for op in plan.ops for site in (*op.qubits, *op.sites)}
         if project_id is not None:
-            self.sync(project_id, self._tracked | _targets(plan))
+            self.sync(project_id, self._tracked | targets)
         engine = Engine(
             self.device,
             self.profile,
@@ -716,7 +676,7 @@ class V2ExecutionSession:
         provider = StoreCalibrationDataProvider(
             self.state_store, project_id, self.chip_id, self.task_result_provider
         )
-        driver = _Driver(self, engine, execution_record, sorted(_targets(plan)), provider)
+        driver = _Driver(self, engine, execution_record, sorted(targets), provider)
 
         def restore() -> None:
             if previous is not None:
@@ -730,7 +690,8 @@ class V2ExecutionSession:
             driver.drive()
         finally:
             self.quarantined = set(engine.tracker.quarantined)
-            driver.report_unsuccessful()
+            for op_id in engine.drain_unsuccessful():
+                driver.errors.setdefault(op_id, engine.failure_reason(op_id))
             self._restore_when_finished(driver.abandoned, driver.settle, restore)
         return driver.summary()
 
@@ -850,7 +811,7 @@ class _GuardedStore:
         self.verify()
         self._begin()
         attempted = self.writes.attempted.setdefault(target.qid, {})
-        attempted.update({name: _task_id(item) for name, item in parameters.items()})
+        attempted.update({name: _parts(item)[2] for name, item in parameters.items()})
         written = self.inner.apply_parameters(target, parameters, options)
         if written.applied:
             self.writes.applied[target.qid] = written
@@ -955,7 +916,10 @@ class _Driver:
                 self.settle(future)
             self.abandoned = list(self.running)
             self.running.clear()
-            self._withdraw()
+            # Release the batches admitted but never started.
+            now = self.session.now()
+            while self.admitted:
+                self.engine.cancel(self.admitted.popleft().batch.batch_id, now)
             self.pool.shutdown(wait=False)
             raise
         self.pool.shutdown()
@@ -1016,16 +980,10 @@ class _Driver:
         """Prepare ``job`` to measure now: ``True`` to start it, ``False`` when it was
         withdrawn instead, ``None`` to wait for the backend session to be free.
 
-        Its inputs, everything upstream of them, and the hardware settings of its own
-        targets are read again from the database. A batch that needs a fresh session reads
-        the hardware settings of every target, which the new session is set up with, before
-        and after recreating it. Last, right before measuring, its bound inputs are checked
-        once more, so an input or a setting that expired or changed meanwhile never reaches
-        the hardware.
-
-        Reading every target's settings only around a recreate keeps a dispatch's reads to
-        its own batch: a setting of another target that changes is read, and the session
-        set up again, before the first batch on that target measures.
+        Its inputs, everything upstream of them, and its own targets' hardware settings are
+        read again; every target's settings only around a recreate, which sets the new
+        session up with them. Its bound inputs are then checked once more, so nothing that
+        expired or changed meanwhile reaches the hardware.
         """
         engine, session, batch = self.engine, self.session, job.batch
         drift = self._batch_drift(job)
@@ -1132,20 +1090,13 @@ class _Driver:
         by_site: dict[str, dict[str, tuple[bool, int]]] = {}
         for (site, name), state in expected:
             by_site.setdefault(site, {})[name] = state
-        found_by_site = _read_targets(
-            session.state_store,
-            project_id,
-            session.chip_id,
-            {site: frozenset(states) for site, states in by_site.items()},
-        )
-        for site, states in by_site.items():
-            if site not in found_by_site:
-                continue
-            found = found_by_site[site]
-            data, revisions = found if found is not None else ({}, {})
+        wanted = {site: frozenset(states) for site, states in by_site.items()}
+        found = _read_targets(session.state_store, project_id, session.chip_id, wanted)
+        for site, (data, revisions) in found.items():
+            states = by_site[site]
             if any((name in data, revisions.get(name, 0)) != s for name, s in states.items()):
                 return None
-            snapshot[site] = (data, frozenset(states))
+            snapshot[site] = (data, wanted[site])
         return snapshot
 
     def _fingerprint(self, batch: Batch) -> SessionFingerprint:
@@ -1229,13 +1180,9 @@ class _Driver:
                 job.started_hardware = True
 
     def _execute(self, job: _Job) -> _Done:
-        """Run one batch on V1's task runner (on a worker thread with several workers).
-
-        It does nothing once the run was interrupted, nor when, by the time a worker took
-        it, the database no longer holds the session's hardware settings or what the batch
-        was bound to, or, right before measuring, a bound input would expire before its
-        acquisition ends. V1 then resolves the inputs from the snapshot checked here.
-        """
+        """Run one batch on V1's task runner (on a worker thread with several workers), with
+        its inputs pinned to the snapshot checked here; nothing once the run was interrupted,
+        the database moved past what it was bound to, or a bound input would expire."""
         ops, first = job.batch.ops, job.batch.ops[0]
         backend, runner = self.session.backend, job.context.runner
         done = _Done(job)
@@ -1275,13 +1222,9 @@ class _Driver:
             self.record.merge_calib_data(job.context.state.calib_data)
 
     def _complete(self, done: _Done) -> None:
-        """Report a finished batch to the engine from what V1 did.
-
-        A batch that never measured is withdrawn. Otherwise each op ends as its V1 result
-        says, and what an op published is taken from the write V1 made: its values and
-        revisions, as the database stored them, reach the scheduler's store and the
-        revisions the session last saw, with no further read.
-        """
+        """Report a finished batch to the engine: one that never measured is withdrawn;
+        otherwise each op ends as its V1 result says, publishing the values and revisions
+        its write stored, with no further read."""
         engine, session, job = self.engine, self.session, done.job
         batch, now, error = job.batch, session.now(), done.error
         if done.expired:
@@ -1331,7 +1274,7 @@ class _Driver:
             for key, revision in outcomes[op.op_id].revisions.items():
                 session.last_revisions[key] = (True, revision)
                 if written is not None:
-                    session.last_units[key] = _unit(written.updated_values.get(key[1]))
+                    session.last_units[key] = _parts(written.updated_values.get(key[1]))[1]
         if error is not None and not failed:
             # Raised after every target completed (the execution record, say): nothing to
             # fail, but the run did not end cleanly.
@@ -1340,12 +1283,9 @@ class _Driver:
             session.freshness.spoil()
 
     def _hold_unverified(self, job: _Job, op: TaskRun) -> None:
-        """Hold what ``op``'s write stored, if it wrote anything, as invalid: the op did
-        not succeed, so neither a reader nor a later sync may take it as verified.
-
-        A write the database acknowledged is held at the revisions it reported. One it
-        never acknowledged (the connection dropped after it landed, say) is read back now
-        for whatever landed; if that read fails too, the next one resolves it."""
+        """Hold what ``op``'s write stored, as invalid, since the op did not succeed: an
+        acknowledged write at the revisions it reported; an unacknowledged one is suspected
+        and read back now (or by the next read, if this one fails)."""
         session, site = self.session, op.sites[0]
         by = f"{op.op_id}: written but not verified"
         written = job.writes.applied.get(site)
@@ -1415,12 +1355,6 @@ class _Driver:
         except Exception:
             logger.exception("Interrupted runs of %s were not recorded", job.task_cls.name)
 
-    def _withdraw(self) -> None:
-        """Release the batches admitted but never started."""
-        now = self.session.now()
-        while self.admitted:
-            self.engine.cancel(self.admitted.popleft().batch.batch_id, now)
-
     def _note_quarantine(self, resources: tuple[str, ...], reason: str) -> None:
         if not resources:
             return
@@ -1445,10 +1379,6 @@ class _Driver:
             updated.note.get(QUARANTINE_NOTE_KEY)
         )
 
-    def report_unsuccessful(self) -> None:
-        for op_id in self.engine.drain_unsuccessful():
-            self.errors.setdefault(op_id, self.engine.failure_reason(op_id))
-
     def summary(self) -> V2RunSummary:
         engine = self.engine
         return V2RunSummary(
@@ -1467,14 +1397,12 @@ class _Driver:
 def _published(
     op: TaskRun, result: TaskExecutionResult, units: Mapping[ParamKey, Any]
 ) -> OpOutcome:
-    """The outcome of ``op``, whose V1 run succeeded: every parameter its write stored on
-    its target, with the revision the write gave it; nothing for a run that published
-    nothing (``update_params=False``, or a backend that stores nothing).
+    """The outcome of ``op``, whose V1 run succeeded: every parameter its write stored, with
+    its revision (nothing for a run that published nothing).
 
-    Every name written is reported, planned or not, so the engine fails an op whose write
-    reached a parameter the plan did not declare instead of leaving it unseen. A name
-    stored in another unit than ``units`` last saw is ``relabeled``: a change, whatever
-    the number, as when the database is read.
+    Every name written is reported, planned or not, so the engine fails an op that wrote an
+    undeclared parameter. A name stored in another unit than ``units`` last saw is
+    ``relabeled``: a change, whatever the number.
     """
     write = result.calibration_write
     if not result.published or write is None:
@@ -1484,10 +1412,10 @@ def _published(
     revisions: dict[ParamKey, int] = {}
     relabeled: set[ParamKey] = set()
     for name in sorted(write.updated_values):
-        key, item = (site, name), write.updated_values[name]
-        published[key] = _value(item)
+        key = (site, name)
+        published[key], unit, _ = _parts(write.updated_values[name])
         revisions[key] = write.revisions.get(name, 0)
-        if key in units and units[key] != _unit(item):
+        if key in units and units[key] != unit:
             relabeled.add(key)
     return OpOutcome(
         "succeeded", published=published, revisions=revisions, relabeled=frozenset(relabeled)
