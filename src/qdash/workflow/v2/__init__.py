@@ -27,7 +27,13 @@ Plumbing types (resource tracking, event logs, dependency tracking, feasibility 
 stay importable from their modules.
 """
 
-from qdash.workflow.v2.adapter import device_from_backend, plan_from_calls, task_spec_from_base_task
+from qdash.workflow.v2.adapter import (
+    StepPlanInput,
+    device_from_backend,
+    plan_from_calls,
+    plan_from_steps,
+    task_spec_from_base_task,
+)
 from qdash.workflow.v2.crosstalk import CrosstalkBudget, CrosstalkRule, DistanceRule, NoCrosstalk
 from qdash.workflow.v2.engine import Engine
 from qdash.workflow.v2.model import Device, HardwareProfile, TargetId, TaskRun
@@ -70,6 +76,7 @@ __all__ = [
     "RunSummary",
     "Runner",
     "SerialPolicy",
+    "StepPlanInput",
     "StepPolicy",
     "TargetId",
     "TaskCall",
@@ -79,6 +86,7 @@ __all__ = [
     "WavefrontPolicy",
     "device_from_backend",
     "plan_from_calls",
+    "plan_from_steps",
     "task_id_of",
     "task_spec_from_base_task",
 ]

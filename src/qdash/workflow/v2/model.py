@@ -344,7 +344,9 @@ class TaskRun:
     ``None`` invalidates them on every overwrite. ``run_params`` are frozen deeply (see
     :func:`freeze_value`) and are part of the op's identity and of its batch compatibility:
     two calls with different settings never share a call. ``input_params`` are explicit
-    calibration-input overrides, frozen and compared the same way.
+    calibration-input overrides, frozen and compared the same way. ``run_defaults`` are shared
+    run fallbacks (a workflow's ``default_run_parameters``): below ``run_params``, applied only
+    to run parameters the task declares, and frozen and compared the same way.
 
     ``after`` names ops that must finish first even without a data dependency (the earlier
     calls on the same target within a step), so ``on_failure="stop"`` skips them in order.
@@ -388,11 +390,16 @@ class TaskRun:
     """Which keys each output writes, as planned (empty: not recorded). A runner refuses a
     result whose outputs would write anything else, so a declaration changed after
     planning fails instead of moving or dropping a write."""
+    # Keyword-only and last, so positional ops written before it bind as they did.
+    run_defaults: Mapping[str, Any] = field(
+        default_factory=lambda: MappingProxyType({}), hash=False, compare=False, kw_only=True
+    )
     qubits: tuple[str, ...] = field(init=False, repr=False, hash=False, compare=False)
     """Distinct qubits of every site, in order (derived from ``sites``)."""
     run_key: str = field(init=False, repr=False)
-    """Canonical JSON of ``run_params`` and ``input_params``: equality, hashing and batch
-    compatibility compare them by content through it (array contents included)."""
+    """Canonical JSON of ``run_params``, ``input_params`` and ``run_defaults``: equality,
+    hashing and batch compatibility compare them by content through it (array contents
+    included)."""
 
     def __post_init__(self) -> None:
         if not self.is_barrier and not (self.sites and self.roles):
@@ -412,13 +419,41 @@ class TaskRun:
             raise ValueError(f"op {self.op_id!r}: alternatives must be declared reads")
         run, _ = _freeze_params(self.run_params)
         inputs, _ = _freeze_params(self.input_params)
+        # A plain fallback means its value, as in a workflow's default_run_parameters.
+        defaults, _ = _freeze_params(
+            {
+                name: value if isinstance(value, Mapping) else {"value": value}
+                for name, value in self.run_defaults.items()
+            }
+        )
         object.__setattr__(self, "run_params", run)
         object.__setattr__(self, "input_params", inputs)
-        object.__setattr__(self, "run_key", content_key({"run": run, "input": inputs}))
+        object.__setattr__(self, "run_defaults", defaults)
+        # Without shared fallbacks the key is what it was before they existed.
+        keyed: dict[str, Any] = {"run": run, "input": inputs}
+        if defaults:
+            keyed["defaults"] = defaults
+        object.__setattr__(self, "run_key", content_key(keyed))
 
     @property
     def is_barrier(self) -> bool:
         return self.task_name == BARRIER_TASK
+
+    def task_params(self, *, inputs: bool = True) -> dict[str, Any]:
+        """The ``params`` a ``BaseTask`` of this op is built with: shared run fallbacks, then
+        the op's run values, then (unless ``inputs`` is False) its input overrides."""
+        params: dict[str, Any] = {"run": dict(self.run_params)}
+        if self.run_defaults:
+            params["run_parameters"] = dict(self.run_defaults)
+        if inputs:
+            params["input"] = dict(self.input_params)
+        return params
+
+    def run_value(self, name: str) -> Any:
+        """Run parameter ``name`` as the op sets it, else as its shared fallbacks do, or None."""
+        if name in self.run_params:
+            return self.run_params[name]
+        return self.run_defaults.get(name)
 
     def is_intentional(self, a: str, b: str) -> bool:
         pairs = self.intentional_couplings
@@ -443,6 +478,7 @@ class TaskRun:
             "mode": self.mode,
             "run_params": canonical_json(self.run_params),
             "input_params": canonical_json(self.input_params),
+            **({"run_defaults": canonical_json(self.run_defaults)} if self.run_defaults else {}),
             "after": sorted(self.after),
             "fusable": self.fusable,
             "optional_writes": sorted(self.optional_writes),
@@ -715,10 +751,11 @@ class HardwareProfile:
 
     def batch_compatibility_key(self, op: TaskRun) -> str:
         """Ops with equal keys may share one hardware call: same task call, same mode, same
-        parameters. An op that is not ``fusable`` gets a key of its own."""
+        parameters, same publication. An op that is not ``fusable`` gets a key of its own."""
         if not op.fusable:
             return f"solo:{op.op_id}"
-        return f"{op.task_name}/{op.call_id}|{op.mode}|{op.run_key}"
+        publishes = "publish" if op.update_params else "measure"
+        return f"{op.task_name}/{op.call_id}|{op.mode}|{op.run_key}|{publishes}"
 
     def resource_specs(self) -> dict[str, ResourceSpec]:
         """Host resources this profile adds to the device's."""

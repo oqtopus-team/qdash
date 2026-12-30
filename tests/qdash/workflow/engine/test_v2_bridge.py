@@ -35,6 +35,7 @@ from qdash.repository.calibration_state import (
     CalibrationTarget,
     CalibrationWriteOptions,
     InMemoryCalibrationStateStore,
+    RevisionedCalibrationStateStore,
 )
 from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
 from qdash.repository.inmemory.execution import InMemoryExecutionRepository
@@ -352,7 +353,7 @@ def plan_of(*steps: tuple[str, list[str], list[TaskCall]]) -> CalibrationPlan:
 
 
 def session(
-    store: InMemoryCalibrationStateStore,
+    store: RevisionedCalibrationStateStore,
     tmp_path: Path,
     *,
     history: History | None = None,

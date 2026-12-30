@@ -83,7 +83,8 @@ class TaskCall:
     Calls run in order on each target. ``on_failure="stop"`` skips the target's later calls
     in the step when this one fails; ``"continue"`` lets them run. ``input`` overrides
     calibration inputs; ``update_params=False`` measures without writing the results to
-    the store.
+    the store. ``run_defaults`` are shared run fallbacks below ``run``, applied only to run
+    parameters the task declares (a workflow's ``default_run_parameters``).
     """
 
     name: str
@@ -94,6 +95,8 @@ class TaskCall:
     on_failure: OnFailure = "stop"
     intentional_couplings: tuple[tuple[str, str], ...] = ()
     ttl_s: float | None = None
+    # Keyword-only and last, so positional calls written before it bind as they did.
+    run_defaults: Mapping[str, Any] | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         check_ttl(self.ttl_s, f"call {self.resolved_call_id!r}")
@@ -254,6 +257,7 @@ def _lower(
         mode=spec.mode,
         run_params=MappingProxyType(dict(call.run or {})),
         input_params=MappingProxyType(dict(call.input or {})),
+        run_defaults=MappingProxyType(dict(call.run_defaults or {})),
         after=after,
         # Input overrides apply per call on the single-target path; a fused batch runner
         # resolves its own inputs and would silently ignore them.

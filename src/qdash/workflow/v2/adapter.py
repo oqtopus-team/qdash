@@ -15,6 +15,7 @@ own name), on the qubit its ``qid_role`` names, as V1 publishes it.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 import yaml
@@ -31,12 +32,14 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk.wiring import WiringIR
 
 __all__ = [
+    "StepPlanInput",
     "check_publish_collisions",
     "device_from_backend",
     "input_refs",
     "output_ref",
     "output_refs",
     "plan_from_calls",
+    "plan_from_steps",
     "published_names",
     "task_spec_from_base_task",
 ]
@@ -224,14 +227,16 @@ def _mode(backend: BaseBackend | None, task_name: str) -> str:
     return capability.task_mode(task_name) or capability.default_mode or "default"
 
 
-def _v2_call(call: Any) -> TaskCall:
-    """A V2 :class:`TaskCall` from a V2 call or any QDash ``TaskCall``-shaped object."""
+def _v2_call(call: Any, *, continue_on_failure: bool = False) -> TaskCall:
+    """A V2 :class:`TaskCall` from a V2 call or any QDash ``TaskCall``-shaped object.
+
+    A QDash call without ``on_failure`` takes its step's ``continue_on_failure``.
+    """
     if isinstance(call, TaskCall):
         return call
     run = call.run if hasattr(call, "run") else call.run_params
-    on_failure: Literal["stop", "continue"] = (
-        "continue" if call.on_failure == "continue" else "stop"
-    )
+    continues = call.on_failure == "continue" or (call.on_failure is None and continue_on_failure)
+    on_failure: Literal["stop", "continue"] = "continue" if continues else "stop"
     return TaskCall(
         name=call.name,
         call_id=call.call_id,
@@ -240,6 +245,94 @@ def _v2_call(call: Any) -> TaskCall:
         update_params=call.update_calibration_parameters is not False,
         on_failure=on_failure,
     )
+
+
+@dataclass(frozen=True)
+class StepPlanInput:
+    """One step of a multi-step plan: ``calls`` in order on each of ``targets``.
+
+    ``targets`` are qubit IDs, or directed couplings such as ``"0-1"`` when
+    ``is_two_qubit``. ``barrier_before`` / ``barrier_after`` make every op of the step wait
+    for every op before it / every op after it wait for the step; without them, ops of
+    consecutive steps wait only for the ops they read from or write over.
+    ``continue_on_failure`` is the step's failure policy for a QDash call that sets no
+    ``on_failure`` of its own.
+    """
+
+    step_id: str
+    targets: tuple[str, ...]
+    calls: tuple[Any, ...]
+    is_two_qubit: bool = False
+    barrier_before: bool = False
+    barrier_after: bool = False
+    continue_on_failure: bool = False
+
+
+def _step_specs(
+    step: StepPlanInput,
+    task_registry: Mapping[str, type[BaseTask]],
+    backend: BaseBackend | None,
+) -> tuple[list[TaskCall], dict[str, TaskSpec]]:
+    """``step``'s calls and their task specs, after checking its targets and tasks."""
+    kind = "coupling" if step.is_two_qubit else "qubit"
+    for target in step.targets:
+        if TargetId(target).kind != kind:
+            raise ValueError(f"step {step.step_id!r}: target {target!r} is not a {kind}")
+    if len(set(step.targets)) != len(step.targets):
+        raise ValueError(f"step {step.step_id!r}: targets repeat: {list(step.targets)}")
+    v2_calls = [_v2_call(call, continue_on_failure=step.continue_on_failure) for call in step.calls]
+    specs: dict[str, TaskSpec] = {}
+    expected = TaskTypes.COUPLING if step.is_two_qubit else TaskTypes.QUBIT
+    for call in v2_calls:
+        task_cls = task_registry.get(call.name)
+        if task_cls is None:
+            raise ValueError(f"task {call.name!r} is not registered")
+        if task_cls.task_type != expected:
+            raise ValueError(f"{call.name} is a {task_cls.task_type} task, targets are {kind}s")
+        specs[call.name] = task_spec_from_base_task(task_cls, mode=_mode(backend, call.name))
+    return v2_calls, specs
+
+
+def plan_from_steps(
+    steps: Sequence[StepPlanInput],
+    task_registry: Mapping[str, type[BaseTask]],
+    *,
+    name: str = "workflow",
+    backend: BaseBackend | None = None,
+) -> CalibrationPlan:
+    """One plan running ``steps`` in order, ordered only where they must be.
+
+    Consecutive steps share one plan without barriers, so an op of a later step waits only
+    for the earlier ops whose outputs it reads or overwrites (its target's, or for a
+    coupling its control's and target's): a qubit that finished step 1 starts step 2 while
+    slower qubits still run step 1. A step's ``barrier_before`` or ``barrier_after`` adds
+    one barrier there; adjacent requests, and requests at the start or end of the plan,
+    add none; a step without targets or calls runs nothing and neither separates steps nor
+    places a barrier. Targets and calls are used as :func:`plan_from_calls` uses them.
+
+    Raises:
+        ValueError: Two steps share a ``step_id``, a target does not match its step's
+            ``is_two_qubit``, a target repeats within a step, a task is not registered, or
+            a task's type does not match its step's targets.
+    """
+    step_ids = [step.step_id for step in steps]
+    repeated = sorted({step_id for step_id in step_ids if step_ids.count(step_id) > 1})
+    if repeated:
+        raise ValueError(f"steps repeat a step_id: {repeated}")
+    builder = PlanBuilder(name)
+    specs: dict[str, TaskSpec] = {}
+    has_ops = barrier_pending = False
+    for step in steps:
+        calls, step_specs = _step_specs(step, task_registry, backend)
+        specs |= step_specs
+        if not (step.targets and calls):
+            continue
+        if has_ops and (barrier_pending or step.barrier_before):
+            builder.barrier()
+        builder.add_sites(step.step_id, step.targets, calls)
+        has_ops = True
+        barrier_pending = step.barrier_after
+    return builder.build(specs)
 
 
 def plan_from_calls(
@@ -264,20 +357,5 @@ def plan_from_calls(
         ValueError: A target does not match ``is_two_qubit``, a target repeats, a task is
             not registered, or a task's type does not match the targets.
     """
-    kind = "coupling" if is_two_qubit else "qubit"
-    for target in targets:
-        if TargetId(target).kind != kind:
-            raise ValueError(f"target {target!r} is not a {kind}")
-    if len(set(targets)) != len(targets):
-        raise ValueError(f"targets repeat: {list(targets)}")
-    v2_calls = [_v2_call(call) for call in calls]
-    specs: dict[str, TaskSpec] = {}
-    for call in v2_calls:
-        task_cls = task_registry.get(call.name)
-        if task_cls is None:
-            raise ValueError(f"task {call.name!r} is not registered")
-        expected = TaskTypes.COUPLING if is_two_qubit else TaskTypes.QUBIT
-        if task_cls.task_type != expected:
-            raise ValueError(f"{call.name} is a {task_cls.task_type} task, targets are {kind}s")
-        specs[call.name] = task_spec_from_base_task(task_cls, mode=_mode(backend, call.name))
-    return PlanBuilder(step_id).add_sites(step_id, targets, v2_calls).build(specs)
+    step = StepPlanInput(step_id, tuple(targets), tuple(calls), is_two_qubit=is_two_qubit)
+    return plan_from_steps([step], task_registry, name=step_id, backend=backend)

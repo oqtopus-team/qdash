@@ -596,9 +596,7 @@ class Runner:
         """
         backend, first = self.backend, ops[0]
         targets = [op.sites[0] for op in ops]
-        task = self._task_cls(first)(
-            params={"run": dict(first.run_params), "input": dict(first.input_params)}
-        )
+        task = self._task_cls(first)(params=first.task_params())
         runner: BatchRunner | None = None
         prepared: dict[str, TaskResultParameters] = {}
         if len(ops) == 1:
@@ -616,7 +614,7 @@ class Runner:
                 if resolved is None:
                     # The runner keeps its inputs to itself: resolve them the task's way,
                     # from the same snapshot, to validate what this target will measure with.
-                    probe = task_cls(params={"run": dict(first.run_params)})
+                    probe = task_cls(params=first.task_params(inputs=False))
                     probe.resolve_inputs(backend, target)
                     resolved = probe.input_parameters
                 self._validate_inputs(task, resolved)

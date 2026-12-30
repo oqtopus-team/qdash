@@ -1373,3 +1373,140 @@ def test_a_created_target_reports_first_revisions(harness: Harness) -> None:
         CalibrationWriteOptions(username="alice", source="workflow", create_if_missing=True),
     )
     assert created.created and created.revisions == {"a": 1}
+
+
+def _bulk_and_single(
+    store: AtomicCalibrationStateStore, qids: Sequence[str], names: Sequence[str] | None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    bulk = store.read_many_parameters_with_revisions(
+        project_id=PROJECT, chip_id="chip-1", target_type="qubit", qids=qids, names=names
+    )
+    single = {
+        qid: found
+        for qid in qids
+        if (
+            found := store.read_parameters_with_revisions(
+                CalibrationTarget(PROJECT, "chip-1", qid, "qubit"), names
+            )
+        )
+        is not None
+    }
+    return bulk, single
+
+
+@pytest.mark.parametrize("names", [None, ["a"], ["a", "missing"], []])
+def test_a_bulk_read_matches_reading_each_target(harness: Harness, names: list[str] | None) -> None:
+    for qid in ("0", "1", "2"):
+        harness.seed(CalibrationTarget(PROJECT, "chip-1", qid, "qubit"), {})
+    first = CalibrationTarget(PROJECT, "chip-1", "0", "qubit")
+    harness.store.apply_parameters(first, {"a": {"value": 1.0}, "b": {"value": 2.0}}, WORKFLOW)
+    harness.store.apply_parameters(first, {"a": {"value": 3.0}}, WORKFLOW)
+    harness.store.apply_parameters(
+        CalibrationTarget(PROJECT, "chip-1", "1", "qubit"), {"a": {"value": 0.0}}, WORKFLOW
+    )
+    # A value written outside the store has no revision.
+    harness.raw_set(CalibrationTarget(PROJECT, "chip-1", "2", "qubit"), "a", {"value": 5.0})
+
+    bulk, single = _bulk_and_single(harness.store, ["0", "1", "2", "absent", "0"], names)
+
+    assert bulk == single
+    assert "absent" not in bulk
+    if names is None:
+        assert bulk["0"][1] == {"a": 2, "b": 1} and bulk["2"][1] == {"a": 0}
+
+
+class _RecordingCollection:
+    """A collection that records every ``find`` it is asked for."""
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+        self.finds: list[tuple[dict[str, Any], dict[str, Any]]] = []
+
+    def find(self, query: dict[str, Any], projection: dict[str, Any]) -> Any:
+        self.finds.append((query, projection))
+        return self.inner.find(query, projection)
+
+
+@pytest.fixture
+def recorded_qubits(init_db: Any, monkeypatch: pytest.MonkeyPatch) -> _RecordingCollection:
+    recording = _RecordingCollection(QubitDocument.get_collection())
+    monkeypatch.setattr(QubitDocument, "get_collection", classmethod(lambda _cls: recording))
+    return recording
+
+
+def test_a_mongo_bulk_read_is_one_query_of_only_the_named_fields(
+    recorded_qubits: _RecordingCollection,
+) -> None:
+    store = MongoCalibrationStateStore()
+    read = store.read_many_parameters_with_revisions
+
+    assert read(project_id=PROJECT, chip_id="chip-1", target_type="qubit", qids=[]) == {}
+    assert recorded_qubits.finds == []
+    read(
+        project_id=PROJECT, chip_id="chip-1", target_type="qubit", qids=["0", "1", "0"], names=["a"]
+    )
+    read(project_id=PROJECT, chip_id="chip-1", target_type="qubit", qids=["0"], names=[])
+    read(project_id=PROJECT, chip_id="chip-1", target_type="qubit", qids=["0"])
+
+    query = {"project_id": PROJECT, "chip_id": "chip-1", "qid": {"$in": ["0", "1"]}}
+    assert recorded_qubits.finds == [
+        (query, {"qid": 1, "data.a": 1, "data_revisions.a": 1}),
+        ({**query, "qid": {"$in": ["0"]}}, {"qid": 1}),
+        ({**query, "qid": {"$in": ["0"]}}, {"qid": 1, "data": 1, "data_revisions": 1}),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("scope", "message"),
+    [
+        ({"project_id": ""}, "in a project"),
+        ({"chip_id": ""}, "chip ID"),
+        ({"target_type": "mux"}, "Unknown calibration target type"),
+        ({"qids": [""]}, "chip ID and a qid"),
+        ({"names": ["a.b"]}, "cannot be written as one field"),
+    ],
+)
+def test_a_mongo_bulk_read_checks_its_scope_before_querying(
+    recorded_qubits: _RecordingCollection, scope: dict[str, Any], message: str
+) -> None:
+    arguments: dict[str, Any] = {
+        "project_id": PROJECT,
+        "chip_id": "chip-1",
+        "target_type": "qubit",
+        "qids": ["0"],
+        **scope,
+    }
+
+    with pytest.raises(ValueError, match=message):
+        MongoCalibrationStateStore().read_many_parameters_with_revisions(**arguments)
+    assert recorded_qubits.finds == []
+
+
+@pytest.mark.parametrize(
+    ("scope", "message"),
+    [
+        ({"project_id": ""}, "in a project"),
+        ({"chip_id": ""}, "chip ID"),
+        ({"target_type": "mux"}, "Unknown calibration target type"),
+        ({"names": ["a.b"]}, "cannot be written as one field"),
+    ],
+)
+def test_a_bulk_read_of_no_target_still_checks_its_scope(
+    harness: Harness, scope: dict[str, Any], message: str
+) -> None:
+    arguments: dict[str, Any] = {
+        "project_id": PROJECT,
+        "chip_id": "chip-1",
+        "target_type": "qubit",
+        "qids": [],
+        **scope,
+    }
+
+    with pytest.raises(ValueError, match=message):
+        harness.store.read_many_parameters_with_revisions(**arguments)
+    assert (
+        harness.store.read_many_parameters_with_revisions(
+            project_id=PROJECT, chip_id="chip-1", target_type="qubit", qids=[]
+        )
+        == {}
+    )

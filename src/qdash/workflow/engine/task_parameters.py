@@ -58,6 +58,7 @@ __all__ = [
     "normalize_task_parameters",
     "normalize_task_settings",
     "resolve_task_instance_params",
+    "resolve_task_params",
     "should_update_calibration_parameters",
     "task_parameters_from_run_parameters",
     "task_settings_from_task_details",
@@ -180,7 +181,25 @@ def resolve_task_instance_params(
     """
     from qdash.workflow.calibtasks.loader import backend_tasks
 
-    task_class = backend_tasks(backend_name).get(task_name)
+    return resolve_task_params(
+        backend_tasks(backend_name).get(task_name),
+        task_name,
+        default_run_parameters=default_run_parameters,
+        task_parameters=task_parameters,
+        parameters=parameters,
+    )
+
+
+def resolve_task_params(
+    task_class: type[Any] | None,
+    task_name: str,
+    *,
+    default_run_parameters: Mapping[str, Any],
+    task_parameters: Mapping[str, Any],
+    parameters: Mapping[str, Any] | None = None,
+) -> ResolvedTaskInstanceParams:
+    """:func:`resolve_task_instance_params` for ``task_class``, the task registered as
+    ``task_name`` (None when it is not), instead of a backend's task by name."""
     explicit = normalize_task_settings(task_name, parameters)
     configured = normalize_task_settings(task_name, task_parameters.get(task_name))
     if task_class is not None:

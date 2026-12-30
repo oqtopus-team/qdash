@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -193,4 +193,23 @@ class RevisionedCalibrationStateStore(CalibrationStateStore, Protocol):
         """The stored parameters (only ``names`` when given) and their ``data_revisions``
         entries, read together, or None when the target is absent. A revision changes
         whenever the parameter is written or removed."""
+        ...
+
+
+@runtime_checkable
+class BulkRevisionReader(Protocol):
+    """A store that reads many targets' parameters and revisions together."""
+
+    def read_many_parameters_with_revisions(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        target_type: CalibrationTargetType,
+        qids: Sequence[str],
+        names: Sequence[str] | None = None,
+    ) -> dict[str, tuple[dict[str, Any], dict[str, int]]]:
+        """``read_parameters_with_revisions`` of every target in ``qids`` of one chip and
+        type, keyed by qid; a target that does not exist is left out. No query is made for
+        no qid."""
         ...

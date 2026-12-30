@@ -34,7 +34,7 @@ from pydantic import BaseModel
 from typing_extensions import override
 
 from qdash.plugin_sdk import TaskTypes
-from qdash.repository.calibration_state import CalibrationTarget
+from qdash.repository.calibration_state import BulkRevisionReader, CalibrationTarget
 from qdash.workflow.calibtasks import backend_tasks
 from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.task.context import TaskRunContext
@@ -218,6 +218,57 @@ class StoreCalibrationDataProvider:
         return self.task_results.get_task_result_parameters(task_id)
 
 
+# --- Database reads ----------------------------------------------------------------
+
+_Read = tuple[dict[str, Any], dict[str, int]]
+
+
+def _only(read: _Read, names: frozenset[str] | None) -> _Read:
+    """``read`` restricted to ``names`` (all of it for None)."""
+    if names is None:
+        return read
+    data = {name: value for name, value in read[0].items() if name in names}
+    return data, {name: read[1].get(name, 0) for name in data}
+
+
+def _read_targets(
+    store: RevisionedCalibrationStateStore,
+    project_id: str,
+    chip_id: str,
+    wanted: Mapping[str, frozenset[str] | None],
+) -> dict[str, _Read | None]:
+    """Each qubit and coupling of ``wanted`` with its stored parameters and revisions, as
+    ``read_parameters_with_revisions`` reads them: only its wanted names (every name for
+    None), or None when the target is absent. Other sites are left out.
+
+    A store that reads many targets together reads each target type in one call, for the
+    names any of its sites wants; any other store is read site by site.
+    """
+    qubits = [site for site in wanted if TargetId(site).kind == "qubit"]
+    couplings = [site for site in wanted if TargetId(site).kind == "coupling"]
+    found: dict[str, _Read | None] = {}
+    for kind, sites in (("qubit", qubits), ("coupling", couplings)):
+        if not sites:
+            continue
+        if isinstance(store, BulkRevisionReader):
+            every = any(wanted[site] is None for site in sites)
+            names = None if every else sorted({n for site in sites for n in wanted[site] or ()})
+            many = store.read_many_parameters_with_revisions(
+                project_id=project_id, chip_id=chip_id, target_type=kind, qids=sites, names=names
+            )
+            for site in sites:
+                read = many.get(site)
+                found[site] = None if read is None else _only(read, wanted[site])
+            continue
+        for site in sites:
+            site_names = wanted[site]
+            found[site] = store.read_parameters_with_revisions(
+                CalibrationTarget(project_id, chip_id, site, kind),
+                None if site_names is None else sorted(site_names),
+            )
+    return found
+
+
 # --- Plan checks -----------------------------------------------------------------
 
 
@@ -255,7 +306,7 @@ def validate_plan(plan: CalibrationPlan, task_registry: Mapping[str, type[BaseTa
                 f"{op.op_id}: {op.task_name} is a {expected} task, but {op.sites[0]!r} is a {kind}"
             )
         try:
-            task_cls(params={"run": dict(op.run_params), "input": dict(op.input_params)})
+            task_cls(params=op.task_params())
         except Exception as err:
             raise ValueError(f"{op.op_id}: {op.task_name} cannot be built: {err}") from err
         elsewhere = sorted({site for site, _ in op.writes} - {op.sites[0]})
@@ -439,17 +490,25 @@ class V2ExecutionSession:
         invalidates what V2 computed from it; one V2 already holds unchanged is left alone.
         ``names`` limits the read to those parameters.
         """
-        wanted = sorted(set(names)) or None
-        for site in sorted(set(targets)):
-            kind = TargetId(site).kind
-            if kind != "qubit" and kind != "coupling":
-                continue
-            target = CalibrationTarget(project_id, self.chip_id, site, kind)
-            found = self.state_store.read_parameters_with_revisions(target, names=wanted)
-            data, revisions = found if found is not None else ({}, {})
-            known = {name for s, name in self.last_revisions if s == site}
-            if wanted is not None:
-                known &= set(wanted)
+        self.sync_sites(project_id, dict.fromkeys(targets, frozenset(names) or None))
+
+    def sync_sites(self, project_id: str, wanted: Mapping[str, frozenset[str] | None]) -> None:
+        """:meth:`sync` each site of ``wanted`` for its names (every name for None).
+
+        With a store that reads many targets together, all qubits are read in one query and
+        all couplings in another, however many sites there are.
+        """
+        found = _read_targets(self.state_store, project_id, self.chip_id, wanted)
+        known_by_site: dict[str, set[str]] = {}
+        for site, name in self.last_revisions:
+            known_by_site.setdefault(site, set()).add(name)
+        for site in sorted(found):
+            read = found[site]
+            data, revisions = read if read is not None else ({}, {})
+            known = known_by_site.get(site, set())
+            site_names = wanted[site]
+            if site_names is not None:
+                known &= site_names
             for name in sorted({*data, *known}):
                 key = (site, name)
                 state = (name in data, revisions.get(name, 0))
@@ -909,8 +968,10 @@ class _Driver:
             return
         reachable = self._upstream(key for op in batch.ops for key in op.reads)
         reachable.update(self.hw_sync_keys)
-        for site in sorted({site for site, _ in reachable}):
-            session.sync(project_id, [site], [name for s, name in reachable if s == site])
+        wanted: dict[str, set[str]] = {}
+        for site, name in reachable:
+            wanted.setdefault(site, set()).add(name)
+        session.sync_sites(project_id, {site: frozenset(names) for site, names in wanted.items()})
 
     def _read(self, expected: Iterable[tuple[ParamKey, tuple[bool, int]]]) -> _Snapshot | None:
         """Read the ``expected`` keys from the database (read only): what it holds for them,
@@ -922,12 +983,16 @@ class _Driver:
         by_site: dict[str, dict[str, tuple[bool, int]]] = {}
         for (site, name), state in expected:
             by_site.setdefault(site, {})[name] = state
+        found_by_site = _read_targets(
+            session.state_store,
+            project_id,
+            session.chip_id,
+            {site: frozenset(states) for site, states in by_site.items()},
+        )
         for site, states in by_site.items():
-            kind = TargetId(site).kind
-            if kind != "qubit" and kind != "coupling":
+            if site not in found_by_site:
                 continue
-            target = CalibrationTarget(project_id, session.chip_id, site, kind)
-            found = session.state_store.read_parameters_with_revisions(target, sorted(states))
+            found = found_by_site[site]
             data, revisions = found if found is not None else ({}, {})
             if any((name in data, revisions.get(name, 0)) != s for name, s in states.items()):
                 return None
@@ -938,7 +1003,7 @@ class _Driver:
         session = self.session
         seen = session.last_revisions
         revisions = tuple(sorted((key, seen[key]) for key in self.hw_sync_keys if key in seen))
-        duration = content_key(batch.ops[0].run_params.get("readout_duration"))
+        duration = content_key(batch.ops[0].run_value("readout_duration"))
         return SessionFingerprint(session.chip_id, batch.mode, duration, self.targets, revisions)
 
     def _job(self, batch: Batch) -> _Job:
@@ -1013,9 +1078,7 @@ class _Driver:
             if snapshot is None:
                 done.stale = True
                 return done
-            task = job.task_cls(
-                params={"run": dict(first.run_params), "input": dict(first.input_params)}
-            )
+            task = job.task_cls(params=first.task_params())
             if job.latest_start is not None and self.session.now() >= job.latest_start:
                 done.expired = True
                 return done
@@ -1076,9 +1139,15 @@ class _Driver:
                 session.freshness.spoil()
         project_id = session.project_id
         if project_id is not None:
-            written = {key for op in batch.ops for key in op.writes}
-            for site in {site for site, _ in written}:
-                session.sync(project_id, [site], [name for s, name in written if s == site])
+            # Every target the batch published to, read back together.
+            written: dict[str, set[str]] = {}
+            for op in batch.ops:
+                for site, name in op.writes:
+                    written.setdefault(site, set()).add(name)
+            if written:
+                session.sync_sites(
+                    project_id, {site: frozenset(names) for site, names in written.items()}
+                )
 
     def _quarantine(self, job: _Job, reason: str) -> None:
         engine, batch = self.engine, job.batch

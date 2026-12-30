@@ -49,12 +49,14 @@ from typing import TYPE_CHECKING, Any
 from qdash.dbmodel.odm import encode_bson
 from qdash.repository.calibration_state.types import (
     CalibrationTarget,
+    CalibrationTargetType,
     CalibrationWriteOptions,
     CalibrationWriteResult,
     StoredParameter,
     parameter_matches,
 )
 from qdash.repository.calibration_state.validation import (
+    check_bulk_read,
     check_parameter_name,
     check_parameters,
     check_target,
@@ -419,6 +421,27 @@ class AtomicCalibrationStateStore(ABC):
             if wanted is None or name in wanted
         }
         return data, {name: state.revisions.get(name, 0) for name in data}
+
+    def read_many_parameters_with_revisions(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        target_type: CalibrationTargetType,
+        qids: Sequence[str],
+        names: Sequence[str] | None = None,
+    ) -> dict[str, tuple[dict[str, Any], dict[str, int]]]:
+        """``read_parameters_with_revisions`` of every target in ``qids``, keyed by qid; a
+        target that does not exist is left out. Reads them one by one; a store that can read
+        them together overrides this."""
+        unique = check_bulk_read(project_id, chip_id, target_type, qids, names)
+        found: dict[str, tuple[dict[str, Any], dict[str, int]]] = {}
+        for qid in unique:
+            target = CalibrationTarget(project_id, chip_id, qid, target_type)
+            read = self.read_parameters_with_revisions(target, names)
+            if read is not None:
+                found[qid] = read
+        return found
 
     def _write(
         self,

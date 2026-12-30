@@ -400,7 +400,9 @@ class _Slot:
 
 def _may_fuse(first: TaskRun, other: TaskRun) -> bool:
     """Fusion rules no profile can relax: both ops fusable, same task and call id, mode,
-    run parameters and input overrides. A profile's batch key can only add restrictions."""
+    run parameters, input overrides, and publication: one hardware call either publishes
+    every result or none, so a measurement-only op never shares it with a publishing one.
+    A profile's batch key can only add restrictions."""
     return (
         first.fusable
         and other.fusable
@@ -408,6 +410,7 @@ def _may_fuse(first: TaskRun, other: TaskRun) -> bool:
         and first.call_id == other.call_id
         and first.mode == other.mode
         and first.run_key == other.run_key
+        and first.update_params == other.update_params
     )
 
 
