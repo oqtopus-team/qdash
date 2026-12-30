@@ -36,7 +36,13 @@ vi.mock("@/contexts/ChatDockContext", () => ({
 vi.mock("@/components/ui/Toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn() }),
 }));
-vi.mock("../ExecutionDAG", () => ({ ExecutionDAG: () => null }));
+const dagTasks = vi.hoisted(() => [] as unknown[][]);
+vi.mock("../ExecutionDAG", () => ({
+  ExecutionDAG: ({ tasks }: { tasks: unknown[] }) => {
+    dagTasks.push(tasks);
+    return null;
+  },
+}));
 vi.mock("../ExecutionAiDiagnosis", () => ({
   ExecutionAiDiagnosisPanel: ({ executionStatus }: { executionStatus?: string }) => (
     <div data-testid="ai-diagnosis-panel">{executionStatus}</div>
@@ -132,6 +138,31 @@ describe("ExecutionDetailClient cancellation", () => {
     expect(cancel).toHaveBeenCalledTimes(1);
     expect(own.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(Array(4).fill(true));
     expect(others.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([false, false]);
+  });
+});
+
+describe("ExecutionDetailClient task graph", () => {
+  it("hands the graph each run's call and target-free name, so runs of a call group together", async () => {
+    dagTasks.length = 0;
+    const invocation = { step_id: "coarse", call_id: "CheckRabi" };
+    execution = {
+      name: "Daily run",
+      status: "completed",
+      chip_id: "64Q",
+      task: ["0", "1"].map((qid) => ({
+        task_id: `rabi-${qid}`,
+        qid,
+        name: "CheckRabi",
+        status: "completed",
+        invocation,
+      })),
+    };
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+
+    expect(dagTasks[dagTasks.length - 1]).toEqual([
+      expect.objectContaining({ name: "0-CheckRabi", group_name: "CheckRabi", invocation }),
+      expect.objectContaining({ name: "1-CheckRabi", group_name: "CheckRabi", invocation }),
+    ]);
   });
 });
 

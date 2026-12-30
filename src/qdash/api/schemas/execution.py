@@ -331,6 +331,64 @@ class ExecutionResponseDetail(BaseModel):
     )
 
 
+class ExecutionGraphNode(BaseModel):
+    """One planned call of an execution, aggregating the tasks it ran on every target.
+
+    Tasks with the same ``step_id`` and ``call_id`` form one node; results recorded before
+    task calls existed form one node per task name. ``status`` is the most significant
+    status among the tasks: running, failed, scheduled, cancelled, completed, then pending.
+    ``end_at`` and ``elapsed_time`` stay empty while any task is still open.
+    """
+
+    node_id: str = Field(
+        description=(
+            "Stable identifier of the node within the execution, distinct for every "
+            "planned call and task name; read the names from the other fields."
+        )
+    )
+    label: str
+    task_name: str
+    call_id: str | None = None
+    step_id: str | None = None
+    status: str
+    total: int
+    completed: int
+    running: int
+    scheduled: int
+    failed: int
+    cancelled: int
+    warning_count: int = Field(description="Warnings reported across the node's tasks.")
+    qids: list[str] = Field(description="Distinct targets of the node's tasks, sorted.")
+    sample_task_ids: list[str] = Field(
+        description="Up to 20 task IDs, failed and running tasks first, to open a result."
+    )
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+    elapsed_time: ElapsedTime = None
+
+
+class ExecutionGraphEdge(BaseModel):
+    """``count`` tasks of node ``target`` ran on the output of tasks of node ``source``."""
+
+    source: str
+    target: str
+    count: int = 1
+
+
+class ExecutionGraphResponse(BaseModel):
+    """An execution's tasks aggregated into one node per planned call.
+
+    The size of the graph follows the plan, not the number of targets: 1,024 qubits running
+    four calls give four nodes. ``aggregated`` is true when a node stands for several tasks.
+    """
+
+    execution_id: str
+    total_tasks: int
+    aggregated: bool
+    nodes: list[ExecutionGraphNode]
+    edges: list[ExecutionGraphEdge]
+
+
 class CancelExecutionResponse(BaseModel):
     """Response model for cancelling an execution."""
 

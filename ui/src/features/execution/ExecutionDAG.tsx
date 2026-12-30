@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 
 import {
   ReactFlow,
@@ -13,7 +13,7 @@ import {
   useReactFlow,
 } from "@xyflow/react";
 import dagre from "dagre";
-import { Lock, LockOpen } from "lucide-react";
+import { Boxes, Lock, LockOpen, TriangleAlert, Workflow } from "lucide-react";
 
 import type { Node, Edge, NodeProps, NodeTypes } from "@xyflow/react";
 
@@ -25,26 +25,32 @@ import {
   gridFullscreenPanelClass,
 } from "@/components/ui/GridFullscreenButton";
 import { TaskWarningsBadge } from "@/components/ui/TaskWarnings";
-import { useFullscreenPanel } from "@/hooks/useFullscreenPanel";
+import { useEscapeLayer, useFullscreenPanel } from "@/hooks/useFullscreenPanel";
 import { formatDateTime } from "@/lib/utils/datetime";
 import "@xyflow/react/dist/style.css";
+
+import { ExecutionDAGGroupPanel } from "./ExecutionDAGGroupPanel";
+import {
+  groupExecutionTasks,
+  type ExecutionDagTask,
+  type ExecutionTaskGroup,
+} from "./executionDagGroups";
 
 const FIT_VIEW_OPTIONS = { padding: 0.05, minZoom: 0.1, maxZoom: 1.5 };
 /** Matches the sidebar's slide and the canvas margin transition (Tailwind `duration-300`). */
 const PREVIEW_TRANSITION_MS = 300;
 
-interface TaskNode {
-  task_id: string;
-  name: string;
-  status: string;
-  upstream_id?: string;
-  start_at?: string;
-  elapsed_time?: string;
-  figure_path?: string[];
-  input_parameters?: Record<string, unknown>;
-  output_parameters?: Record<string, unknown>;
-  warnings?: TaskWarning[];
-}
+/** Above this many tasks the graph opens grouped by planned call. */
+const AUTO_GROUP_THRESHOLD = 60;
+/**
+ * Dagre lays out the individual view in superlinear time and React Flow then renders every node,
+ * which freezes the page for executions of a thousand qubits. Above this many tasks the individual
+ * view is unavailable and only the grouped view, one node per planned call, is drawn.
+ */
+const INDIVIDUAL_VIEW_MAX_TASKS = 300;
+const GROUP_NODE_TYPE = "taskGroup";
+
+type DagViewMode = "grouped" | "individual";
 
 /** Status classes use the theme's semantic colors so nodes stay readable on every theme. */
 export const getStatusClasses = (status: string): string => {
@@ -103,12 +109,205 @@ const CustomNode = ({ data }: NodeProps) => {
   );
 };
 
+interface GroupNodeData extends Record<string, unknown> {
+  label: string;
+  stepId: string | null;
+  status: string;
+  total: number;
+  completed: number;
+  failed: number;
+  withWarnings: number;
+  /** True while this group's task list is open. */
+  isSelected: boolean;
+}
+
+/**
+ * One node for every run of a planned call. The node is a button so keyboard users can open the
+ * task list: its click, from a pointer or from Enter and Space, bubbles to React Flow's
+ * `onNodeClick`, which opens the list.
+ */
+const TaskGroupNode = ({ data }: NodeProps<Node<GroupNodeData>>) => (
+  <div
+    className={`relative h-[76px] w-[220px] rounded-[var(--radius-field)] border-2 shadow-xs ${getStatusClasses(
+      data.status,
+    )} ${data.isSelected ? "ring-2 ring-primary ring-offset-2 ring-offset-base-200" : ""}`}
+  >
+    <Handle type="target" position={Position.Left} />
+    <button
+      type="button"
+      aria-expanded={data.isSelected}
+      className="flex h-full w-full cursor-pointer flex-col justify-center gap-1 px-4 text-left"
+    >
+      <span className="w-full truncate font-medium" title={data.label}>
+        {data.label}
+      </span>
+      <span className="flex items-center gap-1">
+        <span className="text-sm font-medium">
+          {data.completed}/{data.total} completed
+        </span>
+        {data.failed > 0 && (
+          <span className="badge badge-error badge-xs">{data.failed} failed</span>
+        )}
+        {data.withWarnings > 0 && (
+          <span className="badge badge-warning badge-xs gap-0.5 px-1">
+            <TriangleAlert aria-hidden="true" className="h-2.5 w-2.5" strokeWidth={2.5} />
+            <span className="sr-only">{data.withWarnings} with warnings</span>
+            <span aria-hidden="true">{data.withWarnings}</span>
+          </span>
+        )}
+      </span>
+    </button>
+    <Handle type="source" position={Position.Right} />
+  </div>
+);
+
 const nodeTypes: NodeTypes = {
   custom: CustomNode,
+  [GROUP_NODE_TYPE]: TaskGroupNode,
 };
 
+const EDGE_STYLE = { stroke: EDGE_COLOR, strokeWidth: 2 };
+
+/** Positions the nodes left to right with Dagre; nodes must carry their width and height. */
+function layoutWithDagre(nodes: Node[], edges: Edge[]): Node[] {
+  const dagreGraph = new dagre.graphlib.Graph();
+  dagreGraph.setDefaultEdgeLabel(() => ({}));
+  dagreGraph.setGraph({
+    rankdir: "LR",
+    nodesep: 80,
+    ranksep: 200,
+    ranker: "network-simplex",
+  });
+  nodes.forEach((node) => {
+    dagreGraph.setNode(node.id, { width: node.width, height: node.height });
+  });
+  edges.forEach((edge) => {
+    dagreGraph.setEdge(edge.source, edge.target);
+  });
+  dagre.layout(dagreGraph);
+  return nodes.map((node) => {
+    const nodeWithPosition = dagreGraph.node(node.id);
+    return {
+      ...node,
+      position: {
+        x: nodeWithPosition.x - node.width! / 2,
+        y: nodeWithPosition.y - node.height! / 2,
+      },
+    };
+  });
+}
+
+function layoutIndividualTasks(tasks: readonly ExecutionDagTask[]): {
+  nodes: Node[];
+  edges: Edge[];
+} {
+  const initialNodes: Node[] = tasks.map((task) => ({
+    id: task.task_id,
+    type: "custom",
+    position: { x: 0, y: 0 },
+    data: {
+      name: task.name,
+      status: task.status,
+      startAt: task.start_at,
+      elapsedTime: task.elapsed_time,
+      warnings: task.warnings,
+      isSelected: false,
+    } satisfies NodeData,
+    width: 180,
+    height: 60,
+  }));
+
+  const edges: Edge[] = tasks
+    .filter(
+      (task): task is ExecutionDagTask & { upstream_id: string } =>
+        typeof task.upstream_id === "string" && task.upstream_id !== "",
+    )
+    .map((task) => ({
+      id: `${task.upstream_id}-${task.task_id}`,
+      source: task.upstream_id,
+      target: task.task_id,
+      type: "smoothstep",
+      style: EDGE_STYLE,
+    }));
+
+  return { nodes: layoutWithDagre(initialNodes, edges), edges };
+}
+
+function layoutTaskGroups(
+  groups: readonly ExecutionTaskGroup[],
+  groupEdges: readonly { id: string; source: string; target: string }[],
+): { nodes: Node[]; edges: Edge[] } {
+  const initialNodes: Node[] = groups.map((group) => ({
+    id: group.key,
+    type: GROUP_NODE_TYPE,
+    position: { x: 0, y: 0 },
+    data: {
+      label: group.label,
+      stepId: group.stepId,
+      status: group.status,
+      total: group.tasks.length,
+      completed: group.completed,
+      failed: group.failed,
+      withWarnings: group.withWarnings,
+      isSelected: false,
+    } satisfies GroupNodeData,
+    width: 220,
+    height: 76,
+  }));
+  const edges: Edge[] = groupEdges.map((edge) => ({
+    ...edge,
+    type: "smoothstep",
+    style: EDGE_STYLE,
+  }));
+  return { nodes: layoutWithDagre(initialNodes, edges), edges };
+}
+
+/** Grouped and individual view buttons; the individual view is disabled for large executions. */
+function DagViewModeToggle({
+  viewMode,
+  onChange,
+  individualDisabled,
+}: {
+  viewMode: DagViewMode;
+  onChange: (mode: DagViewMode) => void;
+  individualDisabled: boolean;
+}) {
+  const reasonId = useId();
+  return (
+    <div className="flex items-center gap-2">
+      <div role="group" aria-label="Graph view" className="join">
+        <button
+          type="button"
+          aria-pressed={viewMode === "grouped"}
+          className={`btn btn-xs join-item ${viewMode === "grouped" ? "btn-active" : ""}`}
+          onClick={() => onChange("grouped")}
+        >
+          <Boxes data-icon="inline-start" aria-hidden="true" />
+          Grouped
+        </button>
+        <button
+          type="button"
+          aria-pressed={viewMode === "individual"}
+          aria-describedby={individualDisabled ? reasonId : undefined}
+          disabled={individualDisabled}
+          className={`btn btn-xs join-item ${viewMode === "individual" ? "btn-active" : ""}`}
+          onClick={() => onChange("individual")}
+        >
+          <Workflow data-icon="inline-start" aria-hidden="true" />
+          Individual
+        </button>
+      </div>
+      {individualDisabled && (
+        <span id={reasonId} className="text-xs text-base-content/60">
+          Individual view shows up to {INDIVIDUAL_VIEW_MAX_TASKS} tasks
+        </span>
+      )}
+    </div>
+  );
+}
+
 interface ExecutionDAGProps {
-  tasks: TaskNode[];
+  tasks: ExecutionDagTask[];
 }
 
 /**
@@ -120,15 +319,19 @@ interface ExecutionDAGProps {
 function FlowContent({
   nodes,
   edges,
-  onSelectTask,
+  onNodeClick,
   isFullscreen,
   isPreviewOpen,
+  viewToggle,
+  hint,
 }: {
   nodes: Node[];
   edges: Edge[];
-  onSelectTask: (taskId: string) => void;
+  onNodeClick: (node: Node) => void;
   isFullscreen: boolean;
   isPreviewOpen: boolean;
+  viewToggle: ReactNode;
+  hint: string;
 }) {
   const { fitView } = useReactFlow();
   const [isLocked, setIsLocked] = useState(false);
@@ -205,7 +408,7 @@ function FlowContent({
         },
       }}
       fitViewOptions={FIT_VIEW_OPTIONS}
-      onNodeClick={(_, node) => onSelectTask(node.id)}
+      onNodeClick={(_, node) => onNodeClick(node)}
     >
       <Background />
       <Controls
@@ -231,8 +434,12 @@ function FlowContent({
           )}
         </ControlButton>
       </Controls>
-      <Panel position="top-left" className="bg-base-100 p-2 rounded flex items-center gap-2">
-        <div className="text-sm">Select a node to preview its result</div>
+      <Panel
+        position="top-left"
+        className="bg-base-100 p-2 rounded flex flex-wrap items-center gap-2"
+      >
+        {viewToggle}
+        <div className="text-sm">{hint}</div>
         {!isLocked && (
           <button
             type="button"
@@ -267,84 +474,65 @@ function FlowContent({
  */
 export function ExecutionDAG({ tasks }: ExecutionDAGProps) {
   const [selectedTaskId, setSelectedTaskId] = useState<string | null>(null);
-  const { isFullscreen, toggleFullscreen } = useFullscreenPanel();
+  const [viewModeChoice, setViewModeChoice] = useState<DagViewMode | null>(null);
+  const [openGroupKey, setOpenGroupKey] = useState<string | null>(null);
 
-  const layout = useMemo(() => {
-    const dagreGraph = new dagre.graphlib.Graph();
-    dagreGraph.setDefaultEdgeLabel(() => ({}));
-    dagreGraph.setGraph({
-      rankdir: "LR",
-      nodesep: 80,
-      ranksep: 200,
-      ranker: "network-simplex",
-    });
+  const grouping = useMemo(() => groupExecutionTasks(tasks), [tasks]);
+  const isLarge = tasks.length > AUTO_GROUP_THRESHOLD;
+  const individualDisabled = tasks.length > INDIVIDUAL_VIEW_MAX_TASKS;
+  const showViewToggle = isLarge || grouping.hasRepeatedGroups;
+  const defaultViewMode: DagViewMode = isLarge ? "grouped" : "individual";
+  const viewMode: DagViewMode = individualDisabled
+    ? "grouped"
+    : showViewToggle
+      ? (viewModeChoice ?? defaultViewMode)
+      : defaultViewMode;
+  const isGrouped = viewMode === "grouped";
 
-    // Create initial nodes and edges
-    const initialNodes: Node[] = tasks.map((task) => ({
-      id: task.task_id,
-      type: "custom",
-      position: { x: 0, y: 0 },
-      data: {
-        name: task.name,
-        status: task.status,
-        startAt: task.start_at,
-        elapsedTime: task.elapsed_time,
-        warnings: task.warnings,
-        isSelected: false,
-      } satisfies NodeData,
-      width: 180,
-      height: 60,
-    }));
+  // Only the view on screen is laid out, once per task list.
+  const individualLayout = useMemo(
+    () => (isGrouped ? null : layoutIndividualTasks(tasks)),
+    [isGrouped, tasks],
+  );
+  const groupedLayout = useMemo(
+    () => (isGrouped ? layoutTaskGroups(grouping.groups, grouping.edges) : null),
+    [isGrouped, grouping],
+  );
+  const layout = groupedLayout ?? individualLayout ?? { nodes: [], edges: [] };
 
-    const initialEdges: Edge[] = tasks
-      .filter(
-        (task): task is TaskNode & { upstream_id: string } =>
-          typeof task.upstream_id === "string" && task.upstream_id !== "",
-      )
-      .map((task) => ({
-        id: `${task.upstream_id}-${task.task_id}`,
-        source: task.upstream_id,
-        target: task.task_id,
-        type: "smoothstep",
-        style: { stroke: EDGE_COLOR, strokeWidth: 2 },
-      }));
+  const openGroup = isGrouped
+    ? (grouping.groups.find((group) => group.key === openGroupKey) ?? null)
+    : null;
+  const closeGroup = useCallback(() => setOpenGroupKey(null), []);
+  const escapeGroup = useCallback(() => {
+    // The preview closes first, even when the list was reopened on top of it.
+    if (selectedTaskId !== null) return false;
+    closeGroup();
+  }, [selectedTaskId, closeGroup]);
+  useEscapeLayer(openGroup !== null, escapeGroup);
+  // Escape closes the preview, then the task list, then fullscreen, whichever opened first.
+  const { isFullscreen, toggleFullscreen } = useFullscreenPanel({
+    deferEscape: openGroup !== null || selectedTaskId !== null,
+  });
 
-    // Add nodes and edges to dagre graph
-    initialNodes.forEach((node) => {
-      dagreGraph.setNode(node.id, { width: node.width, height: node.height });
-    });
-
-    initialEdges.forEach((edge) => {
-      dagreGraph.setEdge(edge.source, edge.target);
-    });
-
-    // Calculate layout
-    dagre.layout(dagreGraph);
-
-    // Apply layout to nodes
-    const nodes = initialNodes.map((node) => {
-      const nodeWithPosition = dagreGraph.node(node.id);
-      return {
-        ...node,
-        position: {
-          x: nodeWithPosition.x - node.width! / 2,
-          y: nodeWithPosition.y - node.height! / 2,
-        },
-      };
-    });
-
-    return { nodes, edges: initialEdges };
-  }, [tasks]);
-
+  const highlightedId = isGrouped ? openGroup?.key : selectedTaskId;
   const nodes = useMemo(
     () =>
       layout.nodes.map((node) => ({
         ...node,
-        data: { ...node.data, isSelected: node.id === selectedTaskId },
+        data: { ...node.data, isSelected: node.id === highlightedId },
       })),
-    [layout.nodes, selectedTaskId],
+    [layout.nodes, highlightedId],
   );
   const { edges } = layout;
+
+  const handleNodeClick = (node: Node) => {
+    if (node.type === GROUP_NODE_TYPE) {
+      setOpenGroupKey(node.id);
+    } else {
+      setSelectedTaskId(node.id);
+    }
+  };
 
   return (
     <div className={isFullscreen ? gridFullscreenPanelClass : ""}>
@@ -371,10 +559,33 @@ export function ExecutionDAG({ tasks }: ExecutionDAGProps) {
             <FlowContent
               nodes={nodes}
               edges={edges}
-              onSelectTask={setSelectedTaskId}
+              onNodeClick={handleNodeClick}
               isFullscreen={isFullscreen}
               isPreviewOpen={selectedTaskId !== null}
+              viewToggle={
+                showViewToggle ? (
+                  <DagViewModeToggle
+                    viewMode={viewMode}
+                    onChange={setViewModeChoice}
+                    individualDisabled={individualDisabled}
+                  />
+                ) : null
+              }
+              hint={
+                isGrouped
+                  ? "Select a group to list its tasks"
+                  : "Select a node to preview its result"
+              }
             />
+            {openGroup && (
+              <ExecutionDAGGroupPanel
+                key={openGroup.key}
+                group={openGroup}
+                selectedTaskId={selectedTaskId}
+                onSelectTask={setSelectedTaskId}
+                onClose={closeGroup}
+              />
+            )}
             <GridFullscreenButton isFullscreen={isFullscreen} onToggle={toggleFullscreen} />
           </div>
         </ReactFlowProvider>

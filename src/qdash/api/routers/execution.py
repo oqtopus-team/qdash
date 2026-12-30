@@ -35,6 +35,7 @@ from qdash.api.schemas.execution import (
     ExecutionActivityResponse,
     ExecutionAvailabilityRequest,
     ExecutionAvailabilityResponse,
+    ExecutionGraphResponse,
     ExecutionGroupListParams,
     ExecutionListParams,
     ExecutionLockStatusResponse,
@@ -476,6 +477,30 @@ def get_execution(
     if execution is None:
         raise HTTPException(status_code=404, detail=f"Execution {execution_id} not found")
     return execution
+
+
+@router.get(
+    "/executions/{execution_id}/graph",
+    response_model=ExecutionGraphResponse,
+    summary="Get an execution's tasks aggregated by planned call",
+    operation_id="getExecutionGraph",
+    responses={404: {"model": Detail, "description": "No execution with this ID"}},
+)
+def get_execution_graph(
+    execution_id: str,
+    ctx: ProjectContextDep,
+    execution_service: ExecutionServiceDep,
+) -> ExecutionGraphResponse:
+    """Return the execution's tasks as one node per planned call, with their status counts.
+
+    The graph's size follows the plan rather than the number of targets, so a run on
+    1,024 qubits stays a handful of nodes. A Prefect flow-run ID is accepted as an alias
+    of the execution it created.
+    """
+    graph = execution_service.get_execution_graph(ctx.project_id, execution_id)
+    if graph is None:
+        raise HTTPException(status_code=404, detail=f"Execution {execution_id} not found")
+    return graph
 
 
 @router.post(

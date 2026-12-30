@@ -1026,6 +1026,87 @@ export class ExecutionClient {
     }
 
     /**
+     * Return the execution's tasks as one node per planned call, with their status counts.
+     *
+     * The graph's size follows the plan rather than the number of targets, so a run on
+     * 1,024 qubits stays a handful of nodes. A Prefect flow-run ID is accepted as an alias
+     * of the execution it created.
+     *
+     * @param {QDashApi.GetExecutionGraphRequest} request
+     * @param {ExecutionClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.execution.getExecutionGraph({
+     *         execution_id: "execution_id"
+     *     })
+     */
+    public getExecutionGraph(
+        request: QDashApi.GetExecutionGraphRequest,
+        requestOptions?: ExecutionClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ExecutionGraphResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getExecutionGraph(request, requestOptions));
+    }
+
+    private async __getExecutionGraph(
+        request: QDashApi.GetExecutionGraphRequest,
+        requestOptions?: ExecutionClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ExecutionGraphResponse>> {
+        const { execution_id: executionId } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `executions/${core.url.encodePathParam(executionId, errors.ApiError)}/graph`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.ExecutionGraphResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/executions/{execution_id}/graph",
+        );
+    }
+
+    /**
      * Return the execution's recent diagnoses, newest first, of every scope.
      *
      * ``latest`` is the newest diagnosis of the whole execution; a diagnosis narrowed to a

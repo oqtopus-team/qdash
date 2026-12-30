@@ -286,6 +286,9 @@ from .execution_calibration_session_link import ExecutionCalibrationSessionLink
 from .execution_calibration_session_link_via import ExecutionCalibrationSessionLinkVia
 from .execution_comparison_response import ExecutionComparisonResponse
 from .execution_diagnosis_bundle_response import ExecutionDiagnosisBundleResponse
+from .execution_graph_edge import ExecutionGraphEdge
+from .execution_graph_node import ExecutionGraphNode
+from .execution_graph_response import ExecutionGraphResponse
 from .execution_group_item import ExecutionGroupItem
 from .execution_group_item_kind import ExecutionGroupItemKind
 from .execution_id_response import ExecutionIdResponse
@@ -994,6 +997,9 @@ __all__ = [
     "ExecutionCalibrationSessionLinkVia",
     "ExecutionComparisonResponse",
     "ExecutionDiagnosisBundleResponse",
+    "ExecutionGraphEdge",
+    "ExecutionGraphNode",
+    "ExecutionGraphResponse",
     "ExecutionGroupItem",
     "ExecutionGroupItemKind",
     "ExecutionIdResponse",

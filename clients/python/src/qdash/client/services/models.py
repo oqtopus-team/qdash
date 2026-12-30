@@ -3532,6 +3532,73 @@ class ExecutionCalibrationSessionLink(BaseModel):
     """
 
 
+class ExecutionGraphEdge(BaseModel):
+    """
+    ``count`` tasks of node ``target`` ran on the output of tasks of node ``source``.
+    """
+
+    source: Annotated[str, Field(title="Source")]
+    target: Annotated[str, Field(title="Target")]
+    count: Annotated[int, Field(title="Count")] = 1
+
+
+class ExecutionGraphNode(BaseModel):
+    """
+    One planned call of an execution, aggregating the tasks it ran on every target.
+
+    Tasks with the same ``step_id`` and ``call_id`` form one node; results recorded before
+    task calls existed form one node per task name. ``status`` is the most significant
+    status among the tasks: running, failed, scheduled, cancelled, completed, then pending.
+    ``end_at`` and ``elapsed_time`` stay empty while any task is still open.
+    """
+
+    node_id: Annotated[str, Field(title="Node Id")]
+    """
+    Stable identifier of the node within the execution, distinct for every planned call and task name; read the names from the other fields.
+    """
+    label: Annotated[str, Field(title="Label")]
+    task_name: Annotated[str, Field(title="Task Name")]
+    call_id: Annotated[str | None, Field(title="Call Id")] = None
+    step_id: Annotated[str | None, Field(title="Step Id")] = None
+    status: Annotated[str, Field(title="Status")]
+    total: Annotated[int, Field(title="Total")]
+    completed: Annotated[int, Field(title="Completed")]
+    running: Annotated[int, Field(title="Running")]
+    scheduled: Annotated[int, Field(title="Scheduled")]
+    failed: Annotated[int, Field(title="Failed")]
+    cancelled: Annotated[int, Field(title="Cancelled")]
+    warning_count: Annotated[int, Field(title="Warning Count")]
+    """
+    Warnings reported across the node's tasks.
+    """
+    qids: Annotated[list[str], Field(title="Qids")]
+    """
+    Distinct targets of the node's tasks, sorted.
+    """
+    sample_task_ids: Annotated[list[str], Field(title="Sample Task Ids")]
+    """
+    Up to 20 task IDs, failed and running tasks first, to open a result.
+    """
+    start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
+    end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
+    elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
+
+
+class ExecutionGraphResponse(BaseModel):
+    """
+    An execution's tasks aggregated into one node per planned call.
+
+    The size of the graph follows the plan, not the number of targets: 1,024 qubits running
+    four calls give four nodes. ``aggregated`` is true when a node stands for several tasks.
+    """
+
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    total_tasks: Annotated[int, Field(title="Total Tasks")]
+    aggregated: Annotated[bool, Field(title="Aggregated")]
+    nodes: Annotated[list[ExecutionGraphNode], Field(title="Nodes")]
+    edges: Annotated[list[ExecutionGraphEdge], Field(title="Edges")]
+
+
 class Kind4(StrEnum):
     execution = "execution"
     agent_session = "agent_session"

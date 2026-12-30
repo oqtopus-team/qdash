@@ -229,6 +229,73 @@ class TaskResultSummaryRow(BaseModel):
         }
 
 
+class TaskProgressRow(BaseModel):
+    """Projection of a task result to what a run's step progress counts."""
+
+    execution_id: str
+    status: str
+    figure_path: list[str] = Field(default_factory=list)
+
+    @field_validator("figure_path", mode="before")
+    @classmethod
+    def _missing_paths_are_none(cls, value: Any) -> Any:
+        """A result stored without figure paths has none."""
+        return [] if value is None else value
+
+    class Settings:
+        """Read only the progress fields."""
+
+        projection: ClassVar[dict[str, Any]] = {
+            "_id": 0,
+            "execution_id": 1,
+            "status": 1,
+            "figure_path": 1,
+        }
+
+
+class TaskGraphRow(BaseModel):
+    """Projection of a task result to what an execution graph aggregates.
+
+    Parameters, notes, artifact paths, raw data and the stack trace stay in MongoDB.
+    """
+
+    task_id: str
+    name: str
+    qid: str = ""
+    status: str
+    upstream_id: str | None = None
+    invocation: TaskInvocation | None = None
+    warnings: list[TaskWarning] = Field(default_factory=list)
+    start_at: TimezoneAwareDatetime = None
+    end_at: TimezoneAwareDatetime = None
+    elapsed_time: ElapsedSeconds = None
+
+    @field_validator("warnings", mode="before")
+    @classmethod
+    def _missing_warnings_are_none(cls, value: Any) -> Any:
+        """A result stored before warnings were recorded has none."""
+        return [] if value is None else value
+
+    class Settings:
+        """Read only the graph fields."""
+
+        projection: ClassVar[dict[str, Any]] = {
+            "_id": 0,
+            "task_id": 1,
+            "name": 1,
+            "qid": 1,
+            "status": 1,
+            "upstream_id": 1,
+            # Only the call identity: an invocation also holds the call's full settings.
+            "invocation.step_id": 1,
+            "invocation.call_id": 1,
+            "warnings": 1,
+            "start_at": 1,
+            "end_at": 1,
+            "elapsed_time": 1,
+        }
+
+
 class MetricSeriesRow(BaseModel):
     """Projection of a task result to one metric's record and where it came from.
 
@@ -867,6 +934,42 @@ class MongoTaskResultHistoryRepository:
         if limit is not None:
             finder = finder.limit(limit)
         return list(finder.run())
+
+    def list_progress_by_executions(
+        self, *, project_id: str, execution_ids: Sequence[str]
+    ) -> dict[str, list[TaskProgressRow]]:
+        """The task results of several executions, read in one query as progress rows.
+
+        Each execution id maps to its results in ascending ``start_at`` then ``task_id`` order, an execution
+        without results to an empty list. No query is made for no execution.
+        """
+        grouped: dict[str, list[TaskProgressRow]] = {
+            execution_id: [] for execution_id in execution_ids
+        }
+        if not grouped:
+            return grouped
+        rows = (
+            TaskResultHistoryDocument.find(
+                {"project_id": project_id, "execution_id": {"$in": list(grouped)}}
+            )
+            .sort([("start_at", SortDirection.ASCENDING), ("task_id", SortDirection.ASCENDING)])
+            .project(TaskProgressRow)
+            .run()
+        )
+        for row in rows:
+            grouped.setdefault(row.execution_id, []).append(row)
+        return grouped
+
+    def list_graph_rows_by_execution(
+        self, *, project_id: str, execution_id: str
+    ) -> list[TaskGraphRow]:
+        """An execution's task results in ascending ``start_at`` then ``task_id`` order, as graph rows."""
+        return list(
+            TaskResultHistoryDocument.find({"project_id": project_id, "execution_id": execution_id})
+            .sort([("start_at", SortDirection.ASCENDING), ("task_id", SortDirection.ASCENDING)])
+            .project(TaskGraphRow)
+            .run()
+        )
 
     def find_with_projection(
         self,

@@ -5,6 +5,7 @@ export type { ExecutionAvailabilityRequest } from "./ExecutionAvailabilityReques
 export type { GetAgentSessionGraphRequest } from "./GetAgentSessionGraphRequest.js";
 export type { GetArtifactMetadataRequest } from "./GetArtifactMetadataRequest.js";
 export type { GetExecutionActivityRequest } from "./GetExecutionActivityRequest.js";
+export type { GetExecutionGraphRequest } from "./GetExecutionGraphRequest.js";
 export type { GetExecutionRequest } from "./GetExecutionRequest.js";
 export type { GetExecutionTriageRequest } from "./GetExecutionTriageRequest.js";
 export type { GetFigureByPathRequest } from "./GetFigureByPathRequest.js";

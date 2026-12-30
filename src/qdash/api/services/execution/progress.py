@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.api.schemas.execution import RunProgress, RunStepProgress
 from qdash.api.services.execution.reconciliation import reconcile_with_prefect
-from qdash.api.services.execution.responses import fetch_execution_tasks
 from qdash.datamodel.execution import ExecutionStatusModel
 from qdash.datamodel.step_record import (
     PLAN_RECORDS_TRANSFORMS,
@@ -84,6 +83,16 @@ class RunProgressReader:
         keys = step_keys([(str(entry.get("name") or ""), _step_id(entry)) for entry in entries])
         # Runs recorded before transform steps had executions mark none in their plan.
         records_transforms = plan.get(PLAN_RECORDS_TRANSFORMS) is True
+        # Every started calibration step's tasks, read in one query rather than one per step.
+        task_rows = self._task_results.list_progress_by_executions(
+            project_id=project_id,
+            execution_ids=[
+                by_index[index].execution_id
+                for entry in entries
+                if str(entry.get("kind") or "calibration") != "transform"
+                and (index := int(entry.get("index", 0))) in by_index
+            ],
+        )
 
         steps: list[RunStepProgress] = []
         any_open = False
@@ -122,9 +131,9 @@ class RunProgressReader:
                     )
                 )
                 continue
-            tasks = fetch_execution_tasks(self._task_results, project_id, started.execution_id)
+            tasks = task_rows.get(started.execution_id, [])
             finished = [t for t in tasks if t.status in ("completed", "failed")]
-            figures = [path for t in finished for path in (t.figure_path or [])]
+            figures = [path for t in finished for path in t.figure_path]
             steps.append(
                 base.model_copy(
                     update={

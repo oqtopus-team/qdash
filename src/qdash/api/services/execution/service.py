@@ -13,6 +13,7 @@ from qdash.api.schemas.execution import (
     CancelExecutionResponse,
     ExecutionActivityGranularity,
     ExecutionActivityResponse,
+    ExecutionGraphResponse,
     ExecutionLockStatusResponse,
     ExecutionResponseDetail,
     ExecutionResponseSummary,
@@ -29,6 +30,7 @@ from qdash.api.services.calibration_session.links import (
 )
 from qdash.api.services.execution.activity import execution_activity, optional_day_window
 from qdash.api.services.execution.cancellation import cancel_flow_run
+from qdash.api.services.execution.graph import build_execution_graph
 from qdash.api.services.execution.progress import RunProgressReader
 from qdash.api.services.execution.reconciliation import (
     RUNNING_LOCK_RECONCILE_INTERVAL_SECONDS,
@@ -165,6 +167,33 @@ class ExecutionService:
             started_between=optional_day_window(date, timezone),
         )
 
+    def get_execution_graph(
+        self, project_id: str, execution_id: str
+    ) -> ExecutionGraphResponse | None:
+        """The execution's tasks aggregated into one node per planned call, or None if not found.
+
+        A Prefect flow-run ID is accepted as an alias, as in :meth:`get_execution`. Only the
+        fields the graph aggregates are read, however many tasks the execution ran.
+        """
+        execution = self._find_execution(project_id, execution_id)
+        if execution is None:
+            return None
+        self._reconcile_with_prefect([execution])
+        rows = self._task_results.list_graph_rows_by_execution(
+            project_id=project_id, execution_id=execution.execution_id
+        )
+        return build_execution_graph(execution.execution_id, rows)
+
+    def _find_execution(self, project_id: str, execution_id: str) -> ExecutionHistoryRecord | None:
+        """The execution with ``execution_id``, or the one a flow run with that ID created."""
+        execution = self._history_repo.find_by_id(project_id, execution_id)
+        if execution is None:
+            # Flow dispatch endpoints return a Prefect flow-run ID before the
+            # worker has created its QDash execution. Accept that ID as an
+            # alias once the worker stores it in execution.note.flow_run_id.
+            execution = self._history_repo.find_by_flow_run_id(project_id, execution_id)
+        return execution
+
     def get_execution(
         self,
         project_id: str,
@@ -174,12 +203,7 @@ class ExecutionService:
 
         A Prefect flow-run ID is accepted as an alias of the execution it created.
         """
-        execution = self._history_repo.find_by_id(project_id, execution_id)
-        if execution is None:
-            # Flow dispatch endpoints return a Prefect flow-run ID before the
-            # worker has created its QDash execution. Accept that ID as an
-            # alias once the worker stores it in execution.note.flow_run_id.
-            execution = self._history_repo.find_by_flow_run_id(project_id, execution_id)
+        execution = self._find_execution(project_id, execution_id)
         if execution is None:
             return None
 

@@ -184,6 +184,9 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
           input_parameters: task.input_parameters || undefined,
           output_parameters: task.output_parameters || undefined,
           warnings: task.warnings,
+          // Runs of one call on every target share these, so a large run draws one node per call.
+          invocation: task.invocation,
+          group_name: taskName,
         };
       });
   }, [execution?.task]);

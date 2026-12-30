@@ -10,6 +10,7 @@ from ..types.artifact_preview_response import ArtifactPreviewResponse
 from ..types.cancel_execution_response import CancelExecutionResponse
 from ..types.execution_activity_response import ExecutionActivityResponse
 from ..types.execution_availability_response import ExecutionAvailabilityResponse
+from ..types.execution_graph_response import ExecutionGraphResponse
 from ..types.execution_lock_status_response import ExecutionLockStatusResponse
 from ..types.execution_response_detail import ExecutionResponseDetail
 from ..types.execution_triage_response import ExecutionTriageResponse
@@ -592,6 +593,44 @@ class ExecutionClient:
         )
         """
         _response = self._raw_client.get_execution(execution_id, request_options=request_options)
+        return _response.data
+
+    def get_execution_graph(
+        self, execution_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ExecutionGraphResponse:
+        """
+        Return the execution's tasks as one node per planned call, with their status counts.
+
+        The graph's size follows the plan rather than the number of targets, so a run on
+        1,024 qubits stays a handful of nodes. A Prefect flow-run ID is accepted as an alias
+        of the execution it created.
+
+        Parameters
+        ----------
+        execution_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ExecutionGraphResponse
+            Successful Response
+
+        Examples
+        --------
+        from qdash.sdk._generated import QDashApi
+
+        client = QDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+        client.execution.get_execution_graph(
+            execution_id="execution_id",
+        )
+        """
+        _response = self._raw_client.get_execution_graph(execution_id, request_options=request_options)
         return _response.data
 
     def get_execution_triage(
@@ -1403,6 +1442,52 @@ class AsyncExecutionClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_execution(execution_id, request_options=request_options)
+        return _response.data
+
+    async def get_execution_graph(
+        self, execution_id: str, *, request_options: typing.Optional[RequestOptions] = None
+    ) -> ExecutionGraphResponse:
+        """
+        Return the execution's tasks as one node per planned call, with their status counts.
+
+        The graph's size follows the plan rather than the number of targets, so a run on
+        1,024 qubits stays a handful of nodes. A Prefect flow-run ID is accepted as an alias
+        of the execution it created.
+
+        Parameters
+        ----------
+        execution_id : str
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        ExecutionGraphResponse
+            Successful Response
+
+        Examples
+        --------
+        import asyncio
+
+        from qdash.sdk._generated import AsyncQDashApi
+
+        client = AsyncQDashApi(
+            project_id="YOUR_PROJECT_ID",
+            token="YOUR_TOKEN",
+            base_url="https://yourhost.com/path/to/api",
+        )
+
+
+        async def main() -> None:
+            await client.execution.get_execution_graph(
+                execution_id="execution_id",
+            )
+
+
+        asyncio.run(main())
+        """
+        _response = await self._raw_client.get_execution_graph(execution_id, request_options=request_options)
         return _response.data
 
     async def get_execution_triage(

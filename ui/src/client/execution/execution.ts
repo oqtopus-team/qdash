@@ -35,6 +35,7 @@ import type {
   ExecutionActivityResponse,
   ExecutionAvailabilityRequest,
   ExecutionAvailabilityResponse,
+  ExecutionGraphResponse,
   ExecutionLockStatusResponse,
   ExecutionResponseDetail,
   ExecutionTriageResponse,
@@ -1250,6 +1251,103 @@ export function useGetExecution<TData = Awaited<ReturnType<typeof getExecution>>
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
   const queryOptions = getGetExecutionQueryOptions(executionId,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+/**
+ * Return the execution's tasks as one node per planned call, with their status counts.
+ *
+ * The graph's size follows the plan rather than the number of targets, so a run on
+ * 1,024 qubits stays a handful of nodes. A Prefect flow-run ID is accepted as an alias
+ * of the execution it created.
+ * @summary Get an execution's tasks aggregated by planned call
+ */
+export const getExecutionGraph = (
+    executionId: string,
+ options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
+) => {
+
+
+      return customInstance<ExecutionGraphResponse>(
+      {url: `/executions/${executionId}/graph`, method: 'GET', signal
+    },
+      options);
+    }
+
+
+
+
+export const getGetExecutionGraphQueryKey = (executionId: string,) => {
+    return [
+    `/executions/${executionId}/graph`
+    ] as const;
+    }
+
+
+export const getGetExecutionGraphQueryOptions = <TData = Awaited<ReturnType<typeof getExecutionGraph>>, TError = Detail | HTTPValidationError>(executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetExecutionGraphQueryKey(executionId);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getExecutionGraph>>> = ({ signal }) => getExecutionGraph(executionId, requestOptions, signal);
+
+
+
+
+
+   return  { queryKey, queryFn, enabled: executionId !== null && executionId !== undefined, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetExecutionGraphQueryResult = NonNullable<Awaited<ReturnType<typeof getExecutionGraph>>>
+export type GetExecutionGraphQueryError = Detail | HTTPValidationError
+
+
+export function useGetExecutionGraph<TData = Awaited<ReturnType<typeof getExecutionGraph>>, TError = Detail | HTTPValidationError>(
+ executionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getExecutionGraph>>,
+          TError,
+          Awaited<ReturnType<typeof getExecutionGraph>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetExecutionGraph<TData = Awaited<ReturnType<typeof getExecutionGraph>>, TError = Detail | HTTPValidationError>(
+ executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getExecutionGraph>>,
+          TError,
+          Awaited<ReturnType<typeof getExecutionGraph>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetExecutionGraph<TData = Awaited<ReturnType<typeof getExecutionGraph>>, TError = Detail | HTTPValidationError>(
+ executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary Get an execution's tasks aggregated by planned call
+ */
+
+export function useGetExecutionGraph<TData = Awaited<ReturnType<typeof getExecutionGraph>>, TError = Detail | HTTPValidationError>(
+ executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetExecutionGraphQueryOptions(executionId,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
