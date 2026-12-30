@@ -9,6 +9,10 @@ and merges what the worker processes return.
 Each call starts and closes its own ``LocalCluster`` unless it runs inside
 :func:`persistent_dask_cluster`, which shares one cluster across the calls of a
 calibration run.
+
+Workflow Core V2 submits its batches to the same clusters without Prefect tasks:
+:func:`dask_client` connects a client to the scope's shared cluster, or to a cluster of
+its own, and never becomes the default client.
 """
 
 from __future__ import annotations
@@ -389,3 +393,61 @@ def gather_subprocess_results(
         _log_subprocess_failures(logger, kind, result)
         merged.update(result)
     return merged
+
+
+def active_dask_scheduler_address() -> str | None:
+    """The scheduler address of the enclosing :func:`persistent_dask_cluster` scope,
+    starting its cluster on first use; ``None`` outside a scope (or without prefect-dask).
+
+    Raises:
+        RuntimeError: The scope already exited.
+    """
+    shared = _shared_cluster.get()
+    return None if shared is None else shared.scheduler_address()
+
+
+@contextmanager
+def dask_client(n_workers: int | None = None) -> Generator[Any]:
+    """A ``distributed.Client`` on the multiprocess calibration cluster.
+
+    Inside :func:`persistent_dask_cluster` it connects to the scope's shared cluster, which
+    it leaves running; outside, it starts a ``LocalCluster`` with the same settings (no
+    task replay, one thread per worker) and closes both. The client is never the default
+    Dask client, so no other code submits to it by accident, nor it to another cluster.
+
+    Args:
+        n_workers: Worker processes of a cluster of its own. ``None`` uses
+            ``QDASH_MAX_PARALLEL_WORKERS`` (default 16). Ignored inside a scope.
+
+    Raises:
+        ImportError: ``distributed`` is not installed.
+        ValueError: ``n_workers`` or ``QDASH_MAX_PARALLEL_WORKERS`` is invalid.
+    """
+    try:
+        client_class = import_module("distributed").Client
+    except ImportError as err:
+        msg = "distributed is required for multiprocess V2 execution: pip install 'prefect[dask]'"
+        raise ImportError(msg) from err
+    address = active_dask_scheduler_address()
+    if address is not None:
+        client = client_class(address, set_as_default=False)
+        try:
+            yield client
+        finally:
+            client.close()
+        return
+    if n_workers is None:
+        n_workers = resolve_max_parallel_workers()
+    _check_workers(n_workers)
+    # Its HTTP server takes any free port: the default one may be another cluster's.
+    cluster = import_module("distributed").LocalCluster(
+        **_cluster_kwargs(n_workers), dashboard_address=":0"
+    )
+    try:
+        client = client_class(cluster, set_as_default=False)
+        try:
+            yield client
+        finally:
+            client.close()
+    finally:
+        cluster.close()

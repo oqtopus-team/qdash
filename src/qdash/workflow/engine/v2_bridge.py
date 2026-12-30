@@ -24,6 +24,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+import uuid
 from collections import deque
 from contextlib import contextmanager
 from copy import deepcopy
@@ -33,15 +34,16 @@ from typing import TYPE_CHECKING, Any, Final, Literal, Protocol
 from pydantic import BaseModel
 from typing_extensions import override
 
-from qdash.datamodel.task import CalibDataModel
+from qdash.datamodel.task import CalibDataModel, TaskStatusModel
 from qdash.plugin_sdk import TaskResultProvider, TaskTypes
 from qdash.repository.calibration_state import BulkRevisionReader, CalibrationTarget
 from qdash.workflow.calibtasks import backend_tasks
 from qdash.workflow.engine.execution.record import ExecutionRecord
+from qdash.workflow.engine.execution_fence import cancel_execution, execution_cancelled
 from qdash.workflow.engine.task.context import TaskRunContext
 from qdash.workflow.engine.task.errors import ends_batch
 from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.task.types import TaskPersistenceError
+from qdash.workflow.engine.task.types import TaskExecutionResult, TaskPersistenceError
 from qdash.workflow.engine.worker_pool import WorkerPool
 from qdash.workflow.v2 import (
     BatchPolicy,
@@ -70,7 +72,7 @@ if TYPE_CHECKING:
         RevisionedCalibrationStateStore,
     )
     from qdash.workflow.engine.task.runner import BeforeRunStage
-    from qdash.workflow.engine.task.types import TaskExecutionResult
+    from qdash.workflow.engine.v2_dask import DaskBatchOutcome, DaskBatchRequest, WorkerFactory
     from qdash.workflow.v2 import (
         CalibrationPlan,
         CrosstalkRule,
@@ -268,6 +270,31 @@ def _read_targets(
     return found
 
 
+def read_snapshot(
+    store: RevisionedCalibrationStateStore,
+    project_id: str | None,
+    chip_id: str,
+    expected: Iterable[tuple[ParamKey, tuple[bool, int]]],
+) -> _Snapshot | None:
+    """What ``store`` holds for the ``expected`` keys (read only), per site, or ``None`` when
+    one is no longer in its expected ``(present, revision)`` state. Without a project,
+    nothing is read and nothing is expected."""
+    snapshot: _Snapshot = {}
+    if project_id is None:
+        return snapshot
+    by_site: dict[str, dict[str, tuple[bool, int]]] = {}
+    for (site, name), state in expected:
+        by_site.setdefault(site, {})[name] = state
+    wanted = {site: frozenset(states) for site, states in by_site.items()}
+    found = _read_targets(store, project_id, chip_id, wanted)
+    for site, (data, revisions) in found.items():
+        states = by_site[site]
+        if any((name in data, revisions.get(name, 0)) != s for name, s in states.items()):
+            return None
+        snapshot[site] = (data, wanted[site])
+    return snapshot
+
+
 # --- Plan checks -----------------------------------------------------------------
 
 
@@ -345,6 +372,10 @@ class SessionFreshness:
     and no batch on it failed or left the device in an unknown state; otherwise it waits
     for the session to be free and recreates it. After :meth:`invalidate`, the next batch
     recreates it whatever the policy, the first batch too.
+
+    ``epoch`` counts the times the session was set up again or invalidated: a batch run in
+    a worker process (see :mod:`qdash.workflow.engine.v2_dask`) carries it, and the
+    worker sets its own session up again whenever it changed.
     """
 
     policy: SessionReusePolicy = "none"
@@ -352,6 +383,7 @@ class SessionFreshness:
     active: SessionFingerprint | None = field(default=None, init=False)
     spoiled: bool = field(default=False, init=False)
     invalidated: bool = field(default=False, init=False)
+    epoch: int = field(default=0, init=False)
 
     def admits(self, fingerprint: SessionFingerprint) -> bool:
         if self.invalidated:
@@ -366,6 +398,7 @@ class SessionFreshness:
 
     def recreated(self, fingerprint: SessionFingerprint) -> None:
         self.active, self.spoiled, self.invalidated = fingerprint, False, False
+        self.epoch += 1
 
     def spoil(self) -> None:
         self.spoiled = True
@@ -373,6 +406,7 @@ class SessionFreshness:
     def invalidate(self) -> None:
         """The hardware was set up outside the session (by a barrier step, say)."""
         self.invalidated = True
+        self.epoch += 1
 
 
 def _recreate(backend: BaseBackend, fingerprint: SessionFingerprint) -> None:
@@ -386,8 +420,48 @@ def _recreate(backend: BaseBackend, fingerprint: SessionFingerprint) -> None:
 
 
 @dataclass(frozen=True)
+class WorkerRun:
+    """Where one batch ran in a worker process, and whether it set its session up again."""
+
+    batch_id: str
+    op_ids: tuple[str, ...]
+    worker_pid: int
+    session_recreated: bool
+
+
+class RemoteBatchExecutor(Protocol):
+    """Runs batches in worker processes (see :class:`~qdash.workflow.engine.v2_dask.\
+DaskBatchExecutor`): each measures there with a backend session of its own."""
+
+    @property
+    def worker_factory(self) -> WorkerFactory: ...
+
+    def fence_path(self) -> str: ...
+
+    def submit(self, request: DaskBatchRequest) -> Any:
+        """Send ``request`` to a worker process, returning what :meth:`outcome` follows.
+        One that could not be sent raises, its fence revoked and released."""
+        ...
+
+    def outcome(self, request: DaskBatchRequest, future: Any) -> DaskBatchOutcome:
+        """The outcome of ``request`` once its batch completed, whatever became of its
+        worker (see :meth:`~qdash.workflow.engine.v2_dask.DaskBatchExecutor.outcome`);
+        its fence is released."""
+        ...
+
+    def revoke(self, fence_path: str) -> bool:
+        """Keep the batch of ``fence_path`` from starting (``True``), or cancel it."""
+        ...
+
+    def release(self, fence_path: str) -> None:
+        """Close the fence of a batch whose outcome needs no more watching."""
+        ...
+
+
+@dataclass(frozen=True)
 class V2RunSummary:
-    """What one :meth:`V2ExecutionSession.run` did."""
+    """What one :meth:`V2ExecutionSession.run` did. ``worker_runs`` lists, for a session
+    with a ``batch_executor``, the worker process of each batch."""
 
     status_counts: Mapping[str, int]
     failed_ops: tuple[str, ...]
@@ -396,6 +470,7 @@ class V2RunSummary:
     batches_executed: int
     peak_concurrency: int
     sessions_recreated: int
+    worker_runs: tuple[WorkerRun, ...] = ()
 
     @property
     def ok(self) -> bool:
@@ -413,7 +488,9 @@ class V2ExecutionSession:
     project: ``project_id``, else the project of its first execution (``None``: unscoped,
     which may only measure). Up to ``max_workers`` non-conflicting batches run at once, on
     ``executor`` or worker threads; the backend must then be safe to use from several
-    threads. With one worker, batches run inline.
+    threads. With one worker, batches run inline. With a ``batch_executor``, each batch
+    runs in a worker process of its own instead, with a backend session of that process
+    (see :mod:`qdash.workflow.engine.v2_dask`); ``backend`` then serves only to plan.
 
     Memory stays bounded on long sessions: the store keeps only the current value of each
     key, and each run's event log ``10_000`` events.
@@ -443,6 +520,7 @@ class V2ExecutionSession:
         hardware_sync_params: Sequence[str] = ("control_frequency", "readout_frequency"),
         recreate: Callable[[BaseBackend, SessionFingerprint], None] = _recreate,
         clock: Callable[[], float] = time.monotonic,
+        batch_executor: RemoteBatchExecutor | None = None,
     ) -> None:
         self.backend = backend
         self.state_store = state_store
@@ -464,14 +542,27 @@ class V2ExecutionSession:
         self.crosstalk = crosstalk
         self.max_workers = max_workers
         self.executor = executor
+        if batch_executor is not None and recreate is not _recreate:
+            # Worker processes set their own sessions up: a callback here would never run.
+            raise ValueError(
+                "a recreate callback cannot run with a batch_executor: worker processes set "
+                "their backend sessions up again themselves"
+            )
         self.freshness = SessionFreshness(session_reuse, tuple(hardware_sync_params))
         self.recreate = recreate
+        self.batch_executor = batch_executor
+        self.session_id = uuid.uuid4().hex
+        """Tells this session's batches apart from another session's in a worker process."""
         self.store = ParamStore()
         self.last_revisions: dict[ParamKey, tuple[bool, int]] = {}
         """Each parameter's ``(present, data_revisions entry)`` as last read."""
         self.unverified: dict[ParamKey, str] = {}
         """Parameters a write that did not succeed may have reached, with why: the next
         read holds whatever revision landed as invalid (see :meth:`suspect`)."""
+        self.lost_writes: dict[ParamKey, tuple[str, tuple[bool, int]]] = {}
+        """Parameters a batch whose outcome was lost was planned to write, each with why and
+        the ``(present, revision)`` state when it was sent: whatever revision past that a
+        read finds is held invalid (and the record dropped)."""
         self.unverified_tasks: dict[ParamKey, dict[str, str]] = {}
         """Per parameter, the task IDs of writes that did not succeed, with why: a value
         carrying one is held invalid whenever it lands, however late."""
@@ -486,6 +577,10 @@ class V2ExecutionSession:
         """Workers of an interrupted run still finishing: until they all have, the backend
         keeps that run's data provider and the session refuses to run."""
         self._unfinished_lock = threading.RLock()
+        self.unconfirmed_workers: dict[str, str] = {}
+        """Per batch, why its worker process was never seen to end (its outcome could not be
+        followed): it may still measure or write, so the session refuses to run until an
+        operator confirmed it ended (see :meth:`release_unconfirmed_worker`)."""
         self._clock = clock
         self._clock0 = clock()
 
@@ -499,6 +594,41 @@ class V2ExecutionSession:
     def release_quarantine(self, resource: str) -> None:
         """Operator action: the device behind ``resource`` was checked and may be used."""
         self.quarantined.discard(resource)
+
+    def hold_unconfirmed_worker(self, batch_id: str, reason: str) -> None:
+        """Refuse to run until the worker process of ``batch_id``, never seen to end, was
+        confirmed ended (see :meth:`release_unconfirmed_worker`)."""
+        with self._unfinished_lock:
+            self.unconfirmed_workers[batch_id] = reason
+
+    @contextmanager
+    def admitting(self, request: DaskBatchRequest) -> Generator[bool]:
+        """Whether ``request`` may be sent to a worker process: ``False`` once a worker
+        process was never seen to end. No such worker is recorded until the block ends,
+        so a batch decided on and sent within it was sent before any was."""
+        with self._unfinished_lock:
+            admitted = not self.unconfirmed_workers
+            if not admitted:
+                logger.warning(
+                    "Batch %s withheld: a worker was never seen to end", request.batch_id
+                )
+            yield admitted
+
+    def has_unconfirmed_workers(self) -> bool:
+        """Whether a worker process was never seen to end: nothing more may start, in this
+        run or the next, until it was confirmed ended."""
+        with self._unfinished_lock:
+            return bool(self.unconfirmed_workers)
+
+    def unconfirmed_batches(self) -> tuple[str, ...]:
+        """The batches whose worker process was never seen to end, sorted."""
+        with self._unfinished_lock:
+            return tuple(sorted(self.unconfirmed_workers))
+
+    def release_unconfirmed_worker(self, batch_id: str) -> None:
+        """Operator action: the worker process of ``batch_id`` was checked and has ended."""
+        with self._unfinished_lock:
+            self.unconfirmed_workers.pop(batch_id, None)
 
     def sync(self, project_id: str, targets: Iterable[str], names: Iterable[str] = ()) -> None:
         """Bring the scheduler's store in line with the database for ``targets`` (only
@@ -515,7 +645,13 @@ class V2ExecutionSession:
         """:meth:`sync` each site of ``wanted`` for its names (every name for None)."""
         found = _read_targets(self.state_store, project_id, self.chip_id, wanted)
         known_by_site: dict[str, set[str]] = {}
-        for site, name in (*self.last_revisions, *self.unverified, *self.unverified_tasks):
+        tracked = (
+            *self.last_revisions,
+            *self.unverified,
+            *self.unverified_tasks,
+            *self.lost_writes,
+        )
+        for site, name in tracked:
             known_by_site.setdefault(site, set()).add(name)
         for site in sorted(found):
             data, revisions = found[site]
@@ -526,6 +662,12 @@ class V2ExecutionSession:
             for name in sorted({*data, *known}):
                 key = (site, name)
                 state = (name in data, revisions.get(name, 0))
+                lost = self.lost_writes.get(key)
+                if lost is not None and state[0] and state != lost[1]:
+                    # A write of a batch whose outcome was lost landed: never verified.
+                    del self.lost_writes[key]
+                    self.hold_unverified(key, data[name], state[1], by=lost[0])
+                    continue
                 # A value from a write that did not succeed, known by its task ID; else,
                 # for a write whose value carried none, whatever landed since.
                 failed = self._failed_task(key, data.get(name))
@@ -666,11 +808,19 @@ class V2ExecutionSession:
         nothing may run on the hardware, nor set it up, until they finished.
 
         Raises:
-            RuntimeError: Abandoned workers are still finishing.
+            RuntimeError: Abandoned workers are still finishing, or a worker process was
+                never seen to end (see :attr:`unconfirmed_workers`).
         """
         with self._unfinished_lock:
             if self._unfinished:
                 raise RuntimeError("abandoned workers from an interrupted run are still finishing")
+            if self.unconfirmed_workers:
+                batches = ", ".join(self.unconfirmed_batches())
+                msg = (
+                    f"the worker processes of batches {batches} were never seen to end; "
+                    "confirm they did, then call release_unconfirmed_worker"
+                )
+                raise RuntimeError(msg)
 
     def invalidate_hardware_session(self) -> None:
         """Make the next batch recreate the backend's session: the hardware was set up
@@ -752,15 +902,24 @@ class V2ExecutionSession:
 
 class _Cancellation:
     """Set when a run is interrupted: from then on, a worker may only finish a write it
-    had already started. ``lock`` is held only for these checks, never across a write."""
+    had already started. ``lock`` is held only for these checks, never across a write.
 
-    def __init__(self) -> None:
+    In a worker process, the driver's interrupt arrives as the cancel marker of the
+    batch's ``fence_path`` instead (see :func:`~qdash.workflow.engine.execution_fence.\
+cancel_execution`)."""
+
+    def __init__(self, fence_path: str | None = None) -> None:
         self.event = threading.Event()
         self.owner = threading.get_ident()
         self.lock = threading.Lock()
+        self.fence_path = fence_path
 
     def refuses(self, persisting: bool) -> bool:
-        return self.event.is_set() and threading.get_ident() != self.owner and not persisting
+        if persisting:
+            return False
+        if self.fence_path is not None and execution_cancelled(self.fence_path):
+            return True
+        return self.event.is_set() and threading.get_ident() != self.owner
 
 
 @dataclass
@@ -781,7 +940,8 @@ class _Writes:
 class _GuardedHistory(TaskHistoryRecorder):
     """The session's history recorder, closed to a job of an interrupted run that had not
     started persisting, so it can never turn a result recorded as failed into a completed
-    one."""
+    one, nor record a run that starts after the interrupt. A run it already recorded may
+    still end as failed, so none is left running."""
 
     def __init__(
         self, inner: TaskHistoryRecorder, cancellation: _Cancellation, writes: _Writes
@@ -791,6 +951,7 @@ class _GuardedHistory(TaskHistoryRecorder):
         )
         self._cancellation = cancellation
         self._writes = writes
+        self._recorded: set[str] = set()
 
     def _check(self) -> None:
         if self._cancellation.refuses(self._writes.persisting):
@@ -800,8 +961,19 @@ class _GuardedHistory(TaskHistoryRecorder):
     def record_task_result(
         self, task: BaseTaskResultModel, execution_model: ExecutionModel
     ) -> None:
-        self._check()
+        recorded = task.task_id in self._recorded
+        if self._cancellation.refuses(self._writes.persisting) and not (
+            recorded and task.status == TaskStatusModel.FAILED
+        ):
+            if recorded and task.status == TaskStatusModel.COMPLETED:
+                # A run that measured only, cancelled before it completed: it ends failed.
+                failed = task.model_copy(
+                    update={"status": TaskStatusModel.FAILED, "message": "run cancelled"}
+                )
+                super().record_task_result(failed, execution_model)
+            raise RuntimeError("run cancelled")
         super().record_task_result(task, execution_model)
+        self._recorded.add(task.task_id)
 
     @override
     def update_progress(
@@ -875,6 +1047,34 @@ class _GuardedStore:
         return self.inner.delete_parameter(target, name, options)
 
 
+def remote_batch_guards(
+    store: RevisionedCalibrationStateStore,
+    history: TaskHistoryRecorder,
+    *,
+    fence_path: str,
+    verify: Callable[[], None],
+) -> tuple[_GuardedStore, _GuardedHistory, _Writes]:
+    """``store`` and ``history`` for a batch that runs in a worker process, closed as a
+    driver's thread closes them once the batch of ``fence_path`` is cancelled (unless it
+    already began writing), with ``verify`` called before every write; and the record of
+    what its writes asked and did."""
+    writes, cancellation = _Writes(), _Cancellation(fence_path)
+    return (
+        _GuardedStore(store, cancellation, writes, verify=verify),
+        _GuardedHistory(history, cancellation, writes),
+        writes,
+    )
+
+
+class RemoteBatchError(RuntimeError):
+    """A batch failed in a worker process; it ends the batch, as an ambiguous device state
+    would, when ``ambiguous`` (a lost worker, a batch started twice)."""
+
+    def __init__(self, message: str, *, ambiguous: bool) -> None:
+        super().__init__(message)
+        self.abort_batch_retry = ambiguous
+
+
 # --- One run ---------------------------------------------------------------------
 
 
@@ -902,6 +1102,17 @@ class _Job:
     """Per target, what the run's execution record held for it before the batch ran
     (``None``: nothing): an op that does not succeed leaves it so, whatever V1 merged
     into the record, planned outputs or not."""
+    fence_path: str | None = None
+    """For a batch run in a worker process: the fence it claims before it measures."""
+    request: DaskBatchRequest | None = None
+    """For a batch run in a worker process: what it is sent, built when it starts."""
+    remote_calib: CalibDataModel | None = None
+    """For a batch run in a worker process: the calibration data it collected there."""
+    lost: bool = False
+    """For a batch run in a worker process: its outcome never came back."""
+    write_baseline: dict[ParamKey, tuple[bool, int]] = field(default_factory=dict)
+    """For a batch run in a worker process: the database states of what it was planned to
+    write, when it was sent."""
 
 
 @dataclass
@@ -913,6 +1124,16 @@ class _Done:
     stale: bool = False
     hw_stale: bool = False
     started_hardware: bool = False
+    withheld: bool = False
+    """Never sent: a worker process was never seen to end meanwhile (see
+    :meth:`V2ExecutionSession.has_unconfirmed_workers`)."""
+
+
+@dataclass(frozen=True)
+class _Sent:
+    """A batch sent to a worker process: what its executor follows it by."""
+
+    future: Any
 
 
 class _Driver:
@@ -935,7 +1156,11 @@ class _Driver:
         sync = session.freshness.hardware_sync_params
         self.hw_sync_keys = tuple((site, name) for site in self.targets for name in sync)
         """The hardware settings of every target, which configure the backend session."""
-        self.pool: WorkerPool[_Done] = WorkerPool(workers, session.executor)
+        # A batch in a worker process is followed on a thread of its own, even alone: an
+        # interrupt of the driver must leave it tracked until it finished there.
+        self.pool: WorkerPool[_Done] = WorkerPool(
+            workers, session.executor, threaded=session.batch_executor is not None
+        )
         self.admitted: deque[_Job] = deque()
         self.running: dict[Future[_Done], _Job] = {}
         self.cancellation = _Cancellation()
@@ -945,6 +1170,11 @@ class _Driver:
         self.batches = 0
         self.peak = 0
         self.recreated = 0
+        self.remote = session.batch_executor
+        self.worker_runs: list[WorkerRun] = []
+        self.late_writes: dict[Future[_Done], _Job] = {}
+        """Batches abandoned while they measured in a worker process: once each finished
+        there, whatever its writes stored is held unverified (see :meth:`settle`)."""
 
     def drive(self) -> None:
         try:
@@ -955,15 +1185,27 @@ class _Driver:
             # job is settled now, and one still writing once it finished (see settle).
             with self.cancellation.lock:
                 self.cancellation.event.set()
+                revoked = self._revoke_unstarted()
                 self.unsettled = {
                     future: job
                     for future, job in self.running.items()
-                    if future.done() or job.writes.persisting
+                    if future not in revoked and (future.done() or job.writes.persisting)
                 }
             self.session.freshness.spoil()
-            measuring = [job for f, job in self.running.items() if f not in self.unsettled]
+            measuring = [
+                job
+                for f, job in self.running.items()
+                if f not in self.unsettled and f not in revoked
+            ]
             if measuring:
                 self._abandon(measuring, err)
+                if self.remote is not None:
+                    self.late_writes = {
+                        future: job for future, job in self.running.items() if job in measuring
+                    }
+            for job in revoked.values():
+                # Its worker never started it, and never will: its ops are not running.
+                self.engine.cancel(job.batch.batch_id, self.session.now())
             for future in [future for future in self.unsettled if future.done()]:
                 self.settle(future)
             self.abandoned = list(self.running)
@@ -976,9 +1218,42 @@ class _Driver:
             raise
         self.pool.shutdown()
 
+    def _revoke_unstarted(self) -> dict[Future[_Done], _Job]:
+        """The batches sent to worker processes that none started yet, each now kept from
+        ever starting: claiming its fence here makes its worker refuse it. One that started
+        is cancelled instead: it measures nothing more, and writes only what it already
+        began writing.
+
+        A batch whose revocation fails is cancelled through its fence directly and followed
+        as one still measuring: whether it started is unknown, and the other batches are
+        revoked all the same."""
+        remote = self.remote
+        if remote is None:
+            return {}
+        revoked: dict[Future[_Done], _Job] = {}
+        for future, job in self.running.items():
+            if future.done() or job.fence_path is None:
+                continue
+            try:
+                kept = remote.revoke(job.fence_path)
+            except Exception:
+                logger.exception("Batch %s was not revoked", job.batch.batch_id)
+                try:
+                    cancel_execution(job.fence_path)
+                except Exception:
+                    logger.exception("Batch %s was not cancelled", job.batch.batch_id)
+                continue
+            if kept:
+                revoked[future] = job
+        return revoked
+
     def settle(self, future: Future[_Done]) -> None:
         """Report a job of an interrupted run that finished: one that raised is abandoned,
         so neither its V1 runs nor its ops are left running."""
+        late = self.late_writes.pop(future, None)
+        if late is not None:
+            self._hold_late_writes(late, future)
+            return
         job = self.unsettled.pop(future, None)
         if job is None:
             return
@@ -995,15 +1270,59 @@ class _Driver:
         except Exception:
             logger.exception("The interrupted batch %s was not settled", job.batch.batch_id)
 
+    def _unsent(self, job: _Job) -> None:
+        """Release a batch that started but could not be handed to a worker: it never
+        runs, its ops are ready again, and its fence, if it has one, is closed."""
+        remote, fence_path = self.remote, job.fence_path
+        try:
+            if remote is not None and fence_path is not None:
+                try:
+                    remote.revoke(fence_path)
+                except Exception:
+                    # Never sent, so it cannot start: the error that stopped it is the one
+                    # raised, and its fence is closed all the same.
+                    logger.exception("Batch %s was not revoked", job.batch.batch_id)
+                finally:
+                    remote.release(fence_path)
+        finally:
+            self.engine.cancel(job.batch.batch_id, self.session.now())
+
+    def _hold_late_writes(self, job: _Job, future: Future[_Done]) -> None:
+        """Hold what a batch abandoned while it measured in a worker process stored, now
+        that it finished there (its ops already ended ambiguous): its outcome tells which
+        writes landed; a lost one, every write it was planned to make."""
+        try:
+            future.result()
+        except BaseException as err:
+            # Its outcome is unknown: every write it was planned to make may have landed,
+            # and its worker may still run.
+            logger.exception("Batch %s ended without an outcome", job.batch.batch_id)
+            job.lost = True
+            self.session.hold_unconfirmed_worker(job.batch.batch_id, f"{type(err).__name__}: {err}")
+        for op in job.batch.ops:
+            try:
+                self._hold_unverified(job, op)
+            except Exception:
+                logger.exception("The writes of %s were not held", op.op_id)
+
     def _loop(self) -> None:
         engine, session = self.engine, self.session
         while True:
+            if session.has_unconfirmed_workers():
+                # A worker may still drive the hardware: start nothing more, not even a
+                # session set up again; only what was sent already is followed to its end.
+                if self._withhold():
+                    return
+                self._settle_completed()
+                continue
             free = self.pool.free - len(self.admitted)
             if free > 0:
                 for batch in engine.dispatch(session.policy, session.now(), max_batches=free):
                     self.admitted.append(self._job(batch))
             withdrew = False
             while self.admitted:
+                if session.has_unconfirmed_workers():
+                    break
                 started = self._start(self.admitted[0])
                 if started is None:
                     break
@@ -1012,21 +1331,47 @@ class _Driver:
                     # Its ops are ready again, to be admitted with what is valid now.
                     withdrew = True
                     continue
-                self.running[self.pool.submit(lambda job=job: self._execute(job))] = job
+                run = self._execute if self.remote is None else self._execute_remote
+                try:
+                    future = self.pool.submit(lambda job=job, run=run: run(job))
+                except BaseException:
+                    self._unsent(job)
+                    raise
+                self.running[future] = job
                 self.peak = max(self.peak, self.pool.in_flight)
             if not self.pool.in_flight:
                 if self.admitted or withdrew:
                     continue
                 return
-            for future in self.pool.wait_any():
-                job = self.running.pop(future)
-                try:
-                    done = future.result()
-                except BaseException:
-                    # Abandoned with the rest, once every worker was told to stop.
-                    self.running[future] = job
-                    raise
-                self._complete(done)
+            self._settle_completed()
+
+    def _settle_completed(self) -> None:
+        """Wait for some batch in flight to complete, and report every one that did."""
+        for future in self.pool.wait_any():
+            job = self.running.pop(future)
+            try:
+                done = future.result()
+            except BaseException:
+                # Abandoned with the rest, once every worker was told to stop.
+                self.running[future] = job
+                raise
+            self._complete(done)
+
+    def _withhold(self) -> bool:
+        """Start none of the batches admitted, as a worker process was never seen to end;
+        ``True`` once nothing is in flight either, every op that did not run failing with
+        why."""
+        now = self.session.now()
+        while self.admitted:
+            self.engine.cancel(self.admitted.popleft().batch.batch_id, now)
+        if self.pool.in_flight:
+            return False
+        batches = ", ".join(self.session.unconfirmed_batches())
+        reason = f"not started: the worker processes of batches {batches} were never seen to end"
+        for op in self.engine.ops():
+            if self.engine.status(op.op_id) in ("pending", "ready"):
+                self.errors.setdefault(op.op_id, reason)
+        return True
 
     def _start(self, job: _Job) -> bool | None:
         """Prepare ``job`` to measure now: ``True`` to start it, ``False`` when it was
@@ -1060,7 +1405,9 @@ class _Driver:
             freshness.spoil()
             self._sync_inputs(batch, every_target=True)
             fingerprint = self._fingerprint(batch)
-            session.recreate(session.backend, fingerprint)
+            if self.remote is None:
+                session.recreate(session.backend, fingerprint)
+            # Worker processes set their own sessions up again: the epoch tells them to.
             freshness.recreated(fingerprint)
             self.recreated += 1
             # Recreating may have taken a while, or changed the database.
@@ -1081,6 +1428,11 @@ class _Driver:
         job.expected_hw = tuple(
             (key, seen.get(key, (False, 0))) for key in sorted(self._hw_keys(batch))
         )
+        if self.remote is not None:
+            job.request = self._request(job, fingerprint)
+            job.write_baseline = {
+                key: seen.get(key, (False, 0)) for op in batch.ops for key in op.writes
+            }
         return True
 
     @staticmethod
@@ -1135,21 +1487,8 @@ class _Driver:
     def _read(self, expected: Iterable[tuple[ParamKey, tuple[bool, int]]]) -> _Snapshot | None:
         """Read the ``expected`` keys from the database (read only): what it holds for them,
         or ``None`` when one is no longer in its expected ``(present, revision)`` state."""
-        session, project_id = self.session, self.session.project_id
-        snapshot: _Snapshot = {}
-        if project_id is None:
-            return snapshot
-        by_site: dict[str, dict[str, tuple[bool, int]]] = {}
-        for (site, name), state in expected:
-            by_site.setdefault(site, {})[name] = state
-        wanted = {site: frozenset(states) for site, states in by_site.items()}
-        found = _read_targets(session.state_store, project_id, session.chip_id, wanted)
-        for site, (data, revisions) in found.items():
-            states = by_site[site]
-            if any((name in data, revisions.get(name, 0)) != s for name, s in states.items()):
-                return None
-            snapshot[site] = (data, wanted[site])
-        return snapshot
+        session = self.session
+        return read_snapshot(session.state_store, session.project_id, session.chip_id, expected)
 
     def _fingerprint(self, batch: Batch) -> SessionFingerprint:
         session = self.session
@@ -1200,7 +1539,7 @@ class _Driver:
                 backend=self.record.backend,
                 qids=self.record.qids,
             )
-            if self.pool.max_workers > 1
+            if self.pool.max_workers > 1 or self.remote is not None
             else self.record
         )
         job = _Job(batch, session.task_registry[first.task_name], context, record, writes)
@@ -1268,10 +1607,157 @@ class _Driver:
         done.expired, done.started_hardware = job.expired, job.started_hardware
         return done
 
+    def _request(self, job: _Job, fingerprint: SessionFingerprint) -> DaskBatchRequest:
+        """What a worker process needs to run ``job``, read now on the driver's thread,
+        with a fence of its own; the fence is released when building it fails."""
+        remote = self.remote
+        if remote is None:
+            raise RuntimeError(f"batch {job.batch.batch_id} has no worker process to run on")
+        # Made only now, as the batch is sent: a batch refused or withdrawn before holds none.
+        fence_path = job.fence_path = remote.fence_path()
+        try:
+            return self._built_request(job, fingerprint, fence_path, remote)
+        except BaseException:
+            remote.release(fence_path)
+            raise
+
+    def _built_request(
+        self,
+        job: _Job,
+        fingerprint: SessionFingerprint,
+        fence_path: str,
+        remote: RemoteBatchExecutor,
+    ) -> DaskBatchRequest:
+        # v2_dask builds on this module, so it is imported where it is needed.
+        from qdash.workflow.engine.v2_dask import DaskBatchRequest, PlannedOp
+
+        session, batch, first = self.session, job.batch, job.batch.ops[0]
+        # The worker's clock is not the session's: the deadline is wall-clock time.
+        left = None if job.latest_start is None else job.latest_start - session.now()
+        return DaskBatchRequest(
+            batch_id=batch.batch_id,
+            mode=batch.mode,
+            task_name=first.task_name,
+            sites=tuple(op.sites[0] for op in batch.ops),
+            op_ids=batch.op_ids,
+            task_params=first.task_params(),
+            update_params=first.update_params,
+            fingerprint=fingerprint,
+            session_id=session.session_id,
+            session_epoch=session.freshness.epoch,
+            session_reuse=session.freshness.policy,
+            fence_path=fence_path,
+            expected=job.expected,
+            expected_hw=job.expected_hw,
+            execution_id=self.record.execution_id,
+            username=session.username,
+            chip_id=session.chip_id,
+            project_id=session.project_id,
+            calib_dir=session.calib_dir,
+            upstream_task_ids=dict(session.last_task_ids),
+            execution_state=job.record.state,
+            deadline=None if left is None else time.time() + left,
+            worker_factory=remote.worker_factory,
+            planned=tuple(PlannedOp.of(op) for op in batch.ops),
+        )
+
+    def _execute_remote(self, job: _Job) -> _Done:
+        """Run one batch in a worker process of the session's ``batch_executor``, which
+        reads the database states it is bound to and measures with a session of its own;
+        nothing once the run was interrupted. A worker that died, or a batch started twice,
+        comes back as an ambiguous outcome, never as a retry."""
+        done = _Done(job)
+        remote, request = self.remote, job.request
+        if remote is None or request is None:
+            return done
+        sent = self._send(remote, request, done)
+        if sent is None:
+            return done
+        try:
+            # Followed without the session's lock: a worker found never to end meanwhile
+            # is recorded at once.
+            outcome = remote.outcome(request, sent.future)
+        except Exception as err:
+            # The batch's outcome is unknown here: fail closed, as for a lost one.
+            logger.exception("Batch %s was lost track of", request.batch_id)
+            job.lost = True
+            # Nor is it known whether its worker ended: the session runs nothing more until
+            # an operator confirmed it did.
+            self.session.hold_unconfirmed_worker(request.batch_id, f"{type(err).__name__}: {err}")
+            done.error = RemoteBatchError(f"{type(err).__name__}: {err}", ambiguous=True)
+            done.started_hardware = True
+            return done
+        self.worker_runs.append(
+            WorkerRun(
+                request.batch_id, request.op_ids, outcome.worker_pid, outcome.session_recreated
+            )
+        )
+        if outcome.lost:
+            # Its outcome never came back: every write it was planned to make may have
+            # landed (see _hold_unverified).
+            job.lost = True
+        else:
+            job.writes.attempted = {site: dict(names) for site, names in outcome.attempted.items()}
+            job.writes.applied = dict(outcome.applied)
+        job.remote_calib = outcome.calib_data
+        task_type = job.task_cls.task_type
+        done.results = {
+            op.site: TaskExecutionResult(
+                task_name=request.task_name,
+                task_type=task_type,
+                qid=op.site,
+                success=op.success,
+                message=op.message,
+                task_id=op.task_id,
+                published=op.published,
+                calibration_write=op.calibration_write,
+            )
+            for op in outcome.ops
+        }
+        if outcome.error_type is not None:
+            message = f"{outcome.error_type}: {outcome.error_message}"
+            done.error = RemoteBatchError(message, ambiguous=outcome.ambiguous)
+        done.expired, done.stale, done.hw_stale = outcome.expired, outcome.stale, outcome.hw_stale
+        done.started_hardware = outcome.started_hardware
+        return done
+
+    def _send(
+        self, remote: RemoteBatchExecutor, request: DaskBatchRequest, done: _Done
+    ) -> _Sent | None:
+        """Send ``request``, unless the run was interrupted or a worker process was never
+        seen to end: decided and sent under the session's lock that records such a worker,
+        so none is recorded between the decision and the send. ``None`` when it was not
+        sent, ``done`` then telling why."""
+        with self.session.admitting(request) as admitted:
+            if self.cancellation.event.is_set():
+                return None
+            if admitted:
+                try:
+                    future = remote.submit(request)
+                except Exception as err:
+                    # Never sent: a failure before the hardware, its fence already released.
+                    logger.exception("Batch %s could not be sent", request.batch_id)
+                    message = f"{type(err).__name__}: {err}"
+                    done.error = RemoteBatchError(message, ambiguous=False)
+                    return None
+                return _Sent(future)
+        # Handed over just before a worker was found never to end: never sent.
+        try:
+            remote.revoke(request.fence_path)
+        except Exception:
+            logger.exception("Batch %s was not revoked", request.batch_id)
+        finally:
+            remote.release(request.fence_path)
+        done.withheld = True
+        return None
+
     def _merge(self, job: _Job) -> None:
         """Merge only what this batch produced into the shared execution record."""
         if job.record is not self.record:
-            self.record.merge_calib_data(job.context.state.calib_data)
+            remote = job.remote_calib
+            self.record.merge_calib_data(
+                remote if remote is not None else job.context.state.calib_data
+            )
 
     def _complete(self, done: _Done) -> None:
         """Report a finished batch to the engine: one that never measured is withdrawn;
@@ -1279,7 +1765,7 @@ class _Driver:
         its write stored, with no further read."""
         engine, session, job = self.engine, self.session, done.job
         batch, now, error = job.batch, session.now(), done.error
-        if done.expired:
+        if done.expired or done.withheld:
             # Never measured: its ops are admitted again with what is valid now.
             engine.cancel(batch.batch_id, now)
             return
@@ -1325,6 +1811,8 @@ class _Driver:
             written = result.calibration_write
             for key, revision in outcomes[op.op_id].revisions.items():
                 session.last_revisions[key] = (True, revision)
+                # Calibrated again and verified: a lost write before no longer matters.
+                session.lost_writes.pop(key, None)
                 if written is not None:
                     session.last_units[key] = _parts(written.updated_values.get(key[1]))[1]
         if error is not None and not failed:
@@ -1340,6 +1828,9 @@ class _Driver:
         and read back now (or by the next read, if this one fails)."""
         session, site = self.session, op.sites[0]
         by = f"{op.op_id}: written but not verified"
+        if job.lost:
+            self._hold_lost(job, op, by)
+            return
         written = job.writes.applied.get(site)
         if written is not None:
             for name in sorted(written.updated_values):
@@ -1358,6 +1849,23 @@ class _Driver:
             session.sync_sites(session.project_id, {site: frozenset(attempted)})
         except Exception:
             logger.exception("The unacknowledged write of %s was not read back", op.op_id)
+
+    def _hold_lost(self, job: _Job, op: TaskRun, by: str) -> None:
+        """Hold every write ``op`` was planned to make, in a batch whose outcome was lost
+        (its worker no longer runs, so nothing lands later), as unverified: any revision
+        past the one seen when it was sent, now or at any later read."""
+        session, project_id = self.session, self.session.project_id
+        if project_id is None or not op.writes:
+            return
+        for key in op.writes:
+            session.lost_writes[key] = (by, job.write_baseline.get(key, (False, 0)))
+        sites: dict[str, set[str]] = {}
+        for site, name in op.writes:
+            sites.setdefault(site, set()).add(name)
+        try:
+            session.sync_sites(project_id, {s: frozenset(names) for s, names in sites.items()})
+        except Exception:
+            logger.exception("The lost writes of %s were not read back", op.op_id)
 
     def _restore_record(self, job: _Job, op: TaskRun) -> None:
         """Put back what the run's execution record held for ``op``'s parameters before
@@ -1443,6 +1951,7 @@ class _Driver:
             batches_executed=self.batches,
             peak_concurrency=self.peak,
             sessions_recreated=self.recreated,
+            worker_runs=tuple(self.worker_runs),
         )
 
 
@@ -1480,7 +1989,27 @@ def _calib_section(record: ExecutionRecord, site: str) -> dict[str, dict[str, An
     return calib.coupling if TargetId(site).kind == "coupling" else calib.qubit
 
 
-def _drift(op: TaskRun, task_cls: type[BaseTask]) -> str:
+class Publication(Protocol):
+    """What an op was planned to publish: a :class:`~qdash.workflow.v2.TaskRun`, or its
+    record sent to a worker process."""
+
+    @property
+    def op_id(self) -> str: ...
+
+    @property
+    def sites(self) -> tuple[str, ...]: ...
+
+    @property
+    def update_params(self) -> bool: ...
+
+    @property
+    def writes(self) -> frozenset[ParamKey]: ...
+
+    @property
+    def output_writes(self) -> tuple[tuple[str, tuple[ParamKey, ...]], ...]: ...
+
+
+def publication_drift(op: Publication, task_cls: type[BaseTask]) -> str:
     """Why ``op`` would publish elsewhere than it was planned to, or ``""``.
 
     The task's outputs decide where V1 stores them, so an ``output_spec`` that changed
@@ -1514,3 +2043,6 @@ def _drift(op: TaskRun, task_cls: type[BaseTask]) -> str:
         )
         return f"{op.op_id}: {task_cls.name} publishes its outputs {moved} elsewhere than planned"
     return ""
+
+
+_drift = publication_drift

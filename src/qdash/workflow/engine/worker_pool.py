@@ -21,23 +21,28 @@ T = TypeVar("T")
 
 
 class WorkerPool(Generic[T]):
-    """At most ``max_workers`` jobs in flight; ``max_workers == 1`` runs them inline.
+    """At most ``max_workers`` jobs in flight; ``max_workers == 1`` runs them inline, unless
+    ``threaded``.
 
     More workers run on ``executor``, a ``ThreadPoolExecutor`` of ``max_workers`` threads
     unless one is given. A job raising is not an error of the pool: :meth:`wait_any`
-    returns its future, whose ``result()`` re-raises it.
+    returns its future, whose ``result()`` re-raises it. A ``threaded`` pool never runs a
+    job on the caller's thread, so an interrupt there leaves the job running and tracked.
     """
 
-    def __init__(self, max_workers: int = 1, executor: Executor | None = None) -> None:
+    def __init__(
+        self, max_workers: int = 1, executor: Executor | None = None, *, threaded: bool = False
+    ) -> None:
         if isinstance(max_workers, bool) or max_workers < 1:
             raise ValueError(f"max_workers must be at least 1, not {max_workers}")
         self.max_workers = max_workers
-        self._owned = executor is None and max_workers > 1
+        threads = max_workers > 1 or threaded
+        self._owned = executor is None and threads
         self._executor = (
             executor
             if executor is not None
             else ThreadPoolExecutor(max_workers=max_workers)
-            if max_workers > 1
+            if threads
             else None
         )
         self._in_flight: set[Future[T]] = set()

@@ -22,7 +22,6 @@ task handling lives in :mod:`.mux_execution`.
 
 from __future__ import annotations
 
-import os
 import shutil
 import tempfile
 from contextlib import contextmanager
@@ -33,6 +32,7 @@ from prefect import get_run_logger, task
 
 # Runtime imports: Prefect resolves the annotations of the flows defined here.
 from qdash.datamodel.task_call import StepCalls  # noqa: TC001
+from qdash.workflow.engine import execution_fence
 from qdash.workflow.engine.prefect_tasks import CACHE_POLICY_NO_CACHE
 from qdash.workflow.service._internal.execution.call_errors import (
     aborts_batch_retry,
@@ -68,15 +68,8 @@ if TYPE_CHECKING:
 _T = TypeVar("_T")
 
 
-class HardwareTaskReplayError(RuntimeError):
-    """A hardware task was started again after an earlier start of it.
-
-    Its first run may have died mid-measurement, so the hardware state is
-    unknown and the task must not drive it again; ``abort_batch_retry`` stops the
-    run instead of recording the chunk as failed.
-    """
-
-    abort_batch_retry = True
+# One class for every runner's fences, still importable from here as before.
+HardwareTaskReplayError = execution_fence.HardwareTaskReplayError
 
 
 def _claim_execution_fence(fence_path: str | None) -> None:
@@ -86,17 +79,8 @@ def _claim_execution_fence(fence_path: str | None) -> None:
     one host, so a scheduler or runner that replays an already started task
     fails here before the task touches the hardware. ``None`` claims nothing.
     """
-    if fence_path is None:
-        return
-    try:
-        descriptor = os.open(fence_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
-    except FileExistsError as err:
-        msg = (
-            f"Refusing to replay hardware task {Path(fence_path).name}: it already "
-            "started, and its earlier run may have left the hardware in an unknown state"
-        )
-        raise HardwareTaskReplayError(msg) from err
-    os.close(descriptor)
+    if fence_path is not None:
+        execution_fence.claim_execution_fence(fence_path)
 
 
 @contextmanager
