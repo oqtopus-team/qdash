@@ -45,11 +45,8 @@ from typing_extensions import override
 from qdash.calibration import (
     CalibrationResult,
     CalibrationValidation,
-    CouplingTargets,
-    QubitTargets,
     targets_from_rounds,
 )
-from qdash.datamodel.calibration_spec import OneQubitStep, TwoQubitStep
 from qdash.repository.initialize import initialize_repository
 from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
 from qdash.workflow.execution.dask_cluster import persistent_dask_cluster
@@ -57,24 +54,21 @@ from qdash.workflow.planning.task_parameters import normalize_default_run_parame
 from qdash.workflow.service import runs
 from qdash.workflow.service.context import CalibContext, resolve_calib_context
 from qdash.workflow.service.spec_conversion import (
-    build_steps,
     build_targets,
     spec_of_steps,
     validated_steps,
 )
-from qdash.workflow.service.steps import OneQubit, TwoQubit
 from qdash.workflow.service.targets import Target
 
 if TYPE_CHECKING:
     from qdash.calibration import CalibrationTargets, ExecutionStep
-    from qdash.workflow.service.steps.base import Step
+    from qdash.datamodel.calibration_spec import CalibrationSpecStep
 
     SessionTargets = CalibrationTargets | Target | Mapping[str, Any]
     """Targets a run accepts: a definition, a spec mapping or a runtime target."""
 
-    SessionStep = ExecutionStep | Step | Mapping[str, Any]
-    """A step a run is given: a definition or a spec mapping, which it runs, or a runtime
-    step, which has no spec and is refused."""
+    SessionStep = ExecutionStep | Mapping[str, Any]
+    """A step a run accepts: a definition or a spec mapping."""
 
 __all__ = ["CalibrationSession"]
 
@@ -169,8 +163,8 @@ class CalibrationSession:
         Takes the arguments of :meth:`run`. Converts the definitions with the server's spec
         model into the calibration spec :meth:`run` runs, normalizes
         ``default_run_parameters`` and checks the step order, step IDs and filter
-        references. A runtime ``Step`` (a custom ``Step`` subclass, or a runtime
-        ``OneQubit``/``TwoQubit``) has no spec and is reported, as :meth:`run` refuses it.
+        references. A runtime ``Step`` (a custom subclass, say) has no spec and is
+        reported, as :meth:`run` refuses it.
         Checks that need the chip (manual round layout, topology) run when the run starts.
         Reads and records nothing; ``name`` and ``tags`` are run metadata and are not
         checked.
@@ -179,8 +173,7 @@ class CalibrationSession:
         try:
             # Each step is validated once, so an iterator in a spec mapping is read once.
             validated = validated_steps(_step_list(steps))
-            spec = spec_of_steps(_targets_or_rounds(targets, validated), validated)
-            build_steps(spec)
+            spec_of_steps(_targets_or_rounds(targets, validated), validated)
             if default_run_parameters is not None and len(default_run_parameters) > 0:
                 normalize_default_run_parameters(dict(default_run_parameters))
         except (TypeError, ValueError) as exc:
@@ -240,7 +233,6 @@ class CalibrationSession:
         targets_in = _targets_or_rounds(targets, validated)
         spec = spec_of_steps(targets_in, validated)
         runtime_targets = targets_in if isinstance(targets_in, Target) else build_targets(spec)
-        built = build_steps(spec)
         # The context may have been resolved in another process, such as the parent of a
         # Dask task. Connect before the saved defaults are read, which only warns on failure.
         initialize_repository()
@@ -261,7 +253,7 @@ class CalibrationSession:
         # instead of starting worker processes for each call.
         with persistent_dask_cluster():
             results, runtime = runs.run_spec_calibration_with_runtime(
-                settings, spec, runtime_targets, built
+                settings, spec, runtime_targets
             )
         identity = runtime.run_identity
         self._calibration_session_id = identity.get(NOTE_SESSION_KEY, self._calibration_session_id)
@@ -292,9 +284,10 @@ def _step_list(steps: object) -> Sequence[SessionStep]:
     return cast("Sequence[SessionStep]", steps)
 
 
-def _targets_or_rounds(targets: SessionTargets | None, steps: Sequence[Any]) -> SessionTargets:
-    """``targets``, else the qubits or pairs the first step's ``rounds`` name. The steps are
-    runtime steps, validated spec steps, definitions or spec mappings.
+def _targets_or_rounds(
+    targets: SessionTargets | None, steps: Sequence[CalibrationSpecStep]
+) -> SessionTargets:
+    """``targets``, else the qubits or pairs the first step's ``rounds`` name.
 
     Raises:
         ValueError: ``targets`` is omitted and the first step lists no rounds.
@@ -303,13 +296,4 @@ def _targets_or_rounds(targets: SessionTargets | None, steps: Sequence[Any]) -> 
         return targets
     if not steps:
         raise ValueError("targets are omitted and there is no step to take them from")
-
-    first = steps[0]
-    if isinstance(first, OneQubitStep | TwoQubitStep):
-        return targets_from_rounds(first.model_dump(mode="json"))
-    if isinstance(first, OneQubit) and first.rounds is not None:
-        return QubitTargets(list(dict.fromkeys(q for round_ in first.rounds for q in round_)))
-    if isinstance(first, TwoQubit) and first.rounds is not None:
-        pairs = (tuple(pair) for round_ in first.rounds for pair in round_)
-        return CouplingTargets(list(dict.fromkeys(pairs)))
-    return targets_from_rounds(first)
+    return targets_from_rounds(steps[0].model_dump(mode="json"))

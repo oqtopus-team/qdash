@@ -5,6 +5,7 @@ import importlib
 import pytest
 
 from qdash.calibration import sweep
+from qdash.datamodel.calibration_spec import step_calls
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -53,7 +54,7 @@ def test_one_qubit_template_requires_explicit_targets(monkeypatch) -> None:
 
 
 def test_one_qubit_template_passes_template_task_lists(monkeypatch) -> None:
-    from qdash.workflow.service.steps import FilterByStatus
+    from qdash.datamodel.calibration_spec import FilterByStatusStep
 
     coarse_one_module = importlib.import_module("qdash_qubex.templates.coarse_one")
     fine_one_module = importlib.import_module("qdash_qubex.templates.fine_one")
@@ -69,7 +70,7 @@ def test_one_qubit_template_passes_template_task_lists(monkeypatch) -> None:
     steps = result["steps"]
     assert len(steps) == 3
     assert effective_settings(steps[0].tasks) == effective_settings(coarse_step.tasks)
-    assert isinstance(steps[1], FilterByStatus)
+    assert isinstance(steps[1], FilterByStatusStep)
     assert effective_settings(steps[2].tasks) == effective_settings(fine_step.tasks)
     assert "task_parameters" not in result["kwargs"]
 
@@ -167,7 +168,7 @@ def test_one_qubit_template_check_calibrates_and_checks_all_pulses(monkeypatch, 
 def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
     monkeypatch, use_mux
 ) -> None:
-    from qdash.workflow.service.steps import OneQubit
+    from qdash.datamodel.calibration_spec import OneQubitStep
 
     fine_one_module = importlib.import_module("qdash_qubex.templates.fine_one")
     install_fake_session(monkeypatch, fine_one_module, FakeSession)
@@ -192,12 +193,12 @@ def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
         assert result["targets"].qids == ["8"]
     assert len(result["steps"]) == 1
     step = result["steps"][0]
-    assert isinstance(step, OneQubit) and step.step_id == "one_qubit_fine_tune"
+    assert isinstance(step, OneQubitStep) and step.step_id == "one_qubit_fine_tune"
     assert step.execution_mode == "parallel_by_round"
     assert step.tasks is not None
     tasks = names(step.tasks)
     # Every repeated pulse calibration is its own call, named after its round.
-    assert len(set(call_ids(step.calls()))) == len(step.tasks)
+    assert len(set(call_ids(step_calls(step)))) == len(step.tasks)
     assert tasks[0] == "Configure"
     optimization_indices = [
         i for i, name in enumerate(tasks) if name.startswith("CheckOptimalReadout")
@@ -279,7 +280,7 @@ def test_fine_one_names_every_call_after_its_round(monkeypatch) -> None:
             f"drag_pi_check_{round_name}",
         ]
 
-    assert call_ids(result["steps"][0].calls()) == [
+    assert call_ids(step_calls(result["steps"][0])) == [
         "configure_round1",
         *pulse_round("round1"),
         "readout_amplitude_round1",

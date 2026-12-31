@@ -11,7 +11,11 @@ runtime.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any, Protocol
+
+from qdash.workflow.execution.settings import WorkerSpec
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
@@ -19,7 +23,11 @@ if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.workflow.execution.runner import BatchTaskRunResults, DistributedRun, TaskRunResult
-    from qdash.workflow.execution.settings import WorkerSpec
+
+WorkerSessionOpener = Callable[[WorkerSpec, list[str]], AbstractContextManager[Any]]
+"""Opens, in a worker process, the runtime it borrows from its owner for ``qids``, and
+releases it on exit. A submitted task carries it pickled by reference, so it is a
+module-level function."""
 
 
 class StepRuntime(Protocol):
@@ -44,6 +52,9 @@ class StepRuntime(Protocol):
     def mux_mapping(self) -> MuxMapping: ...
 
     def worker_spec(self) -> WorkerSpec: ...
+
+    @property
+    def worker_session_opener(self) -> WorkerSessionOpener: ...
 
     def execute_task(
         self,

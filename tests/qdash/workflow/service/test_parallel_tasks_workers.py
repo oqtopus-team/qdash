@@ -82,7 +82,7 @@ def test_invalid_value_raises(monkeypatch: pytest.MonkeyPatch, value: str) -> No
 
 def _call(runner_name: str, targets: list[Any]) -> Any:
     run = getattr(parallel_tasks, runner_name)
-    return run(targets, plan=object(), worker=object())
+    return run(targets, plan=object(), worker=object(), open_session=object())
 
 
 _RUNNERS = [

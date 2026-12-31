@@ -34,7 +34,6 @@ from qdash.workflow.backends.adapters import (
     resolve_backend_class_capability,
 )
 from qdash.workflow.backends.registry import backend_class, register_backend
-from qdash.workflow.service.spec_conversion import build_steps
 from qdash.workflow.service.spec_runner import run_spec_steps
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
@@ -287,7 +286,7 @@ def test_pipeline_applies_the_custom_mux_check_before_reserving(
     monkeypatch.setattr(f"{SPEC_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="two qubits per MUX"):
-        run_spec_steps(runtime, RABI_SPEC, QubitTargets(["0"]), build_steps(RABI_SPEC))
+        run_spec_steps(runtime, RABI_SPEC, QubitTargets(["0"]))
 
     runtime._reservation.lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()
@@ -403,7 +402,7 @@ def test_pipeline_resolves_targets_through_the_runtime_backend(
     monkeypatch.setattr(f"{SPEC_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(RuntimeError, match="stop after target resolution"):
-        run_spec_steps(runtime, RABI_SPEC, RecordingTargets(["0"]), build_steps(RABI_SPEC))
+        run_spec_steps(runtime, RABI_SPEC, RecordingTargets(["0"]))
 
     assert seen == ["lab"]
 

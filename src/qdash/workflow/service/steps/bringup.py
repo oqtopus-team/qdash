@@ -11,12 +11,11 @@ Tasks include:
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any
 
 from prefect import get_run_logger
 from typing_extensions import override
 
-from qdash.datamodel.calibration_spec import BRINGUP_METRICS
 from qdash.datamodel.one_qubit_execution_mode import (
     BringUpExecutionMode,
     scheduled_one_qubit_mode,
@@ -48,6 +47,35 @@ if TYPE_CHECKING:
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
     from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
+
+
+def bringup_metrics(raw: dict[str, Any]) -> dict[str, float]:
+    """The step-level metrics (``BRINGUP_METRICS``) of one qubit's recorded bring-up result,
+    read from the latest call of each task."""
+    metrics: dict[str, float] = {}
+
+    # Readout parameters from CheckResonatorSpectroscopy
+    reso_result = latest_call_output(raw, "CheckResonatorSpectroscopy")
+    freq_param = reso_result.get("readout_frequency") or reso_result.get(
+        "estimated_resonator_frequency"
+    )
+    if (value := normalize_metric_value(freq_param)) is not None:
+        metrics["readout_frequency"] = value
+    if (value := normalize_metric_value(reso_result.get("readout_amplitude"))) is not None:
+        metrics["readout_amplitude"] = value
+
+    # Coarse qubit frequency (f01) from CheckQubitSpectroscopy. The proper
+    # qubit_frequency comes from CheckAdaptiveChevron's adaptive chevron fit.
+    qubit_result = latest_call_output(raw, "CheckQubitSpectroscopy")
+    coarse = normalize_metric_value(qubit_result.get("coarse_qubit_frequency"))
+    if coarse is not None:
+        metrics["coarse_qubit_frequency"] = coarse
+
+    chevron_result = latest_call_output(raw, "CheckAdaptiveChevron")
+    if (value := normalize_metric_value(chevron_result.get("qubit_frequency"))) is not None:
+        metrics["qubit_frequency"] = value
+
+    return metrics
 
 
 @dataclass
@@ -118,8 +146,6 @@ class BringUp(CalibrationStep):
     continue_on_failure: bool = False
     max_parallel_workers: int | None = None
 
-    step_metrics: ClassVar[tuple[str, ...]] = BRINGUP_METRICS
-
     def __post_init__(self) -> None:
         # "auto" is the scheduler's choice, which this runtime makes as parallel_by_mux.
         self.execution_mode = validate_one_qubit_execution_mode(
@@ -156,11 +182,6 @@ class BringUp(CalibrationStep):
             else call
             for call in self.tasks
         )
-
-    @property
-    @override
-    def provides(self) -> set[str]:
-        return {"bringup"}
 
     @override
     def preflight(self, session: StepRuntime) -> None:
@@ -244,7 +265,7 @@ class BringUp(CalibrationStep):
                 raise ValueError(msg)
             raw_results = self._execute_direct(session, qids, plan)
 
-        result = build_one_qubit_result(raw_results, self.resolved_step_id, self._extract_metrics)
+        result = build_one_qubit_result(raw_results, self.resolved_step_id, bringup_metrics)
         ctx.metadata["bringup"] = result
         ctx.record_step_result(self.resolved_step_id, result)
 
@@ -279,37 +300,6 @@ class BringUp(CalibrationStep):
             qids=qids,
             plan=plan or self.step_calls(session),
             worker=session.worker_spec(),
+            open_session=session.worker_session_opener,
         )
         return {"direct": results}
-
-    def extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
-        """The step-level metrics (:attr:`step_metrics`) of one qubit's recorded result, as
-        the step derives them; a runner that runs the step's calls itself uses it."""
-        return self._extract_metrics(raw)
-
-    def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
-        """Extract metrics from the latest call of each task in the step."""
-        metrics: dict[str, float] = {}
-
-        # Readout parameters from CheckResonatorSpectroscopy
-        reso_result = latest_call_output(raw, "CheckResonatorSpectroscopy")
-        freq_param = reso_result.get("readout_frequency") or reso_result.get(
-            "estimated_resonator_frequency"
-        )
-        if (value := normalize_metric_value(freq_param)) is not None:
-            metrics["readout_frequency"] = value
-        if (value := normalize_metric_value(reso_result.get("readout_amplitude"))) is not None:
-            metrics["readout_amplitude"] = value
-
-        # Coarse qubit frequency (f01) from CheckQubitSpectroscopy. The proper
-        # qubit_frequency comes from CheckAdaptiveChevron's adaptive chevron fit.
-        qubit_result = latest_call_output(raw, "CheckQubitSpectroscopy")
-        coarse = normalize_metric_value(qubit_result.get("coarse_qubit_frequency"))
-        if coarse is not None:
-            metrics["coarse_qubit_frequency"] = coarse
-
-        chevron_result = latest_call_output(raw, "CheckAdaptiveChevron")
-        if (value := normalize_metric_value(chevron_result.get("qubit_frequency"))) is not None:
-            metrics["qubit_frequency"] = value
-
-        return metrics

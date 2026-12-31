@@ -20,8 +20,7 @@ task handling lives in :mod:`.mux_execution`.
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from contextlib import AbstractContextManager, contextmanager
+from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
 
@@ -36,6 +35,7 @@ from qdash.workflow.execution.barriers.mux_execution import (
     execute_mux_qubits_with_session,
     execute_single_qubit_with_session,
 )
+from qdash.workflow.execution.barriers.step_runtime import WorkerSessionOpener  # noqa: TC001
 from qdash.workflow.execution.call_types import TargetCallSummaryDict, TargetResultsMap  # noqa: TC001
 from qdash.workflow.execution.dask_cluster import (
     ensure_prefect_logging,
@@ -44,48 +44,15 @@ from qdash.workflow.execution.dask_cluster import (
     run_dask_flow,
 )
 from qdash.workflow.execution.prefect_tasks import CACHE_POLICY_NO_CACHE
-from qdash.workflow.execution.settings import WorkerSpec
+from qdash.workflow.execution.settings import WorkerSpec  # noqa: TC001
 from qdash.workflow.execution.task.errors import aborts_batch_retry, is_lost_worker, is_run_ending
 
 if TYPE_CHECKING:
-    from collections.abc import Generator
+    from collections.abc import Callable, Generator
 
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
 
 _T = TypeVar("_T")
-
-WorkerSessionOpener = Callable[[WorkerSpec, list[str]], AbstractContextManager[Any]]
-"""Opens, in a worker process, the runtime it borrows from its owner for ``qids``, and
-releases it on exit. The service supplies it: the execution layer never imports the service."""
-
-_worker_session: WorkerSessionOpener | None = None
-
-
-def use_worker_session(opener: WorkerSessionOpener) -> None:
-    """Make ``opener`` how a barrier's worker processes borrow their owner's runtime.
-
-    ``qdash.workflow.service.runtime`` registers ``borrowed_session`` when it loads; an
-    owner process always has, so every task it submits carries the opener along, pickled by
-    reference, and a worker process imports it from there.
-    """
-    global _worker_session
-    _worker_session = opener
-
-
-def worker_session() -> WorkerSessionOpener:
-    """The registered opener (see :func:`use_worker_session`).
-
-    Raises:
-        RuntimeError: None is registered: no runtime was loaded in this process.
-    """
-    if _worker_session is None:
-        msg = (
-            "no worker session opener is registered; import qdash.workflow.service.runtime "
-            "before running a barrier"
-        )
-        raise RuntimeError(msg)
-    return _worker_session
-
 
 # One class for every runner's fences, still importable from here as before.
 HardwareTaskReplayError = execution_fence.HardwareTaskReplayError
@@ -113,7 +80,7 @@ def _run_in_task_session(
     worker: WorkerSpec,
     qids: list[str],
     body: Callable[[Any, Any], _T],
-    open_session: WorkerSessionOpener | None = None,
+    open_session: WorkerSessionOpener,
 ) -> _T:
     """Run ``body(session, logger)`` inside a Prefect task, in a worker session for ``qids``.
 
@@ -123,7 +90,7 @@ def _run_in_task_session(
     ensure_prefect_logging()
     logger = get_run_logger()
     try:
-        with (open_session or worker_session())(worker, qids) as session:
+        with open_session(worker, qids) as session:
             return body(session, logger)
     finally:
         flush_prefect_logs()
@@ -163,8 +130,8 @@ def calibrate_mux_qubits(
     qids: list[str],
     plan: StepCalls,
     worker: WorkerSpec,
+    open_session: WorkerSessionOpener,
     fence_path: str | None = None,
-    open_session: WorkerSessionOpener | None = None,
 ) -> TargetResultsMap:
     """Execute a step's calls for qubits in a single MUX sequentially (Prefect task).
 
@@ -179,8 +146,8 @@ def calibrate_mux_qubits(
         qids: List of qubit IDs in the MUX
         plan: The step's calls and failure policy
         worker: The owner's ``WorkerSpec``; the calls run in a worker session borrowed from it
-        open_session: How the worker session is borrowed; ``None`` uses the registered
-            one (see :func:`use_worker_session`), which the owner passes when it submits.
+        open_session: How the worker process borrows that session (the owner's
+            ``StepRuntime.worker_session_opener``)
         fence_path: Execution fence claimed before any hardware work; see
             ``_claim_execution_fence``. ``None`` claims none.
 
@@ -201,8 +168,8 @@ def calibrate_mux_chunk(
     mux_groups: list[list[str]],
     plan: StepCalls,
     worker: WorkerSpec,
+    open_session: WorkerSessionOpener,
     fence_path: str | None = None,
-    open_session: WorkerSessionOpener | None = None,
 ) -> TargetResultsMap:
     """Execute a step's calls for a chunk of MUX groups in one worker session (Prefect task).
 
@@ -213,8 +180,8 @@ def calibrate_mux_chunk(
         mux_groups: The chunk's MUX groups, each a list of qubit IDs
         plan: The step's calls and failure policy
         worker: The owner's ``WorkerSpec``; the calls run in a worker session borrowed from it
-        open_session: How the worker session is borrowed; ``None`` uses the registered
-            one (see :func:`use_worker_session`), which the owner passes when it submits.
+        open_session: How the worker process borrows that session (the owner's
+            ``StepRuntime.worker_session_opener``)
         fence_path: Execution fence claimed before any hardware work; see
             ``_claim_execution_fence``. ``None`` claims none.
 
@@ -251,7 +218,7 @@ def calibrate_single_qubit(
     qid: str,
     plan: StepCalls,
     worker: WorkerSpec,
-    open_session: WorkerSessionOpener | None = None,
+    open_session: WorkerSessionOpener,
 ) -> tuple[str, TargetCallSummaryDict]:
     """Execute a step's calls for a single qubit (Prefect task).
 
@@ -262,8 +229,8 @@ def calibrate_single_qubit(
         qid: Qubit ID
         plan: The step's calls and failure policy
         worker: The owner's ``WorkerSpec``; the calls run in a worker session borrowed from it
-        open_session: How the worker session is borrowed; ``None`` uses the registered
-            one (see :func:`use_worker_session`), which the owner passes when it submits.
+        open_session: How the worker process borrows that session (the owner's
+            ``StepRuntime.worker_session_opener``)
 
     Returns:
         Tuple of (qid, ordered call results)
@@ -281,14 +248,14 @@ def _run_mux_parallel_flow(
     mux_groups: list[list[str]],
     plan: StepCalls,
     worker: WorkerSpec,
+    open_session: WorkerSessionOpener,
 ) -> TargetResultsMap:
     logger = get_run_logger()
     logger.info("Running %s MUX groups in parallel processes", len(mux_groups))
-    opener = worker_session()
     with _execution_fences(len(mux_groups)) as fences:
         futures = [
             calibrate_mux_qubits.submit(
-                qids=group, plan=plan, worker=worker, fence_path=fence, open_session=opener
+                qids=group, plan=plan, worker=worker, fence_path=fence, open_session=open_session
             )
             for group, fence in zip(mux_groups, fences, strict=True)
         ]
@@ -299,6 +266,7 @@ def _run_mux_chunk_parallel_flow(
     mux_chunks: list[list[list[str]]],
     plan: StepCalls,
     worker: WorkerSpec,
+    open_session: WorkerSessionOpener,
 ) -> TargetResultsMap:
     logger = get_run_logger()
     logger.info(
@@ -306,7 +274,6 @@ def _run_mux_chunk_parallel_flow(
         sum(len(chunk) for chunk in mux_chunks),
         len(mux_chunks),
     )
-    opener = worker_session()
     with _execution_fences(len(mux_chunks)) as fences:
         futures = [
             (
@@ -316,7 +283,7 @@ def _run_mux_chunk_parallel_flow(
                     plan=plan,
                     worker=worker,
                     fence_path=fence,
-                    open_session=opener,
+                    open_session=open_session,
                 ),
             )
             for chunk, fence in zip(mux_chunks, fences, strict=True)
@@ -355,12 +322,12 @@ def _run_qubit_parallel_flow(
     qids: list[str],
     plan: StepCalls,
     worker: WorkerSpec,
+    open_session: WorkerSessionOpener,
 ) -> TargetResultsMap:
     logger = get_run_logger()
     logger.info("Running %s qubits in parallel processes", len(qids))
-    opener = worker_session()
     futures = [
-        calibrate_single_qubit.submit(qid=qid, plan=plan, worker=worker, open_session=opener)
+        calibrate_single_qubit.submit(qid=qid, plan=plan, worker=worker, open_session=open_session)
         for qid in qids
     ]
     return gather_subprocess_results(logger, "qubit", (dict([f.result()]) for f in futures))
@@ -370,6 +337,7 @@ def run_mux_calibrations_parallel(
     mux_groups: list[list[str]],
     plan: StepCalls,
     worker: WorkerSpec,
+    open_session: WorkerSessionOpener,
 ) -> TargetResultsMap:
     """Run multiple MUX group calibrations in parallel using separate processes.
 
@@ -381,17 +349,21 @@ def run_mux_calibrations_parallel(
         mux_groups: List of MUX groups, where each group is a list of qubit IDs
         plan: The step's calls and failure policy
         worker: The owner's ``WorkerSpec`` that every worker session inherits
+        open_session: How each worker process borrows its session from the owner
 
     Returns:
         Dictionary mapping qid to results (combined from all MUX groups)
     """
-    return run_dask_flow(_run_mux_parallel_flow, len(mux_groups), mux_groups, plan, worker)
+    return run_dask_flow(
+        _run_mux_parallel_flow, len(mux_groups), mux_groups, plan, worker, open_session
+    )
 
 
 def run_mux_chunks_parallel(
     mux_chunks: list[list[list[str]]],
     plan: StepCalls,
     worker: WorkerSpec,
+    open_session: WorkerSessionOpener,
 ) -> TargetResultsMap:
     """Run chunks of MUX groups in parallel, one process and one session per chunk.
 
@@ -404,19 +376,23 @@ def run_mux_chunks_parallel(
         mux_chunks: The chunks, each a list of MUX groups of qubit IDs
         plan: The step's calls and failure policy
         worker: The owner's ``WorkerSpec`` that every worker session inherits
+        open_session: How each worker process borrows its session from the owner
 
     Returns:
         Dictionary mapping qid to results (combined from all chunks)
     """
     chunks = [[group for group in chunk if group] for chunk in mux_chunks]
     chunks = [chunk for chunk in chunks if chunk]
-    return run_dask_flow(_run_mux_chunk_parallel_flow, len(chunks), chunks, plan, worker)
+    return run_dask_flow(
+        _run_mux_chunk_parallel_flow, len(chunks), chunks, plan, worker, open_session
+    )
 
 
 def run_qubit_calibrations_parallel(
     qids: list[str],
     plan: StepCalls,
     worker: WorkerSpec,
+    open_session: WorkerSessionOpener,
 ) -> TargetResultsMap:
     """Run multiple qubit calibrations in parallel using separate processes.
 
@@ -427,8 +403,9 @@ def run_qubit_calibrations_parallel(
         qids: List of qubit IDs to calibrate in parallel
         plan: The step's calls and failure policy
         worker: The owner's ``WorkerSpec`` that every worker session inherits
+        open_session: How each worker process borrows its session from the owner
 
     Returns:
         Dictionary mapping qid to results
     """
-    return run_dask_flow(_run_qubit_parallel_flow, len(qids), qids, plan, worker)
+    return run_dask_flow(_run_qubit_parallel_flow, len(qids), qids, plan, worker, open_session)

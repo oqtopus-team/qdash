@@ -6,7 +6,7 @@ import importlib
 
 import pytest
 
-from qdash.workflow.service.steps import BringUp, ConfigureAll
+from qdash.datamodel.calibration_spec import BringUpStep, ConfigureAllStep
 from qdash.workflow.service.targets import MuxTargets
 from qdash_qubex.tasks import CorrectCaptureDelay
 from tests.qdash.workflow.calibration_session_fake import (
@@ -34,9 +34,9 @@ def test_box_setup_configures_muxes_before_correcting_each() -> None:
     assert result["targets"] == MuxTargets(mux_ids=[0, 1], exclude_qids=[])
     # ConfigureAll deploys the readout instruments CorrectCaptureDelay drives on QuEL-3.
     configure, correct = result["steps"]
-    assert isinstance(configure, ConfigureAll)
+    assert isinstance(configure, ConfigureAllStep)
     assert configure.mux_ids is None
-    assert isinstance(correct, BringUp)
+    assert isinstance(correct, BringUpStep)
     assert names(correct.tasks) == ["CorrectCaptureDelay"]
     assert correct.execution_mode == "sequential"
 

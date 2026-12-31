@@ -33,6 +33,7 @@ def _session(backend_name: str = "qubex") -> CalibrationRuntime:
             task_parameters={"CreateHPIPulse": {"run": {"hpi_duration": {"value": 52}}}},
             tags=["tag-1"],
             note={"kind": "test"},
+            worker_session_opener=object(),
         ),
     )
 
@@ -97,9 +98,16 @@ def test_execute_parallel_by_mux_schedule_hands_workers_the_owner_spec(
     calls: list[dict[str, Any]] = []
 
     def run_mux_calibrations_parallel(
-        *, mux_groups: list[list[str]], plan: StepCalls, worker: WorkerSpec
+        *, mux_groups: list[list[str]], plan: StepCalls, worker: WorkerSpec, open_session: Any
     ) -> dict[str, Any]:
-        calls.append({"mux_groups": mux_groups, "plan": plan, "worker": worker})
+        calls.append(
+            {
+                "mux_groups": mux_groups,
+                "plan": plan,
+                "worker": worker,
+                "open_session": open_session,
+            }
+        )
         return {qid: {"calls": [], "status": "success"} for group in mux_groups for qid in group}
 
     monkeypatch.setattr(
@@ -124,6 +132,7 @@ def test_execute_parallel_by_mux_schedule_hands_workers_the_owner_spec(
     }
     assert calls[1]["mux_groups"] == [["8"]]
     assert all(call["plan"] is plan for call in calls)
+    assert all(call["open_session"] is runner.session.worker_session_opener for call in calls)
     assert result == {
         "Box_A": {"0": {"calls": [], "status": "success"}},
         "Box_B": {"8": {"calls": [], "status": "success"}},

@@ -138,8 +138,11 @@ def _worker_spec() -> Any:
     )
 
 
-def _session(parent: RecordingSession | None = None) -> CalibrationRuntime:
-    """The step's session; with ``parent``, its in-session task calls go to ``parent``."""
+def _session(parent: RecordingSession | None = None, *, opener: Any = None) -> CalibrationRuntime:
+    """The step's session; with ``parent``, its in-session task calls go to ``parent``.
+
+    ``opener`` is how its worker tasks borrow their session (``recorder.opener``).
+    """
     session = SimpleNamespace(
         username="alice",
         chip_id="64Q",
@@ -150,6 +153,7 @@ def _session(parent: RecordingSession | None = None) -> CalibrationRuntime:
         plan_digest="digest-1",
         mux_mapping=MuxMapping.legacy(),
         worker_spec=_worker_spec,
+        worker_session_opener=opener,
         record_stage_result=lambda *args: None,
     )
     if parent is not None:
@@ -180,18 +184,20 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         sessions.append(session)
         yield session
 
-    monkeypatch.setattr(parallel_tasks, "_worker_session", borrowed)
-
-    def mux_parallel(*, mux_groups: list[list[str]], plan: Any, worker: Any) -> Any:
+    def mux_parallel(
+        *, mux_groups: list[list[str]], plan: Any, worker: Any, open_session: Any
+    ) -> Any:
         groups.extend(mux_groups)
         results: dict[str, Any] = {}
         for group in mux_groups:
-            results.update(parallel_tasks.calibrate_mux_qubits(group, plan, worker))
+            results.update(parallel_tasks.calibrate_mux_qubits(group, plan, worker, open_session))
         return results
 
-    def qubit_parallel(*, qids: list[str], plan: Any, worker: Any) -> Any:
+    def qubit_parallel(*, qids: list[str], plan: Any, worker: Any, open_session: Any) -> Any:
         groups.append(list(qids))
-        return dict(parallel_tasks.calibrate_single_qubit(qid, plan, worker) for qid in qids)
+        return dict(
+            parallel_tasks.calibrate_single_qubit(qid, plan, worker, open_session) for qid in qids
+        )
 
     monkeypatch.setattr(
         "qdash.workflow.execution.barriers.one_qubit_strategy.run_mux_calibrations_parallel",
@@ -206,6 +212,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         sessions=sessions,
         groups=groups,
         specs=specs,
+        opener=borrowed,
     )
 
 
@@ -247,7 +254,7 @@ def test_parallel_modes_run_every_call_per_target_in_order(
     recorder.fail.add(("ramsey_coarse", "4"))
     step = BringUp(step_id="ramsey", execution_mode=mode, tasks=list(REPEATED))
 
-    ctx = step.execute(_session(), MuxTargets(mux_ids=[0, 1]), StepContext())
+    ctx = step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0, 1]), StepContext())
 
     result = _one_qubit(ctx, "ramsey")
     for qid in ("0", "1", "5"):
@@ -311,7 +318,7 @@ def test_mux_tasks_run_on_representatives_and_are_skipped_on_the_others(
         ],
     )
 
-    ctx = step.execute(_session(), MuxTargets(mux_ids=[0, 1]), StepContext())
+    ctx = step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0, 1]), StepContext())
 
     result = _one_qubit(ctx, "bringup")
     assert _per_target(recorder.log, "0") == ["CheckResonatorSpectroscopy", "CheckT1"]
@@ -338,7 +345,7 @@ def test_failed_mux_distribution_stops_the_members_later_calls(
         tasks=[TaskCall(name="CheckResonatorSpectroscopy"), TaskCall(name="CheckT1")],
     )
 
-    ctx = step.execute(_session(), MuxTargets(mux_ids=[0, 1]), StepContext())
+    ctx = step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0, 1]), StepContext())
     result = _one_qubit(ctx, "bringup")
 
     assert _per_target(recorder.log, "0") == ["CheckResonatorSpectroscopy", "CheckT1"]
@@ -367,7 +374,10 @@ def test_failed_mux_distribution_continues_when_the_step_continues_on_failure(
         continue_on_failure=True,
     )
 
-    result = _one_qubit(step.execute(_session(), MuxTargets(mux_ids=[0]), StepContext()), "custom")
+    result = _one_qubit(
+        step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0]), StepContext()),
+        "custom",
+    )
 
     assert _per_target(recorder.log, "1") == ["CheckT1"]
     skipped = _qubit(result, "1").call("CheckResonatorSpectroscopy")
@@ -391,7 +401,8 @@ def test_representative_failure_before_distribution_stops_its_members(
     )
 
     result = _one_qubit(
-        step.execute(_session(), MuxTargets(mux_ids=[0, 1]), StepContext()), "bringup"
+        step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0, 1]), StepContext()),
+        "bringup",
     )
 
     assert _per_target(recorder.log, "1") == []
@@ -425,7 +436,10 @@ def test_member_with_a_completed_distribution_goes_on_when_the_representative_fa
         ],
     )
 
-    result = _one_qubit(step.execute(_session(), MuxTargets(mux_ids=[0]), StepContext()), "bringup")
+    result = _one_qubit(
+        step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0]), StepContext()),
+        "bringup",
+    )
 
     assert _per_target(recorder.log, "0") == ["CheckResonatorQubitMapping"]
     assert _per_target(recorder.log, "1") == ["CheckQubitSpectroscopy"]
@@ -450,7 +464,10 @@ def test_member_stops_at_a_mux_call_its_representative_skipped_after_failure(
         ],
     )
 
-    result = _one_qubit(step.execute(_session(), MuxTargets(mux_ids=[0]), StepContext()), "custom")
+    result = _one_qubit(
+        step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0]), StepContext()),
+        "custom",
+    )
 
     assert _per_target(recorder.log, "1") == ["CheckT1"]
     failed = _qubit(result, "1").call("CheckResonatorSpectroscopy")
@@ -551,7 +568,7 @@ def test_batch_mode_rejects_input_overrides_before_any_batch(
     )
 
     with pytest.raises(ValueError, match="calibration input overrides"):
-        step.execute(_session(), QubitTargets(["0", "1"]), StepContext())
+        step.execute(_session(opener=recorder.opener), QubitTargets(["0", "1"]), StepContext())
     assert recorder.log == []
 
 
@@ -570,7 +587,7 @@ def test_isolated_workers_receive_each_calls_input_and_writeback(
     calibrate = TaskCall(name="CheckRabi", call_id="rabi_calibrate")
     step = BringUp(step_id="rabi", execution_mode=mode, tasks=[measure, calibrate])
 
-    step.execute(_session(), MuxTargets(mux_ids=[0, 1]), StepContext())
+    step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0, 1]), StepContext())
 
     assert recorder.sessions
     for session in recorder.sessions:
@@ -612,7 +629,7 @@ def test_pipeline_filter_reads_the_custom_step_call(
 ) -> None:
     _schedule(monkeypatch)
     recorder.fail.add(("ramsey_fine", "1"))
-    session = _session()
+    session = _session(opener=recorder.opener)
     ctx = StepContext(candidate_qids=["0", "1"])
     step = BringUp(
         step_id="ramsey",

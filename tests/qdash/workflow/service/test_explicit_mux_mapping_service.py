@@ -10,11 +10,12 @@ import pytest
 
 from qdash.common.execution_resources import ExecutionResourceScope
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
+from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.workflow.execution.barriers.mux_execution import (
     is_mux_representative,
     should_skip_task_for_qid,
 )
-from qdash.workflow.service.targets import AllMuxTargets, MuxTargets, QubitTargets
+from qdash.workflow.service.targets import MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
     from qdash.workflow.service.runtime import CalibrationRuntime
@@ -69,21 +70,6 @@ def test_mux_targets_pass_the_mapping_to_the_scheduler() -> None:
     assert scheduler_cls.call_args.kwargs["mux_mapping"] is mapping
 
 
-def test_all_mux_targets_use_topology_mux_ids() -> None:
-    captured: list[list[int]] = []
-
-    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None, **_: Any) -> list[str]:
-        captured.append(list(self.mux_ids))
-        return []
-
-    with patch.object(MuxTargets, "to_qids", to_qids):
-        AllMuxTargets().to_qids("chip-x", mux_mapping=_mapping())
-        AllMuxTargets().to_qids("chip-x", mux_mapping=MuxMapping.legacy())
-        AllMuxTargets().to_qids("chip-x")
-
-    assert captured == [[4, 9], list(range(16)), list(range(16))]
-
-
 def test_configure_all_derives_mux_ids_from_the_mapping() -> None:
     from qdash.workflow.service.steps.box_setup import ConfigureAll
 
@@ -109,9 +95,14 @@ def test_qubit_targets_outside_the_topology_fail() -> None:
         ConfigureAll()._resolve_mux_ids(service, QubitTargets(["1"]))
 
 
+def _spec(*steps: dict[str, Any]) -> CalibrationSpec:
+    return CalibrationSpec.model_validate(
+        {"spec_version": 3, "targets": {"qids": ["17"]}, "steps": list(steps)}
+    )
+
+
 def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
     from qdash.workflow.service.spec_conversion import plan_run_resources
-    from qdash.workflow.service.steps import ConfigureAll
 
     mapping = _mapping()
     calls: list[tuple[dict[str, Any], Any]] = []
@@ -133,7 +124,7 @@ def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
         planned = plan_run_resources(
             "chip-x",
             QubitTargets(["17"]),
-            [ConfigureAll(mux_ids=[9])],
+            _spec({"type": "ConfigureAll", "mux_ids": [9]}),
             mux_mapping=mapping,
         )
 
@@ -148,7 +139,12 @@ def test_pipeline_plan_reserves_the_chip_for_unresolvable_targets() -> None:
     targets = MagicMock()
     targets.to_qids.side_effect = MuxMappingError("MUX 0 is not defined")
 
-    planned = plan_run_resources("chip-x", targets, [], mux_mapping=_mapping())
+    planned = plan_run_resources(
+        "chip-x",
+        targets,
+        _spec({"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}),
+        mux_mapping=_mapping(),
+    )
 
     assert planned.exclusive
 

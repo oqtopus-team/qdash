@@ -19,6 +19,7 @@ from qdash.calibration import (
     TwoQubit,
     sweep,
 )
+from qdash.datamodel.calibration_spec import OneQubitStep, step_manual_rounds, step_name
 from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
 from qdash.workflow import CalibrationSession, calibration_flow
 from qdash.workflow.execution.settings import GitHubPolicy, RuntimeSettings
@@ -26,7 +27,7 @@ from qdash.workflow.service import steps as runtime
 from qdash.workflow.service import targets as runtime_targets
 from qdash.workflow.service.calibration_flow import SESSION_NAME_ATTRIBUTE, session_name_of
 from qdash.workflow.service.lifecycle import on_flow_cancellation, on_flow_crashed, on_flow_failure
-from qdash.workflow.service.spec_conversion import runtime_steps, runtime_target
+from qdash.workflow.service.spec_conversion import runtime_target, validated_steps
 from qdash.workflow.service.steps.base import TransformStep
 from tests.qdash.workflow.context_helpers import granted_context
 
@@ -49,9 +50,9 @@ def runs(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     recorded: list[dict[str, Any]] = []
 
     def run_spec_calibration_with_runtime(
-        settings: Any, spec: Any, targets: Any, steps: Any
+        settings: Any, spec: Any, targets: Any
     ) -> tuple[dict[str, Any], FakeRuntime]:
-        recorded.append({"settings": settings, "spec": spec, "targets": targets, "steps": steps})
+        recorded.append({"settings": settings, "spec": spec, "targets": targets})
         index = len(recorded)
         runtime = FakeRuntime(
             {NOTE_SESSION_KEY: "cs-auto-1", NOTE_RUN_KEY: "cpr-1"}, [f"exec-{index}"]
@@ -104,8 +105,8 @@ def test_runs_share_the_launch_membership_and_return_the_common_result(
         # The typed per-step data is kept, not flattened.
         assert result.steps == {"rabi": {"typed": index}}
     assert (session.calibration_session_id, session.run_id) == ("cs-auto-1", "cpr-1")
-    [step] = runs[0]["steps"]
-    assert isinstance(step, runtime.OneQubit)
+    [step] = runs[0]["spec"].steps
+    assert isinstance(step, OneQubitStep)
     assert isinstance(runs[0]["targets"], runtime_targets.QubitTargets)
     assert runs[0]["settings"].flow_name == "nightly"
 
@@ -163,15 +164,13 @@ def test_custom_runtime_steps_are_refused_before_anything_runs(
             ctx.candidate_qids = ctx.candidate_qids[:1]
             return ctx
 
+    steps: list[Any] = [
+        OneQubit(tasks=[TaskCall(name="CheckT1Average")]),
+        KeepFirst(),
+        FilterByMetric(call_id="CheckT1Average", metric="t1_average", threshold=30.0),
+    ]
     with pytest.raises(ValueError, match=r"runtime steps \['KeepFirst'\] have no spec") as caught:
-        _session().run(
-            MuxTargets([0]),
-            [
-                OneQubit(tasks=[TaskCall(name="CheckT1Average")]),
-                KeepFirst(),
-                FilterByMetric(call_id="CheckT1Average", metric="t1_average", threshold=30.0),
-            ],
-        )
+        _session().run(MuxTargets([0]), steps)
 
     assert "Custom Step subclasses are no longer supported" in str(caught.value)
     assert runs == []
@@ -192,11 +191,12 @@ def test_validate_reports_the_runtime_steps_run_refuses(runs: list[dict[str, Any
     from qdash.datamodel.task_call import TaskCall as RuntimeTaskCall
 
     session = _session()
-    for step in (
+    refused: list[Any] = [
         KeepFirst(),
         runtime.OneQubit(tasks=[RuntimeTaskCall(name="CheckRabi")]),
-        runtime.TwoQubit(tasks=[RuntimeTaskCall(name="CheckCrossResonance")]),
-    ):
+        runtime.FilterByStatus(),
+    ]
+    for step in refused:
         found = session.validate(QubitTargets(["0", "1"]), [step])
 
         assert not found.valid, step
@@ -234,9 +234,9 @@ def test_two_qubit_definitions_keep_modes_rounds_and_direction() -> None:
     assert isinstance(target, runtime_targets.CouplingTargets)
     assert target.pairs == [("1", "0"), ("4", "5")]
 
-    manual, automatic, custom = cast(
+    manual, automatic, default = cast(
         "list[Any]",
-        runtime_steps(
+        validated_steps(
             [
                 TwoQubit(
                     step_id="manual",
@@ -253,10 +253,10 @@ def test_two_qubit_definitions_keep_modes_rounds_and_direction() -> None:
             ]
         ),
     )
-    assert (manual.execution_mode, manual.rounds) == ("manual", [[("1", "0")], [("4", "5")]])
+    assert step_manual_rounds(manual) == ("coupling", ((("1", "0"),), (("4", "5"),)))
     assert manual.max_parallel_ops is None
     assert (automatic.execution_mode, automatic.max_parallel_ops) == ("automatic", 3)
-    assert (custom.execution_mode, custom.max_parallel_ops, custom.name) == (
+    assert (default.execution_mode, default.max_parallel_ops, step_name(default)) == (
         "automatic",
         None,
         "two_qubit",
@@ -411,7 +411,7 @@ def test_internal_runs_keep_an_explicit_operational_policy(
     monkeypatch.setattr(internal_runs, "CalibrationRuntime", RecordingRuntime)
     monkeypatch.setattr(
         "qdash.workflow.service.spec_runner.run_spec_steps",
-        lambda runtime, spec, targets, steps, **_: {},
+        lambda runtime, spec, targets, **_: {},
     )
     settings = internal_runs.workflow_settings(
         _context_on("qubex"),
@@ -422,7 +422,7 @@ def test_internal_runs_keep_an_explicit_operational_policy(
     ).model_copy(update={"github": GitHubPolicy.disabled(), "configuration_mode": "ge-ef-cr"})
 
     internal_runs.run_spec_calibration_with_runtime(
-        settings, cast("Any", None), runtime_targets.QubitTargets(["0"]), []
+        settings, cast("Any", None), runtime_targets.QubitTargets(["0"])
     )
 
     [used] = runtimes
@@ -504,8 +504,8 @@ def test_a_qdash_launch_names_the_run_and_reads_defaults_from_its_saved_flow(
     assert (settings.tags, settings.note) == (None, None)
     assert settings.snapshot.execution_id == "exec-src"
     # The steps keep their own names; the run name only prefixes their Executions.
-    [step] = runs[0]["steps"]
-    assert step.name == "rabi"
+    [step] = runs[0]["spec"].steps
+    assert step_name(step) == "rabi"
 
 
 def test_an_explicit_name_overrides_the_display_name_only(

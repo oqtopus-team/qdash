@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -607,8 +608,13 @@ def test_parallel_batch_stage_runner_runs_each_stage_chunks(
     )
 
     chunk_calls: list[list[list[list[str]]]] = []
+    openers: list[Any] = []
+    opener = object()
 
-    def fake_chunks(*, mux_chunks: Any, plan: Any, worker: Any) -> dict[str, Any]:
+    def fake_chunks(
+        *, mux_chunks: Any, plan: Any, worker: Any, open_session: Any
+    ) -> dict[str, Any]:
+        openers.append(open_session)
         chunk_calls.append(mux_chunks)
         return {qid: {} for chunk in mux_chunks for group in chunk for qid in group}
 
@@ -634,12 +640,13 @@ def test_parallel_batch_stage_runner_runs_each_stage_chunks(
     )
 
     results = OneQubitStageRunner(
-        cast("CalibrationRuntime", object())
+        cast("CalibrationRuntime", SimpleNamespace(worker_session_opener=opener))
     ).execute_parallel_batch_schedule(
         schedule, plan=_plan(TaskCall(name=RESO)), worker=cast("WorkerSpec", object())
     )
 
     assert chunk_calls == [[[MUX0, MUX1], [MUX2]], [[["12"]]]]
+    assert openers == [opener, opener]
     assert set(results) == {"Box_MIXED", "Box_B"}
 
 
@@ -665,8 +672,7 @@ def test_bringup_passes_max_parallel_workers_to_the_strategy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from qdash.workflow.execution.barriers import one_qubit_strategy
-    from qdash.workflow.service.steps import bringup
-    from qdash.workflow.service.steps.sequence import StepContext
+    from qdash.workflow.service.steps import StepContext, bringup
     from qdash.workflow.service.targets import MuxTargets
 
     configs: list[OneQubitConfig] = []
@@ -695,8 +701,7 @@ def test_bringup_passes_max_parallel_workers_to_the_strategy(
 
 
 def test_bringup_parallel_batch_needs_mux_targets(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service.steps import bringup
-    from qdash.workflow.service.steps.sequence import StepContext
+    from qdash.workflow.service.steps import StepContext, bringup
     from qdash.workflow.service.targets import QubitTargets
 
     monkeypatch.setattr(bringup, "get_run_logger", FakeLogger)

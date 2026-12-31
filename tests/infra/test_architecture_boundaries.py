@@ -289,8 +289,8 @@ def test_workflow_execution_does_not_import_the_service() -> None:
 
     The service runs the execution layer; the execution layer never reaches back. What it needs
     from the service, the service supplies: a scheduled run's worker resources
-    (`service/worker_factory.py`) and a barrier worker's borrowed runtime (registered with
-    `execution.barriers.parallel_tasks.use_worker_session`).
+    (`service/worker_factory.py`) and a barrier worker's borrowed runtime
+    (`StepRuntime.worker_session_opener`, which `CalibrationRuntime` provides).
     """
     violations = sorted(
         _import_counts(["src/qdash/workflow/execution"], ["qdash.workflow.service"])

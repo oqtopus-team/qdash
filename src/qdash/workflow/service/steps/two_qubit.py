@@ -1,18 +1,12 @@
-"""2-Qubit calibration steps.
+"""The CR schedule step, ``GenerateCRSchedule``.
 
-This module defines steps for 2-qubit calibration:
-- GenerateCRSchedule: CR schedule generation (a transform barrier)
-- TwoQubit: the listed coupling task calls on the planned pairs
+It plans which pairs a later automatic ``TwoQubit`` step runs, as a transform barrier. The
+two-qubit step itself has no runtime class: the scheduler runs it straight from the spec
+(see :mod:`qdash.datamodel.two_qubit_execution_mode`).
 
-The scheduler runs a ``TwoQubit`` step: ``execution_mode="automatic"`` (default) has the
-step's two-qubit TargetPlanner (``scheduler``, else the backend's default, ``qubex-cr`` for
-Qubex) select and orient the pairs, and the engine schedule them; ``manual`` runs the
-step's ``rounds`` of directed pairs exactly as written (see
-:mod:`qdash.datamodel.two_qubit_execution_mode`).
-
-Automatic pairs come from the run's targets. With ``CouplingTargets`` exactly the listed
-directed pairs whose qubits are still candidates run; none is added, reversed or replaced.
-With qubit or MUX targets the planner selects pairs among the candidate qubits.
+The pairs come from the run's targets. With ``CouplingTargets`` exactly the listed directed
+pairs whose qubits are still candidates run; none is added, reversed or replaced. With
+qubit or MUX targets the planner selects pairs among the candidate qubits.
 """
 
 from __future__ import annotations
@@ -23,21 +17,12 @@ from typing import TYPE_CHECKING
 from prefect import get_run_logger
 from typing_extensions import override
 
-from qdash.common.manual_rounds import PairRounds, mode_for_rounds, pair_rounds_for_mode
-from qdash.datamodel.task_call import TaskCall, normalize_calls
-from qdash.datamodel.two_qubit_execution_mode import (
-    TwoQubitExecutionMode,
-    scheduled_two_qubit_mode,
-    validate_two_qubit_execution_mode,
-)
 from qdash.workflow.planning import pair_planning
 from qdash.workflow.service import round_checks
-from qdash.workflow.service.steps.base import CalibrationStep, CandidateSnapshot, TransformStep
+from qdash.workflow.service.steps.base import CandidateSnapshot, TransformStep
 from qdash.workflow.service.targets import CouplingTargets
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from qdash.datamodel.step_record import TransformStepRecord
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
     from qdash.workflow.planning.pair_planning import PairGroups
@@ -174,16 +159,6 @@ class GenerateCRSchedule(TransformStep):
             )
         )
 
-    @property
-    @override
-    def requires(self) -> set[str]:
-        return {"candidate_qids"}
-
-    @property
-    @override
-    def provides(self) -> set[str]:
-        return {"candidate_couplings"}
-
     @override
     def execute(
         self,
@@ -231,126 +206,3 @@ class GenerateCRSchedule(TransformStep):
             direction,
         )
         return ctx
-
-
-@dataclass
-class TwoQubit(CalibrationStep):
-    """2-qubit calibration step that runs the listed task calls on coupling pairs.
-
-    The scheduler runs it. ``execution_mode="automatic"`` (the default) runs the pairs
-    of an earlier ``GenerateCRSchedule`` when there is one, otherwise the pairs the step's
-    TargetPlanner selects: the directed pairs of ``CouplingTargets`` as listed, or pairs
-    among the candidate qubits for other targets. ``max_parallel_ops`` caps the pairs that
-    run at once (default 10). With ``execution_mode="manual"`` it runs ``rounds`` of
-    directed pairs exactly as written instead, and ``max_parallel_ops`` is rejected.
-
-    Example:
-        # Cross resonance, then the ZX90 pulse
-        TwoQubit(
-            tasks=[
-                TaskCall(name="CheckCrossResonance"),
-                TaskCall(name="CreateZX90"),
-                TaskCall(name="CheckZX90"),
-            ]
-        )
-
-        # Run ZX90 calibration twice with different settings
-        TwoQubit(
-            step_id="zx90_tune",
-            tasks=[
-                TaskCall(name="CreateZX90"),
-                TaskCall(name="CheckZX90", call_id="zx90_check_coarse"),
-                TaskCall(name="CheckZX90", call_id="zx90_check_fine", run={"shots": 4096}),
-            ],
-        )
-
-        # Run exactly these rounds of directed (control, target) pairs
-        TwoQubit(
-            step_id="cr_rounds",
-            execution_mode="manual",
-            rounds=[[("0", "1"), ("4", "5")], [("8", "9")]],
-            tasks=[TaskCall(name="CheckCrossResonance")],
-        )
-
-    ``continue_on_failure`` keeps a pair's independent later calls running. A
-    call's ``on_failure="stop"`` keeps a prerequisite fail-fast for that pair.
-    The step derives no step-level metrics; read a call with
-    ``CouplingCalibData.call(call_id)``.
-
-    Requires: candidate_qids
-    Provides: candidate_couplings and its step_id (default ``two_qubit``)
-    """
-
-    tasks: list[TaskCall]
-    execution_mode: TwoQubitExecutionMode = "automatic"
-    rounds: list[list[tuple[str, str]]] | None = None
-    max_parallel_ops: int | None = None
-    continue_on_failure: bool = False
-    _rounds: PairRounds | None = field(default=None, init=False, repr=False, compare=False)
-
-    def __post_init__(self) -> None:
-        # Rounds with the mode at its default or "auto" run as written; "auto" otherwise is
-        # the scheduler's choice, which this runtime makes as automatic.
-        mode = mode_for_rounds(
-            self.execution_mode, self.rounds, mode_given=self.execution_mode != "automatic"
-        )
-        self.execution_mode = validate_two_qubit_execution_mode(scheduled_two_qubit_mode(mode))
-        rounds = pair_rounds_for_mode(
-            self.execution_mode, self.rounds, self.max_parallel_ops, step=self.name
-        )
-        self.rounds = [list(round_) for round_ in rounds] if rounds is not None else None
-        self._rounds = rounds
-        self.tasks = list(normalize_calls(self.tasks, where=f"{self.name}.tasks"))
-        if not self.tasks:
-            raise ValueError(f"{self.name}: tasks must list at least one TaskCall")
-
-    @property
-    @override
-    def name(self) -> str:
-        return self.step_id or "two_qubit"
-
-    @override
-    def calls(self) -> tuple[TaskCall, ...]:
-        return tuple(self.tasks)
-
-    @property
-    @override
-    def requires(self) -> set[str]:
-        return {"candidate_qids"}
-
-    @property
-    @override
-    def provides(self) -> set[str]:
-        return {self.resolved_step_id, "candidate_couplings"}
-
-    @override
-    def preflight(self, session: StepRuntime) -> None:
-        """Check manual rounds against the chip before the run starts."""
-        if self._rounds is not None:
-            round_checks.check_pair_rounds(session, self._rounds, step=self.name)
-
-    @override
-    def check_candidates(self, session: StepRuntime, candidates: Sequence[str]) -> None:
-        """Check manual rounds against the step's current qubits."""
-        if self._rounds is not None:
-            round_checks.check_pair_rounds(
-                session, self._rounds, step=self.name, candidates=candidates
-            )
-
-    @override
-    def execute(
-        self,
-        session: StepRuntime,
-        targets: Target,
-        ctx: StepContext,
-    ) -> StepContext:
-        """Refuse to run here: the scheduler plans and runs a two-qubit step.
-
-        Raises:
-            RuntimeError: Always.
-        """
-        msg = (
-            f"[{self.name}] A TwoQubit step runs on the scheduler "
-            "(CalibrationSession.run or the calibration run flow), not on the step runtime"
-        )
-        raise RuntimeError(msg)

@@ -5,7 +5,6 @@ from typing import Any
 
 import pytest
 
-from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service.results import (
     OneQubitResult,
     QubitCalibData,
@@ -13,8 +12,7 @@ from qdash.workflow.service.results import (
     build_two_qubit_result,
     normalize_metric_value,
 )
-from qdash.workflow.service.steps.bringup import BringUp
-from qdash.workflow.service.steps.one_qubit import OneQubit
+from qdash.workflow.service.steps.bringup import bringup_metrics
 
 
 @pytest.mark.parametrize(
@@ -98,7 +96,7 @@ def test_one_qubit_filters_serialized_call_metric() -> None:
     ) == ["0"]
 
 
-def test_one_and_two_qubit_steps_derive_no_step_metrics() -> None:
+def test_one_and_two_qubit_results_carry_no_step_metrics() -> None:
     qubit = target(
         ok("X90InterleavedRandomizedBenchmarking", x90_gate_fidelity=0.99),
         ok("CheckT1Average", t1_average={"value": 42.0}),
@@ -108,7 +106,6 @@ def test_one_and_two_qubit_steps_derive_no_step_metrics() -> None:
         ok("CheckBellState", bell_fidelity=0.91),
     )
 
-    assert OneQubit(tasks=[TaskCall(name="CheckT1Average")]).step_metrics == ()
     one_qubit = build_one_qubit_result({"direct": {"0": qubit}}, "one_qubit").get_qubit("0")
     assert one_qubit is not None
     assert one_qubit.metrics == {}
@@ -170,7 +167,7 @@ def test_call_metric_filter_excludes_failed_calls_instead_of_falling_back() -> N
 
 
 def test_bringup_normalizes_serialized_metrics() -> None:
-    metrics = BringUp()._extract_metrics(
+    metrics = bringup_metrics(
         target(
             ok(
                 "CheckResonatorSpectroscopy",

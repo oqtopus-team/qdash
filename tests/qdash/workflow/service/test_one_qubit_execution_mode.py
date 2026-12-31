@@ -14,10 +14,9 @@ from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.execution.barriers import one_qubit_strategy as strategy_module
 from qdash.workflow.service.steps import (
     BringUp,
-    ConfigureAll,
     OneQubit,
+    StepContext,
 )
-from qdash.workflow.service.steps.sequence import StepContext
 from qdash.workflow.service.targets import MuxTargets
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
 from tests.qdash.workflow.template_modules import import_template
@@ -172,7 +171,7 @@ def _template(monkeypatch: pytest.MonkeyPatch, name: str) -> Any:
     def run(**kwargs: Any) -> str:
         steps = fn(username="alice", chip_id="64Q", **TEMPLATES[name][1], **kwargs)
         # ConfigureAll has no execution mode; the first measurement step carries it.
-        measured = next(step for step in steps if not isinstance(step, ConfigureAll))
+        measured = next(step for step in steps if step.type != "ConfigureAll")
         return str(measured.execution_mode)
 
     return run

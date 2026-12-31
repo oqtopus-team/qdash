@@ -49,7 +49,7 @@ class StepCatalogEntry(BaseModel):
     )
 
 
-# Keys every run starts with, as in ``StepSequence._validate``.
+# Keys every run starts with, before its first step.
 INITIAL_CONTEXT_KEYS: frozenset[str] = frozenset({"candidate_qids", "candidate_couplings"})
 
 BRINGUP_METRICS: tuple[str, ...] = (
@@ -130,8 +130,8 @@ def step_name(step: CalibrationSpecStep) -> str:
     if isinstance(step, FilterByMetricStep):
         return f"filter_by_{step.metric}"
     own = getattr(step, "step_id", None)
-    # An explicit step_id is kept as given, even "", so validation rejects it as the
-    # worker's step sequence does, instead of falling back to the default name.
+    # An explicit step_id is kept as given, even "", so validation rejects it instead of
+    # falling back to the default name.
     return STEP_CATALOG[step.type].name if own is None else str(own)
 
 

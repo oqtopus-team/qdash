@@ -8,13 +8,14 @@ from typing import Any
 
 import pytest
 
-from qdash.workflow import sweep
-from qdash.workflow.service.steps import (
-    ConfigureAll,
-    FilterByStatus,
-    OneQubit,
-    TwoQubit,
+from qdash.datamodel.calibration_spec import (
+    ConfigureAllStep,
+    FilterByStatusStep,
+    OneQubitStep,
+    TwoQubitStep,
+    step_calls,
 )
+from qdash.workflow import sweep
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -42,14 +43,14 @@ def test_characterization_builds_full_pipeline_in_dependency_order() -> None:
 
     steps = result["steps"]
     assert [type(step) for step in steps] == [
-        ConfigureAll,
-        OneQubit,
-        FilterByStatus,
-        OneQubit,
-        OneQubit,
-        FilterByStatus,
-        OneQubit,
-        TwoQubit,
+        ConfigureAllStep,
+        OneQubitStep,
+        FilterByStatusStep,
+        OneQubitStep,
+        OneQubitStep,
+        FilterByStatusStep,
+        OneQubitStep,
+        TwoQubitStep,
     ]
     assert [steps[i].step_id for i in (1, 3, 4, 6)] == [
         "one_qubit_check",
@@ -92,10 +93,10 @@ def test_ge_only_characterization_uses_ge_configuration() -> None:
     assert isinstance(result["targets"], QubitTargets)
     steps = result["steps"]
     assert [type(step) for step in steps] == [
-        ConfigureAll,
-        OneQubit,
-        FilterByStatus,
-        OneQubit,
+        ConfigureAllStep,
+        OneQubitStep,
+        FilterByStatusStep,
+        OneQubitStep,
     ]
     assert names(steps[1].tasks) == names(characterization_module.GE_CALIBRATION_TASKS)
     assert names(steps[3].tasks) == names(characterization_module.GE_CHARACTERIZATION_TASKS)
@@ -142,10 +143,10 @@ def test_coupling_characterization_does_not_imply_ef_calibration() -> None:
 
     steps = result["steps"]
     assert [type(step) for step in steps] == [
-        ConfigureAll,
-        OneQubit,
-        FilterByStatus,
-        TwoQubit,
+        ConfigureAllStep,
+        OneQubitStep,
+        FilterByStatusStep,
+        TwoQubitStep,
     ]
     assert names(steps[1].tasks) == names(characterization_module.GE_CALIBRATION_TASKS)
     assert names(steps[3].tasks) == ["CheckCouplingStrength"]
@@ -191,7 +192,8 @@ def _template_calls(result: dict[str, Any]) -> list[Any]:
 
 
 def _configure_all_mode(result: dict[str, Any]) -> Any:
-    (call,) = result["steps"][0].calls()
+    (call,) = step_calls(result["steps"][0])
+    assert call.run is not None
     return call.run["configuration_mode"]["value"]
 
 
@@ -210,8 +212,8 @@ def test_characterization_sets_the_configure_all_mode_on_its_call(
     )
 
     configure_all = result["steps"][0]
-    assert isinstance(configure_all, ConfigureAll)
-    assert [call.resolved_call_id for call in configure_all.calls()] == ["ConfigureAll"]
+    assert isinstance(configure_all, ConfigureAllStep)
+    assert [call.resolved_call_id for call in step_calls(configure_all)] == ["ConfigureAll"]
     assert _configure_all_mode(result) == configuration_mode
     # Every setting lives on a call; the template no longer passes per-task defaults.
     assert "task_parameters" not in result["kwargs"]
@@ -315,7 +317,7 @@ def test_characterization_task_parameters_match_task_specs() -> None:
     )
 
     tasks = backend_tasks("qubex")
-    calls = [*result["steps"][0].calls(), *_template_calls(result)]
+    calls = [*step_calls(result["steps"][0]), *_template_calls(result)]
     checked = [
         (f"call {call_id!r}", call.name, call_settings)
         for call, (call_id, call_settings) in zip(calls, effective_settings(calls), strict=True)

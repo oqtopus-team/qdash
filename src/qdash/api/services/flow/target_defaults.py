@@ -747,7 +747,7 @@ def _resolve(
 def _candidate(node: ast.Call, resolver: _Resolver) -> FlowTargetOverride | None:
     name = _call_name(node)
     if name.endswith("Targets") and name not in _OVERRIDABLE_TARGETS:
-        # AllMuxTargets and similar cannot be shown as defaults.
+        # Targets of any other kind cannot be shown as defaults.
         raise _Unknown
     if resolver.is_service_run(node):
         target = (

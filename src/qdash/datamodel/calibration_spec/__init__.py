@@ -2,10 +2,10 @@
 
 A calibration spec is what an agent (or a user) writes to run a calibration
 without authoring a Python flow: targets, an ordered list of steps, and the
-settings of every task call. Every step maps onto one of the Step classes in
-``qdash.workflow.service.steps``; the spec cannot reference anything else, so
-the handshake between the API (which validates and dispatches) and the worker
-(which builds the Step objects) is this module alone.
+settings of every task call. A step is one of the types in ``STEP_CATALOG``; the
+spec cannot reference anything else, so the handshake between the API (which
+validates and dispatches) and the worker (which plans and runs the spec) is this
+module alone.
 
 Steps list :class:`~qdash.datamodel.task_call.TaskCall` entries, so one step can
 run the same task several times with different settings. Each calibration step
@@ -17,14 +17,11 @@ with a description of the changes (:func:`check_spec_version`); QDash does not
 convert them.
 
 The package stays free of workflow imports so the API process, which has no
-Prefect runtime, can validate a spec. ``STEP_CATALOG`` therefore restates each
-Step class's ``requires`` / ``provides``; ``tests/qdash/workflow`` asserts the
-two agree.
+Prefect runtime, can validate a spec.
 
 Submodules: :mod:`.defaults` (default task calls), :mod:`.targets`, :mod:`.steps`
 (step models), :mod:`.catalog` (step catalog and step helpers), :mod:`.chain` (the
-step-chain check the worker's step sequence shares), :mod:`.spec` (spec model and
-validation), :mod:`.graph` (the logical workflow graph of a spec), and :mod:`.legacy`
+step-chain check), :mod:`.spec` (spec model and validation), :mod:`.graph` (the logical workflow graph of a spec), and :mod:`.legacy`
 (rejection of older specs).
 """
 

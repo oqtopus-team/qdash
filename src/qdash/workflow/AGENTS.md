@@ -15,19 +15,27 @@ layer above it:
 | Layer | Owns | Defined in |
 | --- | --- | --- |
 | `CalibrationSession` | The launch: `run(targets, steps)`, called once or more by a flow | `service/calibration_session.py` |
-| `CalibrationRuntime` | One run: its Executions (one for each step), hardware reservation, and publication | `service/runtime.py` |
+| `CalibrationRuntime` | One run: its Executions (one for each calibration segment or barrier step), hardware reservation, and publication | `service/runtime.py` |
 | `ExecutionRunner` | One Execution: the backend connection and its Prefect task runs | `execution/runner.py` |
 | `TaskRunner` | One task on a qubit, coupling, or batch: inputs, measurement, results | `execution/task/runner.py` |
 
 System flows (a calibration spec or a single task) enter at `CalibrationRuntime` through
 `service/runs.py`, as `CalibrationSession` does.
 
+A run's steps exist only as its `CalibrationSpec`: planning, preflight, notes, and results read
+the spec steps. `spec_conversion.build_barrier_step` builds a runtime step (`service/steps/`)
+only when the run reaches a barrier (`ConfigureAll`, `BringUp`, hardware-mode `OneQubit`,
+`FilterByStatus`, `FilterByMetric`, or `GenerateCRSchedule`); a `TwoQubit` step is never one.
+Workflows write targets and steps with `qdash.calibration`, and a runtime `Step` passed to
+`CalibrationSession.run` is refused.
+
 ```text
 workflow/
-├── service/       public worker API: session, flow decorator, targets, and steps/; and
-│                  its plumbing: flows/ (system flows), runs.py, spec_runner.py and
-│                  worker_factory.py (spec runs), runtime.py with execution_lifecycle.py,
-│                  reservation.py, topology.py, publication.py; round_checks.py
+├── service/       execution API: session and flow decorator; and its plumbing: flows/
+│                  (system flows), runs.py, spec_conversion.py, spec_runner.py and
+│                  worker_factory.py (spec runs), steps/ (barrier steps), targets.py,
+│                  runtime.py with execution_lifecycle.py, reservation.py, topology.py,
+│                  publication.py; round_checks.py
 ├── core/          pure scheduling, no I/O: operation.py, resources.py, parameters.py,
 │                  dependencies.py, plan.py, crosstalk.py, scheduler.py, policy.py
 ├── planning/      specs and plugin tasks to core plans: lowering.py, graph.py (segments),
@@ -51,7 +59,7 @@ workflow/
 `planning/` never imports `execution/`, and `execution/` never imports `service/`
 (`tests/infra/test_architecture_boundaries.py`): the service supplies a scheduled run's
 worker resources (`service/worker_factory.py`) and a barrier worker's borrowed runtime
-(`execution/barriers/parallel_tasks.use_worker_session`). `planning/`, `execution/`, and `service/` import
+(`StepRuntime.worker_session_opener`, which `CalibrationRuntime` provides). `planning/`, `execution/`, and `service/` import
 `backends/` and `calibtasks/`; nothing imports back up at run time. The docstring of each package holds its own map.
 
 The entrypoints stay at the root because the CLI, the worker's startup, and stored Prefect
@@ -60,10 +68,11 @@ deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `
 
 | To change | Start in |
 | --- | --- |
-| What a step does, or its options | `service/steps/` |
+| The options of a step | `src/qdash/datamodel/calibration_spec/` and the SDK's `qdash.calibration` |
+| What a barrier step does | `service/steps/` |
 | How a step's targets are grouped, retried, or run in parallel | `service/spec_runner.py`, `execution/barriers/` |
 | The reservation, Execution lifecycle, or publication of a run | `service/runtime.py`, `service/execution_lifecycle.py`, `service/reservation.py`, `service/publication.py` |
-| How a calibration spec becomes steps | `service/spec_conversion.py` |
+| How definitions become a spec, and a barrier its runtime step | `service/spec_conversion.py` |
 | Which qubits or pairs may run together | `core/` (the scheduler and its policies), `planning/registry.py` (target planners), `planning/pair_planning.py`, `execution/scheduler/one_qubit/` (MUX-level bring-up, `parallel_batch`) |
 | Input parameters, overrides, or snapshot re-execution | `execution/task/inputs/` |
 | Result validation, saving, history, or provenance | `execution/task/results/` |

@@ -46,11 +46,6 @@ class ConfigureAll(CalibrationStep):
         """The one ConfigureAll call; ``execute`` sets its mux_ids from the targets."""
         return (configure_all_call(self.call),)
 
-    @property
-    @override
-    def provides(self) -> set[str]:
-        return {"configure_all"}
-
     @override
     def execute(
         self,

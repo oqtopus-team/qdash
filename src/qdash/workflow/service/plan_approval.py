@@ -3,11 +3,12 @@
 A run started from a stored plan (``POST /calibration-runs/plans/{id}/execute``) reaches
 the worker with the approved review content (``ApprovedCalibrationPlan``). Before any step
 reserves hardware or measures, the worker rebuilds that content from what it is about to
-run: the Step objects built from the dispatched spec, the qubits its targets resolve to with
+run: the steps of the dispatched spec, its targets and the qubits they resolve to with
 the session's MUX mapping and wiring, and the run defaults of its settings. A difference,
 whether from a dispatched spec that is not the approved one, a default the worker resolves
 differently, a target override or a MUX expansion that changed, stops the run with
-``PlanApprovalMismatch``.
+``PlanApprovalMismatch``. Targets must be the approved ones as written, not only the same
+qubits: which MUXes a ConfigureAll configures and how a BringUp runs follow their form.
 
 Only the start of the run is fixed this way. Filters and CR schedules still choose their
 qubits and couplings from results as the run goes; the check fixes their settings, not what
@@ -25,48 +26,37 @@ from qdash.datamodel.calibration_plan import (
     canonical_qids,
     content_differences,
     review_digest,
-    review_step,
+    review_steps,
     same_json,
 )
-from qdash.datamodel.task_call import calls_json
+from qdash.datamodel.calibration_spec import CalibrationSpecTargets
 from qdash.datamodel.task_settings import (
     normalize_default_run_parameters,
     normalize_task_parameters,
 )
-from qdash.workflow.service.steps.base import CalibrationStep
+from qdash.workflow.service.spec_conversion import build_target, spec_targets
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from qdash.workflow.service.steps import Step
+    from qdash.datamodel.calibration_spec import CalibrationSpec
     from qdash.workflow.service.targets import Target
-
-_FIELD_NAMES = ("step", "call_id", "metric", "threshold", "max_parallel_ops", "inverse", "mux_ids")
 
 
 class PlanApprovalMismatch(RuntimeError):
     """The run differs from the plan it was approved as; nothing was reserved or measured."""
 
 
-def observed_review_steps(steps: Sequence[Step]) -> list[ReviewStepDict]:
-    """The review entries of the Step objects the worker is about to run."""
-    entries: list[ReviewStepDict] = []
-    for index, step in enumerate(steps, start=1):
-        calibration = step if isinstance(step, CalibrationStep) else None
-        mode = getattr(step, "execution_mode", None) if calibration else None
-        entries.append(
-            review_step(
-                index=index,
-                type_name=type(step).__name__,
-                kind="calibration" if calibration else "transform",
-                resolved_step_id=calibration.resolved_step_id if calibration else None,
-                continue_on_failure=calibration.continue_on_failure if calibration else False,
-                calls=calls_json(calibration.calls()) if calibration else [],
-                execution_mode=str(mode) if mode is not None else None,
-                fields={key: getattr(step, key, None) for key in _FIELD_NAMES},
-            )
-        )
-    return entries
+def observed_review_steps(spec: CalibrationSpec) -> list[ReviewStepDict]:
+    """The review entries of the steps the worker is about to run, which it reads from
+    ``spec`` alone."""
+    return review_steps(spec)
+
+
+def _targets_json(targets: Target) -> dict[str, Any]:
+    """The spec form of runtime targets. The approved targets are compared through it too: a
+    spec may write the target kinds it does not use as empty lists, which a target drops."""
+    return spec_targets(targets).model_dump(mode="json", exclude_none=True)
 
 
 def check_dispatched_plan(
@@ -107,12 +97,18 @@ class ApprovedPlanCheck:
         *,
         targets: Target,
         qids: Sequence[str],
-        steps: Sequence[Step],
+        spec: CalibrationSpec,
         default_run_parameters: dict[str, Any],
         task_parameters: dict[str, Any],
     ) -> None:
         review = self.approved.review
+        approved_targets = (review.get("spec") or {}).get("targets")
         expected = {
+            "targets": (
+                _targets_json(build_target(CalibrationSpecTargets.model_validate(approved_targets)))
+                if approved_targets is not None
+                else None
+            ),
             "target_qids": review.get("target_qids"),
             "target_pairs": review.get("target_pairs"),
             "steps": review.get("steps"),
@@ -123,9 +119,10 @@ class ApprovedPlanCheck:
         }
         pairs = getattr(targets, "pairs", None)
         observed = {
+            "targets": _targets_json(targets),
             "target_qids": canonical_qids(qids),
             "target_pairs": [list(pair) for pair in pairs] if pairs else [],
-            "steps": observed_review_steps(steps),
+            "steps": observed_review_steps(spec),
             "default_run_parameters": dict(default_run_parameters),
             "task_parameters": dict(task_parameters),
         }

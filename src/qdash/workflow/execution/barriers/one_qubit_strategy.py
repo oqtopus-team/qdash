@@ -299,6 +299,7 @@ class OneQubitParallelByRoundStrategy(OneQubitStrategy):
                 qids=qids,
                 plan=config.plan,
                 worker=worker,
+                open_session=session.worker_session_opener,
             )
             # Rounds of one box type share its stage key.
             all_results.setdefault(f"Box_{box_type}", {}).update(round_results)
@@ -490,6 +491,7 @@ class OneQubitStageRunner:
                 mux_groups=parallel_groups,
                 plan=plan,
                 worker=worker,
+                open_session=self.session.worker_session_opener,
             )
             log_memory_usage(logger, "stage_end", **context)
             all_results.setdefault(f"Box_{stage_info.box_type}", {}).update(mux_results)
@@ -544,6 +546,7 @@ class OneQubitStageRunner:
                 mux_chunks=[chunk.parallel_groups for chunk in chunks],
                 plan=plan,
                 worker=worker,
+                open_session=self.session.worker_session_opener,
             )
             log_memory_usage(logger, "stage_end", **context)
             all_results.setdefault(f"Box_{stage.box_type}", {}).update(stage_results)

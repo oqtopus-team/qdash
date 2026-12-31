@@ -10,7 +10,7 @@ from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import BackendCapability, BaseBackend, TargetPlan, WiringCapability
-from qdash.workflow.service.targets import AllQubitTargets, MuxTargets, QubitTargets
+from qdash.workflow.service.targets import MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -115,10 +115,7 @@ def test_mux_targets_resolve_through_the_given_backends_wiring(
         "6",
         "7",
     ]
-    assert AllQubitTargets(exclude_qids=["0", "1", "2", "3"]).to_qids(
-        "chip-1", mux_mapping=mapping, backend_name="lab"
-    ) == ["4", "5", "6", "7"]
-    assert lab_wiring == ["lab", "lab"]
+    assert lab_wiring == ["lab"]
 
 
 def test_mux_targets_without_a_backend_keep_the_default_wiring(

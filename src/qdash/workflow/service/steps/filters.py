@@ -40,16 +40,8 @@ from qdash.workflow.service.steps.base import CandidateSnapshot, TransformStep
 
 if TYPE_CHECKING:
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
-    from qdash.workflow.service.steps.base import CalibrationStep
     from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
-
-_ONE_QUBIT_STEP_TYPES = frozenset({"BringUp", "OneQubit"})
-
-
-def has_one_qubit_result(step: CalibrationStep) -> bool:
-    """Whether a filter can read the step's per-qubit result."""
-    return type(step).__name__ in _ONE_QUBIT_STEP_TYPES
 
 
 @dataclass
@@ -65,17 +57,6 @@ class StepReferenceFilter(TransformStep):
     def references_step(self) -> bool:
         """Whether the filter names its source step or call instead of the default."""
         return self.step is not None or self.call_id is not None
-
-    @property
-    @override
-    def requires(self) -> set[str]:
-        """The named step; without one, the latest earlier one-qubit step (checked apart)."""
-        return {self.step} if self.step is not None else set()
-
-    @property
-    @override
-    def provides(self) -> set[str]:
-        return {"candidate_qids"}
 
     def _source_label(self) -> str:
         source = self.step if self.step is not None else "latest one-qubit step"

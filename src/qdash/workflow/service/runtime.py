@@ -43,7 +43,6 @@ import qdash.workflow.service.execution_lifecycle as execution_lifecycle
 from qdash.common.mux_mapping import MuxMappingSnapshot
 from qdash.common.utils.datetime import now
 from qdash.repository.initialize import initialize_repository
-from qdash.workflow.execution.barriers import parallel_tasks
 from qdash.workflow.execution.memory_logging import log_memory_usage, optional_run_logger
 from qdash.workflow.execution.settings import (
     ReservationScope,
@@ -77,6 +76,7 @@ if TYPE_CHECKING:
         ExecutionLockRepository,
     )
     from qdash.workflow.execution import ExecutionRunner
+    from qdash.workflow.execution.barriers.step_runtime import WorkerSessionOpener
     from qdash.workflow.execution.record.record import ExecutionRecord
     from qdash.workflow.execution.runner import (
         BatchTaskRunResults,
@@ -282,6 +282,15 @@ class CalibrationRuntime:
     def backend_mux_mapping(self, backend: type[BaseBackend]) -> MuxMapping | None:
         """The MUX mapping ``backend`` drives; raises if it cannot drive the chip's layout."""
         return self._topology.backend_mux_mapping(backend)
+
+    @property
+    def worker_session_opener(self) -> WorkerSessionOpener:
+        """How a barrier's worker processes borrow this runtime (:func:`borrowed_session`).
+
+        The module-level function, not a bound method: a submitted task pickles it by
+        reference, without this runtime.
+        """
+        return borrowed_session
 
     def worker_spec(self) -> WorkerSpec:
         """What isolated workers of the current Execution inherit; the only such builder."""
@@ -810,8 +819,3 @@ def borrowed_session(
         # garbage (figures, sweep arrays) so its RSS does not drift upward.
         gc.collect()
         log_memory_usage(run_logger, "worker_session_after_gc", qids=len(qids))
-
-
-# A barrier's worker processes borrow their owner's runtime through this opener; the
-# execution layer, which runs them, never imports the service.
-parallel_tasks.use_worker_session(borrowed_session)

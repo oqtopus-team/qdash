@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from unittest.mock import MagicMock
 
 import pytest
@@ -27,8 +27,8 @@ from qdash.workflow.service.plan_approval import (
     check_dispatched_plan,
     observed_review_steps,
 )
-from qdash.workflow.service.spec_conversion import build_steps, build_targets
-from qdash.workflow.service.steps import BringUp
+from qdash.workflow.service.spec_conversion import build_targets
+from qdash.workflow.service.targets import MuxTargets, QubitTargets, Target
 from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fixtures
     IncrementingExecutionCounterRepository,
     _session,
@@ -37,6 +37,9 @@ from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fi
     run_execution_env,
 )
 from tests.qdash.workflow.service.test_calibration_run_flow import EVERY_STEP
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 ONE_QUBIT_CHECK_CALLS = [
     TaskCall(name="CheckRabi"),
@@ -115,11 +118,10 @@ def _approved(spec: CalibrationSpec, qids: list[str]) -> ApprovedCalibrationPlan
 
 
 def _check(approved: ApprovedCalibrationPlan, spec: CalibrationSpec, **observed: Any) -> None:
-    steps = observed.pop("steps", build_steps(spec))
     ApprovedPlanCheck(approved)(
         targets=observed.pop("targets", build_targets(spec)),
         qids=observed.pop("qids", ["0", "1"]),
-        steps=steps,
+        spec=spec,
         default_run_parameters=observed.pop("default_run_parameters", {}),
         task_parameters=observed.pop("task_parameters", {}),
     )
@@ -138,14 +140,21 @@ MANUAL_STEPS: list[dict[str, Any]] = [
 ]
 
 
-@pytest.mark.parametrize("steps", [EVERY_STEP, DEFAULT_STEPS, MANUAL_STEPS])
+AUTO_STEPS: list[dict[str, Any]] = [
+    {"type": "BringUp", "execution_mode": "auto"},
+    {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}], "execution_mode": "auto"},
+    {"type": "TwoQubit", "tasks": [{"name": "CreateZX90"}], "execution_mode": "auto"},
+]
+"""``auto`` is approved, and checked, as the mode the spec names."""
+
+
+@pytest.mark.parametrize("steps", [EVERY_STEP, DEFAULT_STEPS, MANUAL_STEPS, AUTO_STEPS])
 def test_the_worker_rebuilds_the_review_of_every_step_type(steps: list[dict[str, Any]]) -> None:
     spec = _spec(steps)
     # Equal as canonical JSON, not only as Python values: no int/float/bool drift.
-    assert canonical_json(observed_review_steps(build_steps(spec))) == canonical_json(
-        review_steps(spec)
-    )
-    _check(_approved(spec, ["0", "1"]), spec)
+    approved = _approved(spec, ["0", "1"])
+    assert canonical_json(observed_review_steps(spec)) == canonical_json(approved.review["steps"])
+    _check(approved, spec)
 
 
 def test_materialized_defaults_name_every_call() -> None:
@@ -162,13 +171,12 @@ def test_materialized_defaults_name_every_call() -> None:
     assert [call["name"] for call in check["calls"]].count("Configure") == 1
 
 
-def test_a_worker_default_that_differs_is_refused() -> None:
-    spec = _spec(DEFAULT_STEPS)
-    steps = build_steps(spec)
-    # A worker whose default bring-up list differs from the one approved.
-    steps[1] = BringUp(tasks=[TaskCall(name="CheckRabi")], step_id="bringup_default")
+def test_a_step_that_differs_from_the_approved_one_is_refused() -> None:
+    approved = _approved(_spec(DEFAULT_STEPS), ["0", "1"])
+    bringup = {**DEFAULT_STEPS[1], "tasks": [{"name": "CheckRabi"}]}
+    running = _spec([DEFAULT_STEPS[0], bringup, *DEFAULT_STEPS[2:]])
     with pytest.raises(PlanApprovalMismatch, match=r"steps \(first at step 2\)"):
-        _check(_approved(spec, ["0", "1"]), spec, steps=steps)
+        _check(approved, running)
 
 
 def test_a_target_expansion_that_differs_is_refused() -> None:
@@ -319,7 +327,7 @@ def spec_runs(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
 
     started: list[list[str]] = []
 
-    def execute(self: Any, steps: Any, qids: list[str], run_note: Any) -> None:
+    def execute(self: Any, qids: list[str], run_note: Any) -> None:
         started.append(list(qids))
 
     monkeypatch.setattr(spec_runner._SpecRun, "execute", execute)
@@ -349,10 +357,7 @@ def _owner(env: Any) -> Any:
 def _run_transform_spec(session: Any, approved_plan: ApprovedPlanCheck) -> Any:
     from qdash.workflow.service.spec_runner import run_spec_steps
 
-    spec = TRANSFORM_SPEC
-    return run_spec_steps(
-        session, spec, build_targets(spec), build_steps(spec), approved_plan=approved_plan
-    )
+    return run_spec_steps(session, TRANSFORM_SPEC, approved_plan=approved_plan)
 
 
 def test_a_mismatch_stops_the_run_before_any_reservation_or_execution(
@@ -378,6 +383,86 @@ def test_a_matching_plan_runs(
     assert env.lock.try_lock_calls == ["exec-reserved"]
     assert spec_runs == [["0"]]
     assert env.lock.locked is False
+
+
+@pytest.fixture
+def wired_muxes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """MUXes 0 and 1 of the chip, wired."""
+    row = "  - mux: {0}\n    ctrl: [C{0}-1, C{0}-2, C{0}-3, C{0}-4]\n    read_out: R{0}-1\n"
+    path = tmp_path / "wiring.yaml"
+    path.write_text("chip-1:\n" + "".join(row.format(mux) for mux in range(2)))
+    monkeypatch.setattr(
+        "qdash.workflow.planning.wiring.declared_wiring_path", lambda *args, **kwargs: path
+    )
+
+
+@pytest.mark.parametrize(
+    "override",
+    [
+        MuxTargets(mux_ids=[0, 1], exclude_qids=["4", "5", "6", "7"]),
+        QubitTargets(qids=["0", "1", "2", "3"]),
+    ],
+    ids=["another_mux", "qubits"],
+)
+@pytest.mark.usefixtures("wired_muxes")
+def test_other_targets_of_the_same_qubits_are_refused_before_any_reservation(
+    run_execution_env: Any,  # noqa: F811
+    spec_runs: list[list[str]],
+    override: Target,
+) -> None:
+    """A ConfigureAll configures the MUXes its targets name, and a BringUp runs listed qubits
+    without its MUX schedule, so the same qubits in another form are another run."""
+    from qdash.workflow.service.spec_runner import run_spec_steps
+
+    env = run_execution_env
+    qids = ["0", "1", "2", "3"]
+    spec = _spec(
+        [{"type": "ConfigureAll"}, {"type": "BringUp", "execution_mode": "auto"}],
+        targets={"mux_ids": [0]},
+    )
+    check = ApprovedPlanCheck(_approved(spec, qids))
+    session = _owner(env)
+    assert override.to_qids("chip-1", mux_mapping=session.mux_mapping) == qids
+
+    with pytest.raises(PlanApprovalMismatch, match=r"it differs in targets\."):
+        run_spec_steps(session, spec, override, approved_plan=check)
+    assert env.lock.try_lock_calls == []
+    assert spec_runs == []
+
+    run_spec_steps(session, spec, MuxTargets([0]), approved_plan=check)
+    assert env.lock.try_lock_calls == ["exec-reserved"]
+    assert spec_runs == [qids]
+
+
+@pytest.mark.parametrize(
+    ("targets", "override"),
+    [
+        ({"qids": ["0", "1"], "mux_ids": [], "pairs": []}, MuxTargets([0], ["2", "3"])),
+        ({"mux_ids": [0], "qids": [], "pairs": []}, QubitTargets(["0", "1"])),
+        ({"pairs": [["0", "1"]], "qids": [], "mux_ids": []}, QubitTargets(["0", "1"])),
+    ],
+    ids=["qids", "mux_ids", "pairs"],
+)
+def test_unused_empty_target_kinds_are_no_difference(
+    targets: dict[str, Any], override: Target
+) -> None:
+    spec = _spec([{"type": "ConfigureAll"}], targets=targets)
+    approved = _approved(spec, ["0", "1"])
+    assert approved.review["spec"]["targets"].items() >= targets.items()
+
+    _check(approved, spec)
+    with pytest.raises(PlanApprovalMismatch, match="targets"):
+        _check(approved, spec, targets=override)
+
+
+def test_approved_content_without_targets_is_refused() -> None:
+    spec = _spec(EVERY_STEP)
+    review = {**_approved(spec, ["0", "1"]).review, "spec": {}}
+    approved = ApprovedCalibrationPlan(
+        plan_id="cpp-1", review_digest=review_digest(review), review=review
+    )
+    with pytest.raises(PlanApprovalMismatch, match="targets"):
+        _check(approved, spec)
 
 
 def test_pipeline_flow_advertises_the_approved_plan_contract() -> None:

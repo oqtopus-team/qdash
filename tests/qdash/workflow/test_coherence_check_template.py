@@ -8,9 +8,9 @@ from pathlib import Path
 
 import pytest
 
+from qdash.datamodel.calibration_spec import OneQubitStep, step_name
 from qdash.datamodel.task_call import StepCalls, normalize_calls
 from qdash.workflow import sweep
-from qdash.workflow.service.steps import OneQubit
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from qdash_qubex.tasks import CheckChevron
 from tests.qdash.workflow.calibration_session_fake import (
@@ -43,8 +43,8 @@ def test_coherence_check_runs_expected_calls_in_one_step() -> None:
 
     assert len(result["steps"]) == 1
     (step,) = result["steps"]
-    assert isinstance(step, OneQubit)
-    assert step.name == "coherence_check"
+    assert isinstance(step, OneQubitStep)
+    assert step_name(step) == "coherence_check"
     assert step.execution_mode == "parallel_by_round"
     # Measurements continue after a failure; the setup and Rabi prerequisites stop
     # the target's later calls.
@@ -76,7 +76,7 @@ def test_coherence_check_failure_policy_per_target() -> None:
 
     (step,) = result["steps"]
     plan = StepCalls(
-        step_id=step.name,
+        step_id=step_name(step),
         calls=normalize_calls(step.tasks),
         continue_on_failure=step.continue_on_failure,
     )

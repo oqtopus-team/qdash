@@ -2,10 +2,9 @@
 
 ``CalibrationSpec`` (``qdash.datamodel.calibration_spec``) is what
 an agent or the UI submits through ``POST /calibration-runs/execute``. The
-API validates it; this flow only maps it onto the same Step classes the
-templates use and runs them like ``CalibrationSession.run``; a workflow's
-``qdash.calibration`` definitions go through the same mapping. Nothing in the spec can
-reach code outside that mapping.
+API validates it; this flow runs it as ``CalibrationSession.run`` runs the spec of a
+workflow's ``qdash.calibration`` definitions. Nothing in the spec can reach code outside
+the step types it lists.
 
 Registered on worker startup as the ``system-calibration-run`` deployment
 (see ``register_system_flows.py``), so no FlowDocument is needed.
@@ -29,19 +28,19 @@ from qdash.datamodel.calibration_spec import (
     CalibrationSpec,
     check_spec_version,
     step_id,
+    step_name,
 )
 from qdash.datamodel.step_record import PLAN_RECORDS_TRANSFORMS
 from qdash.workflow.service.context import resolve_calib_context
 from qdash.workflow.service.lifecycle import on_flow_cancellation, on_flow_crashed, on_flow_failure
 from qdash.workflow.service.plan_approval import ApprovedPlanCheck, check_dispatched_plan
 from qdash.workflow.service.runs import run_spec_calibration_with_runtime, workflow_settings
-from qdash.workflow.service.spec_conversion import build_steps, build_targets
+from qdash.workflow.service.spec_conversion import build_targets
 
 # Imported at runtime: Prefect and tests resolve the flow's type hints.
 from qdash.workflow.service.types import StepResultsDict  # noqa: TC001
 
 if TYPE_CHECKING:
-    from qdash.workflow.service.steps import Step
     from qdash.workflow.service.targets import Target
 
 
@@ -58,13 +57,12 @@ class _DispatchedRun(NamedTuple):
 
     spec: CalibrationSpec
     targets: Target
-    steps: list[Step]
     # None leaves the run unnamed: each step's execution is then named after the step.
     flow_name: str | None
     tags: list[str]
 
 
-def spec_note(spec: CalibrationSpec, steps: list[Step]) -> dict[str, Any]:
+def spec_note(spec: CalibrationSpec) -> dict[str, Any]:
     """The plan, stored in every execution's note so the API can follow the run.
 
     Every step the run reaches gets its own execution (see ``CalibrationSession.run``),
@@ -83,12 +81,12 @@ def spec_note(spec: CalibrationSpec, steps: list[Step]) -> dict[str, Any]:
             "steps": [
                 {
                     "index": index,
-                    "name": built.name,
+                    "name": step_name(step),
                     "step_id": step_id(step),
                     "type": step.type,
                     "kind": STEP_CATALOG[step.type].kind,
                 }
-                for index, (step, built) in enumerate(zip(spec.steps, steps, strict=True), 1)
+                for index, step in enumerate(spec.steps, 1)
             ],
         }
     }
@@ -124,19 +122,18 @@ def _plan_dispatched_run(
     tags: list[str] | None,
     logger: _FlowLogger,
 ) -> _DispatchedRun:
-    """Parse the dispatched spec and build the targets and steps it runs."""
+    """Parse the dispatched spec and build the targets it runs on."""
     parsed = parse_dispatched_spec(spec, logger)
     run = _DispatchedRun(
         spec=parsed,
         targets=build_targets(parsed),
-        steps=build_steps(parsed),
         flow_name=flow_name or parsed.name,
         tags=sorted({*(tags or []), *parsed.tags}),
     )
     logger.info(
         "Calibration run '%s': %s steps, %s task calls per target, targets=%s",
         run.flow_name or "unnamed",
-        len(run.steps),
+        len(parsed.steps),
         len(parsed.all_tasks()),
         parsed.targets.model_dump(exclude_none=True),
     )
@@ -214,7 +211,7 @@ def calibration_run(
     approval = _parse_approved_plan(approved_plan)
     run = _plan_dispatched_run(spec, flow_name=flow_name, tags=tags, logger=logger)
     context = resolve_calib_context(username, chip_id, project_id=project_id, backend=backend_name)
-    note = spec_note(run.spec, run.steps)
+    note = spec_note(run.spec)
     check = (
         _approve_dispatched_plan(
             approval, run, note, chip_id=chip_id, backend_name=context.backend_name
@@ -234,6 +231,6 @@ def calibration_run(
         **({"saved_flow_name": None} if check is not None else {}),
     )
     results, _ = run_spec_calibration_with_runtime(
-        settings, run.spec, run.targets, run.steps, approved_plan=check
+        settings, run.spec, run.targets, approved_plan=check
     )
     return results

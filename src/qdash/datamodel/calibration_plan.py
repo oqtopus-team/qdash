@@ -7,7 +7,7 @@ resolved calls of every step, and the run defaults. ``review_digest`` is a full 
 that content, versioned, so an approval binds to exactly what was shown.
 
 The API builds the content from the spec (``review_steps``); the worker builds the same
-shape from the Step objects it is about to run and the qubits its targets resolve to
+shape from the spec it is about to run and the qubits its targets resolve to
 (``qdash.workflow.service.plan_approval``) and refuses to measure when the two differ. The
 content describes the plan only: calibration values, the scientific defaults of a task, the
 hardware state and the task code are read when the run happens and are not part of it.

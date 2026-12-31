@@ -26,8 +26,9 @@ order, a call skipped after a failure), so filters, the returned ``StepResultsDi
 processes, each with the resources a :class:`RuntimeWorkerFactory` builds; with
 ``SpecRunOptions(in_process=True)`` they run on threads of this process instead.
 
-Only steps a calibration spec can express run: a custom runtime ``Step`` subclass has no
-spec to lower, and is refused before anything is reserved.
+The spec is the only form of the run's steps: planning, preflight, notes and results read
+it, and a barrier's runtime step is built from it when the run reaches the barrier
+(:func:`~qdash.workflow.service.spec_conversion.build_barrier_step`).
 """
 
 from __future__ import annotations
@@ -40,14 +41,21 @@ from typing import TYPE_CHECKING, Any, Final
 from prefect import get_run_logger
 
 from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
+from qdash.common.mux_mapping import canonical_qid
 from qdash.datamodel.calibration_spec import (
+    HARDWARE_BATCH_MODES,
+    STEP_CATALOG,
+    BringUpStep,
+    ConfigureAllStep,
     FilterByMetricStep,
     FilterByStatusStep,
     TwoQubitStep,
+    step_calls,
+    step_continue_on_failure,
+    step_id,
     step_manual_rounds,
+    step_name,
 )
-from qdash.datamodel.calibration_spec import step_calls as spec_step_calls
-from qdash.datamodel.calibration_spec import step_id as spec_step_id
 from qdash.datamodel.step_record import (
     NOTE_STEP_KEY,
     NOTE_STEP_KIND,
@@ -87,19 +95,22 @@ from qdash.workflow.planning.task_parameters import RUN
 from qdash.workflow.planning.wiring import load_wiring
 from qdash.workflow.service import round_checks
 from qdash.workflow.service.results import build_one_qubit_result, build_two_qubit_result
-from qdash.workflow.service.spec_conversion import plan_run_resources
-from qdash.workflow.service.steps import BringUp, ConfigureAll, TwoQubit
-from qdash.workflow.service.steps.base import CalibrationStep, CandidateSnapshot, TransformStep
+from qdash.workflow.service.spec_conversion import (
+    build_barrier_step,
+    build_targets,
+    plan_run_resources,
+)
+from qdash.workflow.service.steps.base import CandidateSnapshot, TransformStep
+from qdash.workflow.service.steps.bringup import bringup_metrics
 from qdash.workflow.service.steps.context import StepContext
-from qdash.workflow.service.steps.filters import FilterByMetric, StepReferenceFilter
-from qdash.workflow.service.targets import CouplingTargets
+from qdash.workflow.service.targets import CouplingTargets, QubitTargets
 from qdash.workflow.service.types import PlanContentDict, PlannedStepDict
 from qdash.workflow.service.worker_factory import RuntimeWorkerFactory
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
-    from qdash.datamodel.calibration_spec import CalibrationSpec
+    from qdash.datamodel.calibration_spec import CalibrationSpec, CalibrationSpecStep
     from qdash.plugin_sdk import BaseBackend, TargetPlanner
     from qdash.workflow.core import HardwareProfile
     from qdash.workflow.execution.call_types import CallResultDict, TargetCallSummaryDict
@@ -120,7 +131,6 @@ if TYPE_CHECKING:
     from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.results import OneQubitResult, TwoQubitResult
     from qdash.workflow.service.runtime import CalibrationRuntime
-    from qdash.workflow.service.steps.base import Step
     from qdash.workflow.service.targets import Target
     from qdash.workflow.service.types import CalibrationPlanDict, StepResultsDict
 
@@ -175,8 +185,7 @@ class SpecRunOptions:
 def run_spec_steps(
     runtime: CalibrationRuntime,
     spec: CalibrationSpec,
-    targets: Target,
-    steps: Sequence[Step],
+    targets: Target | None = None,
     *,
     approved_plan: ApprovedPlanCheck | None = None,
     options: SpecRunOptions | None = None,
@@ -184,9 +193,8 @@ def run_spec_steps(
     """Run ``spec`` on the scheduler in ``runtime``, reserving, planning and recording it (see the
     module docstring).
 
-    ``steps`` are the runtime steps built from ``spec.steps``, in order; ``targets`` the
-    run's targets (after any override). The run's ``default_run_parameters`` and per-task
-    defaults are the runtime's.
+    ``targets`` are the run's targets (after any override), by default the spec's. The
+    run's ``default_run_parameters`` and per-task defaults are the runtime's.
 
     A worker process never seen to end (its batch's outcome was lost) fails the segment's
     Execution with :class:`~qdash.workflow.execution.session.UnconfirmedWorkerError`, naming
@@ -198,13 +206,13 @@ def run_spec_steps(
     Raises:
         RuntimeError: ``runtime`` is a worker's.
         UnconfirmedWorkerError: A worker process was never seen to end.
-        ValueError: ``steps`` are not the spec's, or the run is refused before anything is
-            reserved (a step's preflight, or lowering and planning refuse the spec).
+        ValueError: The run is refused before anything is reserved (a step's preflight, or
+            lowering and planning refuse the spec).
     """
     if runtime.is_worker:
         raise RuntimeError("A worker session cannot run a calibration's steps")
-    _check_steps(spec, steps)
-    step_list = list(steps)
+    if targets is None:
+        targets = build_targets(spec)
     original_settings = runtime.settings
     run = _SpecRun(runtime, spec, targets, options or SpecRunOptions())
     run_logger = get_run_logger()
@@ -219,19 +227,23 @@ def run_spec_steps(
         qids = targets.to_qids(
             runtime.chip_id, mux_mapping=mux_mapping, backend_name=runtime.backend_name
         )
-        for step in step_list:
-            step.preflight(runtime)
-            step.preflight_targets(runtime, targets)
+        # Up to the first filter, a step's current qubits are the run's own.
+        candidates: list[str] | None = qids
+        for step in spec.steps:
+            if isinstance(step, FilterByStatusStep | FilterByMetricStep):
+                candidates = None
+            _preflight_step(runtime, step, targets, candidates)
+        _check_listed_qubits(runtime, targets, run.options.topology)
         _check_listed_pairs(runtime, targets, run.options.topology)
         if approved_plan is not None:
             approved_plan(
                 targets=targets,
                 qids=qids,
-                steps=step_list,
+                spec=spec,
                 default_run_parameters=runtime.default_run_parameters,
                 task_parameters=runtime.task_parameters,
             )
-        plan = calibration_plan(runtime, step_list)
+        plan = calibration_plan(runtime, spec)
         runtime.plan_digest = plan["digest"]
         identity = runtime.calibration_note(original_settings.flow_name)
         runtime.run_identity = dict(identity)
@@ -245,13 +257,13 @@ def run_spec_steps(
             plan_run_resources(
                 runtime.chip_id,
                 targets,
-                step_list,
+                spec,
                 mux_mapping=mux_mapping,
                 backend_name=runtime.backend_name,
             )
         )
-        run_logger.info("Starting calibration run with %s steps", len(step_list))
-        run.execute(step_list, qids, run_note)
+        run_logger.info("Starting calibration run with %s steps", len(spec.steps))
+        run.execute(qids, run_note)
         run_logger.info("Calibration run completed successfully")
     except BaseException as exc:
         with contextlib.suppress(Exception):
@@ -275,6 +287,32 @@ def run_spec_steps(
         else:
             runtime.release_lock_if_acquired()
     return step_results(run.ctx, run.transform_results)
+
+
+def _check_listed_qubits(
+    runtime: CalibrationRuntime, targets: Target, topology: TopologyView | None
+) -> None:
+    """Refuse a listed qubit the chip does not have: one without a qubit record (or outside
+    the run's own ``topology`` when it has one), or one its MUX mapping does not define.
+
+    Raises:
+        ValueError: A listed qubit is not on the chip.
+    """
+    if not isinstance(targets, QubitTargets):
+        return
+    recorded = (
+        topology.qubits
+        if topology is not None
+        else round_checks.chip_qubit_ids(runtime.project_id, runtime.chip_id)
+    )
+    known = {canonical_qid(qid) for qid in recorded}
+    unknown = [
+        qid
+        for qid in targets.qids
+        if canonical_qid(qid) not in known or not runtime.mux_mapping.is_known(qid)
+    ]
+    if unknown:
+        raise ValueError(f"Qubits not found on chip {runtime.chip_id}: {unknown}")
 
 
 def _check_listed_pairs(
@@ -306,59 +344,42 @@ def _check_listed_pairs(
         raise ValueError(msg)
 
 
-def _check_steps(spec: CalibrationSpec, steps: Sequence[Step]) -> None:
-    """Refuse runtime steps that are not the ones built from ``spec``'s steps."""
-    if len(steps) != len(spec.steps):
-        msg = f"the spec has {len(spec.steps)} steps, but {len(steps)} runtime steps were given"
-        raise ValueError(msg)
-    for index, (step, written) in enumerate(zip(steps, spec.steps, strict=True), start=1):
-        if type(step).__name__ != written.type:
-            msg = f"step {index} is a {written.type} in the spec, but a {type(step).__name__}"
-            raise ValueError(msg)
-        expected_id = spec_step_id(written)
-        actual_id = step.resolved_step_id if isinstance(step, CalibrationStep) else None
-        if actual_id != expected_id:
-            msg = (
-                f"step {index} has step_id {expected_id!r} in the spec, "
-                f"but {actual_id!r} on the runtime step"
-            )
-            raise ValueError(msg)
-        expected_targets_from = written.targets_from if isinstance(written, TwoQubitStep) else None
-        actual_targets_from = getattr(step, "targets_from", None)
-        if actual_targets_from is not None and actual_targets_from != expected_targets_from:
-            msg = (
-                f"step {index} has targets_from {expected_targets_from!r} in the spec, "
-                f"but {actual_targets_from!r} on the runtime step"
-            )
-            raise ValueError(msg)
-        if isinstance(step, CalibrationStep):
-            expected_calls = tuple(call.resolved_call_id for call in spec_step_calls(written))
-            actual_calls = tuple(call.resolved_call_id for call in step.calls())
-            if actual_calls != expected_calls:
-                msg = (
-                    f"step {index} has calls {expected_calls!r} in the spec, "
-                    f"but {actual_calls!r} on the runtime step"
-                )
-                raise ValueError(msg)
-        if isinstance(step, StepReferenceFilter) and isinstance(
-            written, FilterByStatusStep | FilterByMetricStep
-        ):
-            if step.step != written.step or step.call_id != written.call_id:
-                msg = (
-                    f"step {index} references ({written.step!r}, {written.call_id!r}) in the "
-                    f"spec, but ({step.step!r}, {step.call_id!r}) on the runtime step"
-                )
-                raise ValueError(msg)
-            if (
-                isinstance(step, FilterByMetric)
-                and isinstance(written, FilterByMetricStep)
-                and step.metric != written.metric
-            ):
-                msg = (
-                    f"step {index} reads metric {written.metric!r} in the spec, "
-                    f"but {step.metric!r} on the runtime step"
-                )
-                raise ValueError(msg)
+def _preflight_step(
+    runtime: CalibrationRuntime,
+    step: CalibrationSpecStep,
+    targets: Target,
+    candidates: Sequence[str] | None,
+) -> None:
+    """Reject what ``step`` can never run, before any step of the run starts and without
+    hardware access: manual rounds the chip cannot run as written, MUXes it does not have, or
+    a hardware mode's plan or targets.
+
+    ``candidates`` are the qubits the step will run on, or ``None`` after a filter, which
+    chooses them from results: its rounds are then checked against them when it starts."""
+    _check_manual_rounds(runtime, step, candidates)
+    if isinstance(step, ConfigureAllStep) and step.mux_ids is not None:
+        runtime.mux_mapping.check_mux_ids(step.mux_ids)
+    if getattr(step, "execution_mode", None) in HARDWARE_BATCH_MODES:
+        barrier = build_barrier_step(step)
+        barrier.preflight(runtime)
+        barrier.preflight_targets(runtime, targets)
+
+
+def _check_manual_rounds(
+    runtime: CalibrationRuntime,
+    step: CalibrationSpecStep,
+    candidates: Sequence[str] | None = None,
+) -> None:
+    """Check a manual step's rounds against the chip, and with ``candidates`` that they name
+    the run's current qubits; any other step has none."""
+    manual = step_manual_rounds(step)
+    if manual is None:
+        return
+    name = step_name(step)
+    if manual[0] == "coupling":
+        round_checks.check_pair_rounds(runtime, manual[1], step=name, candidates=candidates)
+    else:
+        round_checks.check_qubit_rounds(runtime, manual[1], step=name, candidates=candidates)
 
 
 class _SpecRun:
@@ -386,8 +407,10 @@ class _SpecRun:
         self.base_settings: RuntimeSettings = runtime.settings
         self.started = False
         self.open_segment: contextlib.ExitStack | None = None
-        self.steps: dict[str, Step] = {}
-        self.indexes: dict[str, int] = {}
+        self.spec_steps: dict[str, CalibrationSpecStep] = {
+            node.key: step for node, step in zip(self.nodes, self.spec.steps, strict=True)
+        }
+        self.indexes: dict[str, int] = {node.key: node.index for node in self.nodes}
         self.run_note: dict[str, Any] = {}
         self.session: ExecutionSession | None = None
         self.remote: DaskBatchExecutor | None = None
@@ -396,15 +419,12 @@ class _SpecRun:
 
     # -- Run ------------------------------------------------------------------------
 
-    def execute(self, steps: list[Step], qids: list[str], run_note: dict[str, Any]) -> None:
+    def execute(self, qids: list[str], run_note: dict[str, Any]) -> None:
         """Run the spec: plan, lower, and run every segment, closing any Execution left
         open by an error."""
         self.qids = list(qids)
         self.run_note = run_note
         self.ctx.candidate_qids = list(qids)
-        nodes = self.nodes
-        self.steps = {node.key: step for node, step in zip(nodes, steps, strict=True)}
-        self.indexes = {node.key: node.index for node in nodes}
         with contextlib.ExitStack() as resources:
             session = self._session(resources)
             self.session = session
@@ -551,12 +571,11 @@ class _SpecRun:
         the run's pairs, or, when only the identity planner would plan it, the chip's
         couplings among the run's qubits. Any other step plans among the candidates."""
         given: dict[str, list[str]] = {}
-        nodes = self.nodes
-        for node, step in zip(nodes, self.spec.steps, strict=True):
+        for key, step in self.spec_steps.items():
             manual = step_manual_rounds(step)
             if manual is not None:
                 # A qubit round names qubits; a pair round names (control, target) pairs.
-                given[node.key] = list(
+                given[key] = list(
                     dict.fromkeys(
                         item if isinstance(item, str) else TargetId.coupling(*item).id
                         for round_ in manual[1]
@@ -567,7 +586,7 @@ class _SpecRun:
             if not isinstance(step, TwoQubitStep) or step.targets_from is not None:
                 continue
             if isinstance(self.targets, CouplingTargets):
-                given[node.key] = [TargetId.coupling(c, t).id for c, t in self.targets.pairs]
+                given[key] = [TargetId.coupling(c, t).id for c, t in self.targets.pairs]
             elif (
                 planning.topology is not None
                 and resolve_step_planner(
@@ -576,7 +595,7 @@ class _SpecRun:
                 == "identity"
             ):
                 # The identity planner runs only the targets it is given.
-                given[node.key] = chip_couplings(planning.topology, self.qids)
+                given[key] = chip_couplings(planning.topology, self.qids)
         return given
 
     def _replan(
@@ -609,11 +628,10 @@ class _SpecRun:
             ordering_groups=ordered or None,
             metadata={"planner": "generate_cr_schedule", "source_step": segment.node.key},
         )
-        nodes = self.nodes
         return {
-            node.key: plan
-            for node, step in zip(nodes, self.spec.steps, strict=True)
-            if node.index > segment.node.index
+            key: plan
+            for key, step in self.spec_steps.items()
+            if self.indexes[key] > segment.node.index
             and isinstance(step, TwoQubitStep)
             and step.execution_mode != "manual"
             and step.scheduler is None
@@ -625,7 +643,8 @@ class _SpecRun:
     def _enter_step(self, key: str, *, transform: bool, extra: Mapping[str, Any]) -> None:
         """Give the runtime the settings of the Execution the step at ``key`` opens next,
         keeping the run reservation (the first one keeps the execution ID reserved)."""
-        step = self.steps[key]
+        step = self.spec_steps[key]
+        name = step_name(step)
         flow_name = self.base_settings.flow_name
         has_flow_name = flow_name is not None and flow_name != ""
         note = step_note(
@@ -637,7 +656,7 @@ class _SpecRun:
             run_name=flow_name,
         )
         settings = self.base_settings.with_metadata(
-            flow_name=f"{flow_name}_{step.name}" if has_flow_name else step.name,
+            flow_name=f"{flow_name}_{name}" if has_flow_name else name,
             note={**note, **extra},
         )
         if self.started:
@@ -653,7 +672,7 @@ class _SpecRun:
         runtime, session = self.runtime, self.session
         keys = [node.key for node in segment.steps]
         for key in keys:
-            self.steps[key].check_candidates(runtime, self.ctx.candidate_qids)
+            _check_manual_rounds(runtime, self.spec_steps[key], self.ctx.candidate_qids)
         segment_note = {"segment_id": segment.segment_id, "step_keys": keys}
         self._enter_step(keys[0], transform=False, extra={NOTE_SEGMENT_KEY: segment_note})
         qids = sorted({qid for op in segment.plan.ops for qid in op.qubits})
@@ -718,9 +737,10 @@ class _SpecRun:
     # -- Barriers ---------------------------------------------------------------------
 
     def _run_barrier(self, segment: BarrierSegment) -> StepContext:
-        """Run a barrier step on the step runtime, in an Execution of its own."""
+        """Run a barrier step on the step runtime, built from its spec step here, in an
+        Execution of its own."""
         key, runtime = segment.node.key, self.runtime
-        step = self.steps[key]
+        step = build_barrier_step(self.spec_steps[key])
         if isinstance(step, TransformStep):
             self._enter_step(key, transform=True, extra={})
             self.ctx, self.transform_results[key] = run_transform_step(
@@ -728,7 +748,7 @@ class _SpecRun:
             )
             return self.ctx
         runtime.validate_resource_scope({"qids": self.ctx.candidate_qids})
-        layout = configured_layout(step)
+        layout = configured_layout(self.spec_steps[key])
         if layout is not None:
             # The step, the steps after it and their workers share the layout.
             self.base_settings = self.base_settings.with_configuration_mode(layout)
@@ -772,33 +792,34 @@ class _SpecRun:
         for op in summary.op_results:
             by_step.setdefault(op.step_id, []).append(op)
         for node in segment.steps:
-            step = self.steps[node.key]
+            step = self.spec_steps[node.key]
             results = _target_results(step, by_step.get(node.key, []))
             result: OneQubitResult | TwoQubitResult
-            if isinstance(step, TwoQubit):
+            if isinstance(step, TwoQubitStep):
                 result = build_two_qubit_result(results, node.key)
             else:
                 result = _one_qubit_result(step, results, node.key)
-                if isinstance(step, BringUp):
+                if isinstance(step, BringUpStep):
                     self.ctx.metadata["bringup"] = result
             self.ctx.record_step_result(node.key, result)
             if results:
-                self.runtime.record_stage_result(step.name, dict(results))
+                self.runtime.record_stage_result(step_name(step), dict(results))
 
 
 def _one_qubit_result(
-    step: Step, results: Mapping[str, TargetCallSummaryDict], step_id: str
+    step: CalibrationSpecStep, results: Mapping[str, TargetCallSummaryDict], key: str
 ) -> OneQubitResult:
-    extract = step.extract_metrics if isinstance(step, BringUp) else None
-    return build_one_qubit_result({"calibration": dict(results)}, step_id, extract)
+    extract = bringup_metrics if isinstance(step, BringUpStep) else None
+    return build_one_qubit_result({"calibration": dict(results)}, key, extract)
 
 
-def _target_results(step: Step, ops: Iterable[SessionOpResult]) -> dict[str, TargetCallSummaryDict]:
+def _target_results(
+    step: CalibrationSpecStep, ops: Iterable[SessionOpResult]
+) -> dict[str, TargetCallSummaryDict]:
     """Each target's result of ``step``, as the step runtime records it: its calls in order,
     a call the engine skipped after a failure of the target's as skipped, and any other
     call that did not succeed as failed with why."""
-    if not isinstance(step, CalibrationStep):
-        return {}
+    planned = step_calls(step)
     by_site: dict[str, dict[str, SessionOpResult]] = {}
     for op in ops:
         by_site.setdefault(op.site, {})[op.call_id] = op
@@ -806,7 +827,7 @@ def _target_results(step: Step, ops: Iterable[SessionOpResult]) -> dict[str, Tar
     for site, by_call in by_site.items():
         calls: list[CallResultDict] = []
         failed: str | None = None
-        for call in step.calls():
+        for call in planned:
             op = by_call.get(call.resolved_call_id)
             if op is None:
                 continue
@@ -823,17 +844,17 @@ def _target_results(step: Step, ops: Iterable[SessionOpResult]) -> dict[str, Tar
     return results
 
 
-def configured_layout(step: Any) -> str | None:
+def configured_layout(step: CalibrationSpecStep) -> str | None:
     """The configuration mode a ConfigureAll step selects, if any."""
-    if not isinstance(step, ConfigureAll):
+    if not isinstance(step, ConfigureAllStep):
         return None
-    run = step.calls()[0].settings().get(RUN, {})
+    run = step_calls(step)[0].settings().get(RUN, {})
     entry = run.get("configuration_mode")
     value = entry.get("value") if isinstance(entry, dict) else entry
     return value if isinstance(value, str) and value else None
 
 
-def calibration_plan(runtime: CalibrationRuntime, steps: Sequence[Step]) -> CalibrationPlanDict:
+def calibration_plan(runtime: CalibrationRuntime, spec: CalibrationSpec) -> CalibrationPlanDict:
     """The validated plan recorded in every step Execution's note.
 
     Lists each step's step_id and its resolved calls together with the
@@ -844,17 +865,18 @@ def calibration_plan(runtime: CalibrationRuntime, steps: Sequence[Step]) -> Cali
     does not recreate hardware or calibration state.
     """
     planned: list[PlannedStepDict] = []
-    for index, step in enumerate(steps, start=1):
+    for index, step in enumerate(spec.steps, start=1):
         entry: PlannedStepDict = {
             "index": index,
-            "name": step.name,
-            "type": type(step).__name__,
-            "kind": "calibration" if isinstance(step, CalibrationStep) else "transform",
+            "name": step_name(step),
+            "type": step.type,
+            "kind": STEP_CATALOG[step.type].kind,
         }
-        if isinstance(step, CalibrationStep):
-            entry["step_id"] = step.resolved_step_id
-            entry["continue_on_failure"] = step.continue_on_failure
-            entry["calls"] = calls_json(step.calls())
+        own_id = step_id(step)
+        if own_id is not None:
+            entry["step_id"] = own_id
+            entry["continue_on_failure"] = step_continue_on_failure(step)
+            entry["calls"] = calls_json(step_calls(step))
         else:
             reference = {
                 key: getattr(step, key)
@@ -891,7 +913,7 @@ def run_transform_step(
 
 def step_note(
     run_note: dict[str, Any],
-    step: Step,
+    step: CalibrationSpecStep,
     *,
     index: int,
     key: str,
@@ -901,15 +923,15 @@ def step_note(
     """The note of the Execution one step opens."""
     note: dict[str, Any] = {
         **run_note,
-        "step_name": step.name,
+        "step_name": step_name(step),
         "step_index": index,
         NOTE_STEP_KEY: key,
         NOTE_STEP_KIND: "transform" if transform else "calibration",
-        NOTE_STEP_TYPE: type(step).__name__,
+        NOTE_STEP_TYPE: step.type,
         "pipeline_name": run_name,
     }
     if not transform:
-        note["step_id"] = getattr(step, "resolved_step_id", step.name)
+        note["step_id"] = step_id(step)
     return note
 
 

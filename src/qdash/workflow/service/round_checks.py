@@ -3,8 +3,8 @@
 ``execution_mode="manual"`` steps list their rounds; before any target runs, the rounds are
 checked with :mod:`qdash.common.manual_rounds` against the session's pinned MUX mapping,
 the chip's wiring, its directed coupling IDs and the step's current qubits; the API preview
-runs the same checks. A run checks every step's rounds up front (``Step.preflight``),
-before the scheduler plans them.
+runs the same checks. A run checks every step's rounds up front, before
+the scheduler plans them.
 """
 
 from __future__ import annotations
@@ -52,6 +52,15 @@ def chip_wiring(
     if wiring_path is None:
         return None
     return load_wiring_entries(wiring_path, chip_id)
+
+
+def chip_qubit_ids(project_id: str | None, chip_id: str) -> set[str]:
+    """Qubit IDs of the chip, as its records list them."""
+    from qdash.repository import MongoChipRepository
+
+    if project_id is None or project_id == "":
+        raise ValueError(f"Cannot read the qubits of chip {chip_id!r} without a project")
+    return set(MongoChipRepository().get_qubit_ids(project_id, chip_id))
 
 
 def chip_coupling_ids(project_id: str | None, chip_id: str) -> set[str]:

@@ -43,11 +43,18 @@ untouched.
   workflow `Scheduler` (`qdash.workflow.core`) over isolated Dask workers. `BringUp`,
   `ConfigureAll`, `parallel_batch`, and `simultaneous_spectroscopy` continue to run as barrier
   stages.
-- **Flattened workflow package layout**: `qdash.workflow.service._internal` has been removed;
-  its modules now live in `qdash.workflow.planning` (`pair_planning`), `qdash.workflow.execution`
-  (`dask_cluster`, `barriers/`, `settings`, `call_types`, `failure_reports`, `memory_logging`,
+- **Flattened workflow package layout and narrowed public surface**:
+  `qdash.workflow.service._internal` has been removed; its modules now live in
+  `qdash.workflow.planning` (`pair_planning`), `qdash.workflow.execution` (`dask_cluster`,
+  `barriers/`, `settings`, `call_types`, `failure_reports`, `memory_logging`,
   `task_finalization`), and `qdash.workflow.service` (`spec_conversion`, `spec_runner`, `runtime`,
-  `runs`, `flows/`). `qdash.workflow.execution` has no imports from `qdash.workflow.service`.
+  `runs`, `flows/`). `qdash.workflow.execution` has no imports from `qdash.workflow.service`, and
+  barrier workers receive their session opener explicitly through `StepRuntime.worker_session_opener`
+  rather than import-time registration. `CalibrationSpec` is now the single source of truth from
+  entry to execution (`StepSequence`, runtime `TwoQubit`, `AllMuxTargets`, `AllQubitTargets`, and
+  eager `build_steps()` have been removed; barrier steps are built on demand), and
+  `qdash.workflow.service.__init__` re-exports only the execution API (import declarative targets
+  and steps from `qdash.calibration`).
 - **Workflow package structure (`core/`, `planning/`, `execution/`)**: The workflow internals are
   now split into a pure scheduling core (`qdash.workflow.core` with `Scheduler`,
   `ResourceTracker`, `ParamStore`, `DependencyTracker`, and zero runtime/Prefect/Dask/DB

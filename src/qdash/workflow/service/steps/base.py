@@ -7,13 +7,11 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING
 
 from qdash.datamodel.task_call import StepCalls, TaskCall
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
     from qdash.datamodel.step_record import TransformStepRecord
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
     from qdash.workflow.service.steps.context import StepContext
@@ -24,8 +22,10 @@ if TYPE_CHECKING:
 class Step(ABC):
     """Abstract base class for calibration steps.
 
-    Steps are composable units of work in a calibration run.
-    Each step declares its dependencies (requires) and outputs (provides).
+    Only the steps the scheduler does not run itself, the barriers, have one: the run
+    builds it from the spec step when it reaches the barrier. What a step needs from the
+    steps before it is the spec's
+    (:data:`~qdash.datamodel.calibration_spec.STEP_CATALOG`).
 
     Subclasses must implement:
         - name: Step identifier
@@ -39,22 +39,6 @@ class Step(ABC):
         ...
 
     @property
-    def requires(self) -> set[str]:
-        """Context keys this step requires from previous steps.
-
-        Override to declare dependencies. Default: no requirements.
-        """
-        return set()
-
-    @property
-    def provides(self) -> set[str]:
-        """Context keys this step provides.
-
-        Override to declare outputs. Default: {self.name}.
-        """
-        return {self.name}
-
-    @property
     def connect_parent_backend(self) -> bool:
         """Whether the owner runtime needs a hardware connection for this step."""
         return True
@@ -62,21 +46,13 @@ class Step(ABC):
     def preflight(self, session: StepRuntime) -> None:
         """Reject what the step can never run, before any step of the run starts.
 
-        Runs without hardware access. Steps with manual rounds check them
-        against the chip's wiring and couplings here. Default: no check.
+        Runs without hardware access. Default: no check.
         """
 
     def preflight_targets(self, session: StepRuntime, targets: Target) -> None:
         """Reject targets the step can never run, before any step starts.
 
         Runs after :meth:`preflight`, without hardware access. Default: no check.
-        """
-
-    def check_candidates(self, session: StepRuntime, candidates: Sequence[str]) -> None:
-        """Reject the step's current qubits when it starts, before it measures anything.
-
-        Runs once the steps before it have run, without hardware access: a step with
-        manual rounds checks that they name exactly ``candidates``. Default: no check.
         """
 
     @abstractmethod
@@ -107,7 +83,7 @@ class CalibrationStep(Step):
     step it reaches) and owns its completion, failure, and cancellation. Steps and their strategies use the
     supplied session without creating additional execution history entries.
 
-    Examples: BringUp, OneQubit, TwoQubit
+    Examples: ConfigureAll, BringUp, OneQubit
 
     A calibration step that runs tasks lists them as ``TaskCall`` entries and
     exposes them through :meth:`calls`. ``step_id`` names the step in the plan;
@@ -116,16 +92,10 @@ class CalibrationStep(Step):
     """
 
     step_id: str | None = field(default=None, kw_only=True)
-    step_metrics: ClassVar[tuple[str, ...]] = ()
-    """Metrics the step derives per qubit, which a FilterByMetric without call_id reads."""
 
     @property
     def resolved_step_id(self) -> str:
-        """Plan-scoped identifier of this step; filters reference it.
-
-        An explicit ``step_id`` is kept as given, even an invalid one such as ``""``, so
-        the step sequence rejects it as the spec validator does.
-        """
+        """Plan-scoped identifier of this step; filters reference it."""
         return self.name if self.step_id is None else self.step_id
 
     def calls(self) -> tuple[TaskCall, ...]:

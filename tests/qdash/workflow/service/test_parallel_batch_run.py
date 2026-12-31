@@ -31,7 +31,7 @@ from qdash.workflow.execution.scheduler.one_qubit.scheduler import OneQubitSched
 from qdash.workflow.service.results import OneQubitResult
 from qdash.workflow.service.steps import bringup
 from qdash.workflow.service.steps.bringup import BringUp
-from qdash.workflow.service.steps.sequence import StepContext
+from qdash.workflow.service.steps.context import StepContext
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.service.test_mux_chunk_execution import (
     MAPPING,
@@ -48,7 +48,7 @@ from tests.qdash.workflow.service.test_mux_chunk_execution import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from qdash.datamodel.one_qubit_execution_mode import OneQubitStepExecutionMode
+    from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
     from qdash.workflow.service.runtime import CalibrationRuntime
 
 
@@ -71,6 +71,7 @@ WIRING = [
 
 class PipelineSession(FakeSession):
     chip_id = "chip-x"
+    worker_session_opener = None
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
@@ -95,7 +96,7 @@ def chunk_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[li
         sessions["current"] = session
         return OneQubitScheduler(chip_id="chip-x", wiring_config_path=path)
 
-    def run_chunks(*, mux_chunks: Any, plan: Any, worker: Any) -> dict[str, Any]:
+    def run_chunks(*, mux_chunks: Any, plan: Any, worker: Any, open_session: Any) -> dict[str, Any]:
         calls.append(mux_chunks)
         session = cast("CalibrationRuntime", sessions["current"])
         results: dict[str, Any] = {}
@@ -103,7 +104,7 @@ def chunk_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[li
             results.update(execute_mux_chunk_with_session(session, chunk, plan, FakeLogger()))
         return results
 
-    def run_muxes(*, mux_groups: Any, plan: Any, worker: Any) -> dict[str, Any]:
+    def run_muxes(*, mux_groups: Any, plan: Any, worker: Any, open_session: Any) -> dict[str, Any]:
         session = cast("CalibrationRuntime", sessions["current"])
         results: dict[str, Any] = {}
         for group in mux_groups:
@@ -360,7 +361,7 @@ def test_a_one_qubit_step_caps_its_parallel_batch_workers(
 
 
 @pytest.mark.parametrize("mode", ["parallel_by_round", "parallel_by_mux", "sequential"])
-def test_a_one_qubit_worker_cap_needs_parallel_batch(mode: OneQubitStepExecutionMode) -> None:
+def test_a_one_qubit_worker_cap_needs_parallel_batch(mode: OneQubitExecutionMode) -> None:
     from qdash.workflow.service.steps.one_qubit import OneQubit
 
     with pytest.raises(ValueError, match="applies only to execution_mode 'parallel_batch'"):
@@ -370,7 +371,7 @@ def test_a_one_qubit_worker_cap_needs_parallel_batch(mode: OneQubitStepExecution
 
 def test_a_one_qubit_spec_step_keeps_its_worker_cap() -> None:
     from qdash.datamodel.calibration_spec import OneQubitStep
-    from qdash.workflow.service.spec_conversion import build_step
+    from qdash.workflow.service.spec_conversion import build_barrier_step
     from qdash.workflow.service.steps.one_qubit import OneQubit
 
     spec = OneQubitStep.model_validate(
@@ -382,7 +383,7 @@ def test_a_one_qubit_spec_step_keeps_its_worker_cap() -> None:
         }
     )
 
-    step = build_step(spec)
+    step = build_barrier_step(spec)
 
     assert isinstance(step, OneQubit)
     assert step.max_parallel_workers == 3

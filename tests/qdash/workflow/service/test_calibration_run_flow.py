@@ -13,8 +13,9 @@ from qdash.datamodel.calibration_spec import (
     CalibrationSpecStep,
     UnsupportedCalibrationSpecError,
     step_calls,
+    step_continue_on_failure,
+    step_id,
     step_name,
-    step_provides,
 )
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service.flows import calibration_run_flow
@@ -22,7 +23,7 @@ from qdash.workflow.service.flows.calibration_run_flow import (
     parse_dispatched_spec,
     spec_note,
 )
-from qdash.workflow.service.spec_conversion import build_step, build_steps, build_targets
+from qdash.workflow.service.spec_conversion import build_barrier_step, build_targets
 from qdash.workflow.service.spec_runner import calibration_plan
 from qdash.workflow.service.steps import (
     BringUp,
@@ -32,8 +33,6 @@ from qdash.workflow.service.steps import (
     FilterByStatus,
     GenerateCRSchedule,
     OneQubit,
-    StepSequence,
-    TwoQubit,
 )
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 
@@ -88,126 +87,119 @@ def test_every_catalog_entry_has_a_spec_example() -> None:
     assert {step["type"] for step in EVERY_STEP} == set(STEP_CATALOG)
 
 
-def test_catalog_matches_the_step_classes() -> None:
-    """The API validates with STEP_CATALOG; the worker runs the classes. Keep them equal."""
-    parsed = spec(EVERY_STEP)
-    StepSequence(build_steps(parsed))  # the worker accepts every spec the API accepts
-    for spec_step, built in zip(parsed.steps, build_steps(parsed), strict=True):
-        entry = STEP_CATALOG[spec_step.type]
-        assert built.requires == set(entry.requires), spec_step.type
-        provided = set(built.provides)
-        if isinstance(built, CalibrationStep):
-            provided.add(built.resolved_step_id)
-            # The API resolves the same calls, in the same order, as the worker runs.
-            assert list(built.calls()) == step_calls(spec_step), spec_step.type
-            if entry.one_qubit_result:
-                metrics = getattr(built, "step_metrics", ())
-                assert tuple(metrics) == entry.step_metrics, spec_step.type
-        assert provided == set(step_provides(spec_step)), spec_step.type
-        assert type(built).__name__ == spec_step.type
+def test_a_barrier_step_runs_the_calls_and_identity_of_its_spec_step() -> None:
+    """The run records the spec's names and calls; the barrier's runtime step must run them."""
+    parsed = spec([{**step, **_hardware_mode(step)} for step in EVERY_STEP])
+    built = [(step, build_barrier_step(step)) for step in parsed.steps if step.type != "TwoQubit"]
+    assert {type(runtime).__name__ for _, runtime in built} == set(STEP_CATALOG) - {"TwoQubit"}
+    for step, runtime in built:
+        assert type(runtime).__name__ == step.type
+        assert runtime.name == step_name(step)
+        if isinstance(runtime, CalibrationStep):
+            assert STEP_CATALOG[step.type].kind == "calibration"
+            assert runtime.resolved_step_id == step_id(step)
+            assert list(runtime.calls()) == step_calls(step)
+            assert runtime.continue_on_failure is step_continue_on_failure(step)
+        else:
+            assert STEP_CATALOG[step.type].kind == "transform"
 
 
-def test_fields_reach_the_step_objects() -> None:
-    parsed = spec(EVERY_STEP)
-    built = build_steps(parsed)
-    assert isinstance(built[1], BringUp)
-    assert built[1].continue_on_failure is True
-    # The step policy reaches the plan the workers run.
-    assert built[1].step_calls(MagicMock(plan_digest=None)).continue_on_failure
-    check = built[2]
-    assert isinstance(check, OneQubit)
-    assert (check.resolved_step_id, check.execution_mode) == ("check", "parallel_by_mux")
-    assert [call.call_id for call in check.calls()] == ["Configure", "CheckT1"]
-    status = built[3]
-    assert isinstance(status, FilterByStatus)
-    assert (status.step, status.call_id) == (None, None)
-    metric = built[4]
-    assert isinstance(metric, FilterByMetric)
-    assert (metric.step, metric.call_id, metric.metric, metric.threshold) == (
-        None,
-        "CheckT1",
-        "t1",
-        30.0,
-    )
-    custom = built[5]
-    assert isinstance(custom, OneQubit)
-    assert (custom.step_id, custom.execution_mode, custom.continue_on_failure) == (
-        "coh",
-        "sequential",
-        True,
-    )
-    assert [(call.call_id, call.run) for call in custom.tasks] == [
-        ("ramsey_coarse", {"detuning": {"value": 0.001}}),
-        ("ramsey_fine", {"detuning": {"value": 0.0002}}),
-    ]
-    schedule = built[6]
-    assert isinstance(schedule, GenerateCRSchedule)
-    assert (schedule.max_parallel_ops, schedule.inverse) == (4, True)
-    two = built[7]
-    assert isinstance(two, TwoQubit)
-    assert (two.resolved_step_id, two.tasks, two.max_parallel_ops) == (
-        "two_qubit",
-        [TaskCall(name="CheckCrossResonance", call_id="CheckCrossResonance")],
-        2,
-    )
-    named = built[8]
-    assert isinstance(named, TwoQubit)
-    assert (named.resolved_step_id, named.max_parallel_ops) == ("zx", 3)
+def _hardware_mode(step: dict[str, object]) -> dict[str, object]:
+    return {"execution_mode": "parallel_batch"} if step["type"] == "OneQubit" else {}
 
 
-def test_filter_references_and_step_ids_reach_the_step_objects() -> None:
+def test_fields_reach_the_barrier_steps() -> None:
     parsed = spec(
         [
-            {"type": "OneQubit", "step_id": "coarse", "tasks": [{"name": "CheckRabi"}]},
+            {"type": "BringUp", "continue_on_failure": True, "execution_mode": "auto"},
             {
                 "type": "OneQubit",
-                "step_id": "ramsey",
+                "step_id": "coh",
                 "tasks": [
-                    {"name": "CheckRamsey", "call_id": "coarse"},
-                    {"name": "CheckRamsey", "call_id": "fine"},
+                    {"name": "CheckRamsey", "call_id": "coarse", "run": {"detuning": 0.001}},
+                    {"name": "CheckRamsey", "call_id": "fine", "run": {"detuning": 0.0002}},
                 ],
+                "execution_mode": "parallel_batch",
+                "max_parallel_workers": 3,
+                "continue_on_failure": True,
             },
-            {"type": "FilterByStatus", "step": "coarse"},
+            {"type": "FilterByStatus", "step": "coh"},
             {
                 "type": "FilterByMetric",
-                "step": "ramsey",
+                "step": "coh",
                 "call_id": "fine",
                 "metric": "t2_star",
                 "threshold": 10.0,
             },
+            {"type": "GenerateCRSchedule", "max_parallel_ops": 4, "inverse": True},
         ]
     )
-    built = build_steps(parsed)
-    StepSequence(built)
-    assert isinstance(built[0], OneQubit)
-    assert built[0].resolved_step_id == "coarse"
-    status = built[2]
+    bringup, batch, status, metric, schedule = map(build_barrier_step, parsed.steps)
+    assert isinstance(bringup, BringUp)
+    # The step runtime runs "auto" as the step's default mode.
+    assert (bringup.continue_on_failure, bringup.execution_mode) == (True, "parallel_by_mux")
+    # The step policy reaches the plan the workers run.
+    assert bringup.step_calls(MagicMock(plan_digest=None)).continue_on_failure
+    assert isinstance(batch, OneQubit)
+    assert (batch.step_id, batch.execution_mode, batch.max_parallel_workers) == (
+        "coh",
+        "parallel_batch",
+        3,
+    )
+    assert batch.continue_on_failure is True
+    assert [(call.call_id, call.run) for call in batch.tasks] == [
+        ("coarse", {"detuning": {"value": 0.001}}),
+        ("fine", {"detuning": {"value": 0.0002}}),
+    ]
     assert isinstance(status, FilterByStatus)
-    assert (status.step, status.call_id) == ("coarse", None)
-    metric = built[3]
+    assert (status.step, status.call_id) == ("coh", None)
     assert isinstance(metric, FilterByMetric)
-    assert (metric.step, metric.call_id, metric.metric) == ("ramsey", "fine", "t2_star")
+    assert (metric.step, metric.call_id, metric.metric, metric.threshold) == (
+        "coh",
+        "fine",
+        "t2_star",
+        10.0,
+    )
+    assert isinstance(schedule, GenerateCRSchedule)
+    assert (schedule.max_parallel_ops, schedule.inverse) == (4, True)
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        {"type": "TwoQubit", "tasks": [{"name": "CheckCrossResonance"}]},
+        {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]},
+        {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}], "rounds": [["0"]]},
+    ],
+    ids=["two_qubit", "one_qubit", "manual_one_qubit"],
+)
+def test_a_step_the_scheduler_runs_has_no_runtime_step(step: dict[str, Any]) -> None:
+    [parsed] = spec([step]).steps
+    with pytest.raises(ValueError, match="the scheduler runs this step itself"):
+        build_barrier_step(parsed)
 
 
 def test_filter_without_step_needs_an_earlier_one_qubit_or_bringup_step() -> None:
+    rabi = {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}
     with pytest.raises(ValueError, match="none runs before it"):
-        StepSequence([FilterByStatus(), OneQubit(tasks=[TaskCall(name="CheckRabi")])])
+        spec([{"type": "FilterByStatus"}, rabi])
     with pytest.raises(ValueError, match="set call_id"):
-        StepSequence(
-            [
-                OneQubit(tasks=[TaskCall(name="CheckRabi")]),
-                FilterByMetric(metric="x90_fidelity", threshold=0.9),
-            ]
-        )
+        spec([rabi, {"type": "FilterByMetric", "metric": "x90_fidelity", "threshold": 0.9}])
     # BringUp derives step-level metrics, so a filter after it may read one without call_id.
-    StepSequence([BringUp(), FilterByMetric(metric="qubit_frequency", threshold=0.0)])
+    spec(
+        [
+            {"type": "BringUp"},
+            {"type": "FilterByMetric", "metric": "qubit_frequency", "threshold": 0.0},
+        ]
+    )
 
 
 def test_one_qubit_and_two_qubit_steps_need_tasks() -> None:
+    for kind in ("OneQubit", "TwoQubit"):
+        with pytest.raises(ValueError, match="at least 1 item"):
+            spec([{"type": kind, "tasks": []}])
     with pytest.raises(ValueError, match="at least one TaskCall"):
         OneQubit(tasks=[])
-    with pytest.raises(ValueError, match="at least one TaskCall"):
-        TwoQubit(tasks=[])
 
 
 @pytest.mark.parametrize(
@@ -257,7 +249,7 @@ def test_configure_all_call_reaches_the_plan_and_the_task(monkeypatch: Any) -> N
             "steps": [{"type": "ConfigureAll", "call": call}],
         }
     )
-    [built] = build_steps(parsed)
+    built = build_barrier_step(parsed.steps[0])
     assert isinstance(built, ConfigureAll)
     assert list(built.calls()) == step_calls(parsed.steps[0])
 
@@ -265,7 +257,7 @@ def test_configure_all_call_reaches_the_plan_and_the_task(monkeypatch: Any) -> N
     session._initialized = True
     session.task_parameters = {}
     session.default_run_parameters = {}
-    plan = calibration_plan(session, [built])
+    plan = calibration_plan(session, parsed)
     assert plan["steps"][0]["calls"] == [
         {
             "name": "ConfigureAll",
@@ -292,7 +284,7 @@ def test_configure_all_call_reaches_the_plan_and_the_task(monkeypatch: Any) -> N
 
 def test_configure_all_without_call_builds_the_default_call() -> None:
     parsed = spec([{"type": "ConfigureAll", "mux_ids": [1]}])
-    [built] = build_steps(parsed)
+    built = build_barrier_step(parsed.steps[0])
     assert isinstance(built, ConfigureAll)
     assert (built.mux_ids, built.call) == ([1], None)
     assert built.calls() == (TaskCall(name="ConfigureAll", call_id="ConfigureAll"),)
@@ -318,8 +310,8 @@ def test_unknown_step_object_is_refused() -> None:
     class Rogue:
         type = "Rogue"
 
-    with pytest.raises(ValueError, match="unsupported calibration spec step"):
-        build_step(Rogue())  # ty: ignore[invalid-argument-type]
+    with pytest.raises(ValueError, match="Rogue"):
+        build_barrier_step(Rogue())  # ty: ignore[invalid-argument-type]
 
 
 def test_spec_step_type_alias_is_the_union() -> None:
@@ -336,7 +328,7 @@ def test_pipeline_note_lists_the_plan_with_step_kinds() -> None:
         ],
         name="coarse-then-coherence",
     )
-    note = spec_note(parsed, build_steps(parsed))
+    note = spec_note(parsed)
     assert note == {
         "pipeline": {
             "name": "coarse-then-coherence",
@@ -368,15 +360,6 @@ def test_pipeline_note_lists_the_plan_with_step_kinds() -> None:
             ],
         }
     }
-
-
-def test_spec_step_names_match_the_built_step_names() -> None:
-    """The API names an unnamed run's scheduled row with ``step_name``; the worker's
-    first step execution adopts that row under the built step's name."""
-    parsed = spec(EVERY_STEP)
-    assert [step_name(step) for step in parsed.steps] == [
-        built.name for built in build_steps(parsed)
-    ]
 
 
 def _run_flow(

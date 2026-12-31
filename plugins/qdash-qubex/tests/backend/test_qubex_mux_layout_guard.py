@@ -442,7 +442,6 @@ def test_calib_session_pipeline_rejects_qubex_before_reserving(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from qdash.datamodel.calibration_spec import CalibrationSpec
-    from qdash.workflow.service.spec_conversion import build_steps, build_targets
 
     spec = CalibrationSpec.model_validate(
         {
@@ -459,7 +458,7 @@ def test_calib_session_pipeline_rejects_qubex_before_reserving(
     monkeypatch.setattr(f"{SPEC_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="not supported by the Qubex backend"):
-        run_spec_steps(session, spec, build_targets(spec), build_steps(spec))
+        run_spec_steps(session, spec)
 
     lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()

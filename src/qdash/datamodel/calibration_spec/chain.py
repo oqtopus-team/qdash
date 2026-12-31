@@ -1,14 +1,13 @@
-"""The one step-chain check shared by the spec validator and the worker's step sequence.
+"""The one step-chain check of a calibration spec.
 
 A calibration's steps must run in an order where each step finds what it needs: every
 context key a step requires is provided by an earlier step, calibration step ids are
 well formed and unique, a filter reads an earlier step with per-qubit results (and,
 when it names one, a call that step runs), and a two-qubit step's ``targets_from`` names an
-earlier two-qubit step that plans its couplings (not one in manual rounds). The API validates a
-:class:`~qdash.datamodel.calibration_spec.CalibrationSpec` and the worker validates the
-``Step`` objects it built from it; both describe their steps as :class:`StepChainItem`
-values and run :func:`check_step_chain`, so the two can never disagree on a rule. Each
-caller words the problems in its own terms.
+earlier two-qubit step that plans its couplings (not one in manual rounds). The
+:class:`~qdash.datamodel.calibration_spec.CalibrationSpec` validator and the logical graph
+the worker plans on describe the steps as :class:`StepChainItem` values and run
+:func:`check_step_chain`, so the API and the worker can never disagree on a rule.
 """
 
 from __future__ import annotations

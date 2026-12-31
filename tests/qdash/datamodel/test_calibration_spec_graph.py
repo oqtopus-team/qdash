@@ -1,15 +1,12 @@
-"""The logical workflow graph of a calibration spec, and the one step-chain check the spec
-validator and the worker's step sequence share."""
+"""The logical workflow graph of a calibration spec, and the step-chain check of its validator."""
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 from pydantic import TypeAdapter, ValidationError
-from typing_extensions import override
 
 from qdash.datamodel.calibration_spec import (
     BRINGUP_TASKS,
@@ -28,15 +25,6 @@ from qdash.datamodel.calibration_spec import (
 )
 from qdash.datamodel.step_record import step_keys
 from qdash.datamodel.task_call import normalize_calls
-from qdash.workflow.service.spec_conversion import build_step
-from qdash.workflow.service.steps.base import Step
-from qdash.workflow.service.steps.one_qubit import OneQubit
-from qdash.workflow.service.steps.sequence import StepSequence, chain_item, plan_step_keys
-
-if TYPE_CHECKING:
-    from qdash.workflow.execution.barriers.step_runtime import StepRuntime
-    from qdash.workflow.service.steps.context import StepContext
-    from qdash.workflow.service.targets import Target
 
 STEPS = TypeAdapter(CalibrationSpecStep)
 
@@ -132,7 +120,6 @@ def test_node_keys_are_the_keys_api_and_worker_record() -> None:
 
     assert keys == ["rabi", "filter_by_status_2", "filter_by_status_3", "two_qubit"]
     assert keys == step_keys([(node.name, node.step_id) for node in spec.logical_graph().nodes])
-    assert keys == plan_step_keys([build_step(step) for step in spec.steps])
 
 
 def test_the_digest_names_the_spec_and_is_stable() -> None:
@@ -154,7 +141,7 @@ def test_continue_on_failure_follows_the_step() -> None:
 
 
 # Each case: steps, the problem kinds of the shared check, and a phrase of the shared error.
-PARITY_CASES = {
+CHAIN_CASES = {
     "duplicate step_id": (
         [ONE_QUBIT, ONE_QUBIT],
         ["duplicate_step_id"],
@@ -195,69 +182,35 @@ PARITY_CASES = {
 
 @pytest.mark.parametrize(
     ("steps", "kinds", "expected_error"),
-    PARITY_CASES.values(),
-    ids=PARITY_CASES.keys(),
+    CHAIN_CASES.values(),
+    ids=CHAIN_CASES.keys(),
 )
-def test_the_spec_and_the_worker_reject_a_chain_for_the_same_reason(
+def test_a_broken_chain_is_rejected_with_its_reason(
     steps: list[dict[str, Any]], kinds: list[str], expected_error: str
 ) -> None:
     models = [STEPS.validate_python(step) for step in steps]
-    runtime = [build_step(model) for model in models]
 
-    spec_check = check_step_chain([step_chain_item(model) for model in models])
-    worker_check = check_step_chain([chain_item(step) for step in runtime])
+    check = check_step_chain([step_chain_item(model) for model in models])
 
-    assert [p.kind for p in spec_check.problems] == kinds
-    assert [p.kind for p in worker_check.problems] == kinds
+    assert [p.kind for p in check.problems] == kinds
     with pytest.raises(ValidationError, match=re.escape(expected_error)):
         parse(steps)
-    with pytest.raises(ValueError, match=re.escape(expected_error)):
-        StepSequence(runtime)
 
 
 @pytest.mark.parametrize("bad_id", ["Bad-Id", "", "rabi\n"])
-def test_a_malformed_step_id_is_rejected_on_both_sides(bad_id: str) -> None:
+def test_a_malformed_step_id_is_rejected(bad_id: str) -> None:
     with pytest.raises(ValidationError, match="step_id"):
         parse([{**ONE_QUBIT, "step_id": bad_id}])
-    bad = build_step(STEPS.validate_python(ONE_QUBIT))
-    assert isinstance(bad, OneQubit)
-    bad.step_id = bad_id
-    # An explicit step_id is never replaced by the step's name.
-    assert bad.resolved_step_id == bad_id
-    with pytest.raises(ValueError, match="starts with a lowercase letter"):
-        StepSequence([bad])
     check = check_step_chain([StepChainItem(type="OneQubit", name="x", step_id=bad_id)])
     assert [p.kind for p in check.problems] == ["invalid_step_id"]
 
 
-@dataclass
-class NeedsBringUp(Step):
-    """A custom worker step that reads what a BringUp step left in the context."""
-
-    @property
-    @override
-    def name(self) -> str:
-        return "needs_bringup"
-
-    @property
-    @override
-    def requires(self) -> set[str]:
-        return {"bringup"}
-
-    @override
-    def execute(self, session: StepRuntime, targets: Target, ctx: StepContext) -> StepContext:
-        return ctx
-
-
 def test_a_step_missing_what_it_requires_is_rejected() -> None:
-    with pytest.raises(ValueError, match=re.escape("needs bringup from an earlier step")):
-        StepSequence([NeedsBringUp()])
-    bringup = build_step(STEPS.validate_python({"type": "BringUp"}))
-    StepSequence([bringup, NeedsBringUp()])
-
-    check = check_step_chain([StepChainItem(type="T", name="t", requires=frozenset({"bringup"}))])
-    [problem] = check.problems
+    needs = StepChainItem(type="T", name="t", requires=frozenset({"bringup"}))
+    [problem] = check_step_chain([needs]).problems
     assert (problem.kind, problem.missing) == ("missing_requires", frozenset({"bringup"}))
+    bringup = step_chain_item(STEPS.validate_python({"type": "BringUp"}))
+    assert not check_step_chain([bringup, needs]).problems
 
 
 def test_the_check_reports_every_problem_and_the_step_each_filter_reads() -> None:
@@ -348,5 +301,3 @@ def test_an_empty_step_id_set_after_validation_is_never_replaced_by_the_name() -
     assert validate_step_chain(spec.steps) == [step_chain_error(problem)]
     with pytest.raises(ValueError, match="step 2 \\(OneQubit\\) has step_id ''"):
         spec.logical_graph()
-    with pytest.raises(ValueError, match="starts with a lowercase letter"):
-        StepSequence([build_step(step) for step in spec.steps])

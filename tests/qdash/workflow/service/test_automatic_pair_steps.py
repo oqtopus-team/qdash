@@ -11,8 +11,7 @@ import pytest
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import TargetPlan
 from qdash.workflow.planning import pair_planning
-from qdash.workflow.service.steps import GenerateCRSchedule
-from qdash.workflow.service.steps.sequence import StepContext
+from qdash.workflow.service.steps import GenerateCRSchedule, StepContext
 from qdash.workflow.service.targets import CouplingTargets, QubitTargets
 
 if TYPE_CHECKING:

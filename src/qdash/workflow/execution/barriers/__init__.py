@@ -19,6 +19,6 @@ Calls go one way::
         -> mux_calls -> call_runner -> the runtime (StepRuntime)
 
 None of them imports the service (``tests/infra/test_architecture_boundaries.py``): a
-worker process borrows its owner's runtime through the opener the service registers with
-:func:`.parallel_tasks.use_worker_session`, and each submitted task carries it along.
+worker process borrows its owner's runtime through the opener the owner's runtime provides
+(``StepRuntime.worker_session_opener``), which each submitted task carries along.
 """

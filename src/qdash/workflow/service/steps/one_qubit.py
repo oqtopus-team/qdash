@@ -3,18 +3,12 @@
 ``OneQubit`` runs the task calls it lists on every qubit; it has no default
 task list, so a step passes explicit ``TaskCall`` entries in ``tasks``.
 
-The step takes an ``execution_mode`` (default ``parallel_by_round``) that decides
-where and when its targets run; see :mod:`qdash.datamodel.one_qubit_execution_mode`
-for ``parallel_by_round`` versus ``parallel_by_mux``. With ``execution_mode="manual"``
-the step's ``rounds`` list the rounds explicitly, and the scheduler runs them exactly as
-written (checked by :mod:`qdash.workflow.service.round_checks`). Any other value,
-``rounds`` without ``manual``, or ``manual`` without ``rounds`` raises ``ValueError`` when
-the step is constructed.
-
-The scheduler (:mod:`qdash.workflow.planning` and :mod:`qdash.workflow.execution`) plans
-and runs every mode except the two hardware modes, ``parallel_batch`` and
-``simultaneous_spectroscopy``, which batch the hardware themselves: only those reach
-:meth:`OneQubit.execute`, as a barrier on the step runtime.
+The step's ``execution_mode`` decides where and when its targets run (see
+:mod:`qdash.datamodel.one_qubit_execution_mode`). The scheduler
+(:mod:`qdash.workflow.planning` and :mod:`qdash.workflow.execution`) plans and runs every
+mode, manual rounds included, straight from the spec, except the two hardware modes,
+``parallel_batch`` and ``simultaneous_spectroscopy``, which batch the hardware themselves:
+only those get this runtime step, as a barrier.
 
 The step lists its work as ``TaskCall`` entries. It may run the same task
 more than once when each occurrence has its own ``call_id``; each call on each
@@ -23,21 +17,17 @@ target produces its own task result.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, ClassVar
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from prefect import get_run_logger
 from typing_extensions import override
 
-from qdash.common.manual_rounds import QubitRounds, mode_for_rounds, qubit_rounds_for_mode
 from qdash.datamodel.calibration_spec import HARDWARE_BATCH_MODES
 from qdash.datamodel.one_qubit_execution_mode import (
     OneQubitExecutionMode,
-    OneQubitStepExecutionMode,
-    scheduled_one_qubit_mode,
     validate_max_parallel_workers,
     validate_one_qubit_execution_mode,
-    validate_one_qubit_step_execution_mode,
 )
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.workflow.execution.barriers import one_qubit_strategy
@@ -46,13 +36,11 @@ from qdash.workflow.execution.barriers.mux_execution import (
     check_parallel_batch_targets,
     check_simultaneous_spectroscopy_plan,
 )
-from qdash.workflow.service import round_checks
 from qdash.workflow.service.results import OneQubitResult, build_one_qubit_result
 from qdash.workflow.service.steps.base import CalibrationStep
 from qdash.workflow.service.targets import MuxTargets
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
     from logging import Logger, LoggerAdapter
 
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
@@ -144,31 +132,15 @@ class OneQubit(CalibrationStep):
     """
 
     tasks: list[TaskCall]
-    execution_mode: OneQubitStepExecutionMode = "parallel_by_round"
-    rounds: list[list[str]] | None = None
+    execution_mode: OneQubitExecutionMode = "parallel_by_round"
     continue_on_failure: bool = False
     max_parallel_workers: int | None = None
-    _rounds: QubitRounds | None = field(default=None, init=False, repr=False, compare=False)
-
-    step_metrics: ClassVar[tuple[str, ...]] = ()
 
     def __post_init__(self) -> None:
-        # Rounds with the mode at its default or "auto" run as written; "auto" otherwise is
-        # the scheduler's choice, which this runtime makes as parallel_by_round.
-        mode = mode_for_rounds(
-            self.execution_mode,
-            self.rounds,
-            mode_given=self.execution_mode != "parallel_by_round",
-        )
-        self.execution_mode = validate_one_qubit_step_execution_mode(
-            scheduled_one_qubit_mode(mode, default="parallel_by_round")
-        )
+        self.execution_mode = validate_one_qubit_execution_mode(self.execution_mode)
         self.max_parallel_workers = validate_max_parallel_workers(
             self.execution_mode, self.max_parallel_workers, step=self.name
         )
-        rounds = qubit_rounds_for_mode(self.execution_mode, self.rounds, step=self.name)
-        self.rounds = [list(round_) for round_ in rounds] if rounds is not None else None
-        self._rounds = rounds
         self.tasks = list(normalize_calls(self.tasks, where=f"{self.name}.tasks"))
         if not self.tasks:
             raise ValueError(f"{self.name}: tasks must list at least one TaskCall")
@@ -177,11 +149,6 @@ class OneQubit(CalibrationStep):
     @override
     def name(self) -> str:
         return self.step_id or "one_qubit"
-
-    @property
-    @override
-    def provides(self) -> set[str]:
-        return {self.resolved_step_id, "candidate_qids"}
 
     @property
     @override
@@ -204,8 +171,7 @@ class OneQubit(CalibrationStep):
         """Run a hardware-mode step on the run's targets, or on the current candidates.
 
         Only a ``parallel_batch`` or ``simultaneous_spectroscopy`` step runs here, as a
-        barrier; the scheduler plans and runs every other execution mode, manual rounds
-        included, itself.
+        barrier; the scheduler plans and runs every other execution mode itself.
 
         Raises:
             RuntimeError: The step's mode is not a hardware mode.
@@ -246,21 +212,11 @@ class OneQubit(CalibrationStep):
 
     @override
     def preflight(self, session: StepRuntime) -> None:
-        """Check manual rounds, or a batch mode's plan, before the run starts."""
-        if self._rounds is not None:
-            round_checks.check_qubit_rounds(session, self._rounds, step=self.name)
+        """Check a batch mode's plan before the run starts."""
         if self.execution_mode == "parallel_batch":
             check_parallel_batch_plan(session, self.step_calls(session))
         elif self.execution_mode == "simultaneous_spectroscopy":
             check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
-
-    @override
-    def check_candidates(self, session: StepRuntime, candidates: Sequence[str]) -> None:
-        """Check manual rounds against the step's current qubits."""
-        if self._rounds is not None:
-            round_checks.check_qubit_rounds(
-                session, self._rounds, step=self.name, candidates=candidates
-            )
 
     @override
     def preflight_targets(self, session: StepRuntime, targets: Target) -> None:
@@ -290,7 +246,7 @@ class OneQubit(CalibrationStep):
                 session,
                 targets=targets,
                 plan=plan,
-                execution_mode=validate_one_qubit_execution_mode(self.execution_mode),
+                execution_mode=self.execution_mode,
                 max_parallel_workers=self.max_parallel_workers,
             )
         return self._execute_scheduled(session, self._target_qids(session, targets), plan)
@@ -306,7 +262,7 @@ class OneQubit(CalibrationStep):
             session,
             qids=qids,
             plan=plan or self.step_calls(session),
-            execution_mode=validate_one_qubit_execution_mode(self.execution_mode),
+            execution_mode=self.execution_mode,
             max_parallel_workers=self.max_parallel_workers,
         )
 

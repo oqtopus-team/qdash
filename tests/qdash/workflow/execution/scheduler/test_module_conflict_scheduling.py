@@ -331,7 +331,7 @@ def test_standalone_qubits_still_run_last_one_at_a_time(tmp_path: Path) -> None:
 
 def _record_runs(calls: list[list[list[str]]]) -> Any:
     def run_mux_calibrations_parallel(
-        *, mux_groups: list[list[str]], plan: Any, worker: Any
+        *, mux_groups: list[list[str]], plan: Any, worker: Any, open_session: Any
     ) -> dict[str, Any]:
         calls.append(mux_groups)
         return {qid: {"status": "success"} for group in mux_groups for qid in group}
@@ -344,7 +344,7 @@ def _plan() -> StepCalls:
 
 
 def _session() -> Any:
-    return SimpleNamespace()
+    return SimpleNamespace(worker_session_opener=None)
 
 
 def _wave_wiring() -> list[dict[str, Any]]:
@@ -419,6 +419,7 @@ def test_parallel_by_mux_strategy_runs_conflict_free_stages_in_order(
     recorded: list[tuple[str, Any]] = []
     session: Any = SimpleNamespace(
         worker_spec=lambda: "worker",
+        worker_session_opener=None,
         record_stage_result=lambda key, value: recorded.append((key, value)),
     )
     config = one_qubit_strategy.OneQubitConfig(

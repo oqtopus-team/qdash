@@ -4,6 +4,7 @@ import importlib
 
 import pytest
 
+from qdash.datamodel.calibration_spec import step_name
 from qdash_qubex.tasks import CheckAdaptiveChevron
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -26,7 +27,7 @@ def test_bringup_configures_muxes_before_measurements(monkeypatch) -> None:
         mux_ids=[0],
     )
 
-    assert [step.name for step in result["steps"]] == ["configure_all", "bringup"]
+    assert [step_name(step) for step in result["steps"]] == ["configure_all", "bringup"]
 
 
 def test_bringup_step_accepts_resonator_assignment_order() -> None:

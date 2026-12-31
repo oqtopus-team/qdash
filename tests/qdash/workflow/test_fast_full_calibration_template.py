@@ -6,15 +6,16 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.calibration import sweep
-from qdash.workflow.service.steps import (
-    ConfigureAll,
-    FilterByMetric,
-    FilterByStatus,
-    OneQubit,
-    StepContext,
-    StepSequence,
-    TwoQubit,
+from qdash.datamodel.calibration_spec import (
+    ConfigureAllStep,
+    FilterByMetricStep,
+    FilterByStatusStep,
+    OneQubitStep,
+    TwoQubitStep,
+    step_id,
 )
+from qdash.workflow.service.spec_conversion import build_barrier_step
+from qdash.workflow.service.steps import StepContext
 from qdash.workflow.service.targets import MuxTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -42,13 +43,13 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
 
     steps = result["steps"]
     assert [type(step) for step in steps] == [
-        ConfigureAll,
-        OneQubit,
-        FilterByStatus,
-        ConfigureAll,
-        OneQubit,
-        FilterByMetric,
-        TwoQubit,
+        ConfigureAllStep,
+        OneQubitStep,
+        FilterByStatusStep,
+        ConfigureAllStep,
+        OneQubitStep,
+        FilterByMetricStep,
+        TwoQubitStep,
     ]
 
     # The steps keep the former step ids, and the X90 filter reads the fine-tune IRB call.
@@ -93,16 +94,15 @@ def test_fast_full_calibration_reconfigures_before_fine_tune(monkeypatch) -> Non
         "steps"
     ]
 
-    # The repeated ConfigureAll needs its own step_id for the plan to validate.
-    StepSequence(steps)
-    configure_steps = [step for step in steps if isinstance(step, ConfigureAll)]
-    assert [step.resolved_step_id for step in configure_steps] == [
+    # The repeated ConfigureAll needs its own step_id for the spec to validate.
+    configure_steps = [step for step in steps if isinstance(step, ConfigureAllStep)]
+    assert [step_id(step) for step in configure_steps] == [
         "configure_all",
         "configure_all_before_fine_tune",
     ]
     second = steps.index(configure_steps[1])
-    assert isinstance(steps[second - 1], FilterByStatus)
-    assert isinstance(steps[second + 1], OneQubit)
+    assert isinstance(steps[second - 1], FilterByStatusStep)
+    assert isinstance(steps[second + 1], OneQubitStep)
 
 
 def test_fast_full_calibration_second_configure_keeps_filtered_candidates(monkeypatch) -> None:
@@ -115,7 +115,7 @@ def test_fast_full_calibration_second_configure_keeps_filtered_candidates(monkey
     session.plan_digest = None
     ctx = StepContext(candidate_qids=["0", "5"])
 
-    ctx = second_configure.execute(session, result["targets"], ctx)
+    ctx = build_barrier_step(second_configure).execute(session, result["targets"], ctx)
 
     # Every selected MUX is reconfigured, but only the filtered qubits move on.
     _, kwargs = session.execute_task.call_args

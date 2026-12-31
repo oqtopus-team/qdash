@@ -3,7 +3,7 @@
 import asyncio
 import re
 import sys
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import MagicMock, call
@@ -12,6 +12,7 @@ import pytest
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
+from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.execution.settings import (
     GitHubPolicy,
@@ -24,7 +25,6 @@ from qdash.workflow.service.lifecycle import is_cancellation as _is_cancellation
 from qdash.workflow.service.lifecycle import is_external_termination as _is_external_termination
 from qdash.workflow.service.runtime import CalibrationRuntime, RuntimeRepositories, borrowed_session
 from qdash.workflow.service.steps import Step
-from qdash.workflow.service.targets import QubitTargets
 
 ONE_QUBIT_CALLS = [
     TaskCall(name="CheckRabi"),
@@ -325,37 +325,17 @@ def _stub_prefect_flow_run_context(monkeypatch: pytest.MonkeyPatch, flow_run_id:
 
 
 @dataclass
-class BoomStep(Step):
-    """Step whose execute() always raises, to exercise the pipeline-abort logging path."""
+class CustomStep(Step):
+    """A runtime step no spec describes."""
 
     @property
     @override
     def name(self) -> str:
-        """Return a fixed step name for identification."""
-        return "boom"
+        return "custom"
 
     @override
     def execute(self, session: Any, targets: Any, ctx: Any) -> Any:
-        """Raise a RuntimeError to simulate a step failing mid-pipeline."""
-        raise RuntimeError("boom")
-
-
-@dataclass
-class RaisingStep(Step):
-    """Step that raises a caller-supplied exception, to exercise abort classification."""
-
-    exc: BaseException = field(default_factory=lambda: RuntimeError("boom"))
-
-    @property
-    @override
-    def name(self) -> str:
-        """Return a fixed step name for identification."""
-        return "raising"
-
-    @override
-    def execute(self, session: Any, targets: Any, ctx: Any) -> Any:
-        """Raise the exception supplied at construction time."""
-        raise self.exc
+        raise AssertionError("a custom step must not run")
 
 
 class CancelledRun(Exception):
@@ -882,25 +862,25 @@ class TestOwnedExecution:
             raise ValueError("measurement")
 
 
-@pytest.mark.parametrize("custom", [BoomStep(), RaisingStep()], ids=["boom", "raising"])
-def test_a_custom_step_subclass_is_refused_before_a_run_starts(custom: Step) -> None:
+def test_a_custom_step_subclass_is_refused_before_a_run_starts() -> None:
     """A custom ``Step`` subclass has no spec to lower: every run refuses it."""
-    from qdash.workflow.service.spec_conversion import spec_of_steps
+    from qdash.workflow.service.spec_conversion import validated_steps
 
     with pytest.raises(ValueError, match="Custom Step subclasses are no longer supported"):
-        spec_of_steps(QubitTargets(["0"]), [custom])
+        validated_steps([CustomStep()])
+
+
+def _spec(targets: dict[str, Any], steps: list[dict[str, Any]]) -> CalibrationSpec:
+    return CalibrationSpec.model_validate({"spec_version": 3, "targets": targets, "steps": steps})
 
 
 def _run_spec(
     session: CalibrationRuntime, targets: dict[str, Any], steps: list[dict[str, Any]]
 ) -> Any:
     """Run a spec of ``steps`` on ``targets`` as Workflow Core V2 runs it."""
-    from qdash.datamodel.calibration_spec import CalibrationSpec
-    from qdash.workflow.service.spec_conversion import build_steps, build_targets
     from qdash.workflow.service.spec_runner import run_spec_steps
 
-    spec = CalibrationSpec.model_validate({"spec_version": 3, "targets": targets, "steps": steps})
-    return run_spec_steps(session, spec, build_targets(spec), build_steps(spec))
+    return run_spec_steps(session, _spec(targets, steps))
 
 
 @pytest.fixture
@@ -917,6 +897,10 @@ def run_execution_env(mock_flow_session_deps, monkeypatch):
     monkeypatch.setattr(
         "qdash.repository.MongoExecutionRepository",
         lambda: SimpleNamespace(claim_scheduled_execution=claims),
+    )
+    monkeypatch.setattr(
+        "qdash.workflow.service.round_checks.chip_qubit_ids",
+        lambda project_id, chip_id: {str(qid) for qid in range(16)},
     )
 
     class RecordingRunner(MockExecutionRunner):
@@ -1155,18 +1139,18 @@ def run_wiring(tmp_path, monkeypatch):
 
 def test_pipeline_plan_includes_later_configuration_and_target_pairs(run_wiring):
     from qdash.workflow.service.spec_conversion import plan_run_resources
-    from qdash.workflow.service.steps import ConfigureAll, OneQubit, TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
 
-    scope = plan_run_resources(
-        "chip-1",
-        CouplingTargets([("0", "1"), ("8", "12")]),
+    pairs = [("0", "1"), ("8", "12")]
+    spec = _spec(
+        {"pairs": pairs},
         [
-            OneQubit(tasks=ONE_QUBIT_CALLS),
-            ConfigureAll(mux_ids=[1]),
-            TwoQubit(tasks=TWO_QUBIT_CALLS),
+            {"type": "OneQubit", "tasks": ONE_QUBIT_CALLS},
+            {"type": "ConfigureAll", "mux_ids": [1]},
+            {"type": "TwoQubit", "tasks": TWO_QUBIT_CALLS},
         ],
     )
+    scope = plan_run_resources("chip-1", CouplingTargets(pairs), spec)
     assert not scope.exclusive
     assert {r for r in scope.resources if r.startswith("mux:")} == {
         "mux:0",
@@ -1181,24 +1165,17 @@ def test_coupling_override_plans_only_the_selected_pairs(run_wiring):
     from qdash.datamodel.flow_targets import FlowTargetOverride
     from qdash.workflow.service.flow_targets import override_run
     from qdash.workflow.service.spec_conversion import plan_run_resources
-    from qdash.workflow.service.steps import TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
 
-    targets, steps = override_run(
+    spec = _spec({"pairs": [["8", "12"]]}, [{"type": "TwoQubit", "tasks": TWO_QUBIT_CALLS}])
+    targets = override_run(
         CouplingTargets([("8", "12")]),
-        [TwoQubit(tasks=TWO_QUBIT_CALLS)],
+        spec,
         FlowTargetOverride(coupling_pairs=[["1", "0"]]),
     )
-    scope = plan_run_resources("chip-1", targets, steps)
+    scope = plan_run_resources("chip-1", targets, spec)
     assert not scope.exclusive
     assert {r for r in scope.resources if r.startswith("mux:")} == {"mux:0"}
-
-
-def test_unknown_step_plan_is_chip_exclusive(run_wiring):
-    from qdash.workflow.service.spec_conversion import plan_run_resources
-
-    scope = plan_run_resources("chip-1", QubitTargets(["0"]), [BoomStep()])
-    assert scope.exclusive
 
 
 def test_pipeline_blocks_on_later_step_resources_before_running_any_step(
@@ -1226,6 +1203,17 @@ def test_pipeline_blocks_on_later_step_resources_before_running_any_step(
     run_step.assert_not_called()
     assert repo.is_locked("project-1")
     assert not repo.try_lock("project-1", "third", "chip-1", ("mux:1",), False)
+
+
+def test_the_runtime_hands_workers_an_opener_pickled_by_reference() -> None:
+    import pickle
+
+    opener = CalibrationRuntime(
+        _settings(username="alice", chip_id="chip-1", project_id="project-1")
+    ).worker_session_opener
+
+    assert opener is borrowed_session
+    assert pickle.loads(pickle.dumps(opener)) is borrowed_session  # noqa: S301
 
 
 def _borrowing_worker(scope: Any, **overrides: Any) -> CalibrationRuntime:

@@ -3,7 +3,7 @@
 Every class mirrors one step type of the calibration spec (version 3) field for field, with the
 same defaults, and serializes with :meth:`ExecutionStep.to_spec` to that step's JSON
 with only the fields that were set. The SDK sends that JSON to the server; the worker validates
-the same JSON with the server's model and builds its runtime step from it, so a step written
+the same JSON with the server's model and runs the spec made of it, so a step written
 here runs the same way from a script and from a saved workflow.
 
 Checks that need the chip, the task catalog or the whole calibration (task names, call ID

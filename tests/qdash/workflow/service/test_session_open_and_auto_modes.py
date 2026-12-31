@@ -1,5 +1,5 @@
-"""``CalibrationSession.open``, targets taken from the first step's rounds, and how the V1
-step runtime runs the ``auto`` mode and rounds listed alone."""
+"""``CalibrationSession.open``, targets taken from the first step's rounds, and which steps
+get a runtime step."""
 
 from __future__ import annotations
 
@@ -20,23 +20,21 @@ from qdash.calibration import (
     resolve_targets,
     targets_from_rounds,
 )
-from qdash.datamodel.calibration_spec import CalibrationSpec, TwoQubitStep
+from qdash.datamodel.calibration_spec import CalibrationSpec, TwoQubitStep, step_manual_rounds
 from qdash.datamodel.task_call import TaskCall as WorkerTaskCall
 from qdash.workflow.execution import dask_cluster as dask_runner
 from qdash.workflow.service import calibration_session as session_module
 from qdash.workflow.service import runs
 from qdash.workflow.service.calibration_session import CalibrationSession
-from qdash.workflow.service.spec_conversion import build_steps
+from qdash.workflow.service.spec_conversion import build_barrier_step, validated_steps
 from qdash.workflow.service.steps import BringUp
 from qdash.workflow.service.steps import OneQubit as RuntimeOneQubit
-from qdash.workflow.service.steps import TwoQubit as RuntimeTwoQubit
 from tests.qdash.workflow.context_helpers import grant_all_contexts
 
 T1 = [TaskCall(name="CheckT1")]
 CR = [TaskCall(name="CheckCrossResonance")]
-# Runtime steps take the worker's task calls.
+# A runtime step takes the worker's task calls.
 WORKER_T1 = [WorkerTaskCall(name="CheckT1")]
-WORKER_CR = [WorkerTaskCall(name="CheckCrossResonance")]
 
 
 def test_open_resolves_the_context_and_binds_to_it(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -55,10 +53,8 @@ def test_a_run_without_targets_takes_them_from_the_first_step_s_rounds(
     grant_all_contexts(monkeypatch)
     ran: dict[str, Any] = {}
 
-    def run_calibration(
-        settings: Any, spec: Any, targets: Any, steps: Any
-    ) -> tuple[dict[str, Any], Any]:
-        ran.update(targets=targets, steps=steps)
+    def run_calibration(settings: Any, spec: Any, targets: Any) -> tuple[dict[str, Any], Any]:
+        ran.update(targets=targets, steps=spec.steps)
         return {}, SimpleNamespace(run_identity={}, run_execution_ids=[])
 
     monkeypatch.setattr("qdash.repository.initialize.initialize_repository", lambda: None)
@@ -77,29 +73,24 @@ def test_a_run_without_targets_takes_them_from_the_first_step_s_rounds(
 @pytest.mark.parametrize(
     ("first", "expected"),
     [
-        (OneQubit(tasks=T1, rounds=[["0", "8"], ["1", "8"]]), QubitTargets(["0", "8", "1"])),
+        (OneQubit(tasks=T1, rounds=[["0", "8"], ["1"]]), QubitTargets(["0", "8", "1"])),
         (
-            TwoQubit(tasks=CR, rounds=[[("0", "1"), ("4", "5")], [("0", "1")]]),
-            CouplingTargets([("0", "1"), ("4", "5")]),
-        ),
-        (RuntimeOneQubit(tasks=WORKER_T1, rounds=[["2"], ["3"]]), QubitTargets(["2", "3"])),
-        (
-            RuntimeTwoQubit(tasks=WORKER_CR, rounds=[[("0", "1")]]),
-            CouplingTargets([("0", "1")]),
+            TwoQubit(tasks=CR, rounds=[[("0", "1"), ("4", "5")], [("8", "9")]]),
+            CouplingTargets([("0", "1"), ("4", "5"), ("8", "9")]),
         ),
     ],
 )
 def test_targets_come_from_the_first_step_s_rounds(first: Any, expected: Any) -> None:
-    assert session_module._targets_or_rounds(None, [first]) == expected
+    assert session_module._targets_or_rounds(None, validated_steps([first])) == expected
 
 
 def test_a_first_step_without_rounds_needs_targets() -> None:
     with pytest.raises(ValueError, match="the first step must list rounds"):
-        session_module._targets_or_rounds(None, [OneQubit(tasks=T1)])
+        session_module._targets_or_rounds(None, validated_steps([OneQubit(tasks=T1)]))
     with pytest.raises(ValueError, match="no step to take them from"):
         session_module._targets_or_rounds(None, [])
     given = QubitTargets(["5"])
-    assert session_module._targets_or_rounds(given, [OneQubit(tasks=T1)]) is given
+    assert session_module._targets_or_rounds(given, validated_steps([OneQubit(tasks=T1)])) is given
 
 
 def test_a_spec_without_targets_takes_them_from_the_first_step_s_rounds() -> None:
@@ -110,7 +101,8 @@ def test_a_spec_without_targets_takes_them_from_the_first_step_s_rounds() -> Non
     assert isinstance(step, TwoQubitStep) and step.execution_mode == "manual"
     with pytest.raises(ValueError, match="lists none"):
         calibration_spec(steps=[OneQubit(tasks=T1)])
-    assert targets_from_rounds({"type": "OneQubit", "rounds": [["3"]]}) == QubitTargets(["3"])
+    repeated = {"type": "OneQubit", "rounds": [["3", "8"], ["1", "8"]]}
+    assert targets_from_rounds(repeated) == QubitTargets(["3", "8", "1"])
 
 
 @pytest.mark.parametrize(
@@ -149,68 +141,42 @@ def test_resolve_targets_refuses_an_unclear_selection(
         resolve_targets(**arguments)
 
 
-def test_the_v1_runtime_runs_auto_as_each_step_s_scheduled_default() -> None:
-    assert (
-        RuntimeOneQubit(tasks=WORKER_T1, execution_mode="auto").execution_mode
-        == "parallel_by_round"
+def _spec(*steps: dict[str, Any]) -> CalibrationSpec:
+    return CalibrationSpec.model_validate(
+        {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": list(steps)}
     )
+
+
+def test_bring_up_runs_auto_as_its_mux_parallel_default() -> None:
     assert BringUp(execution_mode="auto").execution_mode == "parallel_by_mux"
-    assert RuntimeTwoQubit(tasks=WORKER_CR, execution_mode="auto").execution_mode == "automatic"
-    # Rounds alone, or with auto, run as written.
-    assert RuntimeOneQubit(tasks=WORKER_T1, rounds=[["0"]]).execution_mode == "manual"
-    assert RuntimeOneQubit(
-        tasks=WORKER_T1, rounds=[["0"]], execution_mode="auto"
-    ).execution_mode == ("manual")
-    assert RuntimeTwoQubit(tasks=WORKER_CR, rounds=[[("0", "1")]]).execution_mode == "manual"
-    with pytest.raises(ValueError, match="rounds is only accepted"):
-        RuntimeOneQubit(tasks=WORKER_T1, rounds=[["0"]], execution_mode="parallel_by_mux")
 
 
-def test_a_spec_with_engine_scheduling_fields_builds_its_runtime_steps() -> None:
-    spec = CalibrationSpec.model_validate(
-        {
-            "spec_version": 3,
-            "targets": {"qids": ["0", "1"]},
-            "steps": [
-                {"type": "BringUp", "execution_mode": "auto", "batch": True},
-                {
-                    "type": "OneQubit",
-                    "tasks": [{"name": "CheckT1"}],
-                    "execution_mode": "auto",
-                    "scheduler": "qubex-local-slot",
-                    "max_parallel_ops": 2,
-                },
-                {
-                    "type": "OneQubit",
-                    "step_id": "manual",
-                    "tasks": [{"name": "CheckT1"}],
-                    "rounds": [["0"], ["1"]],
-                },
-                {
-                    "type": "TwoQubit",
-                    "step_id": "cr",
-                    "tasks": [{"name": "CheckCrossResonance"}],
-                    "execution_mode": "auto",
-                    "scheduler": "qubex-cr",
-                },
-                {
-                    "type": "TwoQubit",
-                    "step_id": "zx",
-                    "tasks": [{"name": "CheckZX90"}],
-                    "targets_from": "cr",
-                },
-            ],
-        }
+@pytest.mark.parametrize("mode", ["auto", "manual"])
+def test_the_runtime_one_qubit_step_refuses_the_modes_the_scheduler_runs(mode: Any) -> None:
+    with pytest.raises(ValueError, match="execution_mode"):
+        RuntimeOneQubit(tasks=WORKER_T1, execution_mode=mode)
+
+
+def test_engine_scheduling_fields_reach_only_the_steps_that_run_as_barriers() -> None:
+    one_qubit = {"type": "OneQubit", "tasks": [{"name": "CheckT1"}]}
+    two_qubit = {"type": "TwoQubit", "tasks": [{"name": "CheckCrossResonance"}]}
+    spec = _spec(
+        {"type": "BringUp", "execution_mode": "auto", "batch": True},
+        {**one_qubit, "step_id": "batch", "execution_mode": "parallel_batch"},
+        {**one_qubit, "execution_mode": "auto", "scheduler": "qubex-local-slot"},
+        {**one_qubit, "step_id": "manual", "rounds": [["0"], ["1"]]},
+        {**two_qubit, "step_id": "cr", "execution_mode": "auto", "scheduler": "qubex-cr"},
+        {**two_qubit, "step_id": "zx", "targets_from": "cr"},
     )
+    bring_up, batch, *scheduled = spec.steps
 
-    bring_up, one_qubit, manual, cr, zx = build_steps(spec)
-
-    assert isinstance(bring_up, BringUp) and bring_up.execution_mode == "parallel_by_mux"
-    assert isinstance(one_qubit, RuntimeOneQubit)
-    assert one_qubit.execution_mode == "parallel_by_round"
-    assert isinstance(manual, RuntimeOneQubit) and manual.rounds == [["0"], ["1"]]
-    assert isinstance(cr, RuntimeTwoQubit) and cr.execution_mode == "automatic"
-    assert isinstance(zx, RuntimeTwoQubit) and zx.execution_mode == "automatic"
+    barrier = build_barrier_step(bring_up)
+    assert isinstance(barrier, BringUp) and barrier.execution_mode == "parallel_by_mux"
+    barrier = build_barrier_step(batch)
+    assert isinstance(barrier, RuntimeOneQubit) and barrier.execution_mode == "parallel_batch"
+    for step in scheduled:
+        with pytest.raises(ValueError, match="the scheduler runs this step itself"):
+            build_barrier_step(step)
 
 
 def bound_session(monkeypatch: pytest.MonkeyPatch) -> CalibrationSession:
@@ -290,43 +256,20 @@ def test_rounds_must_be_lists_of_qubit_ids_or_pairs(step: dict[str, Any]) -> Non
         targets_from_rounds(step)
 
 
-@pytest.mark.parametrize(
-    ("steps", "problem"),
-    [
-        (
-            [
-                RuntimeOneQubit(tasks=WORKER_T1),
-                TwoQubit(step_id="zx", tasks=CR, targets_from="nowhere"),
-            ],
-            "targets_from 'nowhere', which is not an earlier step",
-        ),
-        (
-            [
-                RuntimeTwoQubit(step_id="cr", tasks=WORKER_CR, rounds=[[("0", "1")]]),
-                TwoQubit(step_id="zx", tasks=CR, targets_from="cr"),
-            ],
-            "runs manual rounds and so plans no couplings",
-        ),
-        (
-            [
-                RuntimeOneQubit(step_id="cr", tasks=WORKER_T1),
-                TwoQubit(step_id="zx", tasks=CR, targets_from="cr"),
-            ],
-            "a OneQubit step; it reuses the couplings",
-        ),
-    ],
-)
-def test_runtime_steps_take_part_in_the_targets_from_check(
-    monkeypatch: pytest.MonkeyPatch, steps: list[Any], problem: str
+@pytest.mark.parametrize("position", [0, 1])
+def test_a_runtime_step_is_refused_wherever_it_stands(
+    monkeypatch: pytest.MonkeyPatch, position: int
 ) -> None:
     session = bound_session(monkeypatch)
+    steps: list[Any] = [TwoQubit(step_id="zx", tasks=CR, targets_from="nowhere")]
+    steps.insert(position, RuntimeOneQubit(tasks=WORKER_T1))
 
     found = session.validate(QubitTargets(["0", "1"]), steps)
 
     assert not found.valid
-    assert problem in found.problems[0]
+    assert "runtime steps ['OneQubit'] have no spec to lower" in found.problems[0]
     # A run refuses the same steps before it connects to anything.
-    with pytest.raises(ValueError, match="targets_from"):
+    with pytest.raises(ValueError, match="have no spec to lower"):
         session.run(QubitTargets(["0", "1"]), steps)
 
 
@@ -340,11 +283,6 @@ def test_a_definition_may_reuse_another_step_s_planned_couplings(
     ]
 
     assert session.validate(QubitTargets(["0", "1"]), steps).valid
-    # A runtime step has no spec, so the run refuses it, and validate reports it.
-    with_runtime = [RuntimeTwoQubit(step_id="cr", tasks=WORKER_CR), steps[1]]
-    found = session.validate(QubitTargets(["0", "1"]), with_runtime)
-    assert not found.valid
-    assert "runtime steps ['TwoQubit'] have no spec to lower" in found.problems[0]
 
 
 @pytest.mark.parametrize(
@@ -388,19 +326,6 @@ def test_definitions_keep_ordered_rounds_and_pairs() -> None:
     ]
     assert OneQubit(tasks=T1, rounds=(("0",), ["1"])).to_spec()["rounds"] == [["0"], ["1"]]
     assert CouplingTargets([["1", "0"]]).pairs == [("1", "0")]
-
-
-@pytest.mark.parametrize(
-    "build",
-    [
-        lambda: RuntimeTwoQubit(tasks=WORKER_CR, rounds=[[{"0", "1"}]]),  # ty: ignore[invalid-argument-type]
-        lambda: RuntimeOneQubit(tasks=WORKER_T1, rounds=[{"0", "1"}]),  # ty: ignore[invalid-argument-type]
-        lambda: RuntimeOneQubit(tasks=WORKER_T1, rounds={("0",)}),  # ty: ignore[invalid-argument-type]
-    ],
-)
-def test_runtime_steps_refuse_unordered_rounds(build: Any) -> None:
-    with pytest.raises(ValueError, match="cannot run"):
-        build()
 
 
 @pytest.mark.parametrize("pairs", [[{"0", "1"}], {("0", "1")}])
@@ -484,10 +409,8 @@ def test_a_spec_mapping_s_rounds_are_read_once(
     session = bound_session(monkeypatch)
     ran: dict[str, Any] = {}
 
-    def run_calibration(
-        settings: Any, spec: Any, given: Any, steps: Any
-    ) -> tuple[dict[str, Any], Any]:
-        ran.update(targets=given, steps=steps)
+    def run_calibration(settings: Any, spec: Any, given: Any) -> tuple[dict[str, Any], Any]:
+        ran.update(targets=given, steps=spec.steps)
         return {}, SimpleNamespace(run_identity={}, run_execution_ids=[])
 
     monkeypatch.setattr("qdash.repository.initialize.initialize_repository", lambda: None)
@@ -504,7 +427,7 @@ def test_a_spec_mapping_s_rounds_are_read_once(
     assert checked.reads == 1
     for rounds in (ReadOnce([[("1", "0")]]), iter([[("1", "0")]])):
         session.run(targets, [step(rounds)])
-        assert ran["steps"][0].rounds == [[("1", "0")]]
+        assert step_manual_rounds(ran["steps"][0]) == ("coupling", ((("1", "0"),),))
         assert [tuple(pair) for pair in ran["targets"].pairs] == [("1", "0")]
         if isinstance(rounds, ReadOnce):
             assert rounds.reads == 1

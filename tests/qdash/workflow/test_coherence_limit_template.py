@@ -6,7 +6,7 @@ import importlib
 
 import pytest
 
-from qdash.workflow.service.steps import OneQubit, TwoQubit
+from qdash.datamodel.calibration_spec import OneQubitStep, TwoQubitStep, step_name
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -31,11 +31,11 @@ def test_coherence_limit_sets_the_1q_gate_duration_on_its_call() -> None:
     )
 
     one_qubit, two_qubit = result["steps"]
-    assert isinstance(one_qubit, OneQubit)
-    assert one_qubit.name == "coherence_limit_1q"
+    assert isinstance(one_qubit, OneQubitStep)
+    assert step_name(one_qubit) == "coherence_limit_1q"
     assert one_qubit.execution_mode == "sequential"
-    assert isinstance(two_qubit, TwoQubit)
-    assert two_qubit.name == "coherence_limit_2q"
+    assert isinstance(two_qubit, TwoQubitStep)
+    assert step_name(two_qubit) == "coherence_limit_2q"
     # The qubex-cr planner selects the pairs on Workflow Core V2.
     assert result["definitions"][1].scheduler == "qubex-cr"
     assert effective_settings(one_qubit.tasks) == [

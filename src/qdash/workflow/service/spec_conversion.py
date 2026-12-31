@@ -4,8 +4,9 @@ plan the hardware reservation of a run's steps.
 Every route into a calibration — the system calibration run flow
 (``flows/calibration_run_flow.py``) and a workflow passing :mod:`qdash.calibration`
 definitions to ``CalibrationSession.run`` — converts targets and steps here, so a spec
-and a definition mean the same thing. Nothing in a spec can reach code outside this
-mapping.
+and a definition mean the same thing. A run reads its steps from the spec; only a barrier
+gets a runtime step (:func:`build_barrier_step`), when it runs. Nothing in a spec can reach
+code outside this mapping.
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ from qdash.common.execution_resources import (
 )
 from qdash.common.mux_mapping import MuxMappingError
 from qdash.datamodel.calibration_spec import (
+    HARDWARE_BATCH_MODES,
     BringUpStep,
     CalibrationSpec,
     CalibrationSpecStep,
@@ -38,11 +40,10 @@ from qdash.datamodel.calibration_spec import (
     FilterByStatusStep,
     GenerateCRScheduleStep,
     OneQubitStep,
-    TwoQubitStep,
-    check_step_chain,
-    step_chain_error,
-    step_chain_item,
+    step_calls,
+    step_manual_rounds,
 )
+from qdash.datamodel.one_qubit_execution_mode import validate_one_qubit_execution_mode
 from qdash.datamodel.task_call import worker_call
 from qdash.workflow.backends.adapters import resource_wiring_path
 from qdash.workflow.service.steps import (
@@ -53,23 +54,17 @@ from qdash.workflow.service.steps import (
     GenerateCRSchedule,
     OneQubit,
     Step,
-    TwoQubit,
 )
-from qdash.workflow.service.steps.sequence import chain_item
 from qdash.workflow.service.targets import CouplingTargets, MuxTargets, QubitTargets, Target
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
 
 __all__ = [
-    "build_step",
-    "build_steps",
+    "build_barrier_step",
     "build_target",
     "build_targets",
-    "built_steps",
     "plan_run_resources",
-    "runtime_step",
-    "runtime_steps",
     "runtime_target",
     "spec_of_steps",
     "spec_targets",
@@ -77,18 +72,6 @@ __all__ = [
 ]
 
 _STEP_ADAPTER: TypeAdapter[CalibrationSpecStep] = TypeAdapter(CalibrationSpecStep)
-
-_TARGET_SCOPED_STEPS: frozenset[type[Step]] = frozenset(
-    {
-        BringUp,
-        OneQubit,
-        TwoQubit,
-        FilterByMetric,
-        FilterByStatus,
-        GenerateCRSchedule,
-    }
-)
-
 
 # -- Target conversion ----------------------------------------------------------------
 
@@ -183,23 +166,15 @@ def _spec_step(step: ExecutionStep | Mapping[str, Any], index: int) -> Calibrati
         raise ValueError(f"steps[{index}]: {exc}") from exc
 
 
-def _qubit_rounds(rounds: list[list[str]] | None) -> list[list[str]] | None:
-    return [list(round_) for round_ in rounds] if rounds is not None else None
+def build_barrier_step(step: CalibrationSpecStep) -> Step:
+    """The runtime step of a spec step that runs as a barrier, built when it runs.
 
+    The scheduler runs every other step straight from the spec. Task calls are passed
+    through unchanged.
 
-def _two_qubit_mode(step: TwoQubitStep) -> dict[str, Any]:
-    """Mode arguments: manual rounds as tuples, or the automatic group cap."""
-    if step.execution_mode == "manual":
-        rounds = [[(pair[0], pair[1]) for pair in round_] for round_ in step.rounds or []]
-        return {"execution_mode": "manual", "rounds": rounds}
-    return {"execution_mode": "automatic", "max_parallel_ops": step.max_parallel_ops}
-
-
-def build_step(step: CalibrationSpecStep) -> Step:
-    """The Step object for one spec entry.
-
-    Task calls are passed through unchanged; the Step classes apply the same
-    defaults and call id rules as the spec.
+    Raises:
+        ValueError: The scheduler runs the step itself: a ``TwoQubit``, or a ``OneQubit``
+            outside the hardware modes (:data:`HARDWARE_BATCH_MODES`).
     """
     if isinstance(step, ConfigureAllStep):
         return ConfigureAll(
@@ -208,25 +183,17 @@ def build_step(step: CalibrationSpecStep) -> Step:
             step_id=step.step_id,
         )
     if isinstance(step, BringUpStep):
-        if step.tasks is not None:
-            return BringUp(
-                tasks=list(step.tasks),
-                execution_mode=step.execution_mode,
-                continue_on_failure=step.continue_on_failure,
-                max_parallel_workers=step.max_parallel_workers,
-                step_id=step.step_id,
-            )
         return BringUp(
+            tasks=step_calls(step),
             execution_mode=step.execution_mode,
             continue_on_failure=step.continue_on_failure,
             max_parallel_workers=step.max_parallel_workers,
             step_id=step.step_id,
         )
-    if isinstance(step, OneQubitStep):
+    if isinstance(step, OneQubitStep) and step.execution_mode in HARDWARE_BATCH_MODES:
         return OneQubit(
             tasks=list(step.tasks),
-            execution_mode=step.execution_mode,
-            rounds=_qubit_rounds(step.rounds),
+            execution_mode=validate_one_qubit_execution_mode(step.execution_mode),
             continue_on_failure=step.continue_on_failure,
             max_parallel_workers=step.max_parallel_workers,
             step_id=step.step_id,
@@ -242,93 +209,21 @@ def build_step(step: CalibrationSpecStep) -> Step:
         )
     if isinstance(step, GenerateCRScheduleStep):
         return GenerateCRSchedule(max_parallel_ops=step.max_parallel_ops, inverse=step.inverse)
-    if isinstance(step, TwoQubitStep):
-        return TwoQubit(
-            tasks=list(step.tasks),
-            **_two_qubit_mode(step),
-            continue_on_failure=step.continue_on_failure,
-            step_id=step.step_id,
-        )
-    raise ValueError(f"unsupported calibration spec step: {step!r}")
+    raise ValueError(f"the scheduler runs this step itself, not as a barrier: {step!r}")
 
 
-def build_steps(spec: CalibrationSpec) -> list[Step]:
-    """Step objects for the whole spec, in order."""
-    return [build_step(step) for step in spec.steps]
-
-
-def runtime_step(step: Any, index: int) -> Step:
-    """The runtime step of one definition or spec mapping; a runtime step as it is."""
-    if isinstance(step, Step):
-        return step
-    if isinstance(step, ExecutionStep | Mapping):
-        return build_step(_spec_step(step, index))
-    raise TypeError(
-        f"steps[{index}] must be a step from qdash.calibration, got {type(step).__name__}"
-    )
-
-
-def runtime_steps(steps: Sequence[Any]) -> list[Step]:
-    """The runtime steps of a list of definitions, spec mappings and runtime steps."""
-    if isinstance(steps, str | bytes) or not isinstance(steps, Sequence):
-        raise TypeError("steps must be a list of steps")
-    return [runtime_step(step, index) for index, step in enumerate(steps)]
-
-
-def validated_steps(steps: Sequence[Any]) -> list[Step | CalibrationSpecStep]:
+def validated_steps(steps: Sequence[Any]) -> list[CalibrationSpecStep]:
     """Each definition or spec mapping of ``steps`` validated by the server's step model, once
-    (an iterator in it is read once), and each runtime step passed through.
+    (an iterator in it is read once).
 
     Step-chain validation runs once when :func:`spec_of_steps` builds the
     :class:`CalibrationSpec`.
 
     Raises:
-        ValueError: A step is invalid.
-        TypeError: A step is neither a definition, a mapping nor a runtime step.
+        ValueError: A step is invalid, or is a runtime ``Step`` (a custom ``Step`` subclass,
+            say), which has no spec to lower.
+        TypeError: A step is neither a definition nor a mapping.
     """
-    validated: list[Step | CalibrationSpecStep] = []
-    for index, step in enumerate(steps):
-        if isinstance(step, Step):
-            validated.append(step)
-        elif isinstance(step, ExecutionStep | Mapping):
-            validated.append(_spec_step(step, index))
-        else:
-            raise TypeError(
-                f"steps[{index}] must be a step from qdash.calibration, got {type(step).__name__}"
-            )
-    # Normal definition-only lists are checked once when CalibrationSpec is built; only a
-    # mixed list of runtime steps and definitions needs the cross-type check here so a
-    # broken targets_from reference is reported before runtime steps are rejected.
-    if any(isinstance(step, Step) for step in validated) and any(
-        not isinstance(step, Step) for step in validated
-    ):
-        items = [
-            chain_item(step) if isinstance(step, Step) else step_chain_item(step)
-            for step in validated
-        ]
-        problems = check_step_chain(items).problems
-        if problems:
-            raise ValueError("; ".join(step_chain_error(problem) for problem in problems))
-    return validated
-
-
-def built_steps(validated: Sequence[Step | CalibrationSpecStep]) -> list[Step]:
-    """The runtime steps of :func:`validated_steps`, built without validating anything again."""
-    return [step if isinstance(step, Step) else build_step(step) for step in validated]
-
-
-def spec_of_steps(targets: Any, steps: Sequence[Any]) -> CalibrationSpec:
-    """The calibration spec of validated spec ``steps`` on ``targets``, as planning lowers it.
-
-    Resolves ``targets`` directly to :class:`CalibrationSpecTargets` without round-tripping
-    through a runtime :class:`Target`.
-
-    Raises:
-        TypeError: ``targets`` is not a recognized target type.
-        ValueError: A step is a runtime ``Step`` (a custom ``Step`` subclass, say), which has
-            no spec to lower, the targets have no spec form, or the step chain is invalid.
-    """
-    resolved_targets = spec_targets(targets)
     runtime_only = [type(step).__name__ for step in steps if isinstance(step, Step)]
     if runtime_only:
         msg = (
@@ -338,10 +233,31 @@ def spec_of_steps(targets: Any, steps: Sequence[Any]) -> CalibrationSpec:
             "steps (OneQubit, TwoQubit, BringUp, filters, ConfigureAll)"
         )
         raise ValueError(msg)
+    return [_validated_step(step, index) for index, step in enumerate(steps)]
+
+
+def _validated_step(step: Any, index: int) -> CalibrationSpecStep:
+    if not isinstance(step, ExecutionStep | Mapping):
+        raise TypeError(
+            f"steps[{index}] must be a step from qdash.calibration, got {type(step).__name__}"
+        )
+    return _spec_step(step, index)
+
+
+def spec_of_steps(targets: Any, steps: Sequence[CalibrationSpecStep]) -> CalibrationSpec:
+    """The calibration spec of :func:`validated_steps` on ``targets``, as planning lowers it.
+
+    Resolves ``targets`` directly to :class:`CalibrationSpecTargets` without round-tripping
+    through a runtime :class:`Target`.
+
+    Raises:
+        TypeError: ``targets`` is not a recognized target type.
+        ValueError: The targets have no spec form, or the step chain is invalid.
+    """
     return CalibrationSpec.model_validate(
         {
             "spec_version": 3,
-            "targets": resolved_targets,
+            "targets": spec_targets(targets),
             "steps": list(steps),
         }
     )
@@ -353,17 +269,15 @@ def spec_of_steps(targets: Any, steps: Sequence[Any]) -> CalibrationSpec:
 def plan_run_resources(
     chip_id: str,
     targets: Target,
-    steps: Sequence[Step],
-    muxes: list[int] | None = None,
+    spec: CalibrationSpec,
     *,
     mux_mapping: MuxMapping | None = None,
     backend_name: str | None = None,
 ) -> ExecutionResourceScope:
-    """Union known step targets; unknown steps conservatively reserve the chip.
+    """The hardware a run of ``spec`` on ``targets`` reserves for all of its steps.
 
-    Only exact built-in step classes have known target semantics. Subclasses and
-    custom steps may touch additional hardware and therefore require exclusivity.
-    No step is executed to discover its resource requirements.
+    The run's targets, plus what a step names itself: the MUXes of a ``ConfigureAll`` and
+    the qubits of manual rounds. Every other step runs on the run's targets or fewer.
 
     ``mux_mapping`` is the chip's MUX membership; without it the legacy
     ``qid // 4`` mapping applies. Targets outside the mapping reserve the chip.
@@ -382,22 +296,16 @@ def plan_run_resources(
     except MuxMappingError:
         return ExecutionResourceScope(chip_id, exclusive=True)
     scope = scope_of({"qids": qids})
-    if muxes is not None:
-        scope = merge_resource_scopes(scope, scope_of({"mux_ids": muxes}))
-    for step in steps:
-        if isinstance(step, ConfigureAll) and type(step) is ConfigureAll:
-            if step.mux_ids is not None:
-                scope = merge_resource_scopes(scope, scope_of({"mux_ids": step.mux_ids}))
-        elif type(step) not in _TARGET_SCOPED_STEPS:
-            return ExecutionResourceScope(chip_id, exclusive=True)
-        manual = getattr(step, "rounds", None) if type(step) in _TARGET_SCOPED_STEPS else None
-        if manual and getattr(step, "execution_mode", None) == "manual":
-            # Manual rounds name their own qubits; reserve them too.
-            qids = [
+    for step in spec.steps:
+        if isinstance(step, ConfigureAllStep) and step.mux_ids is not None:
+            scope = merge_resource_scopes(scope, scope_of({"mux_ids": step.mux_ids}))
+        manual = step_manual_rounds(step)
+        if manual is not None:
+            named = [
                 qid
-                for round_ in manual
+                for round_ in manual[1]
                 for target in round_
                 for qid in ((target,) if isinstance(target, str) else target)
             ]
-            scope = merge_resource_scopes(scope, scope_of({"qids": qids}))
+            scope = merge_resource_scopes(scope, scope_of({"qids": named}))
     return scope

@@ -5,12 +5,12 @@ import importlib
 import pytest
 
 from qdash.calibration import sweep
-from qdash.workflow.service.steps import (
-    ConfigureAll,
-    FilterByMetric,
-    FilterByStatus,
-    OneQubit,
-    TwoQubit,
+from qdash.datamodel.calibration_spec import (
+    ConfigureAllStep,
+    FilterByMetricStep,
+    FilterByStatusStep,
+    OneQubitStep,
+    TwoQubitStep,
 )
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -31,12 +31,12 @@ def test_full_calibration_passes_template_task_lists(monkeypatch) -> None:
 
     steps = result["steps"]
     assert [type(step) for step in steps] == [
-        ConfigureAll,
-        OneQubit,
-        FilterByStatus,
-        OneQubit,
-        FilterByMetric,
-        TwoQubit,
+        ConfigureAllStep,
+        OneQubitStep,
+        FilterByStatusStep,
+        OneQubitStep,
+        FilterByMetricStep,
+        TwoQubitStep,
     ]
     # The steps keep the former step ids, and the X90 filter reads the fine-tune IRB call.
     assert steps[1].step_id == "one_qubit_check"

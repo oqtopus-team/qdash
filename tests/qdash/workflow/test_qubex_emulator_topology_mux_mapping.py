@@ -146,11 +146,10 @@ def _session() -> CalibrationRuntime:
 def _run_spec(targets: dict[str, Any], step: dict[str, Any]) -> Any:
     """Run a spec of ``step`` on ``targets`` as Workflow Core V2 runs it."""
     from qdash.datamodel.calibration_spec import CalibrationSpec
-    from qdash.workflow.service.spec_conversion import build_steps, build_targets
     from qdash.workflow.service.spec_runner import run_spec_steps
 
     spec = CalibrationSpec.model_validate({"spec_version": 3, "targets": targets, "steps": [step]})
-    return run_spec_steps(_session(), spec, build_targets(spec), build_steps(spec))
+    return run_spec_steps(_session(), spec)
 
 
 def _results() -> dict[tuple[str, str], TaskResultHistoryDocument]:

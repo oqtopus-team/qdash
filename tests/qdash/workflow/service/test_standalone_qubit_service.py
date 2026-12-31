@@ -9,14 +9,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
+from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.datamodel.task_call import StepCalls, TaskCall
 from qdash.workflow.execution.barriers.mux_execution import should_skip_task_for_qid
-from qdash.workflow.service.targets import (
-    AllMuxTargets,
-    AllQubitTargets,
-    MuxTargets,
-    QubitTargets,
-)
+from qdash.workflow.service.targets import QubitTargets
 
 if TYPE_CHECKING:
     from qdash.workflow.service.runtime import CalibrationRuntime
@@ -290,115 +286,6 @@ def test_legacy_unbounded_chip_skips_membership_checks() -> None:
     runner.run_task_batch.assert_called_once()
 
 
-# ------------------------------------------------------------------ targets
-
-
-def test_all_qubit_targets_include_mux_members_and_standalone_qubits() -> None:
-    captured: list[list[int]] = []
-
-    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None, **_: Any) -> list[str]:
-        captured.append(list(self.mux_ids))
-        mapping = cast("MuxMapping", mux_mapping)
-        return mapping.qids_for_muxes(self.mux_ids, self.exclude_qids)
-
-    with patch.object(MuxTargets, "to_qids", to_qids):
-        qids = AllQubitTargets(exclude_qids=["5", "20"]).to_qids("chip-x", mux_mapping=_mapping())
-
-    assert captured == [[4, 9]]
-    assert qids == ["0", "1", "2", "3", "6", "12", "17"]
-
-
-def test_all_qubit_targets_may_exclude_every_mux_member() -> None:
-    """Exclusions that empty every MUX still select the standalone qubits."""
-    members = [qid for qids in GROUPS.values() for qid in qids]
-    with patch.object(MuxTargets, "to_qids", side_effect=AssertionError("no MUX member left")):
-        qids = AllQubitTargets(exclude_qids=members).to_qids("chip-x", mux_mapping=_mapping())
-
-    assert qids == ["1", "6", "20"]
-
-
-def test_all_qubit_targets_skip_muxes_emptied_by_prefixed_exclusions() -> None:
-    captured: list[list[int]] = []
-
-    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None, **_: Any) -> list[str]:
-        captured.append(list(self.mux_ids))
-        return cast("MuxMapping", mux_mapping).qids_for_muxes(self.mux_ids, self.exclude_qids)
-
-    with patch.object(MuxTargets, "to_qids", to_qids):
-        qids = AllQubitTargets(exclude_qids=["Q12", "Q03", "Q06"]).to_qids(
-            "chip-x", mux_mapping=_mapping()
-        )
-
-    assert captured == [[9]]
-    assert qids == ["0", "1", "2", "5", "17", "20"]
-
-
-def test_all_mux_targets_reject_a_declared_mux_without_wiring(tmp_path) -> None:
-    """Every declared MUX must be wired; AllMuxTargets never returns part of the chip."""
-    import yaml
-
-    wiring = tmp_path / "wiring.yaml"
-    # Only MUX 9 is wired; the topology also declares MUX 4.
-    wiring.write_text(
-        yaml.safe_dump(
-            {"chip-x": [{"mux": 9, "ctrl": ["A-0", "A-1", "A-2", "A-3"], "read_out": "RA"}]}
-        )
-    )
-    with patch(
-        "qdash.workflow.planning.wiring.declared_wiring_path",
-        return_value=wiring,
-    ):
-        with pytest.raises(MuxMappingError, match=r"MUXes \[4\].*no row in the wiring"):
-            AllMuxTargets().to_qids("chip-x", mux_mapping=_mapping())
-        with pytest.raises(MuxMappingError, match=r"MUXes \[4\]"):
-            AllQubitTargets().to_qids("chip-x", mux_mapping=_mapping())
-        # Excluding MUX 4 entirely needs no wiring for it.
-        assert AllQubitTargets(exclude_qids=["12", "3"]).to_qids(
-            "chip-x", mux_mapping=_mapping()
-        ) == ["0", "1", "2", "5", "6", "17", "20"]
-
-
-def test_all_qubit_targets_on_a_chip_without_mux_skip_wiring() -> None:
-    with patch.object(MuxTargets, "to_qids", side_effect=AssertionError("no MUX to resolve")):
-        assert AllQubitTargets().to_qids("chip-x", mux_mapping=_no_mux_mapping()) == [
-            "0",
-            "1",
-            "2",
-        ]
-        with pytest.raises(ValueError, match="excluded"):
-            AllQubitTargets(exclude_qids=["0", "1", "2"]).to_qids(
-                "chip-x", mux_mapping=_no_mux_mapping()
-            )
-
-
-def test_all_qubit_targets_without_topology_match_all_mux_targets() -> None:
-    captured: list[list[int]] = []
-
-    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None, **_: Any) -> list[str]:
-        captured.append(list(self.mux_ids))
-        return []
-
-    with patch.object(MuxTargets, "to_qids", to_qids):
-        AllQubitTargets().to_qids("chip-x", mux_mapping=MuxMapping.legacy())
-
-    assert captured == [list(range(16))]
-
-
-def test_all_mux_targets_select_only_declared_muxes() -> None:
-    captured: list[list[int]] = []
-
-    def to_qids(self: MuxTargets, chip_id: str, *, mux_mapping: Any = None, **_: Any) -> list[str]:
-        captured.append(list(self.mux_ids))
-        return []
-
-    with patch.object(MuxTargets, "to_qids", to_qids):
-        AllMuxTargets().to_qids("chip-x", mux_mapping=_mapping())
-        with pytest.raises(ValueError, match="declares no MUX"):
-            AllMuxTargets().to_qids("chip-x", mux_mapping=_no_mux_mapping())
-
-    assert captured == [[4, 9]]
-
-
 # -------------------------------------------------------------------- steps
 
 
@@ -508,7 +395,14 @@ def test_bring_up_refuses_standalone_qubit_targets() -> None:
 def test_pipeline_plan_reserves_the_chip_for_standalone_targets() -> None:
     from qdash.workflow.service.spec_conversion import plan_run_resources
 
-    planned = plan_run_resources("chip-x", QubitTargets(["6"]), [], mux_mapping=_no_mux_mapping())
+    spec = CalibrationSpec.model_validate(
+        {
+            "spec_version": 3,
+            "targets": {"qids": ["6"]},
+            "steps": [{"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}],
+        }
+    )
+    planned = plan_run_resources("chip-x", QubitTargets(["6"]), spec, mux_mapping=_no_mux_mapping())
 
     assert planned.exclusive
 

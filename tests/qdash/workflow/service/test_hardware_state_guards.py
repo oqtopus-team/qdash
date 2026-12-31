@@ -210,7 +210,7 @@ def test_a_replayed_hardware_task_fails_before_touching_the_hardware(
     sessions: list[list[str]] = []
 
     def run_in_session(
-        _worker: Any, qids: list[str], _body: Any, _open_session: Any = None
+        _worker: Any, qids: list[str], _body: Any, _open_session: Any
     ) -> dict[str, Any]:
         sessions.append(qids)
         return {}
@@ -222,11 +222,11 @@ def test_a_replayed_hardware_task_fails_before_touching_the_hardware(
     )
     fence = str(tmp_path / "task-0")
 
-    task(**args, plan=_plan("a"), worker=None, fence_path=fence)
+    task(**args, plan=_plan("a"), worker=None, open_session=None, fence_path=fence)
     with pytest.raises(parallel_tasks.HardwareTaskReplayError):
-        task(**args, plan=_plan("a"), worker=None, fence_path=fence)
+        task(**args, plan=_plan("a"), worker=None, open_session=None, fence_path=fence)
     # Without a fence, direct callers keep running as before.
-    task(**args, plan=_plan("a"), worker=None)
+    task(**args, plan=_plan("a"), worker=None, open_session=None)
 
     assert sessions == [["0", "1"], ["0", "1"]]
 

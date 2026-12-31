@@ -1,11 +1,14 @@
-"""Runtime step classes: the worker's implementation of built-in calibration steps.
+"""Runtime step classes: the worker's implementation of the barrier steps.
 
 Write calibrations with the step definitions of :mod:`qdash.calibration`
 (``OneQubit``, ``TwoQubit``, ``BringUp``, ``ConfigureAll``, ``FilterByStatus``,
 ``FilterByMetric``, ``GenerateCRSchedule``) and :class:`~qdash.calibration.TaskCall`
 entries, or submit a :class:`~qdash.datamodel.calibration_spec.CalibrationSpec`.
-``qdash.workflow.service.spec_conversion`` maps each spec step onto its runtime class
-here so scripts, saved flows, and API runs execute identically.
+The scheduler runs those spec steps itself. Only a step it cannot run op by op, a barrier
+(a filter, a CR schedule, ``ConfigureAll``, a MUX-level ``BringUp`` or a ``OneQubit`` in a
+hardware mode), gets a runtime step from here, which
+``qdash.workflow.service.spec_conversion.build_barrier_step`` builds when the run reaches
+it. ``TwoQubit`` is never a barrier and has none.
 
 Custom ``Step`` subclasses are rejected by ``CalibrationSession.run`` because they have
 no declarative spec to lower. Extend calibration behavior through the plugin SDK
@@ -30,6 +33,9 @@ from qdash.workflow.service.steps.bringup import (
     BringUp,
 )
 
+# Context the steps of a run share
+from qdash.workflow.service.steps.context import StepContext
+
 # Filter steps
 from qdash.workflow.service.steps.filters import (
     FilterByMetric,
@@ -39,17 +45,8 @@ from qdash.workflow.service.steps.filters import (
 # 1-Qubit steps
 from qdash.workflow.service.steps.one_qubit import OneQubit
 
-# Context and the internal step sequence validator
-from qdash.workflow.service.steps.sequence import (
-    StepContext,
-    StepSequence,
-)
-
-# 2-Qubit and system steps
-from qdash.workflow.service.steps.two_qubit import (
-    GenerateCRSchedule,
-    TwoQubit,
-)
+# CR schedule step
+from qdash.workflow.service.steps.two_qubit import GenerateCRSchedule
 
 __all__ = [
     # MUX-level bring-up steps
@@ -60,15 +57,13 @@ __all__ = [
     # Filter steps
     "FilterByMetric",
     "FilterByStatus",
-    # 2-Qubit steps
+    # CR schedule step
     "GenerateCRSchedule",
     # 1-Qubit steps
     "OneQubit",
     # Base classes
     "Step",
-    # Context and the step sequence
+    # Context the steps of a run share
     "StepContext",
-    "StepSequence",
     "TransformStep",
-    "TwoQubit",
 ]

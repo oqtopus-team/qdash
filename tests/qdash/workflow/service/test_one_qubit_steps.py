@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 
 def test_hardware_mode_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
-    from qdash.workflow.service.steps.sequence import StepContext
+    from qdash.workflow.service.steps import StepContext
     from qdash.workflow.service.targets import QubitTargets
 
     calls = []
@@ -58,7 +58,7 @@ def test_hardware_mode_qubit_targets_use_scheduled_strategy(monkeypatch) -> None
 
 
 def test_hardware_mode_qubit_targets_keep_their_order(monkeypatch) -> None:
-    from qdash.workflow.service.steps.sequence import StepContext
+    from qdash.workflow.service.steps import StepContext
     from qdash.workflow.service.targets import QubitTargets
 
     calls = []

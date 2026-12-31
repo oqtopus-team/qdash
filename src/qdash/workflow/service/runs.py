@@ -22,16 +22,16 @@ from qdash.workflow.planning.task_parameters import (
 from qdash.workflow.service import flow_targets, spec_runner
 from qdash.workflow.service.run_identity import flow_run_context
 from qdash.workflow.service.runtime import CalibrationRuntime, RuntimeRepositories
+from qdash.workflow.service.spec_conversion import build_targets
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Mapping
     from types import EllipsisType
 
     from qdash.datamodel.calibration_spec import CalibrationSpec
     from qdash.workflow.service.context import CalibContext
     from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.spec_runner import SpecRunOptions
-    from qdash.workflow.service.steps import Step
     from qdash.workflow.service.targets import Target
     from qdash.workflow.service.types import StepResultsDict
 
@@ -157,8 +157,7 @@ def workflow_settings(
 def run_spec_calibration_with_runtime(
     settings: RuntimeSettings,
     spec: CalibrationSpec,
-    targets: Target,
-    steps: Sequence[Step],
+    targets: Target | None = None,
     *,
     repositories: RuntimeRepositories | None = None,
     approved_plan: ApprovedPlanCheck | None = None,
@@ -167,7 +166,7 @@ def run_spec_calibration_with_runtime(
     """Run ``spec`` on the scheduler under one owner runtime, applying the run's target
     override, and return the results with the runtime that ran it.
 
-    ``steps`` are the runtime steps built from ``spec``. Selected pairs replace the initial
+    ``targets`` defaults to the spec's. Selected pairs replace the initial
     ``CouplingTargets``. ``approved_plan`` holds a run started from a stored plan to that
     plan (see :mod:`qdash.workflow.service.plan_approval`); an override that
     changes its targets then stops the run before anything is reserved. The runtime's
@@ -175,12 +174,14 @@ def run_spec_calibration_with_runtime(
     Executions; ``CalibrationSession.run`` reports them. See
     :func:`~qdash.workflow.service.spec_runner.run_spec_steps`.
     """
-    targets, planned_steps = flow_targets.override_run(
-        targets, steps, flow_targets.read_target_override()
+    run_targets = flow_targets.override_run(
+        targets if targets is not None else build_targets(spec),
+        spec,
+        flow_targets.read_target_override(),
     )
     runtime = CalibrationRuntime(settings, repositories=repositories)
     results = spec_runner.run_spec_steps(
-        runtime, spec, targets, planned_steps, approved_plan=approved_plan, options=options
+        runtime, spec, run_targets, approved_plan=approved_plan, options=options
     )
     return results, runtime
 

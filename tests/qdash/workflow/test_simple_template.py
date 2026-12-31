@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from qdash.datamodel.calibration_spec import OneQubitStep, step_name
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service.steps import OneQubit
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -30,9 +30,9 @@ def fake_calibration_service(monkeypatch: pytest.MonkeyPatch) -> None:
     install_fake_session(monkeypatch, simple_module, FakeSession)
 
 
-def _step(result: dict[str, Any]) -> OneQubit:
+def _step(result: dict[str, Any]) -> OneQubitStep:
     (step,) = result["steps"]
-    assert isinstance(step, OneQubit)
+    assert isinstance(step, OneQubitStep)
     return step
 
 
@@ -40,7 +40,7 @@ def test_simple_calibration_default_calls_carry_the_hpi_duration() -> None:
     result = simple_module.simple_calibration(username="alice", chip_id="64Q", mux_ids=[0])
 
     step = _step(result)
-    assert step.name == "simple_tasks"
+    assert step_name(step) == "simple_tasks"
     assert step.execution_mode == "parallel_by_mux"
     assert effective_settings(step.tasks) == [
         ("CheckRabi", settings()),

@@ -5,14 +5,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from qdash.common.manual_rounds import MANUAL_TARGET_OVERRIDE_REASON
+from qdash.datamodel.calibration_spec import TwoQubitStep, step_manual_rounds, step_name
 from qdash.datamodel.flow_targets import TARGET_CONTEXT_KEY, FlowTargetOverride
-from qdash.workflow.service import steps as builtin
 from qdash.workflow.service.targets import CouplingTargets, MuxTargets, QubitTargets, Target
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
-
-    from qdash.workflow.service.steps.base import Step
+    from qdash.datamodel.calibration_spec import CalibrationSpec
 
 
 def read_target_override() -> FlowTargetOverride | None:
@@ -51,52 +49,27 @@ def target_from_override(override: FlowTargetOverride) -> Target:
 
 
 def override_run(
-    target: Target,
-    steps: Sequence[Step],
-    override: FlowTargetOverride | None,
-) -> tuple[Target, list[Step]]:
-    """Apply an override to the run's targets; the steps are never rewritten.
+    target: Target, spec: CalibrationSpec, override: FlowTargetOverride | None
+) -> Target:
+    """The targets ``spec`` runs on: ``target``, or the override's; its steps never change.
 
     A run with a ``manual`` step rejects every override: its rounds name
     their own targets and are never regrouped.
 
     A coupling override replaces the initial ``CouplingTargets``. Automatic
     two-qubit steps and ``GenerateCRSchedule`` then group exactly the selected
-    directed pairs, so the run must consist of built-in steps only (a
-    custom step could calibrate other pairs) and run at least one two-qubit
-    step.
+    directed pairs, so the run needs at least one two-qubit step.
     """
     if override is not None:
-        manual = [
-            getattr(step, "name", type(step).__name__)
-            for step in steps
-            if getattr(step, "execution_mode", None) == "manual"
-        ]
+        manual = [step_name(step) for step in spec.steps if step_manual_rounds(step) is not None]
         if manual:
             # Never replace written rounds with other targets or generated groups.
             raise ValueError(f"{MANUAL_TARGET_OVERRIDE_REASON} Manual steps: {', '.join(manual)}")
     new_target = override_target(target, override)
-    if override is not None and override.coupling_pairs is not None:
-        _check_pair_steps(steps)
-    return new_target, list(steps)
-
-
-def _check_pair_steps(steps: Sequence[Step]) -> None:
-    """Reject steps that could run pairs other than the selected ones."""
-    pair_steps = {builtin.TwoQubit}
-    known = {
-        *pair_steps,
-        builtin.GenerateCRSchedule,
-        builtin.BringUp,
-        builtin.ConfigureAll,
-        builtin.OneQubit,
-        builtin.FilterByMetric,
-        builtin.FilterByStatus,
-    }
-    custom = sorted({type(step).__name__ for step in steps if type(step) not in known})
-    if custom:
-        raise ValueError(
-            f"Coupling pair overrides require built-in steps only; got {', '.join(custom)}"
-        )
-    if not any(type(step) in pair_steps for step in steps):
+    if (
+        override is not None
+        and override.coupling_pairs is not None
+        and not any(isinstance(step, TwoQubitStep) for step in spec.steps)
+    ):
         raise ValueError("Coupling pair overrides require a TwoQubit step")
+    return new_target
