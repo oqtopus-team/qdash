@@ -125,6 +125,7 @@ def lab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Deployment]
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", deployment.config)
     monkeypatch.setattr(plugin_registry, "entry_points", lambda *, group: EntryPoints(()))
     monkeypatch.setattr(loader, "_published", {})
+    monkeypatch.setattr(loader, "_definitions", {})
     monkeypatch.setattr(extensions, "_failed_modules", set())
     caches = (
         clear_plugin_registry_cache,

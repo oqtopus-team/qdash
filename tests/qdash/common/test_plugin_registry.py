@@ -224,6 +224,7 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callabl
     monkeypatch.setattr(backend_registry, "_registered", {})
     monkeypatch.setattr(scheduler_registry, "_registered", {})
     monkeypatch.setattr(loader, "_published", {})
+    monkeypatch.setattr(loader, "_definitions", {})
     monkeypatch.setattr(extensions, "_failed_modules", set())
 
     def install_entry_points(*installed: EntryPoint) -> None:
