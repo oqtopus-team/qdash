@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from qdash.workflow.service._internal.execution import dask_runner
+from qdash.workflow.execution import dask_cluster as dask_runner
 
 distributed = pytest.importorskip("distributed")
 

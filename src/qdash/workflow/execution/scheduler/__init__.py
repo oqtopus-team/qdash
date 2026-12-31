@@ -9,7 +9,7 @@ Package map
 ``one_qubit`` reads the wiring through :mod:`qdash.workflow.planning.wiring`; the
 ``TargetPlanner`` registry lives in :mod:`qdash.workflow.planning.registry`. Which couplings
 a two-qubit step runs is a ``TargetPlanner``'s (``qubex-cr`` for Qubex), and which a
-``GenerateCRSchedule`` runs together QDash's conflict coloring (see :mod:`qdash.workflow.service._internal.pair_planning`).
+``GenerateCRSchedule`` runs together QDash's conflict coloring (see :mod:`qdash.workflow.planning.pair_planning`).
 
 Conflict types
 --------------

@@ -123,7 +123,7 @@ def _run_as_worker(
 ) -> Any:
     """Run the saved entrypoint as the worker runs the flow run QDash or Prefect created."""
     from qdash.dbmodel.execution.flow import FlowDocument
-    from qdash.workflow.service._internal import run_identity
+    from qdash.workflow.service import run_identity
 
     flow_run = SimpleNamespace(
         id=flow_run_id,
@@ -185,7 +185,7 @@ def saved(
     test_client: TestClient,
     coordinator: _RecordingCoordinator,  # noqa: F811
 ) -> None:
-    from qdash.workflow.service._internal import run_identity
+    from qdash.workflow.service import run_identity
 
     run_identity._resolved.clear()
     _create_emulator_chip(test_client)
@@ -435,7 +435,7 @@ class TestRunsWithoutASession:
             f"/flows/{FLOW_NAME}/execute", headers=HEADERS, json={"idempotency_key": "before"}
         ).json()
         _run_as_worker(coordinator.runs[-1], monkeypatch, flow_run_id="flow-run-1")
-        from qdash.workflow.service._internal import run_identity
+        from qdash.workflow.service import run_identity
 
         run_identity._resolved.clear()
         ungrouped = test_client.post(
@@ -470,7 +470,7 @@ class TestScheduledRun:
         test_client: TestClient,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        from qdash.workflow.service._internal import run_identity
+        from qdash.workflow.service import run_identity
 
         # What a cron schedule hands the worker: the deployment's saved parameters, no context.
         parameters = {

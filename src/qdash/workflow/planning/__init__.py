@@ -25,6 +25,7 @@ from qdash.workflow.planning.graph import (
     lower_logical_graph,
     plan_spec_targets,
     preview_spec_target_plans,
+    resolve_step_planner,
     run_target_planner,
     target_plan_summary,
     validate_target_plan,
@@ -32,7 +33,6 @@ from qdash.workflow.planning.graph import (
 from qdash.workflow.planning.lowering import (
     StepPlanInput,
     device_from_backend,
-    load_wiring,
     output_refs,
     plan_from_calls,
     plan_from_steps,
@@ -45,7 +45,7 @@ from qdash.workflow.planning.registry import (
     register_target_planner,
     resolve_target_planner,
 )
-from qdash.workflow.planning.wiring import load_backend_wiring_ir
+from qdash.workflow.planning.wiring import load_backend_wiring_ir, load_wiring
 
 __all__ = [
     "BarrierSegment",
@@ -68,6 +68,7 @@ __all__ = [
     "plan_spec_targets",
     "preview_spec_target_plans",
     "register_target_planner",
+    "resolve_step_planner",
     "resolve_target_planner",
     "run_target_planner",
     "target_plan_summary",

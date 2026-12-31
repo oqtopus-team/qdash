@@ -15,7 +15,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from qdash.datamodel.step_record import TransformStepRecord
-    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
+    from qdash.workflow.execution.barriers.step_runtime import StepRuntime
     from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
 

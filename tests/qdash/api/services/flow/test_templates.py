@@ -231,7 +231,7 @@ class TestListHelperFiles:
             "brand_new_module.py",
         ):
             (helpers_dir / name).write_text("# helper\n", encoding="utf-8")
-        (helpers_dir / "_internal").mkdir()
+        (helpers_dir / "flows").mkdir()
 
         assert catalog.list_helper_files() == ["targets.py"]
 

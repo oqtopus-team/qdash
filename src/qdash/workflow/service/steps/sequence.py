@@ -14,10 +14,19 @@ from typing import TYPE_CHECKING
 from qdash.datamodel.calibration_spec import (
     FilterReference,
     StepChainItem,
-    StepChainProblem,
     check_step_chain,
+    step_chain_error,
 )
+from qdash.datamodel.step_record import step_keys
+from qdash.workflow.service.steps.base import CalibrationStep
 from qdash.workflow.service.steps.context import StepContext
+from qdash.workflow.service.steps.filters import (
+    FilterByMetric,
+    StepReferenceFilter,
+    has_one_qubit_result,
+)
+from qdash.workflow.service.steps.one_qubit import OneQubit
+from qdash.workflow.service.steps.two_qubit import TwoQubit
 
 if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
@@ -33,7 +42,8 @@ class StepSequence:
 
     StepSequence validates step dependencies at construction time,
     ensuring all required context keys are available before each step runs.
-    ``spec_runner.run_spec_steps`` builds one for every run.
+    Direct callers constructing runtime step lists use it to validate the step chain
+    with the same rules :class:`~qdash.datamodel.calibration_spec.CalibrationSpec` applies.
 
     Example:
         sequence = StepSequence([
@@ -63,7 +73,7 @@ class StepSequence:
         """
         check = check_step_chain([chain_item(step) for step in self.steps])
         if check.problems:
-            raise ValueError(_chain_error(check.problems[0]))
+            raise ValueError(step_chain_error(check.problems[0]))
 
     def __iter__(self) -> Iterator[Step]:
         """Iterate over steps."""
@@ -81,9 +91,6 @@ def plan_step_keys(steps: Sequence[Step]) -> list[str]:
     its 1-based position appended when the name repeats (see
     :func:`qdash.datamodel.step_record.step_keys`).
     """
-    from qdash.datamodel.step_record import step_keys
-    from qdash.workflow.service.steps.base import CalibrationStep
-
     return step_keys(
         [
             (step.name, step.resolved_step_id if isinstance(step, CalibrationStep) else None)
@@ -94,15 +101,6 @@ def plan_step_keys(steps: Sequence[Step]) -> list[str]:
 
 def chain_item(step: Step) -> StepChainItem:
     """``step`` as the shared step-chain check sees it."""
-    from qdash.workflow.service.steps.base import CalibrationStep
-    from qdash.workflow.service.steps.filters import (
-        FilterByMetric,
-        StepReferenceFilter,
-        has_one_qubit_result,
-    )
-    from qdash.workflow.service.steps.one_qubit import OneQubit
-    from qdash.workflow.service.steps.two_qubit import TwoQubit
-
     reference = None
     if isinstance(step, StepReferenceFilter):
         metric = step.metric if isinstance(step, FilterByMetric) else None
@@ -127,57 +125,3 @@ def chain_item(step: Step) -> StepChainItem:
         reference=reference,
         manual_rounds=isinstance(step, OneQubit | TwoQubit) and step.execution_mode == "manual",
     )
-
-
-def _chain_error(problem: StepChainProblem) -> str:
-    """``problem`` worded for a flow author, naming steps by name."""
-    item, source = problem.item, problem.source
-    reference = item.reference or FilterReference()
-    source_id = problem.source_id
-    match problem.kind:
-        case "missing_requires":
-            return (
-                f"Step '{item.name}' requires {set(item.requires)}, "
-                f"but only {set(problem.available)} are available. "
-                f"Missing: {set(problem.missing)}"
-            )
-        case "no_one_qubit_source":
-            return (
-                f"{item.name}: reads the latest earlier OneQubit or BringUp step, but none "
-                "runs before it; add one before the filter or set step"
-            )
-        case "unknown_step":
-            known = ", ".join(problem.earlier) or "none"
-            return f"{item.name}: step {source_id!r} is not an earlier step (earlier: {known})"
-        case "no_qubit_result":
-            kind = source.type if source is not None else "step"
-            return f"{item.name}: step {source_id!r} is a {kind}, which has no per-qubit result"
-        case "unknown_call":
-            calls = ", ".join(source.call_ids) if source is not None else ""
-            return (
-                f"{item.name}: step {source_id!r} has no call {reference.call_id!r} "
-                f"(calls: {calls})"
-            )
-        case "no_step_metric":
-            derived = ", ".join(source.step_metrics) if source is not None else ""
-            return (
-                f"{item.name}: step {source_id!r} derives the metrics {derived or 'none'}; "
-                "set call_id to read an output parameter of one of its calls, e.g. "
-                'call_id="X90InterleavedRandomizedBenchmarking", metric="x90_gate_fidelity"'
-            )
-        case "invalid_step_id":
-            return (
-                f"step_id {item.step_id!r} must start with a lowercase letter and use "
-                "lowercase letters, digits and underscores (at most 64)"
-            )
-        case "duplicate_step_id":
-            return (
-                f"Two steps use step_id {item.step_id!r}; set a unique step_id "
-                "on repeated steps so results stay addressable"
-            )
-        case "invalid_targets_from":
-            known = ", ".join(problem.earlier) or "none"
-            return (
-                f"{item.name}: targets_from {source_id!r} is not an earlier {item.type} step "
-                f"(earlier: {known})"
-            )

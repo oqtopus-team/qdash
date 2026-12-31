@@ -39,6 +39,7 @@ from typing_extensions import TypeIs
 
 from qdash.common.manual_rounds import round_qids
 from qdash.datamodel.calibration_spec import (
+    HARDWARE_BATCH_MODES,
     BringUpStep,
     OneQubitStep,
     TwoQubitStep,
@@ -68,7 +69,14 @@ if TYPE_CHECKING:
         LogicalWorkflowGraph,
     )
     from qdash.datamodel.task_call import TaskCall as SpecTaskCall
-    from qdash.plugin_sdk import BaseBackend, BaseTask, TargetPlanner, TopologyView, WiringIR
+    from qdash.plugin_sdk import (
+        BaseBackend,
+        BaseTask,
+        TargetPlanKind,
+        TargetPlanner,
+        TopologyView,
+        WiringIR,
+    )
     from qdash.workflow.core import CalibrationPlan
 
 __all__ = [
@@ -81,6 +89,8 @@ __all__ = [
     "lower_logical_graph",
     "plan_spec_targets",
     "preview_spec_target_plans",
+    "resolve_logical_graph",
+    "resolve_step_planner",
     "run_target_planner",
     "target_plan_summary",
     "validate_target_plan",
@@ -91,8 +101,6 @@ BarrierReason = Literal["hardware_mode", "transform", "explicit"]
 # Step types whose targets are couplings, and those whose targets are qubits.
 _TWO_QUBIT_TYPES = frozenset({"TwoQubit"})
 _ONE_QUBIT_TYPES = frozenset({"OneQubit", "BringUp"})
-# One-qubit modes that batch or chunk the hardware themselves: the step runtime runs them.
-_HARDWARE_MODES = frozenset({"simultaneous_spectroscopy", "parallel_batch"})
 
 
 @dataclass(frozen=True)
@@ -443,7 +451,7 @@ def _runs_on_hardware_mode(
         (task_cls := task_registry.get(call.name)) is not None and task_cls.is_mux_level
         for call in spec_step_calls(step)
     )
-    return step.execution_mode in _HARDWARE_MODES or mux_level
+    return step.execution_mode in HARDWARE_BATCH_MODES or mux_level
 
 
 def _step_execution(
@@ -582,25 +590,46 @@ _PLAN_KINDS: Mapping[str, Literal["one_qubit", "two_qubit", "bringup"]] = {
 }
 
 
-def _planner(
-    step: BringUpStep | OneQubitStep | TwoQubitStep, planning: PlanningContext
+def resolve_step_planner(
+    kind: TargetPlanKind,
+    name: str | None,
+    *,
+    planners: Mapping[str, TargetPlanner] | None = None,
+    backend: type[BaseBackend] | BaseBackend | str | None = None,
 ) -> TargetPlanner:
-    """The planner of ``step``: the one it names, else its backend's default, else
-    ``identity``."""
+    """The planner of a step of ``kind`` that names ``name`` (``None``: none): a planner of
+    ``planners`` by that name, else the registry's (the step's named one, else ``backend``'s
+    default, else ``identity``). Every planner that plans a run's steps, and a ``GenerateCRSchedule``
+    barrier's pairs, is resolved here.
+
+    Raises:
+        TargetPlannerRegistrationError: The planner does not plan steps of ``kind``.
+    """
     from qdash.workflow.planning.registry import (
         TargetPlannerRegistrationError,
         resolve_target_planner,
     )
 
-    kind = _PLAN_KINDS[step.type]
-    name = step.scheduler
-    planner = planning.planners.get(name) if name is not None else None
+    planner = planners.get(name) if planners is not None and name is not None else None
     if planner is None:
-        return resolve_target_planner(kind, name, backend=planning.backend)
+        return resolve_target_planner(kind, name, backend=backend)
     if kind not in planner.supported_kinds:
         msg = f"Target planner {name!r} does not plan {kind!r} steps"
         raise TargetPlannerRegistrationError(msg)
     return planner
+
+
+def _planner(
+    step: BringUpStep | OneQubitStep | TwoQubitStep, planning: PlanningContext
+) -> TargetPlanner:
+    """The planner of ``step``: the one it names, else its backend's default, else
+    ``identity``."""
+    return resolve_step_planner(
+        _PLAN_KINDS[step.type],
+        step.scheduler,
+        planners=planning.planners,
+        backend=planning.backend,
+    )
 
 
 def _plannable(
@@ -612,6 +641,20 @@ def _plannable(
     return not _runs_on_hardware_mode(step, task_registry) and step.execution_mode != "manual"
 
 
+def resolve_logical_graph(
+    spec: CalibrationSpec, graph: LogicalWorkflowGraph | None = None
+) -> LogicalWorkflowGraph:
+    """Return ``graph`` when it was built from ``spec`` as it stands now, else rebuild it.
+
+    A supplied graph whose digest no longer matches :meth:`CalibrationSpec.plan_digest`
+    (for example after a mutation to ``spec``) is never trusted; rebuilding it re-runs
+    step-chain validation and reflects the current spec.
+    """
+    if graph is not None and graph.digest == spec.plan_digest():
+        return graph
+    return spec.logical_graph()
+
+
 def plan_spec_targets(
     spec: CalibrationSpec,
     *,
@@ -620,6 +663,7 @@ def plan_spec_targets(
     task_registry: Mapping[str, type[BaseTask]] | None = None,
     fixed: Mapping[str, TargetPlan] | None = None,
     assigned: Mapping[str, TargetPlan] | None = None,
+    graph: LogicalWorkflowGraph | None = None,
 ) -> dict[str, TargetPlan]:
     """The target plan of every step the scheduler plans, by step key, in step order.
 
@@ -645,8 +689,8 @@ def plan_spec_targets(
     registry = task_registry or {}
     kept = dict(fixed or {})
     plans: dict[str, TargetPlan] = {}
-    graph = spec.logical_graph()
-    for node, step in zip(graph.nodes, spec.steps, strict=True):
+    resolved_graph = resolve_logical_graph(spec, graph)
+    for node, step in zip(resolved_graph.nodes, spec.steps, strict=True):
         if node.kind != "calibration" or _barrier_reason(node) is not None:
             continue
         if not _plannable(step, registry):
@@ -863,6 +907,7 @@ def lower_calibration_spec(
     planning: PlanningContext | None = None,
     plans: Mapping[str, TargetPlan] | None = None,
     ran: Collection[str] = (),
+    graph: LogicalWorkflowGraph | None = None,
 ) -> tuple[ExecutionSegment, ...]:
     """Lower ``spec`` (see :func:`lower_logical_graph`), taking each step's calls from it.
 
@@ -884,15 +929,19 @@ def lower_calibration_spec(
             ``planning`` context, a plan breaks its request, or a step not yet run lists
             manual rounds on a qubit that is no longer a candidate.
     """
-    graph = spec.logical_graph()
+    resolved_graph = resolve_logical_graph(spec, graph)
     if plans is None and planning is not None:
         plans = plan_spec_targets(
-            spec, planning=planning, step_targets=step_targets, task_registry=task_registry
+            spec,
+            planning=planning,
+            step_targets=step_targets,
+            task_registry=task_registry,
+            graph=resolved_graph,
         )
     planned = plans or {}
     calls: dict[str, list[TaskCall]] = {}
     executions: dict[str, StepExecution] = {}
-    for node, step in zip(graph.nodes, spec.steps, strict=True):
+    for node, step in zip(resolved_graph.nodes, spec.steps, strict=True):
         if node.kind != "calibration" or _barrier_reason(node) is not None:
             continue
         needs_planning = isinstance(step, BringUpStep | OneQubitStep | TwoQubitStep) and (
@@ -916,7 +965,7 @@ def lower_calibration_spec(
             _resolved_call(call, step, spec, task_registry) for call in spec_step_calls(step)
         ]
     return lower_logical_graph(
-        graph,
+        resolved_graph,
         step_targets=step_targets,
         step_calls=calls,
         task_registry=task_registry,

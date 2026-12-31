@@ -9,12 +9,8 @@ from pydantic import ValidationError
 
 from qdash.datamodel.flow_targets import TARGET_CONTEXT_KEY, FlowTargetOverride
 from qdash.workflow import TaskCall
-from qdash.workflow.service._internal.flow_targets import (
-    override_run,
-    override_target,
-    read_target_override,
-)
-from qdash.workflow.service._internal.settings import RuntimeSettings
+from qdash.workflow.execution.settings import RuntimeSettings
+from qdash.workflow.service.flow_targets import override_run, override_target, read_target_override
 from qdash.workflow.service.steps import GenerateCRSchedule, OneQubit, TwoQubit
 from qdash.workflow.service.targets import AllMuxTargets, CouplingTargets, MuxTargets, QubitTargets
 
@@ -65,7 +61,7 @@ def test_no_flow_context_leaves_defaults():
 
 
 def test_context_override_replaces_the_pipeline_targets(monkeypatch):
-    from qdash.workflow.service._internal import runs
+    from qdash.workflow.service import runs
 
     override = FlowTargetOverride(qids=["9"])
     context = SimpleNamespace(
@@ -73,7 +69,7 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
     )
     run_spec_steps = MagicMock(return_value={})
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.spec_runner.run_spec_steps",
+        "qdash.workflow.service.spec_runner.run_spec_steps",
         run_spec_steps,
     )
     settings = RuntimeSettings(
@@ -95,7 +91,7 @@ def test_workers_never_read_the_override():
     """Workers keep their scheduled subset: borrowing never consults the run context."""
     import inspect
 
-    from qdash.workflow.service._internal.runtime import runtime as session
+    from qdash.workflow.service import runtime as session
 
     assert "read_target_override" not in inspect.getsource(session)
 
@@ -168,7 +164,7 @@ def test_coupling_override_rejects_manual_steps():
 
 
 def test_invalid_overrides_stop_the_run_before_a_session_exists(monkeypatch):
-    from qdash.workflow.service._internal import runs
+    from qdash.workflow.service import runs
 
     context = SimpleNamespace(
         flow_run=SimpleNamespace(context={TARGET_CONTEXT_KEY: SELECTED.model_dump()})
@@ -197,14 +193,14 @@ def test_invalid_overrides_stop_the_run_before_a_session_exists(monkeypatch):
 
 
 def test_selected_pairs_reach_the_pipeline_as_targets(monkeypatch):
-    from qdash.workflow.service._internal import runs
+    from qdash.workflow.service import runs
 
     context = SimpleNamespace(
         flow_run=SimpleNamespace(context={TARGET_CONTEXT_KEY: SELECTED.model_dump()})
     )
     run_spec_steps = MagicMock(return_value={})
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.spec_runner.run_spec_steps",
+        "qdash.workflow.service.spec_runner.run_spec_steps",
         run_spec_steps,
     )
     settings = RuntimeSettings(

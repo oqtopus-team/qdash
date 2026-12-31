@@ -10,7 +10,7 @@ from qdash.workflow.service.steps.sequence import StepContext
 from qdash.workflow.service.targets import MuxTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 
 class CancelledRun(Exception):

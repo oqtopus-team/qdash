@@ -30,13 +30,14 @@ from qdash.workflow.planning.graph import (
     CalibrationSegment,
     lower_calibration_spec,
     plan_spec_targets,
+    resolve_logical_graph,
     target_plan_summary,
 )
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
-    from qdash.datamodel.calibration_spec import CalibrationSpec
+    from qdash.datamodel.calibration_spec import CalibrationSpec, LogicalWorkflowGraph
     from qdash.plugin_sdk import BaseBackend, BaseTask
     from qdash.repository.calibration_state import RevisionedCalibrationStateStore
     from qdash.workflow.execution.record.record import ExecutionRecord
@@ -203,6 +204,7 @@ def run_spec(
     plan_digest: str | None = None,
     retarget: Callable[[BarrierSegment, Any], Mapping[str, Sequence[str] | TargetPlan]]
     | None = None,
+    graph: LogicalWorkflowGraph | None = None,
 ) -> SpecRunResult:
     """Lower ``spec`` with its steps' target plans and run it on ``session``, planning again
     after every barrier.
@@ -237,8 +239,11 @@ def run_spec(
     committed: dict[str, TargetPlan] = {}
     ran: set[str] = set()
 
+    resolved_graph = resolve_logical_graph(spec, graph)
+
     def lower(
         context: PlanningContext,
+        current_graph: LogicalWorkflowGraph,
     ) -> tuple[tuple[ExecutionSegment, ...], dict[str, TargetPlan]]:
         plans = plan_spec_targets(
             spec,
@@ -247,6 +252,7 @@ def run_spec(
             task_registry=task_registry,
             fixed=committed,
             assigned=assigned,
+            graph=current_graph,
         )
         lowered = lower_calibration_spec(
             spec,
@@ -256,11 +262,12 @@ def run_spec(
             planning=context,
             plans=plans,
             ran=ran,
+            graph=current_graph,
         )
         return lowered, plans
 
     current = planning
-    segments, plans = lower(current)
+    segments, plans = lower(current, resolved_graph)
     _check_runnable(segments, barrier_runner)
     session.ensure_idle()
     outcomes: list[SegmentOutcome] = []
@@ -291,7 +298,10 @@ def run_spec(
                         assigned.pop(key, None)
             if replan is not None:
                 current = replan(segment, outcome.barrier_result, current)
-            replanned, plans = lower(current)
+                resolved_graph = spec.logical_graph()
+            else:
+                resolved_graph = resolve_logical_graph(spec, resolved_graph)
+            replanned, plans = lower(current, resolved_graph)
             _check_same_segments(segments, replanned)
             segments = replanned
         _completed(outcomes, segment, outcome, on_segment_complete)

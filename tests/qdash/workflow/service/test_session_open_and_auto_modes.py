@@ -22,11 +22,11 @@ from qdash.calibration import (
 )
 from qdash.datamodel.calibration_spec import CalibrationSpec, TwoQubitStep
 from qdash.datamodel.task_call import TaskCall as WorkerTaskCall
+from qdash.workflow.execution import dask_cluster as dask_runner
 from qdash.workflow.service import calibration_session as session_module
-from qdash.workflow.service._internal import runs
-from qdash.workflow.service._internal.execution import dask_runner
-from qdash.workflow.service._internal.spec_builder import build_steps
+from qdash.workflow.service import runs
 from qdash.workflow.service.calibration_session import CalibrationSession
+from qdash.workflow.service.spec_conversion import build_steps
 from qdash.workflow.service.steps import BringUp
 from qdash.workflow.service.steps import OneQubit as RuntimeOneQubit
 from qdash.workflow.service.steps import TwoQubit as RuntimeTwoQubit

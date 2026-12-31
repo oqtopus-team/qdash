@@ -3,8 +3,8 @@
 This template combines coarse_one and fine_one, advancing successful qubits
 from the coarse stage to the fine stage. Each stage has its own Execution.
 
-``batch=True`` (experimental) has Workflow Core V2 run every call of both stages
-natively batched: one hardware call measures a call over the qubits it groups
+``batch=True`` (experimental) runs every call of both stages natively batched:
+one hardware call measures a call over the qubits it groups
 (one MUX slot of every MUX at a time) instead of each qubit in a call of its own.
 Every task of the stages has batch execution; a task without it is rejected before
 any hardware work.
@@ -70,7 +70,7 @@ def one_qubit(
             and do not pass it on (session.run reads the launch name itself)
         project_id: Project ID (auto-injected)
         check_only: If True, run only the coarse stage with all four pulse types
-        batch: If True (experimental), run every call natively batched on Workflow Core V2
+        batch: If True (experimental), run every call natively batched on the workflow engine
 
     Returns:
         Pipeline results with typed step outputs

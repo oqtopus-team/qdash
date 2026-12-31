@@ -34,17 +34,17 @@ from qdash.workflow.backends.adapters import (
     resolve_backend_class_capability,
 )
 from qdash.workflow.backends.registry import backend_class, register_backend
-from qdash.workflow.service._internal.execution.spec_runner import run_spec_steps
-from qdash.workflow.service._internal.spec_builder import build_steps
+from qdash.workflow.service.spec_conversion import build_steps
+from qdash.workflow.service.spec_runner import run_spec_steps
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
-TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
-SPEC_RUNNER = "qdash.workflow.service._internal.execution.spec_runner"
+LIFECYCLE = "qdash.workflow.service.execution_lifecycle"
+TOPOLOGY = "qdash.workflow.service.topology"
+SPEC_RUNNER = "qdash.workflow.service.spec_runner"
 RABI_SPEC = CalibrationSpec.model_validate(
     {
         "spec_version": 3,
@@ -226,8 +226,8 @@ def _runtime(
     monkeypatch: pytest.MonkeyPatch, backend_name: str, mapping: MuxMapping
 ) -> tuple[Any, MagicMock]:
     """An owner runtime whose chip topology resolves to ``mapping``, and its runner mock."""
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime, RuntimeRepositories
-    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.execution.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.service.runtime import CalibrationRuntime, RuntimeRepositories
 
     lock_repo = MagicMock()
     lock_repo.try_lock.return_value = True
@@ -295,7 +295,7 @@ def test_pipeline_applies_the_custom_mux_check_before_reserving(
 
 def test_github_sync_follows_the_backend_capability(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.common.config.loader import ConfigLoader
-    from qdash.workflow.service._internal.settings import GitHubPolicy
+    from qdash.workflow.execution.settings import GitHubPolicy
 
     monkeypatch.setattr(ConfigLoader, "load_workflow", lambda: {"github": {"enabled": True}})
 
@@ -309,7 +309,7 @@ def test_github_integration_skips_a_backend_without_a_config_repository(
     from qdash.workflow.service.github import ConfigFileType, GitHubIntegration, GitHubPushConfig
 
     monkeypatch.setattr("qdash.workflow.service.github.get_run_logger", MagicMock())
-    monkeypatch.setattr("qdash.workflow.service.github.ConfigLoader.load_workflow", dict)
+    monkeypatch.setattr("qdash.workflow.execution.settings.ConfigLoader.load_workflow", dict)
     integration = GitHubIntegration("alice", "chip-1", "20240101-001", backend_name="lab")
     push = GitHubPushConfig(enabled=True, file_types=[ConfigFileType.CALIB_NOTE])
 
@@ -318,7 +318,7 @@ def test_github_integration_skips_a_backend_without_a_config_repository(
 
 
 def test_single_task_layout_comes_from_the_backend(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service._internal import runs
+    from qdash.workflow.service import runs
 
     seen: list[str | None] = []
 
@@ -332,7 +332,7 @@ def test_single_task_layout_comes_from_the_backend(monkeypatch: pytest.MonkeyPat
         def execute_task(self, name: str, qid: str, **_: Any) -> dict[str, Any]:
             return {}
 
-    from qdash.workflow.service._internal.settings import RuntimeSettings
+    from qdash.workflow.execution.settings import RuntimeSettings
 
     monkeypatch.setattr(runs, "CalibrationRuntime", Runtime)
     for backend_name in ("lab", "qubex"):
@@ -371,9 +371,7 @@ class _BatchTask(_StubBatchTask):
 
 def test_batch_capability_is_read_from_the_task(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.workflow.calibtasks import loader
-    from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
-        batch_capable_tasks,
-    )
+    from qdash.workflow.execution.barriers.mux_execution import batch_capable_tasks
 
     monkeypatch.setitem(loader._published, "lab", {"Single": _StubBatchTask, "Batch": _BatchTask})
 
@@ -414,8 +412,8 @@ def test_a_checkout_without_config_sync_skips_every_sync_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from qdash.common.config.loader import ConfigLoader
-    from qdash.workflow.service._internal import github_tasks
-    from qdash.workflow.service._internal.settings import GitHubPolicy
+    from qdash.workflow.execution.settings import GitHubPolicy
+    from qdash.workflow.service import github as github_tasks
     from qdash.workflow.service.github import ConfigFileType, GitHubIntegration, GitHubPushConfig
 
     monkeypatch.setattr(ConfigLoader, "load_workflow", lambda: {"github": {"enabled": True}})

@@ -20,11 +20,7 @@ from qdash.dbmodel.hardware.coupling import CouplingDocument
 from qdash.dbmodel.hardware.qubit import QubitDocument
 from qdash.plugin_sdk import WiringIR
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
-from qdash.workflow.service._internal.pair_planning import (
-    chip_topology,
-    conflict_rounds,
-    plan_pairs,
-)
+from qdash.workflow.planning.pair_planning import chip_topology, conflict_rounds, plan_pairs
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

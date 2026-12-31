@@ -21,7 +21,7 @@ from typing_extensions import override
 from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
 from qdash.workflow.backends.registry import register_backend
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
-from qdash.workflow.service._internal.execution.worker_factory import RuntimeWorkerFactory
+from qdash.workflow.service.worker_factory import RuntimeWorkerFactory
 
 from ..core.fakes import CheckFreq
 from ..execution._dask_fakes import (
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
         TaskResultProvider,
     )
     from qdash.repository.calibration_state import RevisionedCalibrationStateStore
-    from qdash.workflow.service._internal.settings import WorkerSpec
+    from qdash.workflow.execution.settings import WorkerSpec
 
 LAB_BACKEND = "speclab"
 LOG_ENV = "QDASH_TEST_SPEC_LAB_LOG"

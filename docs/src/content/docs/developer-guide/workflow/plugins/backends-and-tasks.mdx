@@ -117,6 +117,7 @@ backend without a capability gets the behavior in the Default column.
 | `BeforeTaskRunHook.before_task_run(task_name, qid)` | `TaskRunner`, just before a task measures; raising refuses the run | No check |
 | `CalibrationNoteCapability.update_note(..., task=...)` | `ResultSaver`, for accepted and rejected results; initialize any note in `prepare_for_execution` and inspect `task` for task-level opt-out | No calibration note |
 | `SharedResourceCapability.resource_keys`, `mode`, `lock_scope`, `lock_timeout_s`, `cross_process` | `ExecutionRunner`, which logs these fields with the backend name after `connect()` succeeds; the backend acquires and releases the lease itself | No shared resource; nothing is logged |
+| `BatchCapability.max_one_qubit_batch`, `max_two_qubit_batch`, `auto_batch_modes` | `planning/lowering.py`, `execution/session.py`, `execution/batch_runner.py`, and `execution/dask_executor.py`, which clamp every batch to the smaller of `BatchCapability` and the task's `BatchSpec` | Limit of 1 target per call; no automatic batching |
 
 `ParameterExportCapability` and `ConfigSyncCapability` are independent: a backend that writes
 parameter files the configuration repository does not track offers only the first.
@@ -201,13 +202,16 @@ class, `get_capabilities()`, or the manifest rather than adding a new method; se
 
 A backend describes which hardware each qubit and MUX uses with a `WiringIR`: sets of resource IDs
 per qubit (`qubit_resources`) and per MUX (`mux_resources`), plus optional tags. Two targets
-conflict when their resources overlap. Override `BaseBackend.load_wiring_ir(chip_id)` to convert
-native wiring into a `WiringIR`.
+conflict when their resources overlap. Override the `@classmethod` `BaseBackend.load_wiring_ir(cls, chip_id)`
+to convert native wiring into a `WiringIR` before any backend instance exists.
 
 For target selection and ranking, implement the `TargetPlanner` protocol
 (`name`, `supported_kinds`, and `plan(request: TargetPlanRequest) -> TargetPlan`, using
 `IdentityTargetPlanner` as the default fallback) and register it in `PluginSpec.target_planners`
 with `TargetPlannerSpec(name="my-lab-cr", target="my_lab.schedulers:MyLabCRPlanner")`.
+Override the `@classmethod` `BaseBackend.default_target_planner(cls, kind)` to return a default
+`TargetPlanner` instance when a step of that kind names no explicit `scheduler` (returning `None`
+falls back to `identity`).
 The retired `OneQubitSchedulerPlugin`, `TwoQubitSchedulerPlugin`, and `SchedulerSpec` contracts
 are no longer supported.
 The planner returns `selected_targets`, `excluded` (`ExcludedTarget`), optional `priorities`,

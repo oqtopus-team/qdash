@@ -7,7 +7,7 @@ The step takes an ``execution_mode`` (default ``parallel_by_round``) that decide
 where and when its targets run; see :mod:`qdash.datamodel.one_qubit_execution_mode`
 for ``parallel_by_round`` versus ``parallel_by_mux``. With ``execution_mode="manual"``
 the step's ``rounds`` list the rounds explicitly, and the scheduler runs them exactly as
-written (checked by :mod:`qdash.workflow.service._internal.round_checks`). Any other value,
+written (checked by :mod:`qdash.workflow.service.round_checks`). Any other value,
 ``rounds`` without ``manual``, or ``manual`` without ``rounds`` raises ``ValueError`` when
 the step is constructed.
 
@@ -30,6 +30,7 @@ from prefect import get_run_logger
 from typing_extensions import override
 
 from qdash.common.manual_rounds import QubitRounds, mode_for_rounds, qubit_rounds_for_mode
+from qdash.datamodel.calibration_spec import HARDWARE_BATCH_MODES
 from qdash.datamodel.one_qubit_execution_mode import (
     OneQubitExecutionMode,
     OneQubitStepExecutionMode,
@@ -39,17 +40,25 @@ from qdash.datamodel.one_qubit_execution_mode import (
     validate_one_qubit_step_execution_mode,
 )
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
+from qdash.workflow.execution.barriers import one_qubit_strategy
+from qdash.workflow.execution.barriers.mux_execution import (
+    check_parallel_batch_plan,
+    check_parallel_batch_targets,
+    check_simultaneous_spectroscopy_plan,
+)
+from qdash.workflow.service import round_checks
 from qdash.workflow.service.results import OneQubitResult, build_one_qubit_result
 from qdash.workflow.service.steps.base import CalibrationStep
+from qdash.workflow.service.targets import MuxTargets
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
     from logging import Logger, LoggerAdapter
 
-    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
-    from qdash.workflow.service._internal.types import StageResultsMap
+    from qdash.workflow.execution.barriers.step_runtime import StepRuntime
+    from qdash.workflow.execution.call_types import StageResultsMap
     from qdash.workflow.service.steps.context import StepContext
-    from qdash.workflow.service.targets import MuxTargets, Target
+    from qdash.workflow.service.targets import Target
 
 
 def _execute_scheduled_one_qubit(
@@ -61,17 +70,12 @@ def _execute_scheduled_one_qubit(
     max_parallel_workers: int | None = None,
 ) -> StageResultsMap:
     """Run explicit qubit targets through the same scheduler used by MUX targets."""
-    from qdash.workflow.service._internal.execution.one_qubit_strategy import (
-        OneQubitConfig,
-        get_one_qubit_strategy,
-    )
-
     if not qids:
         return {}
 
     # Standalone qubits are scheduled after the MUX stages, one at a time.
     mux_ids, standalone_qids = session.mux_mapping.partition_qids(qids)
-    config = OneQubitConfig(
+    config = one_qubit_strategy.OneQubitConfig(
         mux_ids=mux_ids,
         exclude_qids=[],
         qids=qids,
@@ -79,7 +83,7 @@ def _execute_scheduled_one_qubit(
         plan=plan,
         max_parallel_workers=max_parallel_workers,
     )
-    return get_one_qubit_strategy(execution_mode).execute(session, config)
+    return one_qubit_strategy.get_one_qubit_strategy(execution_mode).execute(session, config)
 
 
 def _execute_mux_one_qubit(
@@ -91,22 +95,13 @@ def _execute_mux_one_qubit(
     max_parallel_workers: int | None = None,
 ) -> StageResultsMap:
     """Run MUX targets through the selected one-qubit strategy."""
-    from qdash.workflow.service._internal.execution.one_qubit_strategy import (
-        OneQubitConfig,
-        get_one_qubit_strategy,
-    )
-
-    config = OneQubitConfig(
+    config = one_qubit_strategy.OneQubitConfig(
         mux_ids=targets.mux_ids,
         exclude_qids=targets.exclude_qids,
         plan=plan,
         max_parallel_workers=max_parallel_workers,
     )
-    return get_one_qubit_strategy(execution_mode).execute(session, config)
-
-
-HARDWARE_MODES: frozenset[str] = frozenset({"parallel_batch", "simultaneous_spectroscopy"})
-"""The modes that batch the hardware themselves and so run on the step runtime."""
+    return one_qubit_strategy.get_one_qubit_strategy(execution_mode).execute(session, config)
 
 
 @dataclass
@@ -215,7 +210,7 @@ class OneQubit(CalibrationStep):
         Raises:
             RuntimeError: The step's mode is not a hardware mode.
         """
-        if self.execution_mode not in HARDWARE_MODES:
+        if self.execution_mode not in HARDWARE_BATCH_MODES:
             msg = (
                 f"[{self.name}] A OneQubit step with execution_mode={self.execution_mode!r} "
                 "runs on the scheduler (CalibrationSession.run or the calibration run flow), "
@@ -242,10 +237,6 @@ class OneQubit(CalibrationStep):
                 return ctx
             if self.execution_mode == "parallel_batch":
                 # A filter may have dropped a MUX representative its members need.
-                from qdash.workflow.service._internal.execution.mux_execution import (
-                    check_parallel_batch_targets,
-                )
-
                 check_parallel_batch_targets(session, plan, ctx.candidate_qids, step=self.name)
             raw_results = self._execute_scheduled(session, ctx.candidate_qids, plan)
         else:
@@ -257,29 +248,19 @@ class OneQubit(CalibrationStep):
     def preflight(self, session: StepRuntime) -> None:
         """Check manual rounds, or a batch mode's plan, before the run starts."""
         if self._rounds is not None:
-            from qdash.workflow.service._internal.round_checks import check_qubit_rounds
-
-            check_qubit_rounds(session, self._rounds, step=self.name)
+            round_checks.check_qubit_rounds(session, self._rounds, step=self.name)
         if self.execution_mode == "parallel_batch":
-            from qdash.workflow.service._internal.execution.mux_execution import (
-                check_parallel_batch_plan,
-            )
-
             check_parallel_batch_plan(session, self.step_calls(session))
         elif self.execution_mode == "simultaneous_spectroscopy":
-            from qdash.workflow.service._internal.execution.mux_execution import (
-                check_simultaneous_spectroscopy_plan,
-            )
-
             check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
 
     @override
     def check_candidates(self, session: StepRuntime, candidates: Sequence[str]) -> None:
         """Check manual rounds against the step's current qubits."""
         if self._rounds is not None:
-            from qdash.workflow.service._internal.round_checks import check_qubit_rounds
-
-            check_qubit_rounds(session, self._rounds, step=self.name, candidates=candidates)
+            round_checks.check_qubit_rounds(
+                session, self._rounds, step=self.name, candidates=candidates
+            )
 
     @override
     def preflight_targets(self, session: StepRuntime, targets: Target) -> None:
@@ -290,10 +271,6 @@ class OneQubit(CalibrationStep):
         """
         if self.execution_mode != "parallel_batch":
             return
-        from qdash.workflow.service._internal.execution.mux_execution import (
-            check_parallel_batch_targets,
-        )
-
         check_parallel_batch_targets(
             session, self.step_calls(session), self._target_qids(session, targets), step=self.name
         )
@@ -308,8 +285,6 @@ class OneQubit(CalibrationStep):
         self, session: StepRuntime, targets: Target, plan: StepCalls
     ) -> StageResultsMap:
         """Run the initial targets: MUX targets by MUX, any other targets by qubit."""
-        from qdash.workflow.service.targets import MuxTargets
-
         if isinstance(targets, MuxTargets):
             return _execute_mux_one_qubit(
                 session,

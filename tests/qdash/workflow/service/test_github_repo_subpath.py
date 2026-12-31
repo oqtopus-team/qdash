@@ -20,10 +20,9 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
-    from qdash.workflow.service._internal.types import GitHubPushResultsDict
+    from qdash.workflow.service.types import GitHubPushResultsDict
 
 GITHUB = "qdash.workflow.service.github"
-TASKS = "qdash.workflow.service._internal.github_tasks"
 
 
 @dataclass(frozen=True)
@@ -80,9 +79,9 @@ def pushes(monkeypatch: pytest.MonkeyPatch) -> Pushes:
         batch=MagicMock(return_value="bbb222"),
         sync_local=MagicMock(),
     )
-    monkeypatch.setattr(f"{TASKS}.push_github", pushes.single)
-    monkeypatch.setattr(f"{TASKS}.push_github_batch", pushes.batch)
-    monkeypatch.setattr(f"{TASKS}.sync_local_repo", pushes.sync_local)
+    monkeypatch.setattr(f"{GITHUB}.push_github", pushes.single)
+    monkeypatch.setattr(f"{GITHUB}.push_github_batch", pushes.batch)
+    monkeypatch.setattr(f"{GITHUB}.sync_local_repo", pushes.sync_local)
     return pushes
 
 
@@ -103,7 +102,7 @@ def _push(
     monkeypatch: pytest.MonkeyPatch, sync: LabSync, *file_types: ConfigFileType, **config: Any
 ) -> GitHubPushResultsDict:
     monkeypatch.setattr(f"{GITHUB}.get_run_logger", MagicMock())
-    monkeypatch.setattr(f"{GITHUB}.ConfigLoader.load_workflow", dict)
+    monkeypatch.setattr("qdash.workflow.execution.settings.ConfigLoader.load_workflow", dict)
     monkeypatch.setattr(f"{GITHUB}.synced_config_capability", lambda _backend_name: sync)
     integration = GitHubIntegration("alice", "chip-1", "20240101-001", project_id="proj-1")
     return integration.push_files(

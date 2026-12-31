@@ -27,11 +27,7 @@ from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.repository.execution_lock import MongoExecutionLockRepository
 from qdash.workflow.execution.session import INTERRUPTED_WORKER_REASON
-from qdash.workflow.service._internal.lifecycle import (
-    on_flow_cancellation,
-    on_flow_crashed,
-    on_flow_failure,
-)
+from qdash.workflow.service.lifecycle import on_flow_cancellation, on_flow_crashed, on_flow_failure
 
 PROJECT_ID = "proj-1270"
 FLOW_RUN_ID = "flow-run-1270"
@@ -231,7 +227,7 @@ def test_single_task_terminal_hooks_release_preparing_reservation(
     init_db, hook_name, terminal_status, concurrent_claim, omitted_project
 ) -> None:
     """A task interrupted before initialization releases only its own API claim."""
-    from qdash.workflow.service._internal.flows import single_task_flow
+    from qdash.workflow.service.flows import single_task_flow
 
     registered = {}
 

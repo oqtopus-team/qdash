@@ -19,17 +19,13 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
-import yaml
-
 from qdash.plugin_sdk import (
     BaseTask,
     BatchCapability,
     BatchSpec,
     SessionModeCapability,
     TaskTypes,
-    WiringCapability,
 )
-from qdash.plugin_sdk.wiring import wiring_rows, wiring_rows_to_ir
 from qdash.workflow.core.operation import Device, TargetId
 from qdash.workflow.core.plan import (
     CalibrationPlan,
@@ -39,17 +35,16 @@ from qdash.workflow.core.plan import (
     TaskSpec,
     resolve_on_failure,
 )
+from qdash.workflow.planning.wiring import load_wiring
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from qdash.plugin_sdk import BaseBackend
-    from qdash.plugin_sdk.wiring import WiringIR
 
 __all__ = [
     "StepPlanInput",
     "device_from_backend",
-    "load_wiring",
     "output_refs",
     "plan_from_calls",
     "plan_from_steps",
@@ -239,27 +234,6 @@ def task_spec_from_base_task(
     )
 
 
-def load_wiring(backend: BaseBackend, chip_id: str) -> WiringIR | None:
-    """The chip's wiring as ``backend`` gives it: its ``load_wiring_ir(chip_id)``, else the
-    ``wiring.yaml`` its :class:`~qdash.plugin_sdk.WiringCapability` names; ``None``
-    without either."""
-    return _load_wiring(backend, chip_id)
-
-
-def _load_wiring(backend: BaseBackend, chip_id: str) -> WiringIR | None:
-    # Asked of the instance: a backend whose wiring comes from its options (QM's QuAM
-    # state) describes it only there.
-    loaded = backend.load_wiring_ir(chip_id)
-    if loaded is not None:
-        return loaded
-    capability = backend.get_capability(WiringCapability)
-    path = capability.wiring_config_path(chip_id) if capability is not None else None
-    if path is None or not path.exists():
-        return None
-    document = yaml.safe_load(path.read_text())
-    return wiring_rows_to_ir(wiring_rows(document, chip_id, source=str(path)))
-
-
 def device_from_backend(
     backend: BaseBackend,
     qid_to_mux: Mapping[str, int],
@@ -278,7 +252,7 @@ def device_from_backend(
         adjacency.setdefault(a, set()).add(b)
         adjacency.setdefault(b, set()).add(a)
     frozen = {q: frozenset(n) for q, n in adjacency.items()}
-    wiring_ir = _load_wiring(backend, chip_id) if chip_id is not None else None
+    wiring_ir = load_wiring(backend, chip_id) if chip_id is not None else None
     if wiring_ir is None:
         return Device(f"{backend.name}-unmapped", {}, {}, frozen)
     return Device.from_wiring_ir(wiring_ir, qid_to_mux, adjacency=frozen, name=backend.name)

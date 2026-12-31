@@ -30,6 +30,8 @@ from qdash.datamodel.two_qubit_execution_mode import (
     scheduled_two_qubit_mode,
     validate_two_qubit_execution_mode,
 )
+from qdash.workflow.planning import pair_planning
+from qdash.workflow.service import round_checks
 from qdash.workflow.service.steps.base import CalibrationStep, CandidateSnapshot, TransformStep
 from qdash.workflow.service.targets import CouplingTargets
 
@@ -37,8 +39,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from qdash.datamodel.step_record import TransformStepRecord
-    from qdash.workflow.service._internal.pair_planning import PairGroups
-    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
+    from qdash.workflow.execution.barriers.step_runtime import StepRuntime
+    from qdash.workflow.planning.pair_planning import PairGroups
     from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
 
@@ -60,12 +62,10 @@ def _listed_pairs(
 ) -> list[tuple[str, str]]:
     """``pairs`` as listed, refusing duplicates and pairs that are no directed coupling of
     the chip: a listed pair is never added, dropped or reversed."""
-    from qdash.workflow.service._internal.round_checks import chip_coupling_ids
-
     ids = [f"{control}-{target}" for control, target in pairs]
     if len(ids) != len(set(ids)):
         raise ValueError(f"[{name}] Coupling pairs must not contain duplicates")
-    known = chip_coupling_ids(session.project_id, session.chip_id)
+    known = round_checks.chip_coupling_ids(session.project_id, session.chip_id)
     unknown = [pair for pair in ids if pair not in known]
     if unknown:
         raise ValueError(f"[{name}] Coupling pairs not found on chip {session.chip_id}: {unknown}")
@@ -85,14 +85,8 @@ def _generate_groups(
     ``CouplingTargets`` pairs run as listed. Other targets let the backend's two-qubit
     TargetPlanner select and orient pairs among ``candidates`` (``inverse``: the other
     way). QDash groups them into rounds that share no qubit, MUX or wiring resource, each
-    holding at most ``max_parallel_ops`` pairs (see :mod:`qdash.workflow.service._internal.pair_planning`).
+    holding at most ``max_parallel_ops`` pairs (see :mod:`qdash.workflow.planning.pair_planning`).
     """
-    from qdash.workflow.service._internal.pair_planning import (
-        coupling_pair,
-        group_pairs,
-        plan_pairs,
-    )
-
     logger = get_run_logger()
     if isinstance(targets, CouplingTargets):
         if inverse:
@@ -109,7 +103,7 @@ def _generate_groups(
         if len(candidates) < 2:
             logger.warning("[%s] Not enough candidates (%s) for 2Q", name, len(candidates))
             return []
-        plan = plan_pairs(
+        plan = pair_planning.plan_pairs(
             chip_id=session.chip_id,
             project_id=session.project_id,
             backend_name=session.backend_name,
@@ -117,8 +111,8 @@ def _generate_groups(
             candidates=candidates,
             inverse=inverse,
         )
-        pairs = [coupling_pair(target) for target in plan.selected_targets]
-    return group_pairs(
+        pairs = [pair_planning.coupling_pair(target) for target in plan.selected_targets]
+    return pair_planning.group_pairs(
         pairs,
         chip_id=session.chip_id,
         backend_name=session.backend_name,
@@ -333,17 +327,15 @@ class TwoQubit(CalibrationStep):
     def preflight(self, session: StepRuntime) -> None:
         """Check manual rounds against the chip before the run starts."""
         if self._rounds is not None:
-            from qdash.workflow.service._internal.round_checks import check_pair_rounds
-
-            check_pair_rounds(session, self._rounds, step=self.name)
+            round_checks.check_pair_rounds(session, self._rounds, step=self.name)
 
     @override
     def check_candidates(self, session: StepRuntime, candidates: Sequence[str]) -> None:
         """Check manual rounds against the step's current qubits."""
         if self._rounds is not None:
-            from qdash.workflow.service._internal.round_checks import check_pair_rounds
-
-            check_pair_rounds(session, self._rounds, step=self.name, candidates=candidates)
+            round_checks.check_pair_rounds(
+                session, self._rounds, step=self.name, candidates=candidates
+            )
 
     @override
     def execute(

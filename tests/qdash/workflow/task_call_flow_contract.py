@@ -30,8 +30,8 @@ from prefect.utilities.schema_tools import validate
 
 from qdash.api.schemas.flow import ExecuteFlowRequest
 from qdash.datamodel.task_call import StepCalls
-from qdash.workflow.service._internal.definitions import runtime_steps
-from qdash.workflow.service._internal.settings import WorkerSpec
+from qdash.workflow.execution.settings import WorkerSpec
+from qdash.workflow.service.spec_conversion import runtime_steps
 from tests.qdash.workflow.template_modules import import_template
 
 CALLS: list[dict[str, Any]] = [
@@ -153,7 +153,7 @@ def worker_spec_contract() -> dict[str, Any]:
     from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
     from qdash.datamodel.task_call import TaskCall as Call
     from qdash.datamodel.task_call import normalize_calls
-    from qdash.workflow.service._internal.settings import (
+    from qdash.workflow.execution.settings import (
         ReservationScope,
         RuntimeSettings,
         SnapshotSource,

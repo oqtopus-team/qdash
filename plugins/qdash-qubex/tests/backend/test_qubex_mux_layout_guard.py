@@ -19,7 +19,7 @@ from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.topology import load_topology
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.workflow.backends.factory import create_backend
-from qdash.workflow.service._internal.execution.spec_runner import run_spec_steps
+from qdash.workflow.service.spec_runner import run_spec_steps
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.mux_mapping import check_qubex_mux_mapping, qubex_mux_mapping_errors
 
@@ -387,9 +387,9 @@ def test_runner_checks_a_resolved_mapping_before_saving_notes(
 
 # ------------------------------------------------------------- CalibrationRuntime
 
-LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
-SPEC_RUNNER = "qdash.workflow.service._internal.execution.spec_runner"
-TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
+LIFECYCLE = "qdash.workflow.service.execution_lifecycle"
+SPEC_RUNNER = "qdash.workflow.service.spec_runner"
+TOPOLOGY = "qdash.workflow.service.topology"
 
 
 def _calib_session(
@@ -399,8 +399,8 @@ def _calib_session(
     lock_repo: MagicMock | None = None,
 ) -> tuple[Any, MagicMock]:
     """An owner session whose chip topology resolves to ``mapping``."""
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime, RuntimeRepositories
-    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.execution.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.service.runtime import CalibrationRuntime, RuntimeRepositories
 
     runner = MagicMock()
     if lock_repo is None:
@@ -442,7 +442,7 @@ def test_calib_session_pipeline_rejects_qubex_before_reserving(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from qdash.datamodel.calibration_spec import CalibrationSpec
-    from qdash.workflow.service._internal.spec_builder import build_steps, build_targets
+    from qdash.workflow.service.spec_conversion import build_steps, build_targets
 
     spec = CalibrationSpec.model_validate(
         {

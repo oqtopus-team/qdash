@@ -24,20 +24,28 @@ from qdash.datamodel.one_qubit_execution_mode import (
     validate_one_qubit_execution_mode,
 )
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal.execution.call_results import (
+from qdash.workflow.execution.barriers import one_qubit_strategy
+from qdash.workflow.execution.barriers.call_results import (
     NOT_MUX_REPRESENTATIVE,
     call_results,
     latest_call_output,
 )
+from qdash.workflow.execution.barriers.mux_execution import (
+    check_parallel_batch_plan,
+    check_parallel_batch_targets,
+    check_simultaneous_spectroscopy_plan,
+)
+from qdash.workflow.execution.barriers.parallel_tasks import run_qubit_calibrations_parallel
 from qdash.workflow.service.results import (
     build_one_qubit_result,
     normalize_metric_value,
 )
 from qdash.workflow.service.steps.base import CalibrationStep
+from qdash.workflow.service.targets import MuxTargets
 from qdash.workflow.service.tasks import BRINGUP_TASKS
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
+    from qdash.workflow.execution.barriers.step_runtime import StepRuntime
     from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
 
@@ -162,16 +170,8 @@ class BringUp(CalibrationStep):
         ``simultaneous_spectroscopy`` needs batch-capable tasks that are not MUX-level.
         """
         if self.execution_mode == "parallel_batch":
-            from qdash.workflow.service._internal.execution.mux_execution import (
-                check_parallel_batch_plan,
-            )
-
             check_parallel_batch_plan(session, self.step_calls(session))
         elif self.execution_mode == "simultaneous_spectroscopy":
-            from qdash.workflow.service._internal.execution.mux_execution import (
-                check_simultaneous_spectroscopy_plan,
-            )
-
             check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
 
     @override
@@ -183,11 +183,6 @@ class BringUp(CalibrationStep):
         """
         if self.execution_mode != "parallel_batch":
             return
-        from qdash.workflow.service._internal.execution.mux_execution import (
-            check_parallel_batch_targets,
-        )
-        from qdash.workflow.service.targets import MuxTargets
-
         if isinstance(targets, MuxTargets):
             qids = targets.to_qids(
                 session.chip_id, mux_mapping=session.mux_mapping, backend_name=session.backend_name
@@ -220,20 +215,14 @@ class BringUp(CalibrationStep):
             len(plan.calls),
         )
 
-        from qdash.workflow.service._internal.execution.one_qubit_strategy import (
-            OneQubitConfig,
-            get_one_qubit_strategy,
-        )
-        from qdash.workflow.service.targets import MuxTargets
-
         if isinstance(targets, MuxTargets):
-            config = OneQubitConfig(
+            config = one_qubit_strategy.OneQubitConfig(
                 mux_ids=targets.mux_ids,
                 exclude_qids=targets.exclude_qids,
                 plan=plan,
                 max_parallel_workers=self.max_parallel_workers,
             )
-            strategy = get_one_qubit_strategy(self.execution_mode)
+            strategy = one_qubit_strategy.get_one_qubit_strategy(self.execution_mode)
             raw_results = strategy.execute(session, config)
         elif self.execution_mode == "parallel_batch":
             # Explicit qubit targets run one process per qubit, which is not batch execution.
@@ -286,10 +275,6 @@ class BringUp(CalibrationStep):
         plan: StepCalls | None = None,
     ) -> dict[str, Any]:
         """Direct execution for QubitTargets using multiprocess parallelism."""
-        from qdash.workflow.service._internal.execution.parallel_tasks import (
-            run_qubit_calibrations_parallel,
-        )
-
         results = run_qubit_calibrations_parallel(
             qids=qids,
             plan=plan or self.step_calls(session),

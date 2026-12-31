@@ -23,8 +23,8 @@ if TYPE_CHECKING:
 def run_in_process(monkeypatch: pytest.MonkeyPatch, *, max_workers: int = 1) -> None:
     """Make every calibration run its V2 batches on threads of this process, at most
     ``max_workers`` at once."""
-    from qdash.workflow.service._internal import runs
-    from qdash.workflow.service._internal.execution.spec_runner import SpecRunOptions
+    from qdash.workflow.service import runs
+    from qdash.workflow.service.spec_runner import SpecRunOptions
 
     run_spec = runs.run_spec_calibration_with_runtime
 
@@ -60,7 +60,7 @@ def record_task_runs(
     ``max_workers`` batches at once: each takes its task's name, type and run parameters,
     takes ``seconds``, and records its run instead of measuring."""
     from qdash.plugin_sdk import BaseTask, RunResult
-    from qdash.workflow.service._internal.execution.worker_factory import RuntimeWorkerFactory
+    from qdash.workflow.service.worker_factory import RuntimeWorkerFactory
 
     ran = TaskRuns()
     lock = threading.Lock()

@@ -26,8 +26,7 @@ from qdash.repository.inmemory import (
 from qdash.workflow import CalibrationSession, generate_execution_id, resolve_calib_context
 from qdash.workflow.execution import ExecutionConfig, ExecutionRunner
 from qdash.workflow.execution.record import ExecutionRecord
-from qdash.workflow.service._internal import lifecycle
-from qdash.workflow.service._internal.runtime import runtime
+from qdash.workflow.service import lifecycle, runtime
 from qdash.workflow.service.context import CalibContextResolver
 from qdash.workflow.service.targets import MuxTargets
 from qdash.workflow.user_flow_storage import pull_user_flow

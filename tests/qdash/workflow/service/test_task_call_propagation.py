@@ -20,8 +20,8 @@ import pytest
 import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task_call import TaskCall
+from qdash.workflow.execution.barriers import parallel_tasks
 from qdash.workflow.execution.runner import DistributedRun
-from qdash.workflow.service._internal.execution import parallel_tasks
 from qdash.workflow.service.results import OneQubitResult, QubitCalibData, TwoQubitResult
 from qdash.workflow.service.steps import (
     BringUp,
@@ -35,7 +35,7 @@ if TYPE_CHECKING:
     from collections.abc import Generator
 
     from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 
 def _one_qubit(ctx: StepContext, step_id: str) -> OneQubitResult:
@@ -127,11 +127,7 @@ class RecordingSession:
 
 
 def _worker_spec() -> Any:
-    from qdash.workflow.service._internal.settings import (
-        RuntimeSettings,
-        WorkerLease,
-        WorkerSpec,
-    )
+    from qdash.workflow.execution.settings import RuntimeSettings, WorkerLease, WorkerSpec
 
     return WorkerSpec(
         settings=RuntimeSettings(
@@ -166,7 +162,7 @@ def _session(parent: RecordingSession | None = None) -> CalibrationRuntime:
 @pytest.fixture
 def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """Run the Dask fan-out in-process with recording isolated sessions."""
-    from qdash.workflow.service._internal.execution import one_qubit_strategy
+    from qdash.workflow.execution.barriers import one_qubit_strategy
 
     log: list[tuple[str, str, str, str]] = []
     fail: set[tuple[str, str]] = set()
@@ -184,7 +180,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         sessions.append(session)
         yield session
 
-    monkeypatch.setattr(parallel_tasks, "borrowed_session", borrowed)
+    monkeypatch.setattr(parallel_tasks, "_worker_session", borrowed)
 
     def mux_parallel(*, mux_groups: list[list[str]], plan: Any, worker: Any) -> Any:
         groups.extend(mux_groups)
@@ -198,7 +194,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         return dict(parallel_tasks.calibrate_single_qubit(qid, plan, worker) for qid in qids)
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        "qdash.workflow.execution.barriers.one_qubit_strategy.run_mux_calibrations_parallel",
         mux_parallel,
     )
     monkeypatch.setattr(one_qubit_strategy, "run_qubit_calibrations_parallel", qubit_parallel)
@@ -214,7 +210,7 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
 
 def _schedule(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service._internal.execution import one_qubit_strategy
+    from qdash.workflow.execution.barriers import one_qubit_strategy
 
     schedule = SimpleNamespace(
         # MUX groups (parallel_by_mux), rounds (parallel_by_round) and batch steps

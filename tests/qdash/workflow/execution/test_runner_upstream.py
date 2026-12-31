@@ -24,7 +24,7 @@ from qdash.workflow.execution.task.state import TaskState
 
 if TYPE_CHECKING:
     from qdash.workflow.execution.task.context import TaskRunContext
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 MUX_MEMBERS = ["0", "1", "2", "3"]
 
@@ -374,9 +374,7 @@ def _run_mux_group(
     *,
     continue_on_failure: bool = False,
 ) -> dict[str, Any]:
-    from qdash.workflow.service._internal.execution.mux_execution import (
-        execute_mux_qubits_with_session,
-    )
+    from qdash.workflow.execution.barriers.mux_execution import execute_mux_qubits_with_session
 
     plan = StepCalls(
         step_id="bringup",

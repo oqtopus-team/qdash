@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from typing_extensions import override
 
-from qdash.datamodel.calibration_spec import CalibrationSpec
+from qdash.datamodel.calibration_spec import CalibrationSpec, TwoQubitStep
 from qdash.plugin_sdk import TopologyView
 from qdash.repository.calibration_state import (
     CalibrationTarget,
@@ -827,3 +827,136 @@ def test_a_step_cap_holds_while_the_step_shares_the_plan(tmp_path: Path) -> None
     assert peak(cr_events) == 1
     with pytest.raises(ValueError, match="step 'cr' cap must be an int of at least 1"):
         running.run(segment.plan, execution_record=execution("2"), step_caps={"cr": 0})
+
+
+def test_replan_mutating_later_step_target_assignment_uses_updated_spec(tmp_path: Path) -> None:
+    """When ``replan`` mutates a later step's target assignment on ``spec``, ``run_spec``
+    rebuilds the graph from the mutated spec instead of reusing the stale initial graph."""
+    TimedCR.DELAYS.clear()
+    store = six_qubits(**RISING)
+    backend = Recording()
+    running, _ = session(
+        store, tmp_path, backend=backend, device=line_device(6, mux_size=1),
+        profile=HardwareProfile("fake", max_batch_size=4), session_reuse="safe",
+    )  # fmt: skip
+    spec = parse(
+        one_qubit("freq", "CheckFreq"),
+        cr_step("cr", scheduler="qubex-cr"),
+        {"type": "FilterByStatus", "step": "freq"},
+        cr_step("late"),
+    )
+    state = calibration_state_from_store(store, project_id=PROJECT, chip_id=CHIP, targets=QUBITS)
+    stale_graph = spec.logical_graph()
+
+    def mutate_replan(
+        _segment: BarrierSegment, _result: Any, planning: PlanningContext
+    ) -> PlanningContext:
+        # Switch ``late`` from explicit step_targets to reusing ``cr``'s plan on survivors.
+        late = spec.steps[3]
+        assert isinstance(late, TwoQubitStep)
+        late.targets_from = "cr"
+        return replace(planning, candidate_qids=frozenset({"0", "1"}))
+
+    result = run_spec(
+        spec,
+        running,
+        planning=line_planning(calibration_state=state),
+        task_registry=TASKS,
+        execution_factory=records,
+        step_targets={"freq": QUBITS, "late": ["0-1", "4-5"]},
+        barrier_runner=lambda _segment: None,
+        replan=mutate_replan,
+        graph=stale_graph,
+    )
+
+    assert result.ok
+    assert result.target_plans["late"].selected_targets == ("0-1",)
+    assert result.target_plans["late"].metadata["targets_from"] == "cr"
+    late_events = [e[2] for e in backend.events if e[:2] == ("start", "cr")]
+    assert late_events.count("0-1") == 2 and late_events.count("4-5") == 1
+
+
+def test_replan_renaming_later_step_id_refuses_changed_segment_instead_of_measuring_stale_graph(
+    tmp_path: Path,
+) -> None:
+    """When ``replan`` changes a later step's ``step_id``, ``run_spec`` sees the new graph
+    and refuses the segment-shape change rather than measuring the stale step ID."""
+    TimedCR.DELAYS.clear()
+    store = six_qubits(**RISING)
+    backend = Recording()
+    running, _ = session(
+        store, tmp_path, backend=backend, device=line_device(6, mux_size=1),
+        profile=HardwareProfile("fake", max_batch_size=4), session_reuse="safe",
+    )  # fmt: skip
+    spec = parse(
+        one_qubit("freq", "CheckFreq"),
+        {"type": "FilterByStatus", "step": "freq"},
+        cr_step("late"),
+    )
+    state = calibration_state_from_store(store, project_id=PROJECT, chip_id=CHIP, targets=QUBITS)
+
+    def rename_replan(
+        _segment: BarrierSegment, _result: Any, planning: PlanningContext
+    ) -> PlanningContext:
+        late = spec.steps[2]
+        assert isinstance(late, TwoQubitStep)
+        late.step_id = "late_renamed"
+        return planning
+
+    with pytest.raises(RuntimeError, match="planning the spec again changed the segments it runs"):
+        run_spec(
+            spec,
+            running,
+            planning=line_planning(calibration_state=state),
+            task_registry=TASKS,
+            execution_factory=records,
+            step_targets={"freq": QUBITS, "late": ["0-1"], "late_renamed": ["4-5"]},
+            barrier_runner=lambda _segment: None,
+            replan=rename_replan,
+            graph=spec.logical_graph(),
+        )
+
+    assert [e for e in backend.events if e[:2] == ("start", "cr")] == []
+
+
+def test_replan_introducing_duplicate_step_id_fails_before_measuring_later_step(
+    tmp_path: Path,
+) -> None:
+    """When ``replan`` mutates ``spec`` into an invalid duplicate ``step_id``, ``run_spec``
+    raises ``ValueError`` before measuring the later segment."""
+    TimedCR.DELAYS.clear()
+    store = six_qubits(**RISING)
+    backend = Recording()
+    running, _ = session(
+        store, tmp_path, backend=backend, device=line_device(6, mux_size=1),
+        profile=HardwareProfile("fake", max_batch_size=4), session_reuse="safe",
+    )  # fmt: skip
+    spec = parse(
+        one_qubit("freq", "CheckFreq"),
+        {"type": "FilterByStatus", "step": "freq"},
+        cr_step("late"),
+    )
+    state = calibration_state_from_store(store, project_id=PROJECT, chip_id=CHIP, targets=QUBITS)
+
+    def duplicate_replan(
+        _segment: BarrierSegment, _result: Any, planning: PlanningContext
+    ) -> PlanningContext:
+        late = spec.steps[2]
+        assert isinstance(late, TwoQubitStep)
+        late.step_id = "freq"
+        return planning
+
+    with pytest.raises(ValueError, match="reuses step_id 'freq'"):
+        run_spec(
+            spec,
+            running,
+            planning=line_planning(calibration_state=state),
+            task_registry=TASKS,
+            execution_factory=records,
+            step_targets={"freq": QUBITS, "late": ["0-1"]},
+            barrier_runner=lambda _segment: None,
+            replan=duplicate_replan,
+            graph=spec.logical_graph(),
+        )
+
+    assert [e for e in backend.events if e[:2] == ("start", "cr")] == []

@@ -1,4 +1,10 @@
-"""Wiring configuration loading shared by the 1-qubit and CR schedulers."""
+"""Every read of a chip's wiring: the scheduler's device, the target planners, and the
+one-qubit and CR schedulers of the step runtime.
+
+:func:`load_wiring` is the wiring a backend instance describes (its ``load_wiring_ir``,
+else the ``wiring.yaml`` its ``WiringCapability`` names); the functions after it read a
+backend's declared ``wiring.yaml`` by name, for callers without an instance.
+"""
 
 from __future__ import annotations
 
@@ -7,10 +13,29 @@ from typing import TYPE_CHECKING, Any
 
 import yaml
 
-from qdash.plugin_sdk.wiring import wiring_rows_to_ir
+from qdash.plugin_sdk.wiring import wiring_rows, wiring_rows_to_ir
 
 if TYPE_CHECKING:
-    from qdash.plugin_sdk import WiringIR
+    from qdash.plugin_sdk import BaseBackend, WiringIR
+
+
+def load_wiring(backend: BaseBackend, chip_id: str) -> WiringIR | None:
+    """The chip's wiring as ``backend`` gives it: its ``load_wiring_ir(chip_id)``, else the
+    ``wiring.yaml`` its :class:`~qdash.plugin_sdk.WiringCapability` names; ``None``
+    without either."""
+    from qdash.plugin_sdk import WiringCapability
+
+    # Asked of the instance: a backend whose wiring comes from its options (QM's QuAM
+    # state) describes it only there.
+    loaded = backend.load_wiring_ir(chip_id)
+    if loaded is not None:
+        return loaded
+    capability = backend.get_capability(WiringCapability)
+    path = capability.wiring_config_path(chip_id) if capability is not None else None
+    if path is None or not path.exists():
+        return None
+    document = yaml.safe_load(path.read_text())
+    return wiring_rows_to_ir(wiring_rows(document, chip_id, source=str(path)))
 
 
 def declared_wiring_path(chip_id: str, backend_name: str | None = None) -> Path | None:

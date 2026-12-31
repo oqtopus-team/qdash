@@ -30,7 +30,13 @@ from qdash.plugin_sdk import OutputParameterSpec
 from qdash.repository.calibration_state import CalibrationTarget, CalibrationWriteOptions
 from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
 from qdash.workflow.core import TaskCall
+from qdash.workflow.execution import dask_cluster as dask_runner
 from qdash.workflow.execution import dask_executor
+from qdash.workflow.execution.dask_cluster import (
+    active_dask_scheduler_address,
+    dask_client,
+    persistent_dask_cluster,
+)
 from qdash.workflow.execution.dask_executor import (
     DaskBatchExecutor,
     DaskBatchOutcome,
@@ -51,12 +57,6 @@ from qdash.workflow.execution.session import (
 )
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.planning import StepPlanInput, plan_from_steps
-from qdash.workflow.service._internal.execution import dask_runner
-from qdash.workflow.service._internal.execution.dask_runner import (
-    active_dask_scheduler_address,
-    dask_client,
-    persistent_dask_cluster,
-)
 
 from ..core.fakes import FREQ, FakeBackend, FakeModes, MisdeclaredAmplitude, TunedAmplitude
 from ._dask_fakes import (

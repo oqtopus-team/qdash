@@ -28,11 +28,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar, overload
 
-from qdash.workflow.service._internal.lifecycle import (
-    on_flow_cancellation,
-    on_flow_crashed,
-    on_flow_failure,
-)
+from qdash.workflow.service.lifecycle import on_flow_cancellation, on_flow_crashed, on_flow_failure
 
 if TYPE_CHECKING:
     from collections.abc import Callable

@@ -10,6 +10,7 @@ import pytest
 from qdash.workflow import sweep
 from qdash.workflow.execution.config import ExecutionConfig
 from qdash.workflow.execution.runner import ExecutionRunner
+from qdash.workflow.execution.settings import RuntimeSettings
 from qdash.workflow.execution.task.inputs.parameter_resolver import TaskParameterResolver
 from qdash.workflow.execution.task.runner import TaskRunner
 from qdash.workflow.planning.task_parameters import (
@@ -20,8 +21,7 @@ from qdash.workflow.planning.task_parameters import (
     task_settings_from_task_details,
     validate_task_names,
 )
-from qdash.workflow.service._internal.runtime import CalibrationRuntime
-from qdash.workflow.service._internal.settings import RuntimeSettings
+from qdash.workflow.service.runtime import CalibrationRuntime
 from qdash_qubex.tasks.one_qubit_coarse.check_adaptive_chevron import (
     CheckAdaptiveChevron,
 )
@@ -346,7 +346,7 @@ def test_flow_document_defaults_are_normalized(monkeypatch: pytest.MonkeyPatch) 
             )
 
     monkeypatch.setattr("qdash.repository.flow.MongoFlowRepository", FakeFlowRepository)
-    from qdash.workflow.service._internal.runs import load_flow_default_run_parameters
+    from qdash.workflow.service.runs import load_flow_default_run_parameters
 
     assert load_flow_default_run_parameters("project-1", "nightly") == {
         "shots": {"value": 512},

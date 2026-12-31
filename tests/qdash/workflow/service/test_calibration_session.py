@@ -21,16 +21,12 @@ from qdash.calibration import (
 )
 from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
 from qdash.workflow import CalibrationSession, calibration_flow
+from qdash.workflow.execution.settings import GitHubPolicy, RuntimeSettings
 from qdash.workflow.service import steps as runtime
 from qdash.workflow.service import targets as runtime_targets
-from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
-from qdash.workflow.service._internal.lifecycle import (
-    on_flow_cancellation,
-    on_flow_crashed,
-    on_flow_failure,
-)
-from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
 from qdash.workflow.service.calibration_flow import SESSION_NAME_ATTRIBUTE, session_name_of
+from qdash.workflow.service.lifecycle import on_flow_cancellation, on_flow_crashed, on_flow_failure
+from qdash.workflow.service.spec_conversion import runtime_steps, runtime_target
 from qdash.workflow.service.steps.base import TransformStep
 from tests.qdash.workflow.context_helpers import granted_context
 
@@ -67,11 +63,11 @@ def runs(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         }, runtime
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runs.run_spec_calibration_with_runtime",
+        "qdash.workflow.service.runs.run_spec_calibration_with_runtime",
         run_spec_calibration_with_runtime,
     )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runs.load_flow_default_run_parameters",
+        "qdash.workflow.service.runs.load_flow_default_run_parameters",
         lambda project_id, flow_name: {},
     )
     return recorded
@@ -143,11 +139,9 @@ def test_a_failing_run_raises_its_own_exception(monkeypatch: pytest.MonkeyPatch)
     def fail(*_: Any) -> Any:
         raise StepFailedError("CheckRabi failed on qubit 0")
 
+    monkeypatch.setattr("qdash.workflow.service.runs.run_spec_calibration_with_runtime", fail)
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runs.run_spec_calibration_with_runtime", fail
-    )
-    monkeypatch.setattr(
-        "qdash.workflow.service._internal.runs.load_flow_default_run_parameters",
+        "qdash.workflow.service.runs.load_flow_default_run_parameters",
         lambda project_id, flow_name: {},
     )
     with pytest.raises(StepFailedError, match="CheckRabi failed"):
@@ -403,12 +397,10 @@ def test_internal_runs_keep_an_explicit_operational_policy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A spec run uses the settings it is given; it does not reapply defaults."""
-    from qdash.workflow.service._internal import runs as internal_runs
+    from qdash.workflow.service import runs as internal_runs
 
     _deployment_github(monkeypatch, {"enabled": True})
-    monkeypatch.setattr(
-        "qdash.workflow.service._internal.flow_targets.read_target_override", lambda: None
-    )
+    monkeypatch.setattr("qdash.workflow.service.flow_targets.read_target_override", lambda: None)
     runtimes: list[Any] = []
 
     class RecordingRuntime:
@@ -418,7 +410,7 @@ def test_internal_runs_keep_an_explicit_operational_policy(
 
     monkeypatch.setattr(internal_runs, "CalibrationRuntime", RecordingRuntime)
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.spec_runner.run_spec_steps",
+        "qdash.workflow.service.spec_runner.run_spec_steps",
         lambda runtime, spec, targets, steps, **_: {},
     )
     settings = internal_runs.workflow_settings(
@@ -450,9 +442,7 @@ def saved_defaults(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
         lookups.append(flow_name)
         return {"interval": {"value": 7}} if flow_name == "Nightly" else {}
 
-    monkeypatch.setattr(
-        "qdash.workflow.service._internal.runs.load_flow_default_run_parameters", load
-    )
+    monkeypatch.setattr("qdash.workflow.service.runs.load_flow_default_run_parameters", load)
     return lookups
 
 

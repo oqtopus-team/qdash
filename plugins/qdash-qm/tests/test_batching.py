@@ -22,7 +22,8 @@ from qdash.workflow.execution.record.record import ExecutionRecord
 from qdash.workflow.execution.session import ExecutionSession
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.planning import StepPlanInput, plan_from_steps
-from qdash.workflow.planning.lowering import load_wiring, task_batch_spec
+from qdash.workflow.planning.lowering import task_batch_spec
+from qdash.workflow.planning.wiring import load_wiring
 from qdash_qm.backend import QMBackend, QuaBatchRequest
 from qdash_qm.schedulers import QMTargetPlanner
 from qdash_qm.tasks.batch import MAX_QUBITS_PER_PROGRAM, QMBatchResults, QMBatchRunner

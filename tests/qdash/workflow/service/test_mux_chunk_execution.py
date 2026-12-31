@@ -9,29 +9,28 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.execution.task.types import TaskExecutionError
-from qdash.workflow.service._internal.execution import (
+from qdash.workflow.execution.barriers import (
     mux_execution,
-    one_qubit_stage_runner,
     parallel_tasks,
 )
-from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
-from qdash.workflow.service._internal.execution.call_runner import run_batch_calls
-from qdash.workflow.service._internal.execution.mux_execution import (
+from qdash.workflow.execution.barriers import one_qubit_strategy as one_qubit_stage_runner
+from qdash.workflow.execution.barriers.call_runner import run_batch_calls
+from qdash.workflow.execution.barriers.mux_execution import (
     check_parallel_batch_plan,
     execute_mux_chunk_with_session,
     execute_mux_qubits_with_session,
 )
-from qdash.workflow.service._internal.execution.one_qubit_stage_runner import OneQubitStageRunner
-from qdash.workflow.service._internal.execution.one_qubit_strategy import OneQubitConfig
+from qdash.workflow.execution.barriers.one_qubit_strategy import OneQubitConfig, OneQubitStageRunner
+from qdash.workflow.execution.task.errors import aborts_batch_retry
+from qdash.workflow.execution.task.types import TaskExecutionError
 from qdash.workflow.service.steps.bringup import BringUp
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
-    from qdash.workflow.service._internal.settings import WorkerSpec
-    from qdash.workflow.service._internal.types import TargetCallSummaryDict
+    from qdash.workflow.execution.call_types import TargetCallSummaryDict
+    from qdash.workflow.execution.settings import WorkerSpec
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 RESO = "CheckResonatorSpectroscopy"
 MAPPING = "CheckResonatorQubitMapping"
@@ -511,7 +510,7 @@ def test_a_single_representative_batch_that_raises_is_not_retried() -> None:
 
 
 def test_cancellation_is_never_rescued(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service._internal.execution import mux_calls
+    from qdash.workflow.execution.barriers import mux_calls
 
     session = FakeSession(broken_batch_qids={"4"})
     monkeypatch.setattr(mux_calls, "is_run_ending", lambda _exc: True)
@@ -665,7 +664,7 @@ def test_max_parallel_workers_applies_only_to_parallel_batch() -> None:
 def test_bringup_passes_max_parallel_workers_to_the_strategy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.service._internal.execution import one_qubit_strategy
+    from qdash.workflow.execution.barriers import one_qubit_strategy
     from qdash.workflow.service.steps import bringup
     from qdash.workflow.service.steps.sequence import StepContext
     from qdash.workflow.service.targets import MuxTargets

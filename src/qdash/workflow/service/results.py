@@ -33,7 +33,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
     # types.py imports this module at runtime for its result annotations.
-    from qdash.workflow.service._internal.types import TargetResultsMap
+    from qdash.workflow.execution.call_types import TargetResultsMap
 
     MetricExtractor = Callable[[dict[str, Any]], dict[str, float]]
 
@@ -319,7 +319,7 @@ def build_one_qubit_result(
     """Build a typed result from strategy output (stage -> qid -> target result).
 
     ``raw_results`` is normally a
-    :data:`~qdash.workflow.service._internal.types.StageResultsMap`; a stage or target
+    :data:`~qdash.workflow.service.types.StageResultsMap`; a stage or target
     value that is not a dict is skipped.
     """
     result = OneQubitResult(step_id=step_id)

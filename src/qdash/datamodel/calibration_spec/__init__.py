@@ -84,6 +84,7 @@ from qdash.datamodel.calibration_spec.spec import (
     validate_step_chain,
 )
 from qdash.datamodel.calibration_spec.steps import (
+    HARDWARE_BATCH_MODES,
     BringUpStep,
     CalibrationSpecStep,
     ConfigureAllStep,
@@ -103,6 +104,7 @@ __all__ = [
     "BRINGUP_TASKS",
     "CONFIGURE_ALL_CALL",
     "FORMER_ONE_QUBIT_METRICS",
+    "HARDWARE_BATCH_MODES",
     "INITIAL_CONTEXT_KEYS",
     "REMOVED_STEP_TYPES",
     "SPEC_V3_CHANGES",

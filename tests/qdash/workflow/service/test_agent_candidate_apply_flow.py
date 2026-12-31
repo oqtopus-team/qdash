@@ -9,7 +9,7 @@ from qdash.dbmodel.calibration.agent_session import AgentCandidateCommitDocument
 from qdash.plugin_sdk import VerifiedParamsUpdater
 from qdash.repository.plugin_services import ensure_server_services
 from qdash.workflow.backends.adapters import backend_params_updater
-from qdash.workflow.service._internal.flows import agent_candidate_apply_flow
+from qdash.workflow.service.flows import agent_candidate_apply_flow
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
 

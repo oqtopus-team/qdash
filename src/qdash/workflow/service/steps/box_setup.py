@@ -15,7 +15,7 @@ from qdash.workflow.service.targets import MuxTargets
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_call import TaskCall
-    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
+    from qdash.workflow.execution.barriers.step_runtime import StepRuntime
     from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
 

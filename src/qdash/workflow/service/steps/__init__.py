@@ -1,32 +1,16 @@
-"""Runtime step classes: the worker's implementation of calibration steps.
+"""Runtime step classes: the worker's implementation of built-in calibration steps.
 
-Write calibrations with the step definitions of :mod:`qdash.calibration`; the
-worker converts each definition into the runtime step here, through the same
-calibration spec the SDK sends, so both run alike.
+Write calibrations with the step definitions of :mod:`qdash.calibration`
+(``OneQubit``, ``TwoQubit``, ``BringUp``, ``ConfigureAll``, ``FilterByStatus``,
+``FilterByMetric``, ``GenerateCRSchedule``) and :class:`~qdash.calibration.TaskCall`
+entries, or submit a :class:`~qdash.datamodel.calibration_spec.CalibrationSpec`.
+``qdash.workflow.service.spec_conversion`` maps each spec step onto its runtime class
+here so scripts, saved flows, and API runs execute identically.
 
-This module is the advanced, worker-only layer. A custom step subclasses
-:class:`CalibrationStep` or :class:`TransformStep`, declares the context keys
-it ``requires`` and ``provides``, and is passed to
-``qdash.workflow.CalibrationSession.run`` among the definitions. Such a step
-cannot be sent from the SDK, and the execution preview cannot read it, but it
-runs. Saved flows that build these runtime classes directly keep running.
-
-Example:
-    from qdash.calibration import FilterByStatus, MuxTargets, OneQubit, TaskCall
-    from qdash.workflow import CalibrationSession
-    from qdash.workflow.service.steps import CalibrationStep
-
-    class MyStep(CalibrationStep):
-        ...
-
-    session.run(
-        targets=MuxTargets([0, 1]),
-        steps=[
-            OneQubit(tasks=[TaskCall(name="CheckRabi")]),
-            MyStep(),
-            FilterByStatus(step="one_qubit"),
-        ],
-    )
+Custom ``Step`` subclasses are rejected by ``CalibrationSession.run`` because they have
+no declarative spec to lower. Extend calibration behavior through the plugin SDK
+(:mod:`qdash.plugin_sdk`): add custom tasks as ``BaseTask`` subclasses and custom target
+selection or ordering as ``TargetPlanner`` plugins.
 """
 
 # Base classes

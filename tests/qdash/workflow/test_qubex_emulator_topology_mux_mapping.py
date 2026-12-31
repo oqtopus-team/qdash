@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
     from fastapi.testclient import TestClient
 
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PUBLIC_TOPOLOGIES = REPO_ROOT / "config" / "domain" / "topologies"
@@ -128,8 +128,8 @@ def _fake_chip(client: TestClient, topology_id: str, *, size: int = 16) -> None:
 
 
 def _session() -> CalibrationRuntime:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
-    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.execution.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
     return CalibrationRuntime(
         RuntimeSettings(
@@ -146,8 +146,8 @@ def _session() -> CalibrationRuntime:
 def _run_spec(targets: dict[str, Any], step: dict[str, Any]) -> Any:
     """Run a spec of ``step`` on ``targets`` as Workflow Core V2 runs it."""
     from qdash.datamodel.calibration_spec import CalibrationSpec
-    from qdash.workflow.service._internal.execution.spec_runner import run_spec_steps
-    from qdash.workflow.service._internal.spec_builder import build_steps, build_targets
+    from qdash.workflow.service.spec_conversion import build_steps, build_targets
+    from qdash.workflow.service.spec_runner import run_spec_steps
 
     spec = CalibrationSpec.model_validate({"spec_version": 3, "targets": targets, "steps": [step]})
     return run_spec_steps(_session(), spec, build_targets(spec), build_steps(spec))

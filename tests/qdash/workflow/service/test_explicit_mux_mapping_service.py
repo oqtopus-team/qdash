@@ -10,14 +10,14 @@ import pytest
 
 from qdash.common.execution_resources import ExecutionResourceScope
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.workflow.service._internal.execution.mux_execution import (
+from qdash.workflow.execution.barriers.mux_execution import (
     is_mux_representative,
     should_skip_task_for_qid,
 )
 from qdash.workflow.service.targets import AllMuxTargets, MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 GROUPS = {9: ["0", "17", "5", "2"], 4: ["12", "3", "30", "7"]}
 
@@ -110,7 +110,7 @@ def test_qubit_targets_outside_the_topology_fail() -> None:
 
 
 def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
-    from qdash.workflow.service._internal.run_resources import plan_run_resources
+    from qdash.workflow.service.spec_conversion import plan_run_resources
     from qdash.workflow.service.steps import ConfigureAll
 
     mapping = _mapping()
@@ -127,7 +127,7 @@ def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
         return ExecutionResourceScope(chip_id, (f"p{len(calls)}",))
 
     with patch(
-        "qdash.workflow.service._internal.run_resources.resolve_execution_resource_scope",
+        "qdash.workflow.service.spec_conversion.resolve_execution_resource_scope",
         scope,
     ):
         planned = plan_run_resources(
@@ -143,7 +143,7 @@ def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
 
 
 def test_pipeline_plan_reserves_the_chip_for_unresolvable_targets() -> None:
-    from qdash.workflow.service._internal.run_resources import plan_run_resources
+    from qdash.workflow.service.spec_conversion import plan_run_resources
 
     targets = MagicMock()
     targets.to_qids.side_effect = MuxMappingError("MUX 0 is not defined")
@@ -154,8 +154,8 @@ def test_pipeline_plan_reserves_the_chip_for_unresolvable_targets() -> None:
 
 
 def _session() -> CalibrationRuntime:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
-    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.execution.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
     return CalibrationRuntime(
         RuntimeSettings(
@@ -172,7 +172,7 @@ def test_calib_session_scope_claims_chip_when_topology_is_unusable() -> None:
     session = _session()
 
     with patch(
-        "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
+        "qdash.workflow.service.topology.resolve_chip_mux_mapping",
         side_effect=MuxMappingError("Topology 'gone' not found"),
     ):
         assert session.resource_scope({"qid": "0"}).exclusive
@@ -186,11 +186,11 @@ def test_calib_session_scope_uses_the_resolved_mapping() -> None:
 
     with (
         patch(
-            "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
+            "qdash.workflow.service.topology.resolve_chip_mux_mapping",
             return_value=mapping,
         ) as resolve,
         patch(
-            "qdash.workflow.service._internal.runtime.topology.resolve_execution_resource_scope",
+            "qdash.workflow.service.topology.resolve_execution_resource_scope",
             return_value=ExecutionResourceScope("chip-x", ("mux:9",)),
         ) as scope,
     ):

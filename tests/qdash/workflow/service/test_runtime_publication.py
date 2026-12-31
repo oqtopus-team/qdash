@@ -9,12 +9,12 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.plugin_sdk import ParamsUpdater, VerifiedParamsUpdater
-from qdash.workflow.service._internal.runtime.publication import (
+from qdash.workflow.service.github import GitHubPushConfig
+from qdash.workflow.service.publication import (
     PublicationContext,
     merge_task_result_calib_data_before_push,
     sync_backend_params_before_push,
 )
-from qdash.workflow.service.github import GitHubPushConfig
 from qdash_qubex.config.params_updater import resolve_param_yaml_file_names
 from tests.qdash.workflow.service.test_calib_session import MockExecutionRecord
 

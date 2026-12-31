@@ -88,9 +88,9 @@ def workers(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
     def forbidden(*_: Any, **__: Any) -> Any:
         raise AssertionError("manual rounds must not be scheduled automatically")
 
-    monkeypatch.setattr("qdash.workflow.service._internal.pair_planning.plan_pairs", forbidden)
+    monkeypatch.setattr("qdash.workflow.planning.pair_planning.plan_pairs", forbidden)
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.one_qubit_strategy.get_one_qubit_strategy",
+        "qdash.workflow.execution.barriers.one_qubit_strategy.get_one_qubit_strategy",
         forbidden,
     )
     return ran

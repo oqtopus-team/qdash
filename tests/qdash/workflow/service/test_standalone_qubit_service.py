@@ -10,7 +10,7 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.datamodel.task_call import StepCalls, TaskCall
-from qdash.workflow.service._internal.execution.mux_execution import should_skip_task_for_qid
+from qdash.workflow.execution.barriers.mux_execution import should_skip_task_for_qid
 from qdash.workflow.service.targets import (
     AllMuxTargets,
     AllQubitTargets,
@@ -19,7 +19,7 @@ from qdash.workflow.service.targets import (
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 GROUPS = {9: ["0", "17", "5", "2"], 4: ["12", "3"]}
 KNOWN = ["0", "1", "2", "3", "5", "6", "12", "17", "20"]
@@ -57,8 +57,8 @@ def _session(
     mapping: MuxMapping | None, backend_name: str = "qubex_emulator"
 ) -> CalibrationRuntime:
     """An owner runtime; ``None`` leaves the MUX mapping to be resolved on first use."""
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
-    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.execution.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
     return CalibrationRuntime(
         RuntimeSettings(
@@ -73,7 +73,7 @@ def _session(
 
 
 def test_runtime_topology_refuses_mux_tasks_on_standalone_before_running() -> None:
-    from qdash.workflow.service._internal.runtime.topology import RuntimeTopology
+    from qdash.workflow.service.topology import RuntimeTopology
 
     topology = RuntimeTopology(project_id="project-1", chip_id="chip-x", mux_mapping=_mapping())
 
@@ -96,7 +96,7 @@ def test_runtime_reserves_through_the_wiring_of_its_own_backend(
 
     A worker on a backend's own pool may not be able to import the default backend.
     """
-    from qdash.workflow.service._internal.runtime import topology as topology_module
+    from qdash.workflow.service import topology as topology_module
 
     requested: list[tuple[str, str | None]] = []
 
@@ -115,10 +115,10 @@ def test_worker_spec_rejects_owner_mapping_failure_before_worker_creation() -> N
     session.execution_id = "owner-execution"
     with (
         patch(
-            "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
+            "qdash.workflow.service.topology.resolve_chip_mux_mapping",
             side_effect=[MuxMappingError("Topology unavailable"), _no_mux_mapping()],
         ) as resolve_mapping,
-        patch("qdash.workflow.service._internal.runtime.runtime.WorkerSpec") as worker_spec,
+        patch("qdash.workflow.service.runtime.WorkerSpec") as worker_spec,
     ):
         with pytest.raises(MuxMappingError, match="Topology unavailable"):
             session.worker_spec()
@@ -134,10 +134,10 @@ def test_owner_mapping_failure_is_final_for_late_worker_specs() -> None:
     session.execution_id = "owner-execution"
     with (
         patch(
-            "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
+            "qdash.workflow.service.topology.resolve_chip_mux_mapping",
             side_effect=[MuxMappingError("Topology unavailable"), _mapping()],
         ) as resolve_mapping,
-        patch("qdash.workflow.service._internal.runtime.runtime.WorkerSpec") as worker_spec,
+        patch("qdash.workflow.service.runtime.WorkerSpec") as worker_spec,
     ):
         # A non-qubex owner tolerates the failure by reserving the whole chip.
         assert session.resource_scope({"qid": "0"}).exclusive
@@ -156,7 +156,7 @@ def test_worker_spec_pins_the_owner_mapping() -> None:
     session = _session(_mapping())
     session.execution_id = "owner-execution"
     with patch(
-        "qdash.workflow.service._internal.runtime.topology.resolve_chip_mux_mapping",
+        "qdash.workflow.service.topology.resolve_chip_mux_mapping",
         side_effect=AssertionError("the owner's mapping is already resolved"),
     ):
         spec = session.worker_spec()
@@ -169,13 +169,13 @@ def test_workers_never_resolve_a_mapping_of_their_own() -> None:
     """A worker without its owner's mapping is refused before any backend exists."""
     from pydantic import ValidationError
 
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
-    from qdash.workflow.service._internal.settings import (
+    from qdash.workflow.execution.settings import (
         GitHubPolicy,
         RuntimeSettings,
         WorkerLease,
         WorkerSpec,
     )
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
     settings = RuntimeSettings(
         username="alice",
@@ -410,7 +410,7 @@ def test_qubit_targets_pass_standalone_qubits_to_the_strategy() -> None:
     strategy.execute.return_value = {}
 
     with patch(
-        "qdash.workflow.service._internal.execution.one_qubit_strategy.get_one_qubit_strategy",
+        "qdash.workflow.execution.barriers.one_qubit_strategy.get_one_qubit_strategy",
         return_value=strategy,
     ):
         _execute_scheduled_one_qubit(
@@ -432,7 +432,7 @@ def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
     import yaml
 
     from qdash.workflow.execution import OneQubitScheduler
-    from qdash.workflow.service._internal.execution.one_qubit_strategy import (
+    from qdash.workflow.execution.barriers.one_qubit_strategy import (
         OneQubitConfig,
         OneQubitParallelByMuxStrategy,
     )
@@ -464,11 +464,11 @@ def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
     strategy = OneQubitParallelByMuxStrategy()
     with (
         patch(
-            "qdash.workflow.service._internal.execution.one_qubit_strategy.OneQubitScheduler",
+            "qdash.workflow.execution.barriers.one_qubit_strategy.OneQubitScheduler",
             partial(OneQubitScheduler, wiring_config_path=str(wiring)),
         ),
         patch(
-            "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
+            "qdash.workflow.execution.barriers.one_qubit_strategy.run_mux_calibrations_parallel",
             run,
         ),
     ):
@@ -506,7 +506,7 @@ def test_bring_up_refuses_standalone_qubit_targets() -> None:
 
 
 def test_pipeline_plan_reserves_the_chip_for_standalone_targets() -> None:
-    from qdash.workflow.service._internal.run_resources import plan_run_resources
+    from qdash.workflow.service.spec_conversion import plan_run_resources
 
     planned = plan_run_resources("chip-x", QubitTargets(["6"]), [], mux_mapping=_no_mux_mapping())
 
@@ -514,9 +514,7 @@ def test_pipeline_plan_reserves_the_chip_for_standalone_targets() -> None:
 
 
 def test_mux_task_on_a_standalone_qubit_fails_only_that_call() -> None:
-    from qdash.workflow.service._internal.execution.mux_execution import (
-        execute_single_qubit_with_session,
-    )
+    from qdash.workflow.execution.barriers.mux_execution import execute_single_qubit_with_session
 
     session = MagicMock(backend_name="qubex_emulator", mux_mapping=_mapping())
     session.execute_task.return_value = {"task_id": "t-1"}
@@ -548,7 +546,7 @@ def test_mux_selection_follows_task_metadata_not_the_task_name(
 ) -> None:
     """Any system task declaring a ``mux_ids`` run parameter selects MUXes, as ConfigureAll does."""
     from qdash.workflow.calibtasks import loader
-    from qdash.workflow.service._internal.runtime.topology import RuntimeTopology
+    from qdash.workflow.service.topology import RuntimeTopology
 
     tasks = {
         "SetupBoxes": SimpleNamespace(task_type="system", run_spec={"mux_ids": object()}),
@@ -564,7 +562,7 @@ def test_mux_selection_follows_task_metadata_not_the_task_name(
 
 
 def test_configure_all_still_selects_muxes_on_qubex() -> None:
-    from qdash.workflow.service._internal.runtime.topology import RuntimeTopology
+    from qdash.workflow.service.topology import RuntimeTopology
 
     assert RuntimeTopology.selects_muxes("ConfigureAll", "qubex")
     assert not RuntimeTopology.selects_muxes("CheckRabi", "qubex")

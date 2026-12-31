@@ -111,7 +111,7 @@ mapping behavior. Keep stage and target ordering deterministic.
 The scheduler and ordering contracts live under `src/qdash/workflow/execution/scheduler/one_qubit/`;
 `grouping.py` holds the box classification, the module-conflict stage partition, and
 the port resources, box-atomic blocks and chunk packing of `parallel_batch`.
-`src/qdash/workflow/service/_internal/execution/one_qubit_strategy.py` maps modes to execution strategies.
+`src/qdash/workflow/execution/barriers/one_qubit_strategy.py` maps modes to execution strategies.
 
 Run `uv run pytest tests/qdash/workflow/execution/scheduler/test_one_qubit_scheduler.py` and the
 ordering tests after scheduling changes. Manual-round changes also need

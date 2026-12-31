@@ -43,6 +43,11 @@ untouched.
   workflow `Scheduler` (`qdash.workflow.core`) over isolated Dask workers. `BringUp`,
   `ConfigureAll`, `parallel_batch`, and `simultaneous_spectroscopy` continue to run as barrier
   stages.
+- **Flattened workflow package layout**: `qdash.workflow.service._internal` has been removed;
+  its modules now live in `qdash.workflow.planning` (`pair_planning`), `qdash.workflow.execution`
+  (`dask_cluster`, `barriers/`, `settings`, `call_types`, `failure_reports`, `memory_logging`,
+  `task_finalization`), and `qdash.workflow.service` (`spec_conversion`, `spec_runner`, `runtime`,
+  `runs`, `flows/`). `qdash.workflow.execution` has no imports from `qdash.workflow.service`.
 - **Workflow package structure (`core/`, `planning/`, `execution/`)**: The workflow internals are
   now split into a pure scheduling core (`qdash.workflow.core` with `Scheduler`,
   `ResourceTracker`, `ParamStore`, `DependencyTracker`, and zero runtime/Prefect/Dask/DB

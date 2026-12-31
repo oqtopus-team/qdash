@@ -11,7 +11,7 @@ from pydantic import TypeAdapter, ValidationError
 
 from qdash.datamodel.one_qubit_execution_mode import ONE_QUBIT_EXECUTION_MODES
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal.execution import one_qubit_strategy as strategy_module
+from qdash.workflow.execution.barriers import one_qubit_strategy as strategy_module
 from qdash.workflow.service.steps import (
     BringUp,
     ConfigureAll,
@@ -24,7 +24,7 @@ from tests.qdash.workflow.template_modules import import_template
 
 if TYPE_CHECKING:
     from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 # Names used before the rename; they are no longer accepted anywhere.
 REMOVED = ["synchronized", "scheduled", "serial"]

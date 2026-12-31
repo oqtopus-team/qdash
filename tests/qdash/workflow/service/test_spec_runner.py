@@ -38,30 +38,15 @@ from qdash.repository.inmemory.execution import InMemoryExecutionRepository
 from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
 from qdash.repository.task_result_history import TaskGraphRow
 from qdash.workflow.backends import registry as backend_registry
+from qdash.workflow.execution import dask_cluster as dask_runner
 from qdash.workflow.execution.dask_executor import WorkerResources
 from qdash.workflow.execution.record.record import ExecutionRecord
 from qdash.workflow.execution.segment_runner import TARGET_PLAN_NOTE_KEY
 from qdash.workflow.execution.session import HistoryTaskResultProvider
+from qdash.workflow.execution.settings import GitHubPolicy, RuntimeSettings, WorkerLease, WorkerSpec
 from qdash.workflow.execution.task.context import TaskRunContext
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
-from qdash.workflow.service._internal import run_identity, runs
-from qdash.workflow.service._internal.execution import dask_runner
-from qdash.workflow.service._internal.execution.spec_runner import (
-    NOTE_RUNTIME_KEY,
-    NOTE_SEGMENT_KEY,
-    SpecRunOptions,
-    run_spec_steps,
-)
-from qdash.workflow.service._internal.execution.step_records import calibration_plan
-from qdash.workflow.service._internal.execution.worker_factory import RuntimeWorkerFactory
-from qdash.workflow.service._internal.runtime import CalibrationRuntime, RuntimeRepositories
-from qdash.workflow.service._internal.settings import (
-    GitHubPolicy,
-    RuntimeSettings,
-    WorkerLease,
-    WorkerSpec,
-)
-from qdash.workflow.service._internal.spec_builder import build_steps, build_targets
+from qdash.workflow.service import run_identity, runs
 from qdash.workflow.service.calibration_session import CalibrationSession
 from qdash.workflow.service.results import (
     FilterResult,
@@ -69,7 +54,17 @@ from qdash.workflow.service.results import (
     TwoQubitResult,
     normalize_metric_value,
 )
+from qdash.workflow.service.runtime import CalibrationRuntime, RuntimeRepositories
+from qdash.workflow.service.spec_conversion import build_steps, build_targets
+from qdash.workflow.service.spec_runner import (
+    NOTE_RUNTIME_KEY,
+    NOTE_SEGMENT_KEY,
+    SpecRunOptions,
+    calibration_plan,
+    run_spec_steps,
+)
 from qdash.workflow.service.steps import ConfigureAll
+from qdash.workflow.service.worker_factory import RuntimeWorkerFactory
 
 from ..context_helpers import grant_all_contexts
 from ..core.fakes import FREQ, CheckAmplitude, CheckFreq, FakeBackend, FakeTask
@@ -98,7 +93,7 @@ BACKEND = "specparity"
 QUBITS = ["0", "1", "2", "3"]
 RISING = {qid: 5.0 + int(qid) / 10 for qid in QUBITS}
 """Frequencies rising with the qubit ID: a CR runs from qubit i to i + 1."""
-LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
+LIFECYCLE = "qdash.workflow.service.execution_lifecycle"
 IDENTITY = {NOTE_SESSION_KEY: "session-1", NOTE_RUN_KEY: "run-1"}
 TOPOLOGY = TopologyView(
     qubits=tuple(QUBITS),
@@ -365,7 +360,7 @@ def lab(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Lab]:
     monkeypatch.setattr(f"{LIFECYCLE}.ExecutionRunner", partial(InMemoryRunner, found))
     monkeypatch.setattr(f"{LIFECYCLE}.GitHubIntegration", MockGitHubIntegration)
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runtime.publication.GitHubIntegration",
+        "qdash.workflow.service.publication.GitHubIntegration",
         MockGitHubIntegration,
     )
     for collaborator in (
@@ -376,7 +371,7 @@ def lab(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Lab]:
     ):
         monkeypatch.setattr(f"{LIFECYCLE}.{collaborator}", lambda *args, **kwargs: None)
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runtime.execution_config.ExecutionRecord",
+        "qdash.workflow.execution.config.ExecutionRecord",
         SimpleNamespace(
             create=lambda **kwargs: ExecutionRecord.create(**kwargs, repository=found.executions)
         ),
@@ -717,7 +712,7 @@ def test_a_listed_pair_the_chip_does_not_record_in_that_direction_is_refused(
 ) -> None:
     """Planning sees each coupling both ways, but a listed pair runs as written: 1-0 is no
     coupling of a chip that records only 0-1, and the run stops before it reserves."""
-    from qdash.workflow.service._internal import round_checks
+    from qdash.workflow.service import round_checks
 
     monkeypatch.setattr(round_checks, "chip_coupling_ids", lambda project, chip: {"0-1", "2-3"})
     options = {"topology": ONE_WAY} if source == "topology" else {"topology": None}
@@ -793,7 +788,7 @@ def test_a_cr_schedule_s_groups_and_cap_hold_for_the_two_qubit_step_after_it(
     """GenerateCRSchedule(max_parallel_ops=1) puts each pair in a group of its own: the
     automatic two-qubit step after it runs them group after group, never together."""
     from qdash.plugin_sdk import TargetPlan
-    from qdash.workflow.service._internal import pair_planning
+    from qdash.workflow.planning import pair_planning
 
     monkeypatch.setattr(
         pair_planning,
@@ -845,7 +840,7 @@ def test_a_two_qubit_step_runs_the_pairs_v1_would(
     expected: list[str],
 ) -> None:
     from qdash.plugin_sdk import TargetPlan
-    from qdash.workflow.service._internal import pair_planning
+    from qdash.workflow.planning import pair_planning
 
     # The barrier's planner picks one pair against the default direction.
     monkeypatch.setattr(
@@ -869,7 +864,7 @@ def test_a_two_qubit_step_runs_the_pairs_v1_would(
 
 def test_custom_runtime_steps_are_refused() -> None:
     from qdash.datamodel.task_call import TaskCall
-    from qdash.workflow.service._internal.execution.spec_runner import spec_of_steps
+    from qdash.workflow.service.spec_conversion import spec_of_steps
     from qdash.workflow.service.steps import OneQubit as RuntimeOneQubit
     from qdash.workflow.service.targets import QubitTargets
 
@@ -890,7 +885,7 @@ def open_contexts(monkeypatch: pytest.MonkeyPatch) -> None:
 def _session_run(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict[str, Any]]:
     """``CalibrationSession.run`` of a short spec, on the lab."""
     from qdash.calibration import FilterByStatus, OneQubit, QubitTargets, TaskCall, TwoQubit
-    from qdash.workflow.service._internal import flow_targets
+    from qdash.workflow.service import flow_targets
 
     open_contexts(monkeypatch)
     calls: dict[str, Any] = {}
@@ -976,7 +971,7 @@ def test_a_custom_runtime_step_is_refused_before_anything_runs(
 def _run_flow(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     from unittest.mock import MagicMock
 
-    from qdash.workflow.service._internal.flows import calibration_run_flow
+    from qdash.workflow.service.flows import calibration_run_flow
 
     captured: dict[str, Any] = {}
     monkeypatch.setattr(calibration_run_flow, "get_run_logger", MagicMock)
@@ -1062,7 +1057,7 @@ def test_a_worker_factory_refuses_qubits_its_owner_did_not_reserve(
     lab: Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from qdash.common.execution_resources import ExecutionResourceScope
-    from qdash.workflow.service._internal.settings import ReservationScope
+    from qdash.workflow.execution.settings import ReservationScope
 
     spec = worker_spec()
     # The owner reserved another chip: none of this run's qubits is covered.
@@ -1903,3 +1898,104 @@ def test_a_skipped_read_never_skips_or_fakes_the_next_step_s_overwrite_as_in_v1(
     edges = graph_edges(lab, segment)
     assert edges[("fine", "after")] == 4
     assert edges[("amp", "fine")] == 3 and edges[("trigger", "fine")] == 1
+
+
+def test_failed_spec_graph_build_does_not_leak_run_active_or_suppress_lock_release(
+    lab: Lab,
+) -> None:
+    """When ``spec.logical_graph()`` raises during ``_SpecRun`` construction, ``runtime.run_active``
+    must remain ``False`` so hardware reservation release is never suppressed."""
+    from qdash.common.execution_resources import ExecutionResourceScope
+    from qdash.datamodel.calibration_spec import OneQubitStep
+    from qdash.datamodel.task_call import TaskCall
+    from qdash.workflow.service.steps import OneQubit
+
+    spec = CalibrationSpec.model_validate(
+        {
+            "spec_version": 3,
+            "targets": {"qids": QUBITS},
+            "steps": [
+                {"type": "OneQubit", "step_id": "first", "tasks": [{"name": "CheckFreq"}]},
+                {"type": "OneQubit", "step_id": "second", "tasks": [{"name": "CheckFreq"}]},
+            ],
+        }
+    )
+    # Mutate spec to introduce duplicate step_id with matching runtime steps so _SpecRun fails.
+    second = spec.steps[1]
+    assert isinstance(second, OneQubitStep)
+    second.step_id = "first"
+    steps = [
+        OneQubit(step_id="first", tasks=[TaskCall(name="CheckFreq")]),
+        OneQubit(step_id="first", tasks=[TaskCall(name="CheckFreq")]),
+    ]
+    runtime = lab.runtime()
+    # Acquire a lock beforehand to verify release_lock_if_acquired is not suppressed afterward.
+    runtime.acquire_resource_scope(
+        ExecutionResourceScope(chip_id=CHIP, resources=("qubit:0",), exclusive=False)
+    )
+    assert lab.lock.locked is True
+
+    with pytest.raises(ValueError, match="reuses step_id 'first'"):
+        run_spec_steps(runtime, spec, build_targets(spec), steps, options=lab.options())
+
+    assert runtime.run_active is False
+    runtime.release_lock_if_acquired()
+    assert lab.lock.locked is False
+
+
+def test_run_spec_steps_rejects_mismatched_or_duplicate_runtime_step_ids_before_approval_or_lock(
+    lab: Lab,
+) -> None:
+    """Direct callers passing runtime steps with duplicate or mismatched ``step_id`` fail
+    before the approval callback runs or any hardware lock is acquired."""
+    from qdash.datamodel.task_call import TaskCall
+    from qdash.workflow.service.plan_approval import ApprovedPlanCheck
+    from qdash.workflow.service.steps import OneQubit
+
+    spec = CalibrationSpec.model_validate(
+        {
+            "spec_version": 3,
+            "targets": {"qids": QUBITS},
+            "steps": [
+                {"type": "OneQubit", "step_id": "first", "tasks": [{"name": "CheckFreq"}]},
+                {"type": "OneQubit", "step_id": "second", "tasks": [{"name": "CheckFreq"}]},
+            ],
+        }
+    )
+    duplicate_steps = [
+        OneQubit(step_id="first", tasks=[TaskCall(name="CheckFreq")]),
+        OneQubit(step_id="first", tasks=[TaskCall(name="CheckFreq")]),
+    ]
+    approval_calls: list[dict[str, Any]] = []
+
+    class RecordingApproval(ApprovedPlanCheck):
+        def __init__(self) -> None:
+            pass
+
+        @override
+        def __call__(
+            self,
+            *,
+            targets: Any,
+            qids: Any,
+            steps: Any,
+            default_run_parameters: dict[str, Any],
+            task_parameters: dict[str, Any],
+        ) -> None:
+            approval_calls.append({"targets": targets, "qids": qids, "steps": steps})
+
+    runtime = lab.runtime()
+    with pytest.raises(ValueError, match=r"step 2 has step_id 'second'.*'first'"):
+        run_spec_steps(
+            runtime,
+            spec,
+            build_targets(spec),
+            duplicate_steps,
+            approved_plan=RecordingApproval(),
+            options=lab.options(),
+        )
+
+    assert approval_calls == []
+    assert lab.lock.try_lock_calls == []
+    assert lab.lock.locked is False
+    assert runtime.run_active is False

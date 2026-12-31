@@ -3,7 +3,7 @@
 This module stays in ``qdash.repository`` on purpose. Both the API
 (``qdash.api.services.execution_reconciliation`` and
 ``qdash.api.services.execution.cancellation``) and the workflow
-(``qdash.workflow.service._internal.lifecycle``) call it, and it writes
+(``qdash.workflow.service.lifecycle``) call it, and it writes
 directly to the execution history, task result history, and execution lock
 collections. Moving it under ``qdash.api.services`` or
 ``qdash.workflow.service`` would make one of those packages import the other,

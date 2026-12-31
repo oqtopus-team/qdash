@@ -815,8 +815,8 @@ def _member_history_failure(kind: str) -> Exception:
 
 @pytest.mark.parametrize("kind", ["too_large", "invalid", "group"])
 def test_a_member_history_failure_after_the_batch_measured_is_never_retried(kind: str) -> None:
+    from qdash.workflow.execution.task.errors import aborts_batch_retry
     from qdash.workflow.execution.task.types import TaskPersistenceError
-    from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
 
     task_runner = _task_runner(MuxMapping.legacy())
     tasks: dict[str, MagicMock] = {}

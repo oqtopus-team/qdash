@@ -1213,3 +1213,52 @@ def test_a_reused_plan_runs_only_the_couplings_its_step_is_given() -> None:
     assert reasons["4-5"] == "step 'cr' planned it, but it is not among the step's targets"
     # The preview is what runs.
     assert [op.sites[0] for op in step_ops(segment, "zx")] == ["0-1", "2-3"]
+
+
+def test_stale_graph_for_mutated_spec_is_not_reused_by_planning_or_lowering() -> None:
+    """Passing a stale ``LogicalWorkflowGraph`` for a mutated ``spec`` never trusts the stale
+    graph: valid mutations plan/lower with the updated spec, and invalid mutations fail."""
+    spec = six_qubits_spec(
+        {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "CheckFreq"}]},
+        cr("cr"),
+    )
+    stale_graph = spec.logical_graph()
+    planning = six_qubit_planning()
+
+    # Valid mutation: rename step_id and update targets lookup.
+    second = spec.steps[1]
+    assert isinstance(second, TwoQubitStep)
+    second.step_id = "cr_renamed"
+    targets = {"freq": list(SIX), "cr": ["0-1"], "cr_renamed": ["4-5"]}
+
+    plans = plan_spec_targets(
+        spec, planning=planning, step_targets=targets, task_registry=TASKS, graph=stale_graph
+    )
+    assert set(plans) == {"freq", "cr_renamed"}
+    assert plans["cr_renamed"].selected_targets == ("4-5",)
+
+    [segment] = lower_calibration_spec(
+        spec,
+        step_targets=targets,
+        task_registry=TASKS,
+        planning=planning,
+        graph=stale_graph,
+    )
+    assert isinstance(segment, CalibrationSegment)
+    assert [node.key for node in segment.steps] == ["freq", "cr_renamed"]
+    assert [op.sites[0] for op in step_ops(segment, "cr_renamed")] == ["4-5"]
+
+    # Invalid mutation: duplicate step_id must be rejected even with the stale graph passed.
+    second.step_id = "freq"
+    with pytest.raises(ValueError, match="reuses step_id 'freq'"):
+        plan_spec_targets(
+            spec, planning=planning, step_targets=targets, task_registry=TASKS, graph=stale_graph
+        )
+    with pytest.raises(ValueError, match="reuses step_id 'freq'"):
+        lower_calibration_spec(
+            spec,
+            step_targets=targets,
+            task_registry=TASKS,
+            planning=planning,
+            graph=stale_graph,
+        )

@@ -31,6 +31,7 @@ from qdash.calibration.targets import ordered_rounds
 
 __all__ = [
     "DEFAULT_MAX_PARALLEL_OPS",
+    "HARDWARE_BATCH_MODES",
     "STEP_ID_PATTERN",
     "BringUp",
     "CalibrationStepDefinition",
@@ -48,7 +49,8 @@ __all__ = [
 
 STEP_ID_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 SCHEDULER_PATTERN = r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
-_HARDWARE_BATCH_MODES = frozenset({"parallel_batch", "simultaneous_spectroscopy"})
+HARDWARE_BATCH_MODES: frozenset[str] = frozenset({"parallel_batch", "simultaneous_spectroscopy"})
+"""One-qubit execution modes that batch the hardware themselves."""
 
 OneQubitExecutionMode = Literal[
     "parallel_by_round",
@@ -144,7 +146,7 @@ def _check_scheduling(step: Any) -> None:
         problems.append("batch=true runs targets together, execution_mode 'sequential' one by one")
     if step.batch is True and manual:
         problems.append("batch=true would regroup the rounds, which run as written")
-    if step.batch is False and mode in _HARDWARE_BATCH_MODES:
+    if step.batch is False and mode in HARDWARE_BATCH_MODES:
         problems.append(f"batch=false contradicts execution_mode {mode!r}, which batches")
     if manual and (step.scheduler is not None or step.scheduler_options is not None):
         problems.append("a scheduler plans the targets the rounds already fix")

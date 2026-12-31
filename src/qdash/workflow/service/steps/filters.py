@@ -39,7 +39,7 @@ from qdash.workflow.service.results import (
 from qdash.workflow.service.steps.base import CandidateSnapshot, TransformStep
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
+    from qdash.workflow.execution.barriers.step_runtime import StepRuntime
     from qdash.workflow.service.steps.base import CalibrationStep
     from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target

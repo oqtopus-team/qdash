@@ -28,13 +28,13 @@ from qdash.datamodel.calibration_spec import (
 )
 from qdash.datamodel.step_record import step_keys
 from qdash.datamodel.task_call import normalize_calls
-from qdash.workflow.service._internal.spec_builder import build_step
+from qdash.workflow.service.spec_conversion import build_step
 from qdash.workflow.service.steps.base import Step
 from qdash.workflow.service.steps.one_qubit import OneQubit
 from qdash.workflow.service.steps.sequence import StepSequence, chain_item, plan_step_keys
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime_protocol import StepRuntime
+    from qdash.workflow.execution.barriers.step_runtime import StepRuntime
     from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
 
@@ -153,60 +153,53 @@ def test_continue_on_failure_follows_the_step() -> None:
     assert [node.continue_on_failure for node in spec.logical_graph().nodes] == [True, False]
 
 
-# Each case: steps, the problem kinds of the shared check, and a phrase of each side's error.
+# Each case: steps, the problem kinds of the shared check, and a phrase of the shared error.
 PARITY_CASES = {
     "duplicate step_id": (
         [ONE_QUBIT, ONE_QUBIT],
         ["duplicate_step_id"],
         "reuses step_id 'rabi'",
-        "Two steps use step_id 'rabi'",
     ),
     "filter without an earlier one-qubit step": (
         [{"type": "FilterByStatus"}, ONE_QUBIT],
         ["no_one_qubit_source"],
-        "but none runs before it",
         "but none runs before it",
     ),
     "filter reading an unknown step": (
         [ONE_QUBIT, {"type": "FilterByStatus", "step": "nope"}],
         ["unknown_step"],
         "references step 'nope', which is not an earlier step (rabi)",
-        "step 'nope' is not an earlier step (earlier: rabi)",
     ),
     "filter reading a later step": (
         [{"type": "BringUp"}, {"type": "FilterByStatus", "step": "rabi"}, ONE_QUBIT],
         ["unknown_step"],
         "references step 'rabi', which is not an earlier step (bringup)",
-        "step 'rabi' is not an earlier step (earlier: bringup)",
     ),
     "filter reading a step without qubit results": (
         [ONE_QUBIT, TWO_QUBIT, {"type": "FilterByStatus", "step": "two_qubit"}],
         ["no_qubit_result"],
         "a TwoQubit without qubit results",
-        "is a TwoQubit, which has no per-qubit result",
     ),
     "filter reading an unknown call": (
         [ONE_QUBIT, {"type": "FilterByStatus", "step": "rabi", "call_id": "other"}],
         ["unknown_call"],
         "references call 'other', which step 'rabi' does not run (coarse, fine)",
-        "step 'rabi' has no call 'other' (calls: coarse, fine)",
     ),
     "metric filter reading a metric the step does not derive": (
         [ONE_QUBIT, {"type": "FilterByMetric", "metric": "t1", "threshold": 1.0}],
         ["no_step_metric"],
         "whose step-level metrics are none",
-        "derives the metrics none",
     ),
 }
 
 
 @pytest.mark.parametrize(
-    ("steps", "kinds", "spec_error", "worker_error"),
+    ("steps", "kinds", "expected_error"),
     PARITY_CASES.values(),
     ids=PARITY_CASES.keys(),
 )
 def test_the_spec_and_the_worker_reject_a_chain_for_the_same_reason(
-    steps: list[dict[str, Any]], kinds: list[str], spec_error: str, worker_error: str
+    steps: list[dict[str, Any]], kinds: list[str], expected_error: str
 ) -> None:
     models = [STEPS.validate_python(step) for step in steps]
     runtime = [build_step(model) for model in models]
@@ -216,9 +209,9 @@ def test_the_spec_and_the_worker_reject_a_chain_for_the_same_reason(
 
     assert [p.kind for p in spec_check.problems] == kinds
     assert [p.kind for p in worker_check.problems] == kinds
-    with pytest.raises(ValidationError, match=re.escape(spec_error)):
+    with pytest.raises(ValidationError, match=re.escape(expected_error)):
         parse(steps)
-    with pytest.raises(ValueError, match=re.escape(worker_error)):
+    with pytest.raises(ValueError, match=re.escape(expected_error)):
         StepSequence(runtime)
 
 
@@ -231,7 +224,7 @@ def test_a_malformed_step_id_is_rejected_on_both_sides(bad_id: str) -> None:
     bad.step_id = bad_id
     # An explicit step_id is never replaced by the step's name.
     assert bad.resolved_step_id == bad_id
-    with pytest.raises(ValueError, match="must start with a lowercase letter"):
+    with pytest.raises(ValueError, match="starts with a lowercase letter"):
         StepSequence([bad])
     check = check_step_chain([StepChainItem(type="OneQubit", name="x", step_id=bad_id)])
     assert [p.kind for p in check.problems] == ["invalid_step_id"]
@@ -257,7 +250,7 @@ class NeedsBringUp(Step):
 
 
 def test_a_step_missing_what_it_requires_is_rejected() -> None:
-    with pytest.raises(ValueError, match=re.escape("Missing: {'bringup'}")):
+    with pytest.raises(ValueError, match=re.escape("needs bringup from an earlier step")):
         StepSequence([NeedsBringUp()])
     bringup = build_step(STEPS.validate_python({"type": "BringUp"}))
     StepSequence([bringup, NeedsBringUp()])
@@ -355,5 +348,5 @@ def test_an_empty_step_id_set_after_validation_is_never_replaced_by_the_name() -
     assert validate_step_chain(spec.steps) == [step_chain_error(problem)]
     with pytest.raises(ValueError, match="step 2 \\(OneQubit\\) has step_id ''"):
         spec.logical_graph()
-    with pytest.raises(ValueError, match="must start with a lowercase letter"):
+    with pytest.raises(ValueError, match="starts with a lowercase letter"):
         StepSequence([build_step(step) for step in spec.steps])

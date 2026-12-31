@@ -41,6 +41,8 @@ __all__ = [
     "resolve_backend_class_capability",
     "resource_wiring_path",
     "run_before_task_hook",
+    "synced_config_capability",
+    "synced_config_root",
     "to_execution_config_view",
 ]
 
@@ -135,6 +137,24 @@ def backend_config_sync(backend_cls: type[BaseBackend]) -> ConfigSyncCapability 
     if config_sync is None or config_sync.synced_config_root() is None:
         return None
     return config_sync
+
+
+def synced_config_capability(backend_name: str | None = None) -> ConfigSyncCapability | None:
+    """How ``backend_name`` syncs its configuration files with GitHub.
+
+    ``backend_name`` defaults to the deployment's default backend. Returns ``None``
+    when the backend syncs no configuration.
+    """
+    # Imported here because the registry imports this module.
+    from qdash.workflow.backends.registry import backend_class
+
+    return backend_config_sync(backend_class(backend_name))
+
+
+def synced_config_root(backend_name: str | None = None) -> Path | None:
+    """The configuration repository checkout ``backend_name`` syncs, or ``None`` without one."""
+    config_sync = synced_config_capability(backend_name)
+    return None if config_sync is None else config_sync.synced_config_root()
 
 
 def resource_wiring_path(chip_id: str, backend_name: str | None = None) -> Path | None:

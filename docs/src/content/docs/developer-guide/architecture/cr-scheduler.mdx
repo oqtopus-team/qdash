@@ -65,7 +65,7 @@ Backends and plugins register custom planners through `TargetPlannerSpec` in
 ## Source and Tests
 
 - `plugins/qdash-qubex/src/qdash_qubex/schedulers/cr.py` (`QubexCRTargetPlanner`, registered as `qubex-cr`)
-- `src/qdash/workflow/service/_internal/pair_planning.py` (`topology_view`, `chip_couplings`)
+- `src/qdash/workflow/planning/pair_planning.py` (`topology_view`, `chip_couplings`)
 - `src/qdash/workflow/core/scheduler.py` (`Scheduler`, `step_caps`) and `src/qdash/workflow/core/resources.py` (`ResourceTracker`)
 
 Run `mise exec -- uv run pytest tests/qdash/workflow/core/ tests/qdash/workflow/service/test_pair_planning.py plugins/qdash-qubex/tests/` after changes.

@@ -17,16 +17,15 @@ from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.datamodel.flow_targets import FlowTargetOverride
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal import round_checks
-from qdash.workflow.service._internal.flow_targets import override_run
-from qdash.workflow.service._internal.run_resources import plan_run_resources
-from qdash.workflow.service._internal.spec_builder import build_steps
+from qdash.workflow.service import round_checks
+from qdash.workflow.service.flow_targets import override_run
+from qdash.workflow.service.spec_conversion import build_steps, plan_run_resources
 from qdash.workflow.service.steps import FilterByStatus, OneQubit, TwoQubit
 from qdash.workflow.service.steps.sequence import StepContext
 from qdash.workflow.service.targets import QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 RABI = [TaskCall(name="CheckRabi")]
 CR = [TaskCall(name="CheckCrossResonance")]
@@ -253,7 +252,7 @@ def test_manual_rounds_are_part_of_the_hardware_reservation(
         return ExecutionResourceScope(chip_id, tuple(f"q{q}" for q in parameters["qids"]))
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.run_resources.resolve_execution_resource_scope",
+        "qdash.workflow.service.spec_conversion.resolve_execution_resource_scope",
         scope,
     )
     steps = [

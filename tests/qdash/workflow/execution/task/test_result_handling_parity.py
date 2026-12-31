@@ -538,7 +538,7 @@ def test_batch_persistence_failure_outranks_an_earlier_unexpected_error(
 ) -> None:
     from pymongo.errors import OperationFailure
 
-    from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
+    from qdash.workflow.execution.task.errors import aborts_batch_retry
 
     harness = _Harness(monkeypatch, ["0", "1", "2"])
     write = harness.db.apply_parameters
@@ -571,7 +571,7 @@ def test_batch_persistence_failure_outranks_an_earlier_unexpected_error(
 def test_active_error_after_the_measurement_forbids_a_retry_only_when_cleanup_failed(
     monkeypatch: pytest.MonkeyPatch, history_fails: bool
 ) -> None:
-    from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
+    from qdash.workflow.execution.task.errors import aborts_batch_retry
 
     harness = _Harness(monkeypatch, ["0", "1"])
     if history_fails:
@@ -601,7 +601,7 @@ def test_active_error_after_the_measurement_forbids_a_retry_only_when_cleanup_fa
 def test_qid_postprocess_error_with_a_failed_cleanup_raises_a_persistence_error(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
+    from qdash.workflow.execution.task.errors import aborts_batch_retry
 
     harness = _Harness(monkeypatch, ["0", "1"])
     _fail_history_for(harness, "1")
@@ -697,7 +697,7 @@ def test_mux_member_persistence_failure_keeps_the_saved_representative(
 ) -> None:
     from pymongo.errors import OperationFailure
 
-    from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
+    from qdash.workflow.execution.task.errors import aborts_batch_retry
 
     harness = _mux_harness(monkeypatch)
     _fail_db_save_for(harness, "1")
@@ -718,7 +718,7 @@ def test_mux_member_persistence_failure_keeps_the_saved_representative(
 def test_batch_mux_member_persistence_failure_still_postprocesses_later_muxes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
+    from qdash.workflow.execution.task.errors import aborts_batch_retry
 
     qids = ["0", "1", "2", "4", "5", "6"]
     harness = _Harness(

@@ -25,6 +25,8 @@ from typing_extensions import override
 from qdash.common.mux_mapping import canonical_qid
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
 from qdash.repository.initialize import initialize_repository
+from qdash.workflow import execution
+from qdash.workflow.planning import pair_planning
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -44,11 +46,9 @@ def _scheduled_coupling_ids(
 
     This returns every pair the planner selects; steps filter them later. The planner is
     the default of ``backend_name``, or of the default backend if None (``qubex-cr`` for
-    Qubex); see :func:`qdash.workflow.service._internal.pair_planning.plan_pairs`.
+    Qubex); see :func:`qdash.workflow.planning.pair_planning.plan_pairs`.
     """
-    from qdash.workflow.service._internal.pair_planning import plan_pairs
-
-    plan = plan_pairs(
+    plan = pair_planning.plan_pairs(
         chip_id=chip_id,
         project_id=project_id,
         backend_name=backend_name,
@@ -155,9 +155,7 @@ class MuxTargets(Target):
         backend_name: str | None = None,
     ) -> list[str]:
         """Resolve MUX IDs to qubit IDs using the MUX mapping and wiring."""
-        from qdash.workflow.execution import OneQubitScheduler
-
-        scheduler = OneQubitScheduler(
+        scheduler = execution.OneQubitScheduler(
             chip_id=chip_id, mux_mapping=mux_mapping, backend_name=backend_name
         )
         schedule = scheduler.generate_from_mux(

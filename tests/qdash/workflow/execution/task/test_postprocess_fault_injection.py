@@ -55,11 +55,8 @@ from qdash.workflow.execution.task.results.result_saver import (
 from qdash.workflow.execution.task.runner import TaskRunner
 from qdash.workflow.execution.task.state import TaskState
 from qdash.workflow.execution.task.types import TaskExecutionError, TaskExecutionResult
-from qdash.workflow.service._internal.runtime.publication import (
-    PublicationContext,
-    sync_backend_params_before_push,
-)
 from qdash.workflow.service.github import GitHubPushConfig
+from qdash.workflow.service.publication import PublicationContext, sync_backend_params_before_push
 from tests.qdash.workflow.execution.task.batch_fakes import MethodBatchRunner
 
 if TYPE_CHECKING:

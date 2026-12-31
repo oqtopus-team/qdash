@@ -1,7 +1,7 @@
 """Two-qubit calibration with auto-generated schedule from candidate qubits.
 
 This template takes a list of candidate qubit IDs; the ``qubex-cr`` target planner
-selects and orients the CR pairs among them, and Workflow Core V2 schedules and runs
+selects and orients the CR pairs among them, and the workflow engine schedules and runs
 the 2-qubit calibration on them.
 
 The CR direction is determined by the checkerboard pattern:

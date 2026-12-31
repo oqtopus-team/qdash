@@ -644,7 +644,7 @@ class DaskBatchExecutor:
 
     Every batch is submitted with ``pure=False``, so Dask never serves a cached result for
     a measurement; the client's cluster must allow no task failures (as
-    :func:`~qdash.workflow.service._internal.execution.dask_runner.dask_client` sets it up),
+    :func:`~qdash.workflow.execution.dask_cluster.dask_client` sets it up),
     so a batch whose worker died is never run again. Fences live in ``fence_dir``, a
     directory every worker process of the host can reach.
     """

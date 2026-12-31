@@ -13,21 +13,21 @@ import yaml
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.execution.scheduler.one_qubit.scheduler import OneQubitScheduler
-from qdash.workflow.service._internal.execution import (
+from qdash.workflow.execution.barriers import (
     mux_execution,
-    one_qubit_stage_runner,
     one_qubit_strategy,
 )
-from qdash.workflow.service._internal.execution.mux_execution import (
+from qdash.workflow.execution.barriers import one_qubit_strategy as one_qubit_stage_runner
+from qdash.workflow.execution.barriers.mux_execution import (
     execute_mux_chunk_with_session,
     execute_mux_qubits_with_session,
     parallel_batch_target_problems,
 )
-from qdash.workflow.service._internal.execution.one_qubit_strategy import (
+from qdash.workflow.execution.barriers.one_qubit_strategy import (
     OneQubitConfig,
     OneQubitParallelBatchStrategy,
 )
+from qdash.workflow.execution.scheduler.one_qubit.scheduler import OneQubitScheduler
 from qdash.workflow.service.results import OneQubitResult
 from qdash.workflow.service.steps import bringup
 from qdash.workflow.service.steps.bringup import BringUp
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from qdash.datamodel.one_qubit_execution_mode import OneQubitStepExecutionMode
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 
 def _quel3_mux(mux_id: int, box: str, base: int) -> dict[str, Any]:
@@ -370,7 +370,7 @@ def test_a_one_qubit_worker_cap_needs_parallel_batch(mode: OneQubitStepExecution
 
 def test_a_one_qubit_spec_step_keeps_its_worker_cap() -> None:
     from qdash.datamodel.calibration_spec import OneQubitStep
-    from qdash.workflow.service._internal.spec_builder import build_step
+    from qdash.workflow.service.spec_conversion import build_step
     from qdash.workflow.service.steps.one_qubit import OneQubit
 
     spec = OneQubitStep.model_validate(

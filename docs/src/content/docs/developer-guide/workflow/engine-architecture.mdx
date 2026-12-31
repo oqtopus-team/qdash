@@ -24,7 +24,7 @@ The engine executes and records tasks; the service layer owns calibration runs a
 From the outside in, a run flows through `CalibrationRuntime` → `ExecutionRunner` → `TaskRunner`,
 with `ExecutionState` and `TaskState` holding in-memory state at the execution and task levels:
 
-- `CalibrationRuntime` (`service/_internal/runtime/runtime.py`) runs the step sequence. It reserves
+- `CalibrationRuntime` (`service/runtime.py`) runs the step sequence. It reserves
   hardware (the lock) once, lends the Execution and reservation to workers, decides how each
   Execution ends, and publishes chip history and GitHub results when an owned Execution completes.
 - `ExecutionRunner` (`execution/runner.py`) runs inside one Execution. The runtime creates one for
@@ -45,8 +45,8 @@ Read a calibration run from the outside in along this path:
 1. `CalibrationSession.run()` (`src/qdash/workflow/service/calibration_session.py`) converts
    `qdash.calibration` targets and steps into a version 3 `CalibrationSpec` (refusing custom
    `Step` subclasses and runtime-only steps), resolves launch names and defaults through
-   `src/qdash/workflow/service/_internal/runs.py`, and constructs an owner `CalibrationRuntime`.
-2. `spec_runner` (`src/qdash/workflow/service/_internal/execution/spec_runner.py`)
+   `src/qdash/workflow/service/runs.py`, and constructs an owner `CalibrationRuntime`.
+2. `spec_runner` (`src/qdash/workflow/service/spec_runner.py`)
    validates wiring, explicit directed pairs, and any approved plan, reserves the union of step
    hardware scopes once, and delegates execution to `run_spec()` (`src/qdash/workflow/execution/segment_runner.py`).
 3. `TargetPlanner` plugins (such as `qubex-cr` or `identity`) select and orient targets from
@@ -86,9 +86,9 @@ calibration run policy, backend integration, and task loading into six subpackag
 | Subpackage | Owns | Entry points |
 | --- | --- | --- |
 | `core/` | Pure scheduling state, resources, parameters, dependencies, plan, batch policy, and event-driven `Scheduler` (zero runtime/DB/Prefect/Dask imports) | `scheduler.py`, `operation.py`, `resources.py`, `parameters.py`, `dependencies.py`, `plan.py`, `policy.py`, `crosstalk.py` |
-| `planning/` | Spec lowering, segment graph construction, `TargetPlanner` registry, wiring conversion, and task parameter specs (no `execution/` imports) | `graph.py`, `lowering.py`, `registry.py`, `wiring.py`, `task_parameters.py` |
-| `execution/` | Execution session, shared batch runner/guards/freshness, Dask worker pool, Prefect batch observer, segment runner, `ExecutionRecord`, `TaskRunner`, and 1Q barrier scheduler | `session.py`, `batch_runner.py`, `guards.py`, `freshness.py`, `dask_executor.py`, `prefect_observer.py`, `segment_runner.py`, `record/record.py`, `task/runner.py`, `scheduler/one_qubit/` |
-| `service/` | Public workflow API (`CalibrationSession`, `@calibration_flow`, steps, targets) and `_internal/` spec runner, pair planning, reservations, and worker leases | `calibration_session.py`, `steps/`, `_internal/execution/spec_runner.py`, `_internal/runtime/runtime.py` |
+| `planning/` | Spec lowering, segment graph construction, `TargetPlanner` registry, pair planning, wiring conversion, and task parameter specs (no `execution/` imports) | `graph.py`, `lowering.py`, `registry.py`, `pair_planning.py`, `wiring.py`, `task_parameters.py` |
+| `execution/` | Execution session, shared batch runner/guards/freshness, Dask cluster/worker pool, Prefect batch observer, segment runner, `ExecutionRecord`, `TaskRunner`, barrier runners, and 1Q barrier scheduler | `session.py`, `batch_runner.py`, `guards.py`, `freshness.py`, `dask_executor.py`, `dask_cluster.py`, `prefect_observer.py`, `segment_runner.py`, `barriers/`, `record/record.py`, `task/runner.py`, `scheduler/one_qubit/` |
+| `service/` | Application layer: `CalibrationSession`, `@calibration_flow`, spec conversion, spec runner, runtime lifecycle, reservations, worker factories, steps, targets, and system flows | `calibration_session.py`, `spec_conversion.py`, `spec_runner.py`, `runtime.py`, `steps/`, `flows/` |
 | `backends/` | Backend registry, execution factory, capability adapters, and stored calibration reader | `registry.py`, `factory.py`, `adapters.py`, `calibration_data.py` |
 | `calibtasks/` | Lazy plugin task loader, `CALIB_TASKS_EXTRA_PATHS` extension loader, task instantiation, and raw-data helpers | `loader.py`, `extensions.py`, `instances.py`, `raw_data.py` |
 

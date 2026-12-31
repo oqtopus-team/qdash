@@ -30,9 +30,7 @@ def test_qubit_targets_plan_couplings_with_the_backend_planner() -> None:
         patch(
             "qdash.workflow.service.targets.resolve_chip_mux_mapping", return_value=mapping
         ) as resolve,
-        patch(
-            "qdash.workflow.service._internal.pair_planning.plan_pairs", return_value=plan
-        ) as plan_pairs,
+        patch("qdash.workflow.planning.pair_planning.plan_pairs", return_value=plan) as plan_pairs,
     ):
         result = QubitTargets(["0", "1"]).to_coupling_ids("chip-1", project_id="proj-1")
 
@@ -53,9 +51,7 @@ def test_mux_targets_plan_couplings_among_resolved_qids_on_given_mapping() -> No
 
     with (
         patch.object(MuxTargets, "to_qids", return_value=["0", "1", "2", "3"]) as to_qids,
-        patch(
-            "qdash.workflow.service._internal.pair_planning.plan_pairs", return_value=plan
-        ) as plan_pairs,
+        patch("qdash.workflow.planning.pair_planning.plan_pairs", return_value=plan) as plan_pairs,
     ):
         result = MuxTargets([0]).to_coupling_ids(
             "chip-1", project_id="proj-1", mux_mapping=mapping, backend_name="lab"

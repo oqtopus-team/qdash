@@ -21,6 +21,8 @@ from qdash.common.mux_mapping import MuxMappingError, canonical_qid
 from qdash.repository.initialize import initialize_repository
 from qdash.workflow.backends.adapters import backend_shared_resource
 from qdash.workflow.backends.factory import create_backend_for_execution
+from qdash.workflow.calibtasks.instances import generate_task_instances
+from qdash.workflow.execution.prefect_tasks import run_task_batch, run_task_for_qid
 from qdash.workflow.execution.record.record import ExecutionRecord
 from qdash.workflow.execution.run_results import (
     BatchTaskRunResults,
@@ -37,6 +39,7 @@ from qdash.workflow.execution.run_tracking import (
 )
 from qdash.workflow.execution.task.context import TaskRunContext
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.execution.task.results.provenance_recorder import ProvenanceRecorder
 from qdash.workflow.execution.task.state.lookup import ensure_planned_call
 from qdash.workflow.execution.task_run_context import build_task_run_context
 from qdash.workflow.planning.task_parameters import (
@@ -159,14 +162,9 @@ class ExecutionRunner:
 
     def _create_history_recorder(self) -> TaskHistoryRecorder:
         """Create a TaskHistoryRecorder, with provenance tracking when the config enables it."""
-        provenance_recorder = None
-        if self.config.enable_provenance_tracking:
-            from qdash.workflow.execution.task.results.provenance_recorder import (
-                ProvenanceRecorder,
-            )
-
-            provenance_recorder = ProvenanceRecorder()
-
+        provenance_recorder = (
+            ProvenanceRecorder() if self.config.enable_provenance_tracking else None
+        )
         return TaskHistoryRecorder(provenance_recorder=provenance_recorder)
 
     def initialize(self) -> None:
@@ -445,8 +443,6 @@ class ExecutionRunner:
         See :func:`~qdash.workflow.planning.task_parameters.resolve_task_instance_params`
         for the parameter precedence.
         """
-        from qdash.workflow.calibtasks.instances import generate_task_instances
-
         params = resolve_task_instance_params(
             task_name,
             self.config.backend_name,
@@ -535,8 +531,6 @@ class ExecutionRunner:
         qid: str,
     ) -> TaskRunContext:
         """Execute task via Prefect and return executed context."""
-        from qdash.workflow.execution.prefect_tasks import run_task_for_qid
-
         return self._invoke_prefect_task(run_task_for_qid, task_instance, exec_context, qid=qid)
 
     def _run_prefect_batch_task(
@@ -548,8 +542,6 @@ class ExecutionRunner:
         mux_fanout: Mapping[str, Sequence[str]] | None = None,
     ) -> TaskRunContext:
         """Execute a batch task via Prefect and return executed context."""
-        from qdash.workflow.execution.prefect_tasks import run_task_batch
-
         targets: dict[str, Any] = {"qids": qids}
         if mux_fanout is not None:
             targets["mux_fanout"] = {rep: list(members) for rep, members in mux_fanout.items()}

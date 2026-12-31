@@ -23,8 +23,7 @@ from qdash.workflow.planning.graph import (
     PlanningContext,
     lower_calibration_spec,
 )
-from qdash.workflow.service._internal.definitions import runtime_target, validated_steps
-from qdash.workflow.service._internal.execution.spec_runner import spec_of_steps
+from qdash.workflow.service.spec_conversion import spec_of_steps, validated_steps
 from qdash_qubex.backend import QubexBackend
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -89,9 +88,7 @@ def _lowered(monkeypatch: pytest.MonkeyPatch, name: str, kwargs: dict[str, Any])
     module = importlib.import_module(f"qdash_qubex.templates.{name}")
     install_fake_session(monkeypatch, module, fake_session_class())
     result = getattr(module, name)(username="alice", chip_id="chip", **kwargs)
-    spec = spec_of_steps(
-        runtime_target(result["definition_targets"]), validated_steps(result["definitions"])
-    )
+    spec = spec_of_steps(result["definition_targets"], validated_steps(result["definitions"]))
     registry = dict(backend_tasks("qubex"))
     segments = lower_calibration_spec(
         spec,

@@ -1,9 +1,11 @@
 """The runtime steps and the calibration runtime are in no import cycle, checked with ``ast``.
 
-Steps and their ``_internal`` helpers depend on the ``StepRuntime`` protocol in
-``_internal.runtime_protocol``, the runtime's lifecycle module on a private structural
-protocol of ``CalibrationRuntime`` defined in ``execution_lifecycle`` itself, and pipelines
-run from ``_internal.execution.spec_runner``, above both. The import graph covers every module under ``src/qdash/workflow``, so a cycle
+Steps and the step runtime's barriers depend on the ``StepRuntime`` protocol in
+``qdash.workflow.execution.barriers.step_runtime``, and pipelines run from
+``qdash.workflow.service.spec_runner``, above both. The runtime's lifecycle module
+(``execution_lifecycle``) annotates the ``CalibrationRuntime`` it receives under
+``TYPE_CHECKING``; that one typing-only edge (:data:`TYPING_ONLY_EDGES`) is the only one
+left out. The import graph covers every module under ``src/qdash/workflow``, so a cycle
 through an intermediate helper counts, and no strongly connected component of it may
 contain a module of the steps package, the runtime package or the plan approval module.
 Every import counts: imports under ``TYPE_CHECKING``, imports inside functions, relative
@@ -16,8 +18,8 @@ import ast
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from qdash.workflow.service._internal.runtime.runtime import CalibrationRuntime
-from qdash.workflow.service._internal.runtime_protocol import StepRuntime
+from qdash.workflow.execution.barriers.step_runtime import StepRuntime
+from qdash.workflow.service.runtime import CalibrationRuntime
 
 if TYPE_CHECKING:
     from collections.abc import Container, Iterator
@@ -28,9 +30,16 @@ WORKFLOW_ROOT = SRC_ROOT / "qdash" / "workflow"
 # Packages and modules that may share no import cycle with any module, each with its children.
 GUARDED_MODULES = (
     "qdash.workflow.service.steps",
-    "qdash.workflow.service._internal.runtime",
-    "qdash.workflow.service._internal.plan_approval",
+    "qdash.workflow.service.runtime",
+    "qdash.workflow.service.plan_approval",
 )
+
+
+TYPING_ONLY_EDGES = frozenset(
+    {("qdash.workflow.service.execution_lifecycle", "qdash.workflow.service.runtime")}
+)
+"""Edges a guarded cycle may use: the runtime calls its lifecycle functions, which only name
+the runtime's type."""
 
 
 def _module_name(path: Path) -> str:
@@ -157,22 +166,27 @@ def strongly_connected_components(graph: dict[str, set[str]]) -> list[list[str]]
     return components
 
 
-def import_cycles(sources: dict[str, tuple[str, bool]]) -> list[list[str]]:
-    """The strongly connected components of more than one module."""
-    return [
-        component
-        for component in strongly_connected_components(import_graph(sources))
-        if len(component) > 1
-    ]
+def import_cycles(
+    sources: dict[str, tuple[str, bool]], exempt: frozenset[tuple[str, str]] = frozenset()
+) -> list[list[str]]:
+    """The strongly connected components of more than one module, without the ``exempt``
+    ``(importer, imported)`` edges."""
+    graph = {
+        module: {target for target in targets if (module, target) not in exempt}
+        for module, targets in import_graph(sources).items()
+    }
+    return [component for component in strongly_connected_components(graph) if len(component) > 1]
 
 
 def guarded_cycles(
-    sources: dict[str, tuple[str, bool]], guarded: tuple[str, ...]
+    sources: dict[str, tuple[str, bool]],
+    guarded: tuple[str, ...],
+    exempt: frozenset[tuple[str, str]] = frozenset(),
 ) -> list[list[str]]:
     """The import cycles that contain a guarded module or one of its children."""
     return [
         component
-        for component in import_cycles(sources)
+        for component in import_cycles(sources, exempt)
         if any(_is_guarded(module, guarded) for module in component)
     ]
 
@@ -183,13 +197,34 @@ def test_steps_runtime_and_plan_approval_are_in_no_workflow_import_cycle() -> No
     assert {
         "qdash.workflow.service.steps",
         "qdash.workflow.service.steps.base",
-        "qdash.workflow.service._internal.runtime",
-        "qdash.workflow.service._internal.runtime.runtime",
-        "qdash.workflow.service._internal.plan_approval",
-        "qdash.workflow.service._internal.execution.spec_runner",
-        "qdash.workflow.service._internal.execution.parallel_tasks",
+        "qdash.workflow.service.runtime",
+        "qdash.workflow.service.plan_approval",
+        "qdash.workflow.service.spec_runner",
+        "qdash.workflow.execution.barriers.parallel_tasks",
     } <= set(sources), "the guarded modules moved; update GUARDED_MODULES"
-    assert guarded_cycles(sources, GUARDED_MODULES) == []
+    assert guarded_cycles(sources, GUARDED_MODULES, TYPING_ONLY_EDGES) == []
+    for importer, imported in TYPING_ONLY_EDGES:
+        source, _ = sources[importer]
+        assert _imports_only_for_typing(source, imported), (importer, imported)
+
+
+def _imports_only_for_typing(source: str, module: str) -> bool:
+    """Whether every import of ``module`` in ``source`` sits in an ``if TYPE_CHECKING:`` block."""
+    tree = ast.parse(source)
+    typing_only = {
+        id(node)
+        for block in ast.walk(tree)
+        if isinstance(block, ast.If)
+        and isinstance(block.test, ast.Name)
+        and block.test.id == "TYPE_CHECKING"
+        for node in block.body
+    }
+    imports = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, ast.ImportFrom) and node.module == module
+    ]
+    return bool(imports) and all(id(node) in typing_only for node in imports)
 
 
 def test_detector_finds_a_type_checking_cycle() -> None:

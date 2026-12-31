@@ -8,11 +8,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from qdash.workflow.service._internal import memory_logging
-from qdash.workflow.service._internal.memory_logging import (
-    log_memory_usage,
-    take_memory_snapshot,
-)
+from qdash.workflow.execution import memory_logging
+from qdash.workflow.execution.memory_logging import log_memory_usage, take_memory_snapshot
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -175,7 +172,7 @@ def test_log_memory_usage_never_raises(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_borrowed_session_logs_memory_around_the_round(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service._internal.runtime import runtime
+    from qdash.workflow.service import runtime
 
     events: list[str] = []
 

@@ -13,7 +13,7 @@ from qdash.api.lib.flow_metadata import declared_session_name
 from qdash.api.services.flow.validation import validate_flow_code
 from qdash.calibration import BringUp
 from qdash.datamodel.calibration_spec import BringUpStep
-from qdash.workflow.service._internal.spec_builder import build_step
+from qdash.workflow.service.spec_conversion import build_step
 from qdash.workflow.service.steps.bringup import BringUp as RuntimeBringUp
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -164,9 +164,7 @@ def test_bringupv3_is_listed_as_an_experimental_template() -> None:
 
 def test_bringupv3_batch_tasks_pass_the_parallel_batch_preflight() -> None:
     from qdash.datamodel.task_call import StepCalls, normalize_calls
-    from qdash.workflow.service._internal.execution.mux_execution import (
-        parallel_batch_preflight_problems,
-    )
+    from qdash.workflow.execution.barriers.mux_execution import parallel_batch_preflight_problems
 
     plan = StepCalls(
         step_id="bringup_batch",
@@ -191,7 +189,7 @@ def test_bringupv3_batch_step_runs_resonator_tasks_per_mux_and_qubit_tasks_per_q
     from unittest.mock import MagicMock
 
     from qdash.datamodel.task_call import StepCalls, normalize_calls
-    from qdash.workflow.service._internal.execution.mux_execution import cross_mux_batch_call_ids
+    from qdash.workflow.execution.barriers.mux_execution import cross_mux_batch_call_ids
 
     plan = StepCalls(
         step_id="bringup_batch",

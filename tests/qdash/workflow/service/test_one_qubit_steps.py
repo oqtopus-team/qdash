@@ -8,8 +8,8 @@ from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service.steps.one_qubit import OneQubit
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
     from qdash.workflow.service.results import OneQubitResult
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 
 def test_hardware_mode_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
@@ -24,7 +24,7 @@ def test_hardware_mode_qubit_targets_use_scheduled_strategy(monkeypatch) -> None
             return {"scheduled": {"1": {"status": "success"}, "4": {"status": "success"}}}
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.one_qubit_strategy.get_one_qubit_strategy",
+        "qdash.workflow.execution.barriers.one_qubit_strategy.get_one_qubit_strategy",
         lambda mode: FakeStrategy(),
     )
 
@@ -69,7 +69,7 @@ def test_hardware_mode_qubit_targets_keep_their_order(monkeypatch) -> None:
             return {"scheduled": {"2": {"status": "success"}, "5": {"status": "success"}}}
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.one_qubit_strategy.get_one_qubit_strategy",
+        "qdash.workflow.execution.barriers.one_qubit_strategy.get_one_qubit_strategy",
         lambda mode: FakeStrategy(),
     )
 

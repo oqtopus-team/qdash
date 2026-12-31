@@ -13,24 +13,16 @@ from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal.lifecycle import (
-    is_cancellation as _is_cancellation,
-)
-from qdash.workflow.service._internal.lifecycle import (
-    is_external_termination as _is_external_termination,
-)
-from qdash.workflow.service._internal.runtime import (
-    CalibrationRuntime,
-    RuntimeRepositories,
-    borrowed_session,
-)
-from qdash.workflow.service._internal.settings import (
+from qdash.workflow.execution.settings import (
     GitHubPolicy,
     ReservationScope,
     RuntimeSettings,
     WorkerLease,
     WorkerSpec,
 )
+from qdash.workflow.service.lifecycle import is_cancellation as _is_cancellation
+from qdash.workflow.service.lifecycle import is_external_termination as _is_external_termination
+from qdash.workflow.service.runtime import CalibrationRuntime, RuntimeRepositories, borrowed_session
 from qdash.workflow.service.steps import Step
 from qdash.workflow.service.targets import QubitTargets
 
@@ -45,7 +37,7 @@ TWO_QUBIT_CALLS = [
     TaskCall(name="CheckZX90"),
 ]
 
-LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
+LIFECYCLE = "qdash.workflow.service.execution_lifecycle"
 
 
 class MockExecutionRecord:
@@ -425,7 +417,7 @@ def mock_flow_session_deps(monkeypatch):
         MockGitHubIntegration,
     )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runtime.publication.GitHubIntegration",
+        "qdash.workflow.service.publication.GitHubIntegration",
         MockGitHubIntegration,
     )
     # Patch the repository imports where they are lazily imported in CalibrationRuntime
@@ -676,11 +668,11 @@ class TestCalibrationRuntimeInitialization:
             "qdash.common.config.loader.ConfigLoader.load_workflow", lambda: {"github": github}
         )
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.runtime.publication.GitHubIntegration.check_credentials",
+            "qdash.workflow.service.publication.GitHubIntegration.check_credentials",
             staticmethod(lambda: True),
         )
         monkeypatch.setattr(
-            "qdash.workflow.service._internal.runtime.publication.sync_backend_params_before_push",
+            "qdash.workflow.service.publication.sync_backend_params_before_push",
             lambda context, logger: context.push_config,
         )
 
@@ -763,7 +755,7 @@ class TestCalibrationRuntimeInitialization:
         self, mock_flow_session_deps, monkeypatch
     ):
         """A long-lived Dask worker collects each MUX round's garbage once its backend is gone."""
-        from qdash.workflow.service._internal.runtime import runtime as runtime_module
+        from qdash.workflow.service import runtime as runtime_module
 
         settings = _settings()
         spec = WorkerSpec(
@@ -893,7 +885,7 @@ class TestOwnedExecution:
 @pytest.mark.parametrize("custom", [BoomStep(), RaisingStep()], ids=["boom", "raising"])
 def test_a_custom_step_subclass_is_refused_before_a_run_starts(custom: Step) -> None:
     """A custom ``Step`` subclass has no spec to lower: every run refuses it."""
-    from qdash.workflow.service._internal.execution.spec_runner import spec_of_steps
+    from qdash.workflow.service.spec_conversion import spec_of_steps
 
     with pytest.raises(ValueError, match="Custom Step subclasses are no longer supported"):
         spec_of_steps(QubitTargets(["0"]), [custom])
@@ -904,8 +896,8 @@ def _run_spec(
 ) -> Any:
     """Run a spec of ``steps`` on ``targets`` as Workflow Core V2 runs it."""
     from qdash.datamodel.calibration_spec import CalibrationSpec
-    from qdash.workflow.service._internal.execution.spec_runner import run_spec_steps
-    from qdash.workflow.service._internal.spec_builder import build_steps, build_targets
+    from qdash.workflow.service.spec_conversion import build_steps, build_targets
+    from qdash.workflow.service.spec_runner import run_spec_steps
 
     spec = CalibrationSpec.model_validate({"spec_version": 3, "targets": targets, "steps": steps})
     return run_spec_steps(session, spec, build_targets(spec), build_steps(spec))
@@ -919,7 +911,7 @@ def run_execution_env(mock_flow_session_deps, monkeypatch):
     # Only the first claim adopts the API reservation; later steps mint their own IDs.
     claims = MagicMock(side_effect=["exec-reserved", *[None] * 9])
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.run_identity.read_flow_run_id_from_context",
+        "qdash.workflow.service.run_identity.read_flow_run_id_from_context",
         lambda: "flow-1",
     )
     monkeypatch.setattr(
@@ -1005,7 +997,7 @@ def run_execution_env(mock_flow_session_deps, monkeypatch):
             return self._close("cancelled")
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runtime.execution_config.ExecutionRecord",
+        "qdash.workflow.execution.config.ExecutionRecord",
         RecordingTransformExecution,
     )
     runtime_mocks = {"record_stage_result": MagicMock()}
@@ -1037,7 +1029,7 @@ def run_execution_env(mock_flow_session_deps, monkeypatch):
     scheduler.generate_rounds_from_mux.return_value = schedule
     scheduler.generate_simultaneous_spectroscopy_batches_from_mux.return_value = schedule
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.one_qubit_strategy.OneQubitScheduler",
+        "qdash.workflow.execution.barriers.one_qubit_strategy.OneQubitScheduler",
         lambda **kw: scheduler,
     )
     return SimpleNamespace(records=records, lock=lock, claims=claims, runtime=runtime_mocks)
@@ -1162,7 +1154,7 @@ def run_wiring(tmp_path, monkeypatch):
 
 
 def test_pipeline_plan_includes_later_configuration_and_target_pairs(run_wiring):
-    from qdash.workflow.service._internal.run_resources import plan_run_resources
+    from qdash.workflow.service.spec_conversion import plan_run_resources
     from qdash.workflow.service.steps import ConfigureAll, OneQubit, TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
 
@@ -1187,8 +1179,8 @@ def test_pipeline_plan_includes_later_configuration_and_target_pairs(run_wiring)
 def test_coupling_override_plans_only_the_selected_pairs(run_wiring):
     """Source pairs replaced by a pair override no longer reserve their qubits."""
     from qdash.datamodel.flow_targets import FlowTargetOverride
-    from qdash.workflow.service._internal.flow_targets import override_run
-    from qdash.workflow.service._internal.run_resources import plan_run_resources
+    from qdash.workflow.service.flow_targets import override_run
+    from qdash.workflow.service.spec_conversion import plan_run_resources
     from qdash.workflow.service.steps import TwoQubit
     from qdash.workflow.service.targets import CouplingTargets
 
@@ -1203,7 +1195,7 @@ def test_coupling_override_plans_only_the_selected_pairs(run_wiring):
 
 
 def test_unknown_step_plan_is_chip_exclusive(run_wiring):
-    from qdash.workflow.service._internal.run_resources import plan_run_resources
+    from qdash.workflow.service.spec_conversion import plan_run_resources
 
     scope = plan_run_resources("chip-1", QubitTargets(["0"]), [BoomStep()])
     assert scope.exclusive
@@ -1436,7 +1428,7 @@ def test_initialization_interrupt_releases_the_reservation(
 
 
 def _rerun_settings(**overrides: Any) -> RuntimeSettings:
-    from qdash.workflow.service._internal.settings import SnapshotSource
+    from qdash.workflow.execution.settings import SnapshotSource
 
     values: dict[str, Any] = {
         "flow_name": "rerun",

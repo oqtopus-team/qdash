@@ -44,7 +44,14 @@ Execution is organized into layers:
      in order, with barrier steps on the step runtime; ``run_spec`` lowers a spec with its
      steps' target plans and plans the later steps again after every barrier
 
-7. **Backend Abstraction** (``qdash.workflow.backends``)
+7. **Barriers and run plumbing** (barriers/, settings.py, dask_cluster.py, config.py)
+   - ``barriers/``: the steps the scheduler does not run itself (a MUX-level bring-up, the
+     hardware modes), on the step runtime and its worker processes
+   - ``settings``: the run settings and worker specs passed to worker processes;
+     ``dask_cluster``: the shared Dask clusters; ``failure_reports``,
+     ``task_finalization``, ``memory_logging``: what a run records and logs
+
+8. **Backend Abstraction** (``qdash.workflow.backends``)
    - Lives outside execution, which depends only on ``BaseBackend``
      and the backend factory
    - QubexBackend (real hardware) and QubexEmulatorBackend (simulation) load

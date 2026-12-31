@@ -278,6 +278,31 @@ def test_runtime_binaries_do_not_import_runtime_local() -> None:
     )
 
 
+def test_the_service_keeps_no_internal_package() -> None:
+    """`qdash.workflow.service._internal` is gone: the runtime plumbing lives in the layer it
+    belongs to (`planning`, `execution`, or `service` itself), not in a hidden package."""
+    assert not (SRC_ROOT / "qdash/workflow/service/_internal").exists()
+
+
+def test_workflow_execution_does_not_import_the_service() -> None:
+    """`qdash.workflow.execution`, its barriers included, never imports `qdash.workflow.service`.
+
+    The service runs the execution layer; the execution layer never reaches back. What it needs
+    from the service, the service supplies: a scheduled run's worker resources
+    (`service/worker_factory.py`) and a barrier worker's borrowed runtime (registered with
+    `execution.barriers.parallel_tasks.use_worker_session`).
+    """
+    violations = sorted(
+        _import_counts(["src/qdash/workflow/execution"], ["qdash.workflow.service"])
+    )
+
+    assert not violations, (
+        "The execution layer must not import the service. Move what both need into "
+        "`qdash.workflow.execution` (as `execution/settings.py` holds the run settings), or "
+        "let the service supply it:\n" + "\n".join(violations)
+    )
+
+
 def test_workflow_backends_do_not_import_calibtasks() -> None:
     """`qdash.workflow.backends` never imports `qdash.workflow.calibtasks`.
 

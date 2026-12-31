@@ -12,6 +12,23 @@ Targets and steps:
     (``MuxTargets``, ``OneQubit``, ``Step``, ...) are the worker's implementation;
     they remain for custom steps and saved flows that build them directly.
 
+Package map (everything but the names above is worker plumbing, not a public API):
+    - ``flows/``: the Prefect system flows (a calibration spec, a single task, an agent's
+      candidate apply)
+    - ``definitions``, ``spec_builder``: definitions and specs to runtime targets and steps
+    - ``runs``: the entry points every calibration goes through; ``spec_runner`` runs a
+      run's spec on the scheduler and its barriers, with ``worker_factory`` building the
+      worker processes' resources
+    - ``runtime``: ``CalibrationRuntime``, which owns one run's Executions, with
+      ``execution_lifecycle``, ``reservation``, ``topology`` and ``publication``
+    - ``plan_approval``, ``flow_targets``, ``run_identity``, ``run_resources``,
+      ``round_checks``: the checks and choices made before the first measurement
+    - ``lifecycle``, ``github``: Prefect terminal hooks, configuration pull and push
+
+    Calls go one way: ``service -> execution -> planning -> core``. The execution layer
+    (:mod:`qdash.workflow.execution`) never imports the service; the service supplies what
+    it needs (``worker_factory``, and the runtime a barrier's worker borrows).
+
 Example:
     from qdash.calibration import FilterByMetric, MuxTargets, OneQubit, TaskCall
     from qdash.workflow import CalibrationSession, calibration_flow, resolve_calib_context

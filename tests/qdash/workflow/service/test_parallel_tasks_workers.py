@@ -17,7 +17,8 @@ import pytest
 
 from qdash.calibration import OneQubit, QubitTargets, TaskCall
 from qdash.workflow import CalibrationSession
-from qdash.workflow.service._internal.execution import dask_runner, parallel_tasks
+from qdash.workflow.execution import dask_cluster as dask_runner
+from qdash.workflow.execution.barriers import parallel_tasks
 from tests.qdash.workflow.context_helpers import granted_context
 
 if TYPE_CHECKING:
@@ -363,11 +364,11 @@ def test_calibration_session_run_shares_one_cluster(
         return {}, SimpleNamespace(run_identity={}, run_execution_ids=[])
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runs.run_spec_calibration_with_runtime",
+        "qdash.workflow.service.runs.run_spec_calibration_with_runtime",
         run_spec_calibration_with_runtime,
     )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runs.load_flow_default_run_parameters",
+        "qdash.workflow.service.runs.load_flow_default_run_parameters",
         lambda project_id, flow_name: {},
     )
     session = CalibrationSession.from_context(granted_context(project_id="project-1"))
@@ -453,7 +454,7 @@ _AMBIENT_CLIENT_PROBE = textwrap.dedent(
 
     import distributed
 
-    from qdash.workflow.service._internal.execution import dask_runner
+    from qdash.workflow.execution import dask_cluster as dask_runner
 
 
     def in_process(**kwargs):
@@ -528,7 +529,7 @@ _UNSCOPED_AMBIENT_CLIENT_PROBE = textwrap.dedent(
 
     import distributed
 
-    from qdash.workflow.service._internal.execution import dask_runner
+    from qdash.workflow.execution import dask_cluster as dask_runner
 
 
     def in_process(**kwargs):

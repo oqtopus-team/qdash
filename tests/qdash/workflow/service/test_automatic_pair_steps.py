@@ -10,13 +10,13 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import TargetPlan
-from qdash.workflow.service._internal import pair_planning
+from qdash.workflow.planning import pair_planning
 from qdash.workflow.service.steps import GenerateCRSchedule
 from qdash.workflow.service.steps.sequence import StepContext
 from qdash.workflow.service.targets import CouplingTargets, QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 PAIRS = [("0", "1"), ("1", "0"), ("4", "5")]
 QUBITS = ["0", "1", "4", "5"]
@@ -35,7 +35,7 @@ def planned(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
     monkeypatch.setattr(pair_planning, "plan_pairs", plan_pairs)
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.round_checks.chip_coupling_ids",
+        "qdash.workflow.service.round_checks.chip_coupling_ids",
         lambda project_id, chip_id: set(CHIP_COUPLINGS),
     )
     monkeypatch.setattr(

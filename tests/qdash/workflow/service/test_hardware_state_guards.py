@@ -8,12 +8,13 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal.execution import dask_runner, parallel_tasks
-from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry, is_run_ending
-from qdash.workflow.service._internal.execution.call_runner import run_target_calls
+from qdash.workflow.execution import dask_cluster as dask_runner
+from qdash.workflow.execution.barriers import parallel_tasks
+from qdash.workflow.execution.barriers.call_runner import run_target_calls
+from qdash.workflow.execution.task.errors import aborts_batch_retry, is_run_ending
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 
 class HardwareStateUnknown(RuntimeError):
@@ -208,7 +209,9 @@ def test_a_replayed_hardware_task_fails_before_touching_the_hardware(
 ) -> None:
     sessions: list[list[str]] = []
 
-    def run_in_session(_worker: Any, qids: list[str], _body: Any) -> dict[str, Any]:
+    def run_in_session(
+        _worker: Any, qids: list[str], _body: Any, _open_session: Any = None
+    ) -> dict[str, Any]:
         sessions.append(qids)
         return {}
 

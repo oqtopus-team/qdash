@@ -8,15 +8,15 @@ import pytest
 from typing_extensions import override
 
 from qdash.datamodel.task_call import OnFailure, StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal.execution.call_runner import run_target_calls
-from qdash.workflow.service._internal.execution.mux_execution import (
+from qdash.workflow.execution.barriers.call_runner import run_target_calls
+from qdash.workflow.execution.barriers.mux_execution import (
     execute_mux_qubits_with_session,
     execute_single_qubit_with_session,
 )
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
-    from qdash.workflow.service._internal.types import CallResultDict, TargetCallSummaryDict
+    from qdash.workflow.execution.call_types import CallResultDict, TargetCallSummaryDict
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 
 class FakeLogger:

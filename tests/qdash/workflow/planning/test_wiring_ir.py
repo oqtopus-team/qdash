@@ -61,7 +61,7 @@ def test_ir_conflicts_match_the_existing_wiring_model() -> None:
 
 
 def test_cr_rounds_respect_module_conflicts_from_the_ir() -> None:
-    from qdash.workflow.service._internal.pair_planning import conflict_rounds
+    from qdash.workflow.planning.pair_planning import conflict_rounds
 
     rounds = conflict_rounds(
         ["0-1", "4-5", "8-9"],

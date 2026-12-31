@@ -17,6 +17,7 @@ from pydantic import (
     model_validator,
 )
 
+from qdash.calibration.steps import HARDWARE_BATCH_MODES
 from qdash.common.manual_rounds import mode_for_rounds, pair_rounds_for_mode, qubit_rounds_for_mode
 from qdash.datamodel.calibration_spec.defaults import STEP_ID_PATTERN, configure_all_call
 from qdash.datamodel.calibration_spec.targets import (
@@ -131,7 +132,6 @@ _TARGETS_FROM_DESCRIPTION = (
     "those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, "
     "scheduler_options and manual rounds."
 )
-_HARDWARE_BATCH_MODES = frozenset({"parallel_batch", "simultaneous_spectroscopy"})
 
 
 def _rounds_mean_manual(data: Any) -> Any:
@@ -162,7 +162,7 @@ def _check_scheduling(step: Any) -> Any:
         problems.append("batch=true runs targets together, execution_mode 'sequential' one by one")
     if step.batch is True and manual:
         problems.append("batch=true would regroup the rounds, which run as written")
-    if step.batch is False and mode in _HARDWARE_BATCH_MODES:
+    if step.batch is False and mode in HARDWARE_BATCH_MODES:
         problems.append(f"batch=false contradicts execution_mode {mode!r}, which batches")
     if manual and (step.scheduler is not None or step.scheduler_options is not None):
         problems.append("a scheduler plans the targets the rounds already fix")

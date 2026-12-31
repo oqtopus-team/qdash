@@ -20,14 +20,14 @@ from qdash.datamodel.calibration_plan import (
 )
 from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.datamodel.task_call import TaskCall, calls_json
-from qdash.workflow.service._internal.flows import calibration_run_flow
-from qdash.workflow.service._internal.plan_approval import (
+from qdash.workflow.service.flows import calibration_run_flow
+from qdash.workflow.service.plan_approval import (
     ApprovedPlanCheck,
     PlanApprovalMismatch,
     check_dispatched_plan,
     observed_review_steps,
 )
-from qdash.workflow.service._internal.spec_builder import build_steps, build_targets
+from qdash.workflow.service.spec_conversion import build_steps, build_targets
 from qdash.workflow.service.steps import BringUp
 from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fixtures
     IncrementingExecutionCounterRepository,
@@ -315,7 +315,7 @@ TRANSFORM_SPEC = CalibrationSpec.model_validate(
 @pytest.fixture
 def spec_runs(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     """The qubits of each V2 run that got past its checks; nothing runs."""
-    from qdash.workflow.service._internal.execution import spec_runner
+    from qdash.workflow.service import spec_runner
 
     started: list[list[str]] = []
 
@@ -347,7 +347,7 @@ def _owner(env: Any) -> Any:
 
 
 def _run_transform_spec(session: Any, approved_plan: ApprovedPlanCheck) -> Any:
-    from qdash.workflow.service._internal.execution.spec_runner import run_spec_steps
+    from qdash.workflow.service.spec_runner import run_spec_steps
 
     spec = TRANSFORM_SPEC
     return run_spec_steps(

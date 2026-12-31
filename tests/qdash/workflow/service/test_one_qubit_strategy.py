@@ -5,7 +5,7 @@ from typing import Any
 
 import pytest
 
-from qdash.workflow.service._internal.execution import one_qubit_strategy
+from qdash.workflow.execution.barriers import one_qubit_strategy
 
 
 @pytest.mark.parametrize(
