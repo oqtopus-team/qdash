@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import math
 import mimetypes
+import threading
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -16,6 +17,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 _PREVIEW_ROW_LIMIT = 50
+# The NetCDF C library is not thread-safe, and netCDF4 releases the GIL while calling it. FastAPI
+# runs the preview route in a thread pool, where two open files can crash the API process.
+_NETCDF_LOCK = threading.Lock()
 _PREVIEWABLE_EXTENSIONS = frozenset({"nc"})
 
 
@@ -99,7 +103,7 @@ def _axis_variables(
 
 def preview_netcdf(path: Path, limit: int = _PREVIEW_ROW_LIMIT) -> ArtifactPreviewResponse:
     """Read at most ``limit`` flattened values from a QDash/Qubex NetCDF file."""
-    with Dataset(path, mode="r") as dataset:
+    with _NETCDF_LOCK, Dataset(path, mode="r") as dataset:
         metadata = _json_metadata(dataset)
         variables = dataset.variables
         if not variables:
