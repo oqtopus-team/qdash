@@ -2,18 +2,19 @@ import { cleanup, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import { CalibrationRunOverview } from "@/features/calibration-session/CalibrationRunOverview";
-import { workflowOverviewFixture } from "@/features/execution/__tests__/workflowOverviewFixture";
+import {
+  failedBarrierOverviewFixture,
+  twoCallOverviewFixture,
+  workflowOverviewFixture,
+} from "@/features/execution/__tests__/workflowOverviewFixture";
 import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
 
 afterEach(cleanup);
 
-const renderOverview = () =>
+const renderOverview = (overview = workflowOverviewFixture()) =>
   renderWithRouter(
-    <CalibrationRunOverview
-      overview={workflowOverviewFixture()}
-      executionHref={(id) => `/execution/64Q/${id}`}
-    />,
+    <CalibrationRunOverview overview={overview} executionHref={(id) => `/execution/64Q/${id}`} />,
   );
 
 describe("CalibrationRunOverview", () => {
@@ -50,9 +51,28 @@ describe("CalibrationRunOverview", () => {
 
     const steps = within(running).getByRole("list", { name: "Steps of Segment 2" });
     const [coherence, rb] = within(steps).getAllByRole("listitem");
-    expect(coherence).toHaveTextContent("running");
+    expect(coherence).toHaveTextContent("8/12 tasks completed · 1 failed · 3 runningrunning");
     expect(rb).toHaveTextContent("not started");
     expect(schedule).toHaveTextContent("not started");
+  });
+
+  it("shows a barrier's own outcome, not that of the execution that completed around it", () => {
+    renderOverview(failedBarrierOverviewFixture());
+    const [configure] = screen.getAllByTestId("workflow-barrier");
+    expect(configure).toHaveTextContent("1/2 tasks completed · 1 failed");
+    expect(within(configure).getByText("failed")).toBeTruthy();
+    expect(within(configure).queryByText("completed")).toBeNull();
+  });
+
+  it("lists each call of a Python flow apart", async () => {
+    const { container } = renderOverview(twoCallOverviewFixture());
+    for (const call of ["call 1", "call 2"]) {
+      const list = screen.getByRole("list", { name: `Workflow, ${call}` });
+      expect(within(list).getByRole("list", { name: "Steps of Segment 1" })).toBeTruthy();
+      expect(within(list).getByTestId("workflow-barrier")).toHaveTextContent("3. filter_by_t1");
+    }
+    expect(container.textContent).not.toContain("call-1:");
+    await expectNoA11yViolations(container);
   });
 
   it("links each started segment to its execution, and none that has not started", () => {

@@ -12,6 +12,7 @@ import { setActiveProjectId } from "@/lib/auth/session";
 import type { ListTaskResultsParams } from "@/schemas";
 import { fakeMutate } from "@/test/mutation";
 import { renderAtRoute } from "@/test/router";
+import { stubVisibility } from "@/test/visibility";
 
 import { ExecutionDetailClient } from "../ExecutionClient";
 
@@ -21,6 +22,7 @@ import { type TaskFixture, graphOf, nodeIdOf } from "./executionGraphFixture";
 import { workflowOverviewFixture } from "./workflowOverviewFixture";
 
 const investigate = vi.fn();
+const scrollCard = stubVisibility();
 const cancel = vi.hoisted(() => vi.fn());
 let execution: Record<string, unknown> = {};
 /** Every task result of the execution; its graph and its result lists are derived from these. */
@@ -58,10 +60,11 @@ vi.mock("@/client/calibration-session/calibration-session", async (importOrigina
   useGetCalibrationSessionRun: (
     sessionId: string,
     runId: string,
+    params: unknown,
     options: { query: { enabled: boolean } },
   ) => {
     if (!options.query.enabled) return { data: undefined, isLoading: false, isError: false };
-    calibrationRun.requests.push([sessionId, runId]);
+    calibrationRun.requests.push([sessionId, runId, params]);
     const { answer } = calibrationRun;
     return { data: answer ? { data: answer } : undefined, isLoading: !answer, isError: false };
   },
@@ -228,7 +231,7 @@ describe("ExecutionDetailClient task graph", () => {
     await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
     expect(new Set(requests.execution.map(({ params }) => JSON.stringify(params)))).toEqual(
-      new Set(['{"include_tasks":false}']),
+      new Set(['{"include_tasks":false,"include_run_progress":false}']),
     );
     expect(requests.graph[0]).toEqual({ params: { include_qids: false }, refetchInterval: false });
     expect(dagProps[dagProps.length - 1]).toEqual({
@@ -532,7 +535,7 @@ describe("ExecutionDetailClient calibration session", () => {
       <ExecutionDetailClient chipId="64Q" executionId="exec-1" />,
       "project=lab-a&date=20261120",
     );
-    expect(calibrationRun.requests[0]).toEqual(["cs-1", "cpr-1"]);
+    expect(calibrationRun.requests[0]).toEqual(["cs-1", "cpr-1", { include_figures: false }]);
     const strip = screen.getByRole("navigation", { name: "Workflow of this run" });
     expect(strip).toHaveTextContent("Run cpr-1 · 2 of 5");
     expect(within(strip).getByRole("link", { name: /Segment 2/ })).toHaveAttribute(
@@ -740,6 +743,31 @@ describe("ExecutionDetailClient task topology filter", () => {
 
     expect(requests.lists.map(({ skip }) => skip)).toEqual([0, 500, 1000]);
     expect(view.dataset.tasks).toBe("1024");
+  });
+
+  it("reads no results until the card is on screen, and keeps them once it is not", async () => {
+    tasks = [run("t1-q0", "CheckT1", "0")];
+    execution = { name: "Daily run", status: "running", chip_id: "64Q", task: [] };
+    scrollCard(false);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    expect(screen.getByRole("heading", { name: "Task Topology" })).toBeTruthy();
+    expect(screen.queryByTestId("topology-occurrence")).toBeNull();
+    expect(requests.lists).toEqual([]);
+
+    scrollCard(true);
+    expect((await screen.findByTestId("topology-occurrence")).dataset.tasks).toBe("1");
+    expect(requests.lists).toHaveLength(1);
+
+    vi.useFakeTimers();
+    scrollCard(false);
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(requests.lists).toHaveLength(1);
+    expect(screen.getByTestId("topology-occurrence").dataset.tasks).toBe("1");
+
+    scrollCard(true);
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(requests.lists.length).toBeGreaterThan(1);
+    vi.useRealTimers();
   });
 
   it("draws one run at a time of a call that repeated on a target", async () => {

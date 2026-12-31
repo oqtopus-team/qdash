@@ -52,8 +52,12 @@ describe("QDashClient", () => {
     await api.getExecution("e-1", undefined, { headers });
     await api.getExecution("e-1", { include_tasks: false });
     await api.getExecution("e-1");
+    await api.getExecution("e-1", { include_run_progress: false });
+    await api.getCalibrationSessionRun("cs-1", "r-1", { headers, signal });
+    await api.getCalibrationSessionRun("cs-1", "r-1", { include_figures: false }, { headers });
 
     const base = "https://qdash.example/api/executions/e-1";
+    const run = "https://qdash.example/api/calibration-sessions/cs-1/runs/r-1";
     expect(requests.map(({ url }) => url)).toEqual([
       base,
       `${base}/graph`,
@@ -62,11 +66,17 @@ describe("QDashClient", () => {
       base,
       `${base}?include_tasks=false`,
       base,
+      `${base}?include_run_progress=false`,
+      run,
+      `${run}?include_figures=false`,
     ]);
     expect(requests.map((request) => request.headers.get("X-Trace"))).toEqual([
       ...Array.from({ length: 5 }, () => "trace-1"),
       null,
       null,
+      null,
+      "trace-1",
+      "trace-1",
     ]);
   });
 

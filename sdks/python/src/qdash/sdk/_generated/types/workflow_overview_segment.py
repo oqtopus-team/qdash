@@ -18,7 +18,16 @@ class WorkflowOverviewSegment(UniversalBaseModel):
     Every earlier segment ends before a barrier starts, and every later one waits for it.
     """
 
-    segment_id: str
+    segment_id: str = pydantic.Field()
+    """
+    Prefixed with "call-<n>:" when the run made several session.run() calls
+    """
+
+    call_index: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    1-based session.run() call it belongs to; null when the run made one
+    """
+
     kind: WorkflowOverviewSegmentKind
     barrier_reason: WorkflowOverviewSegmentBarrierReason = pydantic.Field()
     """

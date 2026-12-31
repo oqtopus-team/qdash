@@ -10,12 +10,12 @@ from .workflow_overview_segment import WorkflowOverviewSegment
 
 class WorkflowRunOverview(UniversalBaseModel):
     """
-    The planned workflow of one run, built from the exact spec the run was launched with.
+    The planned workflow of one run, built from the exact spec, or specs, it ran.
     """
 
     spec_digest: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Digest of the run's spec
+    Digest of the run's spec; null when it ran several
     """
 
     segments: typing.List[WorkflowOverviewSegment]

@@ -6,11 +6,11 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from qdash.api.schemas.execution import RunProgress, RunStepProgress
 from qdash.api.services.calibration_session.workflow_overview import build_workflow_overview
 from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.repository.task_result_history import TaskProgressRow
 
 if TYPE_CHECKING:
     from qdash.api.schemas.workflow_overview import WorkflowOverviewSegment, WorkflowRunOverview
@@ -76,8 +76,26 @@ def _segment_run(execution_id: str, status: str, *keys: str, **note: Any) -> Any
     return _execution(execution_id, status, step_key=keys[0], segment=segment, **note)
 
 
-def _overview(*args: Any, **kwargs: Any) -> WorkflowRunOverview:
-    overview = build_workflow_overview(*args, **kwargs)
+def _tasks(execution_id: str, **steps: str) -> dict[str, list[TaskProgressRow]]:
+    """Task results of one execution: each step's statuses, one target after another."""
+    return {
+        execution_id: [
+            TaskProgressRow(
+                task_id=f"{execution_id}-{step}-{qid}",
+                execution_id=execution_id,
+                name="CheckRabi",
+                qid=str(qid),
+                status=status,
+                invocation={"step_id": step, "call_id": "CheckRabi"},
+            )
+            for step, statuses in steps.items()
+            for qid, status in enumerate(statuses.split())
+        ]
+    }
+
+
+def _overview(spec: Any, executions: Any, tasks: Any = None, **kwargs: Any) -> WorkflowRunOverview:
+    overview = build_workflow_overview(spec, executions, tasks or {}, **kwargs)
     assert overview is not None
     return overview
 
@@ -221,37 +239,47 @@ def test_an_unreadable_target_plan_is_left_out(plan: object) -> None:
     assert segment.steps[0].target_plan is None
 
 
-def test_steps_keep_their_own_status_within_a_segment() -> None:
-    steps = [
-        RunStepProgress(index=2, name="rabi", key="rabi", status="completed", execution_id="e1"),
-        RunStepProgress(
-            index=3, name="coherence", key="coherence", status="pending", execution_id="e1"
-        ),
-    ]
-    progress = RunProgress(
-        name="night", flow_run_id="f", root_execution_id="e1", status="running", steps=steps
-    )
+def test_a_step_reads_only_its_own_tasks_and_never_the_segments_status() -> None:
     execution = _segment_run("e1", "running", "rabi", "coherence")
 
-    overview = _overview(_spec(), [execution], run_progress=progress)
+    segment = _overview(_spec(), [execution], _tasks("e1", rabi="completed failed")).segments[1]
 
-    assert [step.status for step in overview.segments[1].steps] == ["completed", "pending"]
-
-
-def test_progress_read_from_another_execution_is_ignored() -> None:
-    steps = [
-        RunStepProgress(
-            index=2, name="rabi", key="rabi", status="completed", execution_id="another-runs"
-        )
-    ]
-    progress = RunProgress(
-        name="night", flow_run_id="f", root_execution_id="e1", status="running", steps=steps
+    assert segment.status == "running"
+    rabi, coherence = segment.steps
+    assert (rabi.status, rabi.task_total, rabi.task_completed, rabi.task_failed) == (
+        "running",
+        2,
+        1,
+        1,
     )
-    execution = _segment_run("e1", "running", "rabi", "coherence")
+    assert (coherence.status, coherence.task_total) == ("pending", 0)
 
-    overview = _overview(_spec(), [execution], run_progress=progress)
+    execution.status = "failed"
+    segment = _overview(
+        _spec(), [execution], _tasks("e1", rabi="completed completed", coherence="failed")
+    ).segments[1]
+    assert [step.status for step in segment.steps] == ["completed", "failed"]
 
-    assert overview.segments[1].steps[0].status == "running"
+
+@pytest.mark.parametrize(
+    ("tasks", "expected"),
+    [
+        ("completed failed", "failed"),
+        ("completed cancelled", "cancelled"),
+        ("skipped skipped", "skipped"),
+        ("completed running", "failed"),
+    ],
+)
+def test_a_barrier_that_measures_reads_every_task_of_its_execution(
+    tasks: str, expected: str
+) -> None:
+    execution = _execution("e0", "completed", step_key="configure_all")
+
+    segment = _overview(_spec(), [execution], _tasks("e0", anything=tasks)).segments[0]
+
+    # The Execution completed, but its step did not.
+    assert segment.status == "completed"
+    assert (segment.steps[0].status, segment.steps[0].task_total) == (expected, 2)
 
 
 def test_an_ended_run_skipped_what_it_never_reached() -> None:
@@ -260,6 +288,7 @@ def test_an_ended_run_skipped_what_it_never_reached() -> None:
     overview = _overview(_spec(), [execution], ended=True)
 
     assert [s.status for s in overview.segments] == ["skipped", "failed", "skipped", "skipped"]
+    assert [step.status for step in overview.segments[1].steps] == ["skipped", "skipped"]
     assert overview.segments[3].steps[0].status == "skipped"
 
 
@@ -272,6 +301,7 @@ def test_the_row_created_at_dispatch_is_the_first_segments() -> None:
         ("e0", "scheduled"),
         (None, "pending"),
     ]
+    assert overview.segments[0].steps[0].status == "pending"
 
 
 def test_a_bring_up_that_ran_outside_a_segment_is_a_barrier() -> None:
@@ -298,7 +328,7 @@ def test_a_bring_up_that_ran_outside_a_segment_is_a_barrier() -> None:
     ids=["none", "empty", "older", "unknown step"],
 )
 def test_a_run_without_a_readable_spec_has_no_overview(spec: dict[str, Any] | None) -> None:
-    assert build_workflow_overview(spec, []) is None
+    assert build_workflow_overview(spec, [], {}) is None
 
 
 @pytest.mark.parametrize(
@@ -308,6 +338,88 @@ def test_a_run_recorded_before_segments_has_no_overview(note: dict[str, Any]) ->
     executions = [_execution("e1", "completed", **note)]
 
     assert (
-        build_workflow_overview(_spec(_one_qubit("rabi")), executions, first_execution_id="e1")
+        build_workflow_overview(_spec(_one_qubit("rabi")), executions, {}, first_execution_id="e1")
         is None
     )
+
+
+def _call(call_id: str, spec: dict[str, Any] | None = None) -> dict[str, Any]:
+    note: dict[str, Any] = {"workflow_call_id": call_id}
+    return note if spec is None else {**note, "workflow_spec": spec}
+
+
+def test_a_python_flows_one_call_reads_as_a_launched_run() -> None:
+    recorded = [
+        _execution("e0", "completed", step_key="configure_all", **_call("a", _spec())),
+        _segment_run("e1", "running", "rabi", "coherence", **_call("a")),
+    ]
+    launched = [
+        _execution("e0", "completed", step_key="configure_all"),
+        _segment_run("e1", "running", "rabi", "coherence"),
+    ]
+    tasks = _tasks("e1", rabi="completed running")
+
+    overview = _overview(None, recorded, tasks, backend_name="qubex")
+
+    assert overview == _overview(_spec(), launched, tasks, backend_name="qubex")
+    assert {segment.call_index for segment in overview.segments} == {None}
+
+
+def test_a_stored_spec_wins_over_the_recorded_one() -> None:
+    execution = _segment_run("e1", "running", "rabi", **_call("a", _spec(_one_qubit("other"))))
+
+    overview = _overview(_spec(_one_qubit("rabi")), [execution])
+
+    assert [step.key for segment in overview.segments for step in segment.steps] == ["rabi"]
+
+
+def test_every_call_of_a_python_flow_is_shown_apart() -> None:
+    first = _spec(_one_qubit("rabi"), _one_qubit("coherence", "CheckT1"), FILTER)
+    second = _spec(_one_qubit("rabi"), _one_qubit("late"))
+    executions = [
+        _segment_run("e1", "failed", "rabi", "coherence", **_call("b-first", first)),
+        # The second call repeats a step key and the first segment ID.
+        _segment_run("e2", "running", "rabi", "late", **_call("a-second", second)),
+    ]
+    tasks = {**_tasks("e1", rabi="completed", coherence="failed"), **_tasks("e2", rabi="running")}
+
+    overview = _overview(None, executions, tasks)
+
+    assert [
+        (s.call_index, s.segment_id, s.execution_id, [(x.key, x.status) for x in s.steps])
+        for s in overview.segments
+    ] == [
+        (
+            1,
+            "call-1:segment-1",
+            "e1",
+            [("call-1:rabi", "completed"), ("call-1:coherence", "failed")],
+        ),
+        # The first call returned without reaching its filter, though the run goes on.
+        (1, "call-1:filter_by_t1", None, [("call-1:filter_by_t1", "skipped")]),
+        (2, "call-2:segment-1", "e2", [("call-2:rabi", "running"), ("call-2:late", "pending")]),
+    ]
+    assert overview.spec_digest is None
+    keys = [step.key for segment in overview.segments for step in segment.steps]
+    assert len(keys) == len(set(keys))
+    # No edge says how the flow's own code led from one call to the next.
+    assert all(e.from_key.split(":")[0] == e.to_key.split(":")[0] for e in overview.edges)
+    assert ("call-2:rabi", "call-2:late") in [(e.from_key, e.to_key) for e in overview.edges]
+
+
+@pytest.mark.parametrize(
+    "notes",
+    [
+        [{}],
+        [_call("a")],
+        [_call("a", {"spec_version": 2, "steps": []})],
+        [_call("a", {"spec_version": 3}), {}],
+    ],
+    ids=["legacy", "no snapshot", "older spec", "a step of no call"],
+)
+def test_a_run_that_recorded_no_whole_plan_has_no_overview(notes: list[dict[str, Any]]) -> None:
+    executions = [
+        _segment_run(f"e{index}", "completed", "rabi", **note) for index, note in enumerate(notes)
+    ]
+
+    assert build_workflow_overview(None, executions, {}) is None

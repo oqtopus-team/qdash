@@ -7,6 +7,7 @@
  */
 import type { WorkflowOverviewSegmentBackendChange } from './workflowOverviewSegmentBackendChange';
 import type { WorkflowOverviewSegmentBarrierReason } from './workflowOverviewSegmentBarrierReason';
+import type { WorkflowOverviewSegmentCallIndex } from './workflowOverviewSegmentCallIndex';
 import type { WorkflowOverviewSegmentExecutionId } from './workflowOverviewSegmentExecutionId';
 import type { WorkflowOverviewSegmentFilterDelta } from './workflowOverviewSegmentFilterDelta';
 import type { WorkflowOverviewSegmentKind } from './workflowOverviewSegmentKind';
@@ -18,7 +19,10 @@ import type { WorkflowOverviewStep } from './workflowOverviewStep';
  * Every earlier segment ends before a barrier starts, and every later one waits for it.
  */
 export interface WorkflowOverviewSegment {
+  /** Prefixed with "call-<n>:" when the run made several session.run() calls */
   segment_id: string;
+  /** 1-based session.run() call it belongs to; null when the run made one */
+  call_index?: WorkflowOverviewSegmentCallIndex;
   kind: WorkflowOverviewSegmentKind;
   /** none for a calibration segment */
   barrier_reason: WorkflowOverviewSegmentBarrierReason;

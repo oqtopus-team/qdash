@@ -3,10 +3,10 @@
 import type * as QDashApi from "../index.js";
 
 /**
- * The planned workflow of one run, built from the exact spec the run was launched with.
+ * The planned workflow of one run, built from the exact spec, or specs, it ran.
  */
 export interface WorkflowRunOverview {
-    /** Digest of the run's spec */
+    /** Digest of the run's spec; null when it ran several */
     spec_digest?: (string | null) | undefined;
     segments: QDashApi.WorkflowOverviewSegment[];
     edges: QDashApi.WorkflowOverviewEdge[];

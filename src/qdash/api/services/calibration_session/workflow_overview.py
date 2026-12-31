@@ -1,8 +1,9 @@
 """The planned workflow of one calibration run, with the execution behind each segment.
 
-The plan comes only from the spec stored with the run and the logical graph built from it,
-never from a flow template, which may have changed since. What happened comes from the run's
-own executions. The segments follow the workflow engine's lowering: consecutive calibration
+The plan comes only from the spec the run ran and the logical graph built from it, never from
+a flow template, which may have changed since. A run launched through the API stores its spec;
+one a Python flow started records the spec of each of its ``session.run()`` calls on that
+call's first Execution. What happened comes from the run's own executions and their tasks. The segments follow the workflow engine's lowering: consecutive calibration
 steps form one segment, and a transform or hardware-mode step is a barrier of its own.
 """
 
@@ -23,7 +24,14 @@ from qdash.api.schemas.workflow_overview import (
     WorkflowOverviewStep,
     WorkflowRunOverview,
 )
-from qdash.api.services.execution.progress import segment_step_keys
+from qdash.api.services.execution.step_status import (
+    OPEN_STEP_STATUSES,
+    latest_attempts,
+    lone_step_status,
+    segment_step_keys,
+    segment_step_status,
+    task_counts,
+)
 from qdash.datamodel.calibration_spec import (
     HARDWARE_BATCH_MODES,
     BringUpStep,
@@ -33,13 +41,18 @@ from qdash.datamodel.calibration_spec import (
     step_calls,
 )
 from qdash.datamodel.calibration_spec.graph import build_logical_workflow_graph
-from qdash.datamodel.step_record import NOTE_STEP_KEY, read_transform_record
+from qdash.datamodel.step_record import (
+    NOTE_STEP_KEY,
+    NOTE_WORKFLOW_CALL_ID,
+    NOTE_WORKFLOW_SPEC,
+    read_transform_record,
+)
 
 if TYPE_CHECKING:
-    from qdash.api.schemas.execution import RunProgress
     from qdash.datamodel.calibration_spec import CalibrationSpecStep
     from qdash.datamodel.calibration_spec.graph import BarrierMode, LogicalStepNode
     from qdash.repository.execution_history import ExecutionHistoryRecord
+    from qdash.repository.task_result_history import TaskProgressRow
 
 # Execution note key of each step's target plan, by step key.
 _TARGET_PLAN_NOTE_KEY = "target_plan"
@@ -56,22 +69,125 @@ class _PlannedStep:
 def build_workflow_overview(
     spec: Mapping[str, Any] | None,
     executions: Sequence[ExecutionHistoryRecord],
+    task_rows: Mapping[str, Sequence[TaskProgressRow]],
     *,
     first_execution_id: str | None = None,
     backend_name: str = "",
-    run_progress: RunProgress | None = None,
     ended: bool = False,
 ) -> WorkflowRunOverview | None:
     """The workflow of the run launched with ``spec``, or None when it cannot be told.
 
-    That is a run without a stored spec, one whose spec this release no longer reads, and one
-    that ran each calibration step in an Execution of its own, before segments existed.
-    ``executions`` are the run's, oldest first. ``first_execution_id`` is the row created at
-    dispatch, which names no step until the flow adopts it. ``ended`` says that a step without
-    an Execution will never run.
+    Without ``spec`` the ones its executions recorded are read. None is for a run with
+    neither, one whose spec this release no longer reads, and one that ran each calibration
+    step in an Execution of its own, before segments existed. ``executions`` are the run's,
+    oldest first, and ``task_rows`` their task results by execution ID.
+    ``first_execution_id`` is the row created at dispatch, which names no step until the flow
+    adopts it. ``ended`` says that a step without an Execution will never run.
     """
-    if spec is None:
+    if spec is not None:
+        return _call_overview(
+            spec,
+            executions,
+            task_rows,
+            first_execution_id=first_execution_id,
+            backend_name=backend_name,
+            ended=ended,
+        )
+    calls = _recorded_calls(executions)
+    if not calls:
         return None
+    overviews: list[WorkflowRunOverview] = []
+    for position, (call_spec, call_executions) in enumerate(calls, start=1):
+        # A flow makes one call after another, so a call before the last has returned.
+        returned = position < len(calls) and not any(
+            execution.status in OPEN_STEP_STATUSES for execution in call_executions
+        )
+        overview = _call_overview(
+            call_spec,
+            call_executions,
+            task_rows,
+            first_execution_id=first_execution_id,
+            backend_name=backend_name,
+            ended=ended or returned,
+        )
+        if overview is None:
+            return None
+        overviews.append(overview)
+    return overviews[0] if len(overviews) == 1 else _combined(overviews)
+
+
+def _recorded_calls(
+    executions: Sequence[ExecutionHistoryRecord],
+) -> list[tuple[Mapping[str, Any], list[ExecutionHistoryRecord]]]:
+    """Each call's recorded spec with its executions, in the order the calls started.
+
+    Empty when any step cannot be placed in a call with a spec: part of a run is never shown
+    as all of it.
+    """
+    grouped: dict[str, list[ExecutionHistoryRecord]] = {}
+    for execution in executions:
+        call_id = (execution.note or {}).get(NOTE_WORKFLOW_CALL_ID)
+        if isinstance(call_id, str):
+            grouped.setdefault(call_id, []).append(execution)
+        elif _step_keys_of(execution):
+            return []
+    calls: list[tuple[Mapping[str, Any], list[ExecutionHistoryRecord]]] = []
+    for own in grouped.values():
+        spec = next(
+            (
+                recorded
+                for execution in own
+                if isinstance(recorded := (execution.note or {}).get(NOTE_WORKFLOW_SPEC), Mapping)
+            ),
+            None,
+        )
+        if spec is None:
+            return []
+        calls.append((spec, own))
+    return calls
+
+
+def _combined(overviews: Sequence[WorkflowRunOverview]) -> WorkflowRunOverview:
+    """Several calls of one run as one overview, each call's IDs prefixed with its number.
+
+    Calls may repeat step keys and always repeat segment IDs. No edge joins two calls: only
+    the flow's own code knows how one leads to the next.
+    """
+    segments: list[WorkflowOverviewSegment] = []
+    edges: list[WorkflowOverviewEdge] = []
+    for call, overview in enumerate(overviews, start=1):
+        prefix = f"call-{call}:"
+        segments += [
+            segment.model_copy(
+                update={
+                    "segment_id": prefix + segment.segment_id,
+                    "call_index": call,
+                    "steps": [
+                        step.model_copy(update={"key": prefix + step.key}) for step in segment.steps
+                    ],
+                }
+            )
+            for segment in overview.segments
+        ]
+        edges += [
+            edge.model_copy(
+                update={"from_key": prefix + edge.from_key, "to_key": prefix + edge.to_key}
+            )
+            for edge in overview.edges
+        ]
+    return WorkflowRunOverview(segments=segments, edges=edges)
+
+
+def _call_overview(
+    spec: Mapping[str, Any],
+    executions: Sequence[ExecutionHistoryRecord],
+    task_rows: Mapping[str, Sequence[TaskProgressRow]],
+    *,
+    first_execution_id: str | None,
+    backend_name: str,
+    ended: bool,
+) -> WorkflowRunOverview | None:
+    """The workflow of one ``spec`` and the executions that ran it, or None if unreadable."""
     try:
         parsed = CalibrationSpec.model_validate(spec)
         graph = build_logical_workflow_graph(parsed)
@@ -99,15 +215,8 @@ def build_workflow_overview(
         planned.append(_PlannedStep(node, step, barrier, execution))
 
     unreached = "skipped" if ended else "pending"
-    # Progress describes this run only where it read the step from the same Execution.
-    progress = {
-        step.key: step.status
-        for step in (run_progress.steps if run_progress else ())
-        if (execution := by_key.get(step.key)) is not None
-        and step.execution_id == execution.execution_id
-    }
     segments = [
-        _segment(steps, segment_id, backend_name, progress, unreached)
+        _segment(steps, segment_id, backend_name, task_rows, unreached)
         for segment_id, steps in _grouped(planned)
     ]
     segment_of = {step.key: segment.segment_id for segment in segments for step in segment.steps}
@@ -188,7 +297,7 @@ def _segment(
     entries: Sequence[_PlannedStep],
     segment_id: str,
     backend_name: str,
-    progress: Mapping[str, str],
+    task_rows: Mapping[str, Sequence[TaskProgressRow]],
     unreached: str,
 ) -> WorkflowOverviewSegment:
     first = entries[0]
@@ -197,13 +306,15 @@ def _segment(
     note = (execution.note if execution is not None else None) or {}
     plans = note.get(_TARGET_PLAN_NOTE_KEY)
     plans = plans if isinstance(plans, Mapping) else {}
-    return WorkflowOverviewSegment(
-        segment_id=segment_id,
-        kind="calibration" if first.barrier == "none" else "barrier",
-        barrier_reason=first.barrier,
-        execution_id=execution.execution_id if execution is not None else None,
-        status=status,
-        steps=[
+    step_status = segment_step_status if first.barrier == "none" else lone_step_status
+    rows = task_rows.get(execution.execution_id, ()) if execution is not None else ()
+    steps: list[WorkflowOverviewStep] = []
+    for entry in entries:
+        # A segment runs several steps, so a step reads only the tasks that name it.
+        tasks = latest_attempts(
+            row for row in rows if first.barrier != "none" or row.step_id == entry.node.key
+        )
+        steps.append(
             WorkflowOverviewStep(
                 index=entry.node.index,
                 key=entry.node.key,
@@ -212,16 +323,21 @@ def _segment(
                 step_type=entry.node.type,
                 kind=entry.node.kind,
                 barrier_mode=entry.barrier,
-                status=(
-                    progress.get(entry.node.key, status) if execution is not None else unreached
-                ),
+                status=step_status(status, tasks) if execution is not None else unreached,
                 call_ids=list(entry.node.call_ids),
                 task_names=list(entry.node.task_names),
                 continue_on_failure=entry.node.continue_on_failure,
                 target_plan=_target_plan(plans.get(entry.node.key)),
+                **task_counts(tasks).model_dump(),
             )
-            for entry in entries
-        ],
+        )
+    return WorkflowOverviewSegment(
+        segment_id=segment_id,
+        kind="calibration" if first.barrier == "none" else "barrier",
+        barrier_reason=first.barrier,
+        execution_id=execution.execution_id if execution is not None else None,
+        status=status,
+        steps=steps,
         filter_delta=_filter_delta(note) if first.barrier == "transform" else None,
         backend_change=(
             _backend_change(first.step, backend_name) if first.barrier == "hardware_mode" else None

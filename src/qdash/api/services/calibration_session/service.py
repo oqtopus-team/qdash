@@ -106,12 +106,16 @@ from qdash.repository.chip import MongoChipRepository
 from qdash.repository.execution_history import MongoExecutionHistoryRepository
 from qdash.repository.run_ledger import NOTE_RUN_KEY
 from qdash.repository.run_triage import find_session_run
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.api.services.execution import ExecutionService
     from qdash.repository.execution_history import ExecutionHistoryRecord
     from qdash.repository.run_dispatch import RunRecord
+    from qdash.repository.task_result_history import TaskProgressRow
 
 # Run hashing and dispatch reads live with the run ledger; re-exported for their callers.
 __all__ = [
@@ -240,14 +244,19 @@ class CalibrationSessionService:
         return self._detail(doc, self._blockers(doc))
 
     def get_run(
-        self, *, project_id: str, calibration_session_id: str, run_id: str
+        self,
+        *,
+        project_id: str,
+        calibration_session_id: str,
+        run_id: str,
+        include_figures: bool = True,
     ) -> CalibrationRunStateResponse:
         """One run of the session, whatever its age, with its whole flow run's state now.
 
         Found by its ID in the session and project, never through the page a detail response
         lists. Prefect is read for a launched run in this request (``calibration_run_state``).
         Read-only: the session is not checked or closed, whatever its origin, and nothing is
-        recorded on the run.
+        recorded on the run. Without ``include_figures`` no step lists its figure paths.
         """
         self._load(project_id, calibration_session_id)
         run = find_session_run(project_id, calibration_session_id, run_id)
@@ -258,7 +267,9 @@ class CalibrationSessionService:
             )
         observation = observe_run_flow(run)
         executions = self._executions_of(run)
-        response = self._run_response(run, executions)
+        # Read once: progress and the planned workflow count the same tasks.
+        task_rows = _task_rows(run, executions, include_figures=include_figures)
+        response = self._run_response(run, executions, task_rows)
         listed = response.model_dump()
         listed["flow_end_state"] = observation.end_state
         listed["triage"] = run.triage
@@ -271,9 +282,9 @@ class CalibrationSessionService:
             workflow_overview=build_workflow_overview(
                 run.spec,
                 executions,
+                task_rows,
                 first_execution_id=run.execution_id,
                 backend_name=run.backend_name,
-                run_progress=response.run_progress,
                 ended=_run_ended(observation.status, response),
             ),
         )
@@ -490,7 +501,7 @@ class CalibrationSessionService:
             decision_total=search.decision_total,
             recommendation=search.recommendation,
             latest_requested_run=search.latest_requested_run,
-            runs=[self._run_response(run) for run in self._recent_runs(doc)],
+            runs=[self._listed_run(run) for run in self._recent_runs(doc)],
             run_total=session_children.count_listed_runs(
                 doc.project_id, doc.calibration_session_id
             ),
@@ -536,7 +547,7 @@ class CalibrationSessionService:
         for run in session_children.list_unrejected_runs(
             doc.project_id, doc.calibration_session_id
         ):
-            blocker, unknown = _run_blocker(self._run_response(run))
+            blocker, unknown = _run_blocker(self._run_response(run, self._executions_of(run), {}))
             if blocker is not None:
                 found.blockers.append(blocker)
             if unknown is not None and unknown != "":
@@ -583,14 +594,25 @@ class CalibrationSessionService:
             ],
         )
 
+    def _listed_run(self, run: RunRecord) -> CalibrationRunResponse:
+        """A run as the session lists it, without the figure paths of its steps."""
+        executions = self._executions_of(run)
+        # Only the steps of run_progress count tasks here, and a run without a recorded pipeline,
+        # such as a Python flow's, has none.
+        has_progress = any((execution.note or {}).get("pipeline") for execution in executions)
+        task_rows = _task_rows(run, executions, include_figures=False) if has_progress else {}
+        return self._run_response(run, executions, task_rows)
+
     def _run_response(
-        self, run: RunRecord, executions: list[ExecutionHistoryRecord] | None = None
+        self,
+        run: RunRecord,
+        executions: list[ExecutionHistoryRecord],
+        task_rows: Mapping[str, list[TaskProgressRow]],
     ) -> CalibrationRunResponse:
-        if executions is None:
-            executions = self._executions_of(run)
+        """``run`` with its progress. Its status needs no ``task_rows``; its steps' do."""
         run_progress = None
         if executions and self._executions is not None:
-            run_progress = self._executions.run_progress_of(run.project_id, executions)
+            run_progress = self._executions.run_progress_of(run.project_id, executions, task_rows)
         return CalibrationRunResponse(
             run_id=run.run_id,
             # Only runs of a session are listed here, so every one has it.
@@ -719,11 +741,22 @@ _ENDED_FLOW_STATUSES = frozenset(
 )
 
 
+def _task_rows(
+    run: RunRecord, executions: list[ExecutionHistoryRecord], *, include_figures: bool
+) -> dict[str, list[TaskProgressRow]]:
+    """The task results of the run's ``executions``, by execution ID, in one query."""
+    return MongoTaskResultHistoryRepository().list_progress_by_executions(
+        project_id=run.project_id,
+        execution_ids=[execution.execution_id for execution in executions],
+        include_figures=include_figures,
+    )
+
+
 def _run_ended(flow_status: RunFlowStatus, run: CalibrationRunResponse) -> bool:
     """Whether no further step of the run starts: as its flow run says, or, when Prefect does
-    not, as its step executions do."""
+    not, as the run or its step executions recorded."""
     if flow_status in (RunFlowStatus.UNKNOWN, RunFlowStatus.UNAVAILABLE):
-        return (
+        return run.flow_end_state is not None or (
             run.run_progress is not None and run.run_progress.status not in OPEN_EXECUTION_STATUSES
         )
     return flow_status in _ENDED_FLOW_STATUSES

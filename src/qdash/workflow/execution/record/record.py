@@ -34,6 +34,8 @@ from qdash.datamodel.step_record import (
     NOTE_STEP_KIND,
     NOTE_STEP_TYPE,
     NOTE_TRANSFORM_RESULT,
+    NOTE_WORKFLOW_CALL_ID,
+    NOTE_WORKFLOW_SPEC,
 )
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import CalibDataModel
@@ -66,6 +68,8 @@ LIFECYCLE_NOTE_KEYS: Final = frozenset(
         NOTE_STEP_KIND,
         NOTE_STEP_TYPE,
         NOTE_TRANSFORM_RESULT,
+        NOTE_WORKFLOW_CALL_ID,
+        NOTE_WORKFLOW_SPEC,
         # What the workflow engine records on a segment's Execution: its steps, how it ran,
         # and the resources it quarantined; and the segment key Executions recorded before.
         "segment",

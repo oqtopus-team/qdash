@@ -8,6 +8,7 @@ each of its steps. A V1 run, one Execution per step, reads as before.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
@@ -45,6 +46,7 @@ def _execution(
     segment: list[str] | None = None,
     segment_key: str = "segment",
     extra_note: dict[str, Any] | None = None,
+    chip_id: str = "chip-1",
     **note: Any,
 ) -> None:
     ExecutionHistoryDocument(
@@ -67,18 +69,26 @@ def _execution(
         },
         status=status,
         tags=[],
-        chip_id="chip-1",
+        chip_id=chip_id,
         message="",
         system_info=SystemInfoModel(),
     ).save()
 
 
-def _task(execution_id: str, step_id: str | None, qid: str, status: str) -> None:
-    invocation = {"step_id": step_id, "call_id": "c"} if step_id is not None else None
+def _task(
+    execution_id: str,
+    step_id: str | None,
+    qid: str,
+    status: str,
+    *,
+    call_id: str = "c",
+    attempt: int = 1,
+) -> None:
+    invocation = {"step_id": step_id, "call_id": call_id} if step_id is not None else None
     TaskResultHistoryDocument(
         project_id=PROJECT_ID,
         username="tester",
-        task_id=f"{execution_id}-{step_id}-{qid}",
+        task_id=f"{execution_id}-{step_id}-{call_id}-{qid}-{attempt}",
         name="CheckRabi",
         qid=qid,
         upstream_id="",
@@ -89,7 +99,7 @@ def _task(execution_id: str, step_id: str | None, qid: str, status: str) -> None
         output_parameter_names=[],
         note={},
         figure_path=[f"{step_id}-{qid}.png"],
-        start_at=None,
+        start_at=datetime(2026, 11, 1, tzinfo=UTC) + timedelta(minutes=attempt),
         end_at=None,
         elapsed_time=None,
         task_type="qubit",
@@ -101,7 +111,7 @@ def _task(execution_id: str, step_id: str | None, qid: str, status: str) -> None
     ).save()
 
 
-def _progress(execution_id: str = "seg-1") -> Any:
+def _progress(execution_id: str = "seg-1", **kwargs: Any) -> Any:
     record = MongoExecutionHistoryRepository().find_by_id(PROJECT_ID, execution_id)
     assert record is not None
     reader = RunProgressReader(
@@ -109,7 +119,7 @@ def _progress(execution_id: str = "seg-1") -> Any:
         MongoExecutionLockRepository(),
         MongoTaskResultHistoryRepository(),
     )
-    progress = reader.progress(PROJECT_ID, record)
+    progress = reader.progress(PROJECT_ID, record, **kwargs)
     assert progress is not None
     return progress
 
@@ -227,12 +237,12 @@ def test_failed_tasks_in_a_completed_segment_count_on_their_own_step() -> None:
 
     assert progress.status == "completed"
     assert _rows(progress)[:2] == [
-        ("freq", "completed", "seg-1", 2, 2, 1),
+        ("freq", "failed", "seg-1", 2, 2, 1),
         ("amp", "completed", "seg-1", 1, 1, 0),
     ]
 
 
-def test_a_failed_segment_fails_its_started_steps_and_skips_the_rest() -> None:
+def test_a_failed_segment_fails_the_step_that_failed_and_skips_the_rest() -> None:
     _segments("failed", None, filter_status=None)
     _task("seg-1", "freq", "0", "completed")
     _task("seg-1", "freq", "1", "failed")
@@ -248,7 +258,7 @@ def test_a_failed_segment_fails_its_started_steps_and_skips_the_rest() -> None:
     ]
 
 
-def test_a_segment_step_without_targets_completes_with_its_segment() -> None:
+def test_a_segment_step_that_ran_no_task_was_skipped() -> None:
     _segments("completed", "completed")
     _task("seg-1", "freq", "0", "completed")
     _task("seg-2", "cr", "0-1", "completed")
@@ -256,7 +266,7 @@ def test_a_segment_step_without_targets_completes_with_its_segment() -> None:
     progress = _progress("seg-2")
 
     assert progress.status == "completed"
-    assert _rows(progress)[1] == ("amp", "completed", "seg-1", 0, 0, 0)
+    assert _rows(progress)[1] == ("amp", "skipped", "seg-1", 0, 0, 0)
 
 
 def test_a_v1_run_keeps_one_step_per_execution() -> None:
@@ -278,8 +288,222 @@ def test_a_v1_run_keeps_one_step_per_execution() -> None:
 
     assert progress.status == "completed"
     assert _rows(progress) == [
-        ("freq", "completed", "v1-freq", 2, 2, 1),
+        ("freq", "failed", "v1-freq", 2, 2, 1),
         ("amp", "completed", "v1-amp", 1, 1, 0),
         ("filter_by_status", "completed", "filter", 0, 0, 0),
         ("cr", "completed", "v1-cr", 0, 0, 0),
     ]
+
+
+THREE_STEPS = {
+    "name": "v2-run",
+    PLAN_RECORDS_TRANSFORMS: True,
+    "steps": [
+        {"index": i, "name": key, "step_id": key, "type": "OneQubit", "kind": "calibration"}
+        for i, key in enumerate(("rabi", "ramsey", "drag"), start=1)
+    ],
+}
+
+
+def _three_steps(status: str) -> None:
+    _execution(
+        "seg-1", 1, status, segment=["rabi", "ramsey", "drag"], extra_note={"pipeline": THREE_STEPS}
+    )
+
+
+def _step_counts(progress: Any) -> dict[str, tuple[Any, ...]]:
+    return {
+        s.key: (
+            s.status,
+            s.task_total,
+            s.task_completed,
+            s.task_failed,
+            s.task_running,
+            s.task_skipped,
+            s.task_cancelled,
+        )
+        for s in progress.steps
+    }
+
+
+def test_steps_running_at_once_in_a_segment_each_count_their_own_tasks() -> None:
+    _three_steps("running")
+    for qid, status in (("0", "completed"), ("1", "completed"), ("2", "failed")):
+        _task("seg-1", "rabi", qid, status)
+    _task("seg-1", "ramsey", "0", "running")
+    _task("seg-1", "ramsey", "1", "completed")
+    _task("seg-1", "drag", "1", "running")
+
+    # Every Rabi task ended, but the open segment may still bring it another target.
+    assert _step_counts(_progress()) == {
+        "rabi": ("running", 3, 2, 1, 0, 0, 0),
+        "ramsey": ("running", 2, 1, 0, 1, 0, 0),
+        "drag": ("running", 1, 0, 0, 1, 0, 0),
+    }
+
+
+def test_a_step_keeps_its_own_outcome_when_another_fails_the_segment() -> None:
+    _three_steps("failed")
+    for qid in ("0", "1"):
+        _task("seg-1", "rabi", qid, "completed")
+    _task("seg-1", "ramsey", "0", "failed")
+    _task("seg-1", "ramsey", "1", "completed")
+    _task("seg-1", "drag", "0", "skipped")
+
+    assert _step_counts(_progress()) == {
+        "rabi": ("completed", 2, 2, 0, 0, 0, 0),
+        "ramsey": ("failed", 2, 1, 1, 0, 0, 0),
+        "drag": ("skipped", 1, 0, 0, 0, 1, 0),
+    }
+
+
+def test_a_retried_task_counts_once_with_its_latest_outcome() -> None:
+    _three_steps("completed")
+    _task("seg-1", "rabi", "0", "failed", attempt=1)
+    _task("seg-1", "rabi", "0", "completed", attempt=2)
+    # Another call on the same target is another task.
+    _task("seg-1", "rabi", "0", "completed", call_id="second", attempt=3)
+    _task("seg-1", "ramsey", "0", "completed", attempt=1)
+    _task("seg-1", "ramsey", "0", "failed", attempt=2)
+
+    progress = _progress()
+
+    assert _step_counts(progress) == {
+        "rabi": ("completed", 2, 2, 0, 0, 0, 0),
+        "ramsey": ("failed", 1, 0, 1, 0, 0, 0),
+        "drag": ("skipped", 0, 0, 0, 0, 0, 0),
+    }
+    assert progress.steps[0].task_finished == 2
+
+
+def test_results_without_a_target_are_never_merged() -> None:
+    _three_steps("completed")
+    _task("seg-1", "rabi", "", "failed", attempt=1)
+    _task("seg-1", "rabi", "", "completed", attempt=2)
+
+    assert _step_counts(_progress())["rabi"] == ("failed", 2, 1, 1, 0, 0, 0)
+
+
+def test_a_cancelling_segment_and_then_a_cancelled_one() -> None:
+    _three_steps("cancelling")
+    _task("seg-1", "rabi", "0", "completed")
+    _task("seg-1", "ramsey", "0", "running")
+
+    assert [step.status for step in _progress().steps] == ["cancelling", "cancelling", "pending"]
+
+    ExecutionHistoryDocument.get_collection().update_many({}, {"$set": {"status": "cancelled"}})
+    TaskResultHistoryDocument.get_collection().update_many(
+        {"status": "running"}, {"$set": {"status": "cancelled"}}
+    )
+
+    progress = _progress()
+    assert [step.status for step in progress.steps] == ["completed", "cancelled", "skipped"]
+    assert (progress.steps[1].task_cancelled, progress.steps[1].task_finished) == (1, 1)
+
+
+@pytest.mark.parametrize("unfinished", ["running", "scheduled", "pending"])
+@pytest.mark.parametrize(
+    ("execution_status", "expected"),
+    [("completed", "failed"), ("failed", "failed"), ("cancelled", "cancelled")],
+)
+@pytest.mark.parametrize("other", ["completed", "cancelled", "skipped"])
+def test_a_step_with_a_task_never_closed_is_not_completed(
+    unfinished: str, execution_status: str, expected: str, other: str
+) -> None:
+    _three_steps(execution_status)
+    _task("seg-1", "rabi", "0", other)
+    _task("seg-1", "rabi", "1", unfinished)
+    _task("seg-1", "ramsey", "0", "completed")
+
+    rabi, ramsey, _ = _progress().steps
+
+    assert (rabi.status, rabi.task_total, rabi.task_finished) == (expected, 2, 1)
+    assert ramsey.status == "completed"
+
+
+@pytest.mark.parametrize(
+    ("execution_status", "tasks", "expected"),
+    [
+        ("completed", "completed completed", "completed"),
+        ("completed", "completed failed", "failed"),
+        ("completed", "completed cancelled", "cancelled"),
+        ("completed", "completed skipped", "completed"),
+        ("completed", "skipped skipped", "skipped"),
+        ("completed", "completed running", "failed"),
+        ("completed", "completed scheduled", "failed"),
+        ("completed", "completed pending", "failed"),
+        ("cancelled", "completed running", "cancelled"),
+        ("cancelled", "completed failed", "failed"),
+        # The Execution can fail around its tasks.
+        ("failed", "completed completed", "failed"),
+        ("failed", "completed cancelled", "failed"),
+        ("cancelled", "completed completed", "cancelled"),
+        ("running", "completed failed", "running"),
+        # A step without tasks, such as a transform, is what its Execution is.
+        ("completed", "", "completed"),
+        ("failed", "", "failed"),
+        ("scheduled", "", "pending"),
+    ],
+)
+def test_a_step_with_an_execution_of_its_own(
+    execution_status: str, tasks: str, expected: str
+) -> None:
+    _execution("lone", 1, execution_status)
+    for qid, status in enumerate(tasks.split()):
+        _task("lone", None, str(qid), status)
+
+    assert _progress("lone").steps[0].status == expected
+
+
+def test_progress_leaves_out_another_chip_of_the_flow_run() -> None:
+    run = {"calibration_run_id": "run-1"}
+    _execution("other-chip", 1, "failed", segment=["freq"], extra_note=run, chip_id="chip-2")
+    _execution("seg-1", 1, "completed", segment=["freq", "amp"], extra_note=run)
+    _execution("filter", 3, "running", step_kind="transform", extra_note=run)
+
+    progress = _progress()
+
+    assert progress.status == "running"
+    assert [s.execution_id for s in progress.steps] == ["seg-1", "seg-1", "filter", None]
+
+
+@pytest.mark.parametrize(
+    ("older", "selected"),
+    [(None, "run-b"), ("run-a", None), ("run-a", "run-b")],
+    ids=["unstamped then stamped", "stamped then unstamped", "two runs"],
+)
+def test_runs_sharing_a_flow_run_and_chip_never_mix(
+    older: str | None, selected: str | None
+) -> None:
+    def stamp(run_id: str | None) -> dict[str, Any]:
+        return {} if run_id is None else {"calibration_run_id": run_id}
+
+    _execution("old-1", 1, "completed", segment=["freq", "amp"], extra_note=stamp(older))
+    _task("old-1", "freq", "0", "failed")
+    # The older run went further, to a step the selected one has not recorded.
+    _execution("old-2", 4, "failed", segment=["cr"], extra_note=stamp(older))
+    _execution("new-1", 1, "completed", segment=["freq", "amp"], extra_note=stamp(selected))
+    _execution("new-2", 3, "completed", step_kind="transform", extra_note=stamp(selected))
+    for step in ("freq", "amp"):
+        _task("new-1", step, "0", "completed")
+
+    new, old = _progress("new-1"), _progress("old-1")
+
+    assert [(s.key, s.execution_id, s.status) for s in new.steps][:3] == [
+        ("freq", "new-1", "completed"),
+        ("amp", "new-1", "completed"),
+        ("filter_by_status", "new-2", "completed"),
+    ]
+    assert new.steps[3].execution_id is None
+    assert new.root_execution_id == "new-1"
+    assert [s.execution_id for s in old.steps] == ["old-1", "old-1", None, "old-2"]
+    assert (old.steps[0].status, old.status) == ("failed", "failed")
+
+
+def test_figure_paths_are_left_out_on_request() -> None:
+    _three_steps("completed")
+    _task("seg-1", "rabi", "0", "completed")
+
+    assert _progress().steps[0].figure_paths == ["rabi-0.png"]
+    step = _progress(include_figures=False).steps[0]
+    assert (step.figure_paths, step.task_completed) == ([], 1)

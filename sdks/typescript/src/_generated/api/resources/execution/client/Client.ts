@@ -955,6 +955,8 @@ export class ExecutionClient {
      *     Service for execution operations
      * include_tasks : bool
      *     Whether to read and return the execution's task results
+     * include_run_progress : bool
+     *     Whether to read and return the progress of the execution's run
      *
      * Returns
      * -------
@@ -984,9 +986,14 @@ export class ExecutionClient {
         request: QDashApi.GetExecutionRequest,
         requestOptions?: ExecutionClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ExecutionResponseDetail>> {
-        const { execution_id: executionId, include_tasks: includeTasks } = request;
+        const {
+            execution_id: executionId,
+            include_tasks: includeTasks,
+            include_run_progress: includeRunProgress,
+        } = request;
         const _queryParams: Record<string, unknown> = {
             include_tasks: includeTasks,
+            include_run_progress: includeRunProgress,
         };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(

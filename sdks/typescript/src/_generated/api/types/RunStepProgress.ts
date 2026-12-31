@@ -8,6 +8,13 @@ import type * as QDashApi from "../index.js";
  * Every step the run reaches, calibration or transform, has its own execution.
  */
 export interface RunStepProgress {
+    /** Tasks recorded so far, one per call and target */
+    task_total?: number | undefined;
+    task_completed?: number | undefined;
+    task_failed?: number | undefined;
+    task_running?: number | undefined;
+    task_skipped?: number | undefined;
+    task_cancelled?: number | undefined;
     /** 1-based position in the calibration spec */
     index: number;
     name: string;
@@ -20,13 +27,12 @@ export interface RunStepProgress {
     kind?: string | undefined;
     /** The step's own execution, once it has started */
     execution_id?: (string | null) | undefined;
-    /** The execution status; "pending" before the step starts while the run may still reach it; "skipped" when the run ended without reaching it; "not_recorded" for a transform of a run recorded before transform steps had executions */
+    /** The step's own status, from its tasks: "pending" before the first one; "running" (or "cancelling") until the execution that runs it ends; then "failed" if any task failed, "cancelled", "completed", or "skipped" when it ran no task. "not_recorded" for a transform of a run recorded before transform steps had executions */
     status: string;
     /** A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms */
     transform?: (QDashApi.TransformStepRecord | null) | undefined;
-    task_total?: number | undefined;
+    /** Tasks that completed, failed, were cancelled, or were skipped */
     task_finished?: number | undefined;
-    task_failed?: number | undefined;
-    /** Figures of the step's finished tasks, in task order */
+    /** Figures of the step's completed and failed tasks, in task order; empty when the request leaves figures out */
     figure_paths?: string[] | undefined;
 }

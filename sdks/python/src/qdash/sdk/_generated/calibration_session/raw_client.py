@@ -260,7 +260,12 @@ class RawCalibrationSessionClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def get_calibration_session_run(
-        self, calibration_session_id: str, run_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        calibration_session_id: str,
+        run_id: str,
+        *,
+        include_figures: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[CalibrationRunStateResponse]:
         """
         The run with every step execution, found by its ID however many runs the session has.
@@ -276,6 +281,9 @@ class RawCalibrationSessionClient:
 
         run_id : str
 
+        include_figures : typing.Optional[bool]
+            Include the figure paths of every step's tasks in run_progress. When false, they are not read and each step's figure_paths is empty.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -287,6 +295,9 @@ class RawCalibrationSessionClient:
         _response = self._client_wrapper.httpx_client.request(
             f"calibration-sessions/{quote_path_param(calibration_session_id)}/runs/{quote_path_param(run_id)}",
             method="GET",
+            params={
+                "include_figures": include_figures,
+            },
             request_options=request_options,
         )
         try:
@@ -1026,7 +1037,12 @@ class AsyncRawCalibrationSessionClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def get_calibration_session_run(
-        self, calibration_session_id: str, run_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        calibration_session_id: str,
+        run_id: str,
+        *,
+        include_figures: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[CalibrationRunStateResponse]:
         """
         The run with every step execution, found by its ID however many runs the session has.
@@ -1042,6 +1058,9 @@ class AsyncRawCalibrationSessionClient:
 
         run_id : str
 
+        include_figures : typing.Optional[bool]
+            Include the figure paths of every step's tasks in run_progress. When false, they are not read and each step's figure_paths is empty.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -1053,6 +1072,9 @@ class AsyncRawCalibrationSessionClient:
         _response = await self._client_wrapper.httpx_client.request(
             f"calibration-sessions/{quote_path_param(calibration_session_id)}/runs/{quote_path_param(run_id)}",
             method="GET",
+            params={
+                "include_figures": include_figures,
+            },
             request_options=request_options,
         )
         try:

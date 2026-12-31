@@ -2,7 +2,7 @@ import { useCallback, useMemo, useState, type ReactNode } from "react";
 
 import { ReactFlowProvider, type Node } from "@xyflow/react";
 
-import type { ExecutionGraphResponse, Task } from "@/schemas";
+import type { ExecutionGraphResponse, GetExecutionParams, Task } from "@/schemas";
 
 import { TaskResultPreviewSidebar } from "@/features/task-results/TaskResultPreviewSidebar";
 import {
@@ -20,6 +20,7 @@ import {
   type DagViewMode,
   DagViewModeToggle,
   PlannedWorkflowLegend,
+  TaskDependencyLegend,
 } from "./ExecutionDagControls";
 import {
   GROUP_NODE_SIZE,
@@ -43,6 +44,12 @@ import { useStableDagLayout } from "./useStableDagLayout";
  * unavailable and only the grouped view, one node per planned call, is drawn.
  */
 const INDIVIDUAL_VIEW_MAX_TASKS = 300;
+
+/** The individual view draws this execution's own tasks and nothing of its run's other steps. */
+const INDIVIDUAL_TASKS_PARAMS = {
+  include_tasks: true,
+  include_run_progress: false,
+} as const satisfies GetExecutionParams;
 
 const NO_TASKS: readonly ExecutionDagTask[] = [];
 const NO_STEPS: ReadonlySet<string> = new Set();
@@ -72,7 +79,7 @@ interface ExecutionDAGProps {
  * the same preview sidebar the Task Results page uses. The calls of a step can be collapsed into
  * one node.
  *
- * This is what was recorded: a line leads from a task to the ones that used its results. With a
+ * This is what was recorded: a line leads from a task's recorded upstream task to it. With a
  * planned workflow the user can switch to every step of the run instead, where a line only says
  * what comes first. The two are never drawn together, as their lines mean different things.
  */
@@ -94,17 +101,11 @@ export function ExecutionDAG({ graph, pollInterval, planned = null }: ExecutionD
     viewModeChoice === "individual" &&
     graph.aggregated &&
     graph.total_tasks <= INDIVIDUAL_VIEW_MAX_TASKS;
-  const individual = useBrowseExecution(
-    executionId,
-    { include_tasks: true },
-    {
-      enabled: wantsIndividual && !isPlanned,
-      refetchInterval: (query) =>
-        (query.state.data?.data.task.length ?? 0) > INDIVIDUAL_VIEW_MAX_TASKS
-          ? false
-          : pollInterval,
-    },
-  );
+  const individual = useBrowseExecution(executionId, INDIVIDUAL_TASKS_PARAMS, {
+    enabled: wantsIndividual && !isPlanned,
+    refetchInterval: (query) =>
+      (query.state.data?.data.task.length ?? 0) > INDIVIDUAL_VIEW_MAX_TASKS ? false : pollInterval,
+  });
   const returnedTasks = wantsIndividual ? individual.data?.data.task : undefined;
   // The tasks are read after the graph, so a running execution may have passed the limit since.
   const individualDisabled =
@@ -357,7 +358,7 @@ export function ExecutionDAG({ graph, pollInterval, planned = null }: ExecutionD
                 </>
               }
               hint={hint}
-              legend={isPlanned ? <PlannedWorkflowLegend /> : null}
+              legend={isPlanned ? <PlannedWorkflowLegend /> : <TaskDependencyLegend />}
               fitRequest={fitRequest}
               openingNodeIds={isPlanned ? plannedView.openingNodeIds : null}
             />

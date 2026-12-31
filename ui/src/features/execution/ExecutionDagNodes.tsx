@@ -16,11 +16,13 @@ import type { DagStepSummary } from "./executionDagSteps";
 import {
   backendChangeText,
   barrierReasonLabel,
+  callLabel,
   filterDeltaText,
   isBarrier,
   plannedStatusLabel,
   segmentTitle,
   stepCallsText,
+  stepTasksText,
   targetPlanDetail,
   targetPlanText,
 } from "./workflowOverview";
@@ -246,7 +248,7 @@ export interface PlannedStepNodeData extends Record<string, unknown> {
   segment: WorkflowOverviewSegment;
   /** Whether the execution on this page runs the step. */
   isCurrent: boolean;
-  /** The step whose results a filter reads. */
+  /** The step whose results a filter reads, as its call names it. */
   inputKey: string | null;
   /** The page of the execution that runs the step; null for this one, or before it started. */
   href: string | null;
@@ -260,10 +262,11 @@ const PlannedStepNode = ({ data }: NodeProps<Node<PlannedStepNodeData>>) => {
   const kind = barrier
     ? `${barrierReasonLabel(segment)} barrier${inputKey ? `, reads ${inputKey}` : ""}`
     : stepCallsText(step);
+  const tasks = stepTasksText(step);
   const outcome = filterDeltaText(segment) ?? backendChangeText(segment);
   return (
     <div
-      className={`relative flex h-[112px] w-[260px] flex-col justify-center gap-0.5 px-4 py-2 shadow-xs ${
+      className={`relative flex h-[112px] w-[260px] flex-col justify-center px-4 py-2 shadow-xs ${
         barrier ? "border-x-8 border-double" : "rounded-[var(--radius-field)] border-2"
       } ${started ? "" : "border-dashed"} ${getStatusClasses(step.status)} ${
         isCurrent ? "ring-2 ring-primary ring-offset-2 ring-offset-base-200" : ""
@@ -291,6 +294,11 @@ const PlannedStepNode = ({ data }: NodeProps<Node<PlannedStepNodeData>>) => {
           </span>
         )
       )}
+      {tasks && (
+        <span className="truncate text-xs tabular-nums" title={tasks}>
+          {tasks}
+        </span>
+      )}
       <span className="flex items-center justify-between gap-2 text-xs">
         <span className="font-medium">{plannedStatusLabel(step.status)}</span>
         {isCurrent && <span>This execution</span>}
@@ -312,7 +320,8 @@ export interface SegmentFrameNodeData extends Record<string, unknown> {
 /** The outline around the steps one segment schedules together. */
 const SegmentFrameNode = ({ data }: NodeProps<Node<SegmentFrameNodeData>>) => (
   <div className="h-full w-full rounded-box border border-base-content/20 bg-base-100/60 px-3 py-1.5 text-xs font-medium text-base-content/60">
-    {segmentTitle(data.segment)} · {plannedStatusLabel(data.segment.status)}
+    {[callLabel(data.segment), segmentTitle(data.segment)].filter(Boolean).join(" · ")} ·{" "}
+    {plannedStatusLabel(data.segment.status)}
   </div>
 );
 

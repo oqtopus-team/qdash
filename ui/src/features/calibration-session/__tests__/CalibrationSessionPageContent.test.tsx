@@ -60,6 +60,7 @@ vi.mock("@/client/calibration-session/calibration-session", () => ({
   useGetCalibrationSessionRun: (
     _id: string,
     runId: string,
+    _params: unknown,
     options: {
       query: { queryKey: unknown[]; enabled: boolean };
       request?: { headers: Record<string, string> };

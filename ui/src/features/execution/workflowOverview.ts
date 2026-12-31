@@ -28,14 +28,49 @@ export function barrierReasonLabel({ barrier_reason }: WorkflowOverviewSegment):
 
 export const isBarrier = ({ kind }: WorkflowOverviewSegment): boolean => kind === "barrier";
 
+/**
+ * The status to show for a segment. A barrier is its one step, whose tasks can fail in an execution
+ * that completed; the steps of a calibration segment show theirs beside the execution's.
+ */
+export function segmentStatus(segment: WorkflowOverviewSegment): string {
+  return isBarrier(segment) ? (segment.steps[0]?.status ?? segment.status) : segment.status;
+}
+
+/** The `session.run()` call a segment belongs to, or null when the run made only one. */
+export function callLabel({ call_index }: WorkflowOverviewSegment): string | null {
+  return call_index == null ? null : `Call ${call_index}`;
+}
+
+/** A step key or segment ID as its own call names it: "rabi" for `call-2:rabi`. */
+export function withoutCall(id: string, { call_index }: WorkflowOverviewSegment): string {
+  return call_index == null ? id : id.replace(`call-${call_index}:`, "");
+}
+
 /** "Segment 2" for `segment-2`, and a barrier's step name. */
 export function segmentTitle(segment: WorkflowOverviewSegment): string {
-  if (isBarrier(segment)) return segment.steps[0]?.name ?? segment.segment_id;
-  const number = /^segment-(\d+)$/.exec(segment.segment_id)?.[1];
-  return number ? `Segment ${number}` : segment.segment_id;
+  const id = withoutCall(segment.segment_id, segment);
+  if (isBarrier(segment)) return segment.steps[0]?.name ?? id;
+  const number = /^segment-(\d+)$/.exec(id)?.[1];
+  return number ? `Segment ${number}` : id;
 }
 
 const plural = (count: number, word: string) => `${count} ${word}${count === 1 ? "" : "s"}`;
+
+/** A step's own tasks, in counts: "12/16 tasks completed · 1 failed"; null before its first one. */
+export function stepTasksText(step: WorkflowOverviewStep): string | null {
+  const total = step.task_total ?? 0;
+  if (total === 0) return null;
+  const others = [
+    [step.task_failed, "failed"],
+    [step.task_running, "running"],
+    [step.task_cancelled, "cancelled"],
+    [step.task_skipped, "skipped"],
+  ] as const;
+  return [
+    `${step.task_completed ?? 0}/${plural(total, "task")} completed`,
+    ...others.flatMap(([count, word]) => (count ? [`${count} ${word}`] : [])),
+  ].join(" · ");
+}
 
 /** What a planner selected, in counts: "14 targets · 2 excluded · 3 groups in order". */
 export function targetPlanText(plan: TargetPlanSummaryView): string {

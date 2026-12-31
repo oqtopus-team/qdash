@@ -14,7 +14,7 @@ import {
 } from "./ExecutionDagNodes";
 import { dagTopologyKey } from "./executionDagLayout";
 import { useStableDagLayout } from "./useStableDagLayout";
-import { isBarrier } from "./workflowOverview";
+import { isBarrier, withoutCall } from "./workflowOverview";
 
 /** The whole workflow of the run an execution belongs to, and links to its other executions. */
 export interface PlannedWorkflow {
@@ -97,6 +97,7 @@ export function usePlannedWorkflow(planned: PlannedWorkflow | null, executionId:
     const steps = overview.segments.flatMap((segment) =>
       segment.steps.map((step): Node<PlannedStepNodeData> => {
         const isCurrent = segment.execution_id === executionId;
+        const inputKey = inputOf.get(step.key);
         return {
           id: step.key,
           type: PLANNED_STEP_NODE_TYPE,
@@ -105,7 +106,7 @@ export function usePlannedWorkflow(planned: PlannedWorkflow | null, executionId:
             step,
             segment,
             isCurrent,
-            inputKey: inputOf.get(step.key) ?? null,
+            inputKey: inputKey === undefined ? null : withoutCall(inputKey, segment),
             href:
               segment.execution_id && !isCurrent
                 ? (executionHref?.(segment.execution_id) ?? null)
@@ -128,6 +129,7 @@ export function usePlannedWorkflow(planned: PlannedWorkflow | null, executionId:
       ? null
       : overview.segments
           .slice(Math.max(current - 1, 0), current + 2)
+          .filter(({ call_index }) => call_index === overview.segments[current].call_index)
           .flatMap(({ steps }) => steps.map(({ key }) => key));
   return { nodes, edges, runningNodeIds, openingNodeIds };
 }

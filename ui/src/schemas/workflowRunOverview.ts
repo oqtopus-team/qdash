@@ -10,10 +10,10 @@ import type { WorkflowOverviewSegment } from './workflowOverviewSegment';
 import type { WorkflowRunOverviewSpecDigest } from './workflowRunOverviewSpecDigest';
 
 /**
- * The planned workflow of one run, built from the exact spec the run was launched with.
+ * The planned workflow of one run, built from the exact spec, or specs, it ran.
  */
 export interface WorkflowRunOverview {
-  /** Digest of the run's spec */
+  /** Digest of the run's spec; null when it ran several */
   spec_digest?: WorkflowRunOverviewSpecDigest;
   segments: WorkflowOverviewSegment[];
   edges: WorkflowOverviewEdge[];

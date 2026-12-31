@@ -128,7 +128,7 @@ class CalibrationRunStateResponse(UniversalBaseModel):
 
     workflow_overview: typing.Optional[WorkflowRunOverview] = pydantic.Field(default=None)
     """
-    The run's planned segments, steps, and barriers from the spec it was launched with, each with its execution once started; null for a run without a stored spec and for one recorded before segments, for which run_progress lists the steps
+    The run's planned segments, steps, and barriers from the spec it was launched with or, for a Python flow, those its session.run() calls recorded, each with its execution once started; null for a run that recorded no spec and for one recorded before segments, for which run_progress lists the steps
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

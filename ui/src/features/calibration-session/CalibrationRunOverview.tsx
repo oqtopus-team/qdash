@@ -7,16 +7,20 @@ import { PlannedStatusBadge } from "@/features/execution/PlannedStatusBadge";
 import {
   backendChangeText,
   barrierReasonLabel,
+  callLabel,
   filterDeltaText,
   isBarrier,
+  segmentStatus,
   segmentTitle,
   stepCallsText,
+  stepTasksText,
   targetPlanDetail,
   targetPlanText,
 } from "@/features/execution/workflowOverview";
 
 function StepRow({ step }: { step: WorkflowOverviewStep }) {
   const plan = step.target_plan;
+  const tasks = stepTasksText(step);
   return (
     <li className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
       <span className="min-w-0 truncate font-medium">
@@ -30,7 +34,8 @@ function StepRow({ step }: { step: WorkflowOverviewStep }) {
           {targetPlanText(plan)}
         </span>
       )}
-      <span className="ml-auto">
+      <span className="ml-auto flex items-center gap-2">
+        {tasks && <span className="tabular-nums text-base-content/60">{tasks}</span>}
         <PlannedStatusBadge status={step.status} size="badge-xs" />
       </span>
     </li>
@@ -47,6 +52,7 @@ function SegmentItem({
   const barrier = isBarrier(segment);
   const Icon = barrier ? Milestone : Layers;
   const [step] = segment.steps;
+  const tasks = barrier && step ? stepTasksText(step) : null;
   const delta = filterDeltaText(segment);
   const backendChange = backendChangeText(segment);
   return (
@@ -84,6 +90,7 @@ function SegmentItem({
             {backendChange}
           </span>
         )}
+        {tasks && <span className="text-xs tabular-nums text-base-content/60">{tasks}</span>}
         <span className="ml-auto flex shrink-0 items-center gap-2">
           {segment.execution_id && (
             <AppLink
@@ -93,7 +100,7 @@ function SegmentItem({
               {segment.execution_id}
             </AppLink>
           )}
-          <PlannedStatusBadge status={segment.status} />
+          <PlannedStatusBadge status={segmentStatus(segment)} />
         </span>
       </div>
       {barrier ? (
@@ -116,10 +123,20 @@ function SegmentItem({
   );
 }
 
+/** The segments of each `session.run()` call, in order; one group when the run made only one. */
+function segmentsByCall(segments: readonly WorkflowOverviewSegment[]) {
+  const calls = new Map<string | null, WorkflowOverviewSegment[]>();
+  for (const segment of segments) {
+    const label = callLabel(segment);
+    calls.set(label, [...(calls.get(label) ?? []), segment]);
+  }
+  return [...calls];
+}
+
 /**
- * The planned workflow of one run, from the spec it was launched with: its segments, whose targets
- * go through the steps on their own, and the barriers at which every target waits. What has not
- * started is listed too, marked as such.
+ * The planned workflow of one run, from the spec it ran: its segments, whose targets go through the
+ * steps on their own, and the barriers at which every target waits. What has not started is listed
+ * too, marked as such. A Python flow that ran several specs lists each call apart.
  */
 export function CalibrationRunOverview({
   overview,
@@ -129,10 +146,24 @@ export function CalibrationRunOverview({
   executionHref: (executionId: string) => string;
 }) {
   return (
-    <ol className="flex flex-col gap-2" aria-label="Workflow">
-      {overview.segments.map((segment) => (
-        <SegmentItem key={segment.segment_id} segment={segment} executionHref={executionHref} />
+    <div className="flex flex-col gap-4">
+      {segmentsByCall(overview.segments).map(([call, segments]) => (
+        <div key={call} className="flex flex-col gap-2">
+          {call && <p className="text-xs font-medium text-base-content/60">{call}</p>}
+          <ol
+            className="flex flex-col gap-2"
+            aria-label={call ? `Workflow, ${call.toLowerCase()}` : "Workflow"}
+          >
+            {segments.map((segment) => (
+              <SegmentItem
+                key={segment.segment_id}
+                segment={segment}
+                executionHref={executionHref}
+              />
+            ))}
+          </ol>
+        </div>
       ))}
-    </ol>
+    </div>
   );
 }

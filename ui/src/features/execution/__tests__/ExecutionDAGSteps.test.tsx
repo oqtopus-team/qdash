@@ -11,7 +11,7 @@ import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
 
 import { type TaskFixture, graphNode, graphOf } from "./executionGraphFixture";
-import { workflowOverviewFixture } from "./workflowOverviewFixture";
+import { twoCallOverviewFixture, workflowOverviewFixture } from "./workflowOverviewFixture";
 
 type FlowNode = {
   id: string;
@@ -248,7 +248,7 @@ describe("ExecutionDAG planned workflow", () => {
   const show = (source: "Actual" | "Planned") =>
     fireEvent.click(
       within(screen.getByRole("group", { name: "Graph source" })).getByRole("button", {
-        name: source,
+        name: source === "Actual" ? "Actual task dependencies" : "Planned workflow",
       }),
     );
   const plannedSteps = () => nodes().filter(({ type }) => type === "plannedStep");
@@ -264,8 +264,12 @@ describe("ExecutionDAG planned workflow", () => {
     expect(nodes().every(({ type }) => type === "taskGroup")).toBe(true);
     expect(screen.queryByRole("list", { name: "Legend" })).toBeNull();
 
+    // A line here is an execution dependency, not a parameter's history.
+    expect(screen.getByText(/recorded upstream task dependencies/)).toHaveTextContent("Lineage");
+
     show("Planned");
 
+    expect(screen.queryByText(/recorded upstream task dependencies/)).toBeNull();
     expect(plannedSteps().map(({ id }) => id)).toEqual([
       "configure_all",
       "coarse",
@@ -320,6 +324,33 @@ describe("ExecutionDAG planned workflow", () => {
     expect(last.getByText("not started")).toBeTruthy();
     expect(last.getByText("Target selection barrier")).toBeTruthy();
     expect(last.queryByRole("link")).toBeNull();
+  });
+
+  it("counts each step's own tasks, and none for a step that has not started", () => {
+    renderWithRouter(dag(twoSteps(), planned()));
+    show("Planned");
+    const step = (key: string) => renderNode(nodes().find(({ id }) => id === key)!);
+    expect(step("coherence")).toHaveTextContent("8/12 tasks completed · 1 failed · 3 running");
+    expect(step("rb")).not.toHaveTextContent("completed");
+  });
+
+  it("draws the calls of a Python flow apart, with no line between them", () => {
+    renderWithRouter(dag(twoSteps(), { ...planned(), overview: twoCallOverviewFixture() }));
+    show("Planned");
+    expect(new Set(ids()).size).toBe(ids().length);
+    expect(edges().map(({ id }) => id)).toEqual(
+      ["call-1", "call-2"].flatMap((call) => [
+        `${call}:rabi->${call}:t1`,
+        `${call}:t1->${call}:filter_by_t1`,
+      ]),
+    );
+    const frames = nodes().filter(({ type }) => type === "segmentFrame");
+    expect(frames.map((frame) => renderNode(frame).textContent)).toEqual([
+      "Call 1 · Segment 1 · failed",
+      "Call 2 · Segment 1 · running",
+    ]);
+    const filter = nodes().find(({ id }) => id === "call-2:filter_by_t1")!;
+    expect(renderNode(filter)).toHaveTextContent("Target selection barrier, reads t1");
   });
 
   it("opens the plan on this execution and the segments beside it", () => {

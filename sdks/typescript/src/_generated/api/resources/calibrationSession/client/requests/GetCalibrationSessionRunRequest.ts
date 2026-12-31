@@ -10,4 +10,6 @@
 export interface GetCalibrationSessionRunRequest {
     calibration_session_id: string;
     run_id: string;
+    /** Include the figure paths of every step's tasks in run_progress. When false, they are not read and each step's figure_paths is empty. */
+    include_figures?: boolean;
 }

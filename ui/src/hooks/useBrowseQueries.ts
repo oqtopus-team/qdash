@@ -165,10 +165,16 @@ const PENDING_ITEMS: ReturnType<typeof combineTaskResultLists> = {
   isError: false,
 };
 
-/** The items of several task result lists, such as the pages of one, in the order of `lists`. */
+/**
+ * The items of several task result lists, such as the pages of one, in the order of `lists`. A
+ * disabled read keeps the items it has.
+ */
 export function useBrowseTaskResultItems(
   lists: readonly ListTaskResultsParams[],
-  options?: Pick<TaskResultListOptions, "refetchInterval">,
+  {
+    enabled = true,
+    refetchInterval,
+  }: { enabled?: boolean } & Pick<TaskResultListOptions, "refetchInterval"> = {},
 ) {
   const { projectId, isPending } = useBrowseProject();
   const combined = useQueries({
@@ -176,8 +182,8 @@ export function useBrowseTaskResultItems(
       ...(projectId
         ? scopedTaskResultsListQueryOptions(projectId, params)
         : getListTaskResultsQueryOptions(params)),
-      ...options,
-      enabled: !isPending,
+      refetchInterval,
+      enabled: !isPending && enabled,
     })),
     combine: combineTaskResultLists,
   });

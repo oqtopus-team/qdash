@@ -158,6 +158,7 @@ import type {
   GetArtifactMetadataParams,
   GetCalibrationCatalogParams,
   GetCalibrationSessionAuditParams,
+  GetCalibrationSessionRunParams,
   GetChipMetricsParams,
   GetCouplingMetricHistoryParams,
   GetCouplingMetricSeriesParams,
@@ -1299,6 +1300,8 @@ const getExecutionActivity = (
  *     Service for execution operations
  * include_tasks : bool
  *     Whether to read and return the execution's task results
+ * include_run_progress : bool
+ *     Whether to read and return the progress of the execution's run
  *
  * Returns
  * -------
@@ -2215,9 +2218,11 @@ const getCalibrationSession = (
 const getCalibrationSessionRun = (
     calibrationSessionId: string,
     runId: string,
+    params?: GetCalibrationSessionRunParams,
  options?: SecondParameter<typeof qdashRequest<CalibrationRunStateResponse>>,) => {
       return qdashRequest<CalibrationRunStateResponse>(
-      {url: `/calibration-sessions/${calibrationSessionId}/runs/${runId}`, method: 'GET'
+      {url: `/calibration-sessions/${calibrationSessionId}/runs/${runId}`, method: 'GET',
+        params
     },
       options);
     }

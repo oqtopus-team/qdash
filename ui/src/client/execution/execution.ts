@@ -1170,6 +1170,8 @@ export function useGetExecutionActivity<TData = Awaited<ReturnType<typeof getExe
  *     Service for execution operations
  * include_tasks : bool
  *     Whether to read and return the execution's task results
+ * include_run_progress : bool
+ *     Whether to read and return the progress of the execution's run
  *
  * Returns
  * -------

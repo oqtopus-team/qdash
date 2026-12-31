@@ -194,7 +194,12 @@ class CalibrationSessionClient:
         return _response.data
 
     def get_calibration_session_run(
-        self, calibration_session_id: str, run_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        calibration_session_id: str,
+        run_id: str,
+        *,
+        include_figures: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> CalibrationRunStateResponse:
         """
         The run with every step execution, found by its ID however many runs the session has.
@@ -209,6 +214,9 @@ class CalibrationSessionClient:
         calibration_session_id : str
 
         run_id : str
+
+        include_figures : typing.Optional[bool]
+            Include the figure paths of every step's tasks in run_progress. When false, they are not read and each step's figure_paths is empty.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -233,7 +241,7 @@ class CalibrationSessionClient:
         )
         """
         _response = self._raw_client.get_calibration_session_run(
-            calibration_session_id, run_id, request_options=request_options
+            calibration_session_id, run_id, include_figures=include_figures, request_options=request_options
         )
         return _response.data
 
@@ -757,7 +765,12 @@ class AsyncCalibrationSessionClient:
         return _response.data
 
     async def get_calibration_session_run(
-        self, calibration_session_id: str, run_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        calibration_session_id: str,
+        run_id: str,
+        *,
+        include_figures: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> CalibrationRunStateResponse:
         """
         The run with every step execution, found by its ID however many runs the session has.
@@ -772,6 +785,9 @@ class AsyncCalibrationSessionClient:
         calibration_session_id : str
 
         run_id : str
+
+        include_figures : typing.Optional[bool]
+            Include the figure paths of every step's tasks in run_progress. When false, they are not read and each step's figure_paths is empty.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -804,7 +820,7 @@ class AsyncCalibrationSessionClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_calibration_session_run(
-            calibration_session_id, run_id, request_options=request_options
+            calibration_session_id, run_id, include_figures=include_figures, request_options=request_options
         )
         return _response.data
 

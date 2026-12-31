@@ -7,6 +7,6 @@
  */
 
 /**
- * Digest of the run's spec
+ * Digest of the run's spec; null when it ran several
  */
 export type WorkflowRunOverviewSpecDigest = string | null;

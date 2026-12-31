@@ -65,7 +65,10 @@ const resources = (projectId: string) => [
   scopedTaskResultDetailQueryOptions(projectId, "task-1"),
   scopedExecutionsListQueryOptions(projectId, { chip_id: "64Q" }),
   scopedExecutionDetailQueryOptions(projectId, "exec-1"),
-  scopedExecutionDetailQueryOptions(projectId, "exec-1", { include_tasks: false }),
+  scopedExecutionDetailQueryOptions(projectId, "exec-1", {
+    include_tasks: false,
+    include_run_progress: false,
+  }),
   scopedExecutionGraphQueryOptions(projectId, "exec-1", { include_qids: false }),
 ];
 

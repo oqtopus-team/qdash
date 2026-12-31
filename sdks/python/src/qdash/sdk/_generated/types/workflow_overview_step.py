@@ -11,9 +11,19 @@ from .workflow_overview_step_kind import WorkflowOverviewStepKind
 
 class WorkflowOverviewStep(UniversalBaseModel):
     """
-    One step of the run's calibration spec.
+    One step of the run's calibration spec, with the tasks it recorded so far.
     """
 
+    task_total: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Tasks recorded so far, one per call and target
+    """
+
+    task_completed: typing.Optional[int] = None
+    task_failed: typing.Optional[int] = None
+    task_running: typing.Optional[int] = None
+    task_skipped: typing.Optional[int] = None
+    task_cancelled: typing.Optional[int] = None
     index: int = pydantic.Field()
     """
     1-based position in the calibration spec
@@ -21,7 +31,7 @@ class WorkflowOverviewStep(UniversalBaseModel):
 
     key: str = pydantic.Field()
     """
-    Identifier of the step in the run, as its execution records it
+    Identifier of the step in the run, as its execution records it; prefixed with "call-<n>:" when the run made several session.run() calls
     """
 
     step_id: typing.Optional[str] = None
@@ -35,7 +45,7 @@ class WorkflowOverviewStep(UniversalBaseModel):
 
     status: str = pydantic.Field()
     """
-    The step's own status: pending before it starts, skipped when the run ended without reaching it, else as run_progress reports it
+    The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any
     """
 
     call_ids: typing.List[str]

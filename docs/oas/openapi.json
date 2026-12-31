@@ -3034,7 +3034,7 @@
           "execution"
         ],
         "summary": "Get an execution by its ID",
-        "description": "Return the execution detail by its ID.\n\nParameters\n----------\nexecution_id : str\n    ID of the execution to fetch\nctx : ProjectContext\n    Project context with user and project information\nexecution_service : ExecutionService\n    Service for execution operations\ninclude_tasks : bool\n    Whether to read and return the execution's task results\n\nReturns\n-------\nExecutionResponseDetail\n    Detailed execution information",
+        "description": "Return the execution detail by its ID.\n\nParameters\n----------\nexecution_id : str\n    ID of the execution to fetch\nctx : ProjectContext\n    Project context with user and project information\nexecution_service : ExecutionService\n    Service for execution operations\ninclude_tasks : bool\n    Whether to read and return the execution's task results\ninclude_run_progress : bool\n    Whether to read and return the progress of the execution's run\n\nReturns\n-------\nExecutionResponseDetail\n    Detailed execution information",
         "operationId": "getExecution",
         "security": [
           {
@@ -3062,6 +3062,18 @@
               "title": "Include Tasks"
             },
             "description": "Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged."
+          },
+          {
+            "name": "include_run_progress",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include the progress of the whole run the execution is a step of. When false, the task results of the run's steps are not read and run_progress is null.",
+              "default": true,
+              "title": "Include Run Progress"
+            },
+            "description": "Include the progress of the whole run the execution is a step of. When false, the task results of the run's steps are not read and run_progress is null."
           },
           {
             "name": "X-Project-Id",
@@ -6622,6 +6634,18 @@
               "type": "string",
               "title": "Run Id"
             }
+          },
+          {
+            "name": "include_figures",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include the figure paths of every step's tasks in run_progress. When false, they are not read and each step's figure_paths is empty.",
+              "default": true,
+              "title": "Include Figures"
+            },
+            "description": "Include the figure paths of every step's tasks in run_progress. When false, they are not read and each step's figure_paths is empty."
           },
           {
             "name": "X-Project-Id",
@@ -30968,7 +30992,7 @@
                 "type": "null"
               }
             ],
-            "description": "The run's planned segments, steps, and barriers from the spec it was launched with, each with its execution once started; null for a run without a stored spec and for one recorded before segments, for which run_progress lists the steps"
+            "description": "The run's planned segments, steps, and barriers from the spec it was launched with or, for a Python flow, those its session.run() calls recorded, each with its execution once started; null for a run that recorded no spec and for one recorded before segments, for which run_progress lists the steps"
           }
         },
         "type": "object",
@@ -37652,7 +37676,7 @@
           "target"
         ],
         "title": "ExecutionGraphEdge",
-        "description": "``count`` tasks of node ``target`` ran on the output of tasks of node ``source``."
+        "description": "``count`` tasks of node ``target`` record a task of node ``source`` as their upstream.\n\n``upstream_id`` is the task recorded as the one before, normally on the same target. It does\nnot say which parameter values a task used."
       },
       "ExecutionGraphNode": {
         "properties": {
@@ -51044,6 +51068,37 @@
       },
       "RunStepProgress": {
         "properties": {
+          "task_total": {
+            "type": "integer",
+            "title": "Task Total",
+            "description": "Tasks recorded so far, one per call and target",
+            "default": 0
+          },
+          "task_completed": {
+            "type": "integer",
+            "title": "Task Completed",
+            "default": 0
+          },
+          "task_failed": {
+            "type": "integer",
+            "title": "Task Failed",
+            "default": 0
+          },
+          "task_running": {
+            "type": "integer",
+            "title": "Task Running",
+            "default": 0
+          },
+          "task_skipped": {
+            "type": "integer",
+            "title": "Task Skipped",
+            "default": 0
+          },
+          "task_cancelled": {
+            "type": "integer",
+            "title": "Task Cancelled",
+            "default": 0
+          },
           "index": {
             "type": "integer",
             "title": "Index",
@@ -51097,7 +51152,7 @@
           "status": {
             "type": "string",
             "title": "Status",
-            "description": "The execution status; \"pending\" before the step starts while the run may still reach it; \"skipped\" when the run ended without reaching it; \"not_recorded\" for a transform of a run recorded before transform steps had executions"
+            "description": "The step's own status, from its tasks: \"pending\" before the first one; \"running\" (or \"cancelling\") until the execution that runs it ends; then \"failed\" if any task failed, \"cancelled\", \"completed\", or \"skipped\" when it ran no task. \"not_recorded\" for a transform of a run recorded before transform steps had executions"
           },
           "transform": {
             "anyOf": [
@@ -51110,19 +51165,10 @@
             ],
             "description": "A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms"
           },
-          "task_total": {
-            "type": "integer",
-            "title": "Task Total",
-            "default": 0
-          },
           "task_finished": {
             "type": "integer",
             "title": "Task Finished",
-            "default": 0
-          },
-          "task_failed": {
-            "type": "integer",
-            "title": "Task Failed",
+            "description": "Tasks that completed, failed, were cancelled, or were skipped",
             "default": 0
           },
           "figure_paths": {
@@ -51131,7 +51177,7 @@
             },
             "type": "array",
             "title": "Figure Paths",
-            "description": "Figures of the step's finished tasks, in task order"
+            "description": "Figures of the step's completed and failed tasks, in task order; empty when the request leaves figures out"
           }
         },
         "type": "object",
@@ -57421,7 +57467,20 @@
         "properties": {
           "segment_id": {
             "type": "string",
-            "title": "Segment Id"
+            "title": "Segment Id",
+            "description": "Prefixed with \"call-<n>:\" when the run made several session.run() calls"
+          },
+          "call_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Index",
+            "description": "1-based session.run() call it belongs to; null when the run made one"
           },
           "kind": {
             "type": "string",
@@ -57502,6 +57561,37 @@
       },
       "WorkflowOverviewStep": {
         "properties": {
+          "task_total": {
+            "type": "integer",
+            "title": "Task Total",
+            "description": "Tasks recorded so far, one per call and target",
+            "default": 0
+          },
+          "task_completed": {
+            "type": "integer",
+            "title": "Task Completed",
+            "default": 0
+          },
+          "task_failed": {
+            "type": "integer",
+            "title": "Task Failed",
+            "default": 0
+          },
+          "task_running": {
+            "type": "integer",
+            "title": "Task Running",
+            "default": 0
+          },
+          "task_skipped": {
+            "type": "integer",
+            "title": "Task Skipped",
+            "default": 0
+          },
+          "task_cancelled": {
+            "type": "integer",
+            "title": "Task Cancelled",
+            "default": 0
+          },
           "index": {
             "type": "integer",
             "title": "Index",
@@ -57510,7 +57600,7 @@
           "key": {
             "type": "string",
             "title": "Key",
-            "description": "Identifier of the step in the run, as its execution records it"
+            "description": "Identifier of the step in the run, as its execution records it; prefixed with \"call-<n>:\" when the run made several session.run() calls"
           },
           "step_id": {
             "anyOf": [
@@ -57554,7 +57644,7 @@
           "status": {
             "type": "string",
             "title": "Status",
-            "description": "The step's own status: pending before it starts, skipped when the run ended without reaching it, else as run_progress reports it"
+            "description": "The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any"
           },
           "call_ids": {
             "items": {
@@ -57600,7 +57690,7 @@
           "task_names"
         ],
         "title": "WorkflowOverviewStep",
-        "description": "One step of the run's calibration spec."
+        "description": "One step of the run's calibration spec, with the tasks it recorded so far."
       },
       "WorkflowRunOverview": {
         "properties": {
@@ -57614,7 +57704,7 @@
               }
             ],
             "title": "Spec Digest",
-            "description": "Digest of the run's spec"
+            "description": "Digest of the run's spec; null when it ran several"
           },
           "segments": {
             "items": {
@@ -57637,7 +57727,7 @@
           "edges"
         ],
         "title": "WorkflowRunOverview",
-        "description": "The planned workflow of one run, built from the exact spec the run was launched with."
+        "description": "The planned workflow of one run, built from the exact spec, or specs, it ran."
       },
       "qdash__api__schemas__admin__MemberListResponse": {
         "properties": {

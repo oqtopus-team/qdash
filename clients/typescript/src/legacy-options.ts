@@ -1,8 +1,10 @@
 import type { getQDashAPI } from "./generated/api.js";
 
 import type {
+  CalibrationRunStateResponse,
   ExecutionGraphResponse,
   ExecutionResponseDetail,
+  GetCalibrationSessionRunParams,
   GetExecutionGraphParams,
   GetExecutionParams,
 } from "./models.js";
@@ -11,10 +13,10 @@ import type { QDashRequestOptions } from "./orval-request.js";
 type GeneratedApi = ReturnType<typeof getQDashAPI>;
 
 /**
- * Operations that took `(executionId, options?)` before they had query parameters. Both forms are
+ * Operations that took their IDs and `options?` before they had query parameters. Both forms are
  * accepted: without the older one, a caller's `signal` or `timeout` would be sent as a query.
  */
-interface ExecutionReads {
+interface LegacyReads {
   getExecution(
     executionId: string,
     params?: GetExecutionParams,
@@ -33,23 +35,36 @@ interface ExecutionReads {
     executionId: string,
     options?: QDashRequestOptions,
   ): Promise<ExecutionGraphResponse>;
+  getCalibrationSessionRun(
+    calibrationSessionId: string,
+    runId: string,
+    params?: GetCalibrationSessionRunParams,
+    options?: QDashRequestOptions,
+  ): Promise<CalibrationRunStateResponse>;
+  getCalibrationSessionRun(
+    calibrationSessionId: string,
+    runId: string,
+    options?: QDashRequestOptions,
+  ): Promise<CalibrationRunStateResponse>;
 }
 
-export type QDashApi = Omit<GeneratedApi, keyof ExecutionReads> & ExecutionReads;
+export type QDashApi = Omit<GeneratedApi, keyof LegacyReads> & LegacyReads;
 
-/** Splits the arguments after the ID into query parameters, known by `queryKey`, and options. */
+/** Splits the arguments after the IDs into query parameters, known by `queryKeys`, and options. */
 function splitArguments<Params extends object>(
-  queryKey: keyof Params & string,
+  queryKeys: readonly (keyof Params & string)[],
   second: Params | QDashRequestOptions | undefined,
   options: QDashRequestOptions | undefined,
 ): [Params | undefined, QDashRequestOptions | undefined] {
   const isParams = (value: object): value is Params =>
-    options !== undefined || queryKey in value || Object.keys(value).length === 0;
+    options !== undefined ||
+    queryKeys.some((key) => key in value) ||
+    Object.keys(value).length === 0;
   if (second == null || isParams(second)) return [second ?? undefined, options];
   return [undefined, second];
 }
 
-/** Lets the execution reads be called in their older form as well. */
+/** Lets these reads be called in their older form as well. */
 export function acceptLegacyOptions(api: GeneratedApi): QDashApi {
   return {
     ...api,
@@ -60,7 +75,11 @@ export function acceptLegacyOptions(api: GeneratedApi): QDashApi {
     ) =>
       api.getExecution(
         executionId,
-        ...splitArguments<GetExecutionParams>("include_tasks", second, options),
+        ...splitArguments<GetExecutionParams>(
+          ["include_tasks", "include_run_progress"],
+          second,
+          options,
+        ),
       ),
     getExecutionGraph: (
       executionId: string,
@@ -69,7 +88,18 @@ export function acceptLegacyOptions(api: GeneratedApi): QDashApi {
     ) =>
       api.getExecutionGraph(
         executionId,
-        ...splitArguments<GetExecutionGraphParams>("include_qids", second, options),
+        ...splitArguments<GetExecutionGraphParams>(["include_qids"], second, options),
+      ),
+    getCalibrationSessionRun: (
+      calibrationSessionId: string,
+      runId: string,
+      second?: GetCalibrationSessionRunParams | QDashRequestOptions,
+      options?: QDashRequestOptions,
+    ) =>
+      api.getCalibrationSessionRun(
+        calibrationSessionId,
+        runId,
+        ...splitArguments<GetCalibrationSessionRunParams>(["include_figures"], second, options),
       ),
   };
 }

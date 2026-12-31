@@ -293,6 +293,9 @@ class Lab:
     history: GraphHistory = field(default_factory=GraphHistory)
     backend: ParityBackend = field(default_factory=ParityBackend)
     lock: MockExecutionLockRepository = field(default_factory=MockExecutionLockRepository)
+    counter: IncrementingExecutionCounterRepository = field(
+        default_factory=lambda: IncrementingExecutionCounterRepository(1)
+    )
     configured: list[tuple[str | None, list[str]]] = field(default_factory=list)
     connections: list[tuple[str, bool]] = field(default_factory=list)
 
@@ -306,7 +309,7 @@ class Lab:
     def repositories(self) -> RuntimeRepositories:
         return RuntimeRepositories(
             lock_repo=self.lock,
-            counter_repo=IncrementingExecutionCounterRepository(1),
+            counter_repo=self.counter,
         )
 
     def runtime(self, **settings: Any) -> CalibrationRuntime:
@@ -521,6 +524,11 @@ def test_a_spec_runs_with_v1_executions_results_and_records(lab: Lab) -> None:
         assert execution.note["calibration_plan"]["digest"] == digest
         assert {k: execution.note[k] for k in IDENTITY} == IDENTITY
         assert execution.note["flow_run_id"] == "flow-1"
+    # One call: its ID on every Execution, and the spec it ran on the first one only.
+    assert len({e.note["workflow_call_id"] for e in executions}) == 1
+    assert ["workflow_spec" in e.note for e in executions] == [True, False, False, False, False]
+    recorded = CalibrationSpec.model_validate(executions[0].note["workflow_spec"])
+    assert recorded.steps == run.spec.steps and recorded.targets == run.spec.targets
     segments = {e.note["step_key"]: e for e in executions if NOTE_SEGMENT_KEY in e.note}
     assert segments["freq"].note[NOTE_SEGMENT_KEY] == {
         "segment_id": "segment-1",
@@ -1000,7 +1008,9 @@ def open_contexts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr("qdash.common.config.plugins.get_available_backends", lambda: (BACKEND,))
 
 
-def _session_run(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict[str, Any]]:
+def _session_run(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, note: dict[str, Any] | None = None
+) -> tuple[Any, dict[str, Any]]:
     """``CalibrationSession.run`` of a short spec, on the lab."""
     from qdash.calibration import FilterByStatus, OneQubit, QubitTargets, TaskCall, TwoQubit
     from qdash.workflow.service import flow_targets
@@ -1041,6 +1051,7 @@ def _session_run(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict[s
             ),
         ],
         name="nightly",
+        note=note,
     )
     return result, calls
 
@@ -1067,6 +1078,45 @@ def test_calibration_session_runs_its_steps_as_a_spec(
     assert isinstance(cr, TwoQubitResult)
     assert cr.successful_couplings() == ["0-1", "1-2", "2-3"]
     assert result.details["transforms"]["filter_by_status"]["output_qids"] == QUBITS
+
+
+def test_each_run_of_a_flow_records_its_own_call_and_spec(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    results = [_session_run(lab, monkeypatch)[0] for _ in range(2)]
+
+    notes = [[lab.execution(eid).note for eid in result.execution_ids] for result in results]
+    # Each call has an ID of its own, and the second left the first one's record as it was.
+    call_ids = [{note["workflow_call_id"] for note in call} for call in notes]
+    assert [len(ids) for ids in call_ids] == [1, 1]
+    assert call_ids[0] != call_ids[1]
+    for call in notes:
+        assert ["workflow_spec" in note for note in call] == [True, False, False]
+        spec = CalibrationSpec.model_validate(call[0]["workflow_spec"])
+        assert [step.type for step in spec.steps] == ["OneQubit", "FilterByStatus", "TwoQubit"]
+
+
+def test_a_callers_note_never_stands_in_for_the_recorded_spec(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    note = {
+        "workflow_spec": {"custom": "from template"},
+        "workflow_call_id": "from template",
+        "lab": "A",
+    }
+
+    result, _ = _session_run(lab, monkeypatch, note=note)
+
+    first, *later = [lab.execution(eid).note for eid in result.execution_ids]
+    spec = CalibrationSpec.model_validate(first["workflow_spec"])
+    assert [step.type for step in spec.steps] == ["OneQubit", "FilterByStatus", "TwoQubit"]
+    assert len(later) == 2
+    assert not any("workflow_spec" in own for own in later)
+    # Every Execution keeps the rest of the caller's note, under this call's own ID.
+    assert {own["lab"] for own in (first, *later)} == {"A"}
+    [call_id] = {own["workflow_call_id"] for own in (first, *later)}
+    assert call_id != "from template"
+    assert note["workflow_spec"] == {"custom": "from template"}
 
 
 def test_a_custom_runtime_step_is_refused_before_anything_runs(

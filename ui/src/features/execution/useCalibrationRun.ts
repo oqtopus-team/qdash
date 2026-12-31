@@ -5,10 +5,13 @@ import {
 import { browseStaleTime } from "@/lib/browse/freshness";
 import { pinnedProjectRequest, scopedQueryKey } from "@/lib/browse/scope";
 import { isExecutionInProgress } from "@/lib/executionStatus";
-import type { CalibrationRunStateResponse } from "@/schemas";
+import type { CalibrationRunStateResponse, GetCalibrationSessionRunParams } from "@/schemas";
 
 /** Each read asks Prefect for the flow run's state, so a run is polled more slowly than one execution. */
 const RUN_POLL_MS = 15_000;
+
+/** No page that shows a run draws its figures, and a large run has thousands. */
+const RUN_PARAMS = { include_figures: false } as const satisfies GetCalibrationSessionRunParams;
 
 /** Whether the run may still change: its flow run is live, or one of its executions is. */
 function runMayChange(run: CalibrationRunStateResponse): boolean {
@@ -28,11 +31,11 @@ export function useCalibrationRun(
   projectId: string | null,
 ) {
   const { sessionId, runId } = ref ?? { sessionId: "", runId: "" };
-  const { data, isLoading, isError } = useGetCalibrationSessionRun(sessionId, runId, {
+  const { data, isLoading, isError } = useGetCalibrationSessionRun(sessionId, runId, RUN_PARAMS, {
     query: {
       queryKey: scopedQueryKey(
         projectId ?? "",
-        getGetCalibrationSessionRunQueryKey(sessionId, runId),
+        getGetCalibrationSessionRunQueryKey(sessionId, runId, RUN_PARAMS),
       ),
       enabled: ref !== null && projectId !== null,
       staleTime: browseStaleTime("active"),

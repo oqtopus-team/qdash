@@ -11,12 +11,19 @@ import type { WorkflowOverviewStepStepId } from './workflowOverviewStepStepId';
 import type { WorkflowOverviewStepTargetPlan } from './workflowOverviewStepTargetPlan';
 
 /**
- * One step of the run's calibration spec.
+ * One step of the run's calibration spec, with the tasks it recorded so far.
  */
 export interface WorkflowOverviewStep {
+  /** Tasks recorded so far, one per call and target */
+  task_total?: number;
+  task_completed?: number;
+  task_failed?: number;
+  task_running?: number;
+  task_skipped?: number;
+  task_cancelled?: number;
   /** 1-based position in the calibration spec */
   index: number;
-  /** Identifier of the step in the run, as its execution records it */
+  /** Identifier of the step in the run, as its execution records it; prefixed with "call-<n>:" when the run made several session.run() calls */
   key: string;
   step_id?: WorkflowOverviewStepStepId;
   name: string;
@@ -24,7 +31,7 @@ export interface WorkflowOverviewStep {
   kind: WorkflowOverviewStepKind;
   /** How the engine runs the step: none within a segment, else its barrier */
   barrier_mode: WorkflowOverviewStepBarrierMode;
-  /** The step's own status: pending before it starts, skipped when the run ended without reaching it, else as run_progress reports it */
+  /** The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any */
   status: string;
   call_ids: string[];
   task_names: string[];

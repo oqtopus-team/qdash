@@ -5,7 +5,13 @@ import type { WorkflowOverviewSegment, WorkflowRunOverview } from "@/schemas";
 import { AppLink } from "@/components/ui/AppLink";
 
 import { PlannedStatusBadge } from "./PlannedStatusBadge";
-import { barrierReasonLabel, isBarrier, segmentTitle } from "./workflowOverview";
+import {
+  barrierReasonLabel,
+  callLabel,
+  isBarrier,
+  segmentStatus,
+  segmentTitle,
+} from "./workflowOverview";
 
 function SegmentLabel({ segment }: { segment: WorkflowOverviewSegment }) {
   const barrier = isBarrier(segment);
@@ -15,7 +21,7 @@ function SegmentLabel({ segment }: { segment: WorkflowOverviewSegment }) {
       <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
       {barrier && <span className="sr-only">Barrier: </span>}
       <span className="max-w-48 truncate">{segmentTitle(segment)}</span>
-      <PlannedStatusBadge status={segment.status} size="badge-xs" />
+      <PlannedStatusBadge status={segmentStatus(segment)} size="badge-xs" />
     </>
   );
 }
@@ -60,12 +66,20 @@ export function ExecutionRunContext({
       <ol className="flex min-w-0 flex-wrap items-center gap-1">
         {segments.map((segment, index) => {
           const isCurrent = index === position;
+          const call = callLabel(segment);
+          const startsCall =
+            call !== null && segments[index - 1]?.call_index !== segment.call_index;
           const title = isBarrier(segment)
             ? `${barrierReasonLabel(segment)} barrier: every target waits here`
             : segment.steps.map((step) => step.name).join(" → ");
           return (
             <li key={segment.segment_id} className="flex min-w-0 items-center gap-1">
-              {index > 0 && (
+              {startsCall && (
+                <span className={`text-xs text-base-content/60 ${index > 0 ? "ml-3" : ""}`}>
+                  {call}
+                </span>
+              )}
+              {index > 0 && !startsCall && (
                 <ChevronRight
                   className="h-3.5 w-3.5 shrink-0 text-base-content/40"
                   aria-hidden="true"

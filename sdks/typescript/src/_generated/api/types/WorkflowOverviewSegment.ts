@@ -8,7 +8,10 @@ import type * as QDashApi from "../index.js";
  * Every earlier segment ends before a barrier starts, and every later one waits for it.
  */
 export interface WorkflowOverviewSegment {
+    /** Prefixed with "call-<n>:" when the run made several session.run() calls */
     segment_id: string;
+    /** 1-based session.run() call it belongs to; null when the run made one */
+    call_index?: (number | null) | undefined;
     kind: QDashApi.WorkflowOverviewSegmentKind;
     /** none for a calibration segment */
     barrier_reason: QDashApi.WorkflowOverviewSegmentBarrierReason;

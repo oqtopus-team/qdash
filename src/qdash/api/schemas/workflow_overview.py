@@ -6,6 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from qdash.api.schemas.execution import StepTaskCounts
 from qdash.datamodel.calibration_spec.graph import (  # noqa: TC001 - pydantic field types
     BarrierMode,
     ControlEdgeReason,
@@ -67,11 +68,16 @@ class BackendChangeSummary(BaseModel):
     )
 
 
-class WorkflowOverviewStep(BaseModel):
-    """One step of the run's calibration spec."""
+class WorkflowOverviewStep(StepTaskCounts):
+    """One step of the run's calibration spec, with the tasks it recorded so far."""
 
     index: int = Field(description="1-based position in the calibration spec")
-    key: str = Field(description="Identifier of the step in the run, as its execution records it")
+    key: str = Field(
+        description=(
+            "Identifier of the step in the run, as its execution records it; prefixed with "
+            '"call-<n>:" when the run made several session.run() calls'
+        )
+    )
     step_id: str | None = None
     name: str
     step_type: str
@@ -81,8 +87,8 @@ class WorkflowOverviewStep(BaseModel):
     )
     status: str = Field(
         description=(
-            "The step's own status: pending before it starts, skipped when the run ended "
-            "without reaching it, else as run_progress reports it"
+            "The step's own status, from its tasks as in run_progress: pending before its first "
+            "one, and skipped when the run or its segment ended without running any"
         )
     )
     call_ids: list[str]
@@ -99,7 +105,13 @@ class WorkflowOverviewSegment(BaseModel):
     Every earlier segment ends before a barrier starts, and every later one waits for it.
     """
 
-    segment_id: str
+    segment_id: str = Field(
+        description='Prefixed with "call-<n>:" when the run made several session.run() calls'
+    )
+    call_index: int | None = Field(
+        default=None,
+        description="1-based session.run() call it belongs to; null when the run made one",
+    )
     kind: Literal["calibration", "barrier"]
     barrier_reason: BarrierMode = Field(description="none for a calibration segment")
     execution_id: str | None = Field(
@@ -135,8 +147,10 @@ class WorkflowOverviewEdge(BaseModel):
 
 
 class WorkflowRunOverview(BaseModel):
-    """The planned workflow of one run, built from the exact spec the run was launched with."""
+    """The planned workflow of one run, built from the exact spec, or specs, it ran."""
 
-    spec_digest: str | None = Field(default=None, description="Digest of the run's spec")
+    spec_digest: str | None = Field(
+        default=None, description="Digest of the run's spec; null when it ran several"
+    )
     segments: list[WorkflowOverviewSegment]
     edges: list[WorkflowOverviewEdge]

@@ -3553,7 +3553,10 @@ class ExecutionCalibrationSessionLink(BaseModel):
 
 class ExecutionGraphEdge(BaseModel):
     """
-    ``count`` tasks of node ``target`` ran on the output of tasks of node ``source``.
+    ``count`` tasks of node ``target`` record a task of node ``source`` as their upstream.
+
+    ``upstream_id`` is the task recorded as the one before, normally on the same target. It does
+    not say which parameter values a task used.
     """
 
     source: Annotated[str, Field(title="Source")]
@@ -9565,16 +9568,25 @@ class BarrierMode(StrEnum):
 
 class WorkflowOverviewStep(BaseModel):
     """
-    One step of the run's calibration spec.
+    One step of the run's calibration spec, with the tasks it recorded so far.
     """
 
+    task_total: Annotated[int, Field(title="Task Total")] = 0
+    """
+    Tasks recorded so far, one per call and target
+    """
+    task_completed: Annotated[int, Field(title="Task Completed")] = 0
+    task_failed: Annotated[int, Field(title="Task Failed")] = 0
+    task_running: Annotated[int, Field(title="Task Running")] = 0
+    task_skipped: Annotated[int, Field(title="Task Skipped")] = 0
+    task_cancelled: Annotated[int, Field(title="Task Cancelled")] = 0
     index: Annotated[int, Field(title="Index")]
     """
     1-based position in the calibration spec
     """
     key: Annotated[str, Field(title="Key")]
     """
-    Identifier of the step in the run, as its execution records it
+    Identifier of the step in the run, as its execution records it; prefixed with "call-<n>:" when the run made several session.run() calls
     """
     step_id: Annotated[str | None, Field(title="Step Id")] = None
     name: Annotated[str, Field(title="Name")]
@@ -9586,7 +9598,7 @@ class WorkflowOverviewStep(BaseModel):
     """
     status: Annotated[str, Field(title="Status")]
     """
-    The step's own status: pending before it starts, skipped when the run ended without reaching it, else as run_progress reports it
+    The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any
     """
     call_ids: Annotated[list[str], Field(title="Call Ids")]
     task_names: Annotated[list[str], Field(title="Task Names")]
@@ -13194,6 +13206,15 @@ class RunStepProgress(BaseModel):
     Every step the run reaches, calibration or transform, has its own execution.
     """
 
+    task_total: Annotated[int, Field(title="Task Total")] = 0
+    """
+    Tasks recorded so far, one per call and target
+    """
+    task_completed: Annotated[int, Field(title="Task Completed")] = 0
+    task_failed: Annotated[int, Field(title="Task Failed")] = 0
+    task_running: Annotated[int, Field(title="Task Running")] = 0
+    task_skipped: Annotated[int, Field(title="Task Skipped")] = 0
+    task_cancelled: Annotated[int, Field(title="Task Cancelled")] = 0
     index: Annotated[int, Field(title="Index")]
     """
     1-based position in the calibration spec
@@ -13218,18 +13239,19 @@ class RunStepProgress(BaseModel):
     """
     status: Annotated[str, Field(title="Status")]
     """
-    The execution status; "pending" before the step starts while the run may still reach it; "skipped" when the run ended without reaching it; "not_recorded" for a transform of a run recorded before transform steps had executions
+    The step's own status, from its tasks: "pending" before the first one; "running" (or "cancelling") until the execution that runs it ends; then "failed" if any task failed, "cancelled", "completed", or "skipped" when it ran no task. "not_recorded" for a transform of a run recorded before transform steps had executions
     """
     transform: TransformStepRecord | None = None
     """
     A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms
     """
-    task_total: Annotated[int, Field(title="Task Total")] = 0
     task_finished: Annotated[int, Field(title="Task Finished")] = 0
-    task_failed: Annotated[int, Field(title="Task Failed")] = 0
+    """
+    Tasks that completed, failed, were cancelled, or were skipped
+    """
     figure_paths: Annotated[list[str] | None, Field(title="Figure Paths")] = None
     """
-    Figures of the step's finished tasks, in task order
+    Figures of the step's completed and failed tasks, in task order; empty when the request leaves figures out
     """
 
 
@@ -13818,6 +13840,13 @@ class WorkflowOverviewSegment(BaseModel):
     """
 
     segment_id: Annotated[str, Field(title="Segment Id")]
+    """
+    Prefixed with "call-<n>:" when the run made several session.run() calls
+    """
+    call_index: Annotated[int | None, Field(title="Call Index")] = None
+    """
+    1-based session.run() call it belongs to; null when the run made one
+    """
     kind: Annotated[Kind9, Field(title="Kind")]
     barrier_reason: Annotated[BarrierReason, Field(title="Barrier Reason")]
     """
@@ -13844,12 +13873,12 @@ class WorkflowOverviewSegment(BaseModel):
 
 class WorkflowRunOverview(BaseModel):
     """
-    The planned workflow of one run, built from the exact spec the run was launched with.
+    The planned workflow of one run, built from the exact spec, or specs, it ran.
     """
 
     spec_digest: Annotated[str | None, Field(title="Spec Digest")] = None
     """
-    Digest of the run's spec
+    Digest of the run's spec; null when it ran several
     """
     segments: Annotated[list[WorkflowOverviewSegment], Field(title="Segments")]
     edges: Annotated[list[WorkflowOverviewEdge], Field(title="Edges")]
@@ -15338,7 +15367,7 @@ class CalibrationRunStateResponse(BaseModel):
     """
     workflow_overview: WorkflowRunOverview | None = None
     """
-    The run's planned segments, steps, and barriers from the spec it was launched with, each with its execution once started; null for a run without a stored spec and for one recorded before segments, for which run_progress lists the steps
+    The run's planned segments, steps, and barriers from the spec it was launched with or, for a Python flow, those its session.run() calls recorded, each with its execution once started; null for a run that recorded no spec and for one recorded before segments, for which run_progress lists the steps
     """
 
 

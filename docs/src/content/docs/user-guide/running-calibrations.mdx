@@ -75,16 +75,24 @@ input resolution and exploratory runs.
 ## Monitor a Run
 
 On **Execution**, open a run or task to inspect status, progress, parameters, and artifacts.
-For a pipeline run with a recorded calibration spec, consecutive calibration steps form a segment
-that runs as one execution, and steps at which every target waits (such as filters and schedule
-generation) are barriers with their own execution. Open the calibration session and select
-**Planned workflow** on such a run to see every segment, step, and barrier, including those not
-started; runs without a stored spec keep the list of recorded steps.
+Consecutive calibration steps form a segment that runs as one execution. Steps at which every
+target waits, such as filters and schedule generation, are barriers with their own execution. Open
+the calibration session and select **Planned workflow** on a run to see every segment, step, and
+barrier, including those not started. This also works for Python workflows and their schedules: a
+workflow that calls `session.run()` several times shows each call under its own label. Runs that
+recorded no calibration spec keep the list of recorded steps.
+
+Each step shows the counts and status of its own tasks. A task retried on a target counts once, with
+its latest result. A step stays **running** until its segment ends, because more targets can still
+reach it. It then shows **failed** if any of its tasks failed or never finished, even when the run
+went on, and **not reached** if it ran no task.
 
 An execution page shows its place in the run and links to the other segments. Transform executions
 show **Step outcome** instead of **Execution Flow**. For calibration executions, **Execution Flow**
-shows the recorded tasks and where their inputs came from (**Actual**), and when the run has a
-stored spec it can switch to **Planned** to show the order of every step in the run. The number of
+shows the recorded tasks (**Actual task dependencies**). Its lines are the recorded upstream task
+dependencies, which normally follow the same target. When the run recorded its spec, switch to
+**Planned workflow** to see the order of every step. Neither view shows which parameter values a task
+used; for that, open **Lineage** under **Parameter changes** or in a task result. The number of
 active tasks is not the number of workers: batch and worker counts appear in **Segment Summary**
 after the execution ends.
 

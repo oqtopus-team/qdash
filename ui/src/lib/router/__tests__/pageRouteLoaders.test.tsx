@@ -238,7 +238,13 @@ describe("page route loaders", () => {
     await settled(queryClient);
 
     expectCached(queryClient, [
-      scopedQueryKey("project-a", getGetExecutionQueryKey("exec-1", { include_tasks: false })),
+      scopedQueryKey(
+        "project-a",
+        getGetExecutionQueryKey("exec-1", {
+          include_tasks: false,
+          include_run_progress: false,
+        }),
+      ),
       scopedQueryKey("project-a", getGetExecutionGraphQueryKey("exec-1", { include_qids: false })),
     ]);
     expect(requests).toEqual([

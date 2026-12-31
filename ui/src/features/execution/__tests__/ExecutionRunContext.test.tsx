@@ -5,14 +5,18 @@ import { ExecutionRunContext } from "@/features/execution/ExecutionRunContext";
 import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
 
-import { workflowOverviewFixture } from "./workflowOverviewFixture";
+import {
+  failedBarrierOverviewFixture,
+  twoCallOverviewFixture,
+  workflowOverviewFixture,
+} from "./workflowOverviewFixture";
 
 afterEach(cleanup);
 
-const renderStrip = (executionId: string) =>
+const renderStrip = (executionId: string, overview = workflowOverviewFixture()) =>
   renderWithRouter(
     <ExecutionRunContext
-      overview={workflowOverviewFixture()}
+      overview={overview}
       runLabel="Run cpr-1"
       executionId={executionId}
       executionHref={(id) => `/execution/64Q/${id}`}
@@ -35,6 +39,25 @@ describe("ExecutionRunContext", () => {
     ).toEqual(["/execution/64Q/exec-0", "/execution/64Q/exec-1", "/execution/64Q/exec-2"]);
     expect(items[4]).toHaveTextContent("Barrier: cr_schedule");
     expect(items[4]).toHaveTextContent("not started");
+    await expectNoA11yViolations(container);
+  });
+
+  it("shows a barrier's own outcome, not that of the execution that completed around it", () => {
+    renderStrip("exec-3", failedBarrierOverviewFixture());
+    const [configure, segment] = screen.getAllByRole("listitem");
+    expect(configure).toHaveTextContent("Barrier: configure_allfailed");
+    expect(segment).toHaveTextContent("Segment 1completed");
+  });
+
+  it("names each call of a Python flow once, before its first segment", async () => {
+    const { container } = renderStrip("exec-2", twoCallOverviewFixture());
+    const items = screen.getAllByRole("listitem").map((item) => item.textContent);
+    expect(items).toEqual([
+      "Call 1Segment 1failed",
+      "Barrier: filter_by_t1not reached",
+      "Call 2Segment 1running",
+      "Barrier: filter_by_t1not started",
+    ]);
     await expectNoA11yViolations(container);
   });
 

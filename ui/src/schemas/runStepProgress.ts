@@ -15,6 +15,13 @@ import type { RunStepProgressTransform } from './runStepProgressTransform';
  * Every step the run reaches, calibration or transform, has its own execution.
  */
 export interface RunStepProgress {
+  /** Tasks recorded so far, one per call and target */
+  task_total?: number;
+  task_completed?: number;
+  task_failed?: number;
+  task_running?: number;
+  task_skipped?: number;
+  task_cancelled?: number;
   /** 1-based position in the calibration spec */
   index: number;
   name: string;
@@ -27,13 +34,12 @@ export interface RunStepProgress {
   kind?: string;
   /** The step's own execution, once it has started */
   execution_id?: RunStepProgressExecutionId;
-  /** The execution status; "pending" before the step starts while the run may still reach it; "skipped" when the run ended without reaching it; "not_recorded" for a transform of a run recorded before transform steps had executions */
+  /** The step's own status, from its tasks: "pending" before the first one; "running" (or "cancelling") until the execution that runs it ends; then "failed" if any task failed, "cancelled", "completed", or "skipped" when it ran no task. "not_recorded" for a transform of a run recorded before transform steps had executions */
   status: string;
   /** A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms */
   transform?: RunStepProgressTransform;
-  task_total?: number;
+  /** Tasks that completed, failed, were cancelled, or were skipped */
   task_finished?: number;
-  task_failed?: number;
-  /** Figures of the step's finished tasks, in task order */
+  /** Figures of the step's completed and failed tasks, in task order; empty when the request leaves figures out */
   figure_paths?: string[];
 }

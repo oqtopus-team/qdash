@@ -34,6 +34,7 @@ import type {
   CreateCalibrationSessionRequest,
   Detail,
   GetCalibrationSessionAuditParams,
+  GetCalibrationSessionRunParams,
   HTTPValidationError,
   ListCalibrationDecisionsResponse,
   ListCalibrationSessionsParams,
@@ -334,12 +335,14 @@ export function useGetCalibrationSession<TData = Awaited<ReturnType<typeof getCa
 export const getCalibrationSessionRun = (
     calibrationSessionId: string,
     runId: string,
+    params?: GetCalibrationSessionRunParams,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
       return customInstance<CalibrationRunStateResponse>(
-      {url: `/calibration-sessions/${calibrationSessionId}/runs/${runId}`, method: 'GET', signal
+      {url: `/calibration-sessions/${calibrationSessionId}/runs/${runId}`, method: 'GET',
+        params, signal
     },
       options);
     }
@@ -348,24 +351,26 @@ export const getCalibrationSessionRun = (
 
 
 export const getGetCalibrationSessionRunQueryKey = (calibrationSessionId: string,
-    runId: string,) => {
+    runId: string,
+    params?: GetCalibrationSessionRunParams,) => {
     return [
-    `/calibration-sessions/${calibrationSessionId}/runs/${runId}`
+    `/calibration-sessions/${calibrationSessionId}/runs/${runId}`, ...(params ? [params] : [])
     ] as const;
     }
 
 
 export const getGetCalibrationSessionRunQueryOptions = <TData = Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError = HTTPValidationError>(calibrationSessionId: string,
-    runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+    runId: string,
+    params?: GetCalibrationSessionRunParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetCalibrationSessionRunQueryKey(calibrationSessionId,runId);
+  const queryKey =  queryOptions?.queryKey ?? getGetCalibrationSessionRunQueryKey(calibrationSessionId,runId,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCalibrationSessionRun>>> = ({ signal }) => getCalibrationSessionRun(calibrationSessionId,runId, requestOptions, signal);
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getCalibrationSessionRun>>> = ({ signal }) => getCalibrationSessionRun(calibrationSessionId,runId,params, requestOptions, signal);
 
 
 
@@ -380,7 +385,8 @@ export type GetCalibrationSessionRunQueryError = HTTPValidationError
 
 export function useGetCalibrationSessionRun<TData = Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError = HTTPValidationError>(
  calibrationSessionId: string,
-    runId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError, TData>> & Pick<
+    runId: string,
+    params: undefined |  GetCalibrationSessionRunParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getCalibrationSessionRun>>,
           TError,
@@ -391,7 +397,8 @@ export function useGetCalibrationSessionRun<TData = Awaited<ReturnType<typeof ge
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetCalibrationSessionRun<TData = Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError = HTTPValidationError>(
  calibrationSessionId: string,
-    runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError, TData>> & Pick<
+    runId: string,
+    params?: GetCalibrationSessionRunParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getCalibrationSessionRun>>,
           TError,
@@ -402,7 +409,8 @@ export function useGetCalibrationSessionRun<TData = Awaited<ReturnType<typeof ge
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetCalibrationSessionRun<TData = Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError = HTTPValidationError>(
  calibrationSessionId: string,
-    runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+    runId: string,
+    params?: GetCalibrationSessionRunParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -411,11 +419,12 @@ export function useGetCalibrationSessionRun<TData = Awaited<ReturnType<typeof ge
 
 export function useGetCalibrationSessionRun<TData = Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError = HTTPValidationError>(
  calibrationSessionId: string,
-    runId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+    runId: string,
+    params?: GetCalibrationSessionRunParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getCalibrationSessionRun>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetCalibrationSessionRunQueryOptions(calibrationSessionId,runId,options)
+  const queryOptions = getGetCalibrationSessionRunQueryOptions(calibrationSessionId,runId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

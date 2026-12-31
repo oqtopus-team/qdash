@@ -126,7 +126,7 @@ def build_execution_graph(
 
     Tasks are grouped by the ``step_id`` and ``call_id`` of their invocation, or by task
     name without one, in the order groups first appear. An edge links two groups when a
-    task of the second ran on the output (``upstream_id``) of a task of the first; its
+    task of the second records a task of the first as its upstream (``upstream_id``); its
     ``count`` is the number of such tasks. Links inside a group, and empty task or
     upstream IDs, link nothing.
 

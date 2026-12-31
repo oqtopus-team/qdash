@@ -552,6 +552,7 @@ class ExecutionClient:
         execution_id: str,
         *,
         include_tasks: typing.Optional[bool] = None,
+        include_run_progress: typing.Optional[bool] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ExecutionResponseDetail:
         """
@@ -567,6 +568,8 @@ class ExecutionClient:
             Service for execution operations
         include_tasks : bool
             Whether to read and return the execution's task results
+        include_run_progress : bool
+            Whether to read and return the progress of the execution's run
 
         Returns
         -------
@@ -579,6 +582,9 @@ class ExecutionClient:
 
         include_tasks : typing.Optional[bool]
             Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged.
+
+        include_run_progress : typing.Optional[bool]
+            Include the progress of the whole run the execution is a step of. When false, the task results of the run's steps are not read and run_progress is null.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -602,7 +608,10 @@ class ExecutionClient:
         )
         """
         _response = self._raw_client.get_execution(
-            execution_id, include_tasks=include_tasks, request_options=request_options
+            execution_id,
+            include_tasks=include_tasks,
+            include_run_progress=include_run_progress,
+            request_options=request_options,
         )
         return _response.data
 
@@ -1413,6 +1422,7 @@ class AsyncExecutionClient:
         execution_id: str,
         *,
         include_tasks: typing.Optional[bool] = None,
+        include_run_progress: typing.Optional[bool] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ExecutionResponseDetail:
         """
@@ -1428,6 +1438,8 @@ class AsyncExecutionClient:
             Service for execution operations
         include_tasks : bool
             Whether to read and return the execution's task results
+        include_run_progress : bool
+            Whether to read and return the progress of the execution's run
 
         Returns
         -------
@@ -1440,6 +1452,9 @@ class AsyncExecutionClient:
 
         include_tasks : typing.Optional[bool]
             Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged.
+
+        include_run_progress : typing.Optional[bool]
+            Include the progress of the whole run the execution is a step of. When false, the task results of the run's steps are not read and run_progress is null.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1471,7 +1486,10 @@ class AsyncExecutionClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_execution(
-            execution_id, include_tasks=include_tasks, request_options=request_options
+            execution_id,
+            include_tasks=include_tasks,
+            include_run_progress=include_run_progress,
+            request_options=request_options,
         )
         return _response.data
 

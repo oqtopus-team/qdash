@@ -927,7 +927,10 @@ describe("ExecutionDAG individual view", () => {
     expect(mocks.executionRequests).toEqual([]);
 
     fireEvent.click(screen.getByRole("button", { name: /Individual/ }));
-    expect(last(mocks.executionRequests)).toEqual({ include_tasks: true });
+    expect(last(mocks.executionRequests)).toEqual({
+      include_tasks: true,
+      include_run_progress: false,
+    });
     expect(screen.getAllByTestId(/^node-/)).toHaveLength(8);
     expect(mocks.capturedProps?.edges).toHaveLength(6);
     expect(renderedNodes()[0].data).toMatchObject({ name: "0-CheckRabi", status: "failed" });

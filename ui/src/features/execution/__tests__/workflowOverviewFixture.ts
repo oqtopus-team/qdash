@@ -87,7 +87,16 @@ export function workflowOverviewFixture(): WorkflowRunOverview {
       execution_id: "exec-3",
       status: "running",
       steps: [
-        step({ index: 5, key: "coherence", status: "running", task_names: ["CheckT2Echo"] }),
+        step({
+          index: 5,
+          key: "coherence",
+          status: "running",
+          task_names: ["CheckT2Echo"],
+          task_total: 12,
+          task_completed: 8,
+          task_failed: 1,
+          task_running: 3,
+        }),
         step({ index: 6, key: "rb", task_names: ["RandomizedBenchmarking"] }),
       ],
     },
@@ -130,4 +139,72 @@ export function workflowOverviewFixture(): WorkflowRunOverview {
       { from_key: "rb", to_key: "cr_schedule", reason: "order", is_global_barrier: true },
     ],
   };
+}
+
+/** Two `session.run()` calls of one Python flow, which repeat their step keys and segment IDs. */
+export function twoCallOverviewFixture(): WorkflowRunOverview {
+  const calls = [1, 2].map((call) => {
+    const id = (name: string) => `call-${call}:${name}`;
+    return {
+      segments: [
+        {
+          segment_id: id("segment-1"),
+          call_index: call,
+          kind: "calibration",
+          barrier_reason: "none",
+          execution_id: `exec-${call}`,
+          status: call === 1 ? "failed" : "running",
+          steps: [
+            step({ index: 1, key: id("rabi"), name: "rabi", status: "running" }),
+            step({ index: 2, key: id("t1"), name: "t1" }),
+          ],
+        },
+        {
+          segment_id: id("filter_by_t1"),
+          call_index: call,
+          kind: "barrier",
+          barrier_reason: "transform",
+          status: call === 1 ? "skipped" : "pending",
+          steps: [
+            step({
+              index: 3,
+              key: id("filter_by_t1"),
+              name: "filter_by_t1",
+              status: call === 1 ? "skipped" : "pending",
+              step_type: "FilterByMetric",
+              kind: "transform",
+              barrier_mode: "transform",
+            }),
+          ],
+        },
+      ] satisfies WorkflowOverviewSegment[],
+      edges: [
+        { from_key: id("rabi"), to_key: id("t1"), reason: "order", is_global_barrier: false },
+        {
+          from_key: id("t1"),
+          to_key: id("filter_by_t1"),
+          reason: "order",
+          is_global_barrier: true,
+        },
+        {
+          from_key: id("t1"),
+          to_key: id("filter_by_t1"),
+          reason: "transform_input",
+          is_global_barrier: true,
+        },
+      ] satisfies WorkflowRunOverview["edges"],
+    };
+  });
+  return {
+    segments: calls.flatMap(({ segments }) => segments),
+    edges: calls.flatMap(({ edges }) => edges),
+  };
+}
+
+/** The run with a hardware-mode barrier whose execution completed although one of its tasks failed. */
+export function failedBarrierOverviewFixture(): WorkflowRunOverview {
+  const overview = workflowOverviewFixture();
+  const [{ steps }] = overview.segments;
+  steps[0] = { ...steps[0], status: "failed", task_total: 2, task_completed: 1, task_failed: 1 };
+  return overview;
 }

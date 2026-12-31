@@ -19,6 +19,7 @@ import {
 } from "@/features/execution/executionTopologyTasks";
 import { TASK_RESULTS_MAX_LIMIT } from "@/features/execution/useEntityTaskRows";
 import { useBrowseTaskResultItems } from "@/hooks/useBrowseQueries";
+import { useElementVisibility } from "@/hooks/useElementVisibility";
 
 interface ExecutionTaskTopologyProps {
   chipId: string;
@@ -33,7 +34,8 @@ interface ExecutionTaskTopologyProps {
 
 /**
  * The results of one planned call on the chip layout. The calls to pick from come from the
- * execution graph, and only the task results of the picked one are requested.
+ * execution graph, and only the task results of the picked one are requested, while the card is on
+ * screen: on a large chip each reload takes several requests.
  */
 export function ExecutionTaskTopology({
   chipId,
@@ -44,6 +46,7 @@ export function ExecutionTaskTopology({
   pollInterval,
 }: ExecutionTaskTopologyProps) {
   const [mode, setMode] = useState<TopologyMode>("1q");
+  const { ref, isVisible, hasBeenVisible } = useElementVisibility<HTMLDivElement>();
   // The call and run picked in the filters; empty or stale picks fall back to the first one.
   const [pickedNodeId, setPickedNodeId] = useState("");
   const [pickedRunKey, setPickedRunKey] = useState("");
@@ -71,6 +74,7 @@ export function ExecutionTaskTopology({
     : [];
   const { items, isLoading, isError } = useBrowseTaskResultItems(pages, {
     refetchInterval: pollInterval,
+    enabled: isVisible,
   });
   const tasks = useMemo(() => items.map(taskRowOf), [items]);
 
@@ -81,7 +85,7 @@ export function ExecutionTaskTopology({
   const shownCount = tasks.filter((task) => runs.keyByTask.get(task) === activeRunKey).length;
 
   return (
-    <div className="card bg-base-100 p-4 sm:p-6">
+    <div ref={ref} className="card bg-base-100 p-4 sm:p-6">
       <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 mb-4">
         <div>
           <h2 className="text-sm font-medium">Task Topology</h2>
@@ -145,7 +149,7 @@ export function ExecutionTaskTopology({
           Some task results could not be loaded
         </p>
       )}
-      {isLoading ? (
+      {isLoading || !hasBeenVisible ? (
         <p
           role="status"
           className="mt-4 flex items-center justify-center gap-2 py-12 text-sm text-base-content/60"
@@ -160,7 +164,7 @@ export function ExecutionTaskTopology({
           executionName={executionName}
           executionStatus={executionStatus}
           tasks={tasks}
-          pollInterval={pollInterval}
+          pollInterval={isVisible ? pollInterval : false}
           topologyMode={mode}
           occurrenceKey={activeRunKey}
           plan={plan}

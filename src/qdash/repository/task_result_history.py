@@ -231,19 +231,36 @@ class TaskResultSummaryRow(BaseModel):
 
 
 class _ProgressInvocation(BaseModel):
-    """The step of a task result's invocation, as progress groups a V2 segment's tasks."""
+    """The planned call of a task result, as progress groups a segment's tasks."""
 
     step_id: str | None = None
+    call_id: str | None = None
+
+
+_PROGRESS_FIELDS: dict[str, Any] = {
+    "_id": 0,
+    "task_id": 1,
+    "execution_id": 1,
+    "name": 1,
+    "qid": 1,
+    "status": 1,
+    "invocation.step_id": 1,
+    "invocation.call_id": 1,
+}
 
 
 class TaskProgressRow(BaseModel):
     """Projection of a task result to what a run's step progress counts.
 
     ``step_id`` is the planned step it ran (its invocation's), which tells the steps of one
-    Execution apart when Workflow Core V2 ran several in it; ``None`` without one.
+    Execution apart when Workflow Core V2 ran several in it; ``None`` without one. The figure
+    paths are read only as a :class:`TaskProgressFigureRow`.
     """
 
+    task_id: str
     execution_id: str
+    name: str
+    qid: str = ""
     status: str
     figure_path: list[str] = Field(default_factory=list)
     invocation: _ProgressInvocation | None = None
@@ -251,6 +268,10 @@ class TaskProgressRow(BaseModel):
     @property
     def step_id(self) -> str | None:
         return self.invocation.step_id if self.invocation is not None else None
+
+    @property
+    def call_id(self) -> str | None:
+        return self.invocation.call_id if self.invocation is not None else None
 
     @field_validator("figure_path", mode="before")
     @classmethod
@@ -261,13 +282,16 @@ class TaskProgressRow(BaseModel):
     class Settings:
         """Read only the progress fields."""
 
-        projection: ClassVar[dict[str, Any]] = {
-            "_id": 0,
-            "execution_id": 1,
-            "status": 1,
-            "figure_path": 1,
-            "invocation.step_id": 1,
-        }
+        projection: ClassVar[dict[str, Any]] = _PROGRESS_FIELDS
+
+
+class TaskProgressFigureRow(TaskProgressRow):
+    """A progress row with the task's figure paths."""
+
+    class Settings(TaskProgressRow.Settings):
+        """Read the progress fields and the figure paths."""
+
+        projection: ClassVar[dict[str, Any]] = {**_PROGRESS_FIELDS, "figure_path": 1}
 
 
 class TaskGraphRow(BaseModel):
@@ -967,12 +991,13 @@ class MongoTaskResultHistoryRepository:
         return list(finder.run())
 
     def list_progress_by_executions(
-        self, *, project_id: str, execution_ids: Sequence[str]
+        self, *, project_id: str, execution_ids: Sequence[str], include_figures: bool = True
     ) -> dict[str, list[TaskProgressRow]]:
         """The task results of several executions, read in one query as progress rows.
 
         Each execution id maps to its results in ascending ``start_at`` then ``task_id`` order, an execution
-        without results to an empty list. No query is made for no execution.
+        without results to an empty list. No query is made for no execution. Without
+        ``include_figures`` no row has its figure paths.
         """
         grouped: dict[str, list[TaskProgressRow]] = {
             execution_id: [] for execution_id in execution_ids
@@ -984,7 +1009,7 @@ class MongoTaskResultHistoryRepository:
                 {"project_id": project_id, "execution_id": {"$in": list(grouped)}}
             )
             .sort([("start_at", SortDirection.ASCENDING), ("task_id", SortDirection.ASCENDING)])
-            .project(TaskProgressRow)
+            .project(TaskProgressFigureRow if include_figures else TaskProgressRow)
             .run()
         )
         for row in rows:

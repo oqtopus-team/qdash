@@ -298,8 +298,9 @@ class CalibrationRunStateResponse(CalibrationRunFields):
         default=None,
         description=(
             "The run's planned segments, steps, and barriers from the spec it was launched "
-            "with, each with its execution once started; null for a run without a stored spec "
-            "and for one recorded before segments, for which run_progress lists the steps"
+            "with or, for a Python flow, those its session.run() calls recorded, each with its "
+            "execution once started; null for a run that recorded no spec and for one recorded "
+            "before segments, for which run_progress lists the steps"
         ),
     )
 

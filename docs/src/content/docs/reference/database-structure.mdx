@@ -144,6 +144,8 @@ Single-task executions can lack this step metadata. `step_record.py` under
 | `step_type` | Runtime step class name |
 | `step_id` | Calibration step identity used by filter references; absent on transforms |
 | `transform_result` | Copied input/output candidates, filter decisions or generated schedule |
+| `workflow_call_id` | Identifier shared by every execution of one `session.run()` call; a workflow can make several calls in one run |
+| `workflow_spec` | Normalized calibration spec of that call, on its first execution only |
 | `pipeline.records_transform_steps` | System calibration run plan records transforms; absent in old plans |
 
 `calib_data_path` of `execution_history`, and `figure_path`, `json_figure_path`, and

@@ -5,7 +5,10 @@ import { Boxes, ChevronRight, GitBranch, Map as MapIcon, Workflow } from "lucide
 import type { DagStep } from "./executionDagSteps";
 
 export type DagViewMode = "grouped" | "individual";
-/** What the graph draws: the recorded tasks, or the run's workflow as planned. Never both. */
+/**
+ * What the graph draws: the recorded tasks with their recorded upstream tasks, or the run's
+ * workflow as planned. Never both.
+ */
 export type DagSource = "actual" | "planned";
 
 /** One of two or more exclusive choices over the canvas. */
@@ -84,11 +87,11 @@ export function DagSourceToggle({
     <div role="group" aria-label="Graph source" className="join">
       <ToggleButton
         pressed={source === "actual"}
-        title="Recorded tasks of this execution and where their inputs came from"
+        title="Recorded tasks of this execution, each joined to its recorded upstream task"
         onClick={() => onChange("actual")}
       >
         <GitBranch data-icon="inline-start" aria-hidden="true" />
-        Actual
+        Actual task dependencies
       </ToggleButton>
       <ToggleButton
         pressed={source === "planned"}
@@ -96,7 +99,7 @@ export function DagSourceToggle({
         onClick={() => onChange("planned")}
       >
         <MapIcon data-icon="inline-start" aria-hidden="true" />
-        Planned
+        Planned workflow
       </ToggleButton>
     </div>
   );
@@ -159,6 +162,20 @@ function LegendLine({ dashed }: { dashed: boolean }) {
         dashed ? "border-t-2 border-dashed" : "border-t-[3px]"
       }`}
     />
+  );
+}
+
+/**
+ * What a line between recorded tasks means: `upstream_id`, normally the task before it on the
+ * same target.
+ * Which values a task read is the parameter's lineage, which is shown elsewhere.
+ */
+export function TaskDependencyLegend() {
+  return (
+    <p className="text-xs">
+      Lines show recorded upstream task dependencies, which normally follow the same target. For the
+      values a task used, open Lineage under Parameter changes or in a task result.
+    </p>
   );
 }
 

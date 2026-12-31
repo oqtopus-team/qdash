@@ -38,6 +38,7 @@ import logging
 from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, Final
+from uuid import uuid4
 
 from prefect import get_run_logger
 
@@ -58,6 +59,8 @@ from qdash.datamodel.step_record import (
     NOTE_STEP_KIND,
     NOTE_STEP_TYPE,
     NOTE_TRANSFORM_RESULT,
+    NOTE_WORKFLOW_CALL_ID,
+    NOTE_WORKFLOW_SPEC,
 )
 from qdash.plugin_sdk import TargetPlan, TopologyView, WiringCapability
 from qdash.workflow.backends.adapters import resolve_backend_class_capability
@@ -247,9 +250,13 @@ def run_spec_steps(
             username=runtime.username,
             run_name=original_settings.flow_name,
         )
+        # The caller's note is copied to every Execution, and only the first may hold a spec.
+        caller_note = dict(original_settings.note or {})
+        caller_note.pop(NOTE_WORKFLOW_SPEC, None)
         run_note = {
-            **(original_settings.note or {}),
+            **caller_note,
             "calibration_plan": plan,
+            NOTE_WORKFLOW_CALL_ID: uuid4().hex,
             **identity,
         }
         runtime.acquire_resource_scope(
@@ -549,6 +556,10 @@ class _SpecRun:
             transform=transform,
             run_name=flow_name,
         )
+        if not self.started:
+            # The run's record holds a spec only when the API launched it, and one flow may run
+            # several: what this call runs is kept once, on its own first Execution.
+            note[NOTE_WORKFLOW_SPEC] = self.spec.model_dump(mode="json", exclude_none=True)
         settings = self.base_settings.with_metadata(
             flow_name=f"{flow_name}_{name}" if has_flow_name else name,
             note={**note, **extra},
