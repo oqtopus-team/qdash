@@ -31,7 +31,6 @@ from qdash.datamodel.calibration_spec import (
     step_id,
 )
 from qdash.datamodel.step_record import PLAN_RECORDS_TRANSFORMS
-from qdash.workflow.service._internal.execution.v2_service_runner import workflow_engine
 from qdash.workflow.service._internal.lifecycle import (
     on_flow_cancellation,
     on_flow_crashed,
@@ -216,12 +215,9 @@ def calibration_run(
             when the spec, the resolved steps, or the targets' qubits differ from the plan
             (see ``qdash.workflow.service._internal.plan_approval``).
 
-    The spec runs on Workflow Core V2. ``QDASH_WORKFLOW_ENGINE`` set on the worker to
-    anything but ``v2`` (``v1`` is retired) fails the run before the spec is read.
+    The spec runs on the workflow engine.
     """
     logger = get_run_logger()
-    # A retired or unknown engine is refused before the spec is read or anything reserved.
-    workflow_engine()
     approval = _parse_approved_plan(approved_plan)
     run = _plan_dispatched_run(spec, flow_name=flow_name, tags=tags, logger=logger)
     context = resolve_calib_context(username, chip_id, project_id=project_id, backend=backend_name)

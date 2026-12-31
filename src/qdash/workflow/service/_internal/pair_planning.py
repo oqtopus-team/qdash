@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from qdash.plugin_sdk import TargetPlan, TargetPlanRequest, TopologyView, WiringIR
-from qdash.workflow.v2 import TargetId
+from qdash.workflow.core import TargetId
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -141,7 +141,7 @@ def calibration_state(
 ) -> dict[str, dict[str, Any]]:
     """What ``store`` holds now for the candidate qubits and the couplings among them, as
     a planner reads it."""
-    from qdash.workflow.engine.v2_runner import calibration_state_from_store
+    from qdash.workflow.engine.segment_runner import calibration_state_from_store
 
     qubits = frozenset(candidates)
     couplings = {
@@ -191,7 +191,7 @@ def plan_pairs(
     """
     from qdash.repository.calibration_state import MongoCalibrationStateStore
     from qdash.workflow.backends.registry import backend_class
-    from qdash.workflow.engine.v2_graph import run_target_planner
+    from qdash.workflow.engine.graph import run_target_planner
 
     found = topology if topology is not None else chip_topology(project_id, chip_id)
     planner = resolve_pair_planner(None, backend_class(backend_name))

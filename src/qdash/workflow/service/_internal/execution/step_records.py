@@ -5,7 +5,7 @@ result) and, in the note of each Execution it opens, the step that Execution run
 (:func:`step_note`); a finished run returns its steps' typed results (:func:`step_results`).
 :func:`run_transform_step` runs a transform step (a filter, a CR schedule) in an Execution
 of its own, without hardware. The run itself is driven by
-:mod:`~qdash.workflow.service._internal.execution.v2_service_runner`.
+:mod:`~qdash.workflow.service._internal.execution.spec_runner`.
 """
 
 from __future__ import annotations

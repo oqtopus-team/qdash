@@ -893,7 +893,7 @@ class TestOwnedExecution:
 @pytest.mark.parametrize("custom", [BoomStep(), RaisingStep()], ids=["boom", "raising"])
 def test_a_custom_step_subclass_is_refused_before_a_run_starts(custom: Step) -> None:
     """A custom ``Step`` subclass has no spec to lower: every run refuses it."""
-    from qdash.workflow.service._internal.execution.v2_service_runner import spec_of_steps
+    from qdash.workflow.service._internal.execution.spec_runner import spec_of_steps
 
     with pytest.raises(ValueError, match="Custom Step subclasses are no longer supported"):
         spec_of_steps(QubitTargets(["0"]), [custom])
@@ -904,7 +904,7 @@ def _run_spec(
 ) -> Any:
     """Run a spec of ``steps`` on ``targets`` as Workflow Core V2 runs it."""
     from qdash.datamodel.calibration_spec import CalibrationSpec
-    from qdash.workflow.service._internal.execution.v2_service_runner import run_spec_steps
+    from qdash.workflow.service._internal.execution.spec_runner import run_spec_steps
     from qdash.workflow.service._internal.spec_builder import build_steps, build_targets
 
     spec = CalibrationSpec.model_validate({"spec_version": 3, "targets": targets, "steps": steps})

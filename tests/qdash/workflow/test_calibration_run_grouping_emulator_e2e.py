@@ -26,6 +26,7 @@ from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocu
 from qdash.dbmodel.calibration.run import RunDocument
 from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.repository import MongoExecutionRepository
+from tests.qdash.workflow.in_process import run_in_process
 from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401 - pytest fixtures
     CHIP_ID,
@@ -39,7 +40,6 @@ from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401
 from tests.qdash.workflow.test_two_qubit_pairs_emulator_e2e import (  # noqa: F401 - fixture
     coordinator,
 )
-from tests.qdash.workflow.v2_in_process import run_v2_in_process
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -90,9 +90,9 @@ def two_step_fake(
 
 
 @pytest.fixture(autouse=True)
-def _v2_batches_in_process(monkeypatch: pytest.MonkeyPatch) -> None:
+def _batches_in_process(monkeypatch: pytest.MonkeyPatch) -> None:
     """The tasks record into the in-memory MongoDB, which only this process sees."""
-    run_v2_in_process(monkeypatch)
+    run_in_process(monkeypatch)
 
 
 def _save_flow(client: TestClient) -> None:

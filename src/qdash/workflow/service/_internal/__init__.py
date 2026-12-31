@@ -24,7 +24,7 @@ Package map
 
 Calls go one way::
 
-    flows, CalibrationSession -> runs -> execution.v2_service_runner -> steps
+    flows, CalibrationSession -> runs -> execution.spec_runner -> steps
         -> execution -> runtime -> qdash.workflow.engine
 
 The engine never imports the service.

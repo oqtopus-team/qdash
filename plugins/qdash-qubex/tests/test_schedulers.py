@@ -31,7 +31,10 @@ from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibr
 from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
 from qdash.repository.inmemory.execution import InMemoryExecutionRepository
 from qdash.repository.inmemory.task_result_history import InMemoryTaskResultHistoryRepository
+from qdash.workflow.core import StepPlanInput, TaskCall, plan_from_steps
+from qdash.workflow.engine.bridge import ExecutionSession
 from qdash.workflow.engine.execution.record import ExecutionRecord
+from qdash.workflow.engine.graph import run_target_planner, validate_target_plan
 from qdash.workflow.engine.scheduler.one_qubit.plugins import (
     CheckerboardOrderingStrategy,
     DefaultOrderingStrategy,
@@ -44,9 +47,6 @@ from qdash.workflow.engine.scheduler.registry import (
     resolve_target_planner,
 )
 from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.v2_bridge import V2ExecutionSession
-from qdash.workflow.engine.v2_graph import run_target_planner, validate_target_plan
-from qdash.workflow.v2 import StepPlanInput, TaskCall, plan_from_steps
 from qdash_qubex.backend import QubexBackend, adapter
 from qdash_qubex.plugin import PLUGIN
 from qdash_qubex.schedulers import (
@@ -524,7 +524,7 @@ class History(InMemoryTaskResultHistoryRepository):
 
 
 @pytest.mark.parametrize("strict", [False, True])
-def test_a_cr_plan_runs_through_v2(tmp_path: Path, strict: bool) -> None:
+def test_a_cr_plan_runs_through_the_engine(tmp_path: Path, strict: bool) -> None:
     target_plan = run_target_planner(
         QubexCRTargetPlanner(),
         cr_request(qubit_data(), candidates=QUBITS[:8], strict_phase_order=strict),
@@ -543,7 +543,7 @@ def test_a_cr_plan_runs_through_v2(tmp_path: Path, strict: bool) -> None:
     store = InMemoryCalibrationStateStore()
     for qid in QUBITS[:8]:
         store.seed(CalibrationTarget("project", CHIP, qid, "qubit"), {})
-    session = V2ExecutionSession(
+    session = ExecutionSession(
         backend,
         state_store=store,
         history=TaskHistoryRecorder(History(), InMemoryChipHistoryRepository()),

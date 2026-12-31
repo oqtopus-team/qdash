@@ -25,8 +25,8 @@ from qdash.plugin_sdk import (
     SchedulerSpec,
 )
 from qdash.plugin_sdk.stability import PUBLIC_API_STABILITY
-from qdash.workflow.v2.adapter import task_batch_spec, task_spec_from_base_task
-from qdash.workflow.v2.model import HardwareProfile
+from qdash.workflow.core.adapter import task_batch_spec, task_spec_from_base_task
+from qdash.workflow.core.model import HardwareProfile
 
 RETIRED = (
     "OneQubitScheduleInput",

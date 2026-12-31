@@ -3,10 +3,10 @@ title: "1-Qubit Calibration Scheduler"
 description: "How the 1-qubit scheduler orders qubit and MUX targets from chip topology and wiring."
 ---
 
-`OneQubitScheduler` orders qubit or MUX targets using the chip's topology and wiring. Under
-Workflow Core V2, standard `OneQubit` steps run on the event-driven V2 `Engine`, while
-`OneQubitScheduler` drives `BringUp` and hardware-mode barrier steps (`parallel_batch`,
-`simultaneous_spectroscopy`). Execution and hardware reservations belong to the workflow service.
+`OneQubitScheduler` orders qubit or MUX targets using the chip's topology and wiring. Standard
+`OneQubit` steps run on the event-driven workflow `Engine`, while `OneQubitScheduler` drives
+`BringUp` and hardware-mode barrier steps (`parallel_batch`, `simultaneous_spectroscopy`).
+Execution and hardware reservations belong to the workflow service.
 
 ## Wiring Model
 

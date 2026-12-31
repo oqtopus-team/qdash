@@ -1,6 +1,6 @@
 """Steps with execution_mode="manual" run their rounds exactly as written.
 
-Workflow Core V2 runs the rounds (``tests/qdash/workflow/engine/test_v2_graph.py`` and
+Workflow Core V2 runs the rounds (``tests/qdash/workflow/engine/test_graph.py`` and
 ``test_manual_rounds_emulator_e2e``); the steps check them against the chip before the run
 starts and against their current qubits when they start.
 """

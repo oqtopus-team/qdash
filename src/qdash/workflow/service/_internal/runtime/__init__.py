@@ -4,7 +4,7 @@
 and closes its Executions and :func:`borrowed_session` runs it as an isolated worker.
 Execution configuration, calib data access, reservation, topology, task finalization and
 publication live in sibling modules. The steps of a run execute on a runtime from
-:mod:`qdash.workflow.service._internal.execution.v2_service_runner`, outside this package,
+:mod:`qdash.workflow.service._internal.execution.spec_runner`, outside this package,
 since they depend on the steps.
 """
 

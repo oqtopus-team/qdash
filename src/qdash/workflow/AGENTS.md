@@ -25,9 +25,14 @@ System flows (a calibration spec or a single task) enter at `CalibrationRuntime`
 ```text
 workflow/
 ├── service/       public worker API: session, flow decorator, targets, and steps/
-│   └── _internal/ flows/ (system flows), runs.py, execution/ (V2 runs, barriers to calls),
-│                  runtime/, pair_planning.py (two-qubit pairs), round_checks.py
-├── engine/        runner.py, execution/ (records), v2_*.py (Workflow Core V2), and what they run:
+│   └── _internal/ flows/ (system flows), runs.py, execution/ (spec_runner.py and
+│                  worker_factory.py for spec runs, barriers to calls), runtime/,
+│                  pair_planning.py (two-qubit pairs), round_checks.py
+├── core/          the workflow engine's scheduling: plans, model, engine, policies (no I/O)
+├── engine/        runner.py, execution/ (records); graph.py and segment_runner.py (lowering a
+│                  spec into segments); bridge.py, kernel.py, guards.py, freshness.py (the
+│                  session that drives core/); dask_executor.py and prefect_observer.py
+│                  (worker processes, Prefect task runs); and what they run:
 │   ├── task/      inputs/ -> runner.py -> results/, with state/
 │   └── scheduler/ one_qubit/ (barrier steps), registry.py (target planners), wiring.py
 ├── backends/      backend registry, factory, and capability adapters
@@ -48,7 +53,7 @@ deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `
 | How a step's targets are grouped, retried, or run in parallel | `service/_internal/execution/` |
 | The reservation, Execution lifecycle, or publication of a run | `service/_internal/runtime/` |
 | How a calibration spec becomes steps | `service/_internal/spec_builder.py` |
-| Which qubits or pairs may run together | `v2/` (the engine and its policies), `engine/scheduler/registry.py` (target planners), `service/_internal/pair_planning.py`, `engine/scheduler/one_qubit/` (MUX-level bring-up, `parallel_batch`) |
+| Which qubits or pairs may run together | `core/` (the engine and its policies), `engine/scheduler/registry.py` (target planners), `service/_internal/pair_planning.py`, `engine/scheduler/one_qubit/` (MUX-level bring-up, `parallel_batch`) |
 | Input parameters, overrides, or snapshot re-execution | `engine/task/inputs/` |
 | Result validation, saving, history, or provenance | `engine/task/results/` |
 | Task status transitions and stored task data | `engine/task/state/` |

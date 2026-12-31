@@ -32,8 +32,8 @@ The engine is organized into layers:
    - Protocol-based abstractions with MongoDB, filesystem, and in-memory
      implementations, used by both the API and the workflow
 
-6. **Workflow Core V2 driver** (v2_bridge.py, v2_graph.py, v2_runner.py, worker_pool.py)
-   - The database-free V2 core (``qdash.workflow.v2``) schedules; the driver runs each
+6. **Workflow Core V2 driver** (bridge.py, graph.py, segment_runner.py, worker_pool.py)
+   - The database-free V2 core (``qdash.workflow.core``) schedules; the driver runs each
      admitted batch on the V1 ``TaskRunner`` above, so results are persisted exactly as in
      V1, and keeps the scheduler's store in line with the calibration database
    - Several non-conflicting batches may run at once on a worker pool
@@ -123,6 +123,15 @@ from qdash.workflow.engine.scheduler.one_qubit.types import (
     OneQubitStageInfo,
 )
 
+# Workflow Core V2 segment runner
+from qdash.workflow.engine.segment_runner import (
+    SegmentOutcome,
+    SegmentRunResult,
+    SpecRunResult,
+    run_segments,
+    run_spec,
+)
+
 # Task components
 from qdash.workflow.engine.task.context import TaskRunContext
 from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
@@ -134,15 +143,6 @@ from qdash.workflow.engine.task.results.result_processor import (
 from qdash.workflow.engine.task.runner import TaskRunner
 from qdash.workflow.engine.task.state import TaskState
 from qdash.workflow.engine.task.types import TaskExecutionError
-
-# Workflow Core V2 segment runner
-from qdash.workflow.engine.v2_runner import (
-    SegmentOutcome,
-    V2SegmentRunResult,
-    V2SpecRunResult,
-    run_segments,
-    run_spec,
-)
 
 __all__ = [
     "BOX_A",
@@ -167,14 +167,14 @@ __all__ = [
     "OrderingContext",
     "R2ValidationError",
     "SegmentOutcome",
+    "SegmentRunResult",
+    "SpecRunResult",
     "TaskExecutionError",
     "TaskHistoryRecorder",
     "TaskResultProcessor",
     "TaskRunContext",
     "TaskRunner",
     "TaskState",
-    "V2SegmentRunResult",
-    "V2SpecRunResult",
     "run_segments",
     "run_spec",
 ]

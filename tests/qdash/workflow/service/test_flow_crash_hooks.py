@@ -26,7 +26,7 @@ from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.repository.execution_lock import MongoExecutionLockRepository
-from qdash.workflow.engine.v2_bridge import INTERRUPTED_WORKER_REASON
+from qdash.workflow.engine.bridge import INTERRUPTED_WORKER_REASON
 from qdash.workflow.service._internal.lifecycle import (
     on_flow_cancellation,
     on_flow_crashed,

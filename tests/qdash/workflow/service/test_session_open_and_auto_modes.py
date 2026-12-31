@@ -166,7 +166,7 @@ def test_the_v1_runtime_runs_auto_as_each_step_s_scheduled_default() -> None:
         RuntimeOneQubit(tasks=WORKER_T1, rounds=[["0"]], execution_mode="parallel_by_mux")
 
 
-def test_a_spec_with_the_v2_fields_builds_its_v1_steps() -> None:
+def test_a_spec_with_engine_scheduling_fields_builds_its_runtime_steps() -> None:
     spec = CalibrationSpec.model_validate(
         {
             "spec_version": 3,

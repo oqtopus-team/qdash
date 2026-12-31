@@ -164,7 +164,7 @@ class CalibrationSession:
             runtime_target,
             validated_steps,
         )
-        from qdash.workflow.service._internal.execution.v2_service_runner import spec_of_steps
+        from qdash.workflow.service._internal.execution.spec_runner import spec_of_steps
         from qdash.workflow.service.steps import StepSequence
 
         del name, tags
@@ -218,14 +218,13 @@ class CalibrationSession:
             ``details["transforms"]``.
 
         The steps run on Workflow Core V2 (see
-        :mod:`qdash.workflow.service._internal.execution.v2_service_runner`), which accepts
+        :mod:`qdash.workflow.service._internal.execution.spec_runner`), which accepts
         only steps a calibration spec can express: built-in step definitions or spec
         mappings, never a custom ``Step`` subclass.
 
         Raises:
             ValueError: ``targets`` is omitted and the first step lists no rounds,
-                ``QDASH_WORKFLOW_ENGINE`` is set to anything but ``v2`` (``v1`` is
-                retired), or a step is a runtime ``Step`` (a custom ``Step`` subclass).
+                or a step is a runtime ``Step`` (a custom ``Step`` subclass).
             Exception: A step that fails raises its own exception, after its Execution is
                 closed; nothing is turned into a returned failure.
         """
@@ -237,19 +236,13 @@ class CalibrationSession:
             validated_steps,
         )
         from qdash.workflow.service._internal.execution.dask_runner import persistent_dask_cluster
-        from qdash.workflow.service._internal.execution.v2_service_runner import (
-            spec_of_steps,
-            workflow_engine,
-        )
+        from qdash.workflow.service._internal.execution.spec_runner import spec_of_steps
         from qdash.workflow.service._internal.runs import (
             resolve_launch_names,
             run_spec_calibration_with_runtime,
             workflow_settings,
         )
 
-        # A retired or unknown engine is refused before anything is validated, read or
-        # reserved.
-        workflow_engine()
         # Each step is validated once, so an iterator in a spec mapping is read once.
         validated = validated_steps(_step_list(steps))
         runtime_targets = runtime_target(_targets_or_rounds(targets, validated))

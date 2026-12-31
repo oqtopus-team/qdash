@@ -73,7 +73,7 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
     )
     run_spec_steps = MagicMock(return_value={})
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.v2_service_runner.run_spec_steps",
+        "qdash.workflow.service._internal.execution.spec_runner.run_spec_steps",
         run_spec_steps,
     )
     settings = RuntimeSettings(
@@ -204,7 +204,7 @@ def test_selected_pairs_reach_the_pipeline_as_targets(monkeypatch):
     )
     run_spec_steps = MagicMock(return_value={})
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.v2_service_runner.run_spec_steps",
+        "qdash.workflow.service._internal.execution.spec_runner.run_spec_steps",
         run_spec_steps,
     )
     settings = RuntimeSettings(

@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from qdash.plugin_sdk import ExcludedTarget, TargetPlanRequest, TopologyView, WiringIR
-from qdash.workflow.engine.v2_graph import run_target_planner, validate_target_plan
+from qdash.workflow.engine.graph import run_target_planner, validate_target_plan
 from qdash_qm.backend import QMBackend, adapter
 from qdash_qm.plugin import PLUGIN
 from qdash_qm.schedulers import QMTargetPlanner
@@ -212,7 +212,7 @@ def test_a_non_ascii_digit_is_no_qubit_id() -> None:
 
 def test_a_qm_spec_lowers_and_previews_with_the_backend_s_planner() -> None:
     from qdash.datamodel.calibration_spec import CalibrationSpec
-    from qdash.workflow.engine.v2_graph import (
+    from qdash.workflow.engine.graph import (
         CalibrationSegment,
         PlanningContext,
         lower_calibration_spec,

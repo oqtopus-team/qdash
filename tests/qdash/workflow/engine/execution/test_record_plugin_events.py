@@ -293,6 +293,32 @@ def test_before_hook_cannot_replace_lifecycle_note_keys(
     assert "'calibration_run_id'" in caplog.text
 
 
+@pytest.mark.parametrize("key", ["segment", "runtime", "quarantine", "v2_segment"])
+def test_before_hook_cannot_replace_what_the_workflow_engine_records(
+    events: list[PluginEvent], caplog: pytest.LogCaptureFixture, key: str
+) -> None:
+    get_event_bus().register_before_hook(
+        "gate", lambda _: InterceptDecision(overrides={"note": {key: "forged", "lab": "B"}})
+    )
+    repository = MockExecutionRepository()
+    recorded = {"segment_id": "segment-1", "step_keys": ["freq"]}
+    record = ExecutionRecord.create(
+        username="alice",
+        execution_id="exec-001",
+        calib_data_path="/tmp/calib",
+        chip_id="chip-1",
+        note={key: recorded},
+        repository=repository,
+    )
+
+    with caplog.at_level(logging.WARNING, logger="qdash.workflow.engine.execution.record"):
+        record.start()
+
+    assert repository.stored_model is not None
+    assert repository.stored_model.note == {key: recorded, "lab": "B"}
+    assert f"'{key}'" in caplog.text
+
+
 def test_non_json_note_overrides_are_skipped(
     events: list[PluginEvent], caplog: pytest.LogCaptureFixture
 ) -> None:

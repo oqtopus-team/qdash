@@ -33,7 +33,7 @@ class StepSequence:
 
     StepSequence validates step dependencies at construction time,
     ensuring all required context keys are available before each step runs.
-    ``v2_service_runner.run_spec_steps`` builds one for every run.
+    ``spec_runner.run_spec_steps`` builds one for every run.
 
     Example:
         sequence = StepSequence([

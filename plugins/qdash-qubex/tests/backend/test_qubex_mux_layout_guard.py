@@ -19,7 +19,7 @@ from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.topology import load_topology
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.workflow.backends.factory import create_backend
-from qdash.workflow.service._internal.execution.v2_service_runner import run_spec_steps
+from qdash.workflow.service._internal.execution.spec_runner import run_spec_steps
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.mux_mapping import check_qubex_mux_mapping, qubex_mux_mapping_errors
 
@@ -388,7 +388,7 @@ def test_runner_checks_a_resolved_mapping_before_saving_notes(
 # ------------------------------------------------------------- CalibrationRuntime
 
 LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
-V2_RUNNER = "qdash.workflow.service._internal.execution.v2_service_runner"
+SPEC_RUNNER = "qdash.workflow.service._internal.execution.spec_runner"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
 
 
@@ -456,7 +456,7 @@ def test_calib_session_pipeline_rejects_qubex_before_reserving(
         monkeypatch, "qubex", MuxMapping.from_groups(SWAPPED_MEMBERSHIP), lock_repo
     )
     monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
-    monkeypatch.setattr(f"{V2_RUNNER}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{SPEC_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="not supported by the Qubex backend"):
         run_spec_steps(session, spec, build_targets(spec), build_steps(spec))

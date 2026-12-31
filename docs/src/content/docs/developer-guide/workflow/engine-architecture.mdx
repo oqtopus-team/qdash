@@ -11,15 +11,15 @@ The engine executes and records tasks; the service layer owns calibration runs a
 | --- | --- |
 | `CalibrationSession` | Checked context, spec conversion, and `run(targets, steps)` |
 | `CalibrationRuntime` | Calibration run lifecycle, hardware reservations, worker borrowing, and GitHub publication |
-| `v2_graph` / `v2_runner` | Lowering a version 3 `CalibrationSpec` into shared `CalibrationSegment` DAGs and `BarrierSegment` stages |
-| Workflow Core V2 `Engine` | Event-driven dispatch, `ResourceTracker` wiring exclusion, collision-free per-step `step_caps`, `BatchCapability`/`BatchSpec` bounds, and `BatchPolicy` |
-| `v2_bridge` / `v2_dask` / `v2_prefect` | Execution bridge, shared local/Dask kernel (`v2_kernel`), hardware guards (`v2_guards`), freshness/worker holds (`v2_freshness`), Dask worker pool (`v2_dask`), and per-batch Prefect Task Run observation (`v2_prefect`) |
+| `graph` / `segment_runner` | Lowering a version 3 `CalibrationSpec` into shared `CalibrationSegment` DAGs and `BarrierSegment` stages |
+| Workflow `Engine` (`core/`) | Event-driven dispatch, `ResourceTracker` wiring exclusion, collision-free per-step `step_caps`, `BatchCapability`/`BatchSpec` bounds, and `BatchPolicy` |
+| `bridge` / `dask_executor` / `prefect_observer` | Execution bridge, shared local/Dask kernel (`kernel`), hardware guards (`guards`), freshness/worker holds (`freshness`), Dask worker pool (`dask_executor`), and per-batch Prefect Task Run observation (`prefect_observer`) |
 | `ExecutionRecord` | One Execution record's state transitions and MongoDB persistence |
 | `TaskRunContext` | In-memory task state and artifacts |
 | `TaskRunner` | Task lifecycle and result persistence |
 | Backend | Hardware-specific operations |
 
-<Diagram name="workflow-v2-architecture" caption="Workflow Core V2 data flow: TargetPlanner plugins and v2_graph lower a CalibrationSpec into event-driven CalibrationSegment graphs and BarrierSegment stages." />
+<Diagram name="workflow-engine-architecture" caption="Workflow engine data flow: TargetPlanner plugins and graph.py lower a CalibrationSpec into event-driven CalibrationSegment graphs and BarrierSegment stages." />
 
 From the outside in, a run flows through `CalibrationRuntime` → `ExecutionRunner` → `TaskRunner`,
 with `ExecutionState` and `TaskState` holding in-memory state at the execution and task levels:
@@ -40,35 +40,34 @@ with `ExecutionState` and `TaskState` holding in-memory state at the execution a
 
 ## End-to-End Call Path
 
-Workflow Core V2 is the sole workflow engine (`QDASH_WORKFLOW_ENGINE` defaults to `v2`; `v1` is
-retired). Read a calibration run from the outside in along this path:
+Read a calibration run from the outside in along this path:
 
 1. `CalibrationSession.run()` (`src/qdash/workflow/service/calibration_session.py`) converts
    `qdash.calibration` targets and steps into a version 3 `CalibrationSpec` (refusing custom
    `Step` subclasses and runtime-only steps), resolves launch names and defaults through
    `src/qdash/workflow/service/_internal/runs.py`, and constructs an owner `CalibrationRuntime`.
-2. `v2_service_runner` (`src/qdash/workflow/service/_internal/execution/v2_service_runner.py`)
+2. `spec_runner` (`src/qdash/workflow/service/_internal/execution/spec_runner.py`)
    validates wiring, explicit directed pairs, and any approved plan, reserves the union of step
-   hardware scopes once, and delegates execution to `run_spec()` (`src/qdash/workflow/engine/v2_runner.py`).
+   hardware scopes once, and delegates execution to `run_spec()` (`src/qdash/workflow/engine/segment_runner.py`).
 3. `TargetPlanner` plugins (such as `qubex-cr` or `identity`) select and orient targets from
    `TopologyView`, `WiringIR`, and current calibration state, and `lower_calibration_spec()`
-   (`src/qdash/workflow/engine/v2_graph.py`) lowers the spec into `CalibrationSegment` DAGs and
+   (`src/qdash/workflow/engine/graph.py`) lowers the spec into `CalibrationSegment` DAGs and
    `BarrierSegment` stages.
-4. For each `CalibrationSegment`, `Engine` (`src/qdash/workflow/v2/engine.py`) schedules ready
+4. For each `CalibrationSegment`, `Engine` (`src/qdash/workflow/core/engine.py`) schedules ready
    operations as an event-driven wavefront: it enforces `WiringIR` hardware exclusion via
    `ResourceTracker`, enforces per-step `max_parallel_ops` via collision-free internal `count`
    resources (`step_caps`), orders batches with `BatchPolicy`, and propagates upstream failures
    across shared steps (`OneQubit` → automatic `TwoQubit`).
-5. `v2_bridge` (`src/qdash/workflow/engine/v2_bridge.py`) and `v2_dask`
-   (`src/qdash/workflow/engine/v2_dask.py`) share the execution kernel in `v2_kernel.py` (with
-   hardware guards in `v2_guards.py` and snapshot freshness / unconfirmed-worker holds in
-   `v2_freshness.py`) to run ready batches in isolated Dask worker processes using frozen
+5. `bridge` (`src/qdash/workflow/engine/bridge.py`) and `dask_executor`
+   (`src/qdash/workflow/engine/dask_executor.py`) share the execution kernel in `kernel.py` (with
+   hardware guards in `guards.py` and snapshot freshness / unconfirmed-worker holds in
+   `freshness.py`) to run ready batches in isolated Dask worker processes using frozen
    `WorkerSpec` leases. Both local and Dask paths re-check the task runner's `BatchSpec` and
-   backend's `BatchCapability` before measuring. Inside a Prefect flow run, `v2_prefect.py`
+   backend's `BatchCapability` before measuring. Inside a Prefect flow run, `prefect_observer.py`
    (`BatchObserver`) wraps each executed batch in one driver-side Prefect `@task` run so the
    Prefect UI displays real parallel batch timelines without Prefect re-scheduling work, and
-   `v2_service_runner` records compact runtime telemetry (`peak_active`, `task_runs`, `worker_ids`,
-   `worker_pids`) in `ExecutionRecord.note["v2_runtime"]`. `BarrierSegment` steps (`ConfigureAll`,
+   `spec_runner` records compact runtime telemetry (`peak_active`, `task_runs`, `worker_ids`,
+   `worker_pids`) in `ExecutionRecord.note["runtime"]`. `BarrierSegment` steps (`ConfigureAll`,
    `BringUp` hardware-mode barriers via `OneQubitScheduler`, and `Filter`/`GenerateCRSchedule`
    transforms) run between calibration segments and re-plan downstream targets from surviving
    candidates.
@@ -77,7 +76,7 @@ retired). Read a calibration run from the outside in along this path:
    measurements, saves raw data and figures, validates outputs, publishes accepted parameters, and
    records history.
 
-![Side-by-side timeline comparing a stage-by-stage barrier against Workflow Core V2 wavefront execution on MUX 0 (Q0, Q1, CR 0-1) and MUX 1 (Q4, Q5, CR 4-5). Under a stage barrier, CR 0-1 sits idle waiting from t=2 to t=5 for the slower MUX 1 qubits to finish before starting. Under Workflow Core V2, CR 0-1 starts immediately at t=2 as soon as Q0 and Q1 finish, overlapping with MUX 1's remaining one-qubit calibration.](/qdash/images/guides/workflow-v2-wavefront.gif)
+![Side-by-side timeline comparing a stage-by-stage barrier against wavefront execution on MUX 0 (Q0, Q1, CR 0-1) and MUX 1 (Q4, Q5, CR 4-5). Under a stage barrier, CR 0-1 sits idle waiting from t=2 to t=5 for the slower MUX 1 qubits to finish before starting. Under wavefront execution, CR 0-1 starts immediately at t=2 as soon as Q0 and Q1 finish, overlapping with MUX 1's remaining one-qubit calibration.](/qdash/images/guides/workflow-wavefront.gif)
 
 ## Package Layout
 
@@ -86,9 +85,9 @@ policy, backend integration, and task loading into five subpackages:
 
 | Subpackage | Owns | Entry points |
 | --- | --- | --- |
-| `v2/` | Pure Workflow Core V2 state, plan, resource tracker, batch policy, and event-driven engine | `engine.py`, `model.py`, `plan.py`, `policy.py`, `state.py`, `adapter.py` |
-| `service/` | Public workflow API (`CalibrationSession`, `@calibration_flow`, steps, targets) and `_internal/` V2 runner, pair planning, reservations, and worker leases | `calibration_session.py`, `steps/`, `_internal/execution/v2_service_runner.py`, `_internal/runtime/runtime.py` |
-| `engine/` | V2 graph lowering, execution bridge, shared kernel/guards/freshness, Dask worker pool, Prefect batch observer, segment runner, `ExecutionRecord`, `TaskRunner`, and 1Q barrier scheduler | `v2_graph.py`, `v2_bridge.py`, `v2_kernel.py`, `v2_guards.py`, `v2_freshness.py`, `v2_dask.py`, `v2_prefect.py`, `v2_runner.py`, `execution/record.py`, `task/runner.py`, `scheduler/one_qubit/` |
+| `core/` | Pure workflow state, plan, resource tracker, batch policy, and event-driven engine | `engine.py`, `model.py`, `plan.py`, `policy.py`, `state.py`, `adapter.py` |
+| `service/` | Public workflow API (`CalibrationSession`, `@calibration_flow`, steps, targets) and `_internal/` spec runner, pair planning, reservations, and worker leases | `calibration_session.py`, `steps/`, `_internal/execution/spec_runner.py`, `_internal/runtime/runtime.py` |
+| `engine/` | Graph lowering, execution bridge, shared kernel/guards/freshness, Dask worker pool, Prefect batch observer, segment runner, `ExecutionRecord`, `TaskRunner`, and 1Q barrier scheduler | `graph.py`, `bridge.py`, `kernel.py`, `guards.py`, `freshness.py`, `dask_executor.py`, `prefect_observer.py`, `segment_runner.py`, `execution/record.py`, `task/runner.py`, `scheduler/one_qubit/` |
 | `backends/` | Backend registry, execution factory, capability adapters, and stored calibration reader | `registry.py`, `factory.py`, `adapters.py`, `calibration_data.py` |
 | `calibtasks/` | Lazy plugin task loader, `CALIB_TASKS_EXTRA_PATHS` extension loader, task instantiation, and raw-data helpers | `loader.py`, `extensions.py`, `instances.py`, `raw_data.py` |
 

@@ -1,10 +1,10 @@
 ---
 title: "CR Gate Scheduler"
-description: "How the qubex-cr target planner selects directed coupling pairs and how Workflow Core V2 schedules them under wiring constraints."
+description: "How the qubex-cr target planner selects directed coupling pairs and how the workflow engine schedules them under wiring constraints."
 ---
 
 Two-qubit cross-resonance (CR) planning is split between backend `TargetPlanner` plugins (such as
-`qubex-cr`) and the Workflow Core V2 `Engine`. The planner chooses and orients coupling pairs;
+`qubex-cr`) and the workflow `Engine`. The planner chooses and orients coupling pairs;
 the engine enforces hardware wiring exclusion and `max_parallel_ops`.
 
 ## Inputs and Output
@@ -27,8 +27,8 @@ f_target`). Setting `inverse=True` reverses the chosen direction.
 Pairs conflict when they share a qubit, a MUX, or MUX readout/control modules in `WiringIR`. A
 pair containing a standalone qubit runs alone.
 
-- **Automatic `TwoQubit` step (default)**: `v2_graph` keeps the step in the same
-  `CalibrationSegment` as preceding `OneQubit` steps. The V2 `Engine` starts each coupling as
+- **Automatic `TwoQubit` step (default)**: `graph.py` keeps the step in the same
+  `CalibrationSegment` as preceding `OneQubit` steps. The workflow `Engine` starts each coupling as
   soon as its control and target qubits finish and its `WiringIR` resources are free, capping
   in-flight pairs at `max_parallel_ops` (default 10) via a collision-free per-step internal
   `count` resource (`step_caps`).
@@ -66,6 +66,6 @@ in `qdash.plugin_sdk`. See
 
 - `plugins/qdash-qubex/src/qdash_qubex/schedulers/cr.py` (`QubexCRTargetPlanner`, registered as `qubex-cr`)
 - `src/qdash/workflow/service/_internal/pair_planning.py` (`topology_view`, `chip_couplings`)
-- `src/qdash/workflow/v2/engine.py` (`ResourceTracker`, `step_caps`)
+- `src/qdash/workflow/core/engine.py` (`ResourceTracker`, `step_caps`)
 
-Run `mise exec -- uv run pytest tests/qdash/workflow/v2/ tests/qdash/workflow/service/test_pair_planning.py plugins/qdash-qubex/tests/` after changes.
+Run `mise exec -- uv run pytest tests/qdash/workflow/core/ tests/qdash/workflow/service/test_pair_planning.py plugins/qdash-qubex/tests/` after changes.

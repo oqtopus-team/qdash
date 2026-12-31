@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from qdash.api.schemas.execution import RunProgress, RunStepProgress
@@ -39,8 +40,11 @@ def by_index_ids(by_index: dict[int, ExecutionHistoryRecord]) -> set[str]:
     return {doc.execution_id for doc in by_index.values()}
 
 
-# Note key of an Execution in which Workflow Core V2 ran consecutive steps together.
-_V2_SEGMENT_NOTE_KEY = "v2_segment"
+# Note key of an Execution in which the workflow engine ran consecutive steps together.
+_SEGMENT_NOTE_KEY = "segment"
+_LEGACY_SEGMENT_NOTE_KEY = "v2_segment"
+"""The note key segment Executions recorded before ``segment``: still read, never written."""
+_SEGMENT_NOTE_KEYS = (_SEGMENT_NOTE_KEY, _LEGACY_SEGMENT_NOTE_KEY)
 
 
 def _step_id(entry: dict[str, Any]) -> str | None:
@@ -49,12 +53,19 @@ def _step_id(entry: dict[str, Any]) -> str | None:
 
 
 def _segment_keys(doc: ExecutionHistoryRecord) -> list[str] | None:
-    """The keys of the steps a V2 segment Execution ran, or None for a one-step Execution."""
-    segment = (doc.note or {}).get(_V2_SEGMENT_NOTE_KEY)
-    keys = segment.get("step_keys") if isinstance(segment, dict) else None
-    if not isinstance(keys, list):
-        return None
-    return [key for key in keys if isinstance(key, str)]
+    """The keys of the steps a segment Execution ran, or None for a one-step Execution.
+
+    The first of ``segment`` and the legacy ``v2_segment`` that holds a segment (a mapping
+    with a list of ``step_keys``) is read: another value under ``segment`` (a lab's own
+    note, say) never hides a legacy segment.
+    """
+    note = doc.note or {}
+    for name in _SEGMENT_NOTE_KEYS:
+        segment = note.get(name)
+        keys = segment.get("step_keys") if isinstance(segment, Mapping) else None
+        if isinstance(keys, list):
+            return [key for key in keys if isinstance(key, str)]
+    return None
 
 
 def _segment_step_status(execution_status: str, tasks: list[TaskProgressRow]) -> str:

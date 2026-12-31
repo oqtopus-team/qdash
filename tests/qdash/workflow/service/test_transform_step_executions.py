@@ -2,7 +2,7 @@
 
 Each transform step (a filter, a CR schedule) records its outcome in its own Execution:
 the candidates it was given and kept, and why it excluded each one. A run's transform
-Executions are checked end to end on Workflow Core V2 in ``test_v2_service_parity`` and
+Executions are checked end to end on Workflow Core V2 in ``test_spec_runner`` and
 ``test_transform_step_executions_emulator_e2e``.
 """
 

@@ -10,18 +10,18 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from test_v2_execution_integration import History
+from test_execution_integration import History
 
 from qdash.plugin_sdk import BatchCapability, BatchSpec, RunResult
 from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
 from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
 from qdash.repository.inmemory.execution import InMemoryExecutionRepository
+from qdash.workflow.core import StepPlanInput, TaskCall, plan_from_steps
+from qdash.workflow.core.adapter import load_wiring, task_batch_spec
+from qdash.workflow.core.model import HardwareProfile
+from qdash.workflow.engine.bridge import ExecutionSession
 from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.v2_bridge import V2ExecutionSession
-from qdash.workflow.v2 import StepPlanInput, TaskCall, plan_from_steps
-from qdash.workflow.v2.adapter import load_wiring, task_batch_spec
-from qdash.workflow.v2.model import HardwareProfile
 from qdash_qm.backend import QMBackend, QuaBatchRequest
 from qdash_qm.schedulers import QMTargetPlanner
 from qdash_qm.tasks.batch import MAX_QUBITS_PER_PROGRAM, QMBatchResults, QMBatchRunner
@@ -219,7 +219,7 @@ def run_step(backend: QMBackend, calib_dir: Path, *, batch: bool | None) -> tupl
     for qid in QIDS:
         store.seed(CalibrationTarget(PROJECT, CHIP, qid, "qubit"), {})
     history = History()
-    session = V2ExecutionSession(
+    session = ExecutionSession(
         backend,
         state_store=store,
         history=TaskHistoryRecorder(history, InMemoryChipHistoryRepository()),
@@ -249,7 +249,7 @@ def run_step(backend: QMBackend, calib_dir: Path, *, batch: bool | None) -> tupl
     return summary, history
 
 
-def test_v2_measures_a_step_s_qubits_in_one_program(
+def test_the_engine_measures_a_step_s_qubits_in_one_program(
     make_backend: Callable[..., QMBackend], cluster: FakeCluster, tmp_path: Path
 ) -> None:
     summary, history = run_step(make_backend(), tmp_path, batch=None)
@@ -264,7 +264,7 @@ def test_v2_measures_a_step_s_qubits_in_one_program(
         assert entry.output_parameters["t1"]["value"] == pytest.approx(40.0, rel=0.1)
 
 
-def test_v2_runs_each_qubit_alone_when_the_step_says_batch_false(
+def test_the_engine_runs_each_qubit_alone_when_the_step_says_batch_false(
     make_backend: Callable[..., QMBackend], cluster: FakeCluster, tmp_path: Path
 ) -> None:
     summary, _ = run_step(make_backend(), tmp_path, batch=False)

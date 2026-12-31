@@ -34,10 +34,10 @@ from qdash.repository.calibration_state.inmemory import (
 from qdash.repository.daily_history import SnapshotSource
 from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
 from qdash.repository.inmemory.task_result_history import InMemoryTaskResultHistoryRepository
+from qdash.workflow.engine.dask_executor import WorkerResources
 from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
-from qdash.workflow.engine.v2_dask import WorkerResources
 
-from ..v2.fakes import CheckAmplitude, CheckFreq, FakeBackend
+from ..core.fakes import CheckAmplitude, CheckFreq, FakeBackend
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping

@@ -10,7 +10,7 @@ It starts a temporary Prefect server (``prefect_test_harness``) and runs two flo
 Each flow runs two one-qubit measurements that overlap in time, then one batch of two
 qubits, and a measurement that fails. The script prints one JSON object: per flow, the V2 run summary
 and every task run Prefect recorded, read back from its API, with the telemetry its batch
-logged. ``test_v2_prefect`` checks that output; run by hand, it shows what the Prefect UI
+logged. ``test_prefect_observer`` checks that output; run by hand, it shows what the Prefect UI
 shows.
 """
 
@@ -34,9 +34,9 @@ _TERMINAL = {"COMPLETED", "FAILED", "CANCELLED", "CRASHED"}
 
 
 def _plan() -> Any:
-    from qdash.workflow.v2 import StepPlanInput, TaskCall, plan_from_steps
+    from qdash.workflow.core import StepPlanInput, TaskCall, plan_from_steps
 
-    from ..v2.fakes import FakeBackend
+    from ..core.fakes import FakeBackend
     from ._dask_fakes import REGISTRY
 
     measured = TaskCall("Measured", call_id="measure", run={"delay": 1.0})
@@ -56,18 +56,18 @@ def _plan() -> Any:
 def _session(root: Path, remote: Any) -> Any:
     from qdash.repository.calibration_state import CalibrationTarget
     from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
+    from qdash.workflow.core import HardwareProfile
+    from qdash.workflow.engine.bridge import ExecutionSession
     from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
-    from qdash.workflow.engine.v2_bridge import V2ExecutionSession
-    from qdash.workflow.v2 import HardwareProfile
 
-    from ..v2.fakes import FREQ, FakeBackend
+    from ..core.fakes import FREQ, FakeBackend
     from ._dask_fakes import REGISTRY, SharedCalibrationStateStore
-    from .test_v2_bridge import CHIP, PROJECT, USER, History, disjoint_device
+    from .test_bridge import CHIP, PROJECT, USER, History, disjoint_device
 
     store = SharedCalibrationStateStore(str(root / "store.json"))
     for qid in ("0", "1", "2", "3"):
         store.seed(CalibrationTarget(PROJECT, CHIP, qid, "qubit"), {FREQ: {"value": 5.0}})
-    return V2ExecutionSession(
+    return ExecutionSession(
         FakeBackend(),
         state_store=store,
         history=TaskHistoryRecorder(History(), InMemoryChipHistoryRepository(), None),
@@ -96,7 +96,7 @@ def _summary(summary: Any) -> dict[str, Any]:
 def _run_flow(name: str, root: Path, remote: Any) -> dict[str, Any]:
     from prefect import flow
 
-    from .test_v2_bridge import execution
+    from .test_bridge import execution
 
     @flow(name=f"v2-observation-{name}")
     def observed() -> dict[str, Any]:
@@ -113,8 +113,8 @@ def _threads(root: Path) -> dict[str, Any]:
 def _dask(root: Path) -> dict[str, Any]:
     import distributed
 
+    from qdash.workflow.engine.dask_executor import DaskBatchExecutor
     from qdash.workflow.engine.execution_fence import execution_fence_dir
-    from qdash.workflow.engine.v2_dask import DaskBatchExecutor
 
     from ._dask_fakes import FakeWorkerFactory
 
@@ -154,7 +154,7 @@ async def _task_runs(flow_name: str) -> list[dict[str, Any]]:
             logs = await client.read_logs(
                 log_filter=LogFilter(task_run_id=LogFilterTaskRunId(any_=[r.id for r in runs]))
             )
-            reported = {log.task_run_id for log in logs if "V2 batch" in log.message}
+            reported = {log.task_run_id for log in logs if "Workflow batch" in log.message}
             done = ended and all(r.end_time for r in runs)
             if (done and len(reported) == len(runs)) or time.monotonic() > deadline:
                 break
@@ -163,7 +163,11 @@ async def _task_runs(flow_name: str) -> list[dict[str, Any]]:
     for run in sorted(runs, key=lambda r: (r.start_time is None, r.start_time)):
         lines = [log.message for log in logs if log.task_run_id == run.id]
         ended_line = next(
-            (line for line in lines if re.match(r"V2 batch (completed|failed|cancelled)", line)),
+            (
+                line
+                for line in lines
+                if re.match(r"Workflow batch (completed|failed|cancelled)", line)
+            ),
             "",
         )
         fields = dict(_FIELD.findall(ended_line))

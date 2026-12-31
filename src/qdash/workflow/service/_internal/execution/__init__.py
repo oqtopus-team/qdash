@@ -1,8 +1,8 @@
 """How a run's steps execute on the hardware, from the whole run down to one call.
 
-- :mod:`.v2_service_runner` runs a run's calibration spec on Workflow Core V2, each segment
+- :mod:`.spec_runner` runs a run's calibration spec on Workflow Core V2, each segment
   and barrier in its own Execution; :mod:`.step_records` builds the plan and the step
-  records it shares with the barriers, and :mod:`.v2_worker_factory` the worker resources.
+  records it shares with the barriers, and :mod:`.worker_factory` the worker resources.
 - A barrier that runs on the step runtime (a MUX-level bring-up, a ``parallel_batch`` or
   ``simultaneous_spectroscopy`` step) groups its targets with :mod:`.one_qubit_strategy` and
   :mod:`.one_qubit_stage_runner`.
@@ -15,11 +15,11 @@
 
 Barrier calls go one way::
 
-    v2_service_runner -> steps.* -> one_qubit_strategy
+    spec_runner -> steps.* -> one_qubit_strategy
         -> one_qubit_stage_runner, parallel_tasks -> mux_execution
         -> mux_calls -> call_runner -> the runtime
 
-:mod:`.v2_service_runner` and :mod:`.step_records` are the only modules that work on the
+:mod:`.spec_runner` and :mod:`.step_records` are the only modules that work on the
 whole ``CalibrationRuntime``. The others receive the ``StepRuntime`` of
 :mod:`qdash.workflow.service._internal.runtime_protocol`, except :mod:`.parallel_tasks`,
 which opens a borrowed runtime in each worker process.

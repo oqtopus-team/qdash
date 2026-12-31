@@ -204,15 +204,15 @@ per qubit (`qubit_resources`) and per MUX (`mux_resources`), plus optional tags.
 conflict when their resources overlap. Override `BaseBackend.load_wiring_ir(chip_id)` to convert
 native wiring into a `WiringIR`.
 
-For Workflow Core V2 target selection and ranking, implement the `TargetPlanner` protocol
+For target selection and ranking, implement the `TargetPlanner` protocol
 (`name`, `supported_kinds`, and `plan(request: TargetPlanRequest) -> TargetPlan`, using
 `IdentityTargetPlanner` as the default fallback) and register it with
 `SchedulerSpec(name="my-lab-cr", target="my_lab.schedulers:MyLabCRPlanner", kind="target_planner")`.
-`kind="target_planner"` is the default and only supported scheduler kind; the retired V1
+`kind="target_planner"` is the default and only supported scheduler kind; the retired
 `OneQubitSchedulerPlugin` and `TwoQubitSchedulerPlugin` contracts are no longer supported.
 The planner returns `selected_targets`, `excluded` (`ExcludedTarget`), optional `priorities`,
 and optional `ordering_groups`; hardware exclusion and `max_parallel_ops` remain enforced by
-the V2 `Engine`. The `qdash-qubex` plugin registers `qubex-cr`, `qubex-local-slot`, and
+the workflow `Engine`. The `qdash-qubex` plugin registers `qubex-cr`, `qubex-local-slot`, and
 `qubex-checkerboard` this way.
 
 ### Use QDash's server services

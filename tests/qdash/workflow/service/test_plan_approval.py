@@ -313,16 +313,16 @@ TRANSFORM_SPEC = CalibrationSpec.model_validate(
 
 
 @pytest.fixture
-def v2_runs(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+def spec_runs(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     """The qubits of each V2 run that got past its checks; nothing runs."""
-    from qdash.workflow.service._internal.execution import v2_service_runner
+    from qdash.workflow.service._internal.execution import spec_runner
 
     started: list[list[str]] = []
 
     def execute(self: Any, steps: Any, qids: list[str], run_note: Any) -> None:
         started.append(list(qids))
 
-    monkeypatch.setattr(v2_service_runner._V2Run, "execute", execute)
+    monkeypatch.setattr(spec_runner._SpecRun, "execute", execute)
     return started
 
 
@@ -347,7 +347,7 @@ def _owner(env: Any) -> Any:
 
 
 def _run_transform_spec(session: Any, approved_plan: ApprovedPlanCheck) -> Any:
-    from qdash.workflow.service._internal.execution.v2_service_runner import run_spec_steps
+    from qdash.workflow.service._internal.execution.spec_runner import run_spec_steps
 
     spec = TRANSFORM_SPEC
     return run_spec_steps(
@@ -357,7 +357,7 @@ def _run_transform_spec(session: Any, approved_plan: ApprovedPlanCheck) -> Any:
 
 def test_a_mismatch_stops_the_run_before_any_reservation_or_execution(
     run_execution_env: Any,  # noqa: F811
-    v2_runs: list[list[str]],
+    spec_runs: list[list[str]],
 ) -> None:
     env = run_execution_env
     session = _owner(env)
@@ -365,18 +365,18 @@ def test_a_mismatch_stops_the_run_before_any_reservation_or_execution(
         _run_transform_spec(session, _transform_plan(["1"]))
     assert env.lock.try_lock_calls == []
     assert env.records == []
-    assert v2_runs == []
+    assert spec_runs == []
 
 
 def test_a_matching_plan_runs(
     run_execution_env: Any,  # noqa: F811
-    v2_runs: list[list[str]],
+    spec_runs: list[list[str]],
 ) -> None:
     env = run_execution_env
     session = _owner(env)
     _run_transform_spec(session, _transform_plan(["0"]))
     assert env.lock.try_lock_calls == ["exec-reserved"]
-    assert v2_runs == [["0"]]
+    assert spec_runs == [["0"]]
     assert env.lock.locked is False
 
 

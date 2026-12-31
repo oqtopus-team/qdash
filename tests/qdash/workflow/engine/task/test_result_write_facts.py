@@ -10,13 +10,13 @@ from typing_extensions import override
 
 from qdash.repository.calibration_state import CalibrationTarget
 from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
+from qdash.workflow.engine.bridge import StoreCalibrationDataProvider
 from qdash.workflow.engine.task.context import TaskRunContext
 from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.engine.task.results.result_saver import ResultSaver
-from qdash.workflow.engine.v2_bridge import StoreCalibrationDataProvider
 
-from ...v2.fakes import FREQ, CheckAmplitude, CheckFreq, FakeBackend
-from ..test_v2_bridge import CHIP, PROJECT, USER, History, calibration, execution
+from ...core.fakes import FREQ, CheckAmplitude, CheckFreq, FakeBackend
+from ..test_bridge import CHIP, PROJECT, USER, History, calibration, execution
 
 if TYPE_CHECKING:
     from pathlib import Path

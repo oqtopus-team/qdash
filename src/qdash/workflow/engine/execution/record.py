@@ -66,10 +66,16 @@ LIFECYCLE_NOTE_KEYS: Final = frozenset(
         NOTE_STEP_KIND,
         NOTE_STEP_TYPE,
         NOTE_TRANSFORM_RESULT,
+        # What the workflow engine records on a segment's Execution: its steps, how it ran,
+        # and the resources it quarantined; and the segment key Executions recorded before.
+        "segment",
+        "runtime",
+        "quarantine",
+        "v2_segment",
     }
 )
 """Note keys the run lifecycle writes and API readers rely on to link executions to their
-flow run, calibration session, reservation, and step. Before-hooks cannot replace
+flow run, calibration session, reservation, step, and segment. Before-hooks cannot replace
 them."""
 
 PROTECTED_NOTE_KEYS: Final = KNOWN_NOTE_FIELDS | LIFECYCLE_NOTE_KEYS

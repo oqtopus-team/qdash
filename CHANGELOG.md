@@ -26,12 +26,12 @@ untouched.
 
 ### Breaking changes and upgrade requirements
 
-#### Workflow Core V2 is now the sole workflow engine (V1 retired)
+#### Event-driven workflow engine replaces legacy step runner
 
-- **Default engine cutover**: Workflow Core V2 is now the default and only workflow engine.
-  Setting `QDASH_WORKFLOW_ENGINE=v1` (or any value other than unset/empty/`v2`) is refused before
-  loading tasks or reserving hardware.
-- **Retired V1 scheduler and custom `Step` subclasses**: The legacy `CRScheduler`,
+- **Single workflow engine**: The event-driven workflow engine (`qdash.workflow.core`) is now the
+  sole workflow engine; the legacy step-by-step runner and `QDASH_WORKFLOW_ENGINE` selector have
+  been removed.
+- **Retired legacy schedulers and custom `Step` subclasses**: The legacy `CRScheduler`,
   `steps_runner`, `manual_rounds` runner, and custom Python `Step` subclasses (as well as
   runtime-only `OneQubit`/`TwoQubit` step objects) have been removed. `CalibrationSession.run()`
   and `CalibrationSession.validate()` now accept only `qdash.calibration` step definitions or
@@ -39,10 +39,10 @@ untouched.
 - **Qubex templates and target planners**: The separate `one_qubit_batch` template has been
   folded into `one_qubit(batch=True)`. Two-qubit CR pair selection and orientation now run
   through the `TargetPlanner` plugin contract (`qubex-cr` in `qdash-qubex`, `identity` in core),
-  with hardware exclusion and per-step `max_parallel_ops` caps (default 10) enforced by the V2
-  `Engine` over isolated Dask workers. `BringUp`, `ConfigureAll`, `parallel_batch`, and
+  with hardware exclusion and per-step `max_parallel_ops` caps (default 10) enforced by the
+  workflow `Engine` over isolated Dask workers. `BringUp`, `ConfigureAll`, `parallel_batch`, and
   `simultaneous_spectroscopy` continue to run as barrier stages.
-- **Retired V1 scheduler plugin interfaces and `qdash-plugin-sdk` 1.5.0**: The legacy
+- **Retired scheduler plugin interfaces and `qdash-plugin-sdk` 1.5.0**: The legacy
   `OneQubitSchedulerPlugin`, `TwoQubitSchedulerPlugin`, `SchedulePlan`,
   `ResourceConflictOneQubitScheduler`, `ResourceConflictTwoQubitScheduler`, and
   `BaseBackend.default_*_scheduler_plugin()` contracts have been removed; `SchedulerSpec` now
@@ -51,10 +51,10 @@ untouched.
   1Q/2Q batch limits and auto-batch modes while enforcing bounds at both planning and execution
   time.
 - **Parallel batch visibility in Prefect and QDash UI**: Inside a Prefect flow run, each executed
-  V2 batch runs under one driver-side Prefect `@task` (`v2_prefect.BatchObserver`) so parallel
+  batch runs under one driver-side Prefect `@task` (`prefect_observer.BatchObserver`) so parallel
   batch execution appears directly in the Prefect timeline without double-scheduling. Compact
   runtime telemetry (`peak_active`, `task_runs`, `worker_ids`, `worker_pids`) is stored in
-  `ExecutionRecord.note["v2_runtime"]` and surfaced in the QDash execution run summary.
+  `ExecutionRecord.note["runtime"]` and surfaced in the QDash execution run summary.
 
 #### One public port and one override directory
 
@@ -304,7 +304,7 @@ still import them fail to load; migrate those flows to `CalibrationSession` and 
     `BatchSpec()`, holds one target, so a runner that declares none is never batched with
     other targets; declare `max_targets` above 1 to batch. A backend declares its own bounds
     with `BatchCapability(max_one_qubit_batch, max_two_qubit_batch, auto_batch_modes)`; a
-    backend without one runs one target per call. Workflow Core V2 no longer infers batch
+    backend without one runs one target per call. The workflow engine no longer infers batch
     sizes from the chip's MUX layout.
   - A step's `batch` field keeps its values: `false` never batches, and `true` requires every
     call to have batch execution and no input overrides. When `batch` is unset, a call is

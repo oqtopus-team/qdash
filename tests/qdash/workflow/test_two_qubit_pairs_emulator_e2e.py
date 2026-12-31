@@ -29,6 +29,7 @@ import pytest
 
 from qdash.api.services.flow.execution import DispatchResult
 from qdash_qubex.manifest import FLOW_TEMPLATES_DIR
+from tests.qdash.workflow.in_process import TaskRuns, record_task_runs
 from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401 - pytest fixtures
     CHIP_ID,
@@ -39,7 +40,6 @@ from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401
     emulator_deployment,
     project,
 )
-from tests.qdash.workflow.v2_in_process import TaskRuns, record_task_runs
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

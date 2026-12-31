@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.common.manual_rounds import ManualRoundsError
+from tests.qdash.workflow.in_process import record_task_runs
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401 - pytest fixtures
     CHIP_ID,
     HEADERS,
@@ -33,7 +34,6 @@ from tests.qdash.workflow.test_two_qubit_pairs_emulator_e2e import (  # noqa: F4
     _run_dispatched_flow,
     coordinator,
 )
-from tests.qdash.workflow.v2_in_process import record_task_runs
 
 if TYPE_CHECKING:
     from pathlib import Path

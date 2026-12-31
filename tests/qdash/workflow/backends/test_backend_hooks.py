@@ -34,7 +34,7 @@ from qdash.workflow.backends.adapters import (
     resolve_backend_class_capability,
 )
 from qdash.workflow.backends.registry import backend_class, register_backend
-from qdash.workflow.service._internal.execution.v2_service_runner import run_spec_steps
+from qdash.workflow.service._internal.execution.spec_runner import run_spec_steps
 from qdash.workflow.service._internal.spec_builder import build_steps
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 
 LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
-V2_RUNNER = "qdash.workflow.service._internal.execution.v2_service_runner"
+SPEC_RUNNER = "qdash.workflow.service._internal.execution.spec_runner"
 RABI_SPEC = CalibrationSpec.model_validate(
     {
         "spec_version": 3,
@@ -284,7 +284,7 @@ def test_pipeline_applies_the_custom_mux_check_before_reserving(
 
     runtime, runner = _runtime(monkeypatch, "paired_lab", MuxMapping.from_groups({0: [0, 1, 2]}))
     monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
-    monkeypatch.setattr(f"{V2_RUNNER}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{SPEC_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="two qubits per MUX"):
         run_spec_steps(runtime, RABI_SPEC, QubitTargets(["0"]), build_steps(RABI_SPEC))
@@ -402,7 +402,7 @@ def test_pipeline_resolves_targets_through_the_runtime_backend(
 
     runtime, _ = _runtime(monkeypatch, "lab", MuxMapping.from_groups(PAIRED_LAYOUT))
     monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
-    monkeypatch.setattr(f"{V2_RUNNER}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{SPEC_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(RuntimeError, match="stop after target resolution"):
         run_spec_steps(runtime, RABI_SPEC, RecordingTargets(["0"]), build_steps(RABI_SPEC))
