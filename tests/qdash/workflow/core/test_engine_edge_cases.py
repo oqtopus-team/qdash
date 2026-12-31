@@ -17,17 +17,17 @@ from qdash.plugin_sdk import (
 from qdash.workflow.core import (
     BatchPolicy,
     Device,
-    Engine,
     HardwareProfile,
     ParamStore,
+    Scheduler,
     TargetId,
     TaskCall,
     TaskRun,
-    plan_from_calls,
-    task_spec_from_base_task,
 )
-from qdash.workflow.core.engine import OpOutcome
-from qdash.workflow.core.model import Batch, Claim, ResourceSpec
+from qdash.workflow.core.operation import Batch
+from qdash.workflow.core.resources import Claim, ResourceSpec
+from qdash.workflow.core.scheduler import OpOutcome
+from qdash.workflow.planning import plan_from_calls, task_spec_from_base_task
 
 from .fakes import (
     FREQ,
@@ -72,7 +72,7 @@ def test_b6_refresh_keeps_a_blind_writer_ordered_on_every_key():
     x, y = ("0", "x"), ("0", "y")
     a = op("a", ["0"], writes=[x, y])
     b = op("b", ["1"], reads=[x], writes=[y])
-    engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"))
+    engine = Scheduler(line_device(4, mux_size=1), HardwareProfile("p"))
     engine.submit([a, b])
     engine.admit(Batch("ba", (a,)), 0.0)
     assert finish(engine, "a", 1.0, {x: 1.0, y: 1.0})
@@ -107,7 +107,7 @@ class FuseEverything(HardwareProfile):
 def test_i3_profiles_cannot_relax_fusion_rules(first, second):
     one = plan_from_calls(["0"], [first], REGISTRY, step_id="one").ops[0]
     two = plan_from_calls(["1"], [second], REGISTRY, step_id="two").ops[0]
-    engine = Engine(lo_device(), FuseEverything("all", max_batch_size=8))
+    engine = Scheduler(lo_device(), FuseEverything("all", max_batch_size=8))
     engine.submit([one, two])
     reason = engine.can_admit(Batch("both", (one, two), one.mode), 0.0).reason
     assert reason.endswith("not_fusable")
@@ -127,7 +127,7 @@ def test_i4_couplings_keep_their_direction():
     assert plan.ops[0].reads == {("3", FREQ), ("2", FREQ)}
 
 
-def drive(engine: Engine, outputs: Mapping[str, Mapping[Any, Any]]) -> list[set[str]]:
+def drive(engine: Scheduler, outputs: Mapping[str, Mapping[Any, Any]]) -> list[set[str]]:
     """Run the engine to completion; returns the ops admitted together in each round."""
     rounds: list[set[str]] = []
     t = 10.0
@@ -144,7 +144,7 @@ def test_refresh_respects_transitive_ancestors_of_pinned_ops():
     a = op("a", ["0"], writes=[x, y])
     b = op("b", ["1"], reads=[x], writes=[x, z])
     d = op("d", ["2"], reads=[z], writes=[y])
-    engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"))
+    engine = Scheduler(line_device(4, mux_size=1), HardwareProfile("p"))
     engine.submit([a, b, d])
     engine.admit(Batch("ba", (a,)), 0.0)
     assert finish(engine, "a", 1.0, {x: 1.0, y: 1.0})
@@ -169,7 +169,7 @@ def test_refresh_waits_for_a_reader_still_in_flight():
     w = op("w", ["0"], writes=[k])
     e = op("e", ["1"], reads=[k])
     m = op("m", ["2"], reads=[k], writes=[k])
-    engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"))
+    engine = Scheduler(line_device(4, mux_size=1), HardwareProfile("p"))
     engine.submit([w, e, m])
     engine.admit(Batch("bw", (w,)), 0.0)
     assert finish(engine, "w", 1.0, {k: 1.0})
@@ -188,12 +188,12 @@ def test_refresh_waits_for_a_reader_still_in_flight():
 def test_different_call_ids_never_fuse():
     one = plan_from_calls(["0"], [TaskCall("CheckAmplitude", call_id="a")], REGISTRY).ops[0]
     two = plan_from_calls(["1"], [TaskCall("CheckAmplitude", call_id="b")], REGISTRY).ops[0]
-    engine = Engine(lo_device(), FuseEverything("all", max_batch_size=8))
+    engine = Scheduler(lo_device(), FuseEverything("all", max_batch_size=8))
     engine.submit([one, two])
     assert engine.can_admit(Batch("both", (one, two), one.mode), 0.0).reason.endswith("not_fusable")
 
 
-def finish(engine: Engine, op_id: str, now: float, outputs: Mapping[Any, Any]) -> bool:
+def finish(engine: Scheduler, op_id: str, now: float, outputs: Mapping[Any, Any]) -> bool:
     """Complete the running batch of ``op_id`` alone, publishing ``outputs``."""
     state = engine.state(op_id)
     assert state is not None and state.batch_id is not None
@@ -202,7 +202,7 @@ def finish(engine: Engine, op_id: str, now: float, outputs: Mapping[Any, Any]) -
     return engine.status(op_id) == "succeeded"
 
 
-def succeeded_order(engine: Engine) -> list[str]:
+def succeeded_order(engine: Scheduler) -> list[str]:
     return [e.op_ids[0] for e in engine.events.of_kind("succeeded")]
 
 
@@ -211,7 +211,7 @@ def test_refresh_waits_only_for_the_running_reader_not_the_unstarted_rewriter():
     a = op("a", ["0"], writes=[x], validity_ttl_s=5.0)
     q = op("q", ["1"], reads=[x], writes=[("1", "q")])
     b = op("b", ["2"], reads=[x], writes=[x])
-    engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"))
+    engine = Scheduler(line_device(4, mux_size=1), HardwareProfile("p"))
     engine.submit([a, q, b])
     engine.admit(Batch("ba", (a,)), 0.0)
     assert finish(engine, "a", 0.5, {x: 1.0})
@@ -236,7 +236,7 @@ def test_refresh_waits_for_the_running_writer_before_the_deferred_chain():
     a = op("a", ["0"], writes=[x])
     w = op("w", ["1"], writes=[x])
     b = op("b", ["2"], reads=[x], writes=[x])
-    engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"))
+    engine = Scheduler(line_device(4, mux_size=1), HardwareProfile("p"))
     engine.submit([a, w, b])
     engine.admit(Batch("ba", (a,)), 0.0)
     assert finish(engine, "a", 0.5, {x: 1.0})
@@ -353,7 +353,7 @@ def test_a_rejected_first_proposal_is_not_a_stall():
     store = ParamStore()
     store.commit(("0", FREQ), 5.0, at=0.0, source_op_id="seed", ttl_s=1.0)
     plan = plan_from_calls(["0", "2"], [TaskCall("CheckFreq")], REGISTRY, backend=FakeBackend())
-    engine = Engine(lo_device(), HardwareProfile("p"), store=store)
+    engine = Scheduler(lo_device(), HardwareProfile("p"), store=store)
     engine.submit(plan.ops)
     admitted = engine.dispatch(ExpiredFirst(*plan.ops), 5.0, max_batches=1)
     assert [b.op_ids for b in admitted] == [("step:CheckFreq@2",)]

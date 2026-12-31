@@ -155,7 +155,7 @@ class MuxTargets(Target):
         backend_name: str | None = None,
     ) -> list[str]:
         """Resolve MUX IDs to qubit IDs using the MUX mapping and wiring."""
-        from qdash.workflow.engine import OneQubitScheduler
+        from qdash.workflow.execution import OneQubitScheduler
 
         scheduler = OneQubitScheduler(
             chip_id=chip_id, mux_mapping=mux_mapping, backend_name=backend_name

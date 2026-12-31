@@ -10,16 +10,11 @@ import numpy as np
 import pytest
 from typing_extensions import override
 
-from qdash.workflow.core.engine import (
-    AdmissionError,
-    Engine,
-    OpOutcome,
-    PolicyStallError,
-    ResourceTracker,
-)
-from qdash.workflow.core.model import Batch, Claim, HardwareProfile, ResourceSpec, TaskRun
+from qdash.workflow.core.operation import Batch, HardwareProfile, TaskRun
+from qdash.workflow.core.parameters import ParamStore
 from qdash.workflow.core.policy import BatchPolicy, SerialPolicy
-from qdash.workflow.core.state import ParamStore
+from qdash.workflow.core.resources import Claim, ResourceSpec, ResourceTracker
+from qdash.workflow.core.scheduler import AdmissionError, OpOutcome, PolicyStallError, Scheduler
 
 from ._sim import SimConfig, Simulator
 from .helpers import (
@@ -36,8 +31,8 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-def engine_for(ops, *, device=None, prof=None, **kwargs) -> Engine:
-    engine = Engine(device or line_device(4), prof or profile(), **kwargs)
+def engine_for(ops, *, device=None, prof=None, **kwargs) -> Scheduler:
+    engine = Scheduler(device or line_device(4), prof or profile(), **kwargs)
     engine.submit(ops)
     return engine
 
@@ -133,7 +128,7 @@ def test_memory_budget_backpressure_never_exceeds_host_budget():
     metrics = sim.run(ops)
     assert metrics.status_counts == {"succeeded": 16}
     assert metrics.peak_memory_mib == pytest.approx(480.0)
-    admitted = sim.engine.events.of_kind("admit")
+    admitted = sim.scheduler.events.of_kind("admit")
     assert max(len(e.op_ids) for e in admitted) == 4
     assert len(admitted) == 4
 
@@ -209,8 +204,8 @@ def test_simulated_ambiguous_faults_are_never_replayed():
     ambiguous = metrics.status_counts.get("ambiguous", 0)
     assert ambiguous > 0
     assert metrics.quarantined
-    for event in sim.engine.events.of_kind("ambiguous"):
-        admits = [e for e in sim.engine.events.of_kind("admit") if event.op_ids[0] in e.op_ids]
+    for event in sim.scheduler.events.of_kind("ambiguous"):
+        admits = [e for e in sim.scheduler.events.of_kind("admit") if event.op_ids[0] in e.op_ids]
         assert len(admits) == 1
 
 
@@ -437,7 +432,9 @@ def test_ops_of_two_modes_under_one_key_are_proposed_apart(expired):
     store = ParamStore()
     store.commit(k, 1.0, at=0.0, source_op_id="seed", ttl_s=0.5 if expired else None)
     in_a, in_b = op("x", ["0"], reads=[k], mode="a"), op("y", ["1"], mode="b")
-    engine = Engine(line_device(4, mux_size=1), ByTaskOnly("coarse", max_batch_size=4), store=store)
+    engine = Scheduler(
+        line_device(4, mux_size=1), ByTaskOnly("coarse", max_batch_size=4), store=store
+    )
     engine.submit([in_a, in_b])
     admitted = engine.dispatch(BatchPolicy(), 1.0)
     expected = [("y",)] if expired else [("x",), ("y",)]

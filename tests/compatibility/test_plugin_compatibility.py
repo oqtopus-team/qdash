@@ -86,12 +86,12 @@ from qdash.workflow.backends.factory import create_backend_for_execution
 from qdash.workflow.backends.registry import build_backend
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.calibtasks.loader import backend_tasks, ensure_backend_tasks_loaded
-from qdash.workflow.engine.config import ExecutionConfig
-from qdash.workflow.engine.task.results.result_processor import TaskResultProcessor
-from qdash.workflow.engine.task.runner import TaskRunner
-from qdash.workflow.engine.task.state.state import TaskState
-from qdash.workflow.engine.task.types import PostprocessValidationError
-from qdash.workflow.engine.task_parameters import resolve_task_instance_params
+from qdash.workflow.execution.config import ExecutionConfig
+from qdash.workflow.execution.task.results.result_processor import TaskResultProcessor
+from qdash.workflow.execution.task.runner import TaskRunner
+from qdash.workflow.execution.task.state.state import TaskState
+from qdash.workflow.execution.task.types import PostprocessValidationError
+from qdash.workflow.planning.task_parameters import resolve_task_instance_params
 from tests.compatibility.conftest import (
     FIXTURES,
     HEALTHY,

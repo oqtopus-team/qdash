@@ -982,7 +982,7 @@ def test_complete_swap_publishes_both_qubits(monkeypatch) -> None:
 def test_recorded_candidates_are_accepted_as_task_call_settings() -> None:
     from qdash.datamodel.calibration_spec import CalibrationSpec, step_calls
     from qdash.workflow.calibtasks import backend_tasks, generate_task_instances
-    from qdash.workflow.engine.task_parameters import (
+    from qdash.workflow.planning.task_parameters import (
         normalize_task_settings,
         validate_task_settings,
     )

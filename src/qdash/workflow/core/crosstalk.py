@@ -4,7 +4,7 @@ Resources say who may *use* a line; a crosstalk rule says who may *run nearby*. 
 be downward-closed (an op admissible next to some active ops stays admissible when any of
 them finishes), local (it looks at the candidate's neighborhood through
 :meth:`ActiveSet.ops_on`), and pure: a deterministic function of the candidate, the active
-ops, and a read-only :class:`~qdash.workflow.core.state.ParamStoreView` at the decision time.
+ops, and a read-only :class:`~qdash.workflow.core.parameters.ParamStoreView` at the decision time.
 """
 
 from __future__ import annotations
@@ -14,8 +14,8 @@ from typing import TYPE_CHECKING, Protocol
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator
 
-    from qdash.workflow.core.model import TaskRun
-    from qdash.workflow.core.state import ParamStoreView
+    from qdash.workflow.core.operation import TaskRun
+    from qdash.workflow.core.parameters import ParamStoreView
 
 __all__ = ["ActiveSet", "CrosstalkRule", "NoCrosstalk"]
 

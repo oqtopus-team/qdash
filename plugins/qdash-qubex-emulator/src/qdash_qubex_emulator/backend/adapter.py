@@ -106,8 +106,7 @@ class QubexEmulatorBackend(BaseBackend):
     def get_capabilities(self) -> tuple[BackendCapability, ...]:
         """The class-level capabilities plus parameter files and fault checks of this session."""
         return (
-            QubexEmulatorWiring(),
-            QubexEmulatorSessionMode(),
+            *self.capabilities,
             QubexEmulatorParamsFiles(backend=self),
             QubexEmulatorValidationFaults(chip_id=self._config.get("chip_id", "64Q")),
         )

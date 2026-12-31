@@ -8,12 +8,12 @@ from typing import TYPE_CHECKING, Any
 from qdash.plugin_sdk import SessionModeCapability
 from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import backend_class
-from qdash.workflow.engine import ExecutionConfig
-from qdash.workflow.engine.execution.record import ExecutionRecord
+from qdash.workflow.execution import ExecutionConfig
+from qdash.workflow.execution.record.record import ExecutionRecord
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
-    from qdash.workflow.engine.task.inputs.snapshot_loader import SnapshotParameterLoader
+    from qdash.workflow.execution.task.inputs.snapshot_loader import SnapshotParameterLoader
     from qdash.workflow.service._internal.settings import RuntimeSettings
 
 logger = logging.getLogger(__name__)
@@ -72,7 +72,7 @@ def build_snapshot_loader(settings: RuntimeSettings) -> SnapshotParameterLoader 
     snapshot = settings.snapshot
     if not snapshot.active:
         return None
-    from qdash.workflow.engine.task.inputs.snapshot_loader import SnapshotParameterLoader
+    from qdash.workflow.execution.task.inputs.snapshot_loader import SnapshotParameterLoader
 
     loader = SnapshotParameterLoader(
         source_execution_id=snapshot.execution_id,

@@ -94,14 +94,23 @@ def test_steps_no_longer_take_a_mode_keyword(build: Any) -> None:
         build(mode="parallel_by_mux")
 
 
-def test_parallel_by_round_connects_in_isolated_workers_only() -> None:
-    assert OneQubit(tasks=RABI).connect_parent_backend is False
+def test_only_simultaneous_spectroscopy_connects_the_owner_runtime() -> None:
+    # The two hardware modes are the only ones the step runtime runs.
     assert OneQubit(tasks=RABI, execution_mode="parallel_batch").connect_parent_backend is False
-    assert OneQubit(tasks=RABI, execution_mode="parallel_by_mux").connect_parent_backend
-    assert OneQubit(tasks=RABI, execution_mode="sequential").connect_parent_backend
+    assert OneQubit(tasks=RABI, execution_mode="simultaneous_spectroscopy").connect_parent_backend
 
 
-@pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
+@pytest.mark.parametrize("mode", ["parallel_by_round", "parallel_by_mux", "sequential"])
+def test_the_step_runtime_refuses_a_scheduled_mode(mode: OneQubitExecutionMode) -> None:
+    session = SimpleNamespace(chip_id="64Qv3", plan_digest=None)
+
+    with pytest.raises(RuntimeError, match="runs on the scheduler"):
+        OneQubit(tasks=RABI, execution_mode=mode).execute(
+            cast("CalibrationRuntime", session), MuxTargets(mux_ids=[0]), StepContext()
+        )
+
+
+@pytest.mark.parametrize("mode", ["parallel_batch", "simultaneous_spectroscopy"])
 def test_execute_dispatches_the_strategy_of_its_mode(
     monkeypatch: pytest.MonkeyPatch, mode: OneQubitExecutionMode
 ) -> None:

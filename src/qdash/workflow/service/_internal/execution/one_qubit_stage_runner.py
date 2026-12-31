@@ -23,7 +23,7 @@ from qdash.workflow.service._internal.memory_logging import (
 
 if TYPE_CHECKING:
     from qdash.datamodel.task_call import StepCalls
-    from qdash.workflow.engine.scheduler.one_qubit.types import (
+    from qdash.workflow.execution.scheduler.one_qubit.types import (
         MuxBatchScheduleResult,
         OneQubitScheduleResult,
         ParallelBatchScheduleResult,

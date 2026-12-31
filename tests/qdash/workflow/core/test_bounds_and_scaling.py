@@ -7,9 +7,9 @@ import math
 import numpy as np
 import pytest
 
-from qdash.workflow.core import Engine, ParamStore
-from qdash.workflow.core.engine import EventLog
-from qdash.workflow.core.model import HardwareProfile
+from qdash.workflow.core import ParamStore, Scheduler
+from qdash.workflow.core.operation import HardwareProfile
+from qdash.workflow.core.scheduler import EventLog
 
 from .fakes import FREQ
 from .helpers import line_device, op
@@ -56,7 +56,7 @@ def test_a_bounded_event_log_keeps_recent_events_and_counts_all():
 
 
 def test_an_engine_bounds_its_event_log():
-    engine = Engine(line_device(4, mux_size=1), HardwareProfile("p"), max_events=2)
+    engine = Scheduler(line_device(4, mux_size=1), HardwareProfile("p"), max_events=2)
     engine.submit([op(f"o{i}", [str(i)], writes=[(str(i), "x")]) for i in range(4)])
     assert len(engine.events) == 2 and engine.events.total >= 4
 

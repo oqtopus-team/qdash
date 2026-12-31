@@ -144,7 +144,7 @@ def test_colon_modules_preserve_parallelism_and_shared_conflicts(
 
 
 def test_shared_box_b_module_is_locked_across_one_qubit_groups(wiring_file: Path) -> None:
-    from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
+    from qdash.workflow.execution.scheduler.one_qubit.scheduler import OneQubitScheduler
 
     entries = [
         {"mux": 0, "ctrl": ["R21B-5"], "read_out": "Q73A-1"},

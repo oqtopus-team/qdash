@@ -23,10 +23,11 @@ from qdash.repository.inmemory.task_result_history import (
     InMemoryTaskResultHistoryRepository,
     TaskResultHistoryEntry,
 )
-from qdash.workflow.core import PlanBuilder, TaskCall, task_spec_from_base_task
-from qdash.workflow.engine.bridge import ExecutionSession, RunSummary
-from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.core import PlanBuilder, TaskCall
+from qdash.workflow.execution.record.record import ExecutionRecord
+from qdash.workflow.execution.session import ExecutionSession, RunSummary
+from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.planning import task_spec_from_base_task
 from qdash_qm.tasks.one_qubit_coarse import (
     CheckQubitSpectroscopy,
     CheckRabi,
@@ -41,7 +42,7 @@ if TYPE_CHECKING:
     from fake_runner import FakeCluster
 
     from qdash.plugin_sdk import BaseTask
-    from qdash.workflow.core.engine import Engine
+    from qdash.workflow.core.scheduler import Scheduler
     from qdash_qm.backend import QMBackend
 
 PROJECT, CHIP, USER, QID = "p", "qm-chip", "alice", "0"
@@ -70,7 +71,7 @@ class History(InMemoryTaskResultHistoryRepository):
 @dataclass
 class BringUp:
     summary: RunSummary
-    engine: Engine
+    scheduler: Scheduler
     op_ids: dict[str, str]
     store: InMemoryCalibrationStateStore
     history: History
@@ -111,10 +112,10 @@ def bring_up(backend: QMBackend, calib_dir: Path) -> BringUp:
         summary = session.run(plan, execution_record=record)
     finally:
         backend.disconnect()
-    assert session.engine is not None
+    assert session.scheduler is not None
     return BringUp(
         summary=summary,
-        engine=session.engine,
+        scheduler=session.scheduler,
         op_ids={op.task_name: op.op_id for op in plan.ops},
         store=store,
         history=history,
@@ -135,7 +136,7 @@ def test_every_task_commits_in_dependency_order(run: BringUp, cluster: FakeClust
     assert run.summary.failed_ops == ()
     assert run.summary.quarantined_resources == ()
     names = {op_id: name for name, op_id in run.op_ids.items()}
-    succeeded = [names[e.op_ids[0]] for e in run.engine.events.of_kind("succeeded")]
+    succeeded = [names[e.op_ids[0]] for e in run.scheduler.events.of_kind("succeeded")]
     assert succeeded == list(TASKS)
     assert [request.name for request in cluster.runs] == [
         "qm.qua.resonator_spectroscopy",
@@ -144,7 +145,7 @@ def test_every_task_commits_in_dependency_order(run: BringUp, cluster: FakeClust
         "qm.qua.t1",
     ]
     # Each task waits for the one that writes what it reads, not only for its place in line.
-    submitted = {names[e.op_ids[0]]: e.detail for e in run.engine.events.of_kind("submit")}
+    submitted = {names[e.op_ids[0]]: e.detail for e in run.scheduler.events.of_kind("submit")}
     resonator, qubit = (
         run.op_ids["CheckResonatorSpectroscopy"],
         run.op_ids["CheckQubitSpectroscopy"],
@@ -171,7 +172,7 @@ def test_each_task_reads_what_the_one_before_it_wrote_to_the_store(
 
     def bound(task: str) -> dict[str, Any]:
         return {
-            name: value for (_, name), value in run.engine.bound_inputs(run.op_ids[task]).items()
+            name: value for (_, name), value in run.scheduler.bound_inputs(run.op_ids[task]).items()
         }
 
     def history_input(task: str, name: str) -> Any:
@@ -224,6 +225,6 @@ if summary.status_counts != {"succeeded": len(CHAIN)}:
 def test_a_qm_only_bring_up_imports_no_qubex_module() -> None:
     loaded = loaded_modules(BRING_UP_IN_A_QM_ONLY_DEPLOYMENT)
 
-    assert "qdash.workflow.engine.bridge" in loaded
+    assert "qdash.workflow.execution.session" in loaded
     assert "qdash_qm.backend" in loaded
     assert sorted(m for m in loaded if m.startswith(("qubex", "qdash_qubex"))) == []

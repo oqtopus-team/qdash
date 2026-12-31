@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 660" role="img" aria-label="Workflow engine architecture. CalibrationSession or a version 3 CalibrationSpec enters CalibrationRuntime, which reserves hardware once. TargetPlanner plugins such as qubex-cr, qubex-local-slot, qubex-checkerboard, or identity select and orient targets using TopologyView and WiringIR. graph.py lowers the spec into CalibrationSegment and BarrierSegment stages. CalibrationSegment runs on the event-driven workflow Engine with ResourceTracker hardware exclusion, collision-free per-step concurrency caps, and BatchPolicy, dispatching batches through bridge.py and Dask isolated workers to TaskRunner. BarrierSegment runs ConfigureAll, BringUp hardware-mode barriers via OneQubitScheduler, and Filter or GenerateCRSchedule transforms that feed narrowed candidates into later segments. Both paths persist execution records and calibration outputs to MongoDB and calib_data.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 660" role="img" aria-label="Workflow engine architecture. CalibrationSession or a version 3 CalibrationSpec enters CalibrationRuntime, which reserves hardware once. TargetPlanner plugins such as qubex-cr, qubex-local-slot, qubex-checkerboard, or identity select and orient targets using TopologyView and WiringIR. planning/graph.py lowers the spec into CalibrationSegment and BarrierSegment stages. CalibrationSegment runs on the event-driven workflow Scheduler with ResourceTracker hardware exclusion, collision-free per-step concurrency caps, and BatchPolicy, dispatching batches through execution/session.py and Dask isolated workers to TaskRunner. BarrierSegment runs ConfigureAll, BringUp hardware-mode barriers via OneQubitScheduler, and Filter or GenerateCRSchedule transforms that feed narrowed candidates into later segments. Both paths persist execution records and calibration outputs to MongoDB and calib_data.">
   <style>
     .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
     .qd-title { fill: var(--vp-c-text-1, #1c1c1c); font-size: 14.5px; font-weight: 600; text-anchor: middle; }
@@ -59,7 +59,7 @@
     <text x="514" y="197" class="qd-label" text-anchor="middle">TargetPlan</text>
 
     <rect x="560" y="174" width="440" height="64" rx="8" class="qd-card"/>
-    <text x="780" y="198" class="qd-title">graph.py · lower_calibration_spec()</text>
+    <text x="780" y="198" class="qd-title">planning/graph.py · lower_calibration_spec()</text>
     <text x="780" y="216" class="qd-sub">Shared CalibrationSegment DAGs + BarrierSegment splits</text>
     <text x="780" y="231" class="qd-sub">Per-step max_parallel_ops caps and parameter dependencies</text>
 
@@ -75,7 +75,7 @@
     <text x="36" y="326" class="qd-section">EVENT-DRIVEN EXECUTION</text>
 
     <rect x="40" y="338" width="560" height="72" rx="8" class="qd-card"/>
-    <text x="320" y="362" class="qd-accent-title">Workflow Engine (core/engine.py)</text>
+    <text x="320" y="362" class="qd-accent-title">Workflow Scheduler (core/scheduler.py)</text>
     <text x="320" y="382" class="qd-sub">ResourceTracker (WiringIR exclusion) · collision-free step_caps</text>
     <text x="320" y="399" class="qd-sub">Priority-aware BatchPolicy · upstream failure skip propagation</text>
 
@@ -83,9 +83,9 @@
     <text x="332" y="431" class="qd-accent-label">ready batches</text>
 
     <rect x="40" y="444" width="560" height="70" rx="8" class="qd-card"/>
-    <text x="320" y="468" class="qd-title">bridge &amp; dask_executor · Isolated Worker Pool</text>
+    <text x="320" y="468" class="qd-title">session &amp; dask_executor · Isolated Worker Pool</text>
     <text x="320" y="487" class="qd-sub">Dask worker processes · TaskRunner per batch · result merge</text>
-    <text x="320" y="503" class="qd-sub">Reports completion/failure events back to Engine</text>
+    <text x="320" y="503" class="qd-sub">Reports completion/failure events back to Scheduler</text>
 
     <!-- Feedback arrow from bridge to engine -->
     <path d="M 600 479 L 612 479 L 612 374 L 602 374" class="qd-accent-edge" marker-end="url(#qd-v2arch-accent-arrow)"/>

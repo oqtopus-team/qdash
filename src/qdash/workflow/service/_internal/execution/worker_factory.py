@@ -1,12 +1,12 @@
-"""The production worker factory of V2 runs, which builds a Dask worker process's resources.
+"""The production worker factory of scheduled runs, which builds a Dask worker process's resources.
 
-A V2 run sends each batch to a worker process (see :mod:`qdash.workflow.engine.dask_executor`);
+A run sends each batch to a worker process (see :mod:`qdash.workflow.execution.dask_executor`);
 the process builds its backend, calibration state store, task history and tasks once, from
 the request's picklable ``worker_factory``. :class:`RuntimeWorkerFactory` builds them from
-its owner's :class:`~qdash.workflow.service._internal.settings.WorkerSpec`, as a V1 worker
-borrows its owner's Execution: the backend through the backend registry, for the run's
+its owner's :class:`~qdash.workflow.service._internal.settings.WorkerSpec`, as a step-runtime
+worker borrows its owner's Execution: the backend through the backend registry, for the run's
 qubits (which the owner's reservation must cover), prepared for the owner's Execution and
-left unconnected (the V2 worker sets its session up for each batch); the shared calibration
+left unconnected (the worker sets its session up for each batch); the shared calibration
 database; the task history with provenance; and the backend's tasks.
 
 Nothing here names a backend: the backend, its tasks and its MUX handling come from the
@@ -20,7 +20,7 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Self
 
-from qdash.workflow.engine.dask_executor import WorkerResources
+from qdash.workflow.execution.dask_executor import WorkerResources
 from qdash.workflow.service._internal.settings import WorkerSpec
 
 if TYPE_CHECKING:
@@ -28,15 +28,15 @@ if TYPE_CHECKING:
 
     from qdash.plugin_sdk import BaseBackend, BaseTask, TaskResultProvider
     from qdash.repository.calibration_state import RevisionedCalibrationStateStore
-    from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+    from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 
 __all__ = ["RuntimeWorkerFactory"]
 
 
 @dataclass(frozen=True)
 class RuntimeWorkerFactory:
-    """Builds a worker process's :class:`~qdash.workflow.engine.dask_executor.WorkerResources` for
-    one owner's run.
+    """Builds a worker process's
+    :class:`~qdash.workflow.execution.dask_executor.WorkerResources` for one owner's run.
 
     It holds only plain data, the owner's worker spec as JSON and the run's ``qids``, so it
     pickles to the worker and equal factories hash alike: a process builds its resources
@@ -87,7 +87,7 @@ class RuntimeWorkerFactory:
 
     def backend(self, spec: WorkerSpec) -> BaseBackend:
         """The backend of ``spec``'s settings, from the registry, prepared for the owner's
-        Execution and the run's qubits as a borrowing V1 worker's is, and unconnected."""
+        Execution and the run's qubits as a borrowing step-runtime worker's is, and unconnected."""
         from qdash.workflow.backends.factory import create_backend_for_execution
         from qdash.workflow.backends.registry import backend_class
         from qdash.workflow.service._internal.runtime import CalibrationRuntime
@@ -101,7 +101,7 @@ class RuntimeWorkerFactory:
         borrowed = CalibrationRuntime(
             settings, lease=spec.lease, mux_mapping=spec.mux_mapping.to_mapping()
         )
-        # As a V1 worker does: only qubits the owner's reservation covers.
+        # As a step-runtime worker does: only qubits the owner's reservation covers.
         borrowed.validate_resource_scope({"qids": qids})
         config = build_execution_config(
             settings,
@@ -122,9 +122,9 @@ class RuntimeWorkerFactory:
         return MongoCalibrationStateStore()
 
     def history(self) -> TaskHistoryRecorder:
-        """The task history, recording provenance as a V1 execution does."""
-        from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
-        from qdash.workflow.engine.task.results.provenance_recorder import ProvenanceRecorder
+        """The task history, recording provenance as every task run does."""
+        from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
+        from qdash.workflow.execution.task.results.provenance_recorder import ProvenanceRecorder
 
         return TaskHistoryRecorder(provenance_recorder=ProvenanceRecorder())
 
@@ -137,7 +137,7 @@ class RuntimeWorkerFactory:
     def task_result_provider(self, spec: WorkerSpec) -> TaskResultProvider | None:
         """The recorded parameters of the project's task results, as a backend reads them."""
         from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
-        from qdash.workflow.engine.bridge import HistoryTaskResultProvider
+        from qdash.workflow.execution.session import HistoryTaskResultProvider
 
         return HistoryTaskResultProvider(
             MongoTaskResultHistoryRepository(), spec.settings.project_id

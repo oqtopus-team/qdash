@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.common.plugins import PluginConfigError, register_plugin
-from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendSpec, PluginSpec, SchedulerSpec
+from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendSpec, PluginSpec, TargetPlannerSpec
 from qdash.workflow.backends.registry import build_backend
-from qdash.workflow.engine.scheduler.registry import (
-    SchedulerRegistrationError,
+from qdash.workflow.planning.registry import (
+    TargetPlannerRegistrationError,
     get_target_planner,
 )
 
@@ -115,7 +115,7 @@ def test_a_planner_class_receives_the_validated_config(module: str) -> None:
     _register(
         module,
         config_schema=f"{module}:LabConfig",
-        schedulers=(SchedulerSpec("lab-1q", f"{module}:ConfiguredScheduler"),),
+        target_planners=(TargetPlannerSpec("lab-1q", f"{module}:ConfiguredScheduler"),),
     )
 
     scheduler: Any = get_target_planner("lab-1q")
@@ -128,7 +128,7 @@ def test_a_planner_factory_receives_the_raw_config_without_a_schema(module: str)
     _register(
         module,
         config_schema=None,
-        schedulers=(SchedulerSpec("factory-1q", f"{module}:make_scheduler"),),
+        target_planners=(TargetPlannerSpec("factory-1q", f"{module}:make_scheduler"),),
     )
 
     scheduler: Any = get_target_planner("factory-1q")
@@ -140,7 +140,7 @@ def test_a_planner_without_a_config_parameter_is_built_without_arguments(module:
     _register(
         module,
         config_schema=f"{module}:LabConfig",
-        schedulers=(SchedulerSpec("plain-1q", f"{module}:PlainScheduler"),),
+        target_planners=(TargetPlannerSpec("plain-1q", f"{module}:PlainScheduler"),),
     )
 
     assert get_target_planner("plain-1q").name == "plain-1q"
@@ -153,16 +153,16 @@ def test_a_rejected_planner_config_fails_without_quoting_it(
     _register(
         module,
         config_schema=f"{module}:LabConfig",
-        schedulers=(SchedulerSpec("lab-1q", f"{module}:ConfiguredScheduler"),),
+        target_planners=(TargetPlannerSpec("lab-1q", f"{module}:ConfiguredScheduler"),),
     )
 
-    with pytest.raises(SchedulerRegistrationError) as caught:
+    with pytest.raises(TargetPlannerRegistrationError) as caught:
         get_target_planner("lab-1q")
 
     error: BaseException | None = caught.value
     while error is not None:
         assert "secret-xyz" not in str(error)
-        assert isinstance(error, (SchedulerRegistrationError, PluginConfigError))
+        assert isinstance(error, (TargetPlannerRegistrationError, PluginConfigError))
         error = error.__cause__
 
 

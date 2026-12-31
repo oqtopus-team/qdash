@@ -274,13 +274,13 @@ Finalization retries with backoff because Dask workers may still be writing fina
 
 ## Implementation files
 
-- `src/qdash/workflow/engine/task/results/result_saver.py`: publication and export checkpointing
-- `src/qdash/workflow/engine/task/results/native_export.py`: native parameter export, concurrent-write catch-up, and outcome recording
-- `src/qdash/workflow/engine/task/results/native_export_reconciler.py`: database-backed retry and reconciliation without remeasurement
+- `src/qdash/workflow/execution/task/results/result_saver.py`: publication and export checkpointing
+- `src/qdash/workflow/execution/task/results/native_export.py`: native parameter export, concurrent-write catch-up, and outcome recording
+- `src/qdash/workflow/execution/task/results/native_export_reconciler.py`: database-backed retry and reconciliation without remeasurement
 - `src/qdash/common/utils/redaction.py`: credential redaction and length bounding for persisted diagnostics and file identifiers
-- `src/qdash/workflow/engine/task/results/history_recorder.py`: history
-- `src/qdash/workflow/engine/task/runner.py`: validation and lifecycle
-- `src/qdash/workflow/engine/task/results/postprocess_policy.py`: output acceptance and R² rollback
+- `src/qdash/workflow/execution/task/results/history_recorder.py`: history
+- `src/qdash/workflow/execution/task/runner.py`: validation and lifecycle
+- `src/qdash/workflow/execution/task/results/postprocess_policy.py`: output acceptance and R² rollback
 - `plugins/qdash-qubex/src/qdash_qubex/backend/params_updater.py`: exported parameters
 
 Use `mise exec -- ./scripts/ci.sh test-workflow` to verify accepted, measurement-only, rejected, partial-failure, and native export reconciliation paths.

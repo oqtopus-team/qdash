@@ -17,8 +17,8 @@ Every name in ``qdash.plugin_sdk.__all__`` has exactly one :data:`StabilityLevel
 
 A type that a stable signature requires or returns is stable too. A stable class may still
 offer an optional experimental extension point: ``PluginSpec`` fields such as
-``agent_tools`` or ``schedulers`` and the ``BaseBackend`` scheduler hooks default to empty
-or ``None``, so a plugin that leaves them unset depends only on the stable contract.
+``agent_tools`` or ``target_planners`` and the ``BaseBackend`` planning hooks default to
+empty or ``None``, so a plugin that leaves them unset depends only on the stable contract.
 
 Helpers QDash core and the in-repo backends share but plugin authors rarely need (runtime
 service installation, version parsing, unit and qubit-identifier tables, QuEL-1 wiring
@@ -172,7 +172,7 @@ _EXPERIMENTAL: Final = frozenset(
         "InterceptDecision",
         "BeforeHookListener",
         "BeforeHookHandler",
-        # Agent tools, API routes, exporters, and schedulers.
+        # Agent tools, API routes, exporters, and target planners.
         "AgentToolSpec",
         "AgentToolContext",
         "AgentToolProtocol",
@@ -180,8 +180,8 @@ _EXPERIMENTAL: Final = frozenset(
         "AgentToolHandler",
         "ApiRouteSpec",
         "ExporterSpec",
-        "SchedulerSpec",
-        # Backend and task batch bounds for Workflow Core V2.
+        "TargetPlannerSpec",
+        # Backend and task batch bounds.
         "BatchCapability",
         "BatchMode",
         "BatchSpec",
@@ -210,7 +210,7 @@ _EXPERIMENTAL: Final = frozenset(
         "ForumStatusChangedEvent",
         "AgentInterventionEvent",
         "AgentSessionEvent",
-        # Target planning for Workflow Core V2.
+        # Target planning.
         "TargetPlanKind",
         "TopologyView",
         "TargetPlanRequest",

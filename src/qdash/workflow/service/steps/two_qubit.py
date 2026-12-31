@@ -4,7 +4,7 @@ This module defines steps for 2-qubit calibration:
 - GenerateCRSchedule: CR schedule generation (a transform barrier)
 - TwoQubit: the listed coupling task calls on the planned pairs
 
-Workflow Core V2 runs a ``TwoQubit`` step: ``execution_mode="automatic"`` (default) has the
+The scheduler runs a ``TwoQubit`` step: ``execution_mode="automatic"`` (default) has the
 step's two-qubit TargetPlanner (``scheduler``, else the backend's default, ``qubex-cr`` for
 Qubex) select and orient the pairs, and the engine schedule them; ``manual`` runs the
 step's ``rounds`` of directed pairs exactly as written (see
@@ -243,7 +243,7 @@ class GenerateCRSchedule(TransformStep):
 class TwoQubit(CalibrationStep):
     """2-qubit calibration step that runs the listed task calls on coupling pairs.
 
-    Workflow Core V2 runs it. ``execution_mode="automatic"`` (the default) runs the pairs
+    The scheduler runs it. ``execution_mode="automatic"`` (the default) runs the pairs
     of an earlier ``GenerateCRSchedule`` when there is one, otherwise the pairs the step's
     TargetPlanner selects: the directed pairs of ``CouplingTargets`` as listed, or pairs
     among the candidate qubits for other targets. ``max_parallel_ops`` caps the pairs that
@@ -352,13 +352,13 @@ class TwoQubit(CalibrationStep):
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
-        """Refuse to run here: Workflow Core V2 plans and runs a two-qubit step.
+        """Refuse to run here: the scheduler plans and runs a two-qubit step.
 
         Raises:
             RuntimeError: Always.
         """
         msg = (
-            f"[{self.name}] A TwoQubit step runs on Workflow Core V2 "
+            f"[{self.name}] A TwoQubit step runs on the scheduler "
             "(CalibrationSession.run or the calibration run flow), not on the step runtime"
         )
         raise RuntimeError(msg)

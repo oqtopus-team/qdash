@@ -482,7 +482,7 @@ def test_push_unions_branch_index_and_worktree_and_scans_once(
             return 0, "ui/src/app.tsx\0src/qdash/api/services/jobs.py\0", ""
         if args[-1] == "--cached":
             return 0, "tests/qdash/runtime/test_cli.py\0docs/src/content/docs/a.mdx\0", ""
-        return 0, "src/qdash/workflow/engine/job.py\0", ""
+        return 0, "src/qdash/workflow/execution/job.py\0", ""
 
     monkeypatch.setenv("LEAKS_BASE", "origin/main")
     monkeypatch.setenv("QDASH_CHECK_PROFILE", "low")
@@ -566,7 +566,7 @@ def test_push_rejects_a_different_base_from_the_scanner() -> None:
 def test_shared_core_covers_other_core_suites_once_without_plugin_tests(
     source: str, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    paths = f"{source}\0src/qdash/workflow/engine/run_tracking.py\0"
+    paths = f"{source}\0src/qdash/workflow/execution/run_tracking.py\0"
     monkeypatch.setattr(cf, "_git", lambda args: (0, paths, ""))
     monkeypatch.setattr(cf, "_xdist_args", lambda: XDIST)
     monkeypatch.setenv("QDASH_CHECK_PROFILE", "low")

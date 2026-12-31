@@ -20,7 +20,7 @@ def test_the_step_runtime_refuses_to_run_a_two_qubit_step(manual: bool) -> None:
     )
     session = MagicMock()
 
-    with pytest.raises(RuntimeError, match="runs on Workflow Core V2"):
+    with pytest.raises(RuntimeError, match="runs on the scheduler"):
         step.execute(session, MagicMock(), StepContext())
 
     session.record_stage_result.assert_not_called()

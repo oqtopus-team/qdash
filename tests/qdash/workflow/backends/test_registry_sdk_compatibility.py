@@ -28,7 +28,7 @@ from qdash.workflow.backends.registry import (
     backend_class,
     register_backend,
 )
-from qdash.workflow.engine.config import ExecutionConfig
+from qdash.workflow.execution.config import ExecutionConfig
 from qdash_qubex import plugin as qubex_plugin
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex_emulator import plugin as emulator_plugin

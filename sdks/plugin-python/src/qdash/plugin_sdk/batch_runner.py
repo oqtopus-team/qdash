@@ -1,4 +1,20 @@
-"""The runner a task hands QDash to measure several qids in one experiment."""
+"""The runner a task hands QDash to measure several qids in one experiment.
+
+Batching has three parts, each declared by the side that knows it:
+
+* :class:`~qdash.plugin_sdk.BatchCapability`, a backend capability: what the hardware can
+  measure in one call (the most qubits or couplings per batch) and which batches the backend
+  forms without being asked.
+* :class:`BatchSpec`, from :attr:`BatchRunner.batch_spec`: what one task's runner can
+  measure in one call (its own bound, its mode, what it batches, and whether its targets
+  must not share hardware).
+* :class:`BatchRunner`, from ``BaseTask.batch_runner``: the hooks that measure a batch.
+
+QDash's scheduler sizes each batch by the smaller of the two bounds, keeps the targets of
+one batch off shared hardware when the spec's ``disjoint_resources`` asks it to, and then
+calls the runner. A task without a runner,
+or a backend without a ``BatchCapability``, runs one target per call.
+"""
 
 from __future__ import annotations
 
@@ -28,6 +44,8 @@ _BATCH_TARGET_KINDS: Final[frozenset[str]] = frozenset(get_args(BatchTargetKind)
 @dataclass(frozen=True)
 class BatchSpec:
     """What one batch of a task's runner may hold, as the runner declares it.
+
+    The runner's half of the batch bound; the backend's half is its ``BatchCapability``.
 
     QDash never puts more targets in one batch than :attr:`max_targets`, nor more than the
     backend's ``BatchCapability`` allows for the targets' kind.

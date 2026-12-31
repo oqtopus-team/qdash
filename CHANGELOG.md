@@ -40,16 +40,27 @@ untouched.
   folded into `one_qubit(batch=True)`. Two-qubit CR pair selection and orientation now run
   through the `TargetPlanner` plugin contract (`qubex-cr` in `qdash-qubex`, `identity` in core),
   with hardware exclusion and per-step `max_parallel_ops` caps (default 10) enforced by the
-  workflow `Engine` over isolated Dask workers. `BringUp`, `ConfigureAll`, `parallel_batch`, and
-  `simultaneous_spectroscopy` continue to run as barrier stages.
+  workflow `Scheduler` (`qdash.workflow.core`) over isolated Dask workers. `BringUp`,
+  `ConfigureAll`, `parallel_batch`, and `simultaneous_spectroscopy` continue to run as barrier
+  stages.
+- **Workflow package structure (`core/`, `planning/`, `execution/`)**: The workflow internals are
+  now split into a pure scheduling core (`qdash.workflow.core` with `Scheduler`,
+  `ResourceTracker`, `ParamStore`, `DependencyTracker`, and zero runtime/Prefect/Dask/DB
+  imports), a spec-lowering and target-planning layer (`qdash.workflow.planning`), and the
+  runtime execution layer (`qdash.workflow.execution`, replacing `qdash.workflow.engine` with
+  `session.py` and `batch_runner.py`). `qdash.workflow.__init__` lazily imports service symbols so
+  `import qdash.workflow.core` loads no runtime dependencies.
 - **Retired scheduler plugin interfaces and `qdash-plugin-sdk` 1.5.0**: The legacy
   `OneQubitSchedulerPlugin`, `TwoQubitSchedulerPlugin`, `SchedulePlan`,
-  `ResourceConflictOneQubitScheduler`, `ResourceConflictTwoQubitScheduler`, and
-  `BaseBackend.default_*_scheduler_plugin()` contracts have been removed; `SchedulerSpec` now
-  accepts only `kind="target_planner"`. `qdash-plugin-sdk` 1.5.0 adds `BatchCapability` on
-  backends and `BatchSpec` / `BatchMode` on `BatchRunner`, allowing each backend to declare its
-  1Q/2Q batch limits and auto-batch modes while enforcing bounds at both planning and execution
-  time.
+  `ResourceConflictOneQubitScheduler`, `ResourceConflictTwoQubitScheduler`, `SchedulerSpec`,
+  `SchedulerKind`, and `BaseBackend.default_*_scheduler_plugin()` contracts have been removed.
+  Plugins now register target planners via `TargetPlannerSpec(name, target)` in
+  `PluginSpec.target_planners` (`qdash.plugin_sdk`; `TargetPlanner` protocol moved to
+  `qdash.plugin_sdk.target_planner`). `qdash-plugin-sdk`
+  1.5.0 also adds `BatchCapability` on backends and `BatchSpec` / `BatchMode` on `BatchRunner`,
+  allowing each backend to declare its 1Q/2Q batch limits and auto-batch modes while enforcing
+  bounds at planning, session, and execution time (including clamping explicit profiles when a
+  backend declares no `BatchCapability`).
 - **Parallel batch visibility in Prefect and QDash UI**: Inside a Prefect flow run, each executed
   batch runs under one driver-side Prefect `@task` (`prefect_observer.BatchObserver`) so parallel
   batch execution appears directly in the Prefect timeline without double-scheduling. Compact
@@ -294,9 +305,9 @@ still import them fail to load; migrate those flows to `CalibrationSession` and 
     `TwoQubitScheduleInput`, `SchedulePlan`, `OneQubitSchedulerPlugin`,
     `TwoQubitSchedulerPlugin`, `ResourceConflictOneQubitScheduler`,
     `ResourceConflictTwoQubitScheduler`, and `BaseBackend.default_one_qubit_scheduler_plugin()`
-    and `default_two_qubit_scheduler_plugin()`. A `SchedulerSpec` now adds only a
-    `TargetPlanner` (`kind="target_planner"`, the default); any other `kind` raises
-    `ValueError`. Port a scheduler plugin to `TargetPlanner` and return it from
+    and `default_two_qubit_scheduler_plugin()`. `SchedulerSpec` and `SchedulerKind` are replaced by
+    `TargetPlannerSpec(name, target)` in `PluginSpec.target_planners` (`qdash.plugin_sdk`).
+    Port a scheduler plugin to `TargetPlanner` and return it from
     `BaseBackend.default_target_planner(kind)`. QDash itself keeps two-qubit pairs that share a
     qubit, a MUX, or a wiring resource in separate rounds.
   - A `BatchRunner` declares what one batch may hold with the new `batch_spec` property, a

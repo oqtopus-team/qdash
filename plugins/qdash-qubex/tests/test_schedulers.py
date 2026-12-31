@@ -5,16 +5,12 @@ strategies on the same chip."""
 from __future__ import annotations
 
 import ast
-import importlib
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from typing_extensions import override
 
-import qdash.plugin_sdk as plugin_sdk
-import qdash_qubex.plugin as plugin_module
 from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
@@ -31,22 +27,23 @@ from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibr
 from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
 from qdash.repository.inmemory.execution import InMemoryExecutionRepository
 from qdash.repository.inmemory.task_result_history import InMemoryTaskResultHistoryRepository
-from qdash.workflow.core import StepPlanInput, TaskCall, plan_from_steps
-from qdash.workflow.engine.bridge import ExecutionSession
-from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.graph import run_target_planner, validate_target_plan
-from qdash.workflow.engine.scheduler.one_qubit.plugins import (
+from qdash.workflow.core import TaskCall
+from qdash.workflow.execution.record.record import ExecutionRecord
+from qdash.workflow.execution.scheduler.one_qubit.plugins import (
     CheckerboardOrderingStrategy,
     DefaultOrderingStrategy,
     OrderingContext,
 )
-from qdash.workflow.engine.scheduler.registry import (
-    SchedulerRegistrationError,
+from qdash.workflow.execution.session import ExecutionSession
+from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.planning import StepPlanInput, plan_from_steps
+from qdash.workflow.planning.graph import run_target_planner, validate_target_plan
+from qdash.workflow.planning.registry import (
+    TargetPlannerRegistrationError,
     get_target_planner,
     list_target_planners,
     resolve_target_planner,
 )
-from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
 from qdash_qubex.backend import QubexBackend, adapter
 from qdash_qubex.plugin import PLUGIN
 from qdash_qubex.schedulers import (
@@ -453,7 +450,7 @@ def test_local_slots_may_be_given() -> None:
     ],
 )
 def test_the_plugin_spec_registers_each_planner(name: str, planner: type) -> None:
-    assert name in {scheduler.name for scheduler in PLUGIN.schedulers}
+    assert name in {scheduler.name for scheduler in PLUGIN.target_planners}
 
     found = get_target_planner(name)
 
@@ -475,7 +472,7 @@ def test_the_qubex_backend_plans_cr_couplings_by_default() -> None:
 
 
 def test_a_planner_for_another_kind_of_step_is_refused() -> None:
-    with pytest.raises(SchedulerRegistrationError, match="does not plan 'one_qubit' steps"):
+    with pytest.raises(TargetPlannerRegistrationError, match="does not plan 'one_qubit' steps"):
         resolve_target_planner("one_qubit", "qubex-cr")
 
 
@@ -748,7 +745,7 @@ def test_coordinates_place_a_pair_only_when_they_place_both_qubits() -> None:
 def test_the_plugin_contributes_its_target_planners() -> None:
     planners = {"qubex-cr", "qubex-local-slot", "qubex-checkerboard"}
 
-    assert {scheduler.kind for scheduler in PLUGIN.schedulers} == {"target_planner"}
+    assert {planner.name for planner in PLUGIN.target_planners} == planners
     assert planners <= set(list_target_planners())
 
 
@@ -766,7 +763,7 @@ def test_the_backend_imports_the_planners_only_when_asked() -> None:
     assert isinstance(QubexBackend.default_target_planner("two_qubit"), QubexCRTargetPlanner)
 
 
-# --- Exact unit scaling, older SDKs, and non-ASCII digits ---------------------------------
+# --- Exact unit scaling and non-ASCII digits ---------------------------------
 
 
 @pytest.mark.parametrize(
@@ -810,32 +807,6 @@ def test_a_percentage_fidelity_at_the_threshold_passes() -> None:
     assert {e.target: e.reason for e in below.excluded} == {
         "0-1": "qubit 0 x90_gate_fidelity 0.9502 is below 0.95021",
         "1-0": "qubit 1 x90_gate_fidelity 0.9502 is below 0.95021",
-    }
-
-
-@dataclass(frozen=True)
-class SchedulerSpecWithoutKind:
-    """``SchedulerSpec`` as plugin SDKs before target planning define it."""
-
-    name: str
-    target: str
-
-
-def test_an_sdk_without_target_planning_loads_the_plugin_without_its_planners(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(plugin_sdk, "SchedulerSpec", SchedulerSpecWithoutKind)
-    try:
-        older = importlib.reload(plugin_module)
-        assert older.PLUGIN.schedulers == ()
-        assert [backend.name for backend in older.PLUGIN.backends] == ["qubex"]
-    finally:
-        monkeypatch.undo()
-        importlib.reload(plugin_module)
-    assert {scheduler.name for scheduler in plugin_module.PLUGIN.schedulers} == {
-        "qubex-cr",
-        "qubex-local-slot",
-        "qubex-checkerboard",
     }
 
 

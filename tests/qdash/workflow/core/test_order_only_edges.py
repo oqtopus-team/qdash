@@ -10,8 +10,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from qdash.workflow.core import BatchPolicy, Engine, HardwareProfile
-from qdash.workflow.core.state import DependencyTracker
+from qdash.workflow.core import BatchPolicy, HardwareProfile, Scheduler
+from qdash.workflow.core.dependencies import DependencyTracker
 
 from .helpers import complete, line_device, op
 
@@ -21,14 +21,14 @@ if TYPE_CHECKING:
 FREQ = ("0", "freq")
 
 
-def engine_with(*ops: TaskRun) -> Engine:
-    engine = Engine(line_device(2, mux_size=1), HardwareProfile("p", max_batch_size=1))
+def engine_with(*ops: TaskRun) -> Scheduler:
+    engine = Scheduler(line_device(2, mux_size=1), HardwareProfile("p", max_batch_size=1))
     engine.store.commit(FREQ, 5.0, at=0.0, source_op_id="database")
     engine.submit(ops)
     return engine
 
 
-def run_next(engine: Engine, now: float, *, failed: tuple[str, ...] = ()) -> list[str]:
+def run_next(engine: Scheduler, now: float, *, failed: tuple[str, ...] = ()) -> list[str]:
     """Dispatch what may start now and complete it, ``failed`` failing; the op IDs run."""
     ran: list[str] = []
     for batch in engine.dispatch(BatchPolicy(), now):

@@ -229,14 +229,12 @@ def full_calibration(
         # Stage 1: Basic 1Q characterization
         OneQubit(
             step_id="one_qubit_check",
-            execution_mode="parallel_by_round",
             tasks=FULL_1Q_CHECK_TASKS,
         ),
         FilterByStatus(step="one_qubit_check"),  # Only proceed with successful qubits
         # Stage 2: Advanced 1Q calibration (DRAG, RB, IRB)
         OneQubit(
             step_id="one_qubit_fine_tune",
-            execution_mode="parallel_by_round",
             tasks=FULL_1Q_FINE_TUNE_TASKS,
         ),
         # Stage 3: Filter by the X90 IRB gate fidelity

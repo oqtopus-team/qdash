@@ -38,12 +38,12 @@ from qdash.repository.inmemory.execution import InMemoryExecutionRepository
 from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
 from qdash.repository.task_result_history import TaskGraphRow
 from qdash.workflow.backends import registry as backend_registry
-from qdash.workflow.engine.bridge import HistoryTaskResultProvider
-from qdash.workflow.engine.dask_executor import WorkerResources
-from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.segment_runner import TARGET_PLAN_NOTE_KEY
-from qdash.workflow.engine.task.context import TaskRunContext
-from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.execution.dask_executor import WorkerResources
+from qdash.workflow.execution.record.record import ExecutionRecord
+from qdash.workflow.execution.segment_runner import TARGET_PLAN_NOTE_KEY
+from qdash.workflow.execution.session import HistoryTaskResultProvider
+from qdash.workflow.execution.task.context import TaskRunContext
+from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.service._internal import run_identity, runs
 from qdash.workflow.service._internal.execution import dask_runner
 from qdash.workflow.service._internal.execution.spec_runner import (
@@ -73,8 +73,8 @@ from qdash.workflow.service.steps import ConfigureAll
 
 from ..context_helpers import grant_all_contexts
 from ..core.fakes import FREQ, CheckAmplitude, CheckFreq, FakeBackend, FakeTask
-from ..engine.test_bridge import CHIP, PROJECT, TASKS, USER, History
-from ..engine.test_graph import TimedCR
+from ..execution.test_session import CHIP, PROJECT, TASKS, USER, History
+from ..planning.test_graph import TimedCR
 from ._spec_runner_fakes import RejectsThree, configuration_mode
 from .test_calib_session import (
     CancelledRun,
@@ -91,7 +91,7 @@ if TYPE_CHECKING:
     from qdash.datamodel.execution import ExecutionModel
     from qdash.datamodel.task import BaseTaskResultModel
     from qdash.plugin_sdk import BaseBackend, PostProcessResult
-    from qdash.workflow.engine.config import ExecutionConfig
+    from qdash.workflow.execution.config import ExecutionConfig
     from qdash.workflow.service.steps.context import StepContext
 
 BACKEND = "specparity"
@@ -599,7 +599,7 @@ def test_every_task_result_records_its_planned_call_and_upstream(lab: Lab) -> No
 def test_a_run_that_raises_fails_its_open_execution_and_releases_the_reservation(
     lab: Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from qdash.workflow.engine.bridge import ExecutionSession
+    from qdash.workflow.execution.session import ExecutionSession
 
     def broken(self: Any, *args: Any, **kwargs: Any) -> Any:
         raise RuntimeError("scheduler broke")
@@ -636,7 +636,7 @@ def test_a_run_that_raises_fails_its_open_execution_and_releases_the_reservation
 def test_a_run_closes_its_executions_as_it_ends_and_releases_the_reservation(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, error: BaseException, status: str, where: str
 ) -> None:
-    from qdash.workflow.engine.bridge import ExecutionSession
+    from qdash.workflow.execution.session import ExecutionSession
     from qdash.workflow.service.steps import FilterByStatus
 
     if where == "segment":
@@ -1081,13 +1081,14 @@ def test_batches_run_in_dask_worker_processes_the_factory_set_up(
     distributed = pytest.importorskip("distributed")
     import os
 
-    from qdash.workflow.core import StepPlanInput, TaskCall, plan_from_steps
-    from qdash.workflow.engine.bridge import ExecutionSession
-    from qdash.workflow.engine.dask_executor import DaskBatchExecutor
-    from qdash.workflow.engine.execution_fence import execution_fence_dir
+    from qdash.workflow.core import TaskCall
+    from qdash.workflow.execution.dask_executor import DaskBatchExecutor
+    from qdash.workflow.execution.execution_fence import execution_fence_dir
+    from qdash.workflow.execution.session import ExecutionSession
+    from qdash.workflow.planning import StepPlanInput, plan_from_steps
 
-    from ..engine._dask_fakes import REGISTRY, SharedCalibrationStateStore, read_log
-    from ..engine.test_bridge import disjoint_device, execution
+    from ..execution._dask_fakes import REGISTRY, SharedCalibrationStateStore, read_log
+    from ..execution.test_session import disjoint_device, execution
     from ._spec_runner_fakes import LAB_BACKEND, LabWorkerFactory, read_history
 
     store_path = str(tmp_path / "store.json")
@@ -1178,7 +1179,7 @@ class LosingExecutor:
         return object()
 
     def outcome(self, request: Any, future: Any) -> Any:
-        from qdash.workflow.engine.dask_executor import DaskBatchOutcome, DaskOpOutcome
+        from qdash.workflow.execution.dask_executor import DaskBatchOutcome, DaskOpOutcome
 
         if self.lose:
             raise OSError("the scheduler connection was lost")
@@ -1196,9 +1197,9 @@ def test_a_worker_never_seen_to_end_blocks_the_session_until_an_operator_confirm
     tmp_path: Path,
 ) -> None:
     from qdash.workflow.core import TaskCall
-    from qdash.workflow.engine.bridge import UnconfirmedWorkerError
+    from qdash.workflow.execution.session import UnconfirmedWorkerError
 
-    from ..engine.test_bridge import calibration, execution, plan_of, session
+    from ..execution.test_session import calibration, execution, plan_of, session
 
     remote = LosingExecutor()
     running, _ = session(
@@ -1237,9 +1238,9 @@ def test_a_worker_never_seen_to_end_blocks_the_session_until_an_operator_confirm
 
 
 def test_a_worker_held_without_a_fence_names_it_unknown(tmp_path: Path) -> None:
-    from qdash.workflow.engine.bridge import UnconfirmedWorkerError
+    from qdash.workflow.execution.session import UnconfirmedWorkerError
 
-    from ..engine.test_bridge import calibration, session
+    from ..execution.test_session import calibration, session
 
     running, _ = session(calibration(), tmp_path)
     running.holds.hold("b1", "TimeoutError: lost")
@@ -1261,7 +1262,7 @@ ONE_STEP: dict[str, Any] = {
 def test_a_worker_never_seen_to_end_fails_its_segment_and_keeps_the_reservation(
     lab: Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from qdash.workflow.engine.bridge import UnconfirmedWorkerError
+    from qdash.workflow.execution.session import UnconfirmedWorkerError
 
     remote = LosingExecutor()
     lost = lab.options(in_process=False, batch_executor=remote, max_workers=1)
@@ -1404,13 +1405,14 @@ def test_a_task_after_a_partly_failed_fused_batch_runs_on_its_output(lab: Lab) -
 def test_dask_workers_switch_backends_and_chain_failed_tasks(lab: Lab, tmp_path: Path) -> None:
     distributed = pytest.importorskip("distributed")
 
-    from qdash.workflow.core import StepPlanInput, TaskCall, plan_from_steps
-    from qdash.workflow.engine.bridge import ExecutionSession
-    from qdash.workflow.engine.dask_executor import DaskBatchExecutor
-    from qdash.workflow.engine.execution_fence import execution_fence_dir
+    from qdash.workflow.core import TaskCall
+    from qdash.workflow.execution.dask_executor import DaskBatchExecutor
+    from qdash.workflow.execution.execution_fence import execution_fence_dir
+    from qdash.workflow.execution.session import ExecutionSession
+    from qdash.workflow.planning import StepPlanInput, plan_from_steps
 
-    from ..engine._dask_fakes import SharedCalibrationStateStore, read_log
-    from ..engine.test_bridge import disjoint_device, execution
+    from ..execution._dask_fakes import SharedCalibrationStateStore, read_log
+    from ..execution.test_session import disjoint_device, execution
     from ._spec_runner_fakes import LAB_BACKEND, LAB_TASKS, LabWorkerFactory, read_history
 
     store_path = str(tmp_path / "store.json")
@@ -1498,13 +1500,14 @@ def test_a_dask_worker_whose_old_backend_failed_to_close_measures_nothing_more(
 ) -> None:
     distributed = pytest.importorskip("distributed")
 
-    from qdash.workflow.core import StepPlanInput, TaskCall, plan_from_steps
-    from qdash.workflow.engine.bridge import ExecutionSession
-    from qdash.workflow.engine.dask_executor import DaskBatchExecutor
-    from qdash.workflow.engine.execution_fence import execution_fence_dir
+    from qdash.workflow.core import TaskCall
+    from qdash.workflow.execution.dask_executor import DaskBatchExecutor
+    from qdash.workflow.execution.execution_fence import execution_fence_dir
+    from qdash.workflow.execution.session import ExecutionSession
+    from qdash.workflow.planning import StepPlanInput, plan_from_steps
 
-    from ..engine._dask_fakes import SharedCalibrationStateStore, read_log
-    from ..engine.test_bridge import disjoint_device, execution
+    from ..execution._dask_fakes import SharedCalibrationStateStore, read_log
+    from ..execution.test_session import disjoint_device, execution
     from ._spec_runner_fakes import LAB_BACKEND, LAB_TASKS, LabWorkerFactory
 
     store_path = str(tmp_path / "store.json")
@@ -1596,7 +1599,7 @@ def assert_reservation_kept(
 def test_an_interrupt_after_a_worker_was_lost_keeps_its_note_and_reservation(
     lab: Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from qdash.workflow.engine.bridge import ExecutionSession
+    from qdash.workflow.execution.session import ExecutionSession
 
     measured = ExecutionSession.run
 
@@ -1638,7 +1641,7 @@ class StallingExecutor(LosingExecutor):
 def test_an_interrupt_while_a_worker_measures_keeps_its_note_and_reservation(
     lab: Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    from qdash.workflow.engine.bridge import INTERRUPTED_WORKER_REASON
+    from qdash.workflow.execution.session import INTERRUPTED_WORKER_REASON
 
     remote = StallingExecutor()
     runtime = lab.runtime()
@@ -1659,7 +1662,7 @@ LOST = "OSError: the scheduler connection was lost"
 
 
 def test_an_interruption_never_replaces_or_lifts_a_lost_worker_s_hold(tmp_path: Path) -> None:
-    from ..engine.test_bridge import calibration, session
+    from ..execution.test_session import calibration, session
 
     running, _ = session(calibration(), tmp_path)
     running.holds.hold("b1", LOST, "/fences/b1")
@@ -1691,7 +1694,7 @@ class SlowlyLosingExecutor(LosingExecutor):
 def interrupt_right_after_the_loss(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
     """SIGINT the run right after a lost outcome is held, before the batch's own future
     completes (it completes once the returned event is set)."""
-    from qdash.workflow.engine.freshness import WorkerHolds
+    from qdash.workflow.execution.freshness import WorkerHolds
 
     hold = WorkerHolds.hold
     complete = threading.Event()
@@ -1710,9 +1713,9 @@ def test_an_interrupt_racing_a_lost_outcome_keeps_the_loss_in_the_session(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from qdash.workflow.core import TaskCall
-    from qdash.workflow.engine.bridge import UnconfirmedWorkerError
+    from qdash.workflow.execution.session import UnconfirmedWorkerError
 
-    from ..engine.test_bridge import calibration, eventually, execution, plan_of, session
+    from ..execution.test_session import calibration, eventually, execution, plan_of, session
 
     complete = interrupt_right_after_the_loss(monkeypatch)
     running, _ = session(
@@ -1812,7 +1815,9 @@ def test_a_batch_step_shares_calls_as_large_as_the_backend_allows(
     capability: BatchCapability | None,
     expected: list[tuple[str, ...]],
 ) -> None:
-    capabilities = (*lab.backend.capabilities, *((capability,) if capability else ()))
+    # The given capability replaces the fake's own; None leaves the backend without one.
+    kept = tuple(c for c in lab.backend.capabilities if not isinstance(c, BatchCapability))
+    capabilities = (*kept, *((capability,) if capability else ()))
     monkeypatch.setattr(lab.backend, "capabilities", capabilities)
     raw = {
         "spec_version": 3,

@@ -334,7 +334,7 @@ _CONCRETE_BACKEND_IMPORTS = (
     "qdash_qubex_emulator",
 )
 _BACKEND_AGNOSTIC_ROOTS = (
-    "src/qdash/workflow/engine",
+    "src/qdash/workflow/execution",
     "src/qdash/workflow/service",
 )
 

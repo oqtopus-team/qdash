@@ -17,9 +17,16 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from typing_extensions import override
 
-from qdash.workflow.core import BatchPolicy, Device, Engine, HardwareProfile, PlanBuilder, TaskCall
-from qdash.workflow.core import engine as engine_module
-from qdash.workflow.core.engine import OpOutcome
+from qdash.workflow.core import (
+    BatchPolicy,
+    Device,
+    HardwareProfile,
+    PlanBuilder,
+    Scheduler,
+    TaskCall,
+)
+from qdash.workflow.core.resources import ResourceTracker
+from qdash.workflow.core.scheduler import OpOutcome
 
 from ._sim import (
     device_qubits,
@@ -31,12 +38,12 @@ from ._sim import (
 
 if TYPE_CHECKING:
     from qdash.workflow.core import TaskRun
-    from qdash.workflow.core.model import Batch
+    from qdash.workflow.core.operation import Batch
 
 _NEVER = frozenset({"\x00no mode"})
 
 
-class Unparked(Engine):
+class Unparked(Scheduler):
     """The engine as it dispatched before: every ready op proposed and checked on every
     dispatch, the ready set sorted each time, and no shortcut on modes or priorities."""
 
@@ -76,7 +83,7 @@ def unmapped(device: Device) -> Device:
 
 
 def run(
-    engine: Engine,
+    engine: Scheduler,
     ops: tuple[TaskRun, ...],
     *,
     workers: int = 4,
@@ -113,7 +120,7 @@ def run(
     return admitted
 
 
-def both(make: type[Engine], device: Device, profile: HardwareProfile) -> Engine:
+def both(make: type[Scheduler], device: Device, profile: HardwareProfile) -> Scheduler:
     return make(device, profile, serial_modes=True)
 
 
@@ -149,7 +156,7 @@ def test_parking_admits_what_the_full_scan_admitted(workload: str) -> None:
         failing = frozenset(op.op_id for op in ops[::7])
 
     expected = run(both(Unparked, device, profile), ops, failing=failing)
-    found = run(both(Engine, device, profile), ops, failing=failing)
+    found = run(both(Scheduler, device, profile), ops, failing=failing)
 
     assert found == expected
     assert sum(len(batch) for batch in found) > 0
@@ -161,14 +168,14 @@ def test_a_contended_1024_qubit_run_checks_each_op_a_few_times(
     device = unmapped(synthetic_device(1024))
     ops = chain(device)
     checks = {"count": 0}
-    check = engine_module.ResourceTracker.check
+    check = ResourceTracker.check
 
-    def counted(self: engine_module.ResourceTracker, *args: Any, **kwargs: Any) -> str | None:
+    def counted(self: ResourceTracker, *args: Any, **kwargs: Any) -> str | None:
         checks["count"] += 1
         return check(self, *args, **kwargs)
 
-    monkeypatch.setattr(engine_module.ResourceTracker, "check", counted)
-    engine = both(Engine, device, CONSERVATIVE)
+    monkeypatch.setattr(ResourceTracker, "check", counted)
+    engine = both(Scheduler, device, CONSERVATIVE)
 
     admitted = run(engine, ops)
 
@@ -181,7 +188,7 @@ def test_a_contended_1024_qubit_run_checks_each_op_a_few_times(
 def test_a_parked_op_is_shown_again_once_what_blocked_it_is_released() -> None:
     device = unmapped(synthetic_device(4))
     first, second, *_ = chain(device)[::3]
-    engine = both(Engine, device, CONSERVATIVE)
+    engine = both(Scheduler, device, CONSERVATIVE)
     engine.submit((first, second), 0.0)
 
     [batch] = engine.dispatch(BatchPolicy(), 0.0, max_batches=1)

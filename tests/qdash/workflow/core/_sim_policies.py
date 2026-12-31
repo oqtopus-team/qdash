@@ -1,5 +1,5 @@
 """Policies the simulator compares the production ones with: V1's step barrier, and a
-critical-path wavefront. They read the engine's public state only."""
+critical-path wavefront. They read the scheduler's public state only."""
 
 from __future__ import annotations
 
@@ -7,20 +7,20 @@ from typing import TYPE_CHECKING, Any
 
 from typing_extensions import override
 
-from qdash.workflow.core.engine import TERMINAL
 from qdash.workflow.core.policy import fused
+from qdash.workflow.core.scheduler import TERMINAL
 
 from ._sim_model import SimProfile
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from qdash.workflow.core.engine import Engine
-    from qdash.workflow.core.model import Batch, TaskRun
+    from qdash.workflow.core.operation import Batch, TaskRun
     from qdash.workflow.core.policy import Context
+    from qdash.workflow.core.scheduler import Scheduler
 
 
-def estimate_s(engine: Engine, op: TaskRun) -> float:
+def estimate_s(engine: Scheduler, op: TaskRun) -> float:
     """Estimated hardware plus analysis seconds of ``op`` run alone."""
     if op.is_barrier:
         return 0.0
@@ -38,7 +38,7 @@ class PriorityPolicy:
         return view.ready
 
     def rank(self, op: TaskRun, view: Context) -> tuple[Any, ...]:
-        return (view.engine.index(op.op_id),)
+        return (view.scheduler.index(op.op_id),)
 
     def select(self, view: Context) -> Sequence[Batch]:
         ops = sorted(self.candidates(view), key=lambda o: self.rank(o, view))
@@ -55,7 +55,7 @@ class StepPolicy(PriorityPolicy):
 
     @override
     def candidates(self, view: Context) -> Iterable[TaskRun]:
-        engine = view.engine
+        engine = view.scheduler
         ranks: dict[str, int] = {}
         for op in engine.ops():
             ranks.setdefault(op.step_id, len(ranks))
@@ -81,18 +81,18 @@ class WavefrontPolicy(PriorityPolicy):
     @override
     def select(self, view: Context) -> Sequence[Batch]:
         # Chains change only when ops are submitted: recompute them then, once per decision.
-        ops = view.engine.ops()
+        ops = view.scheduler.ops()
         if len(ops) != self._known:
             self._successors = {}
             for op in ops:
-                state = view.engine.state(op.op_id)
+                state = view.scheduler.state(op.op_id)
                 assert state is not None
                 for pred in state.preds:
                     self._successors.setdefault(pred, []).append(op.op_id)
             self._chains, self._known = {}, len(ops)
         return super().select(view)
 
-    def _chain_s(self, engine: Engine, op_id: str) -> float:
+    def _chain_s(self, engine: Scheduler, op_id: str) -> float:
         """Estimated seconds from starting ``op_id`` to the end of its longest descendant
         chain."""
         # Edges to ops that already finished may close a cycle (a refresh writer and its
@@ -115,6 +115,6 @@ class WavefrontPolicy(PriorityPolicy):
 
     @override
     def rank(self, op: TaskRun, view: Context) -> tuple[Any, ...]:
-        engine = view.engine
+        engine = view.scheduler
         slack = engine.input_window(op)[1] - view.now
         return (-self._chain_s(engine, op.op_id), slack, engine.index(op.op_id))

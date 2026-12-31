@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from qdash.plugin_sdk import ParamsUpdater
-    from qdash.workflow.engine.config import ExecutionConfig
+    from qdash.workflow.execution.config import ExecutionConfig
 
 __all__ = [
     "ExecutionConfigView",

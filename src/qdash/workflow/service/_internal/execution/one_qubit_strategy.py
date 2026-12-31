@@ -1,4 +1,11 @@
-"""Calibration strategy classes for one-qubit calibration steps.
+"""Calibration strategies of the one-qubit steps the step runtime runs as barriers.
+
+The scheduler (:mod:`qdash.workflow.planning`, :mod:`qdash.workflow.execution`) runs
+most one-qubit steps itself. Two kinds stay with the step runtime and run here: a
+``BringUp`` step with a MUX-level task, in any of its execution modes (the scheduler does
+not fan a MUX-level result out to the members yet), and a ``OneQubit`` or ``BringUp`` step
+in a hardware mode (``parallel_batch``, ``simultaneous_spectroscopy``), which batches the
+hardware itself.
 
 Each one-qubit execution mode maps to one strategy here. The mode names and the
 difference between rounds and MUX parallelism are defined in
@@ -20,7 +27,7 @@ from qdash.datamodel.one_qubit_execution_mode import (
     OneQubitExecutionMode,
     validate_one_qubit_execution_mode,
 )
-from qdash.workflow.engine import OneQubitScheduler
+from qdash.workflow.execution import OneQubitScheduler
 from qdash.workflow.service._internal.execution.dask_runner import resolve_max_parallel_workers
 from qdash.workflow.service._internal.execution.mux_execution import check_parallel_batch_plan
 from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (

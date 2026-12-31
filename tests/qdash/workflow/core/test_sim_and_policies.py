@@ -8,7 +8,7 @@ from typing import Any
 import pytest
 from typing_extensions import override
 
-from qdash.workflow.core.model import HOST_MEMORY, TaskRun
+from qdash.workflow.core.operation import HOST_MEMORY, TaskRun
 from qdash.workflow.core.plan import PlanBuilder, TaskCall, TaskSpec
 from qdash.workflow.core.policy import BatchPolicy, Context, SerialPolicy
 
@@ -175,7 +175,7 @@ def test_rank_policy_is_a_ten_line_extension_point():
     class ShortestFirst(PriorityPolicy):
         @override
         def rank(self, op: TaskRun, view: Context) -> tuple[Any, ...]:
-            return (estimate_s(view.engine, op), view.engine.index(op.op_id))
+            return (estimate_s(view.scheduler, op), view.scheduler.index(op.op_id))
 
     device = synthetic_device(16)
     plan = heterogeneous_workload(device, ttl_s=None)

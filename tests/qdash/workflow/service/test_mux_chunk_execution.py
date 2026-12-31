@@ -9,7 +9,7 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.engine.task.types import TaskExecutionError
+from qdash.workflow.execution.task.types import TaskExecutionError
 from qdash.workflow.service._internal.execution import (
     mux_execution,
     one_qubit_stage_runner,
@@ -601,7 +601,7 @@ def test_parallel_batch_preflight_rejects_input_overrides() -> None:
 def test_parallel_batch_stage_runner_runs_each_stage_chunks(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.engine.scheduler.one_qubit.types import (
+    from qdash.workflow.execution.scheduler.one_qubit.types import (
         ParallelBatchChunk,
         ParallelBatchScheduleResult,
         ParallelBatchStage,

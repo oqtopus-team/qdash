@@ -328,7 +328,7 @@ def test_configure_all_passes_defined_mux_ids_to_qubex(
 
 
 def _execution_config(backend_name: str, mapping: MuxMapping | None) -> Any:
-    from qdash.workflow.engine.config import ExecutionConfig
+    from qdash.workflow.execution.config import ExecutionConfig
 
     return ExecutionConfig(
         username="alice",
@@ -346,7 +346,7 @@ def test_runner_passes_the_session_mapping_to_the_backend(
 ) -> None:
     from types import SimpleNamespace
 
-    from qdash.workflow.engine.runner import ExecutionRunner
+    from qdash.workflow.execution.runner import ExecutionRunner
 
     runner = ExecutionRunner(_execution_config("qubex", MuxMapping.from_groups(SWAPPED_MEMBERSHIP)))
     monkeypatch.setattr(runner, "_task_context", SimpleNamespace(id="manager-1"))
@@ -366,7 +366,7 @@ def test_runner_checks_a_resolved_mapping_before_saving_notes(
 ) -> None:
     from types import SimpleNamespace
 
-    from qdash.workflow.engine.runner import ExecutionRunner
+    from qdash.workflow.execution.runner import ExecutionRunner
 
     runner = ExecutionRunner(_execution_config("qubex", None))
     monkeypatch.setattr(runner, "_task_context", SimpleNamespace(id="manager-1"))

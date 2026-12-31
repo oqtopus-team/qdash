@@ -4,20 +4,21 @@ from __future__ import annotations
 
 import pytest
 
-from qdash.workflow.core import BatchPolicy, Engine
-from qdash.workflow.core.engine import AdmissionError
-from qdash.workflow.core.model import Batch, Claim, ResourceSpec
+from qdash.workflow.core import BatchPolicy, Scheduler
+from qdash.workflow.core.operation import Batch
 from qdash.workflow.core.policy import Context
+from qdash.workflow.core.resources import Claim, ResourceSpec
+from qdash.workflow.core.scheduler import AdmissionError
 
 from .helpers import RandomPolicy, complete, line_device, op, profile
 
 
-def finish(engine: Engine, batches: list[Batch], t: float) -> None:
+def finish(engine: Scheduler, batches: list[Batch], t: float) -> None:
     for batch in batches:
         complete(engine, batch, t)
 
 
-def dispatch(engine: Engine, t: float) -> list[Batch]:
+def dispatch(engine: Scheduler, t: float) -> list[Batch]:
     return engine.dispatch(BatchPolicy(), t)
 
 
@@ -25,8 +26,8 @@ def modes(batches: list[Batch]) -> list[str]:
     return sorted({batch.mode for batch in batches})
 
 
-def engine_of(*, serial: bool, **overrides: object) -> Engine:
-    return Engine(line_device(8, mux_size=1), profile(**overrides), serial_modes=serial)
+def engine_of(*, serial: bool, **overrides: object) -> Scheduler:
+    return Scheduler(line_device(8, mux_size=1), profile(**overrides), serial_modes=serial)
 
 
 def test_one_dispatch_starts_one_mode_and_holds_the_other_while_it_runs() -> None:
@@ -100,7 +101,7 @@ def test_a_slow_qubit_holds_two_qubit_work_until_the_qubit_mode_drains() -> None
 
 
 def test_two_qubit_ops_wait_for_free_capacity_instead_of_starting_half_full() -> None:
-    def build(*, serial: bool) -> tuple[Engine, list[Batch]]:
+    def build(*, serial: bool) -> tuple[Scheduler, list[Batch]]:
         engine = engine_of(serial=serial, max_batch_size=4, max_acquire_targets=4)
         engine.submit(
             [op("q0", ["0"])] + [op(f"cr{i}", [str(i)], task="CR", mode="cr") for i in range(1, 5)],
@@ -137,7 +138,7 @@ def test_direct_admission_refuses_another_mode_while_one_runs(serial: bool) -> N
 
 class ProposesBothModes:
     def select(self, view: Context) -> tuple[Batch, ...]:
-        return tuple(view.batch((op,)) for op in view.engine.ready_ops())
+        return tuple(view.batch((op,)) for op in view.scheduler.ready_ops())
 
 
 def test_one_dispatch_never_admits_two_modes_whatever_the_policy_proposes() -> None:
@@ -186,7 +187,7 @@ def test_batch_policy_finishes_a_mode_before_switching_and_starves_none() -> Non
         extra={"lo": ResourceSpec("lo", "mode")},
         drive_extra={str(i): [Claim("lo")] for i in range(8)},
     )
-    engine = Engine(device, profile(max_batch_size=4), serial_modes=False)
+    engine = Scheduler(device, profile(max_batch_size=4), serial_modes=False)
     first = [op(f"a{i}", [str(i)], writes=[(str(i), "x")]) for i in range(4)]
     cross = [op(f"cr{i}", [str(i)], task="CR", mode="cr") for i in range(4, 8)]
     second = [op(f"b{i}", [str(i)], reads=[(str(i), "x")], task="B") for i in range(4)]

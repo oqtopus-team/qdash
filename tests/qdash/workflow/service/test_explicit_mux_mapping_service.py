@@ -60,7 +60,9 @@ def test_mux_targets_pass_the_mapping_to_the_scheduler() -> None:
     scheduler = MagicMock()
     scheduler.generate_from_mux.return_value.stages = [SimpleNamespace(qids=["0", "17", "5", "2"])]
 
-    with patch("qdash.workflow.engine.OneQubitScheduler", return_value=scheduler) as scheduler_cls:
+    with patch(
+        "qdash.workflow.execution.OneQubitScheduler", return_value=scheduler
+    ) as scheduler_cls:
         qids = MuxTargets([9]).to_qids("chip-x", mux_mapping=mapping)
 
     assert qids == ["0", "17", "2", "5"]

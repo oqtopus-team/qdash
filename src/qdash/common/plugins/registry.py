@@ -8,8 +8,8 @@ arguments. An in-process :func:`register_plugin` call replaces an entry point of
 ``qdash.plugins`` is the only entry point group QDash reads. The subsystem registries read the
 specs from here: backends (``qdash.workflow.backends.registry``), manifests
 (``qdash.api.lib.backend_manifest``), task modules (``qdash.workflow.calibtasks.loader`` and
-``qdash.api.lib.task_catalog.plugins``, through ``qdash.common.plugins.task_sources``), schedulers
-(``qdash.workflow.engine.scheduler.registry``), hooks, before-hooks and exporters
+``qdash.api.lib.task_catalog.plugins``, through ``qdash.common.plugins.task_sources``),
+target planners (``qdash.workflow.planning.registry``), hooks, before-hooks and exporters
 (``qdash.common.plugins.events``), API routes (``qdash.api.app.plugin_routes``), and task
 knowledge (``qdash.datamodel.task_knowledge``).
 
@@ -52,7 +52,7 @@ from qdash.plugin_sdk import (
     KnowledgeSpec,
     PluginCompatibilityError,
     PluginSpec,
-    SchedulerSpec,
+    TargetPlannerSpec,
     TaskSpec,
 )
 from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility, parse_semver
@@ -73,7 +73,7 @@ __all__ = [
     "iter_hook_specs",
     "iter_knowledge_specs",
     "iter_route_specs",
-    "iter_scheduler_specs",
+    "iter_target_planner_specs",
     "iter_task_specs",
     "plugin_distribution_version",
     "plugin_origin",
@@ -578,12 +578,12 @@ def iter_task_specs(*, include_disabled: bool = False) -> tuple[tuple[PluginSpec
     return tuple((spec, tasks) for spec in specs for tasks in spec.tasks)
 
 
-def iter_scheduler_specs(
+def iter_target_planner_specs(
     *, include_disabled: bool = False
-) -> tuple[tuple[PluginSpec, SchedulerSpec], ...]:
-    """Return each scheduler spec with its plugin, in plugin id order."""
+) -> tuple[tuple[PluginSpec, TargetPlannerSpec], ...]:
+    """Return each target planner spec with its plugin, in plugin id order."""
     specs = _loadable_plugins(include_disabled=include_disabled)
-    return tuple((spec, scheduler) for spec in specs for scheduler in spec.schedulers)
+    return tuple((spec, planner) for spec in specs for planner in spec.target_planners)
 
 
 def iter_hook_specs(*, include_disabled: bool = False) -> tuple[tuple[PluginSpec, HookSpec], ...]:

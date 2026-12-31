@@ -488,7 +488,7 @@ class TestCalibrationRuntimeInitialization:
 
     def test_worker_resolves_writeback_like_its_parent(self, mock_flow_session_deps):
         """Per-task write-back defaults reach the worker; calls still decide for themselves."""
-        from qdash.workflow.engine.runner import ExecutionRunner
+        from qdash.workflow.execution.runner import ExecutionRunner
 
         session = _worker(
             ["0"], task_defaults={"CheckRabi": {"update_calibration_parameters": False}}
@@ -960,7 +960,7 @@ def run_execution_env(mock_flow_session_deps, monkeypatch):
         @classmethod
         def create(cls, **kwargs):
             execution = cls()
-            from qdash.workflow.engine.execution.models import ExecutionNote
+            from qdash.workflow.execution.record.models import ExecutionNote
 
             execution.note = ExecutionNote.from_dict(kwargs["note"])
             execution.record = SimpleNamespace(
@@ -1489,7 +1489,8 @@ def test_workers_apply_the_inherited_snapshot(mock_flow_session_deps, monkeypatc
             loaders.append(kwargs)
 
     monkeypatch.setattr(
-        "qdash.workflow.engine.task.inputs.snapshot_loader.SnapshotParameterLoader", RecordingLoader
+        "qdash.workflow.execution.task.inputs.snapshot_loader.SnapshotParameterLoader",
+        RecordingLoader,
     )
     spec = WorkerSpec(
         settings=_rerun_settings().for_worker(),
@@ -1519,7 +1520,7 @@ def test_workers_apply_the_inherited_snapshot(mock_flow_session_deps, monkeypatc
 def test_without_a_snapshot_no_loader_is_created(mock_flow_session_deps, monkeypatch):
     loader = MagicMock()
     monkeypatch.setattr(
-        "qdash.workflow.engine.task.inputs.snapshot_loader.SnapshotParameterLoader", loader
+        "qdash.workflow.execution.task.inputs.snapshot_loader.SnapshotParameterLoader", loader
     )
 
     _worker(["0"])

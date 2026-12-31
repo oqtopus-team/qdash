@@ -82,7 +82,26 @@ def _is_string(value: object) -> bool:
 
 
 class BaseTask(ABC):
-    """Base class for the task.
+    """A calibration task: what it reads, how it measures one target, and what it stores.
+
+    What a plugin author writes, by need:
+
+    * **Required**: ``name``, ``task_type`` and ``backend`` (usually inherited from the
+      backend's task base class), the parameter declarations ``input_spec``, ``run_spec``
+      and ``output_spec``, and the two hooks :meth:`run` (measure one target) and
+      :meth:`postprocess` (turn its result into outputs, with :meth:`accept` or
+      :meth:`reject`).
+    * **Override when it applies**: :meth:`resolve_inputs` (inputs read or computed
+      another way), :meth:`resolve_run_parameters`, :meth:`prepare_run`,
+      :meth:`extract_raw_data`, :meth:`validate_run_snapshot`, :meth:`get_progress_plan`,
+      :meth:`resolve_distributed_inputs` (MUX-level tasks), and :attr:`batch_runner` (a
+      :class:`~qdash.plugin_sdk.BatchRunner` that measures several targets in one call).
+    * **Helpers to call from the hooks**: :attr:`inputs`, the typed ``run_*`` and
+      ``input_*`` readers, :meth:`check_fit_quality`, :meth:`accept` and :meth:`reject`.
+
+    QDash's task runner drives the rest (building the parameter models, applying overrides
+    and snapshots, recording results); methods whose names start with ``_`` are not part of
+    the contract.
 
     Attributes
     ----------

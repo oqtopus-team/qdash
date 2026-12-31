@@ -13,7 +13,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from qdash.repository import MongoTaskResultHistoryRepository
-    from qdash.workflow.engine.execution.record import ExecutionRecord
+    from qdash.workflow.execution.record.record import ExecutionRecord
 
 # Progressive backoff (seconds) between passes that finalize tasks Dask workers
 # may still be writing.

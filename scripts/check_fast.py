@@ -429,7 +429,13 @@ def push_area(path: str) -> str | None:
             return path
         if path.startswith(("src/qdash/api/services/", "tests/qdash/api/")):
             return "api"
-        if path.startswith(("src/qdash/workflow/engine/", "tests/qdash/workflow/")):
+        if path.startswith(
+            (
+                "src/qdash/workflow/execution/",
+                "src/qdash/workflow/planning/",
+                "tests/qdash/workflow/",
+            )
+        ):
             return "workflow"
         if path.startswith("tests/qdash/") or (
             path.startswith("src/qdash/") and not path.startswith("src/qdash/api/")

@@ -127,9 +127,9 @@ Preview reads saved source and chip configuration without imports, writes, reser
 hardware access. Bounded static inspection returns no partial plan when source is unresolved.
 Manual rounds expose validation issues; automatic groups form at runtime. Runtime revalidates.
 Each parallel step starts `min(tasks, QDASH_MAX_PARALLEL_WORKERS)` Dask workers (default 16),
-sized in `_internal/execution/dask_runner.py` and `engine/dask_executor.py`. The workflow engine
-dispatches ready batches across isolated workers through `engine/bridge.py`, while `BringUp` and
-hardware-mode barrier steps (`parallel_batch`, `simultaneous_spectroscopy`) use
+sized in `_internal/execution/dask_runner.py` and `execution/dask_executor.py`. The workflow
+scheduler dispatches ready batches across isolated workers through `execution/session.py`, while
+`BringUp` and hardware-mode barrier steps (`parallel_batch`, `simultaneous_spectroscopy`) use
 `_internal/execution/parallel_tasks.py`. External Prefect limits can reduce actual concurrency.
 
 ## Manage Schedules

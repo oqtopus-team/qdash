@@ -54,9 +54,16 @@ class FakeModes(SessionModeCapability):
         return "cr" if task_name == "CheckCR" else None
 
 
+FAKE_BATCHES = BatchCapability(max_one_qubit_batch=64, max_two_qubit_batch=64)
+"""What the fake backend measures in one call; it batches nothing unasked."""
+
+
 class FakeBackend(BaseBackend):
+    """A backend that measures up to 64 targets of a kind in one call, so a session's profile
+    (or a step's ``batch``) decides how many it fuses."""
+
     name = "fake"
-    capabilities: ClassVar[tuple[Any, ...]] = (FakeModes(),)
+    capabilities: ClassVar[tuple[Any, ...]] = (FakeModes(), FAKE_BATCHES)
 
     def __init__(self) -> None:
         self.events: list[tuple[Any, ...]] = []

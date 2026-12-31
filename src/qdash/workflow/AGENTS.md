@@ -16,8 +16,8 @@ layer above it:
 | --- | --- | --- |
 | `CalibrationSession` | The launch: `run(targets, steps)`, called once or more by a flow | `service/calibration_session.py` |
 | `CalibrationRuntime` | One run: its Executions (one for each step), hardware reservation, and publication | `service/_internal/runtime/runtime.py` |
-| `ExecutionRunner` | One Execution: the backend connection and its Prefect task runs | `engine/runner.py` |
-| `TaskRunner` | One task on a qubit, coupling, or batch: inputs, measurement, results | `engine/task/runner.py` |
+| `ExecutionRunner` | One Execution: the backend connection and its Prefect task runs | `execution/runner.py` |
+| `TaskRunner` | One task on a qubit, coupling, or batch: inputs, measurement, results | `execution/task/runner.py` |
 
 System flows (a calibration spec or a single task) enter at `CalibrationRuntime` through
 `service/_internal/runs.py`, as `CalibrationSession` does.
@@ -28,20 +28,25 @@ workflow/
 │   └── _internal/ flows/ (system flows), runs.py, execution/ (spec_runner.py and
 │                  worker_factory.py for spec runs, barriers to calls), runtime/,
 │                  pair_planning.py (two-qubit pairs), round_checks.py
-├── core/          the workflow engine's scheduling: plans, model, engine, policies (no I/O)
-├── engine/        runner.py, execution/ (records); graph.py and segment_runner.py (lowering a
-│                  spec into segments); bridge.py, kernel.py, guards.py, freshness.py (the
-│                  session that drives core/); dask_executor.py and prefect_observer.py
-│                  (worker processes, Prefect task runs); and what they run:
+├── core/          pure scheduling, no I/O: operation.py, resources.py, parameters.py,
+│                  dependencies.py, plan.py, crosstalk.py, scheduler.py, policy.py
+├── planning/      specs and plugin tasks to core plans: lowering.py, graph.py (segments),
+│                  registry.py (target planners), wiring.py, task_parameters.py
+├── execution/     runner.py, record/ (Execution records); session.py, batch_runner.py,
+│                  guards.py, freshness.py (the session that runs what core/ admits);
+│                  segment_runner.py; dask_executor.py and prefect_observer.py (worker
+│                  processes, Prefect task runs); and what they run:
 │   ├── task/      inputs/ -> runner.py -> results/, with state/
-│   └── scheduler/ one_qubit/ (barrier steps), registry.py (target planners), wiring.py
+│   └── scheduler/ one_qubit/ (barrier steps)
 ├── backends/      backend registry, factory, and capability adapters
 ├── calibtasks/    loader of the tasks that plugins and extra paths provide
 └── *.py           worker and Prefect entrypoints
 ```
 
-`service/` imports `engine/`, and both import `backends/` and `calibtasks/`; nothing imports back up at
-run time. The docstring of each package holds its own map.
+`service/` imports `execution/`, `execution/` imports `planning/`, and `planning/` imports `core/`;
+`core/` imports none of them (`tests/qdash/workflow/core/test_core_boundary.py`), and
+`planning/` never imports `execution/`. `planning/`, `execution/`, and `service/` import
+`backends/` and `calibtasks/`; nothing imports back up at run time. The docstring of each package holds its own map.
 
 The entrypoints stay at the root because the CLI, the worker's startup, and stored Prefect
 deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `register_system_flows.py`,
@@ -53,10 +58,10 @@ deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `
 | How a step's targets are grouped, retried, or run in parallel | `service/_internal/execution/` |
 | The reservation, Execution lifecycle, or publication of a run | `service/_internal/runtime/` |
 | How a calibration spec becomes steps | `service/_internal/spec_builder.py` |
-| Which qubits or pairs may run together | `core/` (the engine and its policies), `engine/scheduler/registry.py` (target planners), `service/_internal/pair_planning.py`, `engine/scheduler/one_qubit/` (MUX-level bring-up, `parallel_batch`) |
-| Input parameters, overrides, or snapshot re-execution | `engine/task/inputs/` |
-| Result validation, saving, history, or provenance | `engine/task/results/` |
-| Task status transitions and stored task data | `engine/task/state/` |
+| Which qubits or pairs may run together | `core/` (the scheduler and its policies), `planning/registry.py` (target planners), `service/_internal/pair_planning.py`, `execution/scheduler/one_qubit/` (MUX-level bring-up, `parallel_batch`) |
+| Input parameters, overrides, or snapshot re-execution | `execution/task/inputs/` |
+| Result validation, saving, history, or provenance | `execution/task/results/` |
+| Task status transitions and stored task data | `execution/task/state/` |
 | A calibration task or a backend | The plugin that ships it, under `plugins/` |
 
 ## Calibration tasks
@@ -82,15 +87,15 @@ deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `
 - Store values in the canonical units in
   [Units](../../../docs/src/content/docs/developer-guide/conventions/units.mdx). Convert to and from Qubex
   units only at the backend boundary.
-- Keep hardware calls in the run phase and publication policy in the engine.
+- Keep hardware calls in the run phase and publication policy in `execution/`.
 
 ## Backends
 
 - `backends/` holds `BaseBackend` and the registry; QDash core builds in no backend. The `qubex`
   backend and its tasks live in the `qdash-qubex` plugin (`plugins/qdash-qubex/`), and the
   `qubex_emulator` backend in the `qdash-qubex-emulator` plugin (`plugins/qdash-qubex-emulator/`).
-  The engine and `calibtasks/` depend on `backends/`; it never imports `calibtasks/`, and
-  `engine/` and `service/` never import a concrete backend or its tasks
+  `execution/` and `calibtasks/` depend on `backends/`; it never imports `calibtasks/`, and
+  `execution/` and `service/` never import a concrete backend or its tasks
   (`tests/infra/test_architecture_boundaries.py`). Put backend-specific behavior behind a
   `BaseBackend` class hook read through `backend_class(name)`, not a backend-name branch.
 - A backend loads through an `adapter` in `config/app/plugins.yaml` or a `qdash.plugins`

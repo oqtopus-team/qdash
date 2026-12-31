@@ -10,7 +10,7 @@ Each call starts and closes its own ``LocalCluster`` unless it runs inside
 :func:`persistent_dask_cluster`, which shares one cluster across the calls of a
 calibration run.
 
-Workflow Core V2 submits its batches to the same clusters without Prefect tasks:
+The execution session submits its batches to the same clusters without Prefect tasks:
 :func:`dask_client` connects a client to the scope's shared cluster, or to a cluster of
 its own, and never becomes the default client.
 """
@@ -426,7 +426,7 @@ def dask_client(n_workers: int | None = None) -> Generator[Any]:
     try:
         client_class = import_module("distributed").Client
     except ImportError as err:
-        msg = "distributed is required for multiprocess V2 execution: pip install 'prefect[dask]'"
+        msg = "distributed is required for multiprocess execution: pip install 'prefect[dask]'"
         raise ImportError(msg) from err
     address = active_dask_scheduler_address()
     if address is not None:

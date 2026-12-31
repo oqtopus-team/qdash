@@ -6,11 +6,15 @@ task list, so a step passes explicit ``TaskCall`` entries in ``tasks``.
 The step takes an ``execution_mode`` (default ``parallel_by_round``) that decides
 where and when its targets run; see :mod:`qdash.datamodel.one_qubit_execution_mode`
 for ``parallel_by_round`` versus ``parallel_by_mux``. With ``execution_mode="manual"``
-the step's ``rounds`` list the rounds explicitly, and Workflow Core V2 runs them exactly as
+the step's ``rounds`` list the rounds explicitly, and the scheduler runs them exactly as
 written (checked by :mod:`qdash.workflow.service._internal.round_checks`). Any other value,
-``rounds`` without
-``manual``, or ``manual`` without ``rounds`` raises ``ValueError`` when the step
-is constructed.
+``rounds`` without ``manual``, or ``manual`` without ``rounds`` raises ``ValueError`` when
+the step is constructed.
+
+The scheduler (:mod:`qdash.workflow.planning` and :mod:`qdash.workflow.execution`) plans
+and runs every mode except the two hardware modes, ``parallel_batch`` and
+``simultaneous_spectroscopy``, which batch the hardware themselves: only those reach
+:meth:`OneQubit.execute`, as a barrier on the step runtime.
 
 The step lists its work as ``TaskCall`` entries. It may run the same task
 more than once when each occurrence has its own ``call_id``; each call on each
@@ -101,6 +105,10 @@ def _execute_mux_one_qubit(
     return get_one_qubit_strategy(execution_mode).execute(session, config)
 
 
+HARDWARE_MODES: frozenset[str] = frozenset({"parallel_batch", "simultaneous_spectroscopy"})
+"""The modes that batch the hardware themselves and so run on the step runtime."""
+
+
 @dataclass
 class OneQubit(CalibrationStep):
     """One-qubit calibration step that runs the listed task calls on every qubit.
@@ -183,12 +191,9 @@ class OneQubit(CalibrationStep):
     @property
     @override
     def connect_parent_backend(self) -> bool:
-        """parallel_by_round, parallel_batch and manual qubit tasks connect in workers.
-
-        Their tasks run only in worker processes with their own sessions, so the
-        owner runtime opens no hardware connection of its own.
-        """
-        return self.execution_mode not in ("parallel_by_round", "parallel_batch", "manual")
+        """``parallel_batch`` tasks connect in workers, so the owner runtime opens no
+        hardware connection of its own; ``simultaneous_spectroscopy`` measures in it."""
+        return self.execution_mode != "parallel_batch"
 
     @override
     def calls(self) -> tuple[TaskCall, ...]:
@@ -201,19 +206,20 @@ class OneQubit(CalibrationStep):
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
-        """Run the calls on the run's targets, or on the current candidates.
+        """Run a hardware-mode step on the run's targets, or on the current candidates.
 
-        Workflow Core V2 runs this only for a hardware-mode step (``parallel_batch`` or
-        ``simultaneous_spectroscopy``), as a barrier; it plans and runs every other
-        execution mode, manual rounds included, itself.
+        Only a ``parallel_batch`` or ``simultaneous_spectroscopy`` step runs here, as a
+        barrier; the scheduler plans and runs every other execution mode, manual rounds
+        included, itself.
 
         Raises:
-            RuntimeError: The step runs manual rounds, which only V2 runs.
+            RuntimeError: The step's mode is not a hardware mode.
         """
-        if self._rounds is not None:
+        if self.execution_mode not in HARDWARE_MODES:
             msg = (
-                f"[{self.name}] Manual rounds run on Workflow Core V2 "
-                "(CalibrationSession.run or the calibration run flow), not on the step runtime"
+                f"[{self.name}] A OneQubit step with execution_mode={self.execution_mode!r} "
+                "runs on the scheduler (CalibrationSession.run or the calibration run flow), "
+                "not on the step runtime"
             )
             raise RuntimeError(msg)
         logger = get_run_logger()

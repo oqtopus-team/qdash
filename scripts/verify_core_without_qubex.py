@@ -43,7 +43,8 @@ QUBEX_MODULE_PREFIXES = (*QUBEX_PLUGIN_MODULES, *QUBEX_LIBRARY_MODULES)
 # The workflow-layer modules a worker on another backend imports before it builds a backend.
 WORKFLOW_MODULES = (
     "qdash.workflow.backends",
-    "qdash.workflow.engine",
+    "qdash.workflow.execution",
+    "qdash.workflow.planning",
     "qdash.workflow.calibtasks.loader",
 )
 QUBEX_BACKENDS = ("qubex", "qubex_emulator")

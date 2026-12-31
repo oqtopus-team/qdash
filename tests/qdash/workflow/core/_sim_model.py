@@ -8,7 +8,8 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING
 
-from qdash.workflow.core.model import STAGES, Device, HardwareProfile, ResourceSpec, TaskRun
+from qdash.workflow.core.operation import STAGES, Device, HardwareProfile, TaskRun
+from qdash.workflow.core.resources import ResourceSpec
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping

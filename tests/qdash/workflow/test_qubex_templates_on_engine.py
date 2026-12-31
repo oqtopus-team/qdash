@@ -17,8 +17,8 @@ import pytest
 from qdash.plugin_sdk import TaskTypes, TopologyView
 from qdash.workflow.calibtasks import backend_tasks
 from qdash.workflow.core import TargetId
-from qdash.workflow.engine.bridge import validate_plan
-from qdash.workflow.engine.graph import (
+from qdash.workflow.execution.session import validate_plan
+from qdash.workflow.planning.graph import (
     CalibrationSegment,
     PlanningContext,
     lower_calibration_spec,

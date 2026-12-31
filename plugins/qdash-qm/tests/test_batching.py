@@ -16,12 +16,13 @@ from qdash.plugin_sdk import BatchCapability, BatchSpec, RunResult
 from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
 from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
 from qdash.repository.inmemory.execution import InMemoryExecutionRepository
-from qdash.workflow.core import StepPlanInput, TaskCall, plan_from_steps
-from qdash.workflow.core.adapter import load_wiring, task_batch_spec
-from qdash.workflow.core.model import HardwareProfile
-from qdash.workflow.engine.bridge import ExecutionSession
-from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.core import TaskCall
+from qdash.workflow.core.operation import HardwareProfile
+from qdash.workflow.execution.record.record import ExecutionRecord
+from qdash.workflow.execution.session import ExecutionSession
+from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.planning import StepPlanInput, plan_from_steps
+from qdash.workflow.planning.lowering import load_wiring, task_batch_spec
 from qdash_qm.backend import QMBackend, QuaBatchRequest
 from qdash_qm.schedulers import QMTargetPlanner
 from qdash_qm.tasks.batch import MAX_QUBITS_PER_PROGRAM, QMBatchResults, QMBatchRunner

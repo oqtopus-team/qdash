@@ -4,7 +4,7 @@
 checked with :mod:`qdash.common.manual_rounds` against the session's pinned MUX mapping,
 the chip's wiring, its directed coupling IDs and the step's current qubits; the API preview
 runs the same checks. A run checks every step's rounds up front (``Step.preflight``),
-before Workflow Core V2 plans them.
+before the scheduler plans them.
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ from qdash.common.manual_rounds import (
     qubit_round_issues,
     qubit_topology_issues,
 )
-from qdash.workflow.engine.scheduler.wiring import declared_wiring_path
+from qdash.workflow.planning.wiring import declared_wiring_path
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

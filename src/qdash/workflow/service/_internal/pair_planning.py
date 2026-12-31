@@ -1,15 +1,15 @@
 """Which couplings a two-qubit step runs, and which of them run together.
 
 The couplings come from the backend's two-qubit :class:`~qdash.plugin_sdk.TargetPlanner`, as
-Workflow Core V2 plans a step (``qubex-cr`` for Qubex: each coupling oriented from the lower
+the scheduler plans a step (``qubex-cr`` for Qubex: each coupling oriented from the lower
 to the higher frequency, ``inverse`` the other way, filtered by fidelity); a backend without
 one runs the chip's couplings among the candidate qubits. The rounds come from a conflict
 coloring of the couplings (:func:`conflict_rounds`): couplings that share a qubit, a MUX or a
 wiring resource never run together, and each round holds at most ``max_parallel_ops``
 couplings.
 
-Workflow Core V2 plans its two-qubit steps with the same planners; the step runtime uses
-these helpers where V2 does not schedule a step itself (a ``GenerateCRSchedule`` barrier)
+The scheduler plans its two-qubit steps with the same planners; the step runtime uses
+these helpers where the scheduler does not schedule a step itself (a ``GenerateCRSchedule`` barrier)
 and to resolve a run's coupling targets before it starts.
 """
 
@@ -141,7 +141,7 @@ def calibration_state(
 ) -> dict[str, dict[str, Any]]:
     """What ``store`` holds now for the candidate qubits and the couplings among them, as
     a planner reads it."""
-    from qdash.workflow.engine.segment_runner import calibration_state_from_store
+    from qdash.workflow.execution.segment_runner import calibration_state_from_store
 
     qubits = frozenset(candidates)
     couplings = {
@@ -164,7 +164,7 @@ def resolve_pair_planner(
 ) -> TargetPlanner:
     """The planner of a two-qubit step naming ``scheduler`` (``None``: none): a planner of
     ``planners`` by that name, else the registry's (the backend's default for none)."""
-    from qdash.workflow.engine.scheduler.registry import resolve_target_planner
+    from qdash.workflow.planning.registry import resolve_target_planner
 
     if scheduler is not None and planners is not None and scheduler in planners:
         return planners[scheduler]
@@ -191,7 +191,7 @@ def plan_pairs(
     """
     from qdash.repository.calibration_state import MongoCalibrationStateStore
     from qdash.workflow.backends.registry import backend_class
-    from qdash.workflow.engine.graph import run_target_planner
+    from qdash.workflow.planning.graph import run_target_planner
 
     found = topology if topology is not None else chip_topology(project_id, chip_id)
     planner = resolve_pair_planner(None, backend_class(backend_name))
@@ -234,7 +234,7 @@ def group_pairs(
     Raises:
         ValueError: ``max_parallel_ops`` is below 1.
     """
-    from qdash.workflow.engine.scheduler.wiring import load_backend_wiring_ir
+    from qdash.workflow.planning.wiring import load_backend_wiring_ir
 
     if max_parallel_ops < 1:
         raise ValueError(f"max_parallel_ops must be at least 1, got {max_parallel_ops}")

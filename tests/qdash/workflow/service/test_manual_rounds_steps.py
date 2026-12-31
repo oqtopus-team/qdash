@@ -1,6 +1,6 @@
 """Steps with execution_mode="manual" run their rounds exactly as written.
 
-Workflow Core V2 runs the rounds (``tests/qdash/workflow/engine/test_graph.py`` and
+Workflow Core V2 runs the rounds (``tests/qdash/workflow/execution/test_graph.py`` and
 ``test_manual_rounds_emulator_e2e``); the steps check them against the chip before the run
 starts and against their current qubits when they start.
 """
@@ -104,18 +104,8 @@ def test_two_qubit_steps_take_manual_rounds(build: Any) -> None:
         build(execution_mode="manual", rounds=[[("3", "3")]])
 
 
-def test_manual_one_qubit_steps_connect_in_isolated_workers() -> None:
-    step = OneQubit(tasks=RABI, execution_mode="manual", rounds=ONE_QUBIT_ROUNDS)
-    assert step.connect_parent_backend is False
-
-
 # ---------------------------------------------------------------------------
-# One-qubit execution
-# ---------------------------------------------------------------------------
-
-
-# ---------------------------------------------------------------------------
-# Two-qubit execution
+# Execution
 # ---------------------------------------------------------------------------
 
 
@@ -128,7 +118,7 @@ def test_manual_one_qubit_steps_connect_in_isolated_workers() -> None:
     ids=["one_qubit", "two_qubit"],
 )
 def test_the_step_runtime_never_runs_manual_rounds(step: Any) -> None:
-    with pytest.raises(RuntimeError, match="Workflow Core V2"):
+    with pytest.raises(RuntimeError, match="runs on the scheduler"):
         step.execute(_session(), QubitTargets(["0"]), StepContext())
 
 

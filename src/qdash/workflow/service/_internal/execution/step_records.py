@@ -18,7 +18,7 @@ from qdash.datamodel.step_record import (
     NOTE_STEP_TYPE,
     NOTE_TRANSFORM_RESULT,
 )
-from qdash.workflow.engine.task_parameters import RUN
+from qdash.workflow.planning.task_parameters import RUN
 
 if TYPE_CHECKING:
     from collections.abc import Sequence

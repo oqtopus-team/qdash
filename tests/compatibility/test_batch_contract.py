@@ -2,9 +2,9 @@
 
 A batch runner written before ``BatchSpec`` keeps working: it declares one target per batch,
 so QDash never fuses its targets unless it says more. A backend without a
-``BatchCapability`` batches nothing. ``TargetPlanner`` is the only scheduler plugin
-contract: the V1 scheduler plugin types are gone, and a ``SchedulerSpec`` refuses the old
-``"v1"`` kind with a migration message.
+``BatchCapability`` batches nothing. ``TargetPlanner`` is the only planning plugin
+contract: the retired scheduler plugin types are gone, and a ``TargetPlannerSpec`` is a name
+and a target, with no ``kind`` left to choose.
 """
 
 from __future__ import annotations
@@ -22,11 +22,11 @@ from qdash.plugin_sdk import (
     BatchRunner,
     BatchSpec,
     RunResult,
-    SchedulerSpec,
+    TargetPlannerSpec,
 )
 from qdash.plugin_sdk.stability import PUBLIC_API_STABILITY
-from qdash.workflow.core.adapter import task_batch_spec, task_spec_from_base_task
-from qdash.workflow.core.model import HardwareProfile
+from qdash.workflow.core.operation import HardwareProfile
+from qdash.workflow.planning.lowering import task_batch_spec, task_spec_from_base_task
 
 RETIRED = (
     "OneQubitScheduleInput",
@@ -80,16 +80,21 @@ def test_the_v1_scheduler_plugin_types_are_retired(name: str) -> None:
     assert name not in PUBLIC_API_STABILITY
 
 
-def test_a_backend_names_no_v1_scheduler_plugin_any_more() -> None:
+def test_a_backend_names_no_retired_scheduler_plugin() -> None:
     assert not hasattr(BaseBackend, "default_one_qubit_scheduler_plugin")
     assert not hasattr(BaseBackend, "default_two_qubit_scheduler_plugin")
     assert BaseBackend.default_target_planner("one_qubit") is None
 
 
-def test_a_scheduler_spec_adds_a_target_planner_and_refuses_the_v1_kind() -> None:
-    assert SchedulerSpec(name="lab-cr", target="lab:Planner").kind == "target_planner"
-    with pytest.raises(ValueError, match="retired V1 runtime"):
-        SchedulerSpec(name="lab-1q", target="lab:One", kind="v1")  # ty: ignore[invalid-argument-type]
+def test_a_target_planner_spec_takes_no_kind() -> None:
+    assert TargetPlannerSpec(name="lab-cr", target="lab:Planner").target == "lab:Planner"
+    assert not hasattr(sdk, "SchedulerSpec")
+    with pytest.raises(TypeError, match="kind"):
+        TargetPlannerSpec(
+            name="lab-cr",
+            target="lab:One",
+            kind="target_planner",  # ty: ignore[unknown-argument]
+        )
 
 
 def test_a_runner_written_before_batch_spec_batches_one_target() -> None:

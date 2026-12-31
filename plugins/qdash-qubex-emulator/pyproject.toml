@@ -54,6 +54,9 @@ asyncio_default_fixture_loop_scope = "function"
 filterwarnings = [
     "ignore::DeprecationWarning:pydantic_core.*",
     "ignore:.*model_fields.*:DeprecationWarning",
+    # kaleido, which saves the Qubex tasks' figures, still calls Thread.setDaemon (as in the
+    # root configuration).
+    'ignore:setDaemon\(\) is deprecated:DeprecationWarning:kaleido\..*',
 ]
 
 # `uv run --project ../.. ty check src tests` from this directory type checks the plugin

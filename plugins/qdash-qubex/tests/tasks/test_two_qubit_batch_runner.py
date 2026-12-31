@@ -12,7 +12,7 @@ import pytest
 
 from qdash.datamodel.task import CouplingTaskModel, TaskStatusModel
 from qdash.plugin_sdk import BaseTask, InputParameterSpec, PostProcessResult, RunResult
-from qdash.workflow.engine.task.runner import TaskRunner
+from qdash.workflow.execution.task.runner import TaskRunner
 from qdash_qubex.tasks._multiplexed.one_qubit import QubitGroupResults
 from qdash_qubex.tasks._multiplexed.two_qubit import TwoQubitBatchRunner
 from qdash_qubex.tasks._runtime.batch_errors import CalibrationNoteSaveError

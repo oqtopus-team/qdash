@@ -125,9 +125,7 @@ class QubexBackend(BaseBackend):
     def get_capabilities(self) -> tuple[BackendCapability, ...]:
         """The class-level capabilities plus parameter files and notes bound to this backend."""
         return (
-            QubexWiring(),
-            QubexSessionMode(),
-            QubexConfigSync(),
+            *self.capabilities,
             QubexParameterExport(backend=self),
             QubexCalibrationNotes(backend=self),
         )

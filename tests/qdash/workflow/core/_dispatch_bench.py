@@ -4,7 +4,7 @@ Run ``uv run python -m tests.qdash.workflow.core._dispatch_bench`` from the repo
 Each scenario submits a three-call chain on every qubit and runs it as
 ``ExecutionSession`` does: dispatch into free workers (``max_batches``), then complete
 the earliest batch, with no hardware. It reports the thread CPU spent in
-``Engine.dispatch`` and ``Engine.complete_batch``, and that time as a share of a run of
+``Scheduler.dispatch`` and ``Scheduler.complete_batch``, and that time as a share of a run of
 ``--elapsed`` seconds (78.697 s: the 1024-qubit run the target was set against).
 
 Scenarios: ``mapped`` (QuEL-like wiring, one op per call), ``contended`` (no wiring:
@@ -27,8 +27,15 @@ from typing import TYPE_CHECKING
 
 from typing_extensions import override
 
-from qdash.workflow.core import BatchPolicy, Device, Engine, HardwareProfile, PlanBuilder, TaskCall
-from qdash.workflow.core.engine import OpOutcome
+from qdash.workflow.core import (
+    BatchPolicy,
+    Device,
+    HardwareProfile,
+    PlanBuilder,
+    Scheduler,
+    TaskCall,
+)
+from qdash.workflow.core.scheduler import OpOutcome
 
 from ._sim import device_qubits, sim_task_specs, synthetic_device
 
@@ -36,7 +43,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator, Sequence
 
     from qdash.workflow.core import TaskRun
-    from qdash.workflow.core.model import Batch
+    from qdash.workflow.core.operation import Batch
 
 SCENARIOS = ("mapped", "contended", "native", "contended-native", "batched", "qa")
 
@@ -83,7 +90,7 @@ def _workload(scenario: str, n: int) -> tuple[Device, HardwareProfile, tuple[Tas
     return device, profile, ops
 
 
-class _ProbedEngine(Engine):
+class _ProbedEngine(Scheduler):
     """Counts the ready tuples built and the ready ops read lazily."""
 
     tuple_builds = 0

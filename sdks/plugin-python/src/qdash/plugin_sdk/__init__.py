@@ -132,7 +132,7 @@ from qdash.plugin_sdk.plugin import (
     HookSpec,
     KnowledgeSpec,
     PluginSpec,
-    SchedulerSpec,
+    TargetPlannerSpec,
     TaskSpec,
 )
 from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter, TaskProgress
@@ -172,7 +172,7 @@ from qdash.plugin_sdk.runtime import (
     get_services,
     resolve_plugin_data_dir,
 )
-from qdash.plugin_sdk.scheduler import (
+from qdash.plugin_sdk.target_planner import (
     ExcludedTarget,
     IdentityTargetPlanner,
     TargetPlan,
@@ -309,7 +309,6 @@ __all__ = [
     "RunParameterModel",
     "RunParameterSpec",
     "RunResult",
-    "SchedulerSpec",
     "SeedImportSpec",
     "SeedParameterFile",
     "ServicesUnavailableError",
@@ -320,6 +319,7 @@ __all__ = [
     "TargetPlanKind",
     "TargetPlanRequest",
     "TargetPlanner",
+    "TargetPlannerSpec",
     "TaskCatalogEntry",
     "TaskCompletedEvent",
     "TaskDescriptorProtocol",

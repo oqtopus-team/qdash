@@ -40,7 +40,7 @@ def test_plugin_spec_contributes_one_hook() -> None:
         REQUIRED_SDK_API_VERSION,
     )
     assert PLUGIN.backends == ()
-    assert PLUGIN.schedulers == ()
+    assert PLUGIN.target_planners == ()
     (hook,) = PLUGIN.hooks
     assert hook.name == "slack-events"
     assert hook.target == "qdash_slack.hook:SlackEventHook"

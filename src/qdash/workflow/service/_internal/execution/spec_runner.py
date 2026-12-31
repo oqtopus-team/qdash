@@ -4,12 +4,12 @@ Every calibration (``CalibrationSession.run`` and the calibration run flow) runs
 the one workflow engine there is: the step runtime that once ran a run's steps one after
 another is retired.
 
-A run plans, identifies and reserves itself as the V1 runtime did: one
+A run plans, identifies and reserves itself as the step runtime did: one
 ``calibration_plan`` and its ``plan_digest``, one run identity (``NOTE_RUN_KEY``,
 ``NOTE_SESSION_KEY``), one reservation of the whole plan, released however the run ends.
-It then lowers the spec and runs it with :func:`~qdash.workflow.engine.segment_runner.run_spec`:
+It then lowers the spec and runs it with :func:`~qdash.workflow.execution.segment_runner.run_spec`:
 
-- Each calibration segment (consecutive steps V2 schedules op by op) runs in one owned
+- Each calibration segment (consecutive steps the scheduler schedules op by op) runs in one owned
   Execution for its qubits, appended to ``runtime.run_execution_ids``. Its note records
   the steps it runs (``segment``) and the target plan of each (``target_plan``); each
   task result records its planned call (``invocation``) and its upstream task.
@@ -44,9 +44,9 @@ from qdash.plugin_sdk import TargetPlan, TopologyView, WiringCapability
 from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.core import TargetId
-from qdash.workflow.engine.bridge import UnconfirmedWorkerError
-from qdash.workflow.engine.graph import BarrierSegment, CalibrationSegment, PlanningContext
-from qdash.workflow.engine.segment_runner import run_spec
+from qdash.workflow.execution.segment_runner import run_spec
+from qdash.workflow.execution.session import UnconfirmedWorkerError
+from qdash.workflow.planning.graph import BarrierSegment, CalibrationSegment, PlanningContext
 from qdash.workflow.service._internal.execution.call_results import (
     STOPPED_AFTER_FAILURE,
     failed_entry,
@@ -76,21 +76,21 @@ if TYPE_CHECKING:
     from qdash.datamodel.calibration_spec import CalibrationSpec, CalibrationSpecTargets
     from qdash.plugin_sdk import BaseBackend, TargetPlanner
     from qdash.workflow.core import HardwareProfile
-    from qdash.workflow.engine.bridge import (
+    from qdash.workflow.execution.dask_executor import (
+        DaskBatchExecutor,
+        WorkerFactory,
+        WorkerResources,
+    )
+    from qdash.workflow.execution.record.record import ExecutionRecord
+    from qdash.workflow.execution.segment_runner import SegmentOutcome
+    from qdash.workflow.execution.session import (
         ExecutionSession,
         RemoteBatchExecutor,
         RunSummary,
         SessionOpResult,
         SessionReusePolicy,
     )
-    from qdash.workflow.engine.dask_executor import (
-        DaskBatchExecutor,
-        WorkerFactory,
-        WorkerResources,
-    )
-    from qdash.workflow.engine.execution.record import ExecutionRecord
-    from qdash.workflow.engine.graph import ExecutionSegment
-    from qdash.workflow.engine.segment_runner import SegmentOutcome
+    from qdash.workflow.planning.graph import ExecutionSegment
     from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service._internal.runtime import CalibrationRuntime
     from qdash.workflow.service._internal.settings import RuntimeSettings, WorkerSpec
@@ -119,7 +119,7 @@ NOTE_SEGMENT_KEY: Final = "segment"
 """Execution note key of a calibration segment: its id and the keys of its steps."""
 NOTE_RUNTIME_KEY: Final = "runtime"
 """Execution note key of how a calibration segment ran (see
-:meth:`~qdash.workflow.engine.bridge.RunSummary.runtime_note`): its batches, peak
+:meth:`~qdash.workflow.execution.session.RunSummary.runtime_note`): its batches, peak
 concurrency, recreated sessions, and worker processes."""
 
 _KEEP_RESERVATION: Final = (
@@ -131,7 +131,7 @@ _KEEP_RESERVATION: Final = (
 
 @dataclass(frozen=True)
 class SpecRunOptions:
-    """How a V2 run executes its batches.
+    """How a run executes its batches.
 
     By default each batch runs in a Dask worker process of the run's cluster, at most
     ``max_workers`` at once (``QDASH_MAX_PARALLEL_WORKERS`` when omitted), with the
@@ -175,7 +175,7 @@ def spec_targets(targets: Target) -> CalibrationSpecTargets:
 
 
 def spec_of_steps(targets: Target, steps: Sequence[Any]) -> CalibrationSpec:
-    """The calibration spec of validated spec ``steps`` on ``targets``, as V2 lowers it.
+    """The calibration spec of validated spec ``steps`` on ``targets``, as planning lowers it.
 
     Raises:
         ValueError: A step is a runtime ``Step`` (a custom ``Step`` subclass, say), which has
@@ -211,7 +211,7 @@ def run_spec_steps(
     approved_plan: ApprovedPlanCheck | None = None,
     options: SpecRunOptions | None = None,
 ) -> StepResultsDict:
-    """Run ``spec`` on V2 in ``runtime``, reserving, planning and recording it (see the
+    """Run ``spec`` on the scheduler in ``runtime``, reserving, planning and recording it (see the
     module docstring).
 
     ``steps`` are the runtime steps built from ``spec.steps``, in order; ``targets`` the
@@ -219,7 +219,7 @@ def run_spec_steps(
     defaults are the runtime's.
 
     A worker process never seen to end (its batch's outcome was lost) fails the segment's
-    Execution with :class:`~qdash.workflow.engine.bridge.UnconfirmedWorkerError`, naming
+    Execution with :class:`~qdash.workflow.execution.session.UnconfirmedWorkerError`, naming
     each batch, its fence path and why, and the run's reservation is then kept rather than
     released: it may still measure, so nothing else may run on its hardware until an
     operator confirmed it ended and released the execution lock. Any other ending releases
@@ -355,7 +355,7 @@ def _check_steps(spec: CalibrationSpec, steps: Sequence[Step]) -> None:
 
 
 class _SpecRun:
-    """One V2 run of a spec on an owner runtime: the session, the steps' Executions, and
+    """One run of a spec on an owner runtime: the session, the steps' Executions, and
     the step context its barriers and results share."""
 
     def __init__(
@@ -371,6 +371,8 @@ class _SpecRun:
         self.spec = spec.model_copy(
             update={"default_run_parameters": dict(runtime.default_run_parameters)}
         )
+        # The spec never changes during the run, so its graph is built once.
+        self.nodes = self.spec.logical_graph().nodes
         self.targets = targets
         self.options = options
         self.ctx: StepContext = StepContext()
@@ -394,7 +396,7 @@ class _SpecRun:
         self.qids = list(qids)
         self.run_note = run_note
         self.ctx.candidate_qids = list(qids)
-        nodes = self.spec.logical_graph().nodes
+        nodes = self.nodes
         self.steps = {node.key: step for node, step in zip(nodes, steps, strict=True)}
         self.indexes = {node.key: node.index for node in nodes}
         with contextlib.ExitStack() as resources:
@@ -431,8 +433,8 @@ class _SpecRun:
                 raise
 
     def _session(self, resources: contextlib.ExitStack) -> ExecutionSession:
-        """The run's V2 session: on Dask worker processes, or on this process's threads."""
-        from qdash.workflow.engine.bridge import ExecutionSession
+        """The run's execution session: on Dask worker processes, or on this process's threads."""
+        from qdash.workflow.execution.session import ExecutionSession
         from qdash.workflow.service._internal.execution.dask_runner import (
             resolve_max_parallel_workers,
         )
@@ -488,8 +490,8 @@ class _SpecRun:
     def _dask_executor(
         self, resources: contextlib.ExitStack, factory: WorkerFactory
     ) -> DaskBatchExecutor:
-        from qdash.workflow.engine.dask_executor import DaskBatchExecutor
-        from qdash.workflow.engine.execution_fence import execution_fence_dir
+        from qdash.workflow.execution.dask_executor import DaskBatchExecutor
+        from qdash.workflow.execution.execution_fence import execution_fence_dir
         from qdash.workflow.service._internal.execution.dask_runner import dask_client
 
         client = resources.enter_context(dask_client(self.options.max_workers))
@@ -510,7 +512,7 @@ class _SpecRun:
         return self.topology
 
     def _planning(self, backend: BaseBackend, candidates: frozenset[str]) -> PlanningContext:
-        from qdash.workflow.core.adapter import load_wiring
+        from qdash.workflow.planning.lowering import load_wiring
 
         runtime = self.runtime
         topology = self._topology()
@@ -549,14 +551,14 @@ class _SpecRun:
     def _step_targets(
         self, backend: BaseBackend, planning: PlanningContext
     ) -> dict[str, list[str]]:
-        """The targets each V2 step is given: a manual step its rounds', a two-qubit step
+        """The targets each scheduled step is given: a manual step its rounds', a two-qubit step
         the run's pairs, or, when only the identity planner would plan it, the chip's
         couplings among the run's qubits. Any other step plans among the candidates."""
         from qdash.datamodel.calibration_spec import TwoQubitStep, step_manual_rounds
         from qdash.workflow.service.targets import CouplingTargets
 
         given: dict[str, list[str]] = {}
-        nodes = self.spec.logical_graph().nodes
+        nodes = self.nodes
         for node, step in zip(nodes, self.spec.steps, strict=True):
             manual = step_manual_rounds(step)
             if manual is not None:
@@ -614,7 +616,7 @@ class _SpecRun:
             ordering_groups=ordered or None,
             metadata={"planner": "generate_cr_schedule", "source_step": segment.node.key},
         )
-        nodes = self.spec.logical_graph().nodes
+        nodes = self.nodes
         return {
             node.key: plan
             for node, step in zip(nodes, self.spec.steps, strict=True)
@@ -718,7 +720,7 @@ class _SpecRun:
         try:
             record.update_note(NOTE_RUNTIME_KEY, summary.runtime_note())
         except Exception:
-            logger.exception("The V2 runtime note of %s was not saved", record.execution_id)
+            logger.exception("The runtime note of %s was not saved", record.execution_id)
 
     # -- Barriers ---------------------------------------------------------------------
 

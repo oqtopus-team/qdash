@@ -1,7 +1,7 @@
 """Scheduling policies: which ready ops to start now, grouped into proposed batches.
 
 A policy only *proposes*. It sees a read-only :class:`Context` and returns batches; the
-engine admits each as far as it can start now (every op re-checked against the real
+scheduler admits each as far as it can start now (every op re-checked against the real
 resource, validity and crosstalk checks), so a buggy policy can be slow but never unsafe.
 """
 
@@ -10,88 +10,88 @@ from __future__ import annotations
 from itertools import islice
 from typing import TYPE_CHECKING, Protocol
 
-from qdash.workflow.core.model import Batch, TaskRun
+from qdash.workflow.core.operation import Batch, TaskRun
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Iterator, Sequence
 
-    from qdash.workflow.core.engine import Admission, Engine
-    from qdash.workflow.core.model import HardwareProfile
-    from qdash.workflow.core.state import ParamStoreView
+    from qdash.workflow.core.operation import HardwareProfile
+    from qdash.workflow.core.parameters import ParamStoreView
+    from qdash.workflow.core.scheduler import Admission, Scheduler
 
 __all__ = ["BatchPolicy", "Context", "Policy", "SerialPolicy"]
 
 
 class Context:
-    """Read-only view of the engine at ``now`` for one policy decision."""
+    """Read-only view of the scheduler at ``now`` for one policy decision."""
 
     def __init__(
         self,
-        engine: Engine,
+        scheduler: Scheduler,
         now: float,
         *,
         max_batches: int | None = None,
         modes: frozenset[str] | None = None,
     ) -> None:
-        self.engine = engine
-        """The engine, to read from: a policy never changes it."""
+        self.scheduler = scheduler
+        """The scheduler, to read from: a policy never changes it."""
         self.now = now
         self.max_batches = max_batches
         """How many batches the caller will take from this decision (``None``: all)."""
         self.modes = modes
-        """The modes the engine starts ops of in this decision (``None``: any)."""
+        """The modes the scheduler starts ops of in this decision (``None``: any)."""
 
     @property
     def ready(self) -> tuple[TaskRun, ...]:
         """Ops whose predecessors are done, of the modes on offer, in plan order."""
-        ops = self.engine.ready_ops()
+        ops = self.scheduler.ready_ops()
         return ops if self.modes is None else tuple(op for op in ops if op.mode in self.modes)
 
     @property
     def startable(self) -> tuple[TaskRun, ...]:
         """:attr:`ready` ops but for those a held resource was found to block (see
-        ``Engine.startable_ops``): none of those could start before it is released."""
-        ops = self.engine.startable_ops()
-        if self.modes is None or self.engine.ready_modes() <= self.modes:
+        ``Scheduler.startable_ops``): none of those could start before it is released."""
+        ops = self.scheduler.startable_ops()
+        if self.modes is None or self.scheduler.ready_modes() <= self.modes:
             return ops
         return tuple(op for op in ops if op.mode in self.modes)
 
     @property
     def profile(self) -> HardwareProfile:
-        return self.engine.profile
+        return self.scheduler.profile
 
     @property
     def store(self) -> ParamStoreView:
         """Read-only store at :attr:`now`."""
-        return self.engine.store.view(self.now)
+        return self.scheduler.store.view(self.now)
 
     @property
     def in_flight(self) -> int:
         """Ops admitted and not finished yet (``running``)."""
-        return self.engine.in_flight
+        return self.scheduler.in_flight
 
     def batch(self, ops: Iterable[TaskRun]) -> Batch:
         """``ops`` as one proposed batch, under a fresh batch ID."""
         ops = tuple(ops)
-        return Batch(self.engine.new_batch_id(), ops, ops[0].mode)
+        return Batch(self.scheduler.new_batch_id(), ops, ops[0].mode)
 
     def can_admit(self, batch: Batch) -> Admission:
         """Whether ``batch`` could start now next to what runs, in a mode on offer."""
-        return self.engine.can_admit(batch, self.now, modes=self.modes)
+        return self.scheduler.can_admit(batch, self.now, modes=self.modes)
 
     def may_start(self, op: TaskRun) -> bool:
-        """Whether what runs now leaves ``op`` room to start (see ``Engine.may_start``):
+        """Whether what runs now leaves ``op`` room to start (see ``Scheduler.may_start``):
         ``False`` means no batch of this decision may hold it."""
-        return self.engine.may_start(op)
+        return self.scheduler.may_start(op)
 
     def fit_batch(self, ops: Sequence[TaskRun]) -> Batch | None:
-        """What of ``ops`` would start now as one batch (see ``Engine.fit_batch``)."""
-        return self.engine.fit_batch(ops, self.now, modes=self.modes)
+        """What of ``ops`` would start now as one batch (see ``Scheduler.fit_batch``)."""
+        return self.scheduler.fit_batch(ops, self.now, modes=self.modes)
 
 
 class Policy(Protocol):
     def select(self, view: Context) -> Iterable[Batch]:
-        """Proposed batches, in the order to admit them. The engine reads them one at a
+        """Proposed batches, in the order to admit them. The scheduler reads them one at a
         time and stops once it took as many as it may, so they may be made lazily."""
         ...
 
@@ -99,7 +99,7 @@ class Policy(Protocol):
 def fused(view: Context, ops: Iterable[TaskRun]) -> list[Batch]:
     """``ops`` grouped by what may share a hardware call (one mode, one compatibility key,
     whatever the profile's key leaves out) and by ``batch_hint``, each group in order: the
-    engine starts as much of each as fits, in batches of the profile's size. Ops with
+    scheduler starts as much of each as fits, in batches of the profile's size. Ops with
     different hints are never proposed together; ops without one group as before."""
     groups: dict[tuple[str, str, str | None], list[TaskRun]] = {}
     for op in ops:
@@ -109,16 +109,16 @@ def fused(view: Context, ops: Iterable[TaskRun]) -> list[Batch]:
 
 
 def _fused_lazily(view: Context, ops: Iterable[TaskRun]) -> Iterator[Batch]:
-    """:func:`fused`'s proposals, grouped up front but made only as the engine reads them.
+    """:func:`fused`'s proposals, grouped up front but made only as the scheduler reads them.
 
     A group of one op a held resource blocks is not made: it would start nothing, and its
     place is its own, so skipping it moves no other group (a larger group keeps the place of
-    its first op, blocked or not, and the engine leaves its blocked ops out).
+    its first op, blocked or not, and the scheduler leaves its blocked ops out).
     """
-    engine = view.engine
+    scheduler = view.scheduler
     groups: dict[tuple[str, str, str | None], list[TaskRun]] = {}
     for op in ops:
-        groups.setdefault((op.mode, engine.batch_key(op), op.batch_hint), []).append(op)
+        groups.setdefault((op.mode, scheduler.batch_key(op), op.batch_hint), []).append(op)
     for group in groups.values():
         if len(group) == 1 and not view.may_start(group[0]):
             continue
@@ -139,10 +139,10 @@ class BatchPolicy:
     one-qubit and cross-resonance work per batch would set its session up again each time.
     No op waits forever on that: a mode with nothing that can start never holds back another.
 
-    Priorities never hold a free op back behind a busy one, as the engine starts whatever
+    Priorities never hold a free op back behind a busy one, as the scheduler starts whatever
     fits of each proposal in turn. With one op per hardware call, each op is proposed alone,
     highest first. When ops of different priorities may share a call, batches are made one
-    at a time, each led by the highest-priority op that can start after the engine admitted
+    at a time, each led by the highest-priority op that can start after the scheduler admitted
     the batches before it (see :func:`_ranked_groups`), so a busy op never gives its batch
     hint's group a place ahead of an op of higher priority that can start. With one
     priority, the ops are grouped as they are, in plan order, without probing each. Lazy
@@ -150,22 +150,24 @@ class BatchPolicy:
     """
 
     def select(self, view: Context) -> Iterable[Batch]:
-        engine = view.engine
+        scheduler = view.scheduler
         # One op per call: the profile says so, or no ready op may share one.
-        single = view.profile.max_batch_size <= 1 or not engine.ready_fusable()
-        current = engine.running_modes() or {engine.last_mode}
-        if single and engine.ready_priorities_uniform() and engine.ready_modes() <= current:
+        single = view.profile.max_batch_size <= 1 or not scheduler.ready_fusable()
+        current = scheduler.running_modes() or {scheduler.last_mode}
+        if single and scheduler.ready_priorities_uniform() and scheduler.ready_modes() <= current:
             # Every ready op, in plan order, is what is chosen below: read lazily, only as
-            # far as the engine admits, skipping what a held resource blocks.
+            # far as the scheduler admits, skipping what a held resource blocks.
             return (
-                view.batch((op,)) for op in engine.iter_startable(view.modes) if view.may_start(op)
+                view.batch((op,))
+                for op in scheduler.iter_startable(view.modes)
+                if view.may_start(op)
             )
         # Proposed alone, an op a held resource blocks is skipped (it could start in no
         # batch now). Fused, every ready op counts, as a group's place follows its first
-        # ready op; the engine still leaves blocked ones out of each proposal.
+        # ready op; the scheduler still leaves blocked ones out of each proposal.
         found = view.startable if single else view.ready
-        ready = found if engine.ready_priorities_uniform() else by_priority(found)
-        if engine.ready_modes() <= current:
+        ready = found if scheduler.ready_priorities_uniform() else by_priority(found)
+        if scheduler.ready_modes() <= current:
             # Every op is of the current mode: staying in it changes nothing.
             chosen: Sequence[TaskRun] = ready
         else:
@@ -187,7 +189,7 @@ def _ranked_groups(view: Context, ops: Sequence[TaskRun]) -> Iterator[Batch]:
     """``ops``, in priority order, as batches made one at a time: each is the
     highest-priority op that can start now, with as many later ready ops of its group (as
     :func:`fused` groups them) as start with it in one hardware call. Made lazily, each is
-    judged after the engine admitted the ones before it, so whatever those claim (an
+    judged after the scheduler admitted the ones before it, so whatever those claim (an
     exclusive line, a count or budget, a mode, a crosstalk neighborhood), an op they leave
     no room for is never proposed ahead of a lower-priority op that can start. An op its
     group's call has no room for keeps its own place: it is never carried, in a second
@@ -196,7 +198,7 @@ def _ranked_groups(view: Context, ops: Sequence[TaskRun]) -> Iterator[Batch]:
     Each op is proposed, or found unable to start, at most once: nothing is released while
     a dispatch runs, so an op that cannot start now cannot start later in it either.
     """
-    engine, profile = view.engine, view.profile
+    scheduler, profile = view.scheduler, view.profile
     seen: set[str] = set()
     keys: dict[str, str] = {}
 
@@ -207,7 +209,7 @@ def _ranked_groups(view: Context, ops: Sequence[TaskRun]) -> Iterator[Batch]:
         return found
 
     def ready(op: TaskRun) -> bool:
-        state = engine.state(op.op_id)
+        state = scheduler.state(op.op_id)
         return state is not None and state.status == "ready"
 
     size = profile.max_batch_size
@@ -231,7 +233,7 @@ def _ranked_groups(view: Context, ops: Sequence[TaskRun]) -> Iterator[Batch]:
                 and ready(other)
             ]
             if others:
-                # One pass, as the engine takes a proposal: op first, then each that fits.
+                # One pass, as the scheduler takes a proposal: op first, then each that fits.
                 batch = view.fit_batch([op, *others])
         if batch is None:
             continue

@@ -292,7 +292,7 @@ class SourceAccessService:
         """Map a path as it appears in a traceback onto a root and a path inside it.
 
         A traceback from the workflow worker names files such as
-        ``/app/qdash/workflow/engine/x.py`` or
+        ``/app/qdash/workflow/execution/x.py`` or
         ``/app/.venv/lib/python3.11/site-packages/qubex/y.py``.
         Configured directory matches take precedence, with the most specific
         root winning when roots overlap. Under ``site-packages`` the package

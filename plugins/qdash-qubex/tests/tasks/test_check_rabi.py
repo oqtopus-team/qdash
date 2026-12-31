@@ -10,7 +10,7 @@ from qubex.analysis.fit_result import FitResult, FitStatus
 
 import qdash_qubex.tasks.one_qubit_coarse.check_rabi as check_rabi_module
 from qdash.plugin_sdk import InputParameterModel, RunResult
-from qdash.workflow.engine.task.results.result_processor import (
+from qdash.workflow.execution.task.results.result_processor import (
     R2ValidationError,
     TaskResultProcessor,
 )

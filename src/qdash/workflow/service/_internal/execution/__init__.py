@@ -1,6 +1,6 @@
 """How a run's steps execute on the hardware, from the whole run down to one call.
 
-- :mod:`.spec_runner` runs a run's calibration spec on Workflow Core V2, each segment
+- :mod:`.spec_runner` runs a run's calibration spec on the scheduler, each segment
   and barrier in its own Execution; :mod:`.step_records` builds the plan and the step
   records it shares with the barriers, and :mod:`.worker_factory` the worker resources.
 - A barrier that runs on the step runtime (a MUX-level bring-up, a ``parallel_batch`` or

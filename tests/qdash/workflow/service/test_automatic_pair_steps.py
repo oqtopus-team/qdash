@@ -39,7 +39,7 @@ def planned(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
         lambda project_id, chip_id: set(CHIP_COUPLINGS),
     )
     monkeypatch.setattr(
-        "qdash.workflow.engine.scheduler.wiring.load_backend_wiring_ir",
+        "qdash.workflow.planning.wiring.load_backend_wiring_ir",
         lambda chip_id, backend_name=None: None,
     )
     logger = SimpleNamespace(info=lambda *_: None, warning=lambda *_: None)

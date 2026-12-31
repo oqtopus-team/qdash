@@ -9,7 +9,7 @@ from prefect import get_run_logger
 from qdash.common.utils.datetime import now
 
 if TYPE_CHECKING:
-    from qdash.workflow.engine.execution.record import ExecutionRecord
+    from qdash.workflow.execution.record.record import ExecutionRecord
 
 
 class ExecutionDataAccess:

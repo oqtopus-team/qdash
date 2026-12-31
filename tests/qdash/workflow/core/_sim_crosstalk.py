@@ -19,13 +19,13 @@ import math
 from collections import deque
 from typing import TYPE_CHECKING
 
-from qdash.workflow.core.model import Device, TaskRun
+from qdash.workflow.core.operation import Device, TaskRun
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from qdash.workflow.core.crosstalk import ActiveSet
-    from qdash.workflow.core.state import ParamStoreView
+    from qdash.workflow.core.parameters import ParamStoreView
 
 
 class Topology:

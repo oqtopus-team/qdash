@@ -206,7 +206,7 @@ def test_backend_class_resolves_classes_factories_and_unknown_names(
 
 
 def test_execution_config_leaves_the_layout_to_the_backend(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.engine.config import ExecutionConfig
+    from qdash.workflow.execution.config import ExecutionConfig
 
     monkeypatch.setenv("QUBEX_CONFIGURATION_MODE", "ge-ef-cr")
     config = ExecutionConfig(

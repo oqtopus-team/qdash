@@ -106,7 +106,6 @@ def one_qubit(
     steps: list[ExecutionStep] = [
         OneQubit(
             step_id="one_qubit_check",
-            execution_mode="parallel_by_round",
             batch=batched,
             tasks=[
                 # Apply the starting configuration before the readout search.
@@ -267,7 +266,6 @@ def one_qubit(
             FilterByStatus(),  # Only proceed with successful qubits
             OneQubit(
                 step_id="one_qubit_fine_tune",
-                execution_mode="parallel_by_round",
                 batch=batched,
                 tasks=fine_tasks,
             ),

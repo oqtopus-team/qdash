@@ -116,7 +116,6 @@ def coherence_check(
                     },
                 ),
             ],
-            execution_mode="parallel_by_round",
             continue_on_failure=True,
         ),
     ]

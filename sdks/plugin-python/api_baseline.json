@@ -3435,19 +3435,19 @@
           "position": 10,
           "required": false
         },
-        "schedulers": {
-          "default_present": true,
-          "init": true,
-          "kw_only": false,
-          "position": 7,
-          "required": false
-        },
         "sdk_api_version": {
           "default_present": false,
           "init": true,
           "kw_only": false,
           "position": 3,
           "required": true
+        },
+        "target_planners": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 7,
+          "required": false
         },
         "tasks": {
           "default_present": true,

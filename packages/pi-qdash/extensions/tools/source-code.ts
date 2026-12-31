@@ -166,7 +166,7 @@ export function registerSourceCodeTools(pi: Pick<ExtensionAPI, "registerTool">, 
       query: Type.String({ description: "Literal text to find, at most 200 characters." }),
       root: Type.Optional(Type.String({ description: "Source root such as qdash or qubex; all roots when omitted." })),
       pathPrefix: Type.Optional(
-        Type.String({ description: "Directory or file inside the root to search, such as workflow/engine." }),
+        Type.String({ description: "Directory or file inside the root to search, such as workflow/execution." }),
       ),
       mode: Type.Optional(
         Type.Union([Type.Literal("content"), Type.Literal("path")], {
@@ -209,7 +209,7 @@ export function registerSourceCodeTools(pi: Pick<ExtensionAPI, "registerTool">, 
     description: "Read numbered lines of a QDash or dependency source file, read-only, up to 400 lines per call.",
     promptSnippet: "Read the code at a traceback frame or search hit",
     promptGuidelines: [
-      "Pass a path as a traceback prints it (for example /app/qdash/workflow/engine/x.py) without root, or a path inside a root with root.",
+      "Pass a path as a traceback prints it (for example /app/qdash/workflow/execution/x.py) without root, or a path inside a root with root.",
       "Read a window around the line you need with startLine and endLine; cite code as root:path:line.",
     ],
     parameters: Type.Object({

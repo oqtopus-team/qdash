@@ -13,7 +13,7 @@ from qdash.plugin_sdk import (
     HookSpec,
     PluginCompatibilityError,
     PluginSpec,
-    SchedulerSpec,
+    TargetPlannerSpec,
     TaskSpec,
 )
 
@@ -36,7 +36,7 @@ def test_full_spec_keeps_its_specs() -> None:
         manifest=BackendManifest(name="my_lab", sdk_api_version="1.0.0"),
         task_modules=("my_lab.tasks", "my_lab.extra_tasks"),
     )
-    scheduler = SchedulerSpec(name="my-lab-1q", target="my_lab.scheduling:Scheduler")
+    planner = TargetPlannerSpec(name="my-lab-cr", target="my_lab.planning:Planner")
     hook = HookSpec(name="notify", target="my_lab.hooks:notify", events=("run.done",))
     tasks = TaskSpec(backend="qubex", modules=("my_lab.qubex_tasks",))
 
@@ -44,13 +44,13 @@ def test_full_spec_keeps_its_specs() -> None:
         description="Lab backend",
         backends=(backend,),
         tasks=(tasks,),
-        schedulers=(scheduler,),
+        target_planners=(planner,),
         hooks=(hook,),
     )
 
     assert spec.backends == (backend,)
     assert spec.tasks == (tasks,)
-    assert spec.schedulers == (scheduler,)
+    assert spec.target_planners == (planner,)
     assert spec.hooks == (hook,)
     assert spec.description == "Lab backend"
 
@@ -91,8 +91,8 @@ def test_spec_rejects_a_list_of_specs() -> None:
 
 def test_spec_rejects_a_spec_of_another_type() -> None:
     hook = HookSpec(name="notify", target="my_lab.hooks:notify")
-    with pytest.raises(TypeError, match="scheduler plugins must be a tuple"):
-        _spec(schedulers=(hook,))
+    with pytest.raises(TypeError, match="target planners must be a tuple"):
+        _spec(target_planners=(hook,))
 
 
 @pytest.mark.parametrize(
@@ -107,12 +107,12 @@ def test_spec_rejects_a_spec_of_another_type() -> None:
             "backend",
         ),
         (
-            "schedulers",
+            "target_planners",
             (
-                SchedulerSpec(name="my-lab-1q", target="a.b:C"),
-                SchedulerSpec(name="my-lab-1q", target="a.b:D"),
+                TargetPlannerSpec(name="my-lab-cr", target="a.b:C"),
+                TargetPlannerSpec(name="my-lab-cr", target="a.b:D"),
             ),
-            "scheduler plugin",
+            "target planner",
         ),
         (
             "hooks",
@@ -183,14 +183,14 @@ def test_backend_rejects_a_task_module_list() -> None:
 
 
 @pytest.mark.parametrize("name", ["", "My-lab", "my--lab", "-lab", None])
-def test_scheduler_rejects_a_malformed_name(name: object) -> None:
-    with pytest.raises(ValueError, match="scheduler plugin name"):
-        SchedulerSpec(name=name, target="a.b:C")  # ty: ignore[invalid-argument-type]
+def test_target_planner_rejects_a_malformed_name(name: object) -> None:
+    with pytest.raises(ValueError, match="target planner name"):
+        TargetPlannerSpec(name=name, target="a.b:C")  # ty: ignore[invalid-argument-type]
 
 
-def test_scheduler_rejects_a_malformed_target() -> None:
+def test_target_planner_rejects_a_malformed_target() -> None:
     with pytest.raises(ValueError, match="malformed"):
-        SchedulerSpec(name="my-lab-1q", target="my_lab.scheduling")
+        TargetPlannerSpec(name="my-lab-cr", target="my_lab.planning")
 
 
 @pytest.mark.parametrize("name", ["", "Notify", "notify slack", None])

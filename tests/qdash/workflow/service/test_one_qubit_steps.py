@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from qdash.workflow.service.results import OneQubitResult
 
 
-def test_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
+def test_hardware_mode_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
     from qdash.workflow.service.steps.sequence import StepContext
     from qdash.workflow.service.targets import QubitTargets
 
@@ -43,7 +43,7 @@ def test_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
     step = OneQubit(
         step_id="simple_tasks",
         tasks=[TaskCall(name="Configure", on_failure="stop"), TaskCall(name="CheckRabi")],
-        execution_mode="parallel_by_mux",
+        execution_mode="simultaneous_spectroscopy",
         continue_on_failure=True,
     )
 
@@ -57,7 +57,7 @@ def test_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
     assert [call.on_failure for call in calls[0].plan.calls] == ["stop", None]
 
 
-def test_default_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
+def test_hardware_mode_qubit_targets_keep_their_order(monkeypatch) -> None:
     from qdash.workflow.service.steps.sequence import StepContext
     from qdash.workflow.service.targets import QubitTargets
 
@@ -85,7 +85,7 @@ def test_default_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> 
         flow_name="one_qubit",
         note={},
     )
-    step = OneQubit(execution_mode="parallel_by_round", tasks=[TaskCall(name="CheckRabi")])
+    step = OneQubit(execution_mode="simultaneous_spectroscopy", tasks=[TaskCall(name="CheckRabi")])
 
     step.execute(cast("CalibrationRuntime", session), QubitTargets(["2", "5"]), StepContext())
 
@@ -96,9 +96,7 @@ def test_default_one_qubit_qubit_targets_use_scheduled_strategy(monkeypatch) -> 
 
 
 @pytest.mark.parametrize("successful_qids", [[], ["1"]])
-def test_second_one_qubit_step_runs_on_the_filtered_candidates(
-    monkeypatch, successful_qids
-) -> None:
+def test_a_hardware_mode_step_runs_on_the_filtered_candidates(monkeypatch, successful_qids) -> None:
     from unittest.mock import MagicMock
 
     from qdash.workflow.service.results import OneQubitResult, QubitCalibData
@@ -117,7 +115,11 @@ def test_second_one_qubit_step_runs_on_the_filtered_candidates(
     # Without step, the filter reads the latest one-qubit result.
     ctx = FilterByStatus().execute(session, targets, ctx)
     execute = MagicMock(return_value={})
-    step = OneQubit(step_id="one_qubit_fine_tune", tasks=[TaskCall(name="CheckRabi")])
+    step = OneQubit(
+        step_id="one_qubit_fine_tune",
+        tasks=[TaskCall(name="CheckRabi")],
+        execution_mode="simultaneous_spectroscopy",
+    )
     monkeypatch.setattr(step, "_execute_scheduled", execute)
 
     step.execute(session, targets, ctx)

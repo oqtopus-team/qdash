@@ -8,9 +8,9 @@ import numpy as np
 import pytest
 
 from qdash.workflow.core.crosstalk import ActiveSet, NoCrosstalk
-from qdash.workflow.core.engine import Engine
-from qdash.workflow.core.model import Batch, TaskRun
-from qdash.workflow.core.state import ParamStore
+from qdash.workflow.core.operation import Batch, TaskRun
+from qdash.workflow.core.parameters import ParamStore
+from qdash.workflow.core.scheduler import Scheduler
 
 from ._sim_crosstalk import CrosstalkBudget, DistanceRule
 from .helpers import line_adjacency, line_device, op, profile
@@ -84,7 +84,7 @@ def test_additive_budget_respects_intentional_couplings():
 
 def test_engine_reports_crosstalk_rejections():
     device = line_device(8, mux_size=1)
-    engine = Engine(device, profile(), crosstalk=distance_model())
+    engine = Scheduler(device, profile(), crosstalk=distance_model())
     cr, near = op("cr", ["0-1"], task="CR"), op("near", ["3"])
     engine.submit([cr, near])
     engine.admit(Batch("b1", (cr,)), 0.0)

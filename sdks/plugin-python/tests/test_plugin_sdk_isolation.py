@@ -150,7 +150,7 @@ print(json.dumps({
                 task_catalog="isolated.catalog:CATALOG",
             ),
         ),
-        schedulers=(sdk.SchedulerSpec(name="isolated-1q", target="isolated.s:S"),),
+        target_planners=(sdk.TargetPlannerSpec(name="isolated-1q", target="isolated.s:S"),),
         hooks=(sdk.HookSpec(name="isolated-hook", target="isolated.h:hook"),),
     ).id,
     "event": sdk.TaskFailedEvent(task_name="CheckT1", qid="0", error="boom").event_type,

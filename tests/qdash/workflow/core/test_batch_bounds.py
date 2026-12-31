@@ -11,9 +11,10 @@ from __future__ import annotations
 import pytest
 
 from qdash.plugin_sdk import BatchCapability, WiringIR
-from qdash.workflow.core import BatchPolicy, Engine, HardwareProfile
-from qdash.workflow.core.engine import OpOutcome
-from qdash.workflow.core.model import CHIP_SCOPE, Claim, Device, TaskRun
+from qdash.workflow.core import BatchPolicy, HardwareProfile, Scheduler
+from qdash.workflow.core.operation import Device, TaskRun
+from qdash.workflow.core.resources import CHIP_SCOPE, Claim
+from qdash.workflow.core.scheduler import OpOutcome
 
 from .helpers import op
 
@@ -40,7 +41,7 @@ FEEDLINE = WiringIR(
 
 def _calls(device: Device, ops: list[TaskRun], *, max_batch_size: int = 64) -> list[list[str]]:
     """Run ``ops``; each hardware call's op ids, in dispatch order."""
-    engine = Engine(device, HardwareProfile("batching", max_batch_size=max_batch_size))
+    engine = Scheduler(device, HardwareProfile("batching", max_batch_size=max_batch_size))
     engine.submit(ops, 0.0)
     calls: list[list[str]] = []
     now, done = 0.0, 0
@@ -101,7 +102,7 @@ def test_a_feedline_s_qubits_share_one_call_and_wait_for_each_other_alone() -> N
     assert _calls(device, together) == [["t@0", "t@1", "t@2"]]
 
     alone = [op(f"t@{q}", [q], fusable=False) for q in ("0", "1", "2")]
-    engine = Engine(device, HardwareProfile("batching", max_batch_size=64))
+    engine = Scheduler(device, HardwareProfile("batching", max_batch_size=64))
     engine.submit(alone, 0.0)
     first = engine.dispatch(BatchPolicy(), 0.0, max_batches=8)
     # Qubits 0 and 1 share the feedline input; qubit 2 runs beside qubit 0.
@@ -144,7 +145,7 @@ def test_each_kind_keeps_the_backend_s_own_bound_whatever_the_plan_allows() -> N
     assert profile.max_batch_for(qubit) == 1
     assert profile.max_batch_for(coupling) == 8
     ops = [op(f"t@{q}", [q], batch_hint="b", max_batch_size=64) for q in ("0", "2")]
-    engine = Engine(MUXED, profile)
+    engine = Scheduler(MUXED, profile)
     engine.submit(ops, 0.0)
     batches = engine.dispatch(BatchPolicy(), 0.0, max_batches=8)
     assert [sorted(o.op_id for o in batch.ops) for batch in batches] == [["t@0"], ["t@2"]]

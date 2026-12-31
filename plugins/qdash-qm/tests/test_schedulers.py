@@ -10,7 +10,7 @@ from typing import Any
 import pytest
 
 from qdash.plugin_sdk import ExcludedTarget, TargetPlanRequest, TopologyView, WiringIR
-from qdash.workflow.engine.graph import run_target_planner, validate_target_plan
+from qdash.workflow.planning.graph import run_target_planner, validate_target_plan
 from qdash_qm.backend import QMBackend, adapter
 from qdash_qm.plugin import PLUGIN
 from qdash_qm.schedulers import QMTargetPlanner
@@ -154,7 +154,7 @@ def test_the_qm_backend_plans_with_it_by_default() -> None:
 
 
 def test_the_plugin_spec_registers_it_by_name() -> None:
-    [scheduler] = PLUGIN.schedulers
+    [scheduler] = PLUGIN.target_planners
     module, _, attribute = scheduler.target.partition(":")
 
     assert scheduler.name == QMTargetPlanner.name == "qm-cluster"
@@ -187,7 +187,7 @@ def test_malformed_couplings_are_left_out_and_the_rest_runs() -> None:
 
 
 def test_the_spec_declares_a_target_planner() -> None:
-    assert [scheduler.kind for scheduler in PLUGIN.schedulers] == ["target_planner"]
+    assert [planner.name for planner in PLUGIN.target_planners] == ["qm-cluster"]
 
 
 def test_the_backend_imports_the_planner_only_when_asked() -> None:
@@ -212,7 +212,7 @@ def test_a_non_ascii_digit_is_no_qubit_id() -> None:
 
 def test_a_qm_spec_lowers_and_previews_with_the_backend_s_planner() -> None:
     from qdash.datamodel.calibration_spec import CalibrationSpec
-    from qdash.workflow.engine.graph import (
+    from qdash.workflow.planning.graph import (
         CalibrationSegment,
         PlanningContext,
         lower_calibration_spec,

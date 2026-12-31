@@ -18,7 +18,6 @@ from qdash_qubex_emulator.device import (
     EMULATOR_READOUT_FREQUENCIES,
     emulator_device_value,
 )
-from qdash_qubex_emulator.templates.qubex_emulator import QUBEX_EMULATOR_CALIBRATION_TASKS
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
 
 if TYPE_CHECKING:
@@ -67,7 +66,7 @@ def emulator_deployment(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iter
     from qdash.api.main import app
     from qdash.api.services.chip import ChipConfigSetup
     from qdash.workflow import paths as workflow_paths
-    from qdash.workflow.engine import prefect_tasks
+    from qdash.workflow.execution import prefect_tasks
     from qdash_qubex.config import paths as qubex_paths
 
     config_root = tmp_path / "qubex-config"
@@ -211,53 +210,6 @@ def test_qubex_fits_never_open_a_browser_during_tests(monkeypatch: pytest.Monkey
     assert opened == []
 
 
-class _RecordingStageSession:
-    """The parts of CalibrationRuntime the scheduled one-qubit strategy reads."""
-
-    def __init__(self) -> None:
-        self.username = USERNAME
-        self.chip_id = CHIP_ID
-        self.backend_name = "qubex_emulator"
-        self.project_id = PROJECT_ID
-        self.execution_id = "exec-1"
-        self.default_run_parameters: dict[str, Any] = {}
-        self.task_parameters: dict[str, Any] = {}
-        self.tags: list[str] = []
-        self.flow_name = "qubex_emulator_calibration"
-        self.note = None
-        self.stage_results: dict[str, Any] = {}
-
-    def worker_spec(self) -> Any:
-        from qdash.common.mux_mapping import MuxMappingSnapshot
-        from qdash.workflow.service._internal.settings import (
-            RuntimeSettings,
-            WorkerLease,
-            WorkerSpec,
-        )
-
-        return WorkerSpec(
-            settings=RuntimeSettings(
-                username=USERNAME,
-                chip_id=CHIP_ID,
-                project_id=PROJECT_ID,
-                backend_name="qubex_emulator",
-            ).for_worker(),
-            lease=WorkerLease(execution_id=self.execution_id),
-            # Pinned from the owner, as CalibrationRuntime.worker_spec does.
-            mux_mapping=MuxMappingSnapshot.of(self.mux_mapping),
-        )
-
-    @property
-    def mux_mapping(self) -> Any:
-        """The created chip's topology mapping, resolved as CalibrationRuntime does."""
-        from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
-
-        return resolve_chip_mux_mapping(self.project_id, self.chip_id)
-
-    def record_stage_result(self, stage_name: str, result: dict[str, Any]) -> None:
-        self.stage_results[stage_name] = result
-
-
 def _template_run(monkeypatch: pytest.MonkeyPatch, **params: Any) -> tuple[Any, Any]:
     """The targets and the single step the Qubex Emulator Calibration template builds."""
     from qdash_qubex_emulator.templates import qubex_emulator
@@ -307,8 +259,7 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
     every selected MUX in one Box A stage as its own parallel group, with the MUX's qubits in
     order inside the group, exactly as it would for a hardware chip with that wiring.
     """
-    from qdash.workflow.engine import OneQubitScheduler
-    from qdash.workflow.service.steps.sequence import StepContext
+    from qdash.workflow.execution import OneQubitScheduler
     from qdash_qubex.config.paths import get_qubex_paths
 
     _create_emulator_chip(test_client)
@@ -330,28 +281,3 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
     assert stage.box_type == "A"
     assert stage.mux_ids == set(expected_muxes)
     assert stage.parallel_groups == expected_groups
-
-    # Executing the step hands exactly those MUX groups to the parallel MUX runner.
-    calls: list[list[list[str]]] = []
-
-    def _record_mux_run(
-        mux_groups: list[list[str]], plan: Any, worker: Any, **_: Any
-    ) -> dict[str, Any]:
-        calls.append(mux_groups)
-        assert plan.task_names() == [call.name for call in QUBEX_EMULATOR_CALIBRATION_TASKS]
-        assert plan.step_id == "calibration"
-        assert worker.settings.backend_name == "qubex_emulator"
-        return {qid: {"status": "success"} for group in mux_groups for qid in group}
-
-    monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
-        _record_mux_run,
-    )
-    session = _RecordingStageSession()
-    ctx = step.execute(session, targets, StepContext())
-
-    assert calls == [expected_groups]
-    assert list(session.stage_results) == ["1q_parallel_by_mux"]
-    assert sorted(ctx.step_results["calibration"].successful_qids(), key=int) == [
-        qid for group in expected_groups for qid in group
-    ]

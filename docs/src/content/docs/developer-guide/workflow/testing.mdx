@@ -10,7 +10,9 @@ Workflow tests use fake backends, in-memory repositories, and mocks instead of l
 | Change | Tests under `tests/qdash/workflow/` |
 | --- | --- |
 | Calibration task | `calibtasks/` |
-| Backend, task runner, scheduler | `engine/` |
+| Pure scheduler, resources, batch policy | `core/` |
+| Spec lowering, segment graph, target planners | `planning/` |
+| Session, batch runner, Dask executor, task runner, 1Q barrier scheduler | `execution/` |
 | Pipeline, runtime, service | `service/` |
 | Deployment and workers | Top-level tests and `worker/` |
 | Template | Matching `test_*_template.py` |
@@ -18,7 +20,7 @@ Workflow tests use fake backends, in-memory repositories, and mocks instead of l
 ## Run the Tests
 
 ```bash
-uv run pytest tests/qdash/workflow/engine/scheduler/test_cr_scheduler.py -v
+uv run pytest tests/qdash/workflow/core/ tests/qdash/workflow/planning/ -v
 mise exec -- ./scripts/ci.sh test-workflow
 ```
 

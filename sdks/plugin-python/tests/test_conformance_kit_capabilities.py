@@ -52,6 +52,29 @@ class CapableBackend(LabBackend):
     capabilities: ClassVar[tuple[BackendCapability, ...]] = (FluxTuning(),)
 
 
+@dataclass(frozen=True)
+class Thermometry(BackendCapability):
+    """A capability that needs the backend instance."""
+
+    backend: object
+
+
+class ExtendingBackend(CapableBackend):
+    """Adds an instance-bound capability to the ones its class declares."""
+
+    @override
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        return (*self.capabilities, Thermometry(self))
+
+
+class DroppingBackend(CapableBackend):
+    """Rebuilds its capabilities by hand and leaves out the one its class declares."""
+
+    @override
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        return (Thermometry(self),)
+
+
 class ListCapabilitiesBackend(LabBackend):
     @override
     def get_capabilities(self) -> Any:
@@ -112,7 +135,7 @@ def test_a_failing_metrics_resolver_is_rejected() -> None:
         assert_manifest_conforms(_manifest(explode))
 
 
-@pytest.mark.parametrize("backend", [LabBackend(), CapableBackend()])
+@pytest.mark.parametrize("backend", [LabBackend(), CapableBackend(), ExtendingBackend()])
 def test_a_backend_with_or_without_capabilities_conforms(backend: LabBackend) -> None:
     assert_backend_conforms(backend)
 
@@ -126,6 +149,10 @@ def test_a_backend_with_or_without_capabilities_conforms(backend: LabBackend) ->
         (ForeignCapabilityBackend(), "must return a tuple of BackendCapability"),
         (TruthyHasCapabilityBackend(), r"has_capability\(BackendCapability\) must return a bool"),
         (DenyingBackend(), "lists FluxTuning, but has_capability"),
+        (
+            DroppingBackend(),
+            "declares FluxTuning in its class capabilities, but get_capabilities.. leaves it out",
+        ),
     ],
 )
 def test_a_backend_breaking_the_capability_contract_is_rejected(

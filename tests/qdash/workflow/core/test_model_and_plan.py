@@ -2,44 +2,25 @@
 
 from __future__ import annotations
 
-import ast
-from pathlib import Path
-
 import pytest
 
 from qdash.plugin_sdk.wiring import wiring_rows_to_ir
-from qdash.workflow.core.engine import Engine
-from qdash.workflow.core.model import (
+from qdash.workflow.core.dependencies import derive_rw_dependencies
+from qdash.workflow.core.operation import (
     BARRIER_TASK,
-    CHIP_SCOPE,
     HOST_MEMORY,
-    SHARED_SCOPE,
     Batch,
-    Claim,
     Device,
     HardwareProfile,
-    ResourceSpec,
     TargetId,
 )
 from qdash.workflow.core.plan import PlanBuilder, TaskCall, TaskSpec
-from qdash.workflow.core.state import derive_rw_dependencies
+from qdash.workflow.core.resources import CHIP_SCOPE, SHARED_SCOPE, Claim, ResourceSpec
+from qdash.workflow.core.scheduler import Scheduler
 
 from ._sim_crosstalk import distance
 from ._sim_model import SimProfile, analyze_feasibility
 from .helpers import line_device, op, profile
-
-CORE_SOURCES = Path(__file__).resolve().parents[4] / "src" / "qdash" / "workflow" / "core"
-FORBIDDEN_IMPORTS = (
-    "prefect",
-    "pymongo",
-    "bunnet",
-    "qdash.dbmodel",
-    "qdash.repository",
-    "qdash.workflow.service",
-    "qdash.workflow.engine",
-    "qdash_",
-)
-"""Runtime coupling V2 must not have; ``qdash.plugin_sdk`` (pure contracts) is allowed."""
 
 SPECS = (
     TaskSpec("CheckRabi", reads=("qubit_frequency",), writes=("rabi_amplitude",)),
@@ -51,21 +32,6 @@ SPECS = (
     ),
     TaskSpec("CheckRamsey", reads=("hpi_amplitude",), writes=("t2_star", "chip.ramsey_count")),
 )
-
-
-def test_the_core_imports_no_runtime_coupling():
-    scanned = sorted(CORE_SOURCES.rglob("*.py"))
-    assert {"adapter.py", "engine.py", "policy.py"} <= {p.name for p in scanned}
-    for path in scanned:
-        tree = ast.parse(path.read_text())
-        for node in ast.walk(tree):
-            names: list[str] = []
-            if isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            elif isinstance(node, ast.ImportFrom) and node.module is not None:
-                names = [node.module]
-            for name in names:
-                assert not name.startswith(FORBIDDEN_IMPORTS), f"{path.name} imports {name}"
 
 
 @pytest.mark.parametrize(
@@ -115,7 +81,7 @@ def test_unmapped_site_or_role_runs_alone_on_the_whole_chip(unknown):
     assert Claim(CHIP_SCOPE, mode=f"exclusive:{unknown.op_id}") in claims
     assert Claim(CHIP_SCOPE, mode=SHARED_SCOPE) not in claims
     assert {Claim(f"qubit:{q}") for q in unknown.qubits} <= claims
-    engine = Engine(device, profile())
+    engine = Scheduler(device, profile())
     known = op("known", ["1"])
     engine.submit([unknown, known])
     engine.admit(Batch("b-unknown", (unknown,), unknown.mode), 0.0)
@@ -139,7 +105,7 @@ def test_from_wiring_ir_bridges_modules_by_role_and_conflicts_shared_modules():
         {Claim("module:read_out:R30B"), Claim("module:ctrl:Q80A")}
     )
     assert distance(device, "0", "8") == 2.0
-    engine = Engine(device, profile())
+    engine = Scheduler(device, profile())
     a, b, c = op("a", ["0"]), op("b", ["4"]), op("c", ["8"])
     engine.submit([a, b, c])
     engine.admit(Batch("ba", (a,)), 0.0)

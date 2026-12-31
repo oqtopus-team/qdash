@@ -8,9 +8,9 @@ hardware exclusion and the step cap hold together.
 from __future__ import annotations
 
 from qdash.plugin_sdk import WiringIR
-from qdash.workflow.core import BatchPolicy, Engine, HardwareProfile
-from qdash.workflow.core.engine import OpOutcome
-from qdash.workflow.core.model import Device
+from qdash.workflow.core import BatchPolicy, HardwareProfile, Scheduler
+from qdash.workflow.core.operation import Device
+from qdash.workflow.core.scheduler import OpOutcome
 
 from .helpers import op
 
@@ -26,14 +26,14 @@ def _device(shared: str) -> Device:
     return Device.from_wiring_ir(ir, QID_TO_MUX)
 
 
-def _claimed(engine: Engine, op_id: str) -> set[str]:
+def _claimed(engine: Scheduler, op_id: str) -> set[str]:
     """The resources op ``op_id`` claims."""
     state = engine.state(op_id)
     assert state is not None
     return {claim.resource for claim in state.info.claims}
 
 
-def _running_at_once(engine: Engine, count: int) -> list[set[str]]:
+def _running_at_once(engine: Scheduler, count: int) -> list[set[str]]:
     """Run ``count`` ops, never completing one before the engine stops admitting; each
     dispatch's admitted ops."""
     rounds: list[set[str]] = []
@@ -53,7 +53,7 @@ def _running_at_once(engine: Engine, count: int) -> list[set[str]]:
 def test_a_wiring_resource_named_like_a_step_cap_keeps_its_hardware_exclusion() -> None:
     device = _device("step-cap:cr")
     ops = [op(f"cr@{qid}", [qid], step="cr", fusable=False) for qid in ("0", "2", "4")]
-    engine = Engine(device, HardwareProfile("fake"), step_caps={"cr": 10})
+    engine = Scheduler(device, HardwareProfile("fake"), step_caps={"cr": 10})
     engine.submit(ops, 0.0)
 
     rounds = _running_at_once(engine, 3)
@@ -69,7 +69,7 @@ def test_a_wiring_resource_named_like_a_step_cap_keeps_its_hardware_exclusion() 
 def test_the_step_cap_holds_beside_a_wiring_resource_of_its_name() -> None:
     device = _device("step-cap:cr")
     ops = [op(f"cr@{qid}", [qid], step="cr", fusable=False) for qid in ("0", "4")]
-    engine = Engine(device, HardwareProfile("fake"), step_caps={"cr": 1})
+    engine = Scheduler(device, HardwareProfile("fake"), step_caps={"cr": 1})
     engine.submit(ops, 0.0)
 
     rounds = _running_at_once(engine, 2)
@@ -83,7 +83,7 @@ def test_the_step_cap_holds_beside_a_wiring_resource_of_its_name() -> None:
 
 
 def test_an_uncapped_step_claims_no_step_cap() -> None:
-    engine = Engine(_device("readout:shared"), HardwareProfile("fake"), step_caps={"cr": 1})
+    engine = Scheduler(_device("readout:shared"), HardwareProfile("fake"), step_caps={"cr": 1})
     other = op("amp@0", ["0"], step="amp")
     engine.submit([other], 0.0)
 

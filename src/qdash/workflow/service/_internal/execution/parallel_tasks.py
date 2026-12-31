@@ -28,8 +28,8 @@ from prefect import get_run_logger, task
 
 # Runtime imports: Prefect resolves the annotations of the flows defined here.
 from qdash.datamodel.task_call import StepCalls  # noqa: TC001
-from qdash.workflow.engine import execution_fence
-from qdash.workflow.engine.prefect_tasks import CACHE_POLICY_NO_CACHE
+from qdash.workflow.execution import execution_fence
+from qdash.workflow.execution.prefect_tasks import CACHE_POLICY_NO_CACHE
 from qdash.workflow.service._internal.execution.call_errors import (
     aborts_batch_retry,
     is_lost_worker,

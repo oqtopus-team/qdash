@@ -9,7 +9,7 @@ from typing import Any, get_type_hints
 
 import pytest
 
-from qdash.workflow.engine.task_parameters import ResolvedTaskInstanceParams
+from qdash.workflow.planning.task_parameters import ResolvedTaskInstanceParams
 from qdash.workflow.service._internal.types import (
     CalibrationPlanDict,
     FailedCallResultDict,

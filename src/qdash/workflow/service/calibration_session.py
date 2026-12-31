@@ -43,7 +43,7 @@ from typing import TYPE_CHECKING, Any, cast
 from typing_extensions import override
 
 from qdash.calibration import CalibrationResult, CalibrationValidation
-from qdash.workflow.engine.task_parameters import normalize_default_run_parameters
+from qdash.workflow.planning.task_parameters import normalize_default_run_parameters
 from qdash.workflow.service.context import CalibContext
 
 if TYPE_CHECKING:
@@ -198,7 +198,7 @@ class CalibrationSession:
                 replace them. Omitted, they are the qubits or pairs the first step's
                 ``rounds`` name.
             steps: Steps from :mod:`qdash.calibration` (or their spec mappings), run in
-                order on Workflow Core V2. Runtime steps, custom ``Step`` subclasses
+                order on the scheduler. Runtime steps, custom ``Step`` subclasses
                 included, have no spec and are refused.
             default_run_parameters: Run values every task call starts from, plain or as
                 sweeps. When omitted, the saved flow's defaults apply.
@@ -217,7 +217,7 @@ class CalibrationSession:
             ``step_id``, and each transform step's recorded outcome under
             ``details["transforms"]``.
 
-        The steps run on Workflow Core V2 (see
+        The steps run on the scheduler (see
         :mod:`qdash.workflow.service._internal.execution.spec_runner`), which accepts
         only steps a calibration spec can express: built-in step definitions or spec
         mappings, never a custom ``Step`` subclass.

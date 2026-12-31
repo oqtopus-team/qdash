@@ -72,7 +72,7 @@ from qdash.common.plugins import discover_plugins, emit_event
 from qdash.plugin_sdk import BackendManifest
 from qdash.workflow.backends.registry import available_backends
 from qdash.workflow.calibtasks.loader import backend_tasks
-from qdash.workflow.engine.scheduler.registry import list_target_planners
+from qdash.workflow.planning.registry import list_target_planners
 from qdash.plugin_sdk import TaskFailedEvent
 
 explicit = get_backend_manifest("custom_lab")

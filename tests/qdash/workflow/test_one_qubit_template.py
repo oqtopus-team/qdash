@@ -299,7 +299,7 @@ def test_fine_one_names_every_call_after_its_round(monkeypatch) -> None:
 @pytest.mark.parametrize("check_only", [False, True])
 def test_batch_runs_every_call_of_both_stages_natively_batched(monkeypatch, check_only) -> None:
     from qdash.calibration import OneQubit
-    from qdash.workflow.core.adapter import task_spec_from_base_task
+    from qdash.workflow.planning.lowering import task_spec_from_base_task
     from qdash_qubex.tasks.registry import ALL_TASKS
 
     install_fake_session(monkeypatch, one_qubit_module, FakeSession)

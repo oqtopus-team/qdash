@@ -29,7 +29,7 @@ from qdash.plugin_sdk import (
     BackendManifest,
     BackendSpec,
     PluginSpec,
-    SchedulerSpec,
+    TargetPlannerSpec,
     TaskSpec,
 )
 
@@ -46,7 +46,7 @@ from qdash.plugin_sdk import (
     BackendManifest,
     HookSpec,
     PluginSpec,
-    SchedulerSpec,
+    TargetPlannerSpec,
 )
 
 HEALTHY = PluginSpec(
@@ -62,8 +62,8 @@ HEALTHY = PluginSpec(
             task_modules=("qdash_test_diagnostics_plugin.tasks",),
         ),
     ),
-    schedulers=(
-        SchedulerSpec(
+    target_planners=(
+        TargetPlannerSpec(
             name="lab-one-1q", target="qdash_test_diagnostics_plugin.scheduling:Scheduler"
         ),
     ),
@@ -151,7 +151,7 @@ def test_list_prints_the_plugin_setup(capsys: pytest.CaptureFixture[str]) -> Non
     assert "default backend: lab_one" in out
     assert f"lab-one 0.1.0 (Lab One), SDK API {PLUGIN_SDK_API_VERSION}" in out
     assert f"origin: qdash.plugins entry point '{PACKAGE}.specs:HEALTHY'" in out
-    assert "schedulers: lab-one-1q" in out
+    assert "target planners: lab-one-1q" in out
     assert "hooks: notify" in out
 
 
@@ -229,7 +229,7 @@ def test_doctor_reports_names_two_plugins_share(capsys: pytest.CaptureFixture[st
             version="1",
             sdk_api_version=PLUGIN_SDK_API_VERSION,
             backends=(BackendSpec(name="lab_one", adapter="a.b:C"),),
-            schedulers=(SchedulerSpec(name="lab-one-1q", target="a.b:S"),),
+            target_planners=(TargetPlannerSpec(name="lab-one-1q", target="a.b:S"),),
         )
     )
 
@@ -251,7 +251,7 @@ def test_doctor_reports_a_plugin_claiming_the_built_in_planner(
             name="Greedy",
             version="1",
             sdk_api_version=PLUGIN_SDK_API_VERSION,
-            schedulers=(SchedulerSpec(name="identity", target="a.b:S"),),
+            target_planners=(TargetPlannerSpec(name="identity", target="a.b:S"),),
         )
     )
 

@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 from qdash.plugin_sdk import SessionModeCapability
 from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import backend_class
-from qdash.workflow.engine.task_parameters import (
+from qdash.workflow.planning.task_parameters import (
     UPDATE_CALIBRATION_PARAMETERS,
     normalize_default_run_parameters,
 )
@@ -167,7 +167,7 @@ def run_spec_calibration_with_runtime(
     approved_plan: ApprovedPlanCheck | None = None,
     options: SpecRunOptions | None = None,
 ) -> tuple[StepResultsDict, CalibrationRuntime]:
-    """Run ``spec`` on Workflow Core V2 under one owner runtime, applying the run's target
+    """Run ``spec`` on the scheduler under one owner runtime, applying the run's target
     override, and return the results with the runtime that ran it.
 
     ``steps`` are the runtime steps built from ``spec``. Selected pairs replace the initial

@@ -7,18 +7,19 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from qdash.workflow.core.engine import OpOutcome
-from qdash.workflow.core.model import Claim, Device, ResourceSpec, TaskRun
+from qdash.workflow.core.operation import Device, TaskRun
 from qdash.workflow.core.policy import fused
+from qdash.workflow.core.resources import Claim, ResourceSpec
+from qdash.workflow.core.scheduler import OpOutcome
 
 from ._sim_model import SimProfile
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from qdash.workflow.core.engine import Engine
-    from qdash.workflow.core.model import Batch, ParamKey
+    from qdash.workflow.core.operation import Batch, ParamKey
     from qdash.workflow.core.policy import Context
+    from qdash.workflow.core.scheduler import Scheduler
 
 
 def line_adjacency(n: int) -> dict[str, frozenset[str]]:
@@ -80,7 +81,7 @@ def op(
 
 
 def complete(
-    engine: Engine,
+    engine: Scheduler,
     batch: Batch,
     now: float,
     outputs: Mapping[str, Mapping[ParamKey, Any]] | None = None,

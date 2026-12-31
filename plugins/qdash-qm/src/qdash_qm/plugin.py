@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Final
 
-from qdash.plugin_sdk import BackendSpec, PluginSpec, SchedulerSpec
+from qdash.plugin_sdk import BackendSpec, PluginSpec, TargetPlannerSpec
 from qdash_qm.manifest import MANIFEST
 
 __all__ = ["PLUGIN", "REQUIRED_SDK_API_VERSION"]
@@ -40,6 +40,8 @@ PLUGIN: Final = PluginSpec(
             task_catalog="qdash_qm.tasks:TASK_CATALOG",
         ),
     ),
-    # The Workflow Core V2 target planner, imported only when a step asks for it.
-    schedulers=(SchedulerSpec(name="qm-cluster", target="qdash_qm.schedulers:QMTargetPlanner"),),
+    # The target planner, imported only when a step asks for it.
+    target_planners=(
+        TargetPlannerSpec(name="qm-cluster", target="qdash_qm.schedulers:QMTargetPlanner"),
+    ),
 )

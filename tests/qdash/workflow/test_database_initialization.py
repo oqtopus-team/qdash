@@ -24,8 +24,8 @@ from qdash.repository.inmemory import (
     InMemoryExecutionRepository,
 )
 from qdash.workflow import CalibrationSession, generate_execution_id, resolve_calib_context
-from qdash.workflow.engine import ExecutionConfig, ExecutionRunner
-from qdash.workflow.engine.execution import ExecutionRecord
+from qdash.workflow.execution import ExecutionConfig, ExecutionRunner
+from qdash.workflow.execution.record import ExecutionRecord
 from qdash.workflow.service._internal import lifecycle
 from qdash.workflow.service._internal.runtime import runtime
 from qdash.workflow.service.context import CalibContextResolver
@@ -54,7 +54,7 @@ repository_initialize.initialize_repository = _forbidden
 
 _IN_MEMORY_LIFECYCLE = """
 from qdash.repository.inmemory import InMemoryExecutionRepository
-from qdash.workflow.engine.execution import ExecutionRecord
+from qdash.workflow.execution.record import ExecutionRecord
 
 repository = InMemoryExecutionRepository()
 record = ExecutionRecord.create(
@@ -97,10 +97,10 @@ def test_importing_the_workflow_never_connects() -> None:
     modules = _workflow_modules()
     assert {
         "qdash.workflow",
-        "qdash.workflow.engine",
-        "qdash.workflow.engine.execution",
-        "qdash.workflow.engine.execution.record",
-        "qdash.workflow.engine.prefect_tasks",
+        "qdash.workflow.execution",
+        "qdash.workflow.execution.record",
+        "qdash.workflow.execution.record.record",
+        "qdash.workflow.execution.prefect_tasks",
     } <= set(modules)
 
     _run_in_production(

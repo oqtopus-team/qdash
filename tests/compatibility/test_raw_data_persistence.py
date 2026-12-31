@@ -24,9 +24,9 @@ from qdash.plugin_sdk import (
     Unit,
 )
 from qdash.repository import FilesystemCalibDataSaver
-from qdash.workflow.engine.task.runner import TaskRunner
-from qdash.workflow.engine.task.state.state import TaskState
-from qdash.workflow.engine.task.types import PostprocessValidationError, TaskExecutionError
+from qdash.workflow.execution.task.runner import TaskRunner
+from qdash.workflow.execution.task.state.state import TaskState
+from qdash.workflow.execution.task.types import PostprocessValidationError, TaskExecutionError
 from tests.compatibility.conftest import HEALTHY, FrozenEnv
 from tests.compatibility.test_plugin_compatibility import (
     STORED,

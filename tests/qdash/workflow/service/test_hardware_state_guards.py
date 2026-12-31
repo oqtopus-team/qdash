@@ -280,7 +280,7 @@ def test_a_dask_worker_that_dies_mid_task_is_not_replayed(
 def test_a_batch_whose_results_cannot_be_saved_is_never_measured_again() -> None:
     from types import SimpleNamespace
 
-    from qdash.workflow.engine import prefect_tasks
+    from qdash.workflow.execution import prefect_tasks
 
     measured: list[list[str]] = []
 
@@ -322,8 +322,8 @@ def _history_failing_task_runner(saved: list[str], fail_on: str) -> Any:
 
     from pymongo.errors import AutoReconnect
 
-    from qdash.workflow.engine.task.outcomes import TaskOutcomeRecorder
-    from qdash.workflow.engine.task.runner import TaskRunner
+    from qdash.workflow.execution.task.outcomes import TaskOutcomeRecorder
+    from qdash.workflow.execution.task.runner import TaskRunner
 
     def save(task: Any, _model: Any) -> None:
         saved.append(task.qid)
@@ -361,7 +361,7 @@ def test_a_terminal_history_failure_after_the_batch_measured_is_not_retried() ->
     from typing_extensions import override
 
     from qdash.plugin_sdk import BatchRunner, RunResult
-    from qdash.workflow.engine.task.types import TaskPersistenceError
+    from qdash.workflow.execution.task.types import TaskPersistenceError
 
     measured: list[list[str]] = []
     saved: list[str] = []

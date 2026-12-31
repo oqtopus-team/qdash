@@ -30,7 +30,7 @@ from typing_extensions import override
 from qdash.common.execution_resources import ExecutionResourceScope
 from qdash.common.infrastructure.config_github import config_github_settings, configured_branch
 from qdash.common.mux_mapping import MuxMappingSnapshot  # noqa: TC001 - pydantic field type
-from qdash.workflow.engine.task_parameters import (
+from qdash.workflow.planning.task_parameters import (
     normalize_default_run_parameters,
     normalize_task_parameters,
 )

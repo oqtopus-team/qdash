@@ -507,7 +507,7 @@ task_test_workflow() {
 }
 
 task_test_repository() {
-  run uv run pytest tests/qdash/workflow/engine/repository/ -v
+  run uv run pytest tests/qdash/workflow/execution/repository/ -v
 }
 
 task_test_compatibility() {

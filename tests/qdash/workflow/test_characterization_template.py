@@ -303,7 +303,7 @@ def test_characterization_calls_carry_their_acquisition_settings() -> None:
 
 def test_characterization_task_parameters_match_task_specs() -> None:
     from qdash.workflow.calibtasks import backend_tasks, generate_task_instances
-    from qdash.workflow.engine.task_parameters import (
+    from qdash.workflow.planning.task_parameters import (
         normalize_task_settings,
         validate_task_settings,
     )

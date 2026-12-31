@@ -27,7 +27,7 @@ from qdash.datamodel.task_settings import (
     TaskParametersDict,
     resolve_update_calibration_parameters_alias,
 )
-from qdash.workflow.engine.task_parameters import (
+from qdash.workflow.planning.task_parameters import (
     UPDATE_CALIBRATION_PARAMETERS,
     merge_task_parameters,
     normalize_task_parameters,

@@ -12,14 +12,10 @@ import pytest
 from qdash.plugin_sdk import (
     OutputParameterSpec,
 )
-from qdash.workflow.core import (
-    Engine,
-    TaskCall,
-    plan_from_calls,
-    task_spec_from_base_task,
-)
-from qdash.workflow.core.engine import UNSUCCESSFUL
-from qdash.workflow.core.model import Batch
+from qdash.workflow.core import Scheduler, TaskCall
+from qdash.workflow.core.operation import Batch
+from qdash.workflow.core.scheduler import UNSUCCESSFUL
+from qdash.workflow.planning import plan_from_calls, task_spec_from_base_task
 
 from .fakes import CW, FREQ, REGISTRY, CheckFreq, Publishing
 from .helpers import complete, line_device, op, profile
@@ -29,13 +25,13 @@ if TYPE_CHECKING:
 
     from qdash.plugin_sdk import BaseTask
     from qdash.workflow.core import TaskRun
-    from qdash.workflow.core.model import ParamKey
+    from qdash.workflow.core.operation import ParamKey
 
 
 X = ("0", "x")
 
 
-def run(engine: Engine, task: TaskRun, outputs: Mapping[ParamKey, Any]) -> None:
+def run(engine: Scheduler, task: TaskRun, outputs: Mapping[ParamKey, Any]) -> None:
     """Admit ``task`` alone and complete it, publishing ``outputs``."""
     batch = Batch(f"b-{task.op_id}", (task,), task.mode)
     engine.admit(batch, 0.0)
@@ -43,7 +39,7 @@ def run(engine: Engine, task: TaskRun, outputs: Mapping[ParamKey, Any]) -> None:
 
 
 def test_b1_a_dependent_of_an_unstored_result_is_skipped_too():
-    engine = Engine(line_device(2, mux_size=1), profile())
+    engine = Scheduler(line_device(2, mux_size=1), profile())
     writer = op("w", ["0"], writes=[X], on_failure="continue")
     engine.submit([writer, op("r", ["0"], reads=[X])])
     run(engine, writer, {X: math.nan})
@@ -55,7 +51,7 @@ def test_b1_a_dependent_of_an_unstored_result_is_skipped_too():
     assert engine.drain_unsuccessful() == ["w", "r", "later"]
     assert set(engine.counts()) <= UNSUCCESSFUL
     # An ordinary continue failure still lets later work run.
-    plain = Engine(line_device(2, mux_size=1), profile())
+    plain = Scheduler(line_device(2, mux_size=1), profile())
     measured = op("w", ["0"], writes=[X], on_failure="continue")
     plain.submit([measured])
     batch = Batch("b", (measured,), measured.mode)
@@ -67,7 +63,7 @@ def test_b1_a_dependent_of_an_unstored_result_is_skipped_too():
 
 @pytest.mark.parametrize("bad", [True, math.nan, math.inf])
 def test_b2_values_the_store_refuses_store_nothing(bad):
-    engine = Engine(line_device(2, mux_size=1), profile())
+    engine = Scheduler(line_device(2, mux_size=1), profile())
     writer = op("w", ["0"], writes=[X])
     engine.submit([writer])
     run(engine, writer, {X: bad})
@@ -76,7 +72,7 @@ def test_b2_values_the_store_refuses_store_nothing(bad):
 
 
 def test_b2_a_published_value_is_stored_frozen():
-    engine = Engine(line_device(2, mux_size=1), profile())
+    engine = Scheduler(line_device(2, mux_size=1), profile())
     writer = op("w", ["0"], writes=[X])
     engine.submit([writer])
     source = [1.0, 2.0]
@@ -119,7 +115,9 @@ def test_b3_ambiguous_publication_names_are_refused(outputs, match):
 
 def test_b3_outputs_resolving_to_one_key_are_refused(monkeypatch: pytest.MonkeyPatch):
     task = spec_task("Aliased", {FREQ: OutputParameterSpec(), "other": OutputParameterSpec()})
-    monkeypatch.setattr("qdash.workflow.core.adapter.output_refs", lambda cls, name: ("shift",))
+    monkeypatch.setattr(
+        "qdash.workflow.planning.lowering.output_refs", lambda cls, name: ("shift",)
+    )
     with pytest.raises(ValueError, match="resolve to the same parameter"):
         task_spec_from_base_task(task)
 

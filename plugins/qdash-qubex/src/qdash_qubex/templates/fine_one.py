@@ -161,7 +161,6 @@ def fine_one(
     steps = [
         OneQubit(
             step_id="one_qubit_fine_tune",
-            execution_mode="parallel_by_round",
             tasks=fine_tasks,
         )
     ]

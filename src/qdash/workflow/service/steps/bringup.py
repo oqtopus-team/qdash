@@ -60,6 +60,10 @@ class BringUp(CalibrationStep):
     MUX-level tasks run once per MUX for the representative qubit (local slot 0).
     Qubit-level tasks run for each qubit individually.
 
+    A bring-up with a MUX-level task, in any execution mode, and one in a hardware mode
+    (``parallel_batch``, ``simultaneous_spectroscopy``) run on the step runtime
+    (:meth:`execute`) as barriers; the scheduler runs any other bring-up itself.
+
     ``execution_mode`` applies to MUX targets and defaults to ``parallel_by_mux``;
     explicit qubit targets run directly in parallel. The modes are described in
     :mod:`qdash.datamodel.one_qubit_execution_mode`.

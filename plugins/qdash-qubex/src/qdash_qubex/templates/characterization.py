@@ -274,7 +274,6 @@ def characterization(
         # 2. GE calibration: retain only qubits whose calibration succeeded.
         OneQubit(
             step_id="one_qubit_check",
-            execution_mode="parallel_by_round",
             tasks=GE_CALIBRATION_TASKS,
         ),
         FilterByStatus(step="one_qubit_check"),
@@ -286,7 +285,6 @@ def characterization(
             OneQubit(
                 step_id="ge_characterization",
                 tasks=GE_CHARACTERIZATION_TASKS,
-                execution_mode="parallel_by_round",
                 continue_on_failure=True,
             )
         )
@@ -297,14 +295,12 @@ def characterization(
             [
                 OneQubit(
                     step_id="one_qubit_fine_tune",
-                    execution_mode="parallel_by_round",
                     tasks=EF_CALIBRATION_TASKS,
                 ),
                 FilterByStatus(step="one_qubit_fine_tune"),
                 OneQubit(
                     step_id="ef_characterization",
                     tasks=EF_CHARACTERIZATION_TASKS,
-                    execution_mode="parallel_by_round",
                     continue_on_failure=True,
                 ),
             ]

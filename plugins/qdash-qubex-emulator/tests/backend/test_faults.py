@@ -10,7 +10,7 @@ import pytest
 
 from qdash.plugin_sdk import BaseBackend, BeforeTaskRunHook
 from qdash.workflow.backends.adapters import run_before_task_hook
-from qdash.workflow.engine.task.runner import TaskRunner
+from qdash.workflow.execution.task.runner import TaskRunner
 from qdash_qubex.config.paths import QubexPaths
 from qdash_qubex_emulator.backend import QubexEmulatorBackend
 from qdash_qubex_emulator.backend.faults import (

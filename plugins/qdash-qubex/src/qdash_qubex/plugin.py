@@ -7,32 +7,12 @@ and the task package that the spec names when it builds the backend and loads it
 
 from __future__ import annotations
 
-from dataclasses import fields
 from typing import Final
 
-from qdash.plugin_sdk import BackendSpec, PluginSpec, SchedulerSpec
+from qdash.plugin_sdk import BackendSpec, PluginSpec, TargetPlannerSpec
 from qdash_qubex.manifest import MANIFEST
 
 __all__ = ["PLUGIN", "REQUIRED_SDK_API_VERSION"]
-
-_PLANNERS: Final = (
-    ("qubex-cr", "qdash_qubex.schedulers:QubexCRTargetPlanner"),
-    ("qubex-local-slot", "qdash_qubex.schedulers:QubexLocalSlotTargetPlanner"),
-    ("qubex-checkerboard", "qdash_qubex.schedulers:QubexCheckerboardTargetPlanner"),
-)
-"""The Workflow Core V2 target planners, imported only when a step asks for one."""
-
-
-def _target_planners(
-    spec: type[SchedulerSpec], planners: tuple[tuple[str, str], ...]
-) -> tuple[SchedulerSpec, ...]:
-    """The ``SchedulerSpec`` of each ``(name, target)`` planner, declared a target planner;
-    none on a plugin SDK whose ``SchedulerSpec`` has no ``kind`` yet, so the plugin and its
-    backend still load there."""
-    if "kind" not in {field.name for field in fields(spec)}:
-        return ()
-    return tuple(spec(name=name, target=target, kind="target_planner") for name, target in planners)
-
 
 REQUIRED_SDK_API_VERSION: Final[str] = "1.5.0"
 """The ``qdash-plugin-sdk`` contract this plugin was built against, as a literal.
@@ -56,5 +36,15 @@ PLUGIN: Final = PluginSpec(
             task_modules=("qdash_qubex.tasks",),
         ),
     ),
-    schedulers=_target_planners(SchedulerSpec, _PLANNERS),
+    # Imported only when a step asks for one of them.
+    target_planners=(
+        TargetPlannerSpec(name="qubex-cr", target="qdash_qubex.schedulers:QubexCRTargetPlanner"),
+        TargetPlannerSpec(
+            name="qubex-local-slot", target="qdash_qubex.schedulers:QubexLocalSlotTargetPlanner"
+        ),
+        TargetPlannerSpec(
+            name="qubex-checkerboard",
+            target="qdash_qubex.schedulers:QubexCheckerboardTargetPlanner",
+        ),
+    ),
 )

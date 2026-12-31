@@ -20,11 +20,11 @@ from typing_extensions import override
 
 from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
 from qdash.workflow.backends.registry import register_backend
-from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.service._internal.execution.worker_factory import RuntimeWorkerFactory
 
 from ..core.fakes import CheckFreq
-from ..engine._dask_fakes import (
+from ..execution._dask_fakes import (
     REGISTRY,
     LoggingBackend,
     SharedCalibrationStateStore,

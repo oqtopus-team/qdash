@@ -1,6 +1,6 @@
 """Virtual-clock simulation on the real engine, plus synthetic chips from 64Q to 2048Q.
 
-:class:`Simulator` drives the exact :class:`~qdash.workflow.core.engine.Engine` and
+:class:`Simulator` drives the exact :class:`~qdash.workflow.core.scheduler.Scheduler` and
 :class:`~qdash.workflow.core.policy.Policy` a live run uses; only time, durations, faults and
 measured values are synthetic. There is no second scheduler to drift out of sync.
 
@@ -22,20 +22,12 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from qdash.workflow.core.engine import Engine, OpOutcome
-from qdash.workflow.core.model import (
-    HOST_MEMORY,
-    Batch,
-    Claim,
-    Device,
-    ParamKey,
-    ResourceSpec,
-    TargetId,
-    TaskRun,
-)
+from qdash.workflow.core.operation import HOST_MEMORY, Batch, Device, ParamKey, TargetId, TaskRun
+from qdash.workflow.core.parameters import ParamStore
 from qdash.workflow.core.plan import CalibrationPlan, PlanBuilder, TaskCall, TaskSpec
 from qdash.workflow.core.policy import BatchPolicy, Policy, SerialPolicy
-from qdash.workflow.core.state import ParamStore
+from qdash.workflow.core.resources import Claim, ResourceSpec
+from qdash.workflow.core.scheduler import OpOutcome, Scheduler
 
 from ._sim_crosstalk import DistanceRule
 from ._sim_model import FeasibilityReport, SimProfile, analyze_feasibility
@@ -332,7 +324,7 @@ class SimulationMetrics:
         return sum(values) / len(values) if values else 0.0
 
 
-def expiring_inputs(engine: Engine, op: TaskRun, now: float) -> tuple[ParamKey, ...]:
+def expiring_inputs(engine: Scheduler, op: TaskRun, now: float) -> tuple[ParamKey, ...]:
     """Recorded inputs of ``op`` that are invalidated, or that expire before ``op`` run
     alone from ``now`` would finish acquiring: what a refresh must renew first."""
     state = engine.state(op.op_id)
@@ -374,7 +366,7 @@ class Simulator:
         self.profile = profile
         self.policy = policy
         self.config = config or SimConfig()
-        self.engine = Engine(
+        self.scheduler = Scheduler(
             device,
             profile,
             store=ParamStore(),
@@ -432,7 +424,7 @@ class Simulator:
         return self._hardware_duration(batch) + analyze * self._noise() + self.profile.commit_s
 
     def _complete(self, batch_id: str, now: float) -> None:
-        engine = self.engine
+        engine = self.scheduler
         cfg = self.config
         batch = self._batches.pop(batch_id)
         if self._rng.random() < cfg.ambiguous_fault_prob:
@@ -459,7 +451,7 @@ class Simulator:
         The latest submitted writer may be a waiting read-modify-write op that cannot run
         until the key is fresh again, so the store's record names the producer instead.
         """
-        engine = self.engine
+        engine = self.scheduler
         record = engine.store.current(key)
         candidates = [record.source_op_id] if record is not None else []
         latest = engine.writer_op(key)
@@ -477,7 +469,7 @@ class Simulator:
         Besides the final snapshot, every ready op that cannot start because an input would
         expire before its acquisition ends (or was invalidated) gets that input renewed.
         """
-        engine = self.engine
+        engine = self.scheduler
         store = engine.store
         validity = store.validate_snapshot(required, now)
         stack = list(validity.expired + validity.invalidated)
@@ -502,7 +494,7 @@ class Simulator:
     def run(
         self, ops: Sequence[TaskRun], required: Iterable[ParamKey] | None = None
     ) -> SimulationMetrics:
-        engine = self.engine
+        engine = self.scheduler
         cfg = self.config
         ops = tuple(ops)
         keys = required if required is not None else (k for op in ops for k in sorted(op.writes))

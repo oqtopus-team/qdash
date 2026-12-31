@@ -170,7 +170,6 @@ def fast_full_calibration(
         ConfigureAll(),
         OneQubit(
             step_id="one_qubit_check",
-            execution_mode="parallel_by_round",
             tasks=FAST_1Q_CHECK_TASKS,
         ),
         FilterByStatus(step="one_qubit_check"),
@@ -178,7 +177,6 @@ def fast_full_calibration(
         ConfigureAll(step_id="configure_all_before_fine_tune"),
         OneQubit(
             step_id="one_qubit_fine_tune",
-            execution_mode="parallel_by_round",
             tasks=FAST_1Q_FINE_TUNE_TASKS,
         ),
         FilterByMetric(

@@ -345,7 +345,7 @@ def test_all_mux_targets_reject_a_declared_mux_without_wiring(tmp_path) -> None:
         )
     )
     with patch(
-        "qdash.workflow.engine.scheduler.wiring.declared_wiring_path",
+        "qdash.workflow.planning.wiring.declared_wiring_path",
         return_value=wiring,
     ):
         with pytest.raises(MuxMappingError, match=r"MUXes \[4\].*no row in the wiring"):
@@ -431,7 +431,7 @@ def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
 
     import yaml
 
-    from qdash.workflow.engine import OneQubitScheduler
+    from qdash.workflow.execution import OneQubitScheduler
     from qdash.workflow.service._internal.execution.one_qubit_strategy import (
         OneQubitConfig,
         OneQubitParallelByMuxStrategy,

@@ -6,8 +6,9 @@ import math
 
 import pytest
 
-from qdash.workflow.core.model import BARRIER_TASK
-from qdash.workflow.core.state import DependencyTracker, ParamStore, derive_rw_dependencies
+from qdash.workflow.core.dependencies import DependencyTracker, derive_rw_dependencies
+from qdash.workflow.core.operation import BARRIER_TASK
+from qdash.workflow.core.parameters import ParamStore
 
 from .helpers import op
 

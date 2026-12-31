@@ -18,6 +18,7 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
+from qdash.plugin_sdk.batch_runner import _BATCH_MODES
 from qdash.plugin_sdk.manifest import BackendCapability
 
 if TYPE_CHECKING:
@@ -233,10 +234,12 @@ class BatchCapability(BackendCapability):
     """How many targets the backend measures in one batch, by kind, and which batches it
     forms without being asked.
 
-    A task's ``BatchRunner.batch_spec`` bounds a batch further; QDash takes the smaller
-    bound. A step that sets ``batch`` decides for itself: ``true`` batches every call up to
-    these bounds, ``false`` none. A step that leaves it unset batches a call only when its
-    runner's mode is in :attr:`auto_batch_modes` and both bounds exceed one.
+    The backend's half of the batch bound: a task's ``BatchRunner.batch_spec`` (a
+    ``BatchSpec``) bounds a batch further, and QDash takes the smaller bound. A backend
+    without this capability runs one target per call. A step that sets ``batch`` decides
+    for itself: ``true`` batches every call up to these bounds, ``false`` none. A step that
+    leaves it unset batches a call only when its runner's mode is in
+    :attr:`auto_batch_modes` and both bounds exceed one.
 
     Attributes:
         max_one_qubit_batch: The most qubits one batch of a one-qubit task holds.
@@ -259,7 +262,7 @@ class BatchCapability(BackendCapability):
                 msg = f"BatchCapability.{name} must be an int of at least 1, got {value!r}"
                 raise ValueError(msg)
         modes = frozenset(self.auto_batch_modes)
-        unknown = sorted(str(mode) for mode in modes - {"simultaneous", "session_sequential"})
+        unknown = sorted(str(mode) for mode in modes - _BATCH_MODES)
         if unknown:
             msg = f"BatchCapability.auto_batch_modes lists unknown modes {unknown}"
             raise ValueError(msg)

@@ -28,7 +28,7 @@ from qdash.common.plugins import (
     get_plugin,
     iter_backend_specs,
     iter_hook_specs,
-    iter_scheduler_specs,
+    iter_target_planner_specs,
     iter_task_specs,
     register_plugin,
     unregister_plugin,
@@ -41,7 +41,7 @@ from qdash.plugin_sdk import (
     BackendSpec,
     PluginCompatibilityError,
     PluginSpec,
-    SchedulerSpec,
+    TargetPlannerSpec,
     TaskSpec,
 )
 from qdash.plugin_sdk.compatibility import parse_semver
@@ -53,9 +53,9 @@ from qdash.workflow.backends.registry import (
 )
 from qdash.workflow.calibtasks import extensions, loader
 from qdash.workflow.calibtasks.loader import backend_tasks
-from qdash.workflow.engine.scheduler import registry as scheduler_registry
-from qdash.workflow.engine.scheduler.registry import (
-    SchedulerRegistrationError,
+from qdash.workflow.planning import registry as planner_registry
+from qdash.workflow.planning.registry import (
+    TargetPlannerRegistrationError,
     get_target_planner,
     list_target_planners,
 )
@@ -154,7 +154,7 @@ _SOURCES = {
             PLUGIN_SDK_API_VERSION,
             HookSpec,
             PluginSpec,
-            SchedulerSpec,
+            TargetPlannerSpec,
         )
 
         PLUGIN = PluginSpec(
@@ -173,8 +173,8 @@ _SOURCES = {
                     ),
                 ),
             ),
-            schedulers=(
-                SchedulerSpec(
+            target_planners=(
+                TargetPlannerSpec(
                     name="unified-lab-1q",
                     target="qdash_test_unified_plugin.scheduling:UnifiedScheduler",
                 ),
@@ -223,7 +223,7 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callabl
     clear_plugins_config_cache()
     monkeypatch.setenv("CALIB_TASKS_EXTRA_PATHS", str(tmp_path / "extra"))
     monkeypatch.setattr(backend_registry, "_registered", {})
-    monkeypatch.setattr(scheduler_registry, "_registered_planners", {})
+    monkeypatch.setattr(planner_registry, "_registered_planners", {})
     monkeypatch.setattr(loader, "_published", {})
     monkeypatch.setattr(loader, "_definitions", {})
     monkeypatch.setattr(extensions, "_failed_modules", set())
@@ -311,7 +311,7 @@ def test_task_catalog_finds_the_task_module_sources(published: PluginSpec) -> No
 
 
 def test_scheduler_spec_resolves(published: PluginSpec) -> None:
-    assert iter_scheduler_specs() == ((published, published.schedulers[0]),)
+    assert iter_target_planner_specs() == ((published, published.target_planners[0]),)
     assert list_target_planners()[-1] == SCHEDULER
 
     plugin = get_target_planner(SCHEDULER)
@@ -332,11 +332,11 @@ def test_a_scheduler_spec_cannot_claim_a_built_in_name() -> None:
             name="Greedy",
             version="1",
             sdk_api_version=PLUGIN_SDK_API_VERSION,
-            schedulers=(SchedulerSpec(name="identity", target="a.b:C"),),
+            target_planners=(TargetPlannerSpec(name="identity", target="a.b:C"),),
         )
     )
 
-    with pytest.raises(SchedulerRegistrationError, match="is built in"):
+    with pytest.raises(TargetPlannerRegistrationError, match="is built in"):
         list_target_planners()
 
 

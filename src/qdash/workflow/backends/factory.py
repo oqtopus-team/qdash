@@ -9,7 +9,7 @@ from qdash.workflow.backends.registry import build_backend
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
-    from qdash.workflow.engine.config import ExecutionConfig
+    from qdash.workflow.execution.config import ExecutionConfig
 
 
 def create_backend_for_execution(config: "ExecutionConfig", task_manager_id: str) -> BaseBackend:

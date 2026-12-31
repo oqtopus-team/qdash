@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Protocol, TypeVar
 from prefect import get_run_logger
 
 from qdash.workflow.backends.registry import backend_class
-from qdash.workflow.engine import ExecutionRunner
+from qdash.workflow.execution import ExecutionRunner
 from qdash.workflow.service._internal import run_identity
 from qdash.workflow.service._internal.lifecycle import (
     is_cancellation,
@@ -50,8 +50,8 @@ if TYPE_CHECKING:
     from qdash.common.execution_resources import ExecutionResourceScope
     from qdash.common.mux_mapping import MuxMapping
     from qdash.plugin_sdk import BaseBackend
-    from qdash.workflow.engine.execution.record import ExecutionRecord
-    from qdash.workflow.engine.task.context import TaskRunContext
+    from qdash.workflow.execution.record.record import ExecutionRecord
+    from qdash.workflow.execution.task.context import TaskRunContext
     from qdash.workflow.service._internal.settings import RuntimeSettings
     from qdash.workflow.service._internal.types import (
         GitHubPushResultsDict,

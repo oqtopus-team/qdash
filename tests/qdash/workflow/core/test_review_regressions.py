@@ -15,21 +15,19 @@ import pytest
 from typing_extensions import override
 
 from qdash.plugin_sdk.wiring import wiring_rows_to_ir
-from qdash.workflow.core.engine import AdmissionError, Engine, OpOutcome, ResourceTracker
-from qdash.workflow.core.model import (
+from qdash.workflow.core.operation import (
     BARRIER_TASK,
-    CHIP_SCOPE,
     HOST_MEMORY,
     Batch,
-    Claim,
     Device,
     HardwareProfile,
-    ResourceSpec,
     TaskRun,
 )
+from qdash.workflow.core.parameters import ParamStore, ParamStoreView
 from qdash.workflow.core.plan import TaskCall, TaskSpec
 from qdash.workflow.core.policy import BatchPolicy, Context, SerialPolicy
-from qdash.workflow.core.state import ParamStore, ParamStoreView
+from qdash.workflow.core.resources import CHIP_SCOPE, Claim, ResourceSpec, ResourceTracker
+from qdash.workflow.core.scheduler import AdmissionError, OpOutcome, Scheduler
 
 from ._sim import (
     SimConfig,
@@ -48,13 +46,15 @@ if TYPE_CHECKING:
     from qdash.workflow.core.crosstalk import ActiveSet
 
 
-def engine_for(ops, *, device=None, prof=None, **kwargs) -> Engine:
-    engine = Engine(device or line_device(4, mux_size=1), prof or profile(), **kwargs)
+def engine_for(ops, *, device=None, prof=None, **kwargs) -> Scheduler:
+    engine = Scheduler(device or line_device(4, mux_size=1), prof or profile(), **kwargs)
     engine.submit(ops)
     return engine
 
 
-def finish(engine: Engine, batch: Batch, now: float, outputs: dict[Any, Any] | None = None) -> None:
+def finish(
+    engine: Scheduler, batch: Batch, now: float, outputs: dict[Any, Any] | None = None
+) -> None:
     """Complete ``batch`` of one op, publishing ``outputs``."""
     (only,) = batch.ops
     complete(engine, batch, now, {only.op_id: outputs or {}})
@@ -326,7 +326,7 @@ def test_i3_refresh_writer_does_not_wait_for_the_stale_reader():
     assert metrics.refresh_rounds == 1
     assert metrics.status_counts == {"succeeded": 4}
     assert metrics.t_ready_s is not None
-    reader_state = sim.engine.state("r")
+    reader_state = sim.scheduler.state("r")
     assert reader_state is not None
     assert "w~r1" in reader_state.preds
 
@@ -567,7 +567,7 @@ def test_r5_refresh_does_not_inherit_a_barrier_waiting_on_the_stale_reader():
     # Batches hold the hardware through their analysis, so the 5 s value expires again
     # before the run ends and later rounds refresh it too; every op still succeeds.
     assert set(metrics.status_counts) == {"succeeded"} and metrics.t_ready_s is not None
-    fence = sim.engine.state("fence")
+    fence = sim.scheduler.state("fence")
     assert fence is not None
     assert "w~r1" in fence.preds
 
@@ -603,7 +603,7 @@ class RefusesBad(HardwareProfile):
 def test_r7_failed_submission_changes_nothing():
     k = ("0", "k")
     good, bad = op("good", ["1"]), op("bad", ["0"], writes=[k])
-    engine = Engine(line_device(4), RefusesBad("p"))
+    engine = Scheduler(line_device(4), RefusesBad("p"))
     with pytest.raises(RuntimeError, match="no cost model"):
         engine.submit([good, bad])
     assert engine.ops() == ()
@@ -650,9 +650,9 @@ def test_feasible_workload_completes_and_replays(policy):
         assert metrics.status_counts == {"succeeded": len(plan.ops)}
         assert metrics.t_ready_s is not None
         assert metrics.valid_fraction == 1.0
-        assert sim.engine.tracker.holder_count == 0
-        assert len(sim.engine.active) == 0
-        assert sim.engine.in_flight == 0
+        assert sim.scheduler.tracker.holder_count == 0
+        assert len(sim.scheduler.active) == 0
+        assert sim.scheduler.in_flight == 0
         digests.add(metrics.event_digest)
     assert len(digests) == 1
 
@@ -671,12 +671,12 @@ def test_r5_refresh_unblocks_a_read_modify_write_op():
     assert metrics.status_counts == {"succeeded": 4}
     assert metrics.refresh_rounds == 1
     assert metrics.t_ready_s is not None
-    refreshed, rewriter = sim.engine.state("a~r1"), sim.engine.state("b")
+    refreshed, rewriter = sim.scheduler.state("a~r1"), sim.scheduler.state("b")
     assert refreshed is not None
     assert rewriter is not None
     assert "b" not in refreshed.preds
     assert "a~r1" in rewriter.preds
-    assert sim.engine.writer_op(x) == rewriter.op
+    assert sim.scheduler.writer_op(x) == rewriter.op
 
 
 def test_r5_refresh_still_waits_for_a_rewriter_it_reads_from():
@@ -806,7 +806,7 @@ def test_r5_chain_refresh_runs_to_completion():
     assert metrics.status_counts == {"succeeded": 5}
     assert metrics.refresh_rounds == 1
     assert metrics.final_values[x] == "c"
-    commits = [e.op_ids[0] for e in sim.engine.events.of_kind("succeeded")]
+    commits = [e.op_ids[0] for e in sim.scheduler.events.of_kind("succeeded")]
     assert commits.index("a~r1") < commits.index("b") < commits.index("c")
 
 

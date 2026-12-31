@@ -17,7 +17,7 @@ if TYPE_CHECKING:
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task_invocation import TaskInvocation
-    from qdash.workflow.engine.runner import BatchTaskRunResults, DistributedRun, TaskRunResult
+    from qdash.workflow.execution.runner import BatchTaskRunResults, DistributedRun, TaskRunResult
     from qdash.workflow.service._internal.settings import WorkerSpec
 
 

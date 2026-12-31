@@ -51,14 +51,14 @@ if TYPE_CHECKING:
         ExecutionCounterRepository,
         ExecutionLockRepository,
     )
-    from qdash.workflow.engine import ExecutionRunner
-    from qdash.workflow.engine.execution.record import ExecutionRecord
-    from qdash.workflow.engine.runner import (
+    from qdash.workflow.execution import ExecutionRunner
+    from qdash.workflow.execution.record.record import ExecutionRecord
+    from qdash.workflow.execution.runner import (
         BatchTaskRunResults,
         DistributedRun,
         TaskRunResult,
     )
-    from qdash.workflow.engine.task.context import TaskRunContext
+    from qdash.workflow.execution.task.context import TaskRunContext
     from qdash.workflow.service._internal.types import GitHubPushResultsDict
     from qdash.workflow.service.github import GitHubIntegration, GitHubPushConfig
 
@@ -67,7 +67,7 @@ from typing_extensions import override
 import qdash.workflow.service._internal.runtime.execution_lifecycle as execution_lifecycle
 from qdash.common.mux_mapping import MuxMappingSnapshot
 from qdash.repository.initialize import initialize_repository
-from qdash.workflow.engine.task_parameters import (
+from qdash.workflow.planning.task_parameters import (
     INPUT,
     RUN,
     merge_task_parameters,

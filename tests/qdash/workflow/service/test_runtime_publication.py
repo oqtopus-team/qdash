@@ -181,7 +181,7 @@ def test_sync_backend_params_keeps_touched_files_when_already_updated(monkeypatc
 def test_sync_backend_params_pushes_publish_target_files(monkeypatch):
     """A publish-only YAML file (control_frequency_fh.yaml) stays in the push."""
     from qdash.plugin_sdk import ParameterModel
-    from qdash.workflow.engine.task.state import TaskState
+    from qdash.workflow.execution.task.state import TaskState
 
     state = TaskState(qids=["0"])
     state.put_output_parameters(

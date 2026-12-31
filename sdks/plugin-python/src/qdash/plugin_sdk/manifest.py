@@ -428,7 +428,12 @@ _BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
 
 @dataclass(frozen=True)
 class BackendManifest:
-    """The API-side behavior of one backend.
+    """The API-side behavior of one backend: static metadata the API reads.
+
+    A :class:`~qdash.plugin_sdk.BackendSpec` carries the manifest next to the backend's
+    adapter. The API reads the manifest without importing the adapter, so nothing here may
+    need the backend's hardware library; what runs on a worker belongs on the
+    ``BaseBackend`` the adapter builds, and its capabilities on ``BaseBackend.capabilities``.
 
     Attributes:
         name: Backend name as configured in ``plugins.yaml``.

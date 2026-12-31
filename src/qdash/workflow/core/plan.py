@@ -33,7 +33,8 @@ from dataclasses import KW_ONLY, dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
-from qdash.workflow.core.model import (
+from qdash.workflow.core.dependencies import derive_rw_dependencies
+from qdash.workflow.core.operation import (
     BARRIER_TASK,
     ParamKey,
     TargetId,
@@ -41,7 +42,6 @@ from qdash.workflow.core.model import (
     check_limit,
     check_ttl,
 )
-from qdash.workflow.core.state import derive_rw_dependencies
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence

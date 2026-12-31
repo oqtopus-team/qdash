@@ -20,7 +20,7 @@ PublishedOutputKeys = set[tuple[str, str]]
 
 if TYPE_CHECKING:
     from qdash.plugin_sdk import BaseBackend
-    from qdash.workflow.engine.execution.record import ExecutionRecord
+    from qdash.workflow.execution.record.record import ExecutionRecord
     from qdash.workflow.service._internal.types import GitHubPushResultsDict
 
 
