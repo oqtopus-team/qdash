@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from bisect import bisect_left, bisect_right, insort
 from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
@@ -76,6 +77,10 @@ TERMINAL: frozenset[str] = frozenset({"succeeded", "failed", "skipped", "ambiguo
 UNSUCCESSFUL: frozenset[str] = frozenset({"failed", "skipped", "ambiguous"})
 IN_FLIGHT: frozenset[str] = frozenset({"running"})
 _NEW_HOLDER = "#new"
+_SOLO = "solo:"
+"""Prefix of the batch key of an op that shares no hardware call."""
+_HELD_REFUSALS = frozenset({"busy", "mode", "capacity"})
+"""Refusals a held resource causes: they last until that resource is released."""
 """Holder used to check claims for a batch not admitted yet; never generated."""
 _EPS = 1e-9
 _BATCH_BOUND = frozenset(
@@ -226,6 +231,10 @@ class ResourceTracker:
     def mode(self, resource: str) -> str | None:
         return self._modes.get(resource)
 
+    def is_held(self, resource: str) -> bool:
+        """Whether some holder holds ``resource``: only its release frees what it blocks."""
+        return bool(self._holders.get(resource))
+
     def holders(self, resource: str) -> dict[str, float]:
         """``holder -> amount`` currently holding ``resource`` (a copy)."""
         return dict(self._holders.get(resource, {}))
@@ -346,6 +355,11 @@ class _OpInfo:
     key: str
     targets: int
     acquire_s: float
+    blocking: tuple[tuple[str, str | None], ...] = ()
+    """``(resource, mode)`` of each claim on an exclusive or mode resource: the ones a held
+    resource blocks for every op claiming them alike (see ``Engine._park``)."""
+    fusable: bool = False
+    """Whether its batch key lets it share a hardware call with another op."""
 
 
 @dataclass
@@ -354,6 +368,9 @@ class _OpState:
     index: int
     info: _OpInfo
     preds: frozenset[str] = frozenset()
+    order_only: frozenset[str] = frozenset()
+    """Predecessors that only order it (write-after-read, write-after-write): it waits for
+    them to end, however they end, and never stops for one that did not succeed."""
     status: OpStatus = "pending"
     waiting: int = 0
     attempts: int = 0
@@ -373,6 +390,15 @@ class _Running:
     batch: Batch
     started: float
     holder: str
+
+
+def _count(counts: dict[Any, int], key: Any, delta: int) -> None:
+    """Add ``delta`` to ``counts[key]``, dropping a key whose count reaches zero."""
+    count = counts.get(key, 0) + delta
+    if count > 0:
+        counts[key] = count
+    else:
+        counts.pop(key, None)
 
 
 def _may_fuse(first: TaskRun, other: TaskRun) -> bool:
@@ -458,6 +484,26 @@ class Engine:
         self._ops: dict[str, _OpState] = {}
         self._succ: dict[str, list[str]] = {}
         self._ready: dict[str, None] = {}
+        self._ready_ops: tuple[TaskRun, ...] | None = None
+        """:meth:`ready_ops`, kept until the ready set changes."""
+        self._ready_index: list[int] = []
+        """The canonical indexes of the ready ops, kept sorted as ops come and go."""
+        self._by_index: list[_OpState] = []
+        self._ready_modes: dict[str, int] = {}
+        self._ready_priorities: dict[int, int] = {}
+        self._ready_fusable = 0
+        """How many ready ops may share a hardware call with another (no ``solo:`` key)."""
+        self._running_modes: dict[str, int] = {}
+        """How many batches of each mode are in their hardware phase."""
+        self._parked: dict[str, str] = {}
+        """Ready ops a held resource blocks, each with that resource: until it is released,
+        nothing can start them (holdings only grow meanwhile), so no policy is shown them."""
+        self._parked_on: dict[str, dict[str, None]] = {}
+        self._claimants: dict[str, dict[str, str | None]] = {}
+        """Per resource, the ready ops that claim it, with the mode each claims (``None``
+        for a claim of another kind): what one held resource blocks, found at once."""
+        self._startable: tuple[TaskRun, ...] | None = None
+        """:meth:`startable_ops`, kept until the ready or parked ops change."""
         self._flying: set[str] = set()
         self._running: dict[str, _Running] = {}
         self._used_batch_ids: set[str] = set()
@@ -490,8 +536,9 @@ class Engine:
                 preds, moved = self._deps.add_refresh(op, _RefreshOrder(self))
             else:
                 preds, moved = self._deps.add(op), ()
-            state = _OpState(op, len(self._ops), info, preds)
+            state = _OpState(op, len(self._ops), info, preds, self._deps.order_only(op.op_id))
             self._ops[op.op_id] = state
+            self._by_index.append(state)
             self.events.append(now, "submit", (op.op_id,), detail=",".join(sorted(preds)))
             blocked = False
             for pred_id in sorted(preds, key=lambda p: self._ops[p].index):
@@ -551,12 +598,19 @@ class Engine:
         ):
             unbound = raw.mode is None and self.tracker.spec(raw.resource).kind == "mode"
             claims.append(Claim(raw.resource, raw.amount, op.mode) if unbound else raw)
+        key = self.profile.batch_compatibility_key(op)
         return _OpInfo(
             device_claims=device_claims,
             claims=tuple(claims),
-            key=self.profile.batch_compatibility_key(op),
+            key=key,
             targets=max(1, len(op.qubits)),
             acquire_s=self.profile.acquire_s(op),
+            blocking=tuple(
+                (claim.resource, claim.mode)
+                for claim in claims
+                if self.tracker.spec(claim.resource).kind in ("exclusive", "mode")
+            ),
+            fusable=not key.startswith(_SOLO),
         )
 
     def state(self, op_id: str) -> _OpState | None:
@@ -586,8 +640,104 @@ class Engine:
 
     def ready_ops(self) -> tuple[TaskRun, ...]:
         """Ops whose predecessors are done, in canonical order."""
-        states = sorted((self._ops[i] for i in self._ready), key=lambda s: s.index)
-        return tuple(s.op for s in states)
+        if self._ready_ops is None:
+            by_index = self._by_index
+            self._ready_ops = tuple(by_index[i].op for i in self._ready_index)
+        return self._ready_ops
+
+    def ready_modes(self) -> frozenset[str]:
+        """The modes of the ready ops."""
+        return frozenset(self._ready_modes)
+
+    def ready_fusable(self) -> bool:
+        """Whether some ready op may share a hardware call with another: without one, every
+        op runs alone whatever the profile's batch size."""
+        return self._ready_fusable > 0
+
+    def ready_priorities_uniform(self) -> bool:
+        """Whether every ready op has one ``priority``: canonical order is priority order."""
+        return len(self._ready_priorities) <= 1
+
+    def iter_ready(self) -> Iterator[TaskRun]:
+        """The ready ops in canonical order, read lazily: an op that leaves the ready set
+        meanwhile (admitted, say) moves no other one past the reader."""
+        order, by_index = self._ready_index, self._by_index
+        last = -1
+        while True:
+            position = bisect_right(order, last)
+            if position >= len(order):
+                return
+            last = order[position]
+            yield by_index[last].op
+
+    def iter_startable(self, modes: frozenset[str] | None = None) -> Iterator[TaskRun]:
+        """:meth:`startable_ops` of ``modes`` (``None``: any), read lazily: a caller that
+        needs a few reads a few, never every ready op, and it ends once every ready op is
+        parked (see :meth:`may_start`)."""
+        parked, ready = self._parked, self._ready
+        for op in self.iter_ready():
+            if len(parked) >= len(ready):
+                return
+            if op.op_id in parked or (modes is not None and op.mode not in modes):
+                continue
+            yield op
+
+    def startable_ops(self) -> tuple[TaskRun, ...]:
+        """Ready ops, in canonical order, but for those a held resource was found to block
+        (see :meth:`may_start`): those wait until it is released."""
+        if self._startable is None:
+            parked = self._parked
+            self._startable = (
+                tuple(op for op in self.ready_ops() if op.op_id not in parked)
+                if parked
+                else self.ready_ops()
+            )
+        return self._startable
+
+    def _park(self, op_id: str, reason: str) -> None:
+        """Hide ready ``op_id`` until the resource ``reason`` names is released, when a
+        held resource blocks it; any other reason may pass by itself, so it stays shown.
+
+        Every other ready op that resource blocks alike is parked with it: one an exclusive
+        resource held by others blocks, or one claiming a mode resource held in another
+        mode."""
+        kind, _, resource = reason.partition(":")
+        # An op at odds with itself (two modes of one resource, more than its capacity)
+        # waits on no release: it is not parked, as nothing would show it again.
+        if kind not in _HELD_REFUSALS or not self.tracker.is_held(resource):
+            return
+        blocked: list[str] = [op_id]
+        claimants = self._claimants.get(resource, {})
+        if kind == "busy":
+            blocked.extend(claimants)
+        elif kind == "mode":
+            held = self.tracker.mode(resource)
+            blocked.extend(other for other, mode in claimants.items() if mode != held)
+        waiting = self._parked_on.setdefault(resource, {})
+        for other in blocked:
+            if other not in self._parked:
+                self._parked[other] = resource
+                waiting[other] = None
+        self._startable = None
+
+    def _unpark(self, op_id: str) -> None:
+        resource = self._parked.pop(op_id, None)
+        if resource is not None:
+            waiting = self._parked_on.get(resource)
+            if waiting is not None:
+                waiting.pop(op_id, None)
+                if not waiting:
+                    del self._parked_on[resource]
+            self._startable = None
+
+    def _released(self, resources: Iterable[str]) -> None:
+        """Show again the ops parked on ``resources``, which were just released."""
+        for resource in resources:
+            waiting = self._parked_on.pop(resource, None)
+            if waiting is not None:
+                for op_id in waiting:
+                    self._parked.pop(op_id, None)
+                self._startable = None
 
     @property
     def in_flight(self) -> int:
@@ -738,7 +888,7 @@ class Engine:
                 return "not_fusable"
             if not candidate.qubits.isdisjoint(op.qubits):
                 return "same_qubit"
-        elif self.serial_modes and any(m != op.mode for m in self.running_modes()):
+        elif self.serial_modes and any(m != op.mode for m in self._running_modes):
             return "serial_mode"
         reason = self.tracker.check(
             _NEW_HOLDER, info.claims, pending=candidate.amounts, pending_modes=candidate.modes
@@ -793,6 +943,10 @@ class Engine:
                 full = len(candidate.ops) >= self.profile.max_batch_size
                 if not strict and (full or self._at_cap(candidate)):
                     break
+                if not strict and not self.may_start(op):
+                    # What is held refuses it in any batch: no need to try it in this one.
+                    candidate.refused.add(op.op_id)
+                    continue
                 reason = self._place(candidate, op, now)
                 if reason is None:
                     self.active.add(op)
@@ -877,6 +1031,7 @@ class Engine:
         self.tracker.note_peak(holder)
         self._used_batch_ids.add(batch.batch_id)
         self._running[batch.batch_id] = _Running(batch, now, holder)
+        self._note_running(batch.mode, 1)
         self.last_mode = batch.mode
         for op in batch.ops:
             self.active.add(op)
@@ -959,7 +1114,45 @@ class Engine:
 
     def running_modes(self) -> frozenset[str]:
         """Modes of the batches in their hardware phase."""
-        return frozenset(running.batch.mode for running in self._running.values())
+        return frozenset(self._running_modes)
+
+    def _note_running(self, mode: str, delta: int) -> None:
+        _count(self._running_modes, mode, delta)
+
+    def batch_key(self, op: TaskRun) -> str:
+        """``op``'s batch compatibility key under the profile, as computed when it was
+        submitted (see ``HardwareProfile.batch_compatibility_key``)."""
+        state = self._ops.get(op.op_id)
+        return state.info.key if state is not None else self.profile.batch_compatibility_key(op)
+
+    def may_start(self, op: TaskRun) -> bool:
+        """Whether what runs now leaves ``op`` room to start, judged on its own claims
+        against what is held, cheaply. ``False`` is final until something is released: no
+        batch could hold it (see :meth:`_held_refusal`), so a ready op a held resource
+        blocks is parked on that resource, out of :meth:`startable_ops`, until it is.
+        ``True`` is no promise."""
+        if op.op_id in self._parked:
+            return False
+        state = self._ops.get(op.op_id)
+        if state is None or state.status != "ready":
+            return True
+        reason = self._held_refusal(state)
+        if reason is None:
+            return True
+        self._park(op.op_id, reason)
+        return False
+
+    def _held_refusal(self, state: _OpState) -> str | None:
+        """Why ``state``'s op cannot start in any batch now, from what is held alone: the
+        in-flight cap, another running mode on a serial-mode backend, a claim held or
+        quarantined. Each makes :meth:`_place` refuse it whatever else the batch holds."""
+        cap = self.max_in_flight_ops
+        if cap is not None and len(self._flying) >= cap:
+            return "in_flight_cap"
+        mode = state.op.mode
+        if self.serial_modes and any(m != mode for m in self._running_modes):
+            return "serial_mode"
+        return self.tracker.check(_NEW_HOLDER, state.info.claims)
 
     def _mode_phases(self) -> list[frozenset[str] | None]:
         """The modes a dispatch offers the policy, in turn, until one admits a batch
@@ -977,14 +1170,23 @@ class Engine:
         if running:
             # One mode at most: admission refuses a second next to a running one.
             return [frozenset({mode}) for mode in sorted(running)]
-        modes = list(dict.fromkeys(op.mode for op in self.ready_ops()))
+        modes: list[str] = []
+        wanted = len(self._ready_modes)
+        # Each mode in the order of its first ready op, reading only as far as needed.
+        for op in self.iter_ready():
+            if len(modes) >= wanted:
+                break
+            if op.mode not in modes:
+                modes.append(op.mode)
         if self.last_mode in modes:
             modes.remove(self.last_mode)
             modes.insert(0, self.last_mode)
         return [frozenset({mode}) for mode in modes] or [None]
 
     def _release(self, holder: str, started: float, now: float) -> None:
-        for name, amount in self.tracker.release(holder).items():
+        released = self.tracker.release(holder)
+        self._released(released)
+        for name, amount in released.items():
             spec = self.tracker.spec(name)
             if spec.kind == "mode":
                 continue
@@ -1030,6 +1232,7 @@ class Engine:
         if unknown:
             raise ValueError(f"batch {batch_id!r} has no ops {unknown}")
         del self._running[batch_id]
+        self._note_running(batch.mode, -1)
         for op in batch.ops:
             self.active.remove(op.op_id)
         self._release(running.holder, running.started, now)
@@ -1118,9 +1321,10 @@ class Engine:
         cannot keep a batch cycling.
         """
         running = self._running.pop(batch_id)
+        self._note_running(running.batch.mode, -1)
         for op in running.batch.ops:
             self.active.remove(op.op_id)
-        self.tracker.release(running.holder)
+        self._released(self.tracker.release(running.holder))
         self.events.append(now, "cancel", running.batch.op_ids, batch_id)
         for op in running.batch.ops:
             state = self._ops[op.op_id]
@@ -1147,12 +1351,44 @@ class Engine:
         else:
             self._flying.discard(op_id)
         if status == "ready":
-            self._ready[op_id] = None
-        else:
-            self._ready.pop(op_id, None)
+            if op_id not in self._ready:
+                self._ready[op_id] = None
+                self._ready_ops = self._startable = None
+                insort(self._ready_index, state.index)
+                op, info = state.op, state.info
+                modes, priorities = self._ready_modes, self._ready_priorities
+                modes[op.mode] = modes.get(op.mode, 0) + 1
+                priorities[op.priority] = priorities.get(op.priority, 0) + 1
+                self._ready_fusable += info.fusable
+                claimants = self._claimants
+                for resource, mode in info.blocking:
+                    found = claimants.get(resource)
+                    if found is None:
+                        claimants[resource] = {op_id: mode}
+                    else:
+                        found[op_id] = mode
+        elif self._ready.pop(op_id, False) is None:
+            self._ready_ops = self._startable = None
+            del self._ready_index[bisect_left(self._ready_index, state.index)]
+            op, info = state.op, state.info
+            _count(self._ready_modes, op.mode, -1)
+            _count(self._ready_priorities, op.priority, -1)
+            self._ready_fusable -= info.fusable
+            if self._parked:
+                self._unpark(op_id)
+            claimants = self._claimants
+            for resource, _mode in info.blocking:
+                found = claimants.get(resource)
+                if found is not None:
+                    found.pop(op_id, None)
+                    if not found:
+                        del claimants[resource]
 
     def _satisfies(self, pred: _OpState, succ: _OpState) -> bool:
         """Whether ``succ`` may go on after ``pred`` ended."""
+        if pred.op.op_id in succ.order_only:
+            # It only had to wait: whatever became of ``pred`` changes nothing it reads.
+            return True
         if succ.op.is_barrier and succ.op.on_failure == "continue":
             # An ordering barrier: any end of an op will do, but not a barrier that was
             # skipped (a stopping barrier before it saw a failure).
@@ -1195,8 +1431,8 @@ class Engine:
                 if succ.status != "pending":
                     continue
                 if not self._satisfies(state, succ):
-                    released = self._block([succ_id], now, cause=current)
-                    work.extend((barrier, "succeeded", "barrier") for barrier in released)
+                    barriers = self._block([succ_id], now, cause=current)
+                    work.extend((barrier, "succeeded", "barrier") for barrier in barriers)
                     continue
                 succ.waiting -= 1
                 if succ.waiting == 0:
@@ -1207,9 +1443,11 @@ class Engine:
         self.revision += 1
 
     def _block(self, op_ids: list[str], now: float, cause: str) -> list[str]:
-        """Skip ``op_ids`` and everything waiting on them, except ordering barriers: those
-        only stop waiting for a skipped op that is not a barrier. Returns the ones that no
-        longer wait at all, for the caller to finish."""
+        """Skip ``op_ids`` and everything waiting on them, except what only had to wait for
+        them: an ordering barrier (for a skipped op that is not a barrier) and an op ordered
+        after them alone (see ``_OpState.order_only``) just stop waiting for them. Such an op
+        that no longer waits at all becomes ready, to be dispatched and run; such a barrier
+        is returned, for the caller to finish."""
         released: list[str] = []
         stack = list(op_ids)
         while stack:
@@ -1229,5 +1467,9 @@ class Engine:
                     continue
                 succ.waiting -= 1
                 if succ.waiting == 0:
-                    released.append(succ_id)
+                    if succ.op.is_barrier:
+                        released.append(succ_id)
+                    else:
+                        # It still has to run: only its predecessors are done.
+                        self._set(succ, "ready")
         return released

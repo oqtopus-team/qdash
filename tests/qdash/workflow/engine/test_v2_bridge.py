@@ -2442,3 +2442,159 @@ def test_drag_on_another_worker_reads_the_rabi_fit_rabi_persisted(tmp_path: Path
     assert beta is not None and amplitude is not None
     assert amplitude.revision == revision(store, "0", "rabi_amplitude")
     assert beta.dependency_versions[("0", "rabi_amplitude")] == amplitude.version
+
+
+# --- Native batching with the default profile --------------------------------------
+
+SIXTEEN = [str(q) for q in range(16)]
+
+
+def sixteen_qubits_on_four_muxes(tmp_path: Path, **kwargs: Any) -> tuple[V2ExecutionSession, Any]:
+    from ..v2.v2_helpers import line_device
+
+    store = InMemoryCalibrationStateStore()
+    for qid in SIXTEEN:
+        store.seed(CalibrationTarget(PROJECT, CHIP, qid, "qubit"), {FREQ: {"value": 5.0}})
+    backend = Recording()
+    running, _ = session(
+        store, tmp_path, backend=backend, device=line_device(16, mux_size=4),
+        qid_to_mux={qid: int(qid) // 4 for qid in SIXTEEN}, **kwargs,
+    )  # fmt: skip
+    return running, backend
+
+
+def amplitude_step(batch: bool | None) -> CalibrationPlan:
+    from qdash.workflow.v2 import StepPlanInput, plan_from_steps
+
+    step = StepPlanInput("amp", tuple(SIXTEEN), (TaskCall("CheckAmplitude"),), batch=batch)
+    return plan_from_steps([step], TASKS, backend=Recording())
+
+
+def calls_made(backend: FakeBackend) -> list[tuple[str, ...]]:
+    """The qubits of each hardware call, a fused one or a single one, in order."""
+    return [
+        tuple(event[2]) if event[0] == "batch" else (event[2],)
+        for event in backend.events
+        if event[0] == "batch" or (event[0] == "run" and event[1] == "CheckAmplitude")
+    ]
+
+
+def test_a_batch_step_shares_one_call_per_mux_with_the_default_profile(tmp_path: Path):
+    running, backend = sixteen_qubits_on_four_muxes(tmp_path)
+
+    summary = running.run(amplitude_step(True), execution_record=execution())
+
+    assert summary.ok and summary.status_counts == {"succeeded": 16}
+    calls = calls_made(backend)
+    # Four calls of four qubits each: one MUX per call, average occupancy 4.0.
+    assert {frozenset(call) for call in calls} == {
+        frozenset(SIXTEEN[m * 4 : m * 4 + 4]) for m in range(4)
+    } and len(calls) == 4
+    assert summary.batches_executed == 4 and 16 / summary.batches_executed == 4.0
+
+
+@pytest.mark.parametrize(
+    ("batch", "profile"),
+    [
+        (None, None),  # Left to the task: no native batching unless asked for.
+        (False, None),  # Kept apart.
+        (True, HardwareProfile("explicit", max_batch_size=1)),  # An explicit cap wins.
+    ],
+    ids=["unrequested", "batch_false", "explicit_cap"],
+)
+def test_ops_run_alone_unless_native_batching_is_asked_for_and_allowed(
+    tmp_path: Path, batch: bool | None, profile: HardwareProfile | None
+) -> None:
+    kwargs = {"profile": profile} if profile is not None else {}
+    running, backend = sixteen_qubits_on_four_muxes(tmp_path, **kwargs)
+
+    summary = running.run(amplitude_step(batch), execution_record=execution())
+
+    assert summary.ok
+    assert sorted(calls_made(backend)) == sorted((qid,) for qid in SIXTEEN)
+
+
+def test_an_explicit_profile_s_cap_is_kept(tmp_path: Path):
+    profile = HardwareProfile("explicit", max_batch_size=2)
+    running, backend = sixteen_qubits_on_four_muxes(tmp_path, profile=profile)
+
+    running.run(amplitude_step(True), execution_record=execution())
+
+    assert running.profile is profile
+    assert {len(call) for call in calls_made(backend)} == {2}
+
+
+def slot_planned_step(batch: bool | None, task: str = "CheckAmplitude") -> CalibrationPlan:
+    """A 16-qubit step the ``qubex-local-slot`` planner plans: qubits of one MUX slot
+    share its ``slot-<n>`` hint."""
+    from qdash.datamodel.calibration_spec import CalibrationSpec
+    from qdash.workflow.engine.v2_graph import (
+        CalibrationSegment,
+        PlanningContext,
+        lower_calibration_spec,
+    )
+
+    step: dict[str, Any] = {
+        "type": "OneQubit",
+        "step_id": "amp",
+        "scheduler": "qubex-local-slot",
+        "tasks": [{"name": task}],
+        **({"batch": batch} if batch is not None else {}),
+    }
+    spec = CalibrationSpec.model_validate(
+        {"spec_version": 3, "targets": {"qids": SIXTEEN}, "steps": [step]}
+    )
+    planning = PlanningContext(
+        chip_id=CHIP,
+        candidate_qids=frozenset(SIXTEEN),
+        qid_to_mux={qid: int(qid) // 4 for qid in SIXTEEN},
+    )
+    [segment] = lower_calibration_spec(
+        spec, step_targets={"amp": SIXTEEN}, task_registry=TASKS, backend=Recording(),
+        planning=planning,
+    )  # fmt: skip
+    assert isinstance(segment, CalibrationSegment)
+    return segment.plan
+
+
+def test_a_batch_step_a_planner_groups_shares_one_call_per_group(tmp_path: Path):
+    plan = slot_planned_step(True)
+    hints = {op.sites[0]: op.batch_hint for op in plan.ops}
+    assert hints == {qid: f"batch:amp/slot-{int(qid) % 4}" for qid in SIXTEEN}
+    running, backend = sixteen_qubits_on_four_muxes(tmp_path)
+
+    summary = running.run(plan, execution_record=execution())
+
+    assert summary.ok
+    calls = calls_made(backend)
+    # One call per slot, each with that slot's qubit of every MUX: occupancy 4.00.
+    assert {frozenset(call) for call in calls} == {
+        frozenset(str(mux * 4 + slot) for mux in range(4)) for slot in range(4)
+    } and len(calls) == 4
+    assert sum(len(call) for call in calls) / len(calls) == 4.0
+
+
+@pytest.mark.parametrize(
+    ("batch", "task", "profile"),
+    [
+        (None, "CheckAmplitude", None),
+        (False, "CheckAmplitude", None),
+        (True, "CheckAmplitude", HardwareProfile("explicit", max_batch_size=1)),
+        (None, "CheckFreq", None),
+    ],
+    ids=["unrequested", "batch_false", "explicit_cap", "unbatchable_task"],
+)
+def test_a_planner_s_groups_alone_never_batch_unless_asked_for_and_allowed(
+    tmp_path: Path, batch: bool | None, task: str, profile: HardwareProfile | None
+) -> None:
+    kwargs = {"profile": profile} if profile is not None else {}
+    running, backend = sixteen_qubits_on_four_muxes(tmp_path, **kwargs)
+
+    summary = running.run(slot_planned_step(batch, task), execution_record=execution())
+
+    assert summary.ok
+    if task == "CheckFreq":
+        ran = [event[2] for event in backend.events if event[:2] == ("run", "CheckFreq")]
+        assert sorted(ran) == sorted(SIXTEEN)
+    else:
+        assert sorted(calls_made(backend)) == sorted((qid,) for qid in SIXTEEN)

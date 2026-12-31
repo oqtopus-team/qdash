@@ -57,7 +57,7 @@ from qdash.workflow.v2 import (
 )
 from qdash.workflow.v2.adapter import output_refs
 from qdash.workflow.v2.engine import UNSUCCESSFUL, OpOutcome
-from qdash.workflow.v2.model import check_limit, content_key, thaw_value
+from qdash.workflow.v2.model import NativeBatchProfile, check_limit, content_key, thaw_value
 from qdash.workflow.v2.plan import resolve_param
 
 if TYPE_CHECKING:
@@ -647,7 +647,9 @@ class V2ExecutionSession:
         self.device = device or device_from_backend(
             backend, qid_to_mux or {}, couplings=couplings, chip_id=chip_id
         )
-        self.profile = profile or HardwareProfile("conservative")
+        # Without a profile of its own, a step asking for native batching shares calls
+        # of up to one MUX's qubits; every other op runs alone, as with no batching.
+        self.profile = profile or NativeBatchProfile.for_layout(qid_to_mux or {})
         self.policy: Policy = policy or BatchPolicy()
         self.crosstalk = crosstalk
         self.max_workers = max_workers

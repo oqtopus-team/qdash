@@ -48,6 +48,15 @@ class Context:
         return ops if self.modes is None else tuple(op for op in ops if op.mode in self.modes)
 
     @property
+    def startable(self) -> tuple[TaskRun, ...]:
+        """:attr:`ready` ops but for those a held resource was found to block (see
+        ``Engine.startable_ops``): none of those could start before it is released."""
+        ops = self.engine.startable_ops()
+        if self.modes is None or self.engine.ready_modes() <= self.modes:
+            return ops
+        return tuple(op for op in ops if op.mode in self.modes)
+
+    @property
     def profile(self) -> HardwareProfile:
         return self.engine.profile
 
@@ -69,6 +78,11 @@ class Context:
     def can_admit(self, batch: Batch) -> Admission:
         """Whether ``batch`` could start now next to what runs, in a mode on offer."""
         return self.engine.can_admit(batch, self.now, modes=self.modes)
+
+    def may_start(self, op: TaskRun) -> bool:
+        """Whether what runs now leaves ``op`` room to start (see ``Engine.may_start``):
+        ``False`` means no batch of this decision may hold it."""
+        return self.engine.may_start(op)
 
     def fit_batch(self, ops: Sequence[TaskRun]) -> Batch | None:
         """What of ``ops`` would start now as one batch (see ``Engine.fit_batch``)."""
@@ -92,6 +106,23 @@ def fused(view: Context, ops: Iterable[TaskRun]) -> list[Batch]:
         key = (op.mode, view.profile.batch_compatibility_key(op), op.batch_hint)
         groups.setdefault(key, []).append(op)
     return [view.batch(group) for group in groups.values()]
+
+
+def _fused_lazily(view: Context, ops: Iterable[TaskRun]) -> Iterator[Batch]:
+    """:func:`fused`'s proposals, grouped up front but made only as the engine reads them.
+
+    A group of one op a held resource blocks is not made: it would start nothing, and its
+    place is its own, so skipping it moves no other group (a larger group keeps the place of
+    its first op, blocked or not, and the engine leaves its blocked ops out).
+    """
+    engine = view.engine
+    groups: dict[tuple[str, str, str | None], list[TaskRun]] = {}
+    for op in ops:
+        groups.setdefault((op.mode, engine.batch_key(op), op.batch_hint), []).append(op)
+    for group in groups.values():
+        if len(group) == 1 and not view.may_start(group[0]):
+            continue
+        yield view.batch(group)
 
 
 def by_priority(ops: Iterable[TaskRun]) -> list[TaskRun]:
@@ -119,18 +150,36 @@ class BatchPolicy:
     """
 
     def select(self, view: Context) -> Iterable[Batch]:
-        ready = by_priority(view.ready)
-        current = view.engine.running_modes() or {view.engine.last_mode}
-        staying = [op for op in ready if op.mode in current]
-        stays = len(staying) < len(ready) and any(
-            view.can_admit(view.batch((op,))) for op in staying
-        )
-        chosen = staying if stays else ready
-        if view.profile.max_batch_size <= 1:
-            # Made one at a time: a dispatch that takes one batch builds no other.
-            return (view.batch((op,)) for op in chosen)
+        engine = view.engine
+        # One op per call: the profile says so, or no ready op may share one.
+        single = view.profile.max_batch_size <= 1 or not engine.ready_fusable()
+        current = engine.running_modes() or {engine.last_mode}
+        if single and engine.ready_priorities_uniform() and engine.ready_modes() <= current:
+            # Every ready op, in plan order, is what is chosen below: read lazily, only as
+            # far as the engine admits, skipping what a held resource blocks.
+            return (
+                view.batch((op,)) for op in engine.iter_startable(view.modes) if view.may_start(op)
+            )
+        # Proposed alone, an op a held resource blocks is skipped (it could start in no
+        # batch now). Fused, every ready op counts, as a group's place follows its first
+        # ready op; the engine still leaves blocked ones out of each proposal.
+        found = view.startable if single else view.ready
+        ready = found if engine.ready_priorities_uniform() else by_priority(found)
+        if engine.ready_modes() <= current:
+            # Every op is of the current mode: staying in it changes nothing.
+            chosen: Sequence[TaskRun] = ready
+        else:
+            staying = [op for op in ready if op.mode in current]
+            stays = len(staying) < len(ready) and any(
+                view.can_admit(view.batch((op,))) for op in staying
+            )
+            chosen = staying if stays else ready
+        if single:
+            # Made one at a time: a dispatch that takes one batch builds no other, and none
+            # for an op what runs already blocks.
+            return (view.batch((op,)) for op in chosen if view.may_start(op))
         if len({op.priority for op in chosen}) <= 1:
-            return fused(view, chosen)
+            return _fused_lazily(view, chosen)
         return _ranked_groups(view, chosen)
 
 

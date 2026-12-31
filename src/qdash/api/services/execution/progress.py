@@ -20,7 +20,10 @@ if TYPE_CHECKING:
         MongoExecutionHistoryRepository,
     )
     from qdash.repository.execution_lock import MongoExecutionLockRepository
-    from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+    from qdash.repository.task_result_history import (
+        MongoTaskResultHistoryRepository,
+        TaskProgressRow,
+    )
 
 _OPEN_STEP_STATUSES = frozenset(
     {
@@ -36,9 +39,36 @@ def by_index_ids(by_index: dict[int, ExecutionHistoryRecord]) -> set[str]:
     return {doc.execution_id for doc in by_index.values()}
 
 
+# Note key of an Execution in which Workflow Core V2 ran consecutive steps together.
+_V2_SEGMENT_NOTE_KEY = "v2_segment"
+
+
 def _step_id(entry: dict[str, Any]) -> str | None:
     step_id = entry.get("step_id")
     return step_id if isinstance(step_id, str) else None
+
+
+def _segment_keys(doc: ExecutionHistoryRecord) -> list[str] | None:
+    """The keys of the steps a V2 segment Execution ran, or None for a one-step Execution."""
+    segment = (doc.note or {}).get(_V2_SEGMENT_NOTE_KEY)
+    keys = segment.get("step_keys") if isinstance(segment, dict) else None
+    if not isinstance(keys, list):
+        return None
+    return [key for key in keys if isinstance(key, str)]
+
+
+def _segment_step_status(execution_status: str, tasks: list[TaskProgressRow]) -> str:
+    """One step's status within the V2 segment Execution that ran it with others.
+
+    A finished segment gives each step its own status; a step it reached no target of
+    (every candidate dropped, say) completed with it, or was skipped when it failed. While
+    the segment runs, a step is running once it has a task, and pending before.
+    """
+    if execution_status in _OPEN_STEP_STATUSES:
+        return ExecutionStatusModel.RUNNING.value if tasks else "pending"
+    if tasks or execution_status == ExecutionStatusModel.COMPLETED.value:
+        return execution_status
+    return "skipped"
 
 
 class RunProgressReader:
@@ -73,30 +103,44 @@ class RunProgressReader:
 
         siblings = self._history_repo.list_by_flow_run_id(project_id, flow_run_id)
         reconcile_with_prefect(siblings, self._flow_runs)
+        entries: list[dict[str, Any]] = [entry for entry in planned if isinstance(entry, dict)]
+        keys = step_keys([(str(entry.get("name") or ""), _step_id(entry)) for entry in entries])
+        index_of = {
+            key: int(entry.get("index", 0)) for entry, key in zip(entries, keys, strict=True)
+        }
         by_index: dict[int, ExecutionHistoryRecord] = {}
+        # Indexes of steps a V2 segment Execution ran together with others.
+        segmented: set[int] = set()
         for doc in siblings:
             index = (doc.note or {}).get("step_index")
             if isinstance(index, int) and index not in by_index:
                 by_index[index] = doc
-
-        entries: list[dict[str, Any]] = [entry for entry in planned if isinstance(entry, dict)]
-        keys = step_keys([(str(entry.get("name") or ""), _step_id(entry)) for entry in entries])
+            for key in _segment_keys(doc) or ():
+                step_index = index_of.get(key)
+                if step_index is not None and step_index not in by_index:
+                    by_index[step_index] = doc
+                    segmented.add(step_index)
+            if _segment_keys(doc) is not None and isinstance(index, int):
+                segmented.add(index)
         # Runs recorded before transform steps had executions mark none in their plan.
         records_transforms = plan.get(PLAN_RECORDS_TRANSFORMS) is True
         # Every started calibration step's tasks, read in one query rather than one per step.
         task_rows = self._task_results.list_progress_by_executions(
             project_id=project_id,
-            execution_ids=[
-                by_index[index].execution_id
-                for entry in entries
-                if str(entry.get("kind") or "calibration") != "transform"
-                and (index := int(entry.get("index", 0))) in by_index
-            ],
+            execution_ids=list(
+                dict.fromkeys(
+                    by_index[index].execution_id
+                    for entry in entries
+                    if str(entry.get("kind") or "calibration") != "transform"
+                    and (index := int(entry.get("index", 0))) in by_index
+                )
+            ),
         )
 
         steps: list[RunStepProgress] = []
         any_open = False
         last_terminal: str | None = None
+        counted: set[str] = set()
         for entry, key in zip(entries, keys, strict=True):
             index = int(entry.get("index", 0))
             kind = str(entry.get("kind") or "calibration")
@@ -117,8 +161,9 @@ class RunProgressReader:
                 continue
             if started.status in _OPEN_STEP_STATUSES:
                 any_open = True
-            else:
+            elif started.execution_id not in counted:
                 last_terminal = started.status
+            counted.add(started.execution_id)
             if kind == "transform":
                 # No tasks: the execution's status and recorded outcome are the step's result.
                 steps.append(
@@ -132,13 +177,18 @@ class RunProgressReader:
                 )
                 continue
             tasks = task_rows.get(started.execution_id, [])
+            status = started.status
+            if index in segmented:
+                # V2 ran this step with others in one Execution: its own tasks only.
+                tasks = [t for t in tasks if t.step_id == key]
+                status = _segment_step_status(started.status, tasks)
             finished = [t for t in tasks if t.status in ("completed", "failed")]
             figures = [path for t in finished for path in t.figure_path]
             steps.append(
                 base.model_copy(
                     update={
                         "execution_id": started.execution_id,
-                        "status": started.status,
+                        "status": status,
                         "task_total": len(tasks),
                         "task_finished": len(finished),
                         "task_failed": sum(1 for t in finished if t.status == "failed"),

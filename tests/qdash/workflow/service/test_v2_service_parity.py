@@ -17,7 +17,7 @@ from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from typing_extensions import override
@@ -26,7 +26,7 @@ from qdash.api.services.execution.graph import build_execution_graph
 from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.calibration_spec import CalibrationSpec
-from qdash.plugin_sdk import TopologyView
+from qdash.plugin_sdk import OutputParameterSpec, RunResult, TopologyView
 from qdash.repository.calibration_state import (
     CalibrationTarget,
     CalibrationWriteOptions,
@@ -76,7 +76,7 @@ from qdash.workflow.service.steps import ConfigureAll
 from ..context_helpers import grant_all_contexts
 from ..engine.test_v2_bridge import CHIP, PROJECT, TASKS, USER, History
 from ..engine.test_v2_graph import TimedCR
-from ..v2.fakes import FREQ, CheckAmplitude, CheckFreq, FakeBackend
+from ..v2.fakes import FREQ, CheckAmplitude, CheckFreq, FakeBackend, FakeTask
 from ._v2_service_fakes import RejectsThree, configuration_mode
 from .test_calib_session import (
     FakeExecutionRepository,
@@ -86,10 +86,11 @@ from .test_calib_session import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
 
     from qdash.datamodel.execution import ExecutionModel
     from qdash.datamodel.task import BaseTaskResultModel
+    from qdash.plugin_sdk import BaseBackend, PostProcessResult
     from qdash.workflow.engine.config import ExecutionConfig
     from qdash.workflow.service.steps.context import StepContext
 
@@ -151,11 +152,50 @@ def connected_at_once(log: list[tuple[str, int, str]]) -> int:
     return most
 
 
+class AmpRejectsThree(CheckAmplitude):
+    """An amplitude check (it reads the frequency) whose fit fails on qubit 3."""
+
+    name = "AmpRejectsThree"
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        if qid == "3":
+            return self.reject("fit failed on 3")
+        return super().postprocess(backend, qid, run_result)
+
+
+class TriggerFailsThree(FakeTask):
+    """A setup call that reads no calibration and fails on qubit 3."""
+
+    name = "TriggerFailsThree"
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {
+        "trigger_level": OutputParameterSpec()
+    }
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        assert isinstance(backend, FakeBackend)
+        backend.events.append(("run", self.name, qid))
+        return RunResult(raw_result=1.0)
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        if qid == "3":
+            return self.reject("no trigger on 3")
+        return self.accept(outputs={"trigger_level": run_result.raw_result})
+
+
 PARITY_TASKS = {
     **TASKS,
     "TimedCR": TimedCR,
     "RejectsThree": RejectsThree,
     "CheckAmplitude": CheckAmplitude,
+    "AmpRejectsThree": AmpRejectsThree,
+    "TriggerFailsThree": TriggerFailsThree,
 }
 
 
@@ -1562,3 +1602,134 @@ def test_an_interrupt_racing_a_lost_outcome_keeps_its_note_and_reservation(
     note = assert_reservation_kept(lab, monkeypatch, runtime, LOST)
     assert lab.lock.locked and lab.lock.owner == "flow:flow-1"
     assert next(iter(note[UNCONFIRMED_WORKERS_NOTE_KEY].values()))["fence_path"]
+
+
+READ_THEN_OVERWRITTEN: dict[str, Any] = {
+    "spec_version": 3,
+    "targets": {"qids": QUBITS},
+    "steps": [
+        {"type": "OneQubit", "step_id": "amp", "tasks": [{"name": "AmpRejectsThree"}]},
+        {
+            "type": "OneQubit",
+            "step_id": "fine",
+            "tasks": [{"name": "CheckFreq", "run": {"detuning": 0.06}}],
+        },
+    ],
+}
+
+
+def test_a_failed_read_never_skips_the_next_step_s_overwrite_as_in_v1(lab: Lab) -> None:
+    """Step 1 reads the frequency and fails on qubit 3; step 2 overwrites the frequency.
+    Only the order between them matters: step 2 runs on every qubit, as V1 runs it."""
+    before = {qid: revision_of(lab, qid) for qid in QUBITS}
+
+    run = run_pipeline(lab, READ_THEN_OVERWRITTEN)
+
+    amp, fine = run.results["steps"]["amp"], run.results["steps"]["fine"]
+    assert amp.failed_qids() == ["3"] and fine.successful_qids() == QUBITS
+    # Every op ran, as in V1: four amplitude checks (one failed) and four frequency checks.
+    ran = [row for row in lab.history.rows() if row.status in ("completed", "failed")]
+    assert sorted((row.name, row.qid, row.status) for row in ran) == sorted(
+        [("AmpRejectsThree", qid, "failed" if qid == "3" else "completed") for qid in QUBITS]
+        + [("CheckFreq", qid, "completed") for qid in QUBITS]
+    )
+    # Each frequency was rewritten once, qubit 3's included, as a serial V1 run leaves it.
+    for qid in QUBITS:
+        value = lab.store.read_parameters(CalibrationTarget(PROJECT, CHIP, qid, "qubit"))
+        assert value is not None
+        assert value[FREQ]["value"] == pytest.approx(RISING[qid] + 0.06)
+        assert revision_of(lab, qid) == before[qid] + 1
+
+
+def revision_of(lab: Lab, qid: str) -> int:
+    found = lab.store.read_parameters_with_revisions(CalibrationTarget(PROJECT, CHIP, qid, "qubit"))
+    assert found is not None
+    return found[1][FREQ]
+
+
+def test_a_batch_step_shares_one_call_per_mux_by_default(lab: Lab) -> None:
+    raw = {
+        "spec_version": 3,
+        "targets": {"qids": QUBITS},
+        "steps": [
+            {
+                "type": "OneQubit",
+                "step_id": "amp",
+                "batch": True,
+                "tasks": [{"name": "CheckAmplitude"}],
+            }
+        ],
+    }
+
+    run = run_pipeline(lab, raw)
+
+    assert run.results["steps"]["amp"].successful_qids() == QUBITS
+    fused = [event[2] for event in lab.backend.events if event[0] == "batch"]
+    # The run's MUXes hold qubits 0-1 and 2-3: one call each.
+    assert sorted(fused) == [("0", "1"), ("2", "3")]
+
+
+SKIPPED_READ_THEN_OVERWRITTEN: dict[str, Any] = {
+    "spec_version": 3,
+    "targets": {"qids": QUBITS},
+    "steps": [
+        {
+            "type": "OneQubit",
+            "step_id": "amp",
+            "tasks": [
+                {"name": "TriggerFailsThree", "call_id": "trigger"},
+                {"name": "CheckAmplitude", "call_id": "amp"},
+            ],
+        },
+        {
+            "type": "OneQubit",
+            "step_id": "fine",
+            "tasks": [{"name": "CheckFreq", "call_id": "fine", "run": {"detuning": 0.06}}],
+        },
+        {
+            "type": "OneQubit",
+            "step_id": "after",
+            "tasks": [{"name": "CheckFreq", "call_id": "after", "run": {"detuning": 0.002}}],
+        },
+    ],
+}
+
+
+def test_a_skipped_read_never_skips_or_fakes_the_next_step_s_overwrite_as_in_v1(
+    lab: Lab,
+) -> None:
+    """Step 1's ``trigger`` fails on qubit 3, so its ``amp`` (it reads the frequency) is
+    skipped there. Step 2 overwrites the frequency: it only had to wait for ``amp``, so it
+    really runs on qubit 3 (never counted done unrun), and step 3 reads what it wrote."""
+    before = {qid: revision_of(lab, qid) for qid in QUBITS}
+
+    run = run_pipeline(lab, SKIPPED_READ_THEN_OVERWRITTEN)
+
+    amp = run.results["steps"]["amp"].get_qubit("3")
+    assert [(c["call_id"], c["status"]) for c in amp.raw["calls"]] == [
+        ("trigger", "failed"),
+        ("amp", "skipped"),
+    ]
+    for key in ("fine", "after"):
+        assert run.results["steps"][key].successful_qids() == QUBITS
+    # What V1 records: 4 triggers (one failed), 3 amps, then 4 fines and 4 afters, each
+    # really run: on the hardware, with a task result and a published value.
+    ran = [row for row in lab.history.rows() if row.status in ("completed", "failed")]
+    assert len(ran) == 15
+    calls = {(row.invocation.call_id, row.qid): row for row in ran if row.invocation}
+    measured = [e[2] for e in lab.backend.events if e[:2] == ("run", "CheckFreq")]
+    assert sorted(measured) == sorted(QUBITS * 2)
+    for qid in QUBITS:
+        assert ("fine", qid) in calls and ("after", qid) in calls
+        value = lab.store.read_parameters(CalibrationTarget(PROJECT, CHIP, qid, "qubit"))
+        assert value is not None
+        assert value[FREQ]["value"] == pytest.approx(RISING[qid] + 0.06 + 0.002)
+        assert revision_of(lab, qid) == before[qid] + 2
+        # ``after`` read what ``fine`` wrote, and the graph links them.
+        assert calls["after", qid].upstream_id == calls["fine", qid].task_id
+    fine3 = run.results["steps"]["fine"].get_qubit("3")
+    assert fine3 is not None and fine3.call_metric("fine", FREQ) == pytest.approx(5.36)
+    [segment] = run.runtime.run_execution_ids
+    edges = graph_edges(lab, segment)
+    assert edges[("fine", "after")] == 4
+    assert edges[("amp", "fine")] == 3 and edges[("trigger", "fine")] == 1

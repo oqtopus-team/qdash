@@ -30,6 +30,8 @@ from decimal import Decimal
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, cast
 
+from typing_extensions import override
+
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
@@ -41,12 +43,14 @@ __all__ = [
     "HOST_ACQUIRE",
     "HOST_LAYOUT",
     "HOST_MEMORY",
+    "NATIVE_BATCH_HINT_PREFIX",
     "SHARED_SCOPE",
     "STAGES",
     "Batch",
     "Claim",
     "Device",
     "HardwareProfile",
+    "NativeBatchProfile",
     "ParamKey",
     "ResourceKind",
     "ResourceSpec",
@@ -75,6 +79,9 @@ CHIP_SCOPE = "chip:scope"
 SHARED_SCOPE = "shared"
 BARRIER_TASK = "__barrier__"
 """Task name of a barrier op: no sites, no hardware, done once everything before it is."""
+
+NATIVE_BATCH_HINT_PREFIX = "batch:"
+"""Batch hint prefix of the ops of a step that asks for native batching (``batch=True``)."""
 
 HOST_MEMORY = "host:memory"
 HOST_ACQUIRE = "host:acquire_targets"
@@ -732,3 +739,29 @@ class HardwareProfile:
         targets = sum(max(1, len(op.qubits)) for op in ops)
         acquire = max((self.acquire_s(op) for op in ops), default=0.0)
         return self.acquire_end_s(targets, acquire) + self.stage_s("drain", targets)
+
+
+@dataclass(frozen=True)
+class NativeBatchProfile(HardwareProfile):
+    """The profile a backend gets when none is given: the ops of a step that asks for
+    native batching (``batch=True``) share hardware calls of up to ``max_batch_size`` ops
+    (see :meth:`for_layout`), and every other op keeps a call of its own, as with no
+    batching at all."""
+
+    @classmethod
+    def for_layout(
+        cls, qid_to_mux: Mapping[str, int], name: str = "native-batch"
+    ) -> NativeBatchProfile:
+        """Batches of at most one MUX's qubits of ``qid_to_mux``: the targets one native
+        batched call measures together (1 without a MUX)."""
+        sizes: dict[int, int] = {}
+        for mux in qid_to_mux.values():
+            sizes[mux] = sizes.get(mux, 0) + 1
+        return cls(name, max_batch_size=max(sizes.values(), default=1))
+
+    @override
+    def batch_compatibility_key(self, op: TaskRun) -> str:
+        hint = op.batch_hint
+        if hint is None or not hint.startswith(NATIVE_BATCH_HINT_PREFIX):
+            return f"solo:{op.op_id}"
+        return super().batch_compatibility_key(op)

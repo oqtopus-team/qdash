@@ -22,7 +22,7 @@ import yaml
 
 from qdash.plugin_sdk import BaseTask, SessionModeCapability, TaskTypes, WiringCapability
 from qdash.plugin_sdk.wiring import wiring_rows, wiring_rows_to_ir
-from qdash.workflow.v2.model import Device, TargetId
+from qdash.workflow.v2.model import NATIVE_BATCH_HINT_PREFIX, Device, TargetId
 from qdash.workflow.v2.plan import CalibrationPlan, OnFailure, PlanBuilder, TaskCall, TaskSpec
 
 if TYPE_CHECKING:
@@ -370,8 +370,14 @@ def plan_from_steps(
             builder.barrier(on_failure=before)
         ranks, hints = step.priorities, step.batch_hints
         if step.batch is True:
-            # One shared hint asks the targets into one call; a planner's own hints win.
-            hints = dict.fromkeys(step.targets, f"batch:{step.step_id}") | dict(hints or {})
+            # One hint marks the step's native batching; a planner's own hint (a slot, say)
+            # narrows it to that group, so both hold: groups never mix, each one batches.
+            native = f"{NATIVE_BATCH_HINT_PREFIX}{step.step_id}"
+            given = dict(hints or {})
+            hints = {
+                target: f"{native}/{given[target]}" if target in given else native
+                for target in step.targets
+            }
         if step.rounds is None:
             builder.add_sites(
                 step.step_id, step.targets, calls, priorities=ranks, batch_hints=hints

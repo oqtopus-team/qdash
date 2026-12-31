@@ -229,12 +229,27 @@ class TaskResultSummaryRow(BaseModel):
         }
 
 
+class _ProgressInvocation(BaseModel):
+    """The step of a task result's invocation, as progress groups a V2 segment's tasks."""
+
+    step_id: str | None = None
+
+
 class TaskProgressRow(BaseModel):
-    """Projection of a task result to what a run's step progress counts."""
+    """Projection of a task result to what a run's step progress counts.
+
+    ``step_id`` is the planned step it ran (its invocation's), which tells the steps of one
+    Execution apart when Workflow Core V2 ran several in it; ``None`` without one.
+    """
 
     execution_id: str
     status: str
     figure_path: list[str] = Field(default_factory=list)
+    invocation: _ProgressInvocation | None = None
+
+    @property
+    def step_id(self) -> str | None:
+        return self.invocation.step_id if self.invocation is not None else None
 
     @field_validator("figure_path", mode="before")
     @classmethod
@@ -250,6 +265,7 @@ class TaskProgressRow(BaseModel):
             "execution_id": 1,
             "status": 1,
             "figure_path": 1,
+            "invocation.step_id": 1,
         }
 
 

@@ -384,6 +384,12 @@ class DependencyTracker:
     it. A stopping barrier (``on_failure="stop"``) depends on every op since the previous
     stopping one, across ordering barriers (``"continue"``), so a failure before an ordering
     barrier still stops it; an ordering barrier depends on the last stopping one too.
+
+    Predecessors are of two kinds (see :meth:`order_only`). The writer of a key the op
+    reads (a true data dependency), the earlier calls of its step (``after``) and barriers
+    may stop it when they do not succeed. A reader of a key the op overwrites
+    (write-after-read) and the previous writer of a key it overwrites without reading it
+    (write-after-write) only order it: it waits until they ended, however they ended.
     """
 
     _last_writer: dict[ParamKey, str] = field(default_factory=dict)
@@ -395,6 +401,12 @@ class DependencyTracker:
     _reads: dict[str, frozenset[ParamKey]] = field(default_factory=dict)
     _all_readers: dict[ParamKey, list[str]] = field(default_factory=dict)
     _writers: dict[ParamKey, list[str]] = field(default_factory=dict)
+    _order_only: dict[str, frozenset[str]] = field(default_factory=dict)
+
+    def order_only(self, op_id: str) -> frozenset[str]:
+        """The predecessors of ``op_id`` that only order it (write-after-read and
+        write-after-write): one that failed or was skipped never stops it."""
+        return self._order_only.get(op_id, frozenset())
 
     def add(self, op: TaskRun) -> frozenset[str]:
         """Predecessors of ``op`` appended in submission order."""
@@ -528,7 +540,14 @@ class DependencyTracker:
         self._since_barrier.append(op.op_id)
         self._since_stop_barrier.append(op.op_id)
         preds.pop(op.op_id, None)
-        return frozenset(p for p in preds if p not in moved), tuple(moved)
+        kept = frozenset(p for p in preds if p not in moved)
+        # Data sources, earlier calls of its step and barriers may stop it; the rest (readers
+        # of what it overwrites, the previous writer of what it overwrites blindly) order it.
+        hard = set(sources)
+        if self._barrier is not None:
+            hard.add(self._barrier)
+        self._order_only[op.op_id] = frozenset(p for p in kept if p not in hard)
+        return kept, tuple(moved)
 
     def _writer_before(self, key: ParamKey, chain: list[str]) -> str | None:
         history = self._writers.get(key, [])
