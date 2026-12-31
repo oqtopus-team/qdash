@@ -57,6 +57,8 @@ def _json_metadata(dataset: Dataset) -> dict[str, Any]:
 
 
 def _json_scalar(value: Any) -> int | float | str | bool | None:
+    if value is np.ma.masked:
+        return "nan"
     if isinstance(value, np.generic):
         value = value.item()
     if isinstance(value, float) and not math.isfinite(value):
@@ -99,19 +101,26 @@ def _prefix_slabs(shape: tuple[int, ...], count: int) -> list[tuple[int | slice,
 def _read_prefix(variable: Variable[Any], count: int) -> np.ndarray:
     """Read the first ``count`` values of ``variable``, in C order, as a flat array.
 
-    When a number among them is missing, all of them are floats and the missing one is NaN.
+    Missing numbers stay masked.
     """
     shape = tuple(int(size) for size in variable.shape)
-    blocks = [np.asanyarray(variable[slab]).reshape(-1) for slab in _prefix_slabs(shape, count)]
+    if variable.dtype == "S1":
+        # Otherwise netCDF4 joins the characters of a block into strings when `_Encoding` is set.
+        variable.set_auto_chartostring(False)
+    blocks = [np.asanyarray(variable[slab]) for slab in _prefix_slabs(shape, count)]
     if not blocks:
         return np.empty(0)
+    if not shape and blocks[0].ndim:
+        # A scalar of a variable-length type is one value, whatever its length.
+        value = np.empty(1, dtype=object)
+        value[0] = blocks[0]
+        return value
+    blocks = [block.reshape(-1) for block in blocks]
     # netCDF4 masks numbers and characters, but not the pairs that store complex values.
     if not any(np.ma.is_masked(block) for block in blocks):
         return np.concatenate([np.ma.getdata(block) for block in blocks])
     values = np.ma.concatenate(blocks)
-    if np.issubdtype(values.dtype, np.number):
-        return values.astype(np.float64).filled(np.nan)
-    return np.ma.getdata(values)
+    return values if np.issubdtype(values.dtype, np.number) else np.ma.getdata(values)
 
 
 def _axis_columns(
@@ -158,6 +167,9 @@ def preview_netcdf(path: Path, limit: int = _PREVIEW_ROW_LIMIT) -> ArtifactPrevi
         preview_size = min(total_rows, limit)
         axes = _axis_columns(dataset, shape, preview_size)
         values = _read_prefix(data_variable, preview_size)
+        if isinstance(values, np.ma.MaskedArray):
+            # One missing number makes every value of the preview a float.
+            values = np.ma.filled(values.astype(np.float64), np.nan)
 
         is_complex = bool(data_variable.dtype.fields) and {"r", "i"}.issubset(
             data_variable.dtype.fields or {}

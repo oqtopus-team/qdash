@@ -180,6 +180,10 @@ def main() -> None:
     args = parser.parse_args()
     if args.cold and not hasattr(os, "posix_fadvise"):
         parser.error("--cold needs posix_fadvise, which this platform does not have")
+    if args.cold and args.threads > 1:
+        parser.error(
+            "--cold needs one thread: previews wait in turn, and the first fills the cache"
+        )
 
     print("| File | Limit | p50 ms | p95 ms | Read calls | Values read | Peak memory growth MB |")
     print("| --- | ---: | ---: | ---: | ---: | ---: | ---: |")

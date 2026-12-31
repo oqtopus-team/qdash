@@ -219,6 +219,41 @@ def test_an_unwritten_character_is_empty(tmp_path: Path) -> None:
     assert [row["value"] for row in preview_netcdf(path).rows] == ["b'a'", "b''", "b'c'"]
 
 
+def test_characters_with_an_encoding_are_not_joined_into_strings(tmp_path: Path) -> None:
+    path = tmp_path / "raw.nc"
+    with Dataset(path, mode="w") as dataset:
+        _add_variable(dataset, "data", np.array([[b"a", b"b"], [b"c", b"d"]]))
+        dataset["data"].setncattr("_Encoding", "ascii")
+
+    values = [row["value"] for row in preview_netcdf(path).rows]
+
+    assert values == ["b'a'", "b'b'", "b'c'", "b'd'"]
+
+
+def test_text_in_a_compound_value_is_shown_as_text(tmp_path: Path) -> None:
+    path = tmp_path / "raw.nc"
+    record = np.dtype([("gain", "f8"), ("name", "S1", (4,))])
+    with Dataset(path, mode="w") as dataset:
+        dataset.createDimension("x", 1)
+        datatype = dataset.createCompoundType(record, "record")
+        variable = dataset.createVariable("data", datatype, ("x",))
+        variable[:] = np.array([(0.5, b"ab")], dtype=[("gain", "f8"), ("name", "S4")])
+
+    assert [row["value"] for row in preview_netcdf(path).rows] == ["(0.5, b'ab')"]
+
+
+@pytest.mark.parametrize(("value", "expected"), [([1, 2, 3], "[1 2 3]"), ([], "[]")])
+def test_a_variable_length_scalar_is_one_row(
+    tmp_path: Path, value: list[int], expected: str
+) -> None:
+    path = tmp_path / "raw.nc"
+    with Dataset(path, mode="w") as dataset:
+        variable = dataset.createVariable("data", dataset.createVLType("i4", "list"), ())
+        variable[...] = np.array(value, "i4")
+
+    assert preview_netcdf(path).rows == [{"value": expected}]
+
+
 def test_variable_length_values_can_differ_in_length(tmp_path: Path) -> None:
     path = tmp_path / "raw.nc"
     with Dataset(path, mode="w") as dataset:
@@ -238,12 +273,18 @@ def test_without_a_variable_named_data_the_largest_is_shown(tmp_path: Path) -> N
     assert [row["value"] for row in preview_netcdf(path).rows] == [2.0, 3.0]
 
 
-def test_a_missing_axis_value_is_not_shown_as_zero(tmp_path: Path) -> None:
-    axis = np.ma.array([1.0, 2.0, 3.0], mask=[False, True, False])
+# A float cannot hold 2**53 + 1.
+@pytest.mark.parametrize("first", [1.5, 2**53 + 1])
+def test_a_missing_axis_value_is_nan_and_the_others_are_unchanged(
+    tmp_path: Path, first: float
+) -> None:
+    axis = np.ma.array([first, 2, 3], mask=[False, True, False])
 
     preview = preview_netcdf(_write(tmp_path / "raw.nc", np.arange(3.0), {"x": axis}))
 
-    assert [row["x"] for row in preview.rows] == [1.0, "nan", 3.0]
+    values = [row["x"] for row in preview.rows]
+    assert values == [first, "nan", 3]
+    assert [type(value) for value in values] == [type(first), str, type(first)]
 
 
 def test_a_grid_axis_is_matched_by_its_flattened_values(tmp_path: Path) -> None:
