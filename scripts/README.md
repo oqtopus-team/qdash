@@ -37,5 +37,6 @@ or `mise exec -- ./scripts/generate.sh <name>`. The DevContainer has no mise, so
 | `generate_topology.py` | Topology files ([square lattice topology](../docs/src/content/docs/developer-guide/architecture/square-lattice-topology.mdx)) |
 | `fetch_task_figures.py` | Task knowledge figures for the documentation, run by hand |
 | `benchmark_chip_queries.py` | Query performance benchmarks, run by hand |
+| `benchmark_netcdf_preview.py` | NetCDF artifact preview benchmark on generated files, run by hand (`uv run python scripts/benchmark_netcdf_preview.py`); needs no server or data |
 
 Tests for these scripts live in `tests/scripts/`.
