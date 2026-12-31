@@ -17,6 +17,7 @@ const mocks = vi.hoisted(() => ({
   toolsState: { isLoading: false, isError: false, isFetching: false } as QueryState,
   refetchPlugins: vi.fn(),
   refetchTools: vi.fn(),
+  invalidateQueries: vi.fn(),
 }));
 
 vi.mock("@/client/plugins/plugins", () => ({
@@ -41,7 +42,14 @@ vi.mock("@/client/auth/auth", () => ({
 }));
 
 vi.mock("@tanstack/react-query", () => ({
-  useQueryClient: () => ({ invalidateQueries: vi.fn() }),
+  useQueryClient: () => ({ invalidateQueries: mocks.invalidateQueries }),
+}));
+
+// PluginHookControls.test.tsx covers the controls themselves.
+vi.mock("@/features/admin/PluginHookControls", () => ({
+  PluginHookControls: ({ pluginId }: { pluginId: string }) => (
+    <p>Delivery controls of {pluginId}</p>
+  ),
 }));
 
 vi.mock("@/client/admin/admin", () => {
@@ -114,8 +122,31 @@ function report(overrides: Partial<ListPluginsResponse> = {}): ListPluginsRespon
   };
 }
 
-function section(name: string): HTMLElement {
-  return screen.getByRole("heading", { name }).parentElement as HTMLElement;
+function section(name: string | RegExp): HTMLElement {
+  return screen.getByRole("region", { name });
+}
+
+/** Expands a plugin row and returns its list item. */
+function expandPlugin(name: string): HTMLElement {
+  const toggle = screen.getByRole("button", { name });
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  return pluginItem(name);
+}
+
+function pluginItem(name: string): HTMLElement {
+  const item = screen.getByRole("heading", { name }).closest("li");
+  if (!item) throw new Error(`no plugin item for ${name}`);
+  return item;
+}
+
+/** Text of the detail row with this label, or null when it is not shown. */
+function detail(item: HTMLElement, label: string): string | null {
+  const term = within(item)
+    .queryAllByRole("term")
+    .find((element) => element.textContent === label);
+  return term?.nextElementSibling?.textContent ?? null;
 }
 
 describe("PluginsDiagnosticsCard", () => {
@@ -212,75 +243,107 @@ describe("PluginsDiagnosticsCard", () => {
     render(<PluginsDiagnosticsCard />);
 
     expect(screen.getByText("Healthy")).toBeTruthy();
-    expect(screen.getByText("SDK API").textContent).toBe("SDK API 2.0.0");
+    expect(screen.getByText("0 plugins · 1 backend · 0 agent tools · SDK API 2.0.0")).toBeTruthy();
     expect(screen.getByText("No plugins installed")).toBeTruthy();
     expect(screen.getByText("No plugin agent tools")).toBeTruthy();
-    expect(screen.queryByRole("heading", { name: "Diagnostics" })).toBeNull();
+    expect(screen.queryByRole("list", { name: "Diagnostics" })).toBeNull();
     await expectNoA11yViolations();
   });
 
-  it("lists enabled and disabled plugins with what they contribute", async () => {
+  it("summarizes each plugin on a collapsed row", async () => {
+    mocks.report = report({
+      plugins: [
+        plugin({
+          backends: ["qubex"],
+          tasks: ["qubex", "fake"],
+          capabilities: { qubex: ["FluxTuning", "FastReset"] },
+          topologies: ["heavy-hex-64", "square-lattice-16"],
+          hooks: ["notify"],
+          before_hooks: ["check_chip"],
+          agent_tools: ["get_status"],
+          knowledge: ["qubex-tasks"],
+        }),
+        plugin({ id: "qdash-slack", name: "Slack", status: "disabled", backends: ["slack"] }),
+        plugin({ id: "bare", name: "Bare", version: "0.1.0" }),
+      ],
+    });
+    render(<PluginsDiagnosticsCard />);
+
+    expect(screen.getByRole("heading", { name: "Installed plugins 3" })).toBeTruthy();
+    const qubex = within(pluginItem("Qubex"));
+    expect(qubex.getByText("Enabled").className).toContain("badge-success");
+    expect(qubex.getByText("v1.2.0")).toBeTruthy();
+    expect(
+      qubex.getByText(
+        "Backend: qubex · Tasks for fake · 2 capabilities · 2 topologies · 2 hooks · 1 agent tool · knowledge",
+      ),
+    ).toBeTruthy();
+    expect(qubex.queryByText("qdash_qubex:plugin")).toBeNull();
+    expect(qubex.queryByText(/warning|missing/i)).toBeNull();
+
+    const slack = within(pluginItem("Slack"));
+    expect(slack.getByText("Disabled").className).toContain("badge-ghost");
+    expect(slack.getByText("Turned off in plugins.yaml")).toBeTruthy();
+    expect(within(pluginItem("Bare")).getByText("Contributes nothing")).toBeTruthy();
+    await expectNoA11yViolations();
+  });
+
+  it("expands and collapses the details of one plugin", async () => {
     mocks.report = report({
       plugins: [
         plugin({
           backends: ["qubex"],
           tasks: ["qubex", "fake"],
           before_hooks: ["check_chip"],
-          agent_tools: ["get_status"],
-        }),
-        plugin({
-          id: "qdash-slack",
-          name: "Slack",
-          status: "disabled",
-          origin: "qdash_slack:plugin",
-        }),
-      ],
-    });
-    render(<PluginsDiagnosticsCard />);
-
-    expect(screen.getByRole("heading", { name: "Installed plugins (2)" })).toBeTruthy();
-    const items = screen.getAllByRole("listitem");
-    const qubex = items.find((item) => within(item).queryByRole("heading", { name: "Qubex" }));
-    const slack = items.find((item) => within(item).queryByRole("heading", { name: "Slack" }));
-    if (!qubex || !slack) throw new Error("plugin items not rendered");
-
-    expect(within(qubex).getByText("Enabled")).toBeTruthy();
-    expect(within(qubex).getByText(/v1\.2\.0/)).toBeTruthy();
-    expect(within(qubex).getByText("qdash_qubex:plugin")).toBeTruthy();
-    expect(within(qubex).getByText("Backends")).toBeTruthy();
-    expect(within(qubex).getByText("Adds tasks to")).toBeTruthy();
-    expect(within(qubex).getByText("fake")).toBeTruthy();
-    expect(within(qubex).getByText("Before-hooks")).toBeTruthy();
-    expect(within(qubex).getByText("check_chip")).toBeTruthy();
-    expect(within(qubex).queryByText("Exporters")).toBeNull();
-
-    expect(within(slack).getByText("Disabled")).toBeTruthy();
-    expect(within(slack).getByText("Contributes nothing")).toBeTruthy();
-    await expectNoA11yViolations();
-  });
-
-  it("lists the knowledge and topologies a plugin contributes", async () => {
-    mocks.report = report({
-      plugins: [
-        plugin({
-          backends: ["qubex"],
           knowledge: ["qubex-tasks"],
           topologies: ["heavy-hex-64", "square-lattice-16"],
         }),
+        plugin({ id: "qdash-slack", name: "Slack" }),
       ],
     });
     render(<PluginsDiagnosticsCard />);
 
-    const qubex = screen.getByRole("heading", { name: "Qubex" }).closest("li") as HTMLElement;
-    expect(within(qubex).getByText("Knowledge")).toBeTruthy();
-    expect(within(qubex).getByText("qubex-tasks")).toBeTruthy();
-    expect(within(qubex).getByText("Topologies")).toBeTruthy();
-    expect(within(qubex).getByText("heavy-hex-64")).toBeTruthy();
-    expect(within(qubex).getByText("square-lattice-16")).toBeTruthy();
+    const qubex = expandPlugin("Qubex");
+    expect(detail(qubex, "Plugin ID")).toBe("qdash-qubex");
+    expect(detail(qubex, "Origin")).toBe("qdash_qubex:plugin");
+    expect(detail(qubex, "SDK API")).toBe("1.0.0");
+    expect(detail(qubex, "Package version")).toBeNull();
+    expect(detail(qubex, "Backends")).toBe("qubex");
+    expect(detail(qubex, "Adds tasks to")).toBe("qubex, fake");
+    expect(detail(qubex, "Before-hooks")).toBe("check_chip");
+    expect(detail(qubex, "Knowledge")).toBe("qubex-tasks");
+    expect(detail(qubex, "Topologies")).toBe("heavy-hex-64, square-lattice-16");
+    expect(detail(qubex, "Exporters")).toBeNull();
+    expect(detail(pluginItem("Slack"), "Plugin ID")).toBeNull();
     await expectNoA11yViolations();
+
+    const toggle = screen.getByRole("button", { name: "Qubex" });
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(detail(qubex, "Plugin ID")).toBeNull();
   });
 
-  it("shows the default backend and the work pool of each configured backend", async () => {
+  it("shows the delivery controls only in the details of an enabled plugin with hooks", () => {
+    mocks.report = report({
+      plugins: [
+        plugin({ id: "qdash-slack", name: "Slack", hooks: ["slack-events"] }),
+        plugin({ id: "off-lab", name: "Off lab", status: "disabled", hooks: ["off-events"] }),
+        plugin({}),
+      ],
+    });
+    render(<PluginsDiagnosticsCard />);
+    expect(screen.queryByText(/^Delivery controls of/)).toBeNull();
+
+    const slack = expandPlugin("Slack");
+    expandPlugin("Off lab");
+    expandPlugin("Qubex");
+
+    expect(detail(slack, "Hooks")).toBe("slack-events");
+    expect(within(slack).getByText("Delivery controls of qdash-slack")).toBeTruthy();
+    expect(screen.getAllByText(/^Delivery controls of/)).toHaveLength(1);
+  });
+
+  it("shows the work pool of each configured backend", async () => {
     mocks.report = report({
       config: {
         default_backend: "qubex",
@@ -292,25 +355,31 @@ describe("PluginsDiagnosticsCard", () => {
     });
     render(<PluginsDiagnosticsCard />);
 
-    const config = section("Deployment configuration");
-    expect(within(config).getByText("Default backend")).toBeTruthy();
-    expect(within(config).getByText("Backends (2)")).toBeTruthy();
-    const [qubex, fastLab] = within(config).getAllByRole("listitem");
+    const table = within(screen.getByRole("table", { name: "Backend routing" }));
+    expect(table.getAllByRole("columnheader").map((cell) => cell.textContent)).toEqual([
+      "Backend",
+      "Work pool",
+    ]);
+    const [, qubex, fastLab] = table.getAllByRole("row");
     expect(within(qubex).getByText("qubex")).toBeTruthy();
     expect(within(qubex).getByText("Default")).toBeTruthy();
-    expect(within(qubex).getByText("user-flows-pool").className).toContain("badge-ghost");
-    expect(within(qubex).getByText("Default work pool")).toBeTruthy();
+    expect(within(qubex).getByText("user-flows-pool")).toBeTruthy();
+    expect(within(qubex).queryByText("Custom")).toBeNull();
     expect(within(fastLab).getByText("fast_lab")).toBeTruthy();
     expect(within(fastLab).queryByText("Default")).toBeNull();
-    expect(within(fastLab).getByText("fast-lab-pool").className).toContain("badge-info");
-    expect(within(fastLab).getByText("Custom work pool")).toBeTruthy();
+    expect(within(fastLab).getByText("fast-lab-pool")).toBeTruthy();
+    expect(within(fastLab).getByText("Custom")).toBeTruthy();
+    expect(screen.queryByText(/default backend/i)).toBeNull();
     await expectNoA11yViolations();
   });
 
-  it("shows an empty deployment configuration", () => {
+  it.each([
+    ["", "No default backend set"],
+    ["qubex", "Default backend qubex is not configured"],
+  ])("shows empty backend routing with default backend %j", (defaultBackend, note) => {
     mocks.report = report({
       config: {
-        default_backend: "",
+        default_backend: defaultBackend,
         configured_backends: [],
         backend_work_pools: {},
         default_work_pool: "user-flows-pool",
@@ -319,10 +388,10 @@ describe("PluginsDiagnosticsCard", () => {
     });
     render(<PluginsDiagnosticsCard />);
 
-    const config = section("Deployment configuration");
-    expect(within(config).getByText("Not set")).toBeTruthy();
-    expect(within(config).getByText("None configured")).toBeTruthy();
-    expect(within(config).queryAllByRole("listitem")).toHaveLength(0);
+    const routing = section(/^Backend routing/);
+    expect(within(routing).getByText("No backends configured")).toBeTruthy();
+    expect(routing.textContent).toContain(note);
+    expect(within(routing).queryByRole("table")).toBeNull();
   });
 
   it("explains why plugins.yaml could not be loaded", async () => {
@@ -346,10 +415,11 @@ describe("PluginsDiagnosticsCard", () => {
     });
     render(<PluginsDiagnosticsCard />);
 
-    const config = section("Deployment configuration");
-    expect(within(config).getByText("plugins.yaml cannot be loaded")).toBeTruthy();
-    expect(within(config).getByText("ValueError at plugins.py:42 (message withheld)")).toBeTruthy();
-    expect(within(config).queryByText("Default backend")).toBeNull();
+    const routing = within(section("Backend routing"));
+    expect(routing.getByText("plugins.yaml could not be loaded")).toBeTruthy();
+    expect(routing.getByText("ValueError at plugins.py:42 (message withheld)")).toBeTruthy();
+    expect(routing.queryByText(/default backend|No backends/i)).toBeNull();
+    expect(screen.getByText("0 plugins · 0 agent tools · SDK API 1.0.0")).toBeTruthy();
     expect(screen.getByText("Issues found (1 error)")).toBeTruthy();
     await expectNoA11yViolations();
   });
@@ -377,18 +447,22 @@ describe("PluginsDiagnosticsCard", () => {
     expect(screen.getByText("Issues found (1 error, 1 warning)").className).toContain(
       "badge-error",
     );
-    const issues = within(
-      screen.getByRole("heading", { name: "Diagnostics" }).parentElement as HTMLElement,
-    ).getAllByRole("listitem");
+    const issues = within(screen.getByRole("list", { name: "Diagnostics" })).getAllByRole(
+      "listitem",
+    );
     expect(issues).toHaveLength(2);
     expect(issues[0].className).toContain("alert-error");
-    expect(within(issues[0]).getByText("Error")).toBeTruthy();
-    expect(within(issues[0]).getByText("sdk-api-mismatch")).toBeTruthy();
-    expect(within(issues[0]).getByText("qdash-old")).toBeTruthy();
-    expect(within(issues[0]).getByText("Plugin qdash-old needs SDK API 0")).toBeTruthy();
+    const error = within(issues[0]);
+    expect(error.getByText("Error:")).toBeTruthy();
+    expect(error.getByText("Plugin qdash-old needs SDK API 0")).toBeTruthy();
+    expect(error.getByText("sdk-api-mismatch")).toBeTruthy();
+    expect(error.getByText("· qdash-old")).toBeTruthy();
     expect(issues[1].className).toContain("alert-warning");
-    expect(within(issues[1]).getByText("Warning")).toBeTruthy();
-    expect(within(issues[1]).getByText("config/app/plugins.yaml")).toBeTruthy();
+    const warning = within(issues[1]);
+    expect(warning.getByText("Warning:")).toBeTruthy();
+    expect(warning.getByText("Disabled plugin qdash-foo is not installed")).toBeTruthy();
+    expect(warning.getByText("disabled-unknown")).toBeTruthy();
+    expect(warning.getByText("· config/app/plugins.yaml")).toBeTruthy();
     await expectNoA11yViolations();
   });
 
@@ -420,16 +494,42 @@ describe("PluginsDiagnosticsCard", () => {
     expect(screen.getByText("Write")).toBeTruthy();
     expect(screen.getByText("Reset a control box")).toBeTruthy();
 
-    const summary = screen.getByText("Input schema of get_status");
-    const details = summary.closest("details");
-    expect(details?.open).toBe(false);
-    fireEvent.click(summary);
-    expect(details?.open).toBe(true);
-    expect(details?.querySelector("pre")?.textContent).toContain('"chip_id"');
+    const toggle = screen.getByRole("button", { name: "Schema of get_status from qdash-qubex" });
+    expect(toggle.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.queryByText(/"chip_id"/)).toBeNull();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-expanded")).toBe("true");
+    expect(screen.getByText(/"chip_id"/).id).toBe(toggle.getAttribute("aria-controls"));
+    expect(
+      screen
+        .getByRole("button", { name: "Schema of reset_box from qdash-qubex" })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
+    await expectNoA11yViolations();
+
+    fireEvent.click(toggle);
+    expect(screen.queryByText(/"chip_id"/)).toBeNull();
+  });
+
+  it("distinguishes the schemas of same-named tools from different plugins", async () => {
+    mocks.report = report();
+    mocks.tools = [
+      getStatusTool,
+      { ...getStatusTool, plugin_id: "vendor-lab", input_schema: { title: "VendorStatus" } },
+    ];
+    render(<PluginsDiagnosticsCard />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Schema of get_status from vendor-lab" }));
+    expect(screen.getByText(/VendorStatus/)).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "Schema of get_status from qdash-qubex" })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
     await expectNoA11yViolations();
   });
 
-  it("refetches the plugins and agent tools on refresh", () => {
+  it("refetches the plugins, agent tools and hook settings on refresh", () => {
     mocks.report = report();
     render(<PluginsDiagnosticsCard />);
 
@@ -437,6 +537,9 @@ describe("PluginsDiagnosticsCard", () => {
 
     expect(mocks.refetchPlugins).toHaveBeenCalledTimes(1);
     expect(mocks.refetchTools).toHaveBeenCalledTimes(1);
+    expect(mocks.invalidateQueries).toHaveBeenCalledExactlyOnceWith({
+      queryKey: ["admin-plugin-hooks"],
+    });
   });
 });
 
@@ -470,12 +573,6 @@ describe("AdminPageContent plugins tab", () => {
     expect(screen.getByRole("tab", { name: "Plugins (0)" })).toBeTruthy();
   });
 });
-
-function pluginItem(name: string): HTMLElement {
-  const item = screen.getByRole("heading", { name }).closest("li");
-  if (!item) throw new Error(`no plugin item for ${name}`);
-  return item;
-}
 
 describe("PluginsDiagnosticsCard plugin status", () => {
   afterEach(() => {
@@ -526,22 +623,25 @@ describe("PluginsDiagnosticsCard plugin status", () => {
     });
     render(<PluginsDiagnosticsCard />);
 
-    const future = within(pluginItem("future-lab"));
-    expect(future.getByText("Incompatible").className).toContain("badge-error");
-    expect(future.getByText("2.0.0")).toBeTruthy();
-    expect(future.getByText("Not loaded; the diagnostics above say why")).toBeTruthy();
-    expect(future.queryByText("Contributes nothing")).toBeNull();
+    const future = expandPlugin("future-lab");
+    expect(within(future).getByText("Incompatible").className).toContain("badge-error");
+    expect(within(future).getByText("Built for SDK API 2.0.0")).toBeTruthy();
+    expect(detail(future, "SDK API")).toBe("2.0.0");
+    expect(within(future).getByText("Contributions are unknown until it loads")).toBeTruthy();
 
-    const vendor = within(pluginItem("vendor-lab"));
-    expect(vendor.getByText("Unavailable").className).toContain("badge-warning");
-    expect(vendor.getByText("Missing dependencies")).toBeTruthy();
-    expect(vendor.getByText("lab_vendor_driver")).toBeTruthy();
-    expect(vendor.queryByText(/SDK API/)).toBeNull();
-    expect(vendor.getByText(/package v3\.1\.0/)).toBeTruthy();
+    const vendor = pluginItem("vendor-lab");
+    expect(within(vendor).getByText("Unavailable").className).toContain("badge-warning");
+    expect(within(vendor).getByText("Missing lab_vendor_driver")).toBeTruthy();
+    expect(within(vendor).getByText("1 missing dependency")).toBeTruthy();
+    expandPlugin("vendor-lab");
+    expect(detail(vendor, "Missing dependencies")).toBe("lab_vendor_driver");
+    expect(detail(vendor, "SDK API")).toBeNull();
+    expect(detail(vendor, "Package version")).toBe("3.1.0");
 
     const broken = within(pluginItem("broken-lab"));
     expect(broken.getByText("Failed").className).toContain("badge-error");
-    expect(broken.queryByText(/ · v/)).toBeNull();
+    expect(broken.getByText("Not loaded; see the issues above")).toBeTruthy();
+    expect(broken.queryByText(/^v/)).toBeNull();
     await expectNoA11yViolations();
   });
 
@@ -558,19 +658,41 @@ describe("PluginsDiagnosticsCard plugin status", () => {
     });
     render(<PluginsDiagnosticsCard />);
 
-    const item = within(pluginItem("Qubex"));
-    expect(item.getByText("Enabled").className).toContain("badge-success");
-    expect(item.getByText("Capabilities")).toBeTruthy();
-    expect(item.getByText("qubex: FluxTuning")).toBeTruthy();
-    expect(item.getByText("qubex: FastReset")).toBeTruthy();
-    expect(item.queryByText(/^bare:/)).toBeNull();
-    expect(item.getByText(/package v1\.2\.1/)).toBeTruthy();
-    expect(item.getByText("Warnings")).toBeTruthy();
-    expect(
-      item.getByText("Plugin 'qdash-qubex' adds tasks to backend 'fake', which nothing provides"),
-    ).toBeTruthy();
-    expect(item.queryByText("Missing dependencies")).toBeNull();
+    const collapsed = within(pluginItem("Qubex"));
+    expect(collapsed.getByText("1 warning")).toBeTruthy();
+    expect(collapsed.getByText("Backends: qubex, bare · 2 capabilities")).toBeTruthy();
+    expect(collapsed.queryByRole("list", { name: "Warnings" })).toBeNull();
+
+    const item = expandPlugin("Qubex");
+    expect(detail(item, "Capabilities")).toBe("qubex: FluxTuning, FastReset");
+    expect(detail(item, "Package version")).toBe("1.2.1");
+    expect(detail(item, "Missing dependencies")).toBeNull();
+    expect(within(item).getByRole("list", { name: "Warnings" }).textContent).toBe(
+      "Plugin 'qdash-qubex' adds tasks to backend 'fake', which nothing provides",
+    );
     await expectNoA11yViolations();
+  });
+
+  it("omits the backend from the capabilities of a sole backend", () => {
+    mocks.report = report({
+      plugins: [
+        plugin({ backends: ["qubex"], capabilities: { qubex: ["FluxTuning", "FastReset"] } }),
+      ],
+    });
+    render(<PluginsDiagnosticsCard />);
+
+    expect(detail(expandPlugin("Qubex"), "Capabilities")).toBe("FluxTuning, FastReset");
+  });
+
+  it("groups the capabilities of several backends", () => {
+    mocks.report = report({
+      plugins: [plugin({ capabilities: { qubex: ["FluxTuning"], fake: ["FastReset"] } })],
+    });
+    render(<PluginsDiagnosticsCard />);
+
+    const item = expandPlugin("Qubex");
+    expect(within(item).getByText("qubex: FluxTuning")).toBeTruthy();
+    expect(within(item).getByText("fake: FastReset")).toBeTruthy();
   });
 
   it("lists what a loaded plugin with an incompatible manifest contributes", async () => {
@@ -589,13 +711,12 @@ describe("PluginsDiagnosticsCard plugin status", () => {
     });
     render(<PluginsDiagnosticsCard />);
 
-    const future = within(pluginItem("future-manifest"));
-    expect(future.getByText("Incompatible").className).toContain("badge-error");
-    expect(future.getByText("future_lab")).toBeTruthy();
-    expect(future.queryByText("Not loaded; the diagnostics above say why")).toBeNull();
-    const off = within(pluginItem("off-lab"));
-    expect(off.getByText("Disabled").className).toContain("badge-neutral");
-    expect(off.queryByText("Not loaded; the diagnostics above say why")).toBeNull();
+    const future = expandPlugin("future-manifest");
+    expect(within(future).getByText("Incompatible").className).toContain("badge-error");
+    expect(detail(future, "Backends")).toBe("future_lab");
+    const off = expandPlugin("off-lab");
+    expect(within(off).getByText("Contributions are unknown until it loads")).toBeTruthy();
+    expect(within(off).queryByText("Contributes nothing")).toBeNull();
     await expectNoA11yViolations();
   });
 });

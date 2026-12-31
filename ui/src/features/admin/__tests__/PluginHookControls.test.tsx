@@ -78,13 +78,15 @@ function writes(): Request[] {
     .filter(({ method }) => method !== "GET");
 }
 
+/** Renders the plugins with their details, which hold the controls, expanded. */
 function renderPlugins(plugins: PluginInfo[] = [plugin()]) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  return render(
+  render(
     <QueryClientProvider client={client}>
       <PluginList plugins={plugins} />
     </QueryClientProvider>,
   );
+  for (const toggle of screen.getAllByRole("button", { expanded: false })) fireEvent.click(toggle);
 }
 
 async function renderHook(overrides: Partial<PluginHookSetting> = {}) {
