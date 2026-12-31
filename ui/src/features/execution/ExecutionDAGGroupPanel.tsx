@@ -1,62 +1,84 @@
-import { useId, useMemo, useState } from "react";
+import { useId } from "react";
 
-import { ChevronLeft, ChevronRight, TriangleAlert, X } from "lucide-react";
+import { keepPreviousData } from "@tanstack/react-query";
+import { ChevronLeft, ChevronRight, RotateCw, TriangleAlert, X } from "lucide-react";
 
-import { statusBadgeClass } from "@/features/task-results/TaskResultPreviewSidebar";
+import type { ExecutionGraphNode } from "@/schemas";
+
 import { taskWarningsLabel } from "@/components/ui/TaskWarnings";
+import { statusBadgeClass } from "@/features/task-results/TaskResultPreviewSidebar";
+import { useBrowseTaskResultList } from "@/hooks/useBrowseQueries";
 
-import { GROUP_STATUS_ORDER, type ExecutionTaskGroup } from "./executionDagGroups";
+import {
+  nodeStatusCount,
+  nodeStatusCounts,
+  nodeTaskResultsParams,
+  orderedStatuses,
+} from "./executionDagGroups";
 
 const GROUP_PANEL_PAGE_SIZE = 50;
 
-function orderedStatuses(statusCounts: ReadonlyMap<string, number>): string[] {
-  const known = GROUP_STATUS_ORDER.filter((status) => statusCounts.has(status));
-  const others = [...statusCounts.keys()].filter((status) => !GROUP_STATUS_ORDER.includes(status));
-  return [...known, ...others];
+/** What the panel lists: one page of the tasks with `status`, or of every task when null. */
+export interface GroupPanelView {
+  status: string | null;
+  page: number;
 }
 
 interface ExecutionDAGGroupPanelProps {
-  group: ExecutionTaskGroup;
+  /** The execution the graph names, not a flow-run alias of it. */
+  executionId: string;
+  node: ExecutionGraphNode;
+  view: GroupPanelView;
+  onViewChange: (view: GroupPanelView) => void;
   selectedTaskId: string | null;
   onSelectTask: (taskId: string) => void;
   onClose: () => void;
+  /** How often to reload the list while the execution runs. */
+  pollInterval: number | false;
 }
 
 /**
- * Lists the runs of one grouped graph node. Only one page of runs is rendered, so a group of a
- * thousand qubits opens at once. Remount it with `key={group.key}` to reset the filter and page.
+ * Lists the tasks of one graph node. Only the page on screen is requested, so a call that ran on
+ * a thousand qubits opens at once. Give it `key={node.node_id}` so that one node's list never stands
+ * in for another's while it loads.
  */
 export function ExecutionDAGGroupPanel({
-  group,
+  executionId,
+  node,
+  view,
+  onViewChange,
   selectedTaskId,
   onSelectTask,
   onClose,
+  pollInterval,
 }: ExecutionDAGGroupPanelProps) {
   const headingId = useId();
   const filterName = useId();
-  const [statusFilter, setStatusFilter] = useState<string | null>(null);
-  const [page, setPage] = useState(0);
-  // A status no run has any longer, after the runs refreshed, shows every run again.
+  // A status no task has any longer, after the graph refreshed, shows every task again.
   const activeFilter =
-    statusFilter !== null && group.statusCounts.get(statusFilter) ? statusFilter : null;
+    view.status !== null && nodeStatusCount(node, view.status) !== 0 ? view.status : null;
 
-  const filteredTasks = useMemo(
-    () =>
-      activeFilter === null
-        ? group.tasks
-        : group.tasks.filter((task) => task.status === activeFilter),
-    [group.tasks, activeFilter],
+  const requestedPage = view.status === activeFilter ? view.page : 0;
+  const graphTotal = activeFilter === null ? node.total : nodeStatusCount(node, activeFilter);
+  const lastPage = (total: number) => Math.max(0, Math.ceil(total / GROUP_PANEL_PAGE_SIZE) - 1);
+  const page = graphTotal === null ? requestedPage : Math.min(requestedPage, lastPage(graphTotal));
+  const openPage = (nextPage: number) => onViewChange({ status: activeFilter, page: nextPage });
+  const filterBy = (status: string | null) => onViewChange({ status, page: 0 });
+
+  const { data, isError, isPlaceholderData, refetch } = useBrowseTaskResultList(
+    {
+      ...nodeTaskResultsParams(executionId, node),
+      status: activeFilter ?? undefined,
+      skip: page * GROUP_PANEL_PAGE_SIZE,
+      limit: GROUP_PANEL_PAGE_SIZE,
+    },
+    // The previous page stays until the next one arrives.
+    { refetchInterval: pollInterval, placeholderData: keepPreviousData },
   );
-  const pageCount = Math.max(1, Math.ceil(filteredTasks.length / GROUP_PANEL_PAGE_SIZE));
-  const currentPage = Math.min(page, pageCount - 1);
-  const firstIndex = currentPage * GROUP_PANEL_PAGE_SIZE;
-  const pageTasks = filteredTasks.slice(firstIndex, firstIndex + GROUP_PANEL_PAGE_SIZE);
-  const statuses = orderedStatuses(group.statusCounts);
-
-  const applyFilter = (status: string | null) => {
-    setStatusFilter(status);
-    setPage(0);
-  };
+  const list = data?.data;
+  const statusCounts = list?.status_counts ?? nodeStatusCounts(node);
+  const statuses = orderedStatuses(statusCounts);
+  if (activeFilter !== null && !statuses.includes(activeFilter)) statuses.push(activeFilter);
 
   return (
     <section
@@ -66,12 +88,12 @@ export function ExecutionDAGGroupPanel({
     >
       <div className="flex items-start gap-2 border-b border-base-300 p-3">
         <div className="min-w-0 flex-1">
-          <h3 id={headingId} className="truncate text-sm font-medium" title={group.label}>
-            {group.label}
+          <h3 id={headingId} className="truncate text-sm font-medium" title={node.label}>
+            {node.label}
           </h3>
           <p className="text-xs text-base-content/60">
-            {group.stepId ? `Step ${group.stepId} · ` : ""}
-            {group.completed}/{group.tasks.length} completed
+            {node.step_id ? `Step ${node.step_id} · ` : ""}
+            {node.completed}/{node.total} completed
           </p>
         </div>
         <button
@@ -92,11 +114,12 @@ export function ExecutionDAGGroupPanel({
         <input
           type="radio"
           name={filterName}
-          className="btn btn-xs btn-square filter-reset"
+          // `.btn` would print the whole label in this square, over DaisyUI's own "×".
+          className="btn btn-xs btn-square filter-reset after:content-['×']"
           aria-label="All statuses"
           // DaisyUI shows the reset only while a status is picked, so it is never checked itself.
           checked={false}
-          onChange={() => applyFilter(null)}
+          onChange={() => filterBy(null)}
         />
         {statuses.map((status) => (
           <input
@@ -104,15 +127,32 @@ export function ExecutionDAGGroupPanel({
             type="radio"
             name={filterName}
             className="btn btn-xs"
-            aria-label={`${status} (${group.statusCounts.get(status) ?? 0})`}
+            aria-label={`${status} (${statusCounts[status] ?? 0})`}
             checked={activeFilter === status}
-            onChange={() => applyFilter(status)}
+            onChange={() => filterBy(status)}
           />
         ))}
       </div>
 
-      <ul aria-label={`${group.label} tasks`} className="min-h-0 flex-1 overflow-y-auto p-2">
-        {pageTasks.map((task) => {
+      {isError && (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-2 border-b border-base-300 bg-error/10 p-3 text-xs"
+        >
+          <span>Could not load the tasks.</span>
+          <button type="button" className="btn btn-xs" onClick={() => void refetch()}>
+            <RotateCw data-icon="inline-start" aria-hidden="true" />
+            Retry
+          </button>
+        </div>
+      )}
+
+      <ul
+        aria-label={`${node.label} tasks`}
+        aria-busy={isPlaceholderData}
+        className={`min-h-0 flex-1 overflow-y-auto p-2 ${isPlaceholderData ? "opacity-60" : ""}`}
+      >
+        {list?.items.map((task) => {
           const isSelected = task.task_id === selectedTaskId;
           return (
             <li key={task.task_id}>
@@ -124,7 +164,9 @@ export function ExecutionDAGGroupPanel({
                 }`}
                 onClick={() => onSelectTask(task.task_id)}
               >
-                <span className="min-w-0 flex-1 truncate">{task.name}</span>
+                <span className="min-w-0 flex-1 truncate">
+                  {task.qid ? `${task.qid}-${node.label}` : node.label}
+                </span>
                 {task.warnings?.length ? (
                   <span className="badge badge-warning badge-xs shrink-0 gap-0.5 px-1">
                     <TriangleAlert aria-hidden="true" className="h-2.5 w-2.5" strokeWidth={2.5} />
@@ -140,23 +182,30 @@ export function ExecutionDAGGroupPanel({
           );
         })}
       </ul>
-      {pageTasks.length === 0 && (
+      {!list && !isError && (
+        <p role="status" className="flex items-center gap-2 p-3 text-xs text-base-content/60">
+          <span className="loading loading-spinner loading-xs" aria-hidden="true" />
+          Loading tasks
+        </p>
+      )}
+      {list?.items.length === 0 && (
         <p className="p-3 text-xs text-base-content/60">No tasks with this status</p>
       )}
 
       <div className="flex items-center justify-between gap-2 border-t border-base-300 p-3">
         <span className="text-xs text-base-content/60" aria-live="polite">
-          {filteredTasks.length === 0
-            ? "0 tasks"
-            : `${firstIndex + 1}–${firstIndex + pageTasks.length} of ${filteredTasks.length}`}
+          {list &&
+            (list.items.length === 0
+              ? "0 tasks"
+              : `${list.skip + 1}–${list.skip + list.items.length} of ${list.total}`)}
         </span>
         <div className="join">
           <button
             type="button"
             className="btn btn-xs btn-square join-item"
             aria-label="Previous page"
-            disabled={currentPage === 0}
-            onClick={() => setPage(currentPage - 1)}
+            disabled={page === 0}
+            onClick={() => openPage(page - 1)}
           >
             <ChevronLeft className="h-4 w-4" aria-hidden="true" />
           </button>
@@ -164,8 +213,8 @@ export function ExecutionDAGGroupPanel({
             type="button"
             className="btn btn-xs btn-square join-item"
             aria-label="Next page"
-            disabled={currentPage >= pageCount - 1}
-            onClick={() => setPage(currentPage + 1)}
+            disabled={page >= lastPage(graphTotal ?? list?.total ?? 0)}
+            onClick={() => openPage(page + 1)}
           >
             <ChevronRight className="h-4 w-4" aria-hidden="true" />
           </button>

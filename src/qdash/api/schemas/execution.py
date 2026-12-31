@@ -308,7 +308,9 @@ class ExecutionResponseDetail(BaseModel):
     start_at: datetime | None = None
     end_at: datetime | None = None
     elapsed_time: ElapsedTime = None
-    task: list[Task]
+    task: list[Task] = Field(
+        description="Tasks of the execution, oldest first; empty when include_tasks is false"
+    )
     note: dict[str, Any]
     tags: list[str] = []
     chip_id: str = ""
@@ -357,8 +359,18 @@ class ExecutionGraphNode(BaseModel):
     scheduled: int
     failed: int
     cancelled: int
+    skipped: int = 0
     warning_count: int = Field(description="Warnings reported across the node's tasks.")
-    qids: list[str] = Field(description="Distinct targets of the node's tasks, sorted.")
+    qids: list[str] = Field(
+        description=(
+            "Distinct targets of the node's tasks, sorted; empty when include_qids is false"
+        )
+    )
+    qid_count: int = Field(default=0, description="Number of distinct targets.")
+    sample_qids: list[str] = Field(
+        default_factory=list,
+        description="Up to 8 of the distinct targets, the first ones in sorted order.",
+    )
     sample_task_ids: list[str] = Field(
         description="Up to 20 task IDs, failed and running tasks first, to open a result."
     )

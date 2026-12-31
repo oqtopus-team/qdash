@@ -9,7 +9,12 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from qdash.api.services.execution.graph import MAX_SAMPLE_TASK_IDS, build_execution_graph
+from qdash.api.services.execution import service as execution_service
+from qdash.api.services.execution.graph import (
+    MAX_SAMPLE_QIDS,
+    MAX_SAMPLE_TASK_IDS,
+    build_execution_graph,
+)
 from qdash.api.services.execution.service import ExecutionService
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
@@ -98,7 +103,17 @@ def test_1024_qubits_running_four_calls_give_four_nodes() -> None:
         T0 + timedelta(seconds=250),
     )
     assert rabi.elapsed_time == timedelta(seconds=50)
+    assert all(node.qid_count == 1024 for node in graph.nodes)
+    assert all(node.sample_qids == node.qids[:MAX_SAMPLE_QIDS] for node in graph.nodes)
     assert len(graph.model_dump_json()) < 30_000
+
+    without_qids = build_execution_graph("exec-1", rows, include_qids=False)
+
+    assert [node.model_dump(exclude={"qids"}) for node in without_qids.nodes] == [
+        node.model_dump(exclude={"qids"}) for node in graph.nodes
+    ]
+    assert all(node.qids == [] for node in without_qids.nodes)
+    assert len(without_qids.model_dump_json()) < 8_000
 
 
 @pytest.mark.parametrize(
@@ -139,7 +154,9 @@ def test_a_node_counts_statuses_warnings_and_targets() -> None:
         1,
         0,
     )
-    assert (node.warning_count, node.qids) == (3, ["1", "3"])
+    assert (node.skipped, node.warning_count) == (1, 3)
+    # A repeated target counts once, and a task without one is not a target.
+    assert (node.qids, node.qid_count, node.sample_qids) == (["1", "3"], 2, ["1", "3"])
 
 
 def test_an_open_node_has_no_end_and_samples_problems_first() -> None:
@@ -352,6 +369,42 @@ def test_the_graph_route_returns_the_graph_or_404(
     assert body["nodes"][0]["elapsed_time"] == "0:00:05"
     assert body["edges"] == [{"source": RABI_ID, "target": T1_ID, "count": 3}]
     assert missing.status_code == 404
+
+
+def test_the_graph_route_leaves_the_target_lists_out_on_request(
+    test_client: TestClient, auth_headers: dict[str, str]
+) -> None:
+    _seed_execution()
+
+    full = test_client.get("/executions/exec-1/graph", headers=auth_headers).json()
+    light = test_client.get(
+        "/executions/exec-1/graph", params={"include_qids": False}, headers=auth_headers
+    ).json()
+
+    assert [node["qids"] for node in full["nodes"]] == [["0", "1", "2"]] * 2
+    assert light["nodes"] == [{**node, "qids": []} for node in full["nodes"]]
+    assert light["nodes"][0]["qid_count"] == 3
+    assert light["nodes"][0]["sample_qids"] == ["0", "1", "2"]
+
+
+def test_the_execution_route_leaves_the_tasks_out_on_request(
+    test_client: TestClient, auth_headers: dict[str, str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _seed_execution()
+    full = test_client.get("/executions/exec-1", headers=auth_headers).json()
+
+    def read_tasks(*_args: object) -> None:
+        pytest.fail("the task results were read")
+
+    monkeypatch.setattr(execution_service, "fetch_execution_tasks", read_tasks)
+    for execution_id in ("exec-1", "flow-run-1"):
+        response = test_client.get(
+            f"/executions/{execution_id}", params={"include_tasks": False}, headers=auth_headers
+        )
+
+        assert response.status_code == 200, response.text
+        assert response.json() == {**full, "task": []}
+    assert len(full["task"]) == 6
 
 
 def test_a_span_that_ends_before_it_starts_has_no_elapsed_time() -> None:

@@ -282,7 +282,7 @@ describe("link hover cards", () => {
     const shown = screen.getByRole("tooltip");
     expect(shown).toHaveTextContent("Execution");
     expect(shown).toHaveTextContent("run-x");
-    expect(useGetExecution).toHaveBeenCalledWith("20261006-012", expect.anything());
+    expect(useGetExecution).toHaveBeenCalledWith("20261006-012", undefined, expect.anything());
 
     // A press inside the card is not a press outside the dialog.
     fireEvent.pointerDown(shown, { pointerType: "mouse" });

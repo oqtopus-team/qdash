@@ -7,9 +7,11 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 
 import pytest
 
+from qdash.api.services.execution.graph import build_execution_graph
 from qdash.api.services.reanalysis.resolution import ReanalyzabilityLookup
 from qdash.api.services.task_result_service import TaskResultService
 from qdash.datamodel.system_info import SystemInfoModel
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 from qdash.repository.task_result_record import MongoTaskResultRecordRepository
 
 if TYPE_CHECKING:
@@ -446,6 +448,39 @@ def test_list_task_results_selects_one_call_by_its_identity(init_db: Any) -> Non
     assert response.total == 1
     assert response.items[0].invocation is not None
     assert response.items[0].invocation.call_id == "ramsey_fine"
+
+
+def test_list_task_results_selects_exactly_what_a_graph_node_counts(init_db: Any) -> None:
+    now = datetime(2026, 5, 5, tzinfo=UTC)
+    invocations: dict[str, dict[str, Any] | None] = {
+        "legacy": None,
+        "no-step": {"step_id": None, "call_id": "Rabi"},
+        "coarse": {"step_id": "coarse", "call_id": "Rabi"},
+    }
+    for task_id, invocation in invocations.items():
+        _insert_task_result(
+            task_id=task_id, name="Rabi", start_at=now, execution_id="e1", invocation=invocation
+        )
+    rows = MongoTaskResultHistoryRepository().list_graph_rows_by_execution(
+        project_id="proj-1", execution_id="e1"
+    )
+    graph = build_execution_graph("e1", rows)
+
+    def listed(**filters: Any) -> list[str]:
+        response = _service(_TaskResultRepo([])).list_task_results(
+            project_id="proj-1", execution_id="e1", **filters
+        )
+        assert response.total == len(response.items)
+        return sorted(item.task_id for item in response.items)
+
+    assert {node.node_id: listed(graph_node_id=node.node_id) for node in graph.nodes} == {
+        '["task",null,"Rabi"]': ["legacy"],
+        '["call",null,"Rabi"]': ["no-step"],
+        '["call","coarse","Rabi"]': ["coarse"],
+    }
+    # It narrows the older filters, which cannot tell the three apart, instead of replacing them.
+    assert listed(task_name="Rabi") == ["coarse", "legacy", "no-step"]
+    assert listed(graph_node_id='["call",null,"Rabi"]', step_id="coarse") == []
 
 
 @pytest.mark.parametrize("path", ["/app/calib_data/proj-1/figure.json", "proj-1/figure.json"])

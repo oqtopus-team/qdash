@@ -3034,7 +3034,7 @@
           "execution"
         ],
         "summary": "Get an execution by its ID",
-        "description": "Return the execution detail by its ID.\n\nParameters\n----------\nexecution_id : str\n    ID of the execution to fetch\nctx : ProjectContext\n    Project context with user and project information\nexecution_service : ExecutionService\n    Service for execution operations\n\nReturns\n-------\nExecutionResponseDetail\n    Detailed execution information",
+        "description": "Return the execution detail by its ID.\n\nParameters\n----------\nexecution_id : str\n    ID of the execution to fetch\nctx : ProjectContext\n    Project context with user and project information\nexecution_service : ExecutionService\n    Service for execution operations\ninclude_tasks : bool\n    Whether to read and return the execution's task results\n\nReturns\n-------\nExecutionResponseDetail\n    Detailed execution information",
         "operationId": "getExecution",
         "security": [
           {
@@ -3050,6 +3050,18 @@
               "type": "string",
               "title": "Execution Id"
             }
+          },
+          {
+            "name": "include_tasks",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged.",
+              "default": true,
+              "title": "Include Tasks"
+            },
+            "description": "Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged."
           },
           {
             "name": "X-Project-Id",
@@ -3114,6 +3126,18 @@
               "type": "string",
               "title": "Execution Id"
             }
+          },
+          {
+            "name": "include_qids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set.",
+              "default": true,
+              "title": "Include Qids"
+            },
+            "description": "Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set."
           },
           {
             "name": "X-Project-Id",
@@ -10823,7 +10847,7 @@
           "task-result"
         ],
         "summary": "List task results",
-        "description": "List task results for cross-task investigation.\n\n``step_id`` and ``call_id`` return the results of one planned call, so two\ncalls of the same task in one step can be read separately.",
+        "description": "List task results for cross-task investigation.\n\n``step_id`` and ``call_id`` return the results of one planned call, so two\ncalls of the same task in one step can be read separately. ``graph_node_id``\nreturns exactly the results one node of the execution's graph stands for.",
         "operationId": "listTaskResults",
         "security": [
           {
@@ -11030,6 +11054,24 @@
               "title": "Call Id"
             },
             "description": "Planned call id filter (invocation.call_id)"
+          },
+          {
+            "name": "graph_node_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Execution graph node filter: the ``node_id`` of a node of GET /executions/{execution_id}/graph. Selects exactly the results that node counts, which step_id, call_id and task_name cannot when some of them are absent",
+              "title": "Graph Node Id"
+            },
+            "description": "Execution graph node filter: the ``node_id`` of a node of GET /executions/{execution_id}/graph. Selects exactly the results that node counts, which step_id, call_id and task_name cannot when some of them are absent"
           },
           {
             "name": "skip",
@@ -28590,6 +28632,49 @@
         "title": "ArtifactPreviewResponse",
         "description": "Tabular preview of a NetCDF calibration artifact."
       },
+      "BackendChangeSummary": {
+        "properties": {
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend",
+            "description": "The run's backend"
+          },
+          "configuration_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configuration Mode",
+            "description": "The layout a ConfigureAll step selects, such as ge-ef-cr"
+          },
+          "execution_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Mode",
+            "description": "The execution mode of a step that batches the hardware itself"
+          }
+        },
+        "type": "object",
+        "title": "BackendChangeSummary",
+        "description": "How a hardware-mode barrier sets up or takes over the hardware, from the spec."
+      },
       "BackendConfigResponse": {
         "properties": {
           "default_backend": {
@@ -30873,6 +30958,17 @@
             "format": "date-time",
             "title": "Observed At",
             "description": "When this read decided flow_status"
+          },
+          "workflow_overview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowRunOverview"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run's planned segments, steps, and barriers from the spec it was launched with, each with its execution once started; null for a run without a stored spec and for one recorded before segments, for which run_progress lists the steps"
           }
         },
         "type": "object",
@@ -37623,6 +37719,11 @@
             "type": "integer",
             "title": "Cancelled"
           },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "default": 0
+          },
           "warning_count": {
             "type": "integer",
             "title": "Warning Count",
@@ -37634,7 +37735,21 @@
             },
             "type": "array",
             "title": "Qids",
-            "description": "Distinct targets of the node's tasks, sorted."
+            "description": "Distinct targets of the node's tasks, sorted; empty when include_qids is false"
+          },
+          "qid_count": {
+            "type": "integer",
+            "title": "Qid Count",
+            "description": "Number of distinct targets.",
+            "default": 0
+          },
+          "sample_qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sample Qids",
+            "description": "Up to 8 of the distinct targets, the first ones in sorted order."
           },
           "sample_task_ids": {
             "items": {
@@ -38210,7 +38325,8 @@
               "$ref": "#/components/schemas/Task"
             },
             "type": "array",
-            "title": "Task"
+            "title": "Task",
+            "description": "Tasks of the execution, oldest first; empty when include_tasks is false"
           },
           "note": {
             "additionalProperties": true,
@@ -39394,6 +39510,36 @@
         ],
         "title": "FileTreeNode",
         "description": "File tree node model."
+      },
+      "FilterDeltaSummary": {
+        "properties": {
+          "before_count": {
+            "type": "integer",
+            "title": "Before Count"
+          },
+          "after_count": {
+            "type": "integer",
+            "title": "After Count"
+          },
+          "removed_count": {
+            "type": "integer",
+            "title": "Removed Count"
+          },
+          "summary": {
+            "type": "string",
+            "title": "Summary",
+            "description": "The condition the filter applied, for display"
+          }
+        },
+        "type": "object",
+        "required": [
+          "before_count",
+          "after_count",
+          "removed_count",
+          "summary"
+        ],
+        "title": "FilterDeltaSummary",
+        "description": "How a filter changed the candidate qubits."
       },
       "FlowExecutionPlanResponse": {
         "properties": {
@@ -52546,6 +52692,91 @@
         "title": "Tag",
         "description": "Response model for a tag."
       },
+      "TargetPlanSummaryView": {
+        "properties": {
+          "planner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planner",
+            "description": "The planner, when it named itself"
+          },
+          "selected_count": {
+            "type": "integer",
+            "title": "Selected Count"
+          },
+          "sample_selected": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sample Selected",
+            "description": "The first selected targets, up to 8"
+          },
+          "excluded_count": {
+            "type": "integer",
+            "title": "Excluded Count",
+            "default": 0
+          },
+          "excluded_reasons": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Excluded Reasons",
+            "description": "Excluded targets per reason, the 8 most common reasons; excluded_count covers all"
+          },
+          "ordering_group_count": {
+            "type": "integer",
+            "title": "Ordering Group Count",
+            "description": "Groups that run one after another; 0 when the order is free",
+            "default": 0
+          },
+          "directionality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Directionality",
+            "description": "The coupling direction the planner selected, when it says so"
+          },
+          "batch_hint_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Hint Count",
+            "description": "Distinct batch hints given to targets; null when the run recorded none"
+          },
+          "sample_batch_hints": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sample Batch Hints",
+            "description": "The first distinct batch hints, up to 8"
+          }
+        },
+        "type": "object",
+        "required": [
+          "selected_count"
+        ],
+        "title": "TargetPlanSummaryView",
+        "description": "What a step's planner selected, as its execution recorded it before the step ran."
+      },
       "Task": {
         "properties": {
           "user_id": {
@@ -57149,6 +57380,264 @@
         "type": "object",
         "title": "VisualizationConfig",
         "description": "Visualization settings for UI rendering.\n\n``show_mux_boundaries`` only controls whether the UI draws MUX outlines;\nMUX membership itself always comes from ``muxes``."
+      },
+      "WorkflowOverviewEdge": {
+        "properties": {
+          "from_key": {
+            "type": "string",
+            "title": "From Key"
+          },
+          "to_key": {
+            "type": "string",
+            "title": "To Key"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "order",
+              "transform_input",
+              "explicit_barrier",
+              "hardware_mode"
+            ],
+            "title": "Reason"
+          },
+          "is_global_barrier": {
+            "type": "boolean",
+            "title": "Is Global Barrier",
+            "description": "True when every target waits: the steps are in different segments. False within a segment, where each target goes on as soon as its own earlier step ended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from_key",
+          "to_key",
+          "reason",
+          "is_global_barrier"
+        ],
+        "title": "WorkflowOverviewEdge",
+        "description": "Step ``from_key`` comes before step ``to_key``."
+      },
+      "WorkflowOverviewSegment": {
+        "properties": {
+          "segment_id": {
+            "type": "string",
+            "title": "Segment Id"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "calibration",
+              "barrier"
+            ],
+            "title": "Kind"
+          },
+          "barrier_reason": {
+            "type": "string",
+            "enum": [
+              "explicit",
+              "transform",
+              "hardware_mode",
+              "none"
+            ],
+            "title": "Barrier Reason",
+            "description": "none for a calibration segment"
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Id",
+            "description": "The segment's own execution, once it has started"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "The execution's status; pending before the segment starts, and skipped when the run ended without reaching it"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowOverviewStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "filter_delta": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterDeltaSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a filter that has ended: the candidates it kept"
+          },
+          "backend_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackendChangeSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a hardware-mode barrier"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segment_id",
+          "kind",
+          "barrier_reason",
+          "status",
+          "steps"
+        ],
+        "title": "WorkflowOverviewSegment",
+        "description": "Consecutive calibration steps scheduled together, or one barrier step.\n\nEvery earlier segment ends before a barrier starts, and every later one waits for it."
+      },
+      "WorkflowOverviewStep": {
+        "properties": {
+          "index": {
+            "type": "integer",
+            "title": "Index",
+            "description": "1-based position in the calibration spec"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "Identifier of the step in the run, as its execution records it"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "step_type": {
+            "type": "string",
+            "title": "Step Type"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "calibration",
+              "transform",
+              "barrier"
+            ],
+            "title": "Kind"
+          },
+          "barrier_mode": {
+            "type": "string",
+            "enum": [
+              "explicit",
+              "transform",
+              "hardware_mode",
+              "none"
+            ],
+            "title": "Barrier Mode",
+            "description": "How the engine runs the step: none within a segment, else its barrier"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "The step's own status: pending before it starts, skipped when the run ended without reaching it, else as run_progress reports it"
+          },
+          "call_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Call Ids"
+          },
+          "task_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Task Names"
+          },
+          "continue_on_failure": {
+            "type": "boolean",
+            "title": "Continue On Failure",
+            "default": false
+          },
+          "target_plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TargetPlanSummaryView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the step's segment starts, and for unplanned steps"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "key",
+          "name",
+          "step_type",
+          "kind",
+          "barrier_mode",
+          "status",
+          "call_ids",
+          "task_names"
+        ],
+        "title": "WorkflowOverviewStep",
+        "description": "One step of the run's calibration spec."
+      },
+      "WorkflowRunOverview": {
+        "properties": {
+          "spec_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Digest",
+            "description": "Digest of the run's spec"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowOverviewSegment"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowOverviewEdge"
+            },
+            "type": "array",
+            "title": "Edges"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segments",
+          "edges"
+        ],
+        "title": "WorkflowRunOverview",
+        "description": "The planned workflow of one run, built from the exact spec the run was launched with."
       },
       "qdash__api__schemas__admin__MemberListResponse": {
         "properties": {

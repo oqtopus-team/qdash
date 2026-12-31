@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
@@ -12,8 +12,11 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_session import CalibrationSessionStatus
 from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState, RunKind
 from qdash.datamodel.run_triage import RunTriageConfig, RunTriageState, RunTriageStatus
+from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
 from qdash.dbmodel.calibration.run import RunDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.repository.run_ledger import NOTE_RUN_KEY
 from tests.qdash.api.routers.test_calibration_sessions import (
     CHIP,
     _create_session,
@@ -74,6 +77,45 @@ def _session_status(session_id: str) -> CalibrationSessionStatus:
     doc = CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run()
     assert doc is not None
     return doc.status
+
+
+def _run_step_execution(
+    run: RunDocument, execution_id: str, index: int, key: str, status: str, *, start: int
+) -> None:
+    """The execution of one step of ``run``, stamped with it as the worker does."""
+    ExecutionHistoryDocument.get_collection().delete_many({"execution_id": execution_id})
+    ExecutionHistoryDocument(
+        project_id=run.project_id,
+        username="owner",
+        name="coarse-then-coherence",
+        execution_id=execution_id,
+        calib_data_path="/tmp",
+        note={
+            NOTE_RUN_KEY: run.run_id,
+            "flow_run_id": run.flow_run_id,
+            "step_index": index,
+            "step_key": key,
+            **(
+                {}
+                if key == "FilterByStatus"
+                else {"segment": {"segment_id": key, "step_keys": [key]}}
+            ),
+            "pipeline": {
+                "name": "coarse-then-coherence",
+                "steps": [
+                    {"index": 1, "name": "one_qubit_check", "step_id": "one_qubit_check"},
+                    {"index": 2, "name": "FilterByStatus", "kind": "transform"},
+                    {"index": 3, "name": "coherence", "step_id": "coherence"},
+                ],
+            },
+        },
+        status=status,
+        tags=[],
+        chip_id=run.chip_id,
+        start_at=now() + timedelta(seconds=start),
+        message="",
+        system_info=SystemInfoModel(),
+    ).insert()
 
 
 class TestFlowStatus:
@@ -250,6 +292,87 @@ class TestLookup:
             403,
         }
         assert flows.calls == [["fr-scoped"]]
+
+
+class TestWorkflowOverview:
+    def test_only_the_run_itself_carries_its_planned_workflow(self, test_client, flows):
+        session_id = _create_session(test_client)
+        run = _launch(test_client, session_id, "m-plan", "fr-plan")
+        flows.states["fr-plan"] = "RUNNING"
+
+        one = _get(test_client, session_id, run.run_id).json()
+        detail = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers()).json()
+
+        overview = one["workflow_overview"]
+        steps = [step for segment in overview["segments"] for step in segment["steps"]]
+        assert run.spec is not None
+        assert [step["index"] for step in steps] == list(range(1, len(run.spec["steps"]) + 1))
+        # The row QDash created at dispatch is the first segment's.
+        assert overview["segments"][0]["execution_id"] == run.execution_id
+        assert overview["segments"][0]["status"] == "scheduled"
+        assert {s["status"] for s in overview["segments"][1:]} <= {"pending"}
+        assert "workflow_overview" not in detail["runs"][0]
+
+        flows.states["fr-plan"] = "CANCELLED"
+        ended = _get(test_client, session_id, run.run_id).json()["workflow_overview"]
+        assert {s["status"] for s in ended["segments"][1:]} <= {"skipped"}
+
+    def test_a_run_shows_nothing_of_another_run_of_its_flow_run(self, test_client, flows):
+        session_id = _create_session(test_client)
+        run = _launch(test_client, session_id, "m-shared", "fr-shared")
+        flows.states["fr-shared"] = "RUNNING"
+        other = RunDocument(
+            **{
+                **run.model_dump(exclude={"id"}),
+                "run_id": "cpr-other",
+                "idempotency_key": "m-other",
+                "idempotency_scope": "m-other",
+                "chip_id": "chip-other",
+                "execution_id": "other-1",
+            }
+        )
+        other.insert()
+        # The other run is older and further on.
+        for index, (key, status) in enumerate(
+            [
+                ("one_qubit_check", "completed"),
+                ("FilterByStatus", "completed"),
+                ("coherence", "failed"),
+            ],
+            start=1,
+        ):
+            _run_step_execution(other, f"other-{index}", index, key, status, start=index)
+        _run_step_execution(run, str(run.execution_id), 1, "one_qubit_check", "running", start=10)
+
+        body = _get(test_client, session_id, run.run_id).json()
+        others = _get(test_client, session_id, "cpr-other").json()
+
+        def states(answer: dict[str, Any]) -> list[tuple[str, str]]:
+            segments = answer["workflow_overview"]["segments"]
+            return [(s["key"], s["status"]) for segment in segments for s in segment["steps"]]
+
+        first, rest = states(body)[0], states(body)[1:]
+        assert first == ("one_qubit_check", "pending")
+        assert {status for _, status in rest} == {"pending"}
+        progress = body["run_progress"]
+        assert progress["status"] == "running"
+        assert [s.get("execution_id") for s in progress["steps"]] == [run.execution_id, None, None]
+        assert [s.get("execution_id") for s in others["run_progress"]["steps"]] == [
+            "other-1",
+            "other-2",
+            "other-3",
+        ]
+        assert states(others)[0] == ("one_qubit_check", "completed")
+
+    def test_a_run_without_a_stored_spec_has_none(self, test_client, flows):
+        session_id = _create_session(test_client)
+        run = _launch(test_client, session_id, "m-old", "fr-old-spec")
+        RunDocument.get_collection().update_one({"run_id": run.run_id}, {"$set": {"spec": None}})
+
+        response = _get(test_client, session_id, run.run_id)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["workflow_overview"] is None
 
 
 class TestTriageReport:

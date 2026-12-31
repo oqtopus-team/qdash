@@ -2,13 +2,12 @@ import { useMemo, useState } from "react";
 import { AppLink } from "@/components/ui/AppLink";
 import { ChevronRight, FileText, GitBranch, History, ListTodo } from "lucide-react";
 
-import type { Task } from "@/schemas";
-
 import { TaskFigure } from "@/components/charts/TaskFigure";
 import { TaskResultFigure } from "@/features/task-results/TaskResultFigure";
 import { DiagnoseTaskWithAi } from "@/features/execution/DiagnoseTaskWithAi";
 import { ExecutionTaskProgress } from "@/features/execution/ExecutionTaskProgress";
 import { taskRunLabels } from "@/features/execution/executionTopologyTasks";
+import { useTaskRowDetail } from "@/features/execution/useTaskRowDetail";
 import {
   ExecutionHistoryModalContent,
   type ExecutionHistoryMobileTab,
@@ -22,6 +21,7 @@ import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
 import { TaskWarningsBadge, TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import { useChatDock } from "@/contexts/ChatDockContext";
 import type { InvestigationTarget, TaskChatContext } from "@/types/agentChat";
+import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
 import { firstPublishedParameter, inExecution, onChip } from "@/lib/provenanceTarget";
 import { formatDateTime, formatDateTimeCompact } from "@/lib/utils/datetime";
 import {
@@ -37,7 +37,8 @@ interface ExecutionTaskDetailModalProps {
   /** The execution's status; a task result is diagnosed only once the execution ended. */
   executionStatus?: string | null;
   qid: string;
-  tasks: Task[];
+  /** Rows without files or parameters are completed from their task result when selected. */
+  tasks: ChipTaskRow[];
   initialTaskIndex?: number;
   onClose: () => void;
 }
@@ -70,7 +71,16 @@ export function ExecutionTaskDetailModal({
     document.activeElement instanceof HTMLElement ? document.activeElement : null,
   );
 
-  const selectedTask = tasks[selectedTaskIndex] ?? null;
+  const selectedRow = tasks[selectedTaskIndex] ?? null;
+  const {
+    detail,
+    isLoading: isDetailLoading,
+    isError: isDetailError,
+  } = useTaskRowDetail(selectedRow);
+  const selectedTask = useMemo(
+    () => selectedRow && { ...selectedRow, ...detail },
+    [selectedRow, detail],
+  );
 
   const runLabels = useMemo(() => taskRunLabels(tasks), [tasks]);
 
@@ -225,6 +235,8 @@ export function ExecutionTaskDetailModal({
             <FileText className="h-12 w-12 mb-3 opacity-30" />
             <p className="text-sm">Select a task to view details</p>
           </div>
+        ) : isDetailLoading ? (
+          <span className="loading loading-spinner loading-lg" aria-label="Loading figure" />
         ) : figures.length > 0 ? (
           figures.map((figure, idx) => (
             <TaskFigure
@@ -338,6 +350,12 @@ export function ExecutionTaskDetailModal({
           executionStatus={executionStatus}
           flagged={selectedTask.status === "failed" || (selectedTask.warnings?.length ?? 0) > 0}
         />
+      )}
+
+      {isDetailError && (
+        <p role="alert" className="mt-2 rounded-lg bg-error/10 p-3 text-xs">
+          The parameters of this task could not be loaded
+        </p>
       )}
 
       {selectedTask && (

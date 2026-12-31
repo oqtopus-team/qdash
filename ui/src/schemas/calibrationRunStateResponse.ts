@@ -17,6 +17,7 @@ import type { CalibrationRunStateResponseReportedOrigin } from './calibrationRun
 import type { CalibrationRunStateResponseReviewDigest } from './calibrationRunStateResponseReviewDigest';
 import type { CalibrationRunStateResponseRunProgress } from './calibrationRunStateResponseRunProgress';
 import type { CalibrationRunStateResponseTriage } from './calibrationRunStateResponseTriage';
+import type { CalibrationRunStateResponseWorkflowOverview } from './calibrationRunStateResponseWorkflowOverview';
 import type { CalibrationRunStatus } from './calibrationRunStatus';
 import type { CalibrationRunTrigger } from './calibrationRunTrigger';
 import type { ExecutionResponseSummary } from './executionResponseSummary';
@@ -76,4 +77,6 @@ export interface CalibrationRunStateResponse {
   flow_status_reason?: string;
   /** When this read decided flow_status */
   observed_at: string;
+  /** The run's planned segments, steps, and barriers from the spec it was launched with, each with its execution once started; null for a run without a stored spec and for one recorded before segments, for which run_progress lists the steps */
+  workflow_overview?: CalibrationRunStateResponseWorkflowOverview;
 }

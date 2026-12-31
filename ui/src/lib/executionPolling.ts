@@ -1,6 +1,10 @@
 import type { ExecutionGroupItem } from "@/schemas";
 
-import { isExecutionInProgress, isExecutionTerminal } from "@/lib/executionStatus";
+import {
+  isExecutionInProgress,
+  isExecutionTerminal,
+  isTaskResultTerminal,
+} from "@/lib/executionStatus";
 
 /*
  * How often execution screens poll. An execution in flight changes every few seconds; a list
@@ -25,6 +29,11 @@ export function executionListPollInterval(statuses: Iterable<Status>): number {
 /** Poll one execution until it ends; a terminal execution does not change again. */
 export function executionDetailPollInterval(status: Status): number | false {
   return isExecutionTerminal(status) ? false : ACTIVE_EXECUTION_POLL_MS;
+}
+
+/** Poll one loaded task result until it ends; one that could not be loaded is left alone. */
+export function taskResultPollInterval(status: Status): number | false {
+  return status == null || isTaskResultTerminal(status) ? false : ACTIVE_EXECUTION_POLL_MS;
 }
 
 /** Poll the project lock fast while it is held, so its release shows promptly. */

@@ -454,6 +454,15 @@ def get_execution(
     execution_id: str,
     ctx: ProjectContextDep,
     execution_service: ExecutionServiceDep,
+    include_tasks: Annotated[
+        bool,
+        Query(
+            description=(
+                "Include every task result of the execution. When false, they are not read "
+                "and task is empty; the other fields are unchanged."
+            )
+        ),
+    ] = True,
 ) -> ExecutionResponseDetail:
     """Return the execution detail by its ID.
 
@@ -465,6 +474,8 @@ def get_execution(
         Project context with user and project information
     execution_service : ExecutionService
         Service for execution operations
+    include_tasks : bool
+        Whether to read and return the execution's task results
 
     Returns
     -------
@@ -473,7 +484,9 @@ def get_execution(
 
     """
     logger.debug("Fetching execution %s, project: %s", execution_id, ctx.project_id)
-    execution = execution_service.get_execution(ctx.project_id, execution_id)
+    execution = execution_service.get_execution(
+        ctx.project_id, execution_id, include_tasks=include_tasks
+    )
     if execution is None:
         raise HTTPException(status_code=404, detail=f"Execution {execution_id} not found")
     return execution
@@ -490,6 +503,15 @@ def get_execution_graph(
     execution_id: str,
     ctx: ProjectContextDep,
     execution_service: ExecutionServiceDep,
+    include_qids: Annotated[
+        bool,
+        Query(
+            description=(
+                "Include every target in each node's qids. When false, qids is empty; "
+                "qid_count and sample_qids are always set."
+            )
+        ),
+    ] = True,
 ) -> ExecutionGraphResponse:
     """Return the execution's tasks as one node per planned call, with their status counts.
 
@@ -497,7 +519,9 @@ def get_execution_graph(
     1,024 qubits stays a handful of nodes. A Prefect flow-run ID is accepted as an alias
     of the execution it created.
     """
-    graph = execution_service.get_execution_graph(ctx.project_id, execution_id)
+    graph = execution_service.get_execution_graph(
+        ctx.project_id, execution_id, include_qids=include_qids
+    )
     if graph is None:
         raise HTTPException(status_code=404, detail=f"Execution {execution_id} not found")
     return graph

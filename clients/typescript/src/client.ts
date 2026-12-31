@@ -9,6 +9,7 @@ import {
   QDashTimeoutError,
   QDashValidationError,
 } from "./errors.js";
+import { acceptLegacyOptions, type QDashApi } from "./legacy-options.js";
 import type {
   AgentActionResponse,
   AgentDecisionAssessment,
@@ -584,7 +585,7 @@ function mediaTypeForPath(path: string): string {
 }
 
 export class QDashClient {
-  readonly api: ReturnType<typeof getQDashAPI>;
+  readonly api: QDashApi;
   readonly config: QDashConfig;
 
   private readonly transport: QDashTransport;
@@ -594,7 +595,9 @@ export class QDashClient {
     this.config = config;
     this.options = options;
     this.transport = new QDashTransport(config, options);
-    this.api = this.guardAssociatedWrites(this.bindGeneratedApi(getQDashAPI()));
+    this.api = acceptLegacyOptions(
+      this.guardAssociatedWrites(this.bindGeneratedApi(getQDashAPI())),
+    );
   }
 
   static fromEnv(

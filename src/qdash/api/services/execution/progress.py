@@ -52,7 +52,7 @@ def _step_id(entry: dict[str, Any]) -> str | None:
     return step_id if isinstance(step_id, str) else None
 
 
-def _segment_keys(doc: ExecutionHistoryRecord) -> list[str] | None:
+def segment_step_keys(doc: ExecutionHistoryRecord) -> list[str] | None:
     """The keys of the steps a segment Execution ran, or None for a one-step Execution.
 
     The first of ``segment`` and the legacy ``v2_segment`` that holds a segment (a mapping
@@ -97,11 +97,17 @@ class RunProgressReader:
         self._task_results = task_results
         self._flow_runs = flow_runs
 
-    def progress(self, project_id: str, execution: ExecutionHistoryRecord) -> RunProgress | None:
+    def progress(
+        self,
+        project_id: str,
+        execution: ExecutionHistoryRecord,
+        run_executions: list[ExecutionHistoryRecord] | None = None,
+    ) -> RunProgress | None:
         """The whole run this execution is a step of, or None.
 
-        Steps are the executions sharing ``note.flow_run_id``; the plan comes
-        from ``note.pipeline`` written by the calibration run flow.
+        Steps are ``run_executions``, oldest first, when the caller knows the run's own, and
+        otherwise the executions sharing ``note.flow_run_id``, which another run may share
+        too. The plan comes from ``note.pipeline`` written by the calibration run flow.
         """
         note = execution.note or {}
         plan = note.get("pipeline")
@@ -112,7 +118,11 @@ class RunProgressReader:
         if not isinstance(planned, list) or not planned:
             return None
 
-        siblings = self._history_repo.list_by_flow_run_id(project_id, flow_run_id)
+        siblings: list[ExecutionHistoryRecord] = (
+            run_executions
+            if run_executions is not None
+            else list(self._history_repo.list_by_flow_run_id(project_id, flow_run_id))
+        )
         reconcile_with_prefect(siblings, self._flow_runs)
         entries: list[dict[str, Any]] = [entry for entry in planned if isinstance(entry, dict)]
         keys = step_keys([(str(entry.get("name") or ""), _step_id(entry)) for entry in entries])
@@ -126,12 +136,12 @@ class RunProgressReader:
             index = (doc.note or {}).get("step_index")
             if isinstance(index, int) and index not in by_index:
                 by_index[index] = doc
-            for key in _segment_keys(doc) or ():
+            for key in segment_step_keys(doc) or ():
                 step_index = index_of.get(key)
                 if step_index is not None and step_index not in by_index:
                     by_index[step_index] = doc
                     segmented.add(step_index)
-            if _segment_keys(doc) is not None and isinstance(index, int):
+            if segment_step_keys(doc) is not None and isinstance(index, int):
                 segmented.add(index)
         # Runs recorded before transform steps had executions mark none in their plan.
         records_transforms = plan.get(PLAN_RECORDS_TRANSFORMS) is True

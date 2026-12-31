@@ -12,6 +12,9 @@ from qdash.api.schemas.execution import (  # noqa: TC001 - pydantic field types
     ExecutionResponseSummary,
     RunProgress,
 )
+from qdash.api.schemas.workflow_overview import (
+    WorkflowRunOverview,  # noqa: TC001 - pydantic field
+)
 from qdash.datamodel.agent_session import (
     AgentAutonomy,
     AgentDecisionAssessment,
@@ -291,6 +294,14 @@ class CalibrationRunStateResponse(CalibrationRunFields):
         default="", description="Why the state is what it is, for display"
     )
     observed_at: datetime = Field(description="When this read decided flow_status")
+    workflow_overview: WorkflowRunOverview | None = Field(
+        default=None,
+        description=(
+            "The run's planned segments, steps, and barriers from the spec it was launched "
+            "with, each with its execution once started; null for a run without a stored spec "
+            "and for one recorded before segments, for which run_progress lists the steps"
+        ),
+    )
 
 
 class CalibrationAgentSessionChild(BaseModel):

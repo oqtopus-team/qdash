@@ -197,7 +197,7 @@ describe("chat link hover cards", () => {
     hover(link("the run"));
     advance(CARD_OPEN_DELAY_MS);
     const shown = screen.getByRole("tooltip");
-    expect(useGetExecution).toHaveBeenCalledWith("20261006-012", expect.anything());
+    expect(useGetExecution).toHaveBeenCalledWith("20261006-012", undefined, expect.anything());
     expect(shown).toHaveTextContent("Execution");
     expect(shown).toHaveTextContent("run-x");
     expect(shown).toHaveTextContent("running");

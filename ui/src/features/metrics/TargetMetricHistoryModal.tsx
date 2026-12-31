@@ -141,7 +141,7 @@ export function TargetMetricHistoryModal({
     data: executionDetailData,
     isLoading: isExecutionLoading,
     isError: isExecutionError,
-  } = useGetExecution(selectedExecutionId || "", {
+  } = useGetExecution(selectedExecutionId || "", undefined, {
     query: {
       enabled: !!selectedExecutionId,
       staleTime: 30000,

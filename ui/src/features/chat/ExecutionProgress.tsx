@@ -130,7 +130,7 @@ function TaskRow({ task }: { task: Task }) {
  * while the execution runs and stops once it reaches a terminal state.
  */
 export function ExecutionProgress({ executionId }: { executionId: string }) {
-  const query = useGetExecution(executionId, {
+  const query = useGetExecution(executionId, undefined, {
     query: {
       refetchInterval: (q) => {
         const detail = q.state.data?.data;

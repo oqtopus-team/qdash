@@ -178,6 +178,15 @@ class TaskResultHistoryDocument(Document):
             IndexModel(
                 [("project_id", ASCENDING), ("execution_id", ASCENDING), ("start_at", ASCENDING)]
             ),
+            # Tasks of one planned call of an execution (GET /task-results by step and call).
+            IndexModel(
+                [
+                    ("project_id", ASCENDING),
+                    ("execution_id", ASCENDING),
+                    ("invocation.step_id", ASCENDING),
+                    ("invocation.call_id", ASCENDING),
+                ]
+            ),
             # Project-wide task results, newest first.
             IndexModel([("project_id", ASCENDING), ("start_at", DESCENDING)]),
             # Stable task result pagination with and without a chip filter.

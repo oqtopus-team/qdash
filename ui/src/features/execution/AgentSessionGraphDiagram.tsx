@@ -21,7 +21,7 @@ import type {
 
 import "@xyflow/react/dist/style.css";
 
-import { EDGE_COLOR, getStatusClasses } from "./ExecutionDAG";
+import { EDGE_COLOR, getStatusClasses } from "./ExecutionDagNodes";
 
 const FIT_VIEW_OPTIONS = { padding: 0.1, minZoom: 0.1, maxZoom: 1.5 };
 const COLUMN_WIDTH = 230;

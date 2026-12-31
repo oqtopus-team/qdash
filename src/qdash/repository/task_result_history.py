@@ -23,6 +23,7 @@ from qdash.common.units.metrics import (
 from qdash.common.utils.datetime import now
 from qdash.datamodel.execution import ExecutionModel
 from qdash.datamodel.field_types import ElapsedSeconds, TimezoneAwareDatetime
+from qdash.datamodel.graph_node_id import GraphNodeKey
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import (
     RECOVERABLE_NATIVE_EXPORT_STATUSES,
@@ -310,6 +311,20 @@ class TaskGraphRow(BaseModel):
             "end_at": 1,
             "elapsed_time": 1,
         }
+
+
+def graph_node_query(key: GraphNodeKey) -> dict[str, Any]:
+    """The conditions that match the results an execution graph groups under ``key``.
+
+    None in a MongoDB condition matches both a null and a missing field, as rows read them.
+    """
+    if key.kind == "task":
+        return {"invocation": None, "name": key.name}
+    return {
+        "invocation": {"$ne": None},
+        "invocation.step_id": key.step_id,
+        "invocation.call_id": key.name,
+    }
 
 
 class MetricSeriesRow(BaseModel):

@@ -32,6 +32,57 @@ function binaryResponse(payload: Uint8Array, mediaType = "image/png"): Response 
 }
 
 describe("QDashClient", () => {
+  it("accepts request options in place of the query parameters execution reads gained", async () => {
+    const requests: Request[] = [];
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      requests.push(new Request(input));
+      return jsonResponse({});
+    });
+    const { api } = new QDashClient(
+      new QDashConfig({ baseUrl: "https://qdash.example/api/", apiToken: "token" }),
+      { fetch },
+    );
+    const headers = { "X-Trace": "trace-1" };
+    const { signal } = new AbortController();
+
+    await api.getExecution("e-1", { headers, signal });
+    await api.getExecutionGraph("e-1", { headers, signal });
+    await api.getExecution("e-1", { include_tasks: false }, { headers, signal });
+    await api.getExecutionGraph("e-1", { include_qids: false }, { headers, signal });
+    await api.getExecution("e-1", undefined, { headers });
+    await api.getExecution("e-1", { include_tasks: false });
+    await api.getExecution("e-1");
+
+    const base = "https://qdash.example/api/executions/e-1";
+    expect(requests.map(({ url }) => url)).toEqual([
+      base,
+      `${base}/graph`,
+      `${base}?include_tasks=false`,
+      `${base}/graph?include_qids=false`,
+      base,
+      `${base}?include_tasks=false`,
+      base,
+    ]);
+    expect(requests.map((request) => request.headers.get("X-Trace"))).toEqual([
+      ...Array.from({ length: 5 }, () => "trace-1"),
+      null,
+      null,
+    ]);
+  });
+
+  it("aborts an execution read through the options of its older form", async () => {
+    const fetch = vi.fn(async (input: RequestInfo | URL) => {
+      new Request(input).signal.throwIfAborted();
+      return jsonResponse({});
+    });
+    const { api } = new QDashClient(
+      new QDashConfig({ baseUrl: "https://qdash.example/api/", apiToken: "token" }),
+      { fetch },
+    );
+
+    await expect(api.getExecution("e-1", { signal: AbortSignal.abort() })).rejects.toThrow();
+  });
+
   it("binds authentication headers to Orval-generated operations", async () => {
     const requests: Request[] = [];
     const fetch = vi.fn(async (input: RequestInfo | URL) => {

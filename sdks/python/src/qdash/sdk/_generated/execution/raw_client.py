@@ -902,7 +902,11 @@ class RawExecutionClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def get_execution(
-        self, execution_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        execution_id: str,
+        *,
+        include_tasks: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[ExecutionResponseDetail]:
         """
         Return the execution detail by its ID.
@@ -915,6 +919,8 @@ class RawExecutionClient:
             Project context with user and project information
         execution_service : ExecutionService
             Service for execution operations
+        include_tasks : bool
+            Whether to read and return the execution's task results
 
         Returns
         -------
@@ -924,6 +930,9 @@ class RawExecutionClient:
         Parameters
         ----------
         execution_id : str
+
+        include_tasks : typing.Optional[bool]
+            Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -936,6 +945,9 @@ class RawExecutionClient:
         _response = self._client_wrapper.httpx_client.request(
             f"executions/{quote_path_param(execution_id)}",
             method="GET",
+            params={
+                "include_tasks": include_tasks,
+            },
             request_options=request_options,
         )
         try:
@@ -969,7 +981,11 @@ class RawExecutionClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def get_execution_graph(
-        self, execution_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        execution_id: str,
+        *,
+        include_qids: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[ExecutionGraphResponse]:
         """
         Return the execution's tasks as one node per planned call, with their status counts.
@@ -982,6 +998,9 @@ class RawExecutionClient:
         ----------
         execution_id : str
 
+        include_qids : typing.Optional[bool]
+            Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -993,6 +1012,9 @@ class RawExecutionClient:
         _response = self._client_wrapper.httpx_client.request(
             f"executions/{quote_path_param(execution_id)}/graph",
             method="GET",
+            params={
+                "include_qids": include_qids,
+            },
             request_options=request_options,
         )
         try:
@@ -2179,7 +2201,11 @@ class AsyncRawExecutionClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def get_execution(
-        self, execution_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        execution_id: str,
+        *,
+        include_tasks: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[ExecutionResponseDetail]:
         """
         Return the execution detail by its ID.
@@ -2192,6 +2218,8 @@ class AsyncRawExecutionClient:
             Project context with user and project information
         execution_service : ExecutionService
             Service for execution operations
+        include_tasks : bool
+            Whether to read and return the execution's task results
 
         Returns
         -------
@@ -2201,6 +2229,9 @@ class AsyncRawExecutionClient:
         Parameters
         ----------
         execution_id : str
+
+        include_tasks : typing.Optional[bool]
+            Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -2213,6 +2244,9 @@ class AsyncRawExecutionClient:
         _response = await self._client_wrapper.httpx_client.request(
             f"executions/{quote_path_param(execution_id)}",
             method="GET",
+            params={
+                "include_tasks": include_tasks,
+            },
             request_options=request_options,
         )
         try:
@@ -2246,7 +2280,11 @@ class AsyncRawExecutionClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def get_execution_graph(
-        self, execution_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        execution_id: str,
+        *,
+        include_qids: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[ExecutionGraphResponse]:
         """
         Return the execution's tasks as one node per planned call, with their status counts.
@@ -2259,6 +2297,9 @@ class AsyncRawExecutionClient:
         ----------
         execution_id : str
 
+        include_qids : typing.Optional[bool]
+            Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set.
+
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
 
@@ -2270,6 +2311,9 @@ class AsyncRawExecutionClient:
         _response = await self._client_wrapper.httpx_client.request(
             f"executions/{quote_path_param(execution_id)}/graph",
             method="GET",
+            params={
+                "include_qids": include_qids,
+            },
             request_options=request_options,
         )
         try:

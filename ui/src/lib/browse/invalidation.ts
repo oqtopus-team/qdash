@@ -1,6 +1,7 @@
 import type { InvalidateQueryFilters, Query, QueryClient } from "@tanstack/react-query";
 
 import {
+  getGetExecutionGraphQueryKey,
   getGetExecutionQueryKey,
   getListExecutionGroupsQueryKey,
   getListExecutionsQueryKey,
@@ -69,7 +70,7 @@ function invalidatePaths(
 }
 
 /**
- * Reloads the execution lists, and one execution's detail, after a change to it. `projectId` is
+ * Reloads the execution lists, and one execution's detail and graph, after a change to it. `projectId` is
  * the project the change was requested in, not the one open when the answer arrives.
  */
 export function invalidateExecutions(
@@ -80,7 +81,9 @@ export function invalidateExecutions(
   return invalidatePaths(queryClient, projectId, [
     getListExecutionsQueryKey()[0],
     getListExecutionGroupsQueryKey()[0],
-    ...(executionId ? [getGetExecutionQueryKey(executionId)[0]] : []),
+    ...(executionId
+      ? [getGetExecutionQueryKey(executionId)[0], getGetExecutionGraphQueryKey(executionId)[0]]
+      : []),
   ]);
 }
 

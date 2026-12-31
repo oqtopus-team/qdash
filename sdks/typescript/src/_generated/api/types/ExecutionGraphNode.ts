@@ -22,10 +22,15 @@ export interface ExecutionGraphNode {
     scheduled: number;
     failed: number;
     cancelled: number;
+    skipped?: number | undefined;
     /** Warnings reported across the node's tasks. */
     warning_count: number;
-    /** Distinct targets of the node's tasks, sorted. */
+    /** Distinct targets of the node's tasks, sorted; empty when include_qids is false */
     qids: string[];
+    /** Number of distinct targets. */
+    qid_count?: number | undefined;
+    /** Up to 8 of the distinct targets, the first ones in sorted order. */
+    sample_qids?: string[] | undefined;
     /** Up to 20 task IDs, failed and running tasks first, to open a result. */
     sample_task_ids: string[];
     start_at?: (string | null) | undefined;

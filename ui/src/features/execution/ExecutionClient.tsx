@@ -1,17 +1,19 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
+import { useQueryClient } from "@tanstack/react-query";
 import { Calendar, ChevronRight, Clock, Download, StopCircle, UserRound } from "lucide-react";
 
 import {
   type ExecutionCrumb,
   type SessionReturnContext,
   calibrationSessionDetailHref,
+  executionDetailHref,
   executionListHref,
   runAnchorId,
 } from "@/lib/executionArea";
 import { useExecutionListReturn } from "@/hooks/url-state/useExecutionDetailUrlState";
 import { executionDetailPollInterval } from "@/lib/executionPolling";
-import { isExecutionCancellable } from "@/lib/executionStatus";
+import { isExecutionCancellable, isExecutionTerminal } from "@/lib/executionStatus";
 import { isTransformExecution } from "@/lib/transformStep";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { formatDateTime as formatDateTimeUtil, normalizeUtcInput } from "@/lib/utils/datetime";
@@ -22,35 +24,38 @@ import { ExecutionBreadcrumbs } from "./ExecutionAreaNav";
 import { ExecutionCalibrationNotice, ReportedOriginBadge } from "./ExecutionCalibrationContext";
 import { ExecutionDAG } from "./ExecutionDAG";
 import { ExecutionParameterChanges } from "./ExecutionParameterChanges";
+import { ExecutionRunContext } from "./ExecutionRunContext";
 import { ExecutionRunSummary } from "./ExecutionRunSummary";
+import { ExecutionRuntimeSummary } from "./ExecutionRuntimeSummary";
+import { ExecutionTargetPlanPanel } from "./ExecutionTargetPlanPanel";
+import { readTargetPlans } from "./executionTargetPlan";
+import { ExecutionTaskTopology } from "./ExecutionTaskTopology";
+import { EXECUTION_GRAPH_PARAMS, EXECUTION_METADATA_PARAMS } from "./executionDetailPrefetch";
+import { graphRunActivity } from "./executionRunActivity";
 import { TransformStepOutcome } from "./TransformStepOutcome";
+import { useCalibrationRun } from "./useCalibrationRun";
 import { useLiveElapsedTime } from "./useLiveElapsedTime";
-
-import type { ExecutionResponseDetail } from "@/schemas";
 
 import { InvestigateWithAiButton } from "@/features/chat/InvestigateWithAiButton";
 import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
 import { CancelExecutionModal } from "@/features/execution/CancelExecutionModal";
-import { ExecutionTopologyView } from "@/features/execution/ExecutionTopologyView";
 import {
   ExecutionActor,
   isAgentDispatched,
   recordedUserLabel,
 } from "@/features/execution/ExecutionAttribution";
-import {
-  type TopologyMode,
-  buildTaskOccurrences,
-  distinctCallId,
-} from "@/features/execution/executionTopologyTasks";
 import { ExecutionDetailPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 import { useToast } from "@/components/ui/Toast";
-import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import { useProject } from "@/contexts/ProjectContext";
-import { useBrowseExecution } from "@/hooks/useBrowseQueries";
+import { useBrowseExecution, useBrowseExecutionGraph } from "@/hooks/useBrowseQueries";
 import { useExecutionCancellation } from "@/hooks/useExecutionCancellation";
-import { Combobox } from "@/components/ui/Combobox";
+import {
+  invalidateBrowseResource,
+  invalidateExecutions,
+  invalidateTaskResults,
+} from "@/lib/browse/invalidation";
 import { saveBlob } from "@/lib/utils/download";
 
 interface ExecutionDetailClientProps {
@@ -82,10 +87,58 @@ function calculateDetailedDuration(
   return Number.isFinite(diffMs) ? formatDetailedDuration(diffMs) : "-";
 }
 
+/**
+ * Reloads what is shown of the execution once it ends. Its tasks are polled apart from its status,
+ * so the poll that reports the end stops the others before they have read the last results.
+ */
+function useReloadOnceEnded(
+  executionId: string,
+  projectId: string | null,
+  status: string | undefined,
+) {
+  const queryClient = useQueryClient();
+  const runningExecutionId = useRef<string | null>(null);
+  useEffect(() => {
+    if (!status) return;
+    if (!isExecutionTerminal(status)) {
+      runningExecutionId.current = executionId;
+    } else if (runningExecutionId.current === executionId) {
+      runningExecutionId.current = null;
+      void invalidateExecutions(queryClient, projectId, executionId);
+      void invalidateTaskResults(queryClient, projectId);
+      // The run's workflow shows this execution's status and may have moved on to the next one.
+      if (projectId) void invalidateBrowseResource(queryClient, projectId, "/calibration-sessions");
+    }
+  }, [queryClient, executionId, projectId, status]);
+}
+
+/** Stands in for the task graph while it loads or when it could not be read. */
+function ExecutionTasksPlaceholder({
+  isLoading,
+  isError,
+}: {
+  isLoading: boolean;
+  isError: boolean;
+}) {
+  if (isLoading) {
+    return (
+      <p
+        role="status"
+        className="flex h-[600px] items-center justify-center gap-2 text-sm text-base-content/60"
+      >
+        <span className="loading loading-spinner loading-sm" aria-hidden="true" />
+        Loading task graph
+      </p>
+    );
+  }
+  return isError ? (
+    <p role="alert" className="rounded-box bg-error/10 px-3 py-2 text-sm">
+      The task graph could not be loaded
+    </p>
+  ) : null;
+}
+
 export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailClientProps) {
-  const [topologyMode, setTopologyMode] = useState<TopologyMode>("1q");
-  // The occurrence picked in the filter; empty or stale picks fall back to the first one.
-  const [pickedOccurrenceKey, setPickedOccurrenceKey] = useState<string>("");
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   // Folded by default; the comparison is fetched only once the user opens it.
   const [parameterChangesOpen, setParameterChangesOpen] = useState(false);
@@ -98,20 +151,49 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
     data: executionDetailData,
     isLoading: isDetailLoading,
     isError: isDetailError,
-  } = useBrowseExecution(executionId, {
+  } = useBrowseExecution(executionId, EXECUTION_METADATA_PARAMS, {
     refetchInterval: (query) => executionDetailPollInterval(query.state.data?.data.status),
   });
+  const execution = executionDetailData?.data;
+  const executionStatus = execution?.status;
+  // Everything read about the tasks polls as long as the execution runs.
+  const pollInterval = execution ? executionDetailPollInterval(executionStatus) : false;
+  const {
+    data: graphData,
+    isLoading: isGraphLoading,
+    isError: isGraphError,
+  } = useBrowseExecutionGraph(executionId, EXECUTION_GRAPH_PARAMS, {
+    refetchInterval: pollInterval,
+  });
+  const graph = graphData?.data;
+  const runActivity = useMemo(() => graphRunActivity(graph?.nodes ?? []), [graph?.nodes]);
+  useReloadOnceEnded(executionId, projectId, executionStatus);
+
+  const calibration = execution?.calibration_session;
+  // An agent session's execution is linked to a calibration session too, but to no run of it.
+  const runId =
+    calibration?.via === "calibration_run" ? (calibration.calibration_run_id ?? null) : null;
+  const { run } = useCalibrationRun(
+    calibration && runId ? { sessionId: calibration.calibration_session_id, runId } : null,
+    projectId,
+  );
+  const overview = run?.workflow_overview;
+  const executionChip = execution?.chip_id || chipId;
+  const { date, flat, page } = listView;
+  const planned = useMemo(
+    () =>
+      overview
+        ? {
+            overview,
+            executionHref: (id: string) =>
+              executionDetailHref(executionChip, id, projectId, { date, flat, page }),
+          }
+        : null,
+    [overview, executionChip, projectId, date, flat, page],
+  );
 
   const cancelMutation = useExecutionCancellation(executionId);
   const toast = useToast();
-
-  const execution = executionDetailData?.data as
-    | (ExecutionResponseDetail & {
-        tags?: string[];
-        chip_id?: string;
-        flow_name?: string;
-      })
-    | undefined;
 
   const liveDuration = useLiveElapsedTime({
     status: execution?.status,
@@ -119,6 +201,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
     elapsedTime: execution?.elapsed_time,
   });
 
+  const targetPlans = useMemo(() => readTargetPlans(execution?.note), [execution?.note]);
   const flowRunId = execution?.note?.flow_run_id as string | undefined;
 
   const isCancellable = !!flowRunId && isExecutionCancellable(execution?.status);
@@ -140,65 +223,12 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
     );
   };
 
-  const taskOccurrences = useMemo(
-    () => buildTaskOccurrences(execution?.task ?? [], topologyMode),
-    [execution?.task, topologyMode],
-  );
-
-  const taskFilterOptions = useMemo(
-    () => taskOccurrences.options.map(({ key, label }) => ({ value: key, label })),
-    [taskOccurrences],
-  );
-
-  const activeOccurrenceKey = taskOccurrences.options.some(
-    (option) => option.key === pickedOccurrenceKey,
-  )
-    ? pickedOccurrenceKey
-    : (taskOccurrences.options[0]?.key ?? "");
-
-  const filteredTasks = useMemo(() => {
-    if (!execution?.task || !activeOccurrenceKey) return [];
-    return execution.task.filter(
-      (task) => taskOccurrences.keyByTask.get(task) === activeOccurrenceKey,
-    );
-  }, [execution?.task, taskOccurrences, activeOccurrenceKey]);
-
-  // Filter out tasks without task_id and ensure all required fields are present
-  const validTasks = useMemo(() => {
-    if (!execution?.task) return [];
-    return execution.task
-      .filter((task) => task.task_id)
-      .map((task) => {
-        const callId = distinctCallId(task);
-        const taskName = `${task.name || "Unnamed Task"}${callId ? ` (${callId})` : ""}`;
-        const displayName = task.qid ? `${task.qid}-${taskName}` : taskName;
-        return {
-          task_id: task.task_id as string,
-          name: displayName,
-          status: task.status || "unknown",
-          upstream_id: task.upstream_id || undefined,
-          start_at: task.start_at || undefined,
-          end_at: task.end_at || undefined,
-          elapsed_time: task.elapsed_time || undefined,
-          figure_path: task.figure_path || undefined,
-          input_parameters: task.input_parameters || undefined,
-          output_parameters: task.output_parameters || undefined,
-          warnings: task.warnings,
-          // Runs of one call on every target share these, so a large run draws one node per call.
-          invocation: task.invocation,
-          group_name: taskName,
-        };
-      });
-  }, [execution?.task]);
-
   if (isDetailLoading) {
     return <ExecutionDetailPageSkeleton />;
   }
   if (isDetailError) return <div>Error loading execution details.</div>;
   if (!executionDetailData || !execution) return <div>No data found.</div>;
 
-  const executionChip = execution.chip_id || chipId;
-  const calibration = execution.calibration_session;
   // A filter or schedule step: no tasks, figures or published parameters to show.
   const transformStep = isTransformExecution(execution.note);
   // The Executions list on this chip, with the day, grouping and page this page was opened
@@ -220,8 +250,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
     );
     const objective = calibration.objective || calibration.calibration_session_id;
     crumbs.push({ label: objective, title: objective, href: sessionHref });
-    if (calibration.via === "calibration_run" && calibration.calibration_run_id) {
-      const runId = calibration.calibration_run_id;
+    if (runId) {
       crumbs.push({
         label: `Run ${runId.slice(0, 8)}`,
         title: `Run ${runId}`,
@@ -311,12 +340,23 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
             projectId={projectId}
             sessionReturn={sessionReturn}
           />
+          {planned && runId && (
+            <ExecutionRunContext
+              overview={planned.overview}
+              executionHref={planned.executionHref}
+              runLabel={`Run ${runId.slice(0, 8)}`}
+              executionId={graph?.execution_id ?? executionId}
+            />
+          )}
           <ExecutionRunSummary
             status={execution.status}
-            tasks={execution.task ?? []}
+            activity={runActivity}
             startAt={execution.start_at}
             elapsedTime={execution.elapsed_time}
           />
+          {!transformStep && (
+            <ExecutionRuntimeSummary status={execution.status} note={execution.note} />
+          )}
           {!transformStep && (
             <ExecutionAiDiagnosisPanel
               executionId={executionId}
@@ -346,9 +386,15 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
         ) : (
           <div className="card bg-base-100 p-6">
             <h2 className="text-sm font-medium mb-4">Execution Flow</h2>
-            <ExecutionDAG tasks={validTasks} />
+            {graph ? (
+              <ExecutionDAG graph={graph} pollInterval={pollInterval} planned={planned} />
+            ) : (
+              <ExecutionTasksPlaceholder isLoading={isGraphLoading} isError={isGraphError} />
+            )}
           </div>
         )}
+
+        {!transformStep && <ExecutionTargetPlanPanel plans={targetPlans} />}
 
         {!transformStep && (
           <div id="parameter-changes" className="card bg-base-100 p-6">
@@ -411,57 +457,15 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
             </div>
           )}
 
-        {!transformStep && (
-          <div className="card bg-base-100 p-4 sm:p-6">
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 mb-4">
-              <div>
-                <h2 className="text-sm font-medium">Task Topology</h2>
-                <p className="mt-1 text-xs text-base-content/60">
-                  {filteredTasks.length} {topologyMode === "2q" ? "coupling" : "one-qubit"} tasks
-                  shown on the chip layout
-                </p>
-              </div>
-              <ViewSwitch
-                ariaLabel="Topology target"
-                size="sm"
-                value={topologyMode}
-                onValueChange={(mode) => {
-                  setTopologyMode(mode);
-                  setPickedOccurrenceKey("");
-                }}
-                items={[
-                  { value: "1q", label: "Qubit" },
-                  { value: "2q", label: "Coupling" },
-                ]}
-              />
-            </div>
-
-            {/* Filter Controls */}
-            <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
-              <div className="form-control flex-1 min-w-0">
-                <label className="label py-1" htmlFor="execution-task-filter">
-                  <span className="label-text text-xs font-medium">Task Name</span>
-                </label>
-                <Combobox
-                  id="execution-task-filter"
-                  options={taskFilterOptions}
-                  value={activeOccurrenceKey || null}
-                  onValueChange={(occurrenceKey) => setPickedOccurrenceKey(occurrenceKey ?? "")}
-                  placeholder="Select task"
-                />
-              </div>
-            </div>
-
-            <ExecutionTopologyView
-              chipId={chipId}
-              executionId={executionId}
-              executionName={execution.name}
-              executionStatus={execution.status}
-              tasks={execution.task || []}
-              topologyMode={topologyMode}
-              occurrenceKey={activeOccurrenceKey}
-            />
-          </div>
+        {!transformStep && graph && (
+          <ExecutionTaskTopology
+            chipId={chipId}
+            executionName={execution.name}
+            executionStatus={execution.status}
+            graph={graph}
+            targetPlans={targetPlans}
+            pollInterval={pollInterval}
+          />
         )}
       </div>
 

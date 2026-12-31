@@ -71,6 +71,7 @@ describe("ExecutionProgress", () => {
     expect(screen.getByTestId("execution-progress")).toBeTruthy();
     expect(useGetExecution).toHaveBeenCalledWith(
       "20261006-012",
+      undefined,
       expect.objectContaining({ query: expect.objectContaining({ staleTime: 0 }) }),
     );
     expect(screen.getByText("coarse-then-coherence")).toBeTruthy();

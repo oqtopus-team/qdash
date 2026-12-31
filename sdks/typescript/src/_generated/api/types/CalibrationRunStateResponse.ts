@@ -56,4 +56,6 @@ export interface CalibrationRunStateResponse {
     flow_status_reason?: string | undefined;
     /** When this read decided flow_status */
     observed_at: string;
+    /** The run's planned segments, steps, and barriers from the spec it was launched with, each with its execution once started; null for a run without a stored spec and for one recorded before segments, for which run_progress lists the steps */
+    workflow_overview?: (QDashApi.WorkflowRunOverview | null) | undefined;
 }

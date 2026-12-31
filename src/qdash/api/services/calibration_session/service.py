@@ -78,6 +78,7 @@ from qdash.api.services.calibration_session.reservations import (
     reservation_is_stale,
     reserve_calibration_child,
 )
+from qdash.api.services.calibration_session.workflow_overview import build_workflow_overview
 from qdash.api.services.execution import execution_summary
 from qdash.api.services.run_ledger.dispatch_state import DISPATCH_STALE_AFTER, dispatch_status
 from qdash.api.services.run_ledger.hashing import run_request_hash, spec_request_hash
@@ -92,6 +93,7 @@ from qdash.datamodel.calibration_session import (
     CalibrationSessionOrigin,
     CalibrationSessionStatus,
 )
+from qdash.datamodel.run import RunFlowStatus
 from qdash.datamodel.run_triage import RunTriageListItem
 from qdash.repository import calibration_session_children as session_children
 from qdash.repository.calibration_session import (
@@ -108,6 +110,7 @@ from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
     from qdash.api.services.execution import ExecutionService
+    from qdash.repository.execution_history import ExecutionHistoryRecord
     from qdash.repository.run_dispatch import RunRecord
 
 # Run hashing and dispatch reads live with the run ledger; re-exported for their callers.
@@ -254,7 +257,9 @@ class CalibrationSessionService:
                 detail=f"Run '{run_id}' not found in calibration session '{calibration_session_id}'",
             )
         observation = observe_run_flow(run)
-        listed = self._run_response(run).model_dump()
+        executions = self._executions_of(run)
+        response = self._run_response(run, executions)
+        listed = response.model_dump()
         listed["flow_end_state"] = observation.end_state
         listed["triage"] = run.triage
         return CalibrationRunStateResponse(
@@ -263,6 +268,14 @@ class CalibrationSessionService:
             prefect_state=observation.prefect_state,
             flow_status_reason=observation.reason,
             observed_at=observation.observed_at,
+            workflow_overview=build_workflow_overview(
+                run.spec,
+                executions,
+                first_execution_id=run.execution_id,
+                backend_name=run.backend_name,
+                run_progress=response.run_progress,
+                ended=_run_ended(observation.status, response),
+            ),
         )
 
     def close(
@@ -558,16 +571,23 @@ class CalibrationSessionService:
         )
         return list(reversed(runs))
 
-    def _run_response(self, run: RunRecord) -> CalibrationRunResponse:
-        # Every step of the run on its chip: those stamped with the run, or, for a run recorded
-        # before the stamp existed, those of its flow run.
-        executions = MongoExecutionHistoryRepository().find(
+    @staticmethod
+    def _executions_of(run: RunRecord) -> list[ExecutionHistoryRecord]:
+        """Every step of the run on its chip: those stamped with the run, or, for a run recorded
+        before the stamp existed, those of its flow run."""
+        return MongoExecutionHistoryRepository().find(
             execution_scope_of_run(run),
             sort=[
                 ("start_at", SortDirection.ASCENDING),
                 ("execution_id", SortDirection.ASCENDING),
             ],
         )
+
+    def _run_response(
+        self, run: RunRecord, executions: list[ExecutionHistoryRecord] | None = None
+    ) -> CalibrationRunResponse:
+        if executions is None:
+            executions = self._executions_of(run)
         run_progress = None
         if executions and self._executions is not None:
             run_progress = self._executions.run_progress_of(run.project_id, executions)
@@ -685,6 +705,28 @@ def _reject_unadmitted_agent(
             reject_calibration_child(agent, actor=actor)
     except Exception:
         logger.exception("Failed to reject agent session %s", reservation.child_id)
+
+
+# Flow run states after which no further step of the run starts.
+_ENDED_FLOW_STATUSES = frozenset(
+    {
+        RunFlowStatus.NOT_LAUNCHED,
+        RunFlowStatus.COMPLETED,
+        RunFlowStatus.FAILED,
+        RunFlowStatus.CANCELLED,
+        RunFlowStatus.CRASHED,
+    }
+)
+
+
+def _run_ended(flow_status: RunFlowStatus, run: CalibrationRunResponse) -> bool:
+    """Whether no further step of the run starts: as its flow run says, or, when Prefect does
+    not, as its step executions do."""
+    if flow_status in (RunFlowStatus.UNKNOWN, RunFlowStatus.UNAVAILABLE):
+        return (
+            run.run_progress is not None and run.run_progress.status not in OPEN_EXECUTION_STATUSES
+        )
+    return flow_status in _ENDED_FLOW_STATUSES
 
 
 def _run_blocker(run: CalibrationRunResponse) -> tuple[str | None, str | None]:

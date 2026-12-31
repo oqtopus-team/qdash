@@ -8,4 +8,6 @@
  */
 export interface GetExecutionRequest {
     execution_id: string;
+    /** Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged. */
+    include_tasks?: boolean;
 }

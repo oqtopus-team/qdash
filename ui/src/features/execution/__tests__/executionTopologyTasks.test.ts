@@ -5,11 +5,16 @@ import type { Task } from "@/schemas";
 import {
   buildTaskOccurrences,
   distinctCallId,
+  entityQids,
   filterTaskGroupsByOccurrence,
   groupTasksByEntity,
-  resolveInitialTaskIndex,
+  nodeOccurrenceOptions,
+  taskRowOf,
   taskRunLabels,
 } from "@/features/execution/executionTopologyTasks";
+import { detailTaskId } from "@/lib/utils/chipTaskRow";
+
+import { graphNode } from "./executionGraphFixture";
 
 function task(name: string, qid: string, invocation?: Task["invocation"]): Task {
   return { name, qid, task_id: `${name}-${qid}`, invocation };
@@ -200,26 +205,65 @@ describe("filterTaskGroupsByOccurrence", () => {
   });
 });
 
-describe("resolveInitialTaskIndex", () => {
-  it("points at the run of the selected occurrence", () => {
-    const runs = [task("CheckT1", "0"), task("CheckRabi", "0"), task("CheckT1", "0")];
-    const { oneQubit } = groupTasksByEntity(runs);
-    const { keyByTask } = buildTaskOccurrences(runs, "1q");
+describe("nodeOccurrenceOptions", () => {
+  const node = (task_name: string, qids: string[], step_id?: string, call_id?: string) =>
+    graphNode({
+      node_id: JSON.stringify([step_id, call_id, task_name]),
+      task_name,
+      step_id,
+      call_id,
+      sample_qids: qids,
+    });
 
-    expect(resolveInitialTaskIndex(oneQubit["0"], keyByTask, keyOf(runs, "1q", "CheckRabi"))).toBe(
-      1,
-    );
-    expect(
-      resolveInitialTaskIndex(oneQubit["0"], keyByTask, keyOf(runs, "1q", "CheckT1 (#2)")),
-    ).toBe(2);
+  it("lists the nodes of one topology mode in workflow order", () => {
+    const nodes = [
+      node("CheckT1", ["0", "1"]),
+      node("CheckCrossResonance", ["0-1"]),
+      node("Configure", []),
+      node("CheckRabi", ["Q00"]),
+    ];
+
+    expect(nodeOccurrenceOptions(nodes, "1q").map(({ label }) => label)).toEqual([
+      "CheckT1",
+      "CheckRabi",
+    ]);
+    expect(nodeOccurrenceOptions(nodes, "2q")).toEqual([
+      { key: nodes[1].node_id, label: "CheckCrossResonance" },
+    ]);
   });
 
-  it("falls back to the first task when the occurrence is absent", () => {
-    const { oneQubit } = groupTasksByEntity(tasks);
-    const { keyByTask } = buildTaskOccurrences(tasks, "1q");
+  it("tells nodes of one task name apart by step and call", () => {
+    const labels = (nodes: ReturnType<typeof node>[]) =>
+      nodeOccurrenceOptions(nodes, "1q").map(({ label }) => label);
 
-    expect(resolveInitialTaskIndex(oneQubit["0"], keyByTask, "missing")).toBe(0);
-    expect(resolveInitialTaskIndex(oneQubit["0"], keyByTask, "")).toBe(0);
+    expect(
+      labels([node("CheckT1", ["0"], "pre", "CheckT1"), node("CheckT1", ["0"], "post", "CheckT1")]),
+    ).toEqual(["CheckT1 (pre)", "CheckT1 (post)"]);
+    expect(labels([node("CheckRamsey", ["0"], "ramsey", "fine")])).toEqual(["CheckRamsey (fine)"]);
+  });
+});
+
+describe("entityQids", () => {
+  it("names every recorded form of a target, and both directions of a coupling", () => {
+    expect(entityQids([task("CheckT1", "Q00"), task("CheckRabi", "0")])).toEqual(["0", "Q00"]);
+    expect(entityQids([task("CheckCrossResonance", "0-1")])).toEqual(["0-1", "1-0"]);
+    expect(entityQids([])).toEqual([]);
+  });
+});
+
+describe("taskRowOf", () => {
+  it("marks a list item as a summary even without a figure count", () => {
+    const row = taskRowOf({
+      task_id: "t1",
+      task_name: "CheckT1",
+      qid: "0",
+      chip_id: "64Q",
+      status: "completed",
+      execution_id: "exec-1",
+    });
+
+    expect(row).toMatchObject({ name: "CheckT1", figure_count: 0 });
+    expect(detailTaskId(row)).toBe("t1");
   });
 });
 

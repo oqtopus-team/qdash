@@ -1,6 +1,8 @@
 import type { AxiosRequestConfig } from "axios";
 
 import {
+  getGetExecutionGraphQueryKey,
+  getGetExecutionGraphQueryOptions,
   getGetExecutionQueryKey,
   getGetExecutionQueryOptions,
   getListExecutionsQueryKey,
@@ -14,7 +16,12 @@ import { getGetTaskResultQueryKey, getGetTaskResultQueryOptions } from "@/client
 import { browseStaleTime } from "@/lib/browse/freshness";
 import { pinnedProjectRequest, scopedQueryKey } from "@/lib/browse/scope";
 import { isExecutionTerminal, isTaskResultTerminal } from "@/lib/executionStatus";
-import type { ListExecutionsParams, ListTaskResultsParams } from "@/schemas";
+import type {
+  GetExecutionGraphParams,
+  GetExecutionParams,
+  ListExecutionsParams,
+  ListTaskResultsParams,
+} from "@/schemas";
 
 /*
  * Query options of the project-scoped browsing layer. A route prefetch and the hook that reads
@@ -62,12 +69,29 @@ export function scopedTaskResultDetailQueryOptions(
 export function scopedExecutionDetailQueryOptions(
   projectId: string,
   executionId: string,
+  params?: GetExecutionParams,
   options?: BrowseQueryOptions,
 ) {
-  return getGetExecutionQueryOptions(executionId, {
+  return getGetExecutionQueryOptions(executionId, params, {
     query: {
-      queryKey: scopedQueryKey(projectId, getGetExecutionQueryKey(executionId)),
+      queryKey: scopedQueryKey(projectId, getGetExecutionQueryKey(executionId, params)),
       staleTime: (query) => recordStaleTime(isExecutionTerminal(query.state.data?.data.status)),
+    },
+    request: pinnedProjectRequest(projectId, options?.request),
+  });
+}
+
+export function scopedExecutionGraphQueryOptions(
+  projectId: string,
+  executionId: string,
+  params?: GetExecutionGraphParams,
+  options?: BrowseQueryOptions,
+) {
+  return getGetExecutionGraphQueryOptions(executionId, params, {
+    query: {
+      queryKey: scopedQueryKey(projectId, getGetExecutionGraphQueryKey(executionId, params)),
+      // The graph does not say whether its execution has ended, so it may always change.
+      staleTime: browseStaleTime("active"),
     },
     request: pinnedProjectRequest(projectId, options?.request),
   });

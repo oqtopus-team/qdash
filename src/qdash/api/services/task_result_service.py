@@ -42,8 +42,12 @@ from qdash.common.utils.datetime import (
     parse_elapsed_time,
     start_of_day,
 )
+from qdash.datamodel.graph_node_id import parse_graph_node_id
 from qdash.plugin_sdk import ParameterModel
-from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
+from qdash.repository.task_result_history import (
+    MongoTaskResultHistoryRepository,
+    graph_node_query,
+)
 from qdash.repository.task_result_record import (
     MongoTaskResultRecordRepository,
     TaskResultPosition,
@@ -184,6 +188,7 @@ class TaskResultService:
         message_contains: str | None = None,
         step_id: str | None = None,
         call_id: str | None = None,
+        graph_node_id: str | None = None,
         skip: int = 0,
         limit: int = 50,
         include_counts: bool = True,
@@ -194,6 +199,8 @@ class TaskResultService:
 
         ``step_id`` and ``call_id`` select the results of one planned call, for
         example the fine ``CheckRamsey`` of a step that also runs a coarse one.
+        ``graph_node_id`` selects the results one execution graph node counts, telling apart
+        a call without a step, the same call of a step, and results recorded without a call.
 
         Without ``include_counts`` the matches are not counted: ``status_counts`` is empty
         and ``total`` is the number of returned items. ``sort_order`` orders by start time.
@@ -223,6 +230,9 @@ class TaskResultService:
             query["invocation.step_id"] = step_id
         if call_id is not None and call_id != "":
             query["invocation.call_id"] = call_id
+        if graph_node_id is not None:
+            # Joined, not merged, so it narrows the other filters on the same fields.
+            query["$and"] = [graph_node_query(parse_graph_node_id(graph_node_id))]
         start_bounds: dict[str, datetime] = {}
         if start_from:
             start_bounds["$gte"] = start_from

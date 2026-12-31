@@ -49,6 +49,7 @@ class RawTaskResultClient:
         message_contains: typing.Optional[str] = None,
         step_id: typing.Optional[str] = None,
         call_id: typing.Optional[str] = None,
+        graph_node_id: typing.Optional[str] = None,
         skip: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
         include_counts: typing.Optional[bool] = None,
@@ -60,7 +61,8 @@ class RawTaskResultClient:
         List task results for cross-task investigation.
 
         ``step_id`` and ``call_id`` return the results of one planned call, so two
-        calls of the same task in one step can be read separately.
+        calls of the same task in one step can be read separately. ``graph_node_id``
+        returns exactly the results one node of the execution's graph stands for.
 
         Parameters
         ----------
@@ -96,6 +98,9 @@ class RawTaskResultClient:
 
         call_id : typing.Optional[str]
             Planned call id filter (invocation.call_id)
+
+        graph_node_id : typing.Optional[str]
+            Execution graph node filter: the ``node_id`` of a node of GET /executions/{execution_id}/graph. Selects exactly the results that node counts, which step_id, call_id and task_name cannot when some of them are absent
 
         skip : typing.Optional[int]
             Number of rows to skip
@@ -135,6 +140,7 @@ class RawTaskResultClient:
                 "message_contains": message_contains,
                 "step_id": step_id,
                 "call_id": call_id,
+                "graph_node_id": graph_node_id,
                 "skip": skip,
                 "limit": limit,
                 "include_counts": include_counts,
@@ -1377,6 +1383,7 @@ class AsyncRawTaskResultClient:
         message_contains: typing.Optional[str] = None,
         step_id: typing.Optional[str] = None,
         call_id: typing.Optional[str] = None,
+        graph_node_id: typing.Optional[str] = None,
         skip: typing.Optional[int] = None,
         limit: typing.Optional[int] = None,
         include_counts: typing.Optional[bool] = None,
@@ -1388,7 +1395,8 @@ class AsyncRawTaskResultClient:
         List task results for cross-task investigation.
 
         ``step_id`` and ``call_id`` return the results of one planned call, so two
-        calls of the same task in one step can be read separately.
+        calls of the same task in one step can be read separately. ``graph_node_id``
+        returns exactly the results one node of the execution's graph stands for.
 
         Parameters
         ----------
@@ -1424,6 +1432,9 @@ class AsyncRawTaskResultClient:
 
         call_id : typing.Optional[str]
             Planned call id filter (invocation.call_id)
+
+        graph_node_id : typing.Optional[str]
+            Execution graph node filter: the ``node_id`` of a node of GET /executions/{execution_id}/graph. Selects exactly the results that node counts, which step_id, call_id and task_name cannot when some of them are absent
 
         skip : typing.Optional[int]
             Number of rows to skip
@@ -1463,6 +1474,7 @@ class AsyncRawTaskResultClient:
                 "message_contains": message_contains,
                 "step_id": step_id,
                 "call_id": call_id,
+                "graph_node_id": graph_node_id,
                 "skip": skip,
                 "limit": limit,
                 "include_counts": include_counts,

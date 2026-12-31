@@ -100,7 +100,7 @@ function TaskResultPreview({ taskId }: { taskId: string }) {
 }
 
 function ExecutionPreview({ executionId, chipId }: { executionId: string; chipId: string | null }) {
-  const query = useGetExecution(executionId, { query: { staleTime: 5_000 } });
+  const query = useGetExecution(executionId, undefined, { query: { staleTime: 5_000 } });
   const execution = query.data?.data;
   const resolvedChip = chipId ?? execution?.chip_id ?? null;
   return (

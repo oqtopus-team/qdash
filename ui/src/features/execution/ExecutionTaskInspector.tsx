@@ -9,7 +9,9 @@ import { TaskWarningsPanel } from "@/components/ui/TaskWarnings";
 import { statusBadgeClass } from "@/features/execution/ExecutionTaskDetailModal";
 import { type TopologyMode, taskRunLabels } from "@/features/execution/executionTopologyTasks";
 import { firstFigurePath } from "@/lib/utils/executionFiles";
-import type { Task } from "@/schemas";
+import { useTaskRowDetail } from "@/features/execution/useTaskRowDetail";
+import type { EntityTaskRows } from "@/features/execution/useEntityTaskRows";
+import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
 
 interface ExecutionTaskInspectorProps {
   topologyMode: TopologyMode;
@@ -18,9 +20,9 @@ interface ExecutionTaskInspectorProps {
   /** Status of the entity on the canvas: the worst one of `tasks`. */
   status: string | undefined;
   /** The entity's runs of the selected occurrence; the first supplies the figure and outputs. */
-  tasks: Task[];
-  /** Every task the entity ran in this execution. */
-  entityTasks: Task[];
+  tasks: ChipTaskRow[];
+  /** What could be read of the tasks the entity ran in this execution. */
+  entity: EntityTaskRows;
   onOpenDetails: () => void;
   onClose: () => void;
 }
@@ -35,14 +37,19 @@ export function ExecutionTaskInspector({
   entityId,
   status,
   tasks,
-  entityTasks,
+  entity,
   onOpenDetails,
   onClose,
 }: ExecutionTaskInspectorProps) {
   const outputsHeadingId = useId();
   const isCoupling = topologyMode === "2q";
-  const task = tasks[0];
-  const runLabel = taskRunLabels(entityTasks).get(task);
+  const { tasks: entityTasks, isLoading: entityTasksLoading, isError: isIncomplete } = entity;
+  const shownTotal = entity.total ?? entityTasks.length;
+  const { detail, isLoading, isError } = useTaskRowDetail(tasks[0]);
+  const task = { ...tasks[0], ...detail };
+  const runLabels = taskRunLabels(entityTasks);
+  const entityTask = entityTasks.find((run) => run.task_id === task.task_id);
+  const runLabel = entityTask && runLabels.get(entityTask);
   const figurePath = firstFigurePath(task.figure_path);
   const outputParameters = task.output_parameters ?? {};
   const messageTask =
@@ -94,7 +101,7 @@ export function ExecutionTaskInspector({
                   <span className={`badge badge-xs ${statusBadgeClass(run.status)}`}>
                     {run.status || "unknown"}
                   </span>
-                  {run === task && <span className="text-base-content/60">shown below</span>}
+                  {run === tasks[0] && <span className="text-base-content/60">shown below</span>}
                 </span>
               ))}
             </dd>
@@ -102,12 +109,45 @@ export function ExecutionTaskInspector({
         )}
         <dt className="text-base-content/60">In execution</dt>
         <dd className="tabular-nums">
-          {entityTasks.length} {entityTasks.length === 1 ? "task" : "tasks"} on this{" "}
-          {isCoupling ? "coupling" : "qubit"}
+          {entityTasksLoading ? (
+            "Loading tasks"
+          ) : isIncomplete && entity.total === null ? (
+            "Number of tasks unknown"
+          ) : (
+            <>
+              {shownTotal} {shownTotal === 1 ? "task" : "tasks"} on this{" "}
+              {isCoupling ? "coupling" : "qubit"}
+            </>
+          )}
         </dd>
       </dl>
 
-      {figurePath ? (
+      {isIncomplete && (
+        <p role="alert" className="rounded-field bg-error/10 px-3 py-2 text-xs">
+          Some tasks of this {isCoupling ? "coupling" : "qubit"} could not be loaded. Only the{" "}
+          {entityTasks.length} loaded {entityTasks.length === 1 ? "task is" : "tasks are"} listed.
+        </p>
+      )}
+      {entity.isTruncated && (
+        <p role="note" className="rounded-field bg-warning/10 px-3 py-2 text-xs">
+          Only {entityTasks.length} of {shownTotal} tasks are listed. Open Task Results to see the
+          others.
+        </p>
+      )}
+
+      {isLoading ? (
+        <p
+          role="status"
+          className="flex h-56 items-center justify-center gap-2 rounded-field border border-base-300 text-xs text-base-content/60"
+        >
+          <span className="loading loading-spinner loading-xs" aria-hidden="true" />
+          Loading figure and parameters
+        </p>
+      ) : isError ? (
+        <p role="alert" className="rounded-field bg-error/10 px-3 py-6 text-center text-xs">
+          The figure and parameters could not be loaded
+        </p>
+      ) : figurePath ? (
         <div className="h-56 overflow-hidden rounded-field border border-base-300 bg-base-100">
           <TaskFigure
             path={figurePath}
@@ -123,9 +163,16 @@ export function ExecutionTaskInspector({
         </p>
       )}
 
-      <button type="button" className="btn btn-primary btn-sm w-full" onClick={onOpenDetails}>
+      <button
+        type="button"
+        className="btn btn-primary btn-sm w-full"
+        disabled={entityTasksLoading}
+        onClick={onOpenDetails}
+      >
         <ListTodo data-icon="inline-start" aria-hidden="true" />
-        {entityTasks.length > 1 ? `All Tasks (${entityTasks.length})` : "Task Details"}
+        {entityTasks.length > 1
+          ? `${isIncomplete || entity.isTruncated ? "Loaded" : "All"} Tasks (${entityTasks.length})`
+          : "Task Details"}
       </button>
 
       <TaskMessagePanel status={messageTask?.status} message={messageTask?.message} />

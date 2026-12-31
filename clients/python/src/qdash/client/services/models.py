@@ -1609,6 +1609,25 @@ class ArtifactPreviewResponse(BaseModel):
     truncated: Annotated[bool, Field(title="Truncated")]
 
 
+class BackendChangeSummary(BaseModel):
+    """
+    How a hardware-mode barrier sets up or takes over the hardware, from the spec.
+    """
+
+    backend: Annotated[str | None, Field(title="Backend")] = None
+    """
+    The run's backend
+    """
+    configuration_mode: Annotated[str | None, Field(title="Configuration Mode")] = None
+    """
+    The layout a ConfigureAll step selects, such as ge-ef-cr
+    """
+    execution_mode: Annotated[str | None, Field(title="Execution Mode")] = None
+    """
+    The execution mode of a step that batches the hardware itself
+    """
+
+
 class BackendDefinitionResponse(BaseModel):
     """
     Backend definition from configuration.
@@ -3567,13 +3586,22 @@ class ExecutionGraphNode(BaseModel):
     scheduled: Annotated[int, Field(title="Scheduled")]
     failed: Annotated[int, Field(title="Failed")]
     cancelled: Annotated[int, Field(title="Cancelled")]
+    skipped: Annotated[int, Field(title="Skipped")] = 0
     warning_count: Annotated[int, Field(title="Warning Count")]
     """
     Warnings reported across the node's tasks.
     """
     qids: Annotated[list[str], Field(title="Qids")]
     """
-    Distinct targets of the node's tasks, sorted.
+    Distinct targets of the node's tasks, sorted; empty when include_qids is false
+    """
+    qid_count: Annotated[int, Field(title="Qid Count")] = 0
+    """
+    Number of distinct targets.
+    """
+    sample_qids: Annotated[list[str] | None, Field(title="Sample Qids")] = None
+    """
+    Up to 8 of the distinct targets, the first ones in sorted order.
     """
     sample_task_ids: Annotated[list[str], Field(title="Sample Task Ids")]
     """
@@ -3849,6 +3877,20 @@ class FileTreeNode(BaseModel):
     path: Annotated[str, Field(title="Path")]
     type: Annotated[str, Field(title="Type")]
     children: Annotated[list[FileTreeNode] | None, Field(title="Children")] = None
+
+
+class FilterDeltaSummary(BaseModel):
+    """
+    How a filter changed the candidate qubits.
+    """
+
+    before_count: Annotated[int, Field(title="Before Count")]
+    after_count: Annotated[int, Field(title="After Count")]
+    removed_count: Annotated[int, Field(title="Removed Count")]
+    summary: Annotated[str, Field(title="Summary")]
+    """
+    The condition the filter applied, for display
+    """
 
 
 class Status6(StrEnum):
@@ -8336,6 +8378,43 @@ class Tag(BaseModel):
     name: Annotated[str, Field(title="Name")]
 
 
+class TargetPlanSummaryView(BaseModel):
+    """
+    What a step's planner selected, as its execution recorded it before the step ran.
+    """
+
+    planner: Annotated[str | None, Field(title="Planner")] = None
+    """
+    The planner, when it named itself
+    """
+    selected_count: Annotated[int, Field(title="Selected Count")]
+    sample_selected: Annotated[list[str] | None, Field(title="Sample Selected")] = None
+    """
+    The first selected targets, up to 8
+    """
+    excluded_count: Annotated[int, Field(title="Excluded Count")] = 0
+    excluded_reasons: Annotated[dict[str, int] | None, Field(title="Excluded Reasons")] = None
+    """
+    Excluded targets per reason, the 8 most common reasons; excluded_count covers all
+    """
+    ordering_group_count: Annotated[int, Field(title="Ordering Group Count")] = 0
+    """
+    Groups that run one after another; 0 when the order is free
+    """
+    directionality: Annotated[str | None, Field(title="Directionality")] = None
+    """
+    The coupling direction the planner selected, when it says so
+    """
+    batch_hint_count: Annotated[int | None, Field(title="Batch Hint Count")] = None
+    """
+    Distinct batch hints given to targets; null when the run recorded none
+    """
+    sample_batch_hints: Annotated[list[str] | None, Field(title="Sample Batch Hints")] = None
+    """
+    The first distinct batch hints, up to 8
+    """
+
+
 class Source11Enum(StrEnum):
     database = "database"
 
@@ -9427,6 +9506,94 @@ class VisualizationConfig(BaseModel):
     region_size: Annotated[int, Field(title="Region Size")] = 4
     """
     Grid region size for zoom
+    """
+
+
+class Reason(StrEnum):
+    order = "order"
+    transform_input = "transform_input"
+    explicit_barrier = "explicit_barrier"
+    hardware_mode = "hardware_mode"
+
+
+class WorkflowOverviewEdge(BaseModel):
+    """
+    Step ``from_key`` comes before step ``to_key``.
+    """
+
+    from_key: Annotated[str, Field(title="From Key")]
+    to_key: Annotated[str, Field(title="To Key")]
+    reason: Annotated[Reason, Field(title="Reason")]
+    is_global_barrier: Annotated[bool, Field(title="Is Global Barrier")]
+    """
+    True when every target waits: the steps are in different segments. False within a segment, where each target goes on as soon as its own earlier step ended
+    """
+
+
+class Kind9(StrEnum):
+    calibration = "calibration"
+    barrier = "barrier"
+
+
+class BarrierReason(StrEnum):
+    """
+    none for a calibration segment
+    """
+
+    explicit = "explicit"
+    transform = "transform"
+    hardware_mode = "hardware_mode"
+    none = "none"
+
+
+class Kind10(StrEnum):
+    calibration = "calibration"
+    transform = "transform"
+    barrier = "barrier"
+
+
+class BarrierMode(StrEnum):
+    """
+    How the engine runs the step: none within a segment, else its barrier
+    """
+
+    explicit = "explicit"
+    transform = "transform"
+    hardware_mode = "hardware_mode"
+    none = "none"
+
+
+class WorkflowOverviewStep(BaseModel):
+    """
+    One step of the run's calibration spec.
+    """
+
+    index: Annotated[int, Field(title="Index")]
+    """
+    1-based position in the calibration spec
+    """
+    key: Annotated[str, Field(title="Key")]
+    """
+    Identifier of the step in the run, as its execution records it
+    """
+    step_id: Annotated[str | None, Field(title="Step Id")] = None
+    name: Annotated[str, Field(title="Name")]
+    step_type: Annotated[str, Field(title="Step Type")]
+    kind: Annotated[Kind10, Field(title="Kind")]
+    barrier_mode: Annotated[BarrierMode, Field(title="Barrier Mode")]
+    """
+    How the engine runs the step: none within a segment, else its barrier
+    """
+    status: Annotated[str, Field(title="Status")]
+    """
+    The step's own status: pending before it starts, skipped when the run ended without reaching it, else as run_progress reports it
+    """
+    call_ids: Annotated[list[str], Field(title="Call Ids")]
+    task_names: Annotated[list[str], Field(title="Task Names")]
+    continue_on_failure: Annotated[bool, Field(title="Continue On Failure")] = False
+    target_plan: TargetPlanSummaryView | None = None
+    """
+    Null until the step's segment starts, and for unplanned steps
     """
 
 
@@ -13643,6 +13810,51 @@ class UpdateAgentChatSessionRequest(BaseModel):
     messages: Annotated[list[AgentChatMessageSchema] | None, Field(title="Messages")] = None
 
 
+class WorkflowOverviewSegment(BaseModel):
+    """
+    Consecutive calibration steps scheduled together, or one barrier step.
+
+    Every earlier segment ends before a barrier starts, and every later one waits for it.
+    """
+
+    segment_id: Annotated[str, Field(title="Segment Id")]
+    kind: Annotated[Kind9, Field(title="Kind")]
+    barrier_reason: Annotated[BarrierReason, Field(title="Barrier Reason")]
+    """
+    none for a calibration segment
+    """
+    execution_id: Annotated[str | None, Field(title="Execution Id")] = None
+    """
+    The segment's own execution, once it has started
+    """
+    status: Annotated[str, Field(title="Status")]
+    """
+    The execution's status; pending before the segment starts, and skipped when the run ended without reaching it
+    """
+    steps: Annotated[list[WorkflowOverviewStep], Field(title="Steps")]
+    filter_delta: FilterDeltaSummary | None = None
+    """
+    For a filter that has ended: the candidates it kept
+    """
+    backend_change: BackendChangeSummary | None = None
+    """
+    For a hardware-mode barrier
+    """
+
+
+class WorkflowRunOverview(BaseModel):
+    """
+    The planned workflow of one run, built from the exact spec the run was launched with.
+    """
+
+    spec_digest: Annotated[str | None, Field(title="Spec Digest")] = None
+    """
+    Digest of the run's spec
+    """
+    segments: Annotated[list[WorkflowOverviewSegment], Field(title="Segments")]
+    edges: Annotated[list[WorkflowOverviewEdge], Field(title="Edges")]
+
+
 class QdashApiSchemasAdminMemberListResponse(BaseModel):
     """
     Response containing list of project members.
@@ -15124,6 +15336,10 @@ class CalibrationRunStateResponse(BaseModel):
     """
     When this read decided flow_status
     """
+    workflow_overview: WorkflowRunOverview | None = None
+    """
+    The run's planned segments, steps, and barriers from the spec it was launched with, each with its execution once started; null for a run without a stored spec and for one recorded before segments, for which run_progress lists the steps
+    """
 
 
 class CalibrationSessionDetailResponse(BaseModel):
@@ -15384,6 +15600,9 @@ class ExecutionResponseDetail(BaseModel):
     end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
     elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
     task: Annotated[list[Task], Field(title="Task")]
+    """
+    Tasks of the execution, oldest first; empty when include_tasks is false
+    """
     note: Annotated[dict[str, Any], Field(title="Note")]
     tags: Annotated[list[str], Field(title="Tags")] = []
     chip_id: Annotated[str, Field(title="Chip Id")] = ""

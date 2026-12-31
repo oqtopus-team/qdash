@@ -8,4 +8,6 @@
  */
 export interface GetExecutionGraphRequest {
     execution_id: string;
+    /** Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set. */
+    include_qids?: boolean;
 }
