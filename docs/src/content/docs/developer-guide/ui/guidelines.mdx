@@ -33,6 +33,33 @@ interaction policy in [UI Design Policy](/developer-guide/ui/design-policy/).
 - Derive values from props, URL state, or query data during render rather than copying them into
   `useState` and resyncing with `useEffect`.
 
+## Build Multi-Field Forms with React Hook Form and Zod
+
+Use React Hook Form with a Zod schema when a form submits several fields, validates input,
+checks one field against another, or normalizes values before the request. `ForumCategoryForm`
+is a small example. Keep a search box, a filter, a toggle, a single-value control, or a single
+file input on local or URL state; a form library adds code there without catching an error.
+
+- The Zod schema is the source of truth for validation and normalization. When it trims or
+  converts values, type `useForm` with `z.input` and `z.output` so the submit handler receives
+  request-ready values. Keep the schema beside its form, or move it to a sibling `*Schema.ts`
+  when it is shared or large, as `flowMetadataSchema.ts` and `taskRunSchema.ts` are.
+- The form holds the values its schema validates. Search text, open panels, layout, and a code
+  editor's buffer stay in React state or URL state, even when the request also sends the buffer.
+- A rule that depends on loaded query data belongs in a schema factory memoized on that data,
+  as `FlowSchedulePanel` does to reject a duplicate cron expression. When the rule cannot live in
+  the schema, check it in the submit handler and report it with `setError` on the field, as
+  `CreateChipModal` does for a missing topology.
+- A validation error appears under its field. Set `aria-invalid` on the control, render the
+  message with a stable `id`, and reference that `id` from `aria-describedby` while the error
+  shows. Add `noValidate` to the `<form>` so browser bubbles do not replace the schema messages.
+- When a keyboard shortcut or a collapsed panel can submit, set `shouldFocusError: false`, reveal
+  the first invalid field, then focus it, as `WorkflowEditorPageContent` does for Cmd/Ctrl+S.
+- A submission or server error stays out of the field errors. Show it in a DaisyUI `alert` with
+  `role="alert"` and clear it on the next submission, or report it in a toast. A server error
+  about one field, such as a name conflict, also marks that field with `aria-invalid` and
+  `aria-describedby`, as `NewFlowPageContent` does. Never use a toast for a validation message.
+
 ## Set Type with Three Sizes and Two Weights
 
 | Role | Classes |
