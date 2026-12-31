@@ -83,6 +83,8 @@ services:
     build:
       context: .
       dockerfile: ./agent-runtime/Dockerfile
+      args:
+        QDASH_BUILD_REVISION: ${QDASH_BUILD_REVISION:-}
       labels: *build-labels
     # A source deployment runs the Agent without --profile agent.
     profiles: !reset []

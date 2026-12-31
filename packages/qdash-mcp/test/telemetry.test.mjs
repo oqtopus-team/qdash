@@ -1,3 +1,4 @@
+import { QDASH_MCP_VERSION } from "../src/version.ts";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, before, beforeEach, test } from "node:test";
@@ -195,7 +196,7 @@ test("every call logs one event with exactly the documented fields", async () =>
     assert.ok(Number.isInteger(duration) && duration >= 0);
     assert.deepEqual(facts, {
       event: "mcp.tool_call",
-      mcp_version: "dev",
+      mcp_version: QDASH_MCP_VERSION,
       client_name: "test-client",
       tool: "qdash_list_chips",
       outcome: "ok",

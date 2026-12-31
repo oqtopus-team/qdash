@@ -92,8 +92,17 @@ Fewer calls alone do not prove a better answer: a change that skips the last pag
 wrong. Reject a change that loses correctness, whatever it saves. Keep the fixture as a regression
 test.
 
-After the change is released, compare the counts of the old and the new version with `mcpVersion`,
-with their denominators.
+After deployment, find both versions in the usage summary. Checkout builds use
+`0.0.0+g<short SHA>`. Treat historical `dev` and dirty builds as ambiguous. Never order hashes
+lexically. Confirm which revision was deployed first.
+
+As an administrator, call `qdash_get_admin_mcp_usage_summary` once per project with
+`baselineVersion` (old), `mcpVersion` (new), one `tool`, and `source: "mcp"` or `"code_mode"`.
+Choose the same explicit UTC bounds covering both deployments for all projects. Project owners
+can call their summary twice with the two `mcpVersion` filters. Report each sample size, unknown
+truncation and changes in percentage points for rates and percent for means. Missing samples
+or zero baselines can make changes unavailable. Different traffic mixes and exposure times can
+change the results. Avoid attributing a change in raw call volume to the release alone.
 
 ## 4. Keep private data inside, and let a person publish
 

@@ -67,6 +67,8 @@
     { "input": "202.555.1234", "stored": "unknown" },
     { "input": "v202.555.1234-rc.1", "stored": "unknown" },
     { "input": "0.0.0", "stored": "0.0.0" },
+    { "input": "0.0.0+g12345678", "stored": "0.0.0+g12345678" },
+    { "input": "0.0.0+g12345678.dirty", "stored": "0.0.0+g12345678.dirty" },
     { "input": "01.2.3", "stored": "unknown" },
     { "input": "1.2.03", "stored": "unknown" },
     { "input": "1.2.3-..", "stored": "unknown" },

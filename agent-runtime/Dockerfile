@@ -42,4 +42,8 @@ RUN mkdir -p $PI_CODING_AGENT_DIR $AGENT_WORK_DIR $AGENT_STATE_DIR /run/agent-ru
     && chown -R bun:bun /app /run/agent-runtime-auth
 USER bun
 
+# Stamp the MCP code copied into this image, even if the checkout moves before restart.
+ARG QDASH_BUILD_REVISION=""
+ENV QDASH_BUILD_REVISION=$QDASH_BUILD_REVISION
+
 CMD ["bun", "src/server.ts"]

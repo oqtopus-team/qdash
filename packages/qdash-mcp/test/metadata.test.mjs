@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 import { safeClientName, safeToolName, safeVersion } from "../src/metadata.ts";
 import { createToolCallTelemetry } from "../src/telemetry.ts";
-import { isVersion } from "../src/version.ts";
+import { isVersion, revisionVersion } from "../src/version.ts";
 
 // QDash applies the same rules before it stores a report (tests/qdash/api/routers/test_mcp_usage.py).
 const CASES = JSON.parse(
@@ -100,4 +100,14 @@ test("no binary is built with a version its reports could not carry", () => {
       assert.match(build.stderr, /build-binary: invalid version/);
     }
   }
+});
+
+test("checkout versions preserve only a valid short revision and tracked dirty state", () => {
+  for (const length of [40, 64]) {
+    const sha = "12345678" + "a".repeat(length - 8);
+    assert.equal(safeVersion(revisionVersion(sha)), "0.0.0+g12345678");
+    assert.equal(safeVersion(revisionVersion(sha, true)), "0.0.0+g12345678.dirty");
+  }
+  for (const value of ["", "main", "abc12345", "x".repeat(40), "a".repeat(40) + "/ref"])
+    assert.equal(revisionVersion(value), "dev");
 });
