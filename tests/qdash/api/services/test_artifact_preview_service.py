@@ -209,6 +209,26 @@ def test_packed_values_are_unpacked(tmp_path: Path) -> None:
     assert [row["value"] for row in preview_netcdf(path).rows] == [1.0, 1.5, 4.0]
 
 
+def test_an_unwritten_character_is_empty(tmp_path: Path) -> None:
+    path = tmp_path / "raw.nc"
+    with Dataset(path, mode="w") as dataset:
+        dataset.createDimension("x", 3)
+        variable = dataset.createVariable("data", "S1", ("x",))
+        variable[0], variable[2] = b"a", b"c"
+
+    assert [row["value"] for row in preview_netcdf(path).rows] == ["b'a'", "b''", "b'c'"]
+
+
+def test_variable_length_values_can_differ_in_length(tmp_path: Path) -> None:
+    path = tmp_path / "raw.nc"
+    with Dataset(path, mode="w") as dataset:
+        dataset.createDimension("x", 2)
+        variable = dataset.createVariable("data", dataset.createVLType("i4", "list"), ("x",))
+        variable[0], variable[1] = np.array([1, 2], "i4"), np.array([1, 2, 3], "i4")
+
+    assert [row["value"] for row in preview_netcdf(path).rows] == ["[1 2]", "[1 2 3]"]
+
+
 def test_without_a_variable_named_data_the_largest_is_shown(tmp_path: Path) -> None:
     path = tmp_path / "raw.nc"
     with Dataset(path, mode="w") as dataset:
