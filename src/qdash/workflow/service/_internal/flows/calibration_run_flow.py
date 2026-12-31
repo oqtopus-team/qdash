@@ -31,13 +31,18 @@ from qdash.datamodel.calibration_spec import (
     step_id,
 )
 from qdash.datamodel.step_record import PLAN_RECORDS_TRANSFORMS
+from qdash.workflow.service._internal.execution.v2_service_runner import workflow_engine
 from qdash.workflow.service._internal.lifecycle import (
     on_flow_cancellation,
     on_flow_crashed,
     on_flow_failure,
 )
 from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck, check_dispatched_plan
-from qdash.workflow.service._internal.runs import run_calibration, workflow_settings
+from qdash.workflow.service._internal.runs import (
+    run_calibration,
+    run_spec_calibration_with_runtime,
+    workflow_settings,
+)
 from qdash.workflow.service._internal.spec_builder import build_steps, build_targets
 
 # Imported at runtime: Prefect and tests resolve the flow's type hints.
@@ -211,8 +216,13 @@ def calibration_run(
             never a saved flow's, and is stopped before anything is reserved or measured
             when the spec, the resolved steps, or the targets' qubits differ from the plan
             (see ``qdash.workflow.service._internal.plan_approval``).
+
+    ``QDASH_WORKFLOW_ENGINE=v2`` on the worker runs the spec on Workflow Core V2 with the
+    same Executions, records and results; unset, or ``v1``, on the V1 step runtime.
     """
     logger = get_run_logger()
+    # An unknown engine is refused before the spec is read or anything reserved.
+    engine = workflow_engine()
     approval = _parse_approved_plan(approved_plan)
     run = _plan_dispatched_run(spec, flow_name=flow_name, tags=tags, logger=logger)
     context = resolve_calib_context(username, chip_id, project_id=project_id, backend=backend_name)
@@ -235,6 +245,11 @@ def calibration_run(
         # must not add any the approval did not show.
         **({"saved_flow_name": None} if check is not None else {}),
     )
+    if engine == "v2":
+        results, _ = run_spec_calibration_with_runtime(
+            settings, run.spec, run.targets, run.steps, approved_plan=check
+        )
+        return results
     if check is None:
         return run_calibration(settings, run.targets, run.steps)
     return run_calibration(settings, run.targets, run.steps, approved_plan=check)

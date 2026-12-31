@@ -58,9 +58,12 @@ from qdash.workflow.engine.task.errors import ends_batch
 from qdash.workflow.engine.task.types import TaskPersistenceError
 from qdash.workflow.engine.v2_bridge import (
     StoreCalibrationDataProvider,
+    call_invocation,
+    plan_invocations,
     publication_drift,
     read_snapshot,
     remote_batch_guards,
+    task_outputs,
 )
 
 if TYPE_CHECKING:
@@ -87,6 +90,7 @@ __all__ = [
     "DaskOpOutcome",
     "HardwareTaskReplayError",
     "PlannedOp",
+    "UnclosedSessionError",
     "WorkerFactory",
     "WorkerResources",
     "claim_execution_fence",
@@ -139,17 +143,28 @@ def _plain(value: Any) -> Any:
 
 @dataclass(frozen=True)
 class PlannedOp:
-    """What one op of a batch was planned to publish, as a worker process checks it."""
+    """What one op of a batch was planned to publish, as a worker process checks it, and
+    the planned call (``step_id``, ``call_id``) its task result records."""
 
     op_id: str
     sites: tuple[str, ...]
     update_params: bool
     writes: frozenset[ParamKey] = frozenset()
     output_writes: tuple[tuple[str, tuple[ParamKey, ...]], ...] = ()
+    step_id: str = ""
+    call_id: str = ""
 
     @classmethod
     def of(cls, op: TaskRun) -> PlannedOp:
-        return cls(op.op_id, op.sites, op.update_params, op.writes, op.output_writes)
+        return cls(
+            op.op_id,
+            op.sites,
+            op.update_params,
+            op.writes,
+            op.output_writes,
+            step_id=op.step_id,
+            call_id=op.call_id,
+        )
 
 
 @dataclass(frozen=True)
@@ -163,6 +178,8 @@ class DaskBatchRequest:
     or after (``None``: none). ``execution_state`` is the run's execution, without the
     calibration data collected so far. ``planned`` is what each op was planned to publish:
     the worker refuses to measure or write when its task would publish elsewhere.
+    ``plan_digest`` is the version of the plan the batch belongs to, recorded with each
+    op's planned call on its task result.
     """
 
     batch_id: str
@@ -189,6 +206,7 @@ class DaskBatchRequest:
     worker_factory: WorkerFactory
     deadline: float | None = None
     planned: tuple[PlannedOp, ...] = ()
+    plan_digest: str | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "task_params", _plain(self.task_params))
@@ -197,7 +215,8 @@ class DaskBatchRequest:
 
 @dataclass(frozen=True)
 class DaskOpOutcome:
-    """One target's V1 result: whether it succeeded, and what its write stored."""
+    """One target's V1 result: whether it succeeded, what its write stored, and the output
+    parameters V1 recorded on its task result."""
 
     site: str
     success: bool
@@ -205,6 +224,7 @@ class DaskOpOutcome:
     task_id: str = ""
     published: bool = False
     calibration_write: CalibrationWriteResult | None = None
+    output_parameters: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -236,6 +256,9 @@ class DaskBatchOutcome:
     started_hardware: bool = False
     session_recreated: bool = False
     lost: bool = False
+    recorded_task_ids: Mapping[str, str] = field(default_factory=dict)
+    """The task ID of each target whose task started, as V1 recorded it: a run that raised
+    (a rejected result, say) has no op outcome to carry one."""
 
 
 # --- In the worker process ---------------------------------------------------------
@@ -255,17 +278,28 @@ class _WorkerSession:
 
 
 _sessions: dict[WorkerFactory, _WorkerSession] = {}
+_unclosed: list[_WorkerSession] = []
+"""Sessions of this process whose backend failed to close: they may still hold the
+hardware, so no session opens here until each one closed (or the process is replaced)."""
 _sessions_lock = threading.Lock()
 _teardown_registered = False
+
+
+class UnclosedSessionError(RuntimeError):
+    """An earlier backend session of this worker process did not close: it may still hold
+    the hardware, so this process opens no session and measures nothing until it closed."""
 
 
 def _close_sessions() -> None:
     """Close every backend session this process holds (when it exits)."""
     with _sessions_lock:
         held = list(_sessions.values())
+        unclosed = list(_unclosed)
         _sessions.clear()
-    for worker in held:
-        if worker.connected:
+        _unclosed.clear()
+    for worker in held + unclosed:
+        # An unclosed session failed to close once: it is closed again whatever its flag.
+        if worker.connected or worker in unclosed:
             worker.connected = False
             try:
                 worker.resources.backend.disconnect()
@@ -292,6 +326,14 @@ def _set_up(worker: _WorkerSession, request: DaskBatchRequest) -> bool:
     and when nothing failed on it. Otherwise it is closed and opened again; until that
     succeeded the worker is out of the cache, so a backend that failed to close or open is
     never used again: the next batch builds the worker's resources anew.
+
+    A process holds one hardware session at a time: before it opens this one, the session
+    of every other worker factory it built (one for settings since changed, a ConfigureAll
+    that selected another layout, say) and its own old one are closed, so an old and a new
+    backend are never connected at once. A session that fails to close stays held as
+    unclosed: this batch and every later one in the process try to close it again first,
+    and open nothing and measure nothing while it does not (see
+    :class:`UnclosedSessionError`).
     """
     if (
         request.session_reuse == "safe"
@@ -305,10 +347,13 @@ def _set_up(worker: _WorkerSession, request: DaskBatchRequest) -> bool:
     with _sessions_lock:
         if _sessions.get(request.worker_factory) is worker:
             del _sessions[request.worker_factory]
+        # Out of the cache until closed: a session that fails to close stays unclosed.
+        _unclosed.extend(found for found in _sessions.values() if found.connected)
+        _sessions.clear()
+        if worker.connected and worker not in _unclosed:
+            _unclosed.append(worker)
+    _close_unclosed()
     backend = worker.resources.backend
-    if worker.connected:
-        worker.connected = False
-        backend.disconnect()
     backend.connect()
     worker.connected, worker.spoiled = True, False
     worker.session_id, worker.fingerprint = request.session_id, request.fingerprint
@@ -316,6 +361,34 @@ def _set_up(worker: _WorkerSession, request: DaskBatchRequest) -> bool:
     with _sessions_lock:
         _sessions.setdefault(request.worker_factory, worker)
     return True
+
+
+def _close_unclosed() -> None:
+    """Close every unclosed session of this process, keeping each that fails to close.
+
+    Raises:
+        UnclosedSessionError: Some session still did not close.
+    """
+    with _sessions_lock:
+        pending = list(_unclosed)
+    failures: list[Exception] = []
+    for held in pending:
+        try:
+            held.resources.backend.disconnect()
+        except Exception as err:
+            logger.exception("A worker's earlier backend session did not close")
+            failures.append(err)
+            continue
+        held.connected = False
+        with _sessions_lock:
+            _unclosed.remove(held)
+    if failures:
+        msg = (
+            f"{len(failures)} earlier backend session(s) of this worker process did not "
+            f"close ({type(failures[0]).__name__}: {failures[0]}); no session opens and "
+            "nothing is measured in this process until they close or it is replaced"
+        )
+        raise UnclosedSessionError(msg) from failures[0]
 
 
 @dataclass
@@ -471,6 +544,21 @@ def _measure(
         before_run=before_run,
     )
     context.set_upstream_task_ids_by_qid(dict(request.upstream_task_ids))
+    task_cls = resources.task_registry[request.task_name]
+    plan_invocations(
+        context,
+        task_cls,
+        {
+            op.sites[0]: call_invocation(
+                op.step_id,
+                op.call_id,
+                request.plan_digest,
+                request.task_params,
+                request.update_params,
+            )
+            for op in request.planned
+        },
+    )
     record = ExecutionRecord(request.execution_state, None, qids=list(request.sites))
     provider = StoreCalibrationDataProvider(
         resources.state_store, request.project_id, request.chip_id, resources.task_result_provider
@@ -482,6 +570,7 @@ def _measure(
         worker.spoiled = True
     if progress.expired:
         return DaskBatchOutcome(request.batch_id, pid, expired=True, session_recreated=recreated)
+    outputs = task_outputs(context, task_cls, request.sites)
     return DaskBatchOutcome(
         batch_id=request.batch_id,
         worker_pid=pid,
@@ -490,12 +579,15 @@ def _measure(
                 site=site,
                 success=result.success,
                 message=result.message,
-                task_id=result.task_id,
+                # A failed run's ID, which its result may not carry, as V1 recorded it.
+                task_id=result.task_id or outputs.get(site, ("", {}))[0],
                 published=result.published,
                 calibration_write=result.calibration_write,
+                output_parameters=outputs.get(site, ("", {}))[1],
             )
             for site, result in results.items()
         ),
+        recorded_task_ids={site: found[0] for site, found in outputs.items()},
         attempted={site: dict(names) for site, names in writes.attempted.items()},
         applied=dict(writes.applied),
         calib_data=context.state.calib_data,

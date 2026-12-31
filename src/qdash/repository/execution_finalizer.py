@@ -15,6 +15,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING
 
+from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
 from qdash.common.plugins import emit_event
 from qdash.common.utils.datetime import now
 from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
@@ -55,7 +56,10 @@ def finalize_executions_by_flow_run_id(
         close_tasks: Whether to also close open TaskResultHistoryDocument rows
         release_lock: Whether to release the project's ExecutionLockDocument. Only
             released when the lock is unowned or owned by an execution from
-            this flow, including an already completed first step.
+            this flow, including an already completed first step, and never while an
+            execution of the flow lists workers never seen to end
+            (``note.unconfirmed_workers``): those may still drive the hardware, so the
+            lock stays until an operator confirmed they ended and released it.
         context: Label used in log messages to identify the caller
         logger: Logger to use. Defaults to a module-level logger.
 
@@ -168,6 +172,24 @@ def finalize_executions_by_flow_run_id(
         or execution.status in ("completed", "failed", "cancelled")
     ]
     lock_owner_ids.append(f"flow:{flow_run_id}")
+    unconfirmed = {
+        execution.execution_id: workers
+        for execution in executions
+        if (workers := execution.note.get(UNCONFIRMED_WORKERS_NOTE_KEY))
+    }
+    if release_lock and unconfirmed:
+        logger.error(
+            "%s: keeping the execution lock of project %s: flow run %s lost track of worker "
+            "processes that may still drive the hardware (%s). Once each one is confirmed "
+            "ended (its fence is no longer held, or its process is gone), release the lock "
+            "with POST /admin/execution-locks/%s/release",
+            context,
+            project_id,
+            flow_run_id,
+            unconfirmed,
+            project_id,
+        )
+        release_lock = False
     if release_lock and lock_owner_ids:
         try:
             released = MongoExecutionLockRepository().release_claims(

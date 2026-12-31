@@ -30,6 +30,8 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
     from types import EllipsisType
 
+    from qdash.datamodel.calibration_spec import CalibrationSpec
+    from qdash.workflow.service._internal.execution.v2_service_runner import V2RunOptions
     from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service._internal.types import StepResultsDict
     from qdash.workflow.service.context import CalibContext
@@ -206,6 +208,36 @@ def run_calibration_with_runtime(
     if approved_plan is None:
         return run_steps(runtime, targets, planned_steps), runtime
     return run_steps(runtime, targets, planned_steps, approved_plan=approved_plan), runtime
+
+
+def run_spec_calibration_with_runtime(
+    settings: RuntimeSettings,
+    spec: CalibrationSpec,
+    targets: Target,
+    steps: Sequence[Step],
+    *,
+    repositories: RuntimeRepositories | None = None,
+    approved_plan: ApprovedPlanCheck | None = None,
+    options: V2RunOptions | None = None,
+) -> tuple[StepResultsDict, CalibrationRuntime]:
+    """:func:`run_calibration_with_runtime` on Workflow Core V2 (``QDASH_WORKFLOW_ENGINE=v2``).
+
+    ``steps`` are the runtime steps built from ``spec``; the run's target override applies
+    as it does to a V1 run. See
+    :func:`~qdash.workflow.service._internal.execution.v2_service_runner.run_spec_steps`.
+    """
+    from qdash.workflow.service._internal.execution.v2_service_runner import run_spec_steps
+    from qdash.workflow.service._internal.flow_targets import (
+        override_run,
+        read_target_override,
+    )
+
+    targets, planned_steps = override_run(targets, steps, read_target_override())
+    runtime = CalibrationRuntime(settings, repositories=repositories)
+    results = run_spec_steps(
+        runtime, spec, targets, planned_steps, approved_plan=approved_plan, options=options
+    )
+    return results, runtime
 
 
 def run_single_task(

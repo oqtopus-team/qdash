@@ -106,6 +106,7 @@ def run_segments(
     execution_factory: Callable[[CalibrationSegment], ExecutionRecord],
     barrier_runner: Callable[[BarrierSegment], Any] | None = None,
     on_segment_complete: Callable[[ExecutionSegment, SegmentOutcome], None] | None = None,
+    plan_digest: str | None = None,
 ) -> V2SegmentRunResult:
     """Run ``segments`` in order on ``session``, and report each one's outcome.
 
@@ -115,7 +116,8 @@ def run_segments(
     raised, the session's next batch recreates the backend's session. Nothing runs, and no
     barrier sets the hardware up, while workers of an interrupted run may still be
     measuring. A segment whose ops failed or never ran does not stop the next one (its
-    outcome says so); an exception does, and no later segment runs.
+    outcome says so); an exception does, and no later segment runs. ``plan_digest`` is
+    recorded with each op's planned call on its task result.
 
     Raises:
         ValueError: Before anything runs: some segment is a barrier and there is no
@@ -133,6 +135,7 @@ def run_segments(
                 segment.plan,
                 execution_record=execution_factory(segment),
                 max_concurrency=segment.max_concurrency,
+                plan_digest=plan_digest,
             )
             steps = tuple(node.key for node in segment.steps)
             outcome = SegmentOutcome(segment.segment_id, "calibration", steps, summary=summary)
@@ -169,6 +172,8 @@ def run_spec(
     replan: Callable[[BarrierSegment, Any, PlanningContext], PlanningContext] | None = None,
     backend: BaseBackend | None = None,
     on_segment_complete: Callable[[ExecutionSegment, SegmentOutcome], None] | None = None,
+    plan_digest: str | None = None,
+    retarget: Callable[[BarrierSegment, Any], Mapping[str, Sequence[str]]] | None = None,
 ) -> V2SpecRunResult:
     """Lower ``spec`` with its steps' target plans and run it on ``session``, planning again
     after every barrier.
@@ -184,6 +189,9 @@ def run_spec(
     plans couplings only among the qubits that survived, and one with ``targets_from`` runs
     its source's committed plan less the couplings a filter dropped. A step not yet run whose
     manual rounds name a qubit a filter dropped is refused before it measures.
+    ``plan_digest`` is recorded with each op's planned call on its task result. After a
+    barrier, ``retarget(barrier, its result)`` may give later steps new targets by step key
+    (a CR schedule a barrier made, say); a step it names takes them from then on.
 
     Raises:
         ValueError: Before anything runs, as :func:`run_segments` refuses its segments or
@@ -233,7 +241,10 @@ def run_spec(
                 record.update_note(TARGET_PLAN_NOTE_KEY, summary_by_step)
             committed.update(chosen)
             summary = session.run(
-                segment.plan, execution_record=record, max_concurrency=segment.max_concurrency
+                segment.plan,
+                execution_record=record,
+                max_concurrency=segment.max_concurrency,
+                plan_digest=plan_digest,
             )
             steps = tuple(node.key for node in segment.steps)
             ran.update(steps)
@@ -241,6 +252,14 @@ def run_spec(
         else:
             outcome = _run_barrier(segment, session, barrier_runner)
             ran.add(segment.node.key)
+            if retarget is not None:
+                given.update(
+                    {
+                        key: tuple(targets)
+                        for key, targets in retarget(segment, outcome.barrier_result).items()
+                        if key not in ran
+                    }
+                )
             if replan is not None:
                 current = replan(segment, outcome.barrier_result, current)
             replanned, plans = lower(current)

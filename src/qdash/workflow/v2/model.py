@@ -58,6 +58,7 @@ __all__ = [
     "check_ttl",
     "content_key",
     "freeze_value",
+    "thaw_value",
 ]
 
 ParamKey = tuple[str, str]
@@ -234,6 +235,19 @@ def canonical_json(value: Any) -> Any:
         }
     if _is_numpy(value, "generic"):
         return value.item()
+    return value
+
+
+def thaw_value(value: Any) -> Any:
+    """A plain, mutable copy of a frozen value, as it was given: mappings become dicts and
+    tuples lists (a frozenset a list), so it is stored and serialized as written. Arrays
+    and scalars pass through."""
+    if isinstance(value, Mapping):
+        return {str(k): thaw_value(value[k]) for k in value}
+    if isinstance(value, tuple):
+        return [thaw_value(item) for item in value]
+    if isinstance(value, frozenset):
+        return [thaw_value(item) for item in sorted(value, key=repr)]
     return value
 
 

@@ -34,6 +34,7 @@ if TYPE_CHECKING:
 __all__ = [
     "StepPlanInput",
     "device_from_backend",
+    "load_wiring",
     "output_refs",
     "plan_from_calls",
     "plan_from_steps",
@@ -172,6 +173,13 @@ def task_spec_from_base_task(
         fusable=task_cls.supports_batch_run(),
         outputs_optional=True,
     )
+
+
+def load_wiring(backend: BaseBackend, chip_id: str) -> WiringIR | None:
+    """The chip's wiring as ``backend`` gives it: its ``load_wiring_ir(chip_id)``, else the
+    ``wiring.yaml`` its :class:`~qdash.plugin_sdk.WiringCapability` names; ``None``
+    without either."""
+    return _load_wiring(backend, chip_id)
 
 
 def _load_wiring(backend: BaseBackend, chip_id: str) -> WiringIR | None:

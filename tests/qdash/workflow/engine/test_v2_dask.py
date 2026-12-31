@@ -62,6 +62,7 @@ from ._dask_fakes import (
     REGISTRY,
     ChangesOutputs,
     FakeWorkerFactory,
+    LoggingBackend,
     Measured,
     SharedCalibrationStateStore,
     UnsendableWorkerFactory,
@@ -445,6 +446,7 @@ def test_runs_inside_a_persistent_cluster_share_it(
 def in_process(monkeypatch: pytest.MonkeyPatch) -> None:
     """Run worker code in the test process, on a session cache of the test's own."""
     monkeypatch.setattr(v2_dask, "_sessions", {})
+    monkeypatch.setattr(v2_dask, "_unclosed", [])
 
 
 def stored_freq(lab: Lab, qid: str) -> tuple[Any, int]:
@@ -626,22 +628,49 @@ def test_a_recreate_callback_is_refused_with_a_batch_executor(tmp_path: Path) ->
 
 
 @pytest.mark.usefixtures("in_process")
-def test_a_backend_that_fails_to_close_is_never_reused(tmp_path: Path, fences: str) -> None:
+def test_a_backend_that_fails_to_close_blocks_every_later_session(
+    tmp_path: Path, fences: str
+) -> None:
     lab = Lab(tmp_path, {"fail_disconnect": True})
 
     first = v2_dask.execute_dask_batch(request(lab, None, "Measured", fences=fences))
     failed = v2_dask.execute_dask_batch(
         request(lab, None, "Measured", session_id="other", fences=fences)
     )
-    fresh = v2_dask.execute_dask_batch(
+    blocked = v2_dask.execute_dask_batch(
         request(lab, None, "Measured", session_id="third", fences=fences)
     )
 
     assert first.ops[0].success
-    assert failed.error_type == "ConnectionError" and not failed.ambiguous
-    assert fresh.ops[0].success and fresh.session_recreated
-    connected = [event[3] for event in lab.log("connect")]
-    assert len(connected) == 2 and connected[0] != connected[1]
+    # It may still hold the hardware: no session opens, nothing measures, while it is open.
+    for refused in (failed, blocked):
+        assert refused.error_type == "UnclosedSessionError" and not refused.ambiguous
+        assert "ConnectionError" in refused.error_message and not refused.started_hardware
+    assert len(lab.log("connect")) == 1 and len(lab.log("start")) == 1
+    assert len(v2_dask._unclosed) == 1 and not v2_dask._sessions
+
+
+@pytest.mark.usefixtures("in_process")
+def test_a_session_that_failed_to_close_is_closed_again_as_the_worker_exits(
+    tmp_path: Path, fences: str
+) -> None:
+    lab = Lab(tmp_path, {"fail_disconnect": True})
+    v2_dask.execute_dask_batch(request(lab, None, "Measured", fences=fences))
+    refused = v2_dask.execute_dask_batch(
+        request(lab, None, "Measured", session_id="other", fences=fences)
+    )
+    assert refused.error_type == "UnclosedSessionError"
+    [unclosed] = v2_dask._unclosed
+    backend = unclosed.resources.backend
+    assert isinstance(backend, LoggingBackend)
+    attempts = len(lab.log("disconnect"))
+
+    # The fault clears; no batch comes, and the worker exits.
+    backend.fail_disconnect = False
+    v2_dask._close_sessions()
+
+    assert len(lab.log("disconnect")) == attempts + 1
+    assert not v2_dask._unclosed and not v2_dask._sessions
 
 
 @pytest.mark.usefixtures("in_process")

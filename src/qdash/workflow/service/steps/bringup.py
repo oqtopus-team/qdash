@@ -293,6 +293,11 @@ class BringUp(CalibrationStep):
         )
         return {"direct": results}
 
+    def extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
+        """The step-level metrics (:attr:`step_metrics`) of one qubit's recorded result, as
+        the step derives them; a runner that runs the step's calls itself uses it."""
+        return self._extract_metrics(raw)
+
     def _extract_metrics(self, raw: dict[str, Any]) -> dict[str, float]:
         """Extract metrics from the latest call of each task in the step."""
         metrics: dict[str, float] = {}

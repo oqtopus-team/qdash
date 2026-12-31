@@ -210,8 +210,15 @@ class CalibrationSession:
             ``step_id``, and each transform step's recorded outcome under
             ``details["transforms"]``.
 
+        ``QDASH_WORKFLOW_ENGINE=v2`` runs the steps on Workflow Core V2 (see
+        :mod:`qdash.workflow.service._internal.execution.v2_service_runner`), with the same
+        Executions, records and result; it accepts only steps a calibration spec can
+        express. Unset, or ``v1``, runs them on the V1 step runtime.
+
         Raises:
-            ValueError: ``targets`` is omitted and the first step lists no rounds.
+            ValueError: ``targets`` is omitted and the first step lists no rounds,
+                ``QDASH_WORKFLOW_ENGINE`` names neither ``v1`` nor ``v2``, or it is ``v2``
+                and a step is a runtime ``Step`` (a custom step, say).
             Exception: A step that fails raises its own exception, after its Execution is
                 closed; nothing is turned into a returned failure.
         """
@@ -223,15 +230,23 @@ class CalibrationSession:
             validated_steps,
         )
         from qdash.workflow.service._internal.execution.dask_runner import persistent_dask_cluster
+        from qdash.workflow.service._internal.execution.v2_service_runner import (
+            spec_of_steps,
+            workflow_engine,
+        )
         from qdash.workflow.service._internal.runs import (
             resolve_launch_names,
             run_calibration_with_runtime,
+            run_spec_calibration_with_runtime,
             workflow_settings,
         )
 
+        # An unknown engine is refused before anything is validated, read or reserved.
+        engine = workflow_engine()
         # Each step is validated once, so an iterator in a spec mapping is read once.
         validated = validated_steps(_step_list(steps))
         runtime_targets = runtime_target(_targets_or_rounds(targets, validated))
+        spec = spec_of_steps(runtime_targets, validated) if engine == "v2" else None
         built = built_steps(validated)
         # The context may have been resolved in another process, such as the parent of a
         # Dask task. Connect before the saved defaults are read, which only warns on failure.
@@ -252,7 +267,12 @@ class CalibrationSession:
         # Every parallel stage, round and CR group of the run shares one Dask cluster
         # instead of starting worker processes for each call.
         with persistent_dask_cluster():
-            results, runtime = run_calibration_with_runtime(settings, runtime_targets, built)
+            if spec is None:
+                results, runtime = run_calibration_with_runtime(settings, runtime_targets, built)
+            else:
+                results, runtime = run_spec_calibration_with_runtime(
+                    settings, spec, runtime_targets, built
+                )
         identity = runtime.run_identity
         self._calibration_session_id = identity.get(NOTE_SESSION_KEY, self._calibration_session_id)
         self._run_id = identity.get(NOTE_RUN_KEY, self._run_id)
