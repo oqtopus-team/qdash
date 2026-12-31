@@ -24,7 +24,7 @@ from qdash.repository.inmemory import (
     InMemoryExecutionRepository,
 )
 from qdash.workflow import CalibrationSession, generate_execution_id, resolve_calib_context
-from qdash.workflow.engine import CRScheduler, ExecutionConfig, ExecutionRunner
+from qdash.workflow.engine import ExecutionConfig, ExecutionRunner
 from qdash.workflow.engine.execution import ExecutionRecord
 from qdash.workflow.service._internal import lifecycle
 from qdash.workflow.service._internal.runtime import runtime
@@ -375,10 +375,6 @@ def _initialize_runner() -> None:
     ExecutionRunner(config).initialize()
 
 
-def _schedule_pairs() -> None:
-    CRScheduler(username="alice", chip_id="chip-1").generate()
-
-
 def _mint_execution_id() -> None:
     generate_execution_id("alice", "chip-1")
 
@@ -397,7 +393,6 @@ def _pull_saved_flow() -> None:
         _run_session,
         _borrow_worker_session,
         _initialize_runner,
-        _schedule_pairs,
         _mint_execution_id,
         _pull_saved_flow,
     ],

@@ -315,8 +315,9 @@ def validate_plan(plan: CalibrationPlan, task_registry: Mapping[str, type[BaseTa
     Every op other than a barrier must name a registered qubit or coupling task that is not
     MUX-level and run on exactly one target of its task's kind. An op that publishes must
     write its own target only: V1 stores every output of a task on the task's target, so an
-    output planned for another one (a coupling task's ``qid_role="control"`` output) would
-    land elsewhere in the database than in the scheduler.
+    output planned for another one (by a plan not built from the task's ``output_spec``,
+    which stores on the target itself) would land elsewhere in the database than in the
+    scheduler.
 
     Raises:
         ValueError: The first op that breaks a rule, with the reason.
@@ -954,8 +955,11 @@ class V2ExecutionSession:
         plan: CalibrationPlan,
         execution_record: ExecutionRecord,
         max_concurrency: int | None,
+        step_caps: Mapping[str, int] | None = None,
     ) -> None:
         check_limit("max_concurrency", max_concurrency)
+        for step_id, cap in (step_caps or {}).items():
+            check_limit(f"step {step_id!r} cap", cap)
         validate_plan(plan, self.task_registry)
         if execution_record.chip_id != self.chip_id:
             raise ValueError(
@@ -1005,24 +1009,27 @@ class V2ExecutionSession:
         execution_record: ExecutionRecord,
         max_concurrency: int | None = None,
         plan_digest: str | None = None,
+        step_caps: Mapping[str, int] | None = None,
     ) -> V2RunSummary:
         """Run ``plan`` and persist it on ``execution_record`` through V1's task runner.
 
         The execution's lifecycle (``start``, ``complete``, ``fail``) stays with the caller.
-        ``max_concurrency`` caps how many ops run at once, over every batch and worker. Each
+        ``max_concurrency`` caps how many ops run at once, over every batch and worker;
+        ``step_caps`` how many ops of each step it names run at once (a step's
+        ``max_parallel_ops``), while the step shares the plan with the others. Each
         op's task result records the planned call it ran (its step, call, and
         ``plan_digest``, the version of the plan it belongs to), as V1's step runner does.
 
         Raises:
             ValueError: The plan cannot run (see :func:`validate_plan`), or the execution is
                 on another chip or in another project than the session, or has no project
-                and the plan publishes calibration, or ``max_concurrency`` is not ``None``
-                or an int of at least 1. Nothing reaches the hardware then.
+                and the plan publishes calibration, or ``max_concurrency`` or a step cap is
+                not ``None`` or an int of at least 1. Nothing reaches the hardware then.
             RuntimeError: Workers of an interrupted run are still finishing (see
                 :meth:`ensure_idle`).
         """
         self.ensure_idle()
-        self._check(plan, execution_record, max_concurrency)
+        self._check(plan, execution_record, max_concurrency, step_caps)
         project_id = execution_record.project_id
         self._bound, self._project = True, project_id
         targets = {site for op in plan.ops for site in (*op.qubits, *op.sites)}
@@ -1042,6 +1049,7 @@ class V2ExecutionSession:
             # One backend session serves the whole chip in one mode at a time.
             serial_modes=True,
             max_in_flight_ops=max_concurrency,
+            step_caps=step_caps,
         )
         engine.tracker.quarantined.update(self.quarantined)
         self.engine = engine

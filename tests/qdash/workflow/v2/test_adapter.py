@@ -56,7 +56,9 @@ def test_task_spec_reflects_plugin_declarations():
     assert fused.writes == ("amplitude",)
     coupling = task_spec_from_base_task(CheckCR, mode="cr")
     assert coupling.reads == (f"control.{FREQ}", f"target.{FREQ}")
-    assert coupling.writes == ("cr_amplitude", "control.control_shift")
+    # Outputs are stored on the coupling itself, as V1's ResultSaver stores them; only
+    # inputs read the control or target qubit.
+    assert coupling.writes == ("cr_amplitude", "control_shift")
     assert coupling.mode == "cr"
 
     class MuxLevel(CheckFreq):
@@ -108,5 +110,5 @@ def test_an_output_expands_to_every_name_it_publishes():
     spec = task_spec_from_base_task(Publishing)
     assert spec.writes == (FREQ, CW)
     coupling = task_spec_from_base_task(PublishingCR)
-    # A control-role output publishes each name on the control qubit only.
-    assert coupling.writes == ("cr_amplitude", "control.control_shift", "control.drive_shift")
+    # A control-role output publishes each name on the coupling, where V1 stores it.
+    assert coupling.writes == ("cr_amplitude", "control_shift", "drive_shift")

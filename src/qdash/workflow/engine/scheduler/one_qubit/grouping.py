@@ -14,6 +14,7 @@ import re
 from collections import deque
 from typing import TYPE_CHECKING, Any
 
+from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk.wiring import channel_module_id, mux_box_types
 from qdash.workflow.engine.scheduler.one_qubit.types import BOX_A, BOX_B, BOX_MIXED
 
@@ -422,3 +423,22 @@ def group_by_local_slot(qids: list[str], slot_of: Callable[[str], int]) -> list[
     for qid in qids:
         slot_qids.setdefault(slot_of(qid), []).append(qid)
     return [slot_qids.get(slot, []) for slot in range(max(slot_qids) + 1)]
+
+
+def build_qubit_to_mux_map(
+    yaml_mux_list: list[dict[str, Any]], mux_mapping: MuxMapping | None = None
+) -> dict[str, int]:
+    """Build mapping from qubit ID to MUX ID for the wired MUXes.
+
+    Membership comes from ``mux_mapping`` (the chip topology) and is joined to
+    the wiring rows by MUX ID. Without a mapping the legacy convention applies:
+    MUX_N controls qubits [4N, 4N+1, 4N+2, 4N+3].
+
+    Raises:
+        MuxMappingError: If a member slot has no control port in the wiring
+    """
+    mapping = mux_mapping if mux_mapping is not None else MuxMapping.legacy()
+    mapping.check_wiring(yaml_mux_list)
+    return mapping.qid_to_mux(
+        entry["mux"] for entry in yaml_mux_list if mapping.has_mux(entry["mux"])
+    )

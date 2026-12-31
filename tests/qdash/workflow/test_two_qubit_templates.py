@@ -47,13 +47,18 @@ def test_two_qubit_template_passes_template_task_list(monkeypatch) -> None:
         qids=["0", "1"],
     )
 
-    assert names(result["steps"][1].tasks) == names(two_qubit_module.TWO_QUBIT_TASKS)
-    assert result["steps"][1].step_id == "two_qubit_calibration"
+    [step] = result["steps"]
+    assert names(step.tasks) == names(two_qubit_module.TWO_QUBIT_TASKS)
+    assert step.step_id == "two_qubit_calibration"
+    assert step.max_parallel_ops == 10
     assert {
         name: params
-        for name, params in effective_settings(result["steps"][1].tasks)
+        for name, params in effective_settings(step.tasks)
         if params != DEFAULT_TASK_SETTINGS
     } == TWO_QUBIT_SETTINGS
+    [definition] = result["definitions"]
+    assert definition.scheduler == "qubex-cr"
+    assert definition.scheduler_options == {"inverse": False}
     assert "task_parameters" not in result["kwargs"]
 
 
@@ -65,10 +70,17 @@ def test_two_qubit_template_keeps_custom_tasks(monkeypatch) -> None:
         chip_id="64Q",
         qids=["0", "1"],
         tasks=[TaskCall(name="CheckCrossResonance")],
+        inverse=True,
+        max_parallel_ops=5,
     )
 
-    assert names(result["steps"][1].tasks) == ["CheckCrossResonance"]
-    assert result["steps"][1].resolved_step_id == "two_qubit"
+    [step] = result["steps"]
+    assert names(step.tasks) == ["CheckCrossResonance"]
+    assert step.resolved_step_id == "two_qubit"
+    assert step.max_parallel_ops == 5
+    [definition] = result["definitions"]
+    assert definition.scheduler == "qubex-cr"
+    assert definition.scheduler_options == {"inverse": True}
 
 
 def test_two_qubit_pairs_template_passes_template_task_list(monkeypatch) -> None:

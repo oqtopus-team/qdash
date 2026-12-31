@@ -1,8 +1,7 @@
 """Call identity reaches every scheduling path, and each path keeps its own barriers.
 
 The parallel runners normally fan out to Dask processes. Here they run the same
-worker functions (``calibrate_mux_qubits``, ``calibrate_single_qubit``,
-``execute_coupling_pair``) in-process, with
+worker functions (``calibrate_mux_qubits``, ``calibrate_single_qubit``) in-process, with
 the isolated session replaced by a recording fake, so the test sees exactly
 which call each target executed, in which order, and with which identity.
 """
@@ -27,7 +26,6 @@ from qdash.workflow.service.steps import (
     FilterByStatus,
     OneQubit,
     StepContext,
-    TwoQubit,
 )
 from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
@@ -198,18 +196,11 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         groups.append(list(qids))
         return dict(parallel_tasks.calibrate_single_qubit(qid, plan, worker) for qid in qids)
 
-    def coupling_parallel(*, coupling_qids: list[str], plan: Any, worker: Any) -> Any:
-        groups.append(list(coupling_qids))
-        return dict(
-            parallel_tasks.execute_coupling_pair(cqid, plan, worker) for cqid in coupling_qids
-        )
-
     monkeypatch.setattr(
         "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
         mux_parallel,
     )
     monkeypatch.setattr(one_qubit_strategy, "run_qubit_calibrations_parallel", qubit_parallel)
-    monkeypatch.setattr(parallel_tasks, "run_coupling_calibrations_parallel", coupling_parallel)
     return SimpleNamespace(
         log=log,
         fail=fail,
@@ -620,29 +611,6 @@ def test_stage_runner_batch_carries_measurement_only_calls(
     step.execute(_session(parent), QubitTargets(["0", "1"]), StepContext())
 
     assert parent.parameters["spec_measure"]["update_calibration_parameters"] is False
-
-
-def test_two_qubit_calls_carry_identity_per_coupling(recorder: SimpleNamespace) -> None:
-    recorder.fail.add(("zx90_check_coarse", "0-1"))
-    calls = [
-        TaskCall(name="CheckZX90", call_id="zx90_check_coarse"),
-        TaskCall(name="CheckZX90", call_id="zx90_check_fine", on_failure="continue"),
-    ]
-    step = TwoQubit(step_id="zx90", tasks=calls)
-    ctx = StepContext(candidate_qids=["0", "1", "4", "5"])
-    ctx.metadata["cr_schedule"] = [[("0", "1"), ("4", "5")]]
-
-    ctx = step.execute(_session(), QubitTargets([]), ctx)
-
-    result = _two_qubit(ctx, "zx90")
-    # on_failure="continue" on the fine call does not rescue the coarse failure's
-    # stop: the coarse call inherits the step's fail-fast policy.
-    assert _per_target(recorder.log, "0-1") == ["zx90_check_coarse"]
-    assert _per_target(recorder.log, "4-5") == ["zx90_check_coarse", "zx90_check_fine"]
-    coupling = result.get_coupling("0-1")
-    assert coupling is not None
-    assert [c.status for c in coupling.calls] == ["failed", "skipped"]
-    assert result.successful_couplings() == ["4-5"]
 
 
 def test_pipeline_filter_reads_the_custom_step_call(

@@ -46,7 +46,7 @@ from qdash.workflow.engine.v2_dask import WorkerResources
 from qdash.workflow.engine.v2_runner import TARGET_PLAN_NOTE_KEY
 from qdash.workflow.service._internal import run_identity, runs
 from qdash.workflow.service._internal.execution import dask_runner
-from qdash.workflow.service._internal.execution.steps_runner import calibration_plan
+from qdash.workflow.service._internal.execution.step_records import calibration_plan
 from qdash.workflow.service._internal.execution.v2_service_runner import (
     ENGINE_ENV,
     NOTE_ENGINE_KEY,
@@ -79,10 +79,12 @@ from ..engine.test_v2_graph import TimedCR
 from ..v2.fakes import FREQ, CheckAmplitude, CheckFreq, FakeBackend, FakeTask
 from ._v2_service_fakes import RejectsThree, configuration_mode
 from .test_calib_session import (
+    CancelledRun,
     FakeExecutionRepository,
     IncrementingExecutionCounterRepository,
     MockExecutionLockRepository,
     MockGitHubIntegration,
+    TerminationSignal,
 )
 
 if TYPE_CHECKING:
@@ -453,9 +455,15 @@ PIPELINE: dict[str, Any] = {
 }
 
 
-def run_pipeline(lab: Lab, raw: dict[str, Any] = PIPELINE, **options: Any) -> Any:
+def run_pipeline(
+    lab: Lab,
+    raw: dict[str, Any] = PIPELINE,
+    *,
+    runtime: CalibrationRuntime | None = None,
+    **options: Any,
+) -> Any:
     spec = CalibrationSpec.model_validate(raw)
-    runtime = lab.runtime()
+    runtime = runtime if runtime is not None else lab.runtime()
     results = run_spec_steps(
         runtime, spec, build_targets(spec), build_steps(spec), options=lab.options(**options)
     )
@@ -507,13 +515,7 @@ def test_a_spec_runs_on_v2_with_v1_executions_results_and_records(lab: Lab) -> N
     assert keys == ["configure_all", "freq", "filter_by_status", "filter_by_qubit_frequency", "cr"]
     assert [e.status for e in executions] == ["completed"] * 5
     assert len(set(runtime.run_execution_ids)) == 5
-    assert [e.name for e in executions] == [
-        "nightly_configure_all",
-        "nightly_freq",
-        "nightly_filter_by_status",
-        "nightly_filter_by_qubit_frequency",
-        "nightly_cr",
-    ]
+    assert [e.name for e in executions] == [f"nightly_{key}" for key in keys]
     digest = calibration_plan(lab.runtime(), build_steps(run.spec))["digest"]
     for execution in executions:
         assert execution.note["calibration_plan"]["digest"] == digest
@@ -525,6 +527,7 @@ def test_a_spec_runs_on_v2_with_v1_executions_results_and_records(lab: Lab) -> N
         "segment_id": "segment-1",
         "step_keys": ["freq"],
     }
+    # The capped two-qubit steps share their segment with the manual step after them.
     assert segments["cr"].note[NOTE_SEGMENT_KEY]["step_keys"] == ["cr", "zx", "manual"]
     assert segments["freq"].note[TARGET_PLAN_NOTE_KEY]["freq"]["selected_targets"] == QUBITS
     second = segments["cr"].note[TARGET_PLAN_NOTE_KEY]
@@ -616,7 +619,203 @@ def test_a_v2_run_that_raises_fails_its_open_execution_and_releases_the_reservat
     assert lab.lock.locked is False
 
 
+@pytest.mark.parametrize("where", ["segment", "transform"])
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [
+        (RuntimeError("measurement failed"), "failed"),
+        (CancelledRun("cancelled"), "cancelled"),
+        # Prefect's on_cancellation and on_crashed hooks record a terminated run.
+        (TerminationSignal("SIGTERM"), "running"),
+    ],
+    ids=["failed", "cancelled", "terminated"],
+)
+def test_a_v2_run_closes_its_executions_as_it_ends_and_releases_the_reservation(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, error: BaseException, status: str, where: str
+) -> None:
+    from qdash.workflow.engine.v2_bridge import V2ExecutionSession
+    from qdash.workflow.service.steps import FilterByStatus
+
+    if where == "segment":
+        real_run = V2ExecutionSession.run
+        calls: list[int] = []
+
+        def second_segment_ends(self: Any, *args: Any, **kwargs: Any) -> Any:
+            calls.append(1)
+            if len(calls) == 2:
+                raise error
+            return real_run(self, *args, **kwargs)
+
+        monkeypatch.setattr(V2ExecutionSession, "run", second_segment_ends)
+        expected = ["completed", "completed", status]
+    else:
+
+        def filter_ends(self: Any, *args: Any, **kwargs: Any) -> Any:
+            raise error
+
+        monkeypatch.setattr(FilterByStatus, "execute", filter_ends)
+        expected = ["completed", status]
+    raw = {
+        "spec_version": 3,
+        "targets": {"qids": QUBITS},
+        "steps": [
+            {"type": "OneQubit", "step_id": "first", "tasks": [{"name": "CheckFreq"}]},
+            {"type": "FilterByStatus", "step": "first"},
+            {"type": "OneQubit", "step_id": "last", "tasks": [{"name": "CheckAmplitude"}]},
+        ],
+    }
+    runtime = lab.runtime()
+
+    with pytest.raises(type(error)):
+        run_pipeline(lab, raw, runtime=runtime)
+
+    statuses = [lab.execution(eid).status for eid in runtime.run_execution_ids]
+    # Nothing after the step that ended was opened.
+    assert statuses == expected
+    assert lab.lock.locked is False
+
+
+def test_manual_rounds_that_miss_a_current_qubit_stop_the_run_before_it_measures(
+    lab: Lab,
+) -> None:
+    from qdash.common.manual_rounds import ManualRoundsError
+
+    raw = {
+        "spec_version": 3,
+        "targets": {"qids": QUBITS},
+        "steps": [
+            {
+                "type": "OneQubit",
+                "step_id": "rounds",
+                "rounds": [["0"], ["1"]],
+                "tasks": [{"name": "CheckFreq"}],
+            },
+        ],
+    }
+    runtime = lab.runtime()
+
+    with pytest.raises(ManualRoundsError, match="current qubits 2, 3 are in no round"):
+        run_pipeline(lab, raw, runtime=runtime)
+
+    assert runtime.run_execution_ids == []
+    assert lab.lock.locked is False
+
+
 CR_CALL = {"name": "TimedCR", "update_calibration_parameters": False}
+
+
+ONE_WAY = TopologyView(qubits=tuple(QUBITS), couplings=(("0", "1"), ("2", "3")))
+"""A chip recording each of its couplings in one direction only."""
+
+
+@pytest.mark.parametrize("source", ["topology", "records"])
+def test_a_listed_pair_the_chip_does_not_record_in_that_direction_is_refused(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, source: str
+) -> None:
+    """Planning sees each coupling both ways, but a listed pair runs as written: 1-0 is no
+    coupling of a chip that records only 0-1, and the run stops before it reserves."""
+    from qdash.workflow.service._internal import round_checks
+
+    monkeypatch.setattr(round_checks, "chip_coupling_ids", lambda project, chip: {"0-1", "2-3"})
+    options = {"topology": ONE_WAY} if source == "topology" else {"topology": None}
+    raw = {
+        "spec_version": 3,
+        "targets": {"pairs": [["0", "1"], ["1", "0"]]},
+        "steps": [{"type": "TwoQubit", "step_id": "cr", "tasks": [CR_CALL]}],
+    }
+    runtime = lab.runtime()
+
+    with pytest.raises(ValueError, match=r"Coupling pairs not found on chip .*\['1-0'\]"):
+        run_pipeline(lab, raw, runtime=runtime, **options)
+
+    assert runtime.run_execution_ids == []
+    assert lab.lock.try_lock_calls == [] and lab.lock.locked is False
+    assert not [e for e in lab.backend.events if e[:2] == ("start", "cr")]
+
+
+def test_a_listed_pair_in_its_recorded_direction_runs(lab: Lab) -> None:
+    raw = {
+        "spec_version": 3,
+        "targets": {"pairs": [["0", "1"]]},
+        "steps": [{"type": "TwoQubit", "step_id": "cr", "tasks": [CR_CALL]}],
+    }
+
+    run = run_pipeline(lab, raw, topology=ONE_WAY)
+
+    cr = run.results["steps"]["cr"]
+    assert isinstance(cr, TwoQubitResult) and cr.successful_couplings() == ["0-1"]
+
+
+def _cr_spans(lab: Lab) -> dict[str, tuple[float, float]]:
+    """When each coupling's TimedCR started and ended."""
+    starts = {e[2]: e[3] for e in lab.backend.events if e[:2] == ("start", "cr")}
+    ends = {e[2]: e[3] for e in lab.backend.events if e[:2] == ("end", "cr")}
+    return {pair: (starts[pair], ends[pair]) for pair in starts}
+
+
+def _overlap(spans: dict[str, tuple[float, float]]) -> int:
+    """The most couplings that ran at once."""
+    edges = sorted(
+        [(start, 1) for start, _ in spans.values()] + [(end, -1) for _, end in spans.values()]
+    )
+    running = most = 0
+    for _, step in edges:
+        running += step
+        most = max(most, running)
+    return most
+
+
+def test_two_qubit_pairs_run_together_unless_a_cap_holds_them_apart(lab: Lab) -> None:
+    """Disjoint pairs on different MUXes run at once; a cap of one runs them apart."""
+    TimedCR.DELAYS.update({"0-1": 0.2, "2-3": 0.2})
+    raw = {
+        "spec_version": 3,
+        "targets": {"pairs": [["0", "1"], ["2", "3"]]},
+        "steps": [{"type": "TwoQubit", "step_id": "cr", "tasks": [CR_CALL]}],
+    }
+
+    run_pipeline(lab, raw)
+    free = _cr_spans(lab)
+    lab.backend.events.clear()
+    capped = {**raw, "steps": [{**raw["steps"][0], "max_parallel_ops": 1}]}
+    run_pipeline(lab, capped)
+
+    assert sorted(free) == ["0-1", "2-3"] and _overlap(free) == 2
+    assert _overlap(_cr_spans(lab)) == 1
+
+
+def test_a_cr_schedule_s_groups_and_cap_hold_for_the_two_qubit_step_after_it(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """GenerateCRSchedule(max_parallel_ops=1) puts each pair in a group of its own: the
+    automatic two-qubit step after it runs them group after group, never together."""
+    from qdash.plugin_sdk import TargetPlan
+    from qdash.workflow.service._internal import pair_planning
+
+    monkeypatch.setattr(
+        pair_planning,
+        "plan_pairs",
+        lambda **kwargs: TargetPlan(selected_targets=("0-1", "2-3")),
+    )
+    TimedCR.DELAYS.update({"0-1": 0.2, "2-3": 0.2})
+    raw = {
+        "spec_version": 3,
+        "targets": {"qids": QUBITS},
+        "steps": [
+            {"type": "GenerateCRSchedule", "max_parallel_ops": 1},
+            {"type": "TwoQubit", "step_id": "cr", "tasks": [CR_CALL]},
+        ],
+    }
+
+    run = run_pipeline(lab, raw)
+
+    cr = run.results["steps"]["cr"]
+    assert isinstance(cr, TwoQubitResult) and sorted(cr.successful_couplings()) == ["0-1", "2-3"]
+    spans = _cr_spans(lab)
+    assert sorted(spans) == ["0-1", "2-3"] and _overlap(spans) == 1
+    noted = [lab.execution(eid).note for eid in run.runtime.run_execution_ids]
+    [plan] = [n[TARGET_PLAN_NOTE_KEY]["cr"] for n in noted if TARGET_PLAN_NOTE_KEY in n]
+    assert plan["ordering_groups"] == [["0-1"], ["2-3"]]
 
 
 @pytest.mark.parametrize(
@@ -629,7 +828,7 @@ CR_CALL = {"name": "TimedCR", "update_calibration_parameters": False}
         ({"qids": QUBITS}, [], {"scheduler": "qubex-cr"}, ["0-1", "1-2", "2-3"]),
         # Coupling targets run exactly their pairs, in their direction.
         ({"pairs": [["1", "0"], ["3", "2"]]}, [], {}, ["1-0", "3-2"]),
-        # A CR schedule a barrier made gives the later step its pairs, as V1 reuses it.
+        # A CR schedule a barrier made gives the later step its pairs.
         ({"qids": QUBITS}, [{"type": "GenerateCRSchedule"}], {}, ["2-1"]),
     ],
     ids=["identity", "named_identity", "qubex_cr", "pairs", "cr_schedule"],
@@ -642,10 +841,13 @@ def test_a_two_qubit_step_runs_the_pairs_v1_would(
     fields: dict[str, Any],
     expected: list[str],
 ) -> None:
-    schedule = SimpleNamespace(
-        generate=lambda **kwargs: SimpleNamespace(parallel_groups=[[("2", "1")]])
+    from qdash.plugin_sdk import TargetPlan
+    from qdash.workflow.service._internal import pair_planning
+
+    # The barrier's planner picks one pair against the default direction.
+    monkeypatch.setattr(
+        pair_planning, "plan_pairs", lambda **kwargs: TargetPlan(selected_targets=("2-1",))
     )
-    monkeypatch.setattr("qdash.workflow.engine.CRScheduler", lambda *args, **kwargs: schedule)
     raw = {
         "spec_version": 3,
         "targets": targets,
@@ -662,7 +864,7 @@ def test_a_two_qubit_step_runs_the_pairs_v1_would(
     assert [sorted(plan["selected_targets"]) for plan in plans] == [expected]
 
 
-def test_custom_runtime_steps_and_unknown_engines_are_refused(
+def test_custom_runtime_steps_and_the_retired_engine_are_refused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from qdash.workflow.service._internal.execution.v2_service_runner import spec_of_steps
@@ -670,12 +872,16 @@ def test_custom_runtime_steps_and_unknown_engines_are_refused(
     from qdash.workflow.service.targets import QubitTargets
 
     monkeypatch.delenv(ENGINE_ENV, raising=False)
-    assert workflow_engine() == "v1"
-    for value, engine in (("", "v1"), (" V2 ", "v2"), ("v1", "v1")):
+    assert workflow_engine() == "v2"
+    for value in ("", " ", "v2", " V2 "):
         monkeypatch.setenv(ENGINE_ENV, value)
-        assert workflow_engine() == engine
+        assert workflow_engine() == "v2"
+    for value in ("v1", " V1 "):
+        monkeypatch.setenv(ENGINE_ENV, value)
+        with pytest.raises(ValueError, match="QDASH_WORKFLOW_ENGINE=v1 is retired"):
+            workflow_engine()
     monkeypatch.setenv(ENGINE_ENV, "v3")
-    with pytest.raises(ValueError, match="QDASH_WORKFLOW_ENGINE must be 'v1' or 'v2'"):
+    with pytest.raises(ValueError, match="QDASH_WORKFLOW_ENGINE must be 'v2' or unset"):
         workflow_engine()
 
     from qdash.datamodel.task_call import TaskCall
@@ -708,10 +914,6 @@ def _session_run(
     open_contexts(monkeypatch)
     calls: dict[str, Any] = {}
 
-    def v1(*args: Any, **kwargs: Any) -> Any:
-        calls["v1"] = True
-        return {"candidate_qids": []}, SimpleNamespace(run_identity={}, run_execution_ids=[])
-
     def v2(settings: Any, spec: Any, targets: Any, steps: Any, **kwargs: Any) -> Any:
         calls["v2"] = spec
         return real_v2(
@@ -733,7 +935,6 @@ def _session_run(
     )
     monkeypatch.setattr(flow_targets, "read_target_override", lambda: None)
     monkeypatch.setattr(dask_runner, "persistent_dask_cluster", nullcontext)
-    monkeypatch.setattr(runs, "run_calibration_with_runtime", v1)
     monkeypatch.setattr(runs, "run_spec_calibration_with_runtime", v2)
     session = CalibrationSession.open(USER, CHIP, project_id=PROJECT, backend=BACKEND)
     result = session.run(
@@ -752,12 +953,12 @@ def _session_run(
     return result, calls
 
 
-def test_calibration_session_runs_on_v2_when_the_engine_says_so(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("engine", [None, "", "v2", " V2 "])
+def test_calibration_session_runs_on_v2_by_default(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, engine: str | None
 ) -> None:
-    result, calls = _session_run(lab, monkeypatch, "v2")
+    result, calls = _session_run(lab, monkeypatch, engine)
 
-    assert "v1" not in calls
     spec = calls["v2"]
     assert isinstance(spec, CalibrationSpec)
     assert [step.type for step in spec.steps] == ["OneQubit", "FilterByStatus", "TwoQubit"]
@@ -777,30 +978,30 @@ def test_calibration_session_runs_on_v2_when_the_engine_says_so(
     assert result.details["transforms"]["filter_by_status"]["output_qids"] == QUBITS
 
 
-@pytest.mark.parametrize("engine", [None, "v1", " V1 "])
-def test_calibration_session_stays_on_v1_by_default(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch, engine: str | None
+@pytest.mark.parametrize(
+    ("engine", "message"),
+    [
+        ("v1", "QDASH_WORKFLOW_ENGINE=v1 is retired"),
+        (" V1 ", "QDASH_WORKFLOW_ENGINE=v1 is retired"),
+        ("v3", "QDASH_WORKFLOW_ENGINE must be 'v2' or unset"),
+    ],
+)
+def test_a_retired_or_unknown_engine_is_refused_before_anything_runs(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, engine: str, message: str
 ) -> None:
-    _, calls = _session_run(lab, monkeypatch, engine)
-
-    assert calls == {"v1": True}
-
-
-def test_an_unknown_engine_is_refused_before_anything_runs(
-    lab: Lab, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    with pytest.raises(ValueError, match="QDASH_WORKFLOW_ENGINE must be 'v1' or 'v2'"):
-        _session_run(lab, monkeypatch, "v3")
+    with pytest.raises(ValueError, match=message):
+        _session_run(lab, monkeypatch, engine)
+    assert lab.lock.locked is False
 
 
-def test_v2_refuses_a_custom_runtime_step_before_anything_runs(
+def test_a_custom_runtime_step_is_refused_before_anything_runs(
     lab: Lab, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from qdash.calibration import QubitTargets
     from qdash.datamodel.task_call import TaskCall
     from qdash.workflow.service.steps import OneQubit as RuntimeOneQubit
 
-    monkeypatch.setenv(ENGINE_ENV, "v2")
+    monkeypatch.delenv(ENGINE_ENV, raising=False)
     open_contexts(monkeypatch)
     monkeypatch.setattr(runs, "run_spec_calibration_with_runtime", None)
     session = CalibrationSession.open(USER, CHIP, project_id=PROJECT, backend=BACKEND)
@@ -823,15 +1024,10 @@ def _run_flow(monkeypatch: pytest.MonkeyPatch, engine: str | None) -> dict[str, 
     monkeypatch.setattr(calibration_run_flow, "resolve_calib_context", MagicMock())
     monkeypatch.setattr(calibration_run_flow, "workflow_settings", lambda *a, **k: "settings")
 
-    def v1(settings: Any, targets: Any, steps: Any, **kwargs: Any) -> dict[str, Any]:
-        captured["v1"] = (settings, steps)
-        return {"candidate_qids": ["v1"]}
-
     def v2(settings: Any, spec: Any, targets: Any, steps: Any, **kwargs: Any) -> Any:
         captured["v2"] = (settings, spec, steps, kwargs)
         return {"candidate_qids": ["v2"]}, None
 
-    monkeypatch.setattr(calibration_run_flow, "run_calibration", v1)
     monkeypatch.setattr(calibration_run_flow, "run_spec_calibration_with_runtime", v2)
     body = getattr(calibration_run_flow.calibration_run, "fn", calibration_run_flow.calibration_run)
     captured["result"] = body(
@@ -846,21 +1042,31 @@ def _run_flow(monkeypatch: pytest.MonkeyPatch, engine: str | None) -> dict[str, 
     return captured
 
 
-def test_the_calibration_run_flow_runs_its_spec_on_the_selected_engine(
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("engine", [None, "v2"])
+def test_the_calibration_run_flow_runs_its_spec_on_v2(
+    monkeypatch: pytest.MonkeyPatch, engine: str | None
 ) -> None:
-    on_v1 = _run_flow(monkeypatch, None)
-    assert on_v1["result"] == {"candidate_qids": ["v1"]} and "v2" not in on_v1
+    on_v2 = _run_flow(monkeypatch, engine)
 
-    on_v2 = _run_flow(monkeypatch, "v2")
-    assert on_v2["result"] == {"candidate_qids": ["v2"]} and "v1" not in on_v2
+    assert on_v2["result"] == {"candidate_qids": ["v2"]}
     settings, spec, steps, kwargs = on_v2["v2"]
     assert settings == "settings" and isinstance(spec, CalibrationSpec)
     assert [step.resolved_step_id for step in steps] == ["t1"]
     assert kwargs == {"approved_plan": None}
 
-    with pytest.raises(ValueError, match="QDASH_WORKFLOW_ENGINE must be 'v1' or 'v2'"):
-        _run_flow(monkeypatch, "v9")
+
+@pytest.mark.parametrize(
+    ("engine", "message"),
+    [
+        ("v1", "QDASH_WORKFLOW_ENGINE=v1 is retired"),
+        ("v9", "QDASH_WORKFLOW_ENGINE must be 'v2' or unset"),
+    ],
+)
+def test_the_calibration_run_flow_refuses_a_retired_or_unknown_engine(
+    monkeypatch: pytest.MonkeyPatch, engine: str, message: str
+) -> None:
+    with pytest.raises(ValueError, match=message):
+        _run_flow(monkeypatch, engine)
 
 
 # --- The production worker factory -------------------------------------------------

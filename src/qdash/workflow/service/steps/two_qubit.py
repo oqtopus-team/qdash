@@ -1,95 +1,46 @@
 """2-Qubit calibration steps.
 
 This module defines steps for 2-qubit calibration:
-- GenerateCRSchedule: CR schedule generation
-- TwoQubit: the listed coupling task calls on the scheduled pairs
+- GenerateCRSchedule: CR schedule generation (a transform barrier)
+- TwoQubit: the listed coupling task calls on the planned pairs
 
-``TwoQubit`` takes an ``execution_mode``:
-``automatic`` (default) groups pairs with the CR scheduler, and ``manual``
-runs the step's ``rounds`` of directed pairs exactly as written (see
+Workflow Core V2 runs a ``TwoQubit`` step: ``execution_mode="automatic"`` (default) has the
+step's two-qubit TargetPlanner (``scheduler``, else the backend's default, ``qubex-cr`` for
+Qubex) select and orient the pairs, and the engine schedule them; ``manual`` runs the
+step's ``rounds`` of directed pairs exactly as written (see
 :mod:`qdash.datamodel.two_qubit_execution_mode`).
 
-Automatic pairs come from the run's targets. With ``CouplingTargets`` the
-scheduler groups exactly the listed directed pairs whose qubits are still
-candidates; it never adds, reverses or replaces a pair. With qubit or MUX
-targets it generates pairs from the candidate qubits.
+Automatic pairs come from the run's targets. With ``CouplingTargets`` exactly the listed
+directed pairs whose qubits are still candidates run; none is added, reversed or replaced.
+With qubit or MUX targets the planner selects pairs among the candidate qubits.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 from prefect import get_run_logger
 from typing_extensions import override
 
 from qdash.common.manual_rounds import PairRounds, mode_for_rounds, pair_rounds_for_mode
-from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
+from qdash.datamodel.task_call import TaskCall, normalize_calls
 from qdash.datamodel.two_qubit_execution_mode import (
-    DEFAULT_MAX_PARALLEL_OPS,
     TwoQubitExecutionMode,
     scheduled_two_qubit_mode,
     validate_two_qubit_execution_mode,
 )
-from qdash.workflow.service.results import TwoQubitResult, build_two_qubit_result
 from qdash.workflow.service.steps.base import CalibrationStep, CandidateSnapshot, TransformStep
 from qdash.workflow.service.targets import CouplingTargets
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from qdash.datamodel.step_record import TransformStepRecord
-    from qdash.workflow.engine import CRScheduler
+    from qdash.workflow.service._internal.pair_planning import PairGroups
     from qdash.workflow.service._internal.runtime_protocol import StepRuntime
-    from qdash.workflow.service._internal.types import TargetResultsMap
     from qdash.workflow.service.steps.context import StepContext
     from qdash.workflow.service.targets import Target
-
-PairGroups = list[list[tuple[str, str]]]
-
-
-def _run_coupling_groups(
-    session: StepRuntime,
-    coupling_groups: list[list[str]],
-    plan: StepCalls,
-) -> TargetResultsMap:
-    """Run the plan on scheduled coupling groups.
-
-    Groups run one after another because the CR schedule separates conflicting
-    pairs; pairs within a group run in parallel processes, each running the
-    plan's calls in order without waiting for the other pairs.
-    """
-    from qdash.workflow.service._internal.execution.parallel_tasks import (
-        run_coupling_calibrations_parallel,
-    )
-
-    worker = session.worker_spec()
-    all_raw_results: TargetResultsMap = {}
-    for group in coupling_groups:
-        all_raw_results.update(
-            run_coupling_calibrations_parallel(
-                coupling_qids=group,
-                plan=plan,
-                worker=worker,
-            )
-        )
-    return all_raw_results
-
-
-def _cr_scheduler(session: StepRuntime) -> CRScheduler:
-    """CR scheduler on the session's pinned MUX mapping.
-
-    The session resolved the chip topology once for its reservation and
-    workers; scheduling must group pairs by that same mapping instead of
-    reading a topology edited since.
-    """
-    from qdash.workflow.engine import CRScheduler
-
-    return CRScheduler(
-        session.username,
-        session.chip_id,
-        project_id=session.project_id,
-        mux_mapping=session.mux_mapping,
-        backend_name=session.backend_name,
-    )
 
 
 def _candidate_pairs(
@@ -100,8 +51,25 @@ def _candidate_pairs(
     kept = [(control, target) for control, target in pairs if {control, target} <= current]
     if len(kept) != len(pairs):
         dropped = [f"{c}-{t}" for c, t in pairs if (c, t) not in kept]
-        get_run_logger().info(f"[{name}] Skipping pairs without candidate qubits: {dropped}")
+        get_run_logger().info("[%s] Skipping pairs without candidate qubits: %s", name, dropped)
     return kept
+
+
+def _listed_pairs(
+    name: str, session: StepRuntime, pairs: list[tuple[str, str]]
+) -> list[tuple[str, str]]:
+    """``pairs`` as listed, refusing duplicates and pairs that are no directed coupling of
+    the chip: a listed pair is never added, dropped or reversed."""
+    from qdash.workflow.service._internal.round_checks import chip_coupling_ids
+
+    ids = [f"{control}-{target}" for control, target in pairs]
+    if len(ids) != len(set(ids)):
+        raise ValueError(f"[{name}] Coupling pairs must not contain duplicates")
+    known = chip_coupling_ids(session.project_id, session.chip_id)
+    unknown = [pair for pair in ids if pair not in known]
+    if unknown:
+        raise ValueError(f"[{name}] Coupling pairs not found on chip {session.chip_id}: {unknown}")
+    return pairs
 
 
 def _generate_groups(
@@ -112,12 +80,19 @@ def _generate_groups(
     max_parallel_ops: int,
     inverse: bool = False,
 ) -> PairGroups:
-    """Group the pairs of an automatic step with the CR scheduler.
+    """The pairs of the step, grouped into rounds that run together.
 
-    ``CouplingTargets`` pairs are grouped as listed: ``schedule_pairs`` checks
-    that each is a directed chip coupling and never adds, drops or reverses
-    one. Other targets let the scheduler choose pairs among ``candidates``.
+    ``CouplingTargets`` pairs run as listed. Other targets let the backend's two-qubit
+    TargetPlanner select and orient pairs among ``candidates`` (``inverse``: the other
+    way). The backend's two-qubit scheduler plugin groups them, each group holding at most
+    ``max_parallel_ops`` pairs (see :mod:`qdash.workflow.service._internal.pair_planning`).
     """
+    from qdash.workflow.service._internal.pair_planning import (
+        coupling_pair,
+        group_pairs,
+        plan_pairs,
+    )
+
     logger = get_run_logger()
     if isinstance(targets, CouplingTargets):
         if inverse:
@@ -129,38 +104,49 @@ def _generate_groups(
         if not pairs:
             logger.warning("[%s] No target pair has both qubits among the candidates", name)
             return []
-        return (
-            _cr_scheduler(session)
-            .schedule_pairs(pairs, max_parallel_ops=max_parallel_ops)
-            .parallel_groups
+        pairs = _listed_pairs(name, session, pairs)
+    else:
+        if len(candidates) < 2:
+            logger.warning("[%s] Not enough candidates (%s) for 2Q", name, len(candidates))
+            return []
+        plan = plan_pairs(
+            chip_id=session.chip_id,
+            project_id=session.project_id,
+            backend_name=session.backend_name,
+            mux_mapping=session.mux_mapping,
+            candidates=candidates,
+            inverse=inverse,
         )
-    if len(candidates) < 2:
-        logger.warning("[%s] Not enough candidates (%s) for 2Q", name, len(candidates))
-        return []
-    schedule = _cr_scheduler(session).generate(
-        candidate_qubits=candidates, max_parallel_ops=max_parallel_ops, inverse=inverse
+        pairs = [coupling_pair(target) for target in plan.selected_targets]
+    return group_pairs(
+        pairs,
+        chip_id=session.chip_id,
+        backend_name=session.backend_name,
+        mux_mapping=session.mux_mapping,
+        max_parallel_ops=max_parallel_ops,
     )
-    return schedule.parallel_groups
 
 
 @dataclass
 class GenerateCRSchedule(TransformStep):
     """Generate CR (Cross-Resonance) schedule for 2-qubit calibration.
 
-    Uses CRScheduler to group pairs into parallel execution groups based on
-    MUX conflicts and candidate qubit availability. Later automatic two-qubit
-    steps reuse the groups, leaving out pairs whose qubits a later filter
-    removed; they do not regroup them.
+    The backend's two-qubit TargetPlanner (``qubex-cr`` for Qubex) selects the pairs and
+    its two-qubit scheduler plugin groups them, so that pairs sharing a qubit, a MUX or a
+    wiring resource run in different groups. Later automatic two-qubit steps that name no
+    planner run the scheduled pairs, leaving out those whose qubits a later filter removed.
+
+    Prefer ``TwoQubit(scheduler="qubex-cr", ...)``, which plans the pairs itself; this step
+    remains for specs that list it.
 
     The pairs depend on the run's targets:
 
     - ``CouplingTargets``: exactly the listed directed pairs whose qubits are
       still candidates, in their written direction. ``inverse=True`` is
       rejected because each pair already states its direction.
-    - Qubit or MUX targets: the scheduler picks the pairs among the candidate
-      qubits. ``inverse`` selects the CR direction from the checkerboard
-      pattern: False (default) uses the control with the lower design
-      frequency, True the control with the higher one.
+    - Qubit or MUX targets: the planner picks the pairs among the candidate
+      qubits. ``inverse`` selects the CR direction: False (default) uses the
+      control with the lower frequency, True the control with the higher one.
 
     Requires: candidate_qids (at least 2 qubits)
     Provides: candidate_couplings (scheduled coupling pairs)
@@ -235,7 +221,7 @@ class GenerateCRSchedule(TransformStep):
             elif len(ctx.candidate_qids) < 2:
                 reason = f"Fewer than 2 candidate qubits ({len(ctx.candidate_qids)})"
             else:
-                reason = "The CR scheduler found no valid pair among the candidates"
+                reason = "The two-qubit planner found no valid pair among the candidates"
             self._outcome["message"] = reason
             ctx.candidate_couplings = []
             return ctx
@@ -257,13 +243,12 @@ class GenerateCRSchedule(TransformStep):
 class TwoQubit(CalibrationStep):
     """2-qubit calibration step that runs the listed task calls on coupling pairs.
 
-    ``execution_mode="automatic"`` (the default) uses the groups of an earlier
-    ``GenerateCRSchedule`` if available in ``ctx.metadata["cr_schedule"]``,
-    otherwise groups the pairs itself: the directed pairs of ``CouplingTargets``
-    as listed, or pairs the scheduler picks among the candidate qubits for other
-    targets. ``max_parallel_ops`` caps the pairs of a generated group (default
-    10). With ``execution_mode="manual"`` it runs ``rounds`` of directed pairs
-    exactly as written instead, and ``max_parallel_ops`` is rejected.
+    Workflow Core V2 runs it. ``execution_mode="automatic"`` (the default) runs the pairs
+    of an earlier ``GenerateCRSchedule`` when there is one, otherwise the pairs the step's
+    TargetPlanner selects: the directed pairs of ``CouplingTargets`` as listed, or pairs
+    among the candidate qubits for other targets. ``max_parallel_ops`` caps the pairs that
+    run at once (default 10). With ``execution_mode="manual"`` it runs ``rounds`` of
+    directed pairs exactly as written instead, and ``max_parallel_ops`` is rejected.
 
     Example:
         # Cross resonance, then the ZX90 pulse
@@ -348,9 +333,17 @@ class TwoQubit(CalibrationStep):
     def preflight(self, session: StepRuntime) -> None:
         """Check manual rounds against the chip before the run starts."""
         if self._rounds is not None:
-            from qdash.workflow.service._internal.execution.manual_rounds import check_pair_rounds
+            from qdash.workflow.service._internal.round_checks import check_pair_rounds
 
             check_pair_rounds(session, self._rounds, step=self.name)
+
+    @override
+    def check_candidates(self, session: StepRuntime, candidates: Sequence[str]) -> None:
+        """Check manual rounds against the step's current qubits."""
+        if self._rounds is not None:
+            from qdash.workflow.service._internal.round_checks import check_pair_rounds
+
+            check_pair_rounds(session, self._rounds, step=self.name, candidates=candidates)
 
     @override
     def execute(
@@ -359,103 +352,13 @@ class TwoQubit(CalibrationStep):
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
-        """Run the calls on the manual rounds or the automatic groups."""
-        plan = self.step_calls(session)
-        get_run_logger().info(
-            "[%s] Starting with execution_mode=%s, %s calls: %s",
-            self.name,
-            self.execution_mode,
-            len(plan.calls),
-            [call.resolved_call_id for call in plan.calls],
-        )
-        result = self._run(session, targets, ctx, plan)
-        ctx.record_step_result(self.resolved_step_id, result)
-        return ctx
+        """Refuse to run here: Workflow Core V2 plans and runs a two-qubit step.
 
-    def _run(
-        self,
-        session: StepRuntime,
-        targets: Target,
-        ctx: StepContext,
-        plan: StepCalls,
-    ) -> TwoQubitResult:
-        """Run the manual rounds or automatic groups and build the step's result.
-
-        The raw results are recorded as the step's stage result. Automatic mode
-        with no pair to run returns an empty result and records no stage.
+        Raises:
+            RuntimeError: Always.
         """
-        if self._rounds is not None:
-            raw_results = self._run_manual(session, ctx, plan)
-        else:
-            automatic = self._run_automatic(session, targets, ctx, plan)
-            if automatic is None:
-                return TwoQubitResult(step_id=self.resolved_step_id)
-            raw_results = automatic
-
-        session.record_stage_result(self.name, raw_results)
-        result = build_two_qubit_result(raw_results, self.resolved_step_id)
-        get_run_logger().info(
-            f"[{self.name}] Completed. "
-            f"{len(result.successful_couplings())}/{len(raw_results)} successful"
+        msg = (
+            f"[{self.name}] A TwoQubit step runs on Workflow Core V2 "
+            "(CalibrationSession.run or the calibration run flow), not on the step runtime"
         )
-        return result
-
-    def _run_manual(
-        self, session: StepRuntime, ctx: StepContext, plan: StepCalls
-    ) -> TargetResultsMap:
-        """Run manual rounds after checking them against the current candidate qubits."""
-        from qdash.workflow.service._internal.execution.manual_rounds import run_pair_rounds
-
-        if "cr_schedule" in ctx.metadata:
-            get_run_logger().info(
-                f"[{self.name}] Manual rounds run as written; the earlier CR schedule is not used"
-            )
-        if self._rounds is None:
-            raise RuntimeError("step._rounds is not set")
-        return run_pair_rounds(
-            session, self._rounds, plan=plan, candidates=ctx.candidate_qids, step=self.name
-        )
-
-    def _automatic_groups(
-        self, session: StepRuntime, targets: Target, ctx: StepContext
-    ) -> PairGroups:
-        """Groups of an automatic run for the current candidates.
-
-        A schedule from an earlier ``GenerateCRSchedule`` is reused without
-        regrouping; only pairs with a qubit that a later filter removed are left
-        out, and groups left empty are dropped. Otherwise the step generates its
-        own groups (see :func:`_generate_groups`).
-        """
-        cached = cast("PairGroups | None", ctx.metadata.get("cr_schedule"))
-        if cached is None:
-            max_parallel_ops = (
-                DEFAULT_MAX_PARALLEL_OPS if self.max_parallel_ops is None else self.max_parallel_ops
-            )
-            return _generate_groups(
-                self.name, session, targets, ctx.candidate_qids, max_parallel_ops
-            )
-        get_run_logger().info(f"[{self.name}] Using the CR schedule of GenerateCRSchedule")
-        groups = [_candidate_pairs(self.name, list(group), ctx.candidate_qids) for group in cached]
-        return [group for group in groups if group]
-
-    def _run_automatic(
-        self,
-        session: StepRuntime,
-        targets: Target,
-        ctx: StepContext,
-        plan: StepCalls,
-    ) -> TargetResultsMap | None:
-        """Run the automatic groups; None when there is no pair to run."""
-        logger = get_run_logger()
-        parallel_groups = self._automatic_groups(session, targets, ctx)
-        if not parallel_groups:
-            logger.warning("[%s] No valid CR pairs found", self.name)
-            return None
-        coupling_groups = [[f"{c}-{t}" for c, t in group] for group in parallel_groups]
-        logger.info(
-            "[%s] Executing %s coupling pairs in %s groups",
-            self.name,
-            sum(len(group) for group in coupling_groups),
-            len(coupling_groups),
-        )
-        return _run_coupling_groups(session, coupling_groups, plan)
+        raise RuntimeError(msg)

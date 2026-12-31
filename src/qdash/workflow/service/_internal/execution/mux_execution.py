@@ -409,13 +409,3 @@ def execute_single_qubit_with_session(
 ) -> TargetCallSummaryDict:
     """Run the step's calls for a single qubit using the provided session."""
     return run_target_calls(session, qid, plan, logger, skip_call=mux_skip(session))
-
-
-def execute_coupling_pair_with_session(
-    session: StepRuntime,
-    coupling_qid: str,
-    plan: StepCalls,
-    logger: Any,
-) -> TargetCallSummaryDict:
-    """Run the step's calls for a coupling pair using the provided session."""
-    return run_target_calls(session, coupling_qid, plan, logger)

@@ -11,18 +11,11 @@ from __future__ import annotations
 
 from functools import partial
 from typing import TYPE_CHECKING, ClassVar
-from unittest.mock import MagicMock
 
 import pytest
 from typing_extensions import override
 
-from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import BaseBackend, WiringIR
-from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
-from qdash.workflow.engine.scheduler.cr.utils import (
-    build_qubit_conflict_map,
-    group_cr_pairs_by_conflict,
-)
 from qdash.workflow.engine.scheduler.one_qubit.grouping import (
     partition_muxes_by_conflict_map,
     wiring_ir_mux_box_map,
@@ -32,7 +25,6 @@ from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitSchedule
 from qdash.workflow.engine.scheduler.one_qubit.types import BOX_A, BOX_B, BOX_MIXED
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
     from pathlib import Path
 
 LEGACY_QIDS = [str(qid) for qid in range(16)]
@@ -64,29 +56,6 @@ def _stage_muxes(scheduler: OneQubitScheduler, qids: list[str]) -> list[set[int]
     return [stage.mux_ids for stage in scheduler.generate(qids=qids).stages]
 
 
-def _cr_scheduler(couplings: list[str], *, wiring: Path | None = None) -> CRScheduler:
-    scheduler = CRScheduler(
-        username="alice",
-        chip_id="chip-x",
-        wiring_config_path=wiring,
-        mux_mapping=MuxMapping.legacy(),
-    )
-    chip = MagicMock()
-    chip.topology_id = None
-    scheduler._chip = chip
-    qids = {qid for pair in couplings for qid in pair.split("-")}
-    # Increasing frequency with qubit ID: every listed control < target pair passes.
-    scheduler._qubit_models = {
-        qid: MagicMock(data={"qubit_frequency": {"value": 5.0 + int(qid) / 100}}) for qid in qids
-    }
-    scheduler._coupling_ids = couplings
-    return scheduler
-
-
-def _group_of(groups: list[list[tuple[str, str]]]) -> dict[str, int]:
-    return {f"{c}-{t}": index for index, group in enumerate(groups) for c, t in group}
-
-
 def test_qubit_conflicts_lift_to_the_muxes_of_targeted_qubits() -> None:
     qid_to_mux = {qid: int(qid) // 4 for qid in LEGACY_QIDS}
 
@@ -105,36 +74,6 @@ def test_box_map_keeps_only_box_tags() -> None:
     ir = WiringIR(mux_tags={0: {"A", "lab"}, 1: {"A", "B"}, 2: {"lab"}})
 
     assert wiring_ir_mux_box_map(ir) == {0: {BOX_A}, 1: {BOX_A, BOX_B}}
-
-
-def test_qubit_conflict_map_holds_only_conflicting_qubits() -> None:
-    ir = WiringIR(qubit_resources={"1": {"d"}, "6": {"d"}, "9": {"x"}})
-
-    assert build_qubit_conflict_map(ir, {"1": 0, "9": 2}) == {"1": {"6"}, "6": {"1"}}
-
-
-def test_qubit_conflict_map_counts_resources_a_mux_shares_with_a_qubit() -> None:
-    ir = WiringIR(mux_resources={0: {"shared-drive"}}, qubit_resources={"8": {"shared-drive"}})
-
-    conflicts = build_qubit_conflict_map(ir, {"0": 0, "1": 0, "8": 2, "9": 2})
-
-    assert conflicts["8"] == {"0", "1"}
-    assert "9" not in conflicts
-
-
-def test_cr_grouping_separates_pairs_with_conflicting_qubits() -> None:
-    pairs = ["0-1", "8-9", "12-13"]
-    qid_to_mux = {qid: int(qid) // 4 for pair in pairs for qid in pair.split("-")}
-
-    without = group_cr_pairs_by_conflict(pairs, qid_to_mux, {})
-    with_qubits = group_cr_pairs_by_conflict(
-        pairs, qid_to_mux, {}, qubit_conflict_map={"1": {"8"}, "8": {"1"}}
-    )
-
-    assert without == [pairs]
-    group_of = {pair: index for index, group in enumerate(with_qubits) for pair in group}
-    assert group_of["0-1"] != group_of["8-9"]
-    assert sorted(pair for group in with_qubits for pair in group) == sorted(pairs)
 
 
 def test_one_qubit_waves_follow_ir_mux_resources_and_box_tags(
@@ -199,84 +138,20 @@ def test_one_qubit_without_ir_keeps_a_single_unconstrained_wave(
     assert schedule.mux_box_map == {}
 
 
-def test_cr_honors_ir_mux_resources(ir_backend: type[IrBackend]) -> None:
-    ir_backend.wiring_ir = WiringIR(mux_resources={0: {"ro:X"}, 1: {"ro:X"}})
-    scheduler = _cr_scheduler(["0-1", "4-5", "8-9", "12-13"])
-
-    schedule = scheduler.generate()
-    plugin = scheduler.generate_with_plugins()
-
-    assert schedule._mux_conflict_map == {0: {1}, 1: {0}}
-    assert schedule._qid_to_mux == {qid: int(qid) // 4 for qid in ["0", "1", "4", "5"]} | {
-        qid: int(qid) // 4 for qid in ["8", "9", "12", "13"]
-    }
-    for groups in (schedule.parallel_groups, plugin.parallel_groups):
-        group_of = _group_of(groups)
-        assert set(group_of) == {"0-1", "4-5", "8-9", "12-13"}
-        assert group_of["0-1"] != group_of["4-5"]
-    assert ir_backend.ir_loads == 1
-
-
-def test_cr_honors_ir_qubit_resources(ir_backend: type[IrBackend]) -> None:
-    ir_backend.wiring_ir = WiringIR(qubit_resources={"1": {"drive:d0"}, "8": {"drive:d0"}})
-    scheduler = _cr_scheduler(["0-1", "8-9", "12-13"])
-
-    for result in (
-        scheduler.generate(),
-        scheduler.generate_with_plugins(),
-        scheduler.schedule_pairs([("0", "1"), ("8", "9"), ("12", "13")]),
-    ):
-        group_of = _group_of(result.parallel_groups)
-        assert set(group_of) == {"0-1", "8-9", "12-13"}
-        assert group_of["0-1"] != group_of["8-9"]
-        assert result._mux_conflict_map == {}
-
-
-def test_cr_honors_a_resource_shared_by_a_mux_and_a_qubit(ir_backend: type[IrBackend]) -> None:
-    ir_backend.wiring_ir = WiringIR(
-        mux_resources={0: {"shared-drive"}}, qubit_resources={"8": {"shared-drive"}}
-    )
-    scheduler = _cr_scheduler(["0-1", "8-9", "12-13"])
-
-    for result in (
-        scheduler.generate(),
-        scheduler.generate_with_plugins(),
-        scheduler.schedule_pairs([("0", "1"), ("8", "9"), ("12", "13")]),
-    ):
-        group_of = _group_of(result.parallel_groups)
-        assert set(group_of) == {"0-1", "8-9", "12-13"}
-        assert group_of["0-1"] != group_of["8-9"]
-        assert group_of["0-1"] == group_of["12-13"]
-
-
-@pytest.mark.parametrize("make", ["one_qubit", "cr"])
 def test_failed_ir_load_propagates_and_is_retried(
-    ir_backend: type[IrBackend], monkeypatch: pytest.MonkeyPatch, make: str
+    ir_backend: type[IrBackend], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def broken(cls: type[IrBackend], chip_id: str) -> WiringIR | None:
         cls.ir_loads += 1
         raise FileNotFoundError("platform not found")
 
     monkeypatch.setattr(ir_backend, "load_wiring_ir", classmethod(broken))
-    run: Callable[[], object]
-    if make == "one_qubit":
-        run = partial(OneQubitScheduler(chip_id="chip-x").generate, qids=["0", "4"])
-    else:
-        run = _cr_scheduler(["0-1", "4-5"]).generate
+    run = partial(OneQubitScheduler(chip_id="chip-x").generate, qids=["0", "4"])
 
     for _ in range(2):
         with pytest.raises(FileNotFoundError, match="platform not found"):
             run()
     assert ir_backend.ir_loads == 2
-
-
-def test_cr_without_ir_runs_all_intra_mux_pairs_together(ir_backend: type[IrBackend]) -> None:
-    ir_backend.wiring_ir = None
-
-    schedule = _cr_scheduler(["0-1", "4-5", "8-9"]).generate()
-
-    assert sorted(schedule.parallel_groups[0]) == [("0", "1"), ("4", "5"), ("8", "9")]
-    assert schedule._mux_conflict_map == {}
 
 
 WIRING_YAML = (
@@ -295,17 +170,9 @@ def test_wiring_yaml_schedules_never_consult_the_ir(
     wiring = tmp_path / "wiring.yaml"
     wiring.write_text(WIRING_YAML)
     ir_backend.wiring_ir = WiringIR(qubit_resources={"0": {"x"}, "8": {"x"}})
-    couplings = ["0-1", "4-5", "8-9", "12-13"]
-
     one_qubit = OneQubitScheduler(chip_id="chip-x", wiring_config_path=wiring)
-    cr = _cr_scheduler(couplings, wiring=wiring).generate()
 
     # Module sharing on the rows: MUX 0-1 (Q73A) and 0-3 (R21B).
     assert _stage_muxes(one_qubit, LEGACY_QIDS) == [{1, 3}, {0, 2}]
     assert one_qubit.generate(qids=LEGACY_QIDS).metadata["wired"] is True
-    assert cr._mux_conflict_map == {0: {1, 3}, 1: {0}, 3: {0}}
-    group_of = _group_of(cr.parallel_groups)
-    assert group_of["0-1"] == group_of["8-9"]
-    assert group_of["0-1"] != group_of["4-5"]
-    assert group_of["0-1"] != group_of["12-13"]
     assert ir_backend.ir_loads == 0

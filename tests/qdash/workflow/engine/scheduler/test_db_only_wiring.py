@@ -10,14 +10,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
-from unittest.mock import MagicMock
 
 import pytest
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import BackendCapability, BaseBackend, WiringCapability
-from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
 from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
 from qdash.workflow.engine.scheduler.one_qubit.types import BOX_MIXED, BOX_STANDALONE
 from qdash.workflow.engine.scheduler.wiring import (
@@ -247,89 +245,6 @@ def test_mux_targets_on_a_wired_backend_report_wired(tmp_path: Path) -> None:
     assert scheduler.generate(qids=["20"]).metadata["wired"] is False
 
 
-# ------------------------------------------------------------------- CR pairs
-
-
-def _cr_scheduler(
-    mapping: MuxMapping, couplings: list[str], wiring_config_path: Path | None = None
-) -> CRScheduler:
-    scheduler = CRScheduler(
-        username="alice",
-        chip_id="chip-x",
-        wiring_config_path=wiring_config_path,
-        mux_mapping=mapping,
-    )
-    chip = MagicMock()
-    chip.topology_id = None
-    scheduler._chip = chip
-    qids = sorted({qid for pair in couplings for qid in pair.split("-")}, key=int)
-    # Increasing frequency with qubit ID: every listed control < target pair passes.
-    scheduler._qubit_models = {
-        qid: MagicMock(data={"qubit_frequency": {"value": 5.0 + int(qid) / 100}}) for qid in qids
-    }
-    scheduler._coupling_ids = couplings
-    return scheduler
-
-
-def _pair_set(groups: list[list[tuple[str, str]]]) -> set[str]:
-    return {f"{control}-{target}" for group in groups for control, target in group}
-
-
-LEGACY_COUPLINGS = ["0-1", "4-5", "12-13", "2-8", "6-9"]
-
-
-@pytest.mark.usefixtures("db_only")
-def test_cr_generate_schedules_every_pair_without_cross_mux_conflicts() -> None:
-    schedule = _cr_scheduler(MuxMapping.legacy(), LEGACY_COUPLINGS).generate()
-
-    assert _pair_set(schedule.parallel_groups) == set(LEGACY_COUPLINGS)
-    assert schedule._mux_conflict_map == {}
-    assert schedule._qid_to_mux == {
-        qid: int(qid) // 4 for pair in LEGACY_COUPLINGS for qid in pair.split("-")
-    }
-    # Intra-MUX pairs on distinct MUXes share one group; inter-MUX pairs follow.
-    assert sorted(schedule.parallel_groups[0]) == [("0", "1"), ("12", "13"), ("4", "5")]
-    assert schedule.metadata["fast_pairs"] == 3
-    assert schedule.metadata["slow_pairs"] == 2
-    assert schedule.metadata["scheduled_pairs"] == len(LEGACY_COUPLINGS)
-    assert schedule.filtering_stats["mux_filtered_out"] == 0
-
-
-@pytest.mark.usefixtures("db_only")
-def test_cr_pairs_sharing_a_mux_or_qubit_still_run_apart() -> None:
-    schedule = _cr_scheduler(MuxMapping.legacy(), ["0-1", "2-3", "1-5"]).schedule_pairs(
-        [("0", "1"), ("2", "3"), ("1", "5")]
-    )
-
-    group_of = {
-        f"{c}-{t}": index for index, group in enumerate(schedule.parallel_groups) for c, t in group
-    }
-    assert set(group_of) == {"0-1", "2-3", "1-5"}
-    assert group_of["0-1"] != group_of["2-3"]  # same MUX 0
-    assert group_of["0-1"] != group_of["1-5"]  # shared qubit 1
-
-
-@pytest.mark.usefixtures("db_only")
-def test_cr_topology_schedule_keeps_standalone_pairs_and_drops_unknown_qubits() -> None:
-    couplings = ["0-17", "3-12", "1-6", "5-20", "2-99"]
-    scheduler = _cr_scheduler(_topology(), couplings)
-
-    schedule = scheduler.generate()
-    selected = scheduler.schedule_pairs([("0", "17"), ("3", "12"), ("1", "6")])
-    plugin = scheduler.generate_with_plugins()
-
-    assert _pair_set(schedule.parallel_groups) == {"0-17", "3-12", "1-6", "5-20"}
-    assert schedule._mux_conflict_map == {}
-    assert schedule.metadata["fast_pairs"] == 2
-    groups = [sorted(f"{c}-{t}" for c, t in group) for group in schedule.parallel_groups]
-    assert ["1-6"] in groups
-    assert ["5-20"] in groups
-    assert _pair_set(selected.parallel_groups) == {"0-17", "3-12", "1-6"}
-    assert _pair_set(plugin.parallel_groups) == {"0-17", "3-12", "1-6", "5-20"}
-    with pytest.raises(ValueError, match="missing from the wiring"):
-        scheduler.schedule_pairs([("2", "99")])
-
-
 # --------------------------------------------------- missing files still fail
 
 
@@ -338,12 +253,8 @@ def _one_qubit(path: Path | None) -> Callable[[], object]:
     return lambda: scheduler.generate(qids=["0", "1"])
 
 
-def _cr(path: Path | None) -> Callable[[], object]:
-    return _cr_scheduler(MuxMapping.legacy(), ["0-1"], wiring_config_path=path).generate
-
-
 @pytest.mark.usefixtures("db_only")
-@pytest.mark.parametrize("make", [_one_qubit, _cr], ids=["one_qubit", "cr"])
+@pytest.mark.parametrize("make", [_one_qubit], ids=["one_qubit"])
 def test_explicit_missing_wiring_file_raises_even_on_a_db_only_backend(
     tmp_path: Path, make: Callable[[Path | None], Callable[[], object]]
 ) -> None:
@@ -353,7 +264,7 @@ def test_explicit_missing_wiring_file_raises_even_on_a_db_only_backend(
         run()
 
 
-@pytest.mark.parametrize("make", [_one_qubit, _cr], ids=["one_qubit", "cr"])
+@pytest.mark.parametrize("make", [_one_qubit], ids=["one_qubit"])
 def test_backend_declared_missing_wiring_file_raises(
     declares_missing_file: Path, make: Callable[[Path | None], Callable[[], object]]
 ) -> None:

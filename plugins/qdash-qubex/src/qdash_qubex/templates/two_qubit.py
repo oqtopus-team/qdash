@@ -1,7 +1,8 @@
 """Two-qubit calibration with auto-generated schedule from candidate qubits.
 
-This template takes a list of candidate qubit IDs and automatically generates
-an optimal CR schedule using CRScheduler, then executes 2-qubit calibration.
+This template takes a list of candidate qubit IDs; the ``qubex-cr`` target planner
+selects and orients the CR pairs among them, and Workflow Core V2 schedules and runs
+the 2-qubit calibration on them.
 
 The CR direction is determined by the checkerboard pattern:
 - Forward (inverse=False, default): Control qubit has lower design frequency
@@ -33,7 +34,6 @@ from typing import Any
 
 from qdash.calibration import (
     ExecutionStep,
-    GenerateCRSchedule,
     QubitTargets,
     TaskCall,
     TwoQubit,
@@ -176,23 +176,19 @@ def two_qubit(
     # Define Pipeline Steps
     # =========================================================================
 
-    # GenerateCRSchedule picks and groups the pairs at run time. To calibrate
+    # The qubex-cr planner picks and orients the pairs at run time. To calibrate
     # selected directed pairs, use the 2Q Automatic Pairs template; to write
     # the rounds yourself, use the 2Q Manual Rounds template.
     steps: list[ExecutionStep] = [
-        # Generate CR schedule from candidate qubits with explicit direction
-        GenerateCRSchedule(
+        TwoQubit(
+            # A custom task list runs under the default "two_qubit" step_id.
+            step_id=None if tasks is not None else "two_qubit_calibration",
+            tasks=tasks if tasks is not None else TWO_QUBIT_TASKS,
+            scheduler="qubex-cr",
+            scheduler_options={"inverse": inverse},
             max_parallel_ops=max_parallel_ops,
-            inverse=inverse,
-        ),
+        )
     ]
-
-    if tasks is not None:
-        # A custom task list runs under the default "two_qubit" step_id.
-        steps.append(TwoQubit(tasks=tasks))
-    else:
-        # Full 2Q calibration
-        steps.append(TwoQubit(step_id="two_qubit_calibration", tasks=TWO_QUBIT_TASKS))
 
     # =========================================================================
     # Execute Pipeline

@@ -40,24 +40,26 @@ def _scheduled_coupling_ids(
     mux_mapping: MuxMapping | None,
     backend_name: str | None,
 ) -> list[str]:
-    """Coupling IDs that the CR scheduler finds among ``qids``.
+    """Coupling IDs the backend's two-qubit TargetPlanner selects among ``qids``.
 
-    This returns every schedulable pair; steps filter them later. The wiring
-    comes from ``backend_name``, or the default backend if None.
+    This returns every pair the planner selects; steps filter them later. The planner is
+    the default of ``backend_name``, or of the default backend if None (``qubex-cr`` for
+    Qubex); see :func:`qdash.workflow.service._internal.pair_planning.plan_pairs`.
     """
-    from qdash.workflow.engine import CRScheduler
+    from qdash.workflow.service._internal.pair_planning import plan_pairs
 
-    scheduler = CRScheduler(
-        username="",  # Not needed for pair generation
+    plan = plan_pairs(
         chip_id=chip_id,
         project_id=project_id,
-        mux_mapping=mux_mapping,
         backend_name=backend_name,
+        mux_mapping=(
+            mux_mapping
+            if mux_mapping is not None
+            else resolve_chip_mux_mapping(project_id, chip_id)
+        ),
+        candidates=qids,
     )
-    schedule = scheduler.generate(candidate_qubits=qids, max_parallel_ops=100)
-    return [
-        f"{control}-{target}" for group in schedule.parallel_groups for control, target in group
-    ]
+    return list(plan.selected_targets)
 
 
 @dataclass

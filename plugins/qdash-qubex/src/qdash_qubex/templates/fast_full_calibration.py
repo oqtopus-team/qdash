@@ -11,8 +11,8 @@ Execution flow:
     4. ConfigureAll: Push the current configuration again before fine-tuning
     5. OneQubit (one_qubit_fine_tune): Pulse/readout/RB/X90 IRB tune without T1/T2 averages
     6. FilterByMetric: Filter by the X90 IRB gate fidelity threshold
-    7. GenerateCRSchedule: Generate 2Q execution schedule
-    8. TwoQubit (two_qubit_calibration): 2Q coupling calibration
+    7. TwoQubit (two_qubit_calibration): 2Q coupling calibration on the pairs the
+       ``qubex-cr`` planner selects among the remaining qubits
 
 Example:
     fast_full_calibration(
@@ -28,7 +28,6 @@ from qdash.calibration import (
     ConfigureAll,
     FilterByMetric,
     FilterByStatus,
-    GenerateCRSchedule,
     MuxTargets,
     OneQubit,
     TaskCall,
@@ -188,8 +187,13 @@ def fast_full_calibration(
             metric="x90_gate_fidelity",
             threshold=fidelity_threshold,
         ),
-        GenerateCRSchedule(max_parallel_ops=max_parallel_ops, inverse=inverse),
-        TwoQubit(step_id="two_qubit_calibration", tasks=FAST_2Q_TASKS),
+        TwoQubit(
+            step_id="two_qubit_calibration",
+            tasks=FAST_2Q_TASKS,
+            scheduler="qubex-cr",
+            scheduler_options={"inverse": inverse},
+            max_parallel_ops=max_parallel_ops,
+        ),
     ]
 
     context = resolve_calib_context(username, chip_id, project_id=project_id)

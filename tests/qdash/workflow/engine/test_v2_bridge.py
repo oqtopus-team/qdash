@@ -55,6 +55,7 @@ from qdash.workflow.engine.v2_bridge import (
     HistoryTaskResultProvider,
     SessionFingerprint,
     V2ExecutionSession,
+    validate_plan,
 )
 from qdash.workflow.v2 import (
     BatchPolicy,
@@ -1381,17 +1382,38 @@ def test_b5_an_update_made_during_a_run_is_read_before_the_next_batch(tmp_path: 
     assert freq is not None and freq.value == 9.0 and freq.source_op_id == "database"
 
 
-def test_b6_a_publishing_op_writing_another_target_is_refused(tmp_path: Path):
+def test_b6_a_coupling_task_publishes_every_output_on_the_coupling(tmp_path: Path):
+    """A coupling task's outputs are stored on the coupling, its control-role output too,
+    as V1's ResultSaver stores them; the plan and the database agree."""
     backend = Recording()
-    running, _ = session(calibration(coupling=True, q0=5.0, q1=4.0), tmp_path, backend=backend)
-    with pytest.raises(ValueError, match=r"would publish to \['0'\]"):
-        running.run(plan_of(("cr", ["0-1"], [TaskCall("CheckCR")])), execution_record=execution())
-    assert runs(backend) == []
-    measured = running.run(
-        plan_of(("cr", ["0-1"], [TaskCall("CheckCR", update_params=False)])),
-        execution_record=execution("2"),
+    store = calibration(coupling=True, q0=5.0, q1=4.0)
+    running, _ = session(store, tmp_path, backend=backend)
+    plan = plan_of(("cr", ["0-1"], [TaskCall("CheckCR")]))
+    [op] = plan.ops
+    assert op.update_params and op.writes == {("0-1", "cr_amplitude"), ("0-1", "control_shift")}
+
+    summary = running.run(plan, execution_record=execution())
+
+    assert summary.status_counts == {"succeeded": 1}
+    on_coupling = stored(store, "0-1", "coupling")
+    assert on_coupling["cr_amplitude"]["value"] == 1.0
+    assert on_coupling["control_shift"]["value"] == 0.5
+    assert "control_shift" not in stored(store, "0")
+    assert running.store.current(("0-1", "control_shift")) is not None
+
+
+def test_b6_a_plan_publishing_to_another_target_is_still_refused():
+    """A plan not built from the task's outputs may not publish off its target."""
+    plan = plan_of(("cr", ["0-1"], [TaskCall("CheckCR")]))
+    [op] = plan.ops
+    moved = replace(
+        op,
+        writes=frozenset({("0", "control_shift")}),
+        optional_writes=frozenset(),
+        output_writes=(),
     )
-    assert measured.status_counts == {"succeeded": 1}
+    with pytest.raises(ValueError, match=r"would publish to \['0'\]"):
+        validate_plan(replace(plan, ops=(moved,)), TASKS)
 
 
 def test_i1_concurrent_batches_merge_only_their_own_results(tmp_path: Path):

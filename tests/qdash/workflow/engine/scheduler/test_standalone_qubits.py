@@ -9,17 +9,11 @@ work.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
-from unittest.mock import MagicMock
 
 import pytest
 import yaml
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
-from qdash.workflow.engine.scheduler.cr.utils import (
-    group_cr_pairs_by_conflict,
-    split_fast_slow_pairs,
-)
 from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
 from qdash.workflow.engine.scheduler.one_qubit.types import BOX_STANDALONE
 
@@ -148,121 +142,6 @@ def test_spectroscopy_batches_isolate_standalone_qubits(tmp_path: Path, mode: st
     assert sorted(mux_qids, key=int) == ["12", "17"]
     indices = [step.step_index for step in schedule.steps]
     assert len(set(indices)) == len(indices)
-
-
-# ------------------------------------------------------------------- CR pairs
-
-
-def test_two_standalone_qubits_are_not_the_same_mux() -> None:
-    qid_to_mux = {"0": 9, "17": 9}
-
-    fast, slow = split_fast_slow_pairs(["0-17", "1-6", "0-6"], qid_to_mux)
-
-    # None == None must not make the standalone pair intra-MUX.
-    assert fast == ["0-17"]
-    assert slow == ["1-6", "0-6"]
-
-
-def test_pairs_with_standalone_qubits_never_share_a_group() -> None:
-    qid_to_mux = {"0": 9, "17": 9, "12": 4, "3": 4}
-
-    groups = group_cr_pairs_by_conflict(["0-17", "12-3", "1-6", "20-5"], qid_to_mux, {})
-
-    together = next(group for group in groups if "0-17" in group)
-    assert "12-3" in together
-    assert [group for group in groups if "1-6" in group] == [["1-6"]]
-    assert [group for group in groups if "20-5" in group] == [["20-5"]]
-
-
-def _cr_scheduler(
-    tmp_path: Path, mapping: MuxMapping, couplings: list[str], *, wiring: bool = True
-) -> CRScheduler:
-    path = tmp_path / "wiring.yaml"
-    if wiring:
-        path.write_text(yaml.safe_dump({"chip-x": _wiring()}))
-    scheduler = CRScheduler(
-        username="alice",
-        chip_id="chip-x",
-        wiring_config_path=str(path),
-        mux_mapping=mapping,
-    )
-    chip = MagicMock()
-    chip.topology_id = None
-    scheduler._chip = chip
-    qids = sorted({qid for pair in couplings for qid in pair.split("-")}, key=int)
-    # Increasing frequency with qubit ID: every listed control < target pair passes.
-    scheduler._qubit_models = {
-        qid: MagicMock(data={"qubit_frequency": {"value": 5.0 + int(qid) / 100}}) for qid in qids
-    }
-    scheduler._load_coupling_ids = lambda: couplings
-    return scheduler
-
-
-def test_cr_schedule_keeps_standalone_pairs_one_per_group(tmp_path: Path) -> None:
-    couplings = ["0-17", "3-12", "1-6", "5-20", "2-99"]
-    mapping = _mapping()
-
-    schedule = _cr_scheduler(tmp_path, mapping, couplings).generate()
-
-    groups = [sorted(f"{c}-{t}" for c, t in group) for group in schedule.parallel_groups]
-    assert ["1-6"] in groups
-    assert ["5-20"] in groups
-    scheduled = {pair for group in groups for pair in group}
-    # 99 is not a known qubit, so its pair is filtered; the others are kept.
-    assert scheduled == {"0-17", "3-12", "1-6", "5-20"}
-    assert schedule.metadata["fast_pairs"] == 2
-
-
-def test_cr_schedule_without_any_mux_needs_no_wiring(tmp_path: Path) -> None:
-    mapping = MuxMapping.from_groups({}, known_qids=["0", "1", "2", "3"])
-
-    schedule = _cr_scheduler(tmp_path, mapping, ["0-1", "2-3"], wiring=False).generate()
-
-    assert sorted(schedule.parallel_groups) == [[("0", "1")], [("2", "3")]]
-    assert schedule.metadata["fast_pairs"] == 0
-
-
-def test_selected_pairs_use_the_topology_and_keep_standalone_pairs(tmp_path: Path) -> None:
-    couplings = ["0-17", "3-12", "1-6", "5-20", "2-99"]
-    scheduler = _cr_scheduler(tmp_path, _mapping(), couplings)
-
-    schedule = scheduler.schedule_pairs([("0", "17"), ("3", "12"), ("1", "6"), ("5", "20")])
-
-    groups = [sorted(f"{c}-{t}" for c, t in group) for group in schedule.parallel_groups]
-    # Topology MUX members are intra-MUX (0 and 17 are both in MUX 9, not qid // 4).
-    assert schedule.metadata["fast_pairs"] == 2
-    assert ["1-6"] in groups
-    assert ["5-20"] in groups
-    with pytest.raises(ValueError, match="missing from the wiring"):
-        scheduler.schedule_pairs([("2", "99")])
-
-
-def test_selected_pairs_without_any_mux_need_no_wiring(tmp_path: Path) -> None:
-    mapping = MuxMapping.from_groups({}, known_qids=["0", "1", "2", "3"])
-    scheduler = _cr_scheduler(tmp_path, mapping, ["0-1", "2-3"], wiring=False)
-
-    schedule = scheduler.schedule_pairs([("0", "1"), ("2", "3")])
-
-    assert sorted(schedule.parallel_groups) == [[("0", "1")], [("2", "3")]]
-
-
-@pytest.mark.parametrize("custom_filters", [False, True])
-def test_plugin_schedule_drops_pairs_outside_the_topology(
-    tmp_path: Path, custom_filters: bool
-) -> None:
-    """Default and custom filter lists never schedule a qubit the topology does not define."""
-    from qdash.workflow.engine.scheduler.cr.plugins import FrequencyDirectionalityFilter
-
-    couplings = ["0-17", "1-6", "2-99"]
-    scheduler = _cr_scheduler(tmp_path, _mapping(), couplings)
-    filters = [FrequencyDirectionalityFilter(use_design_based=False)] if custom_filters else None
-
-    schedule = scheduler.generate_with_plugins(filters=filters)
-
-    scheduled = {f"{c}-{t}" for group in schedule.parallel_groups for c, t in group}
-    # 99 is neither a wired MUX member nor a standalone qubit: never scheduled as "slow".
-    assert scheduled == {"0-17", "1-6"}
-    assert schedule.filtering_stats["mux_filtered_out"] == 1
 
 
 def test_targeted_mux_without_a_wiring_row_is_rejected(tmp_path: Path) -> None:

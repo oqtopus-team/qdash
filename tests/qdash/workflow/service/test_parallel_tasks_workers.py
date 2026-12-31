@@ -86,7 +86,6 @@ def _call(runner_name: str, targets: list[Any]) -> Any:
 
 _RUNNERS = [
     ("run_qubit_calibrations_parallel", "0"),
-    ("run_coupling_calibrations_parallel", "0-1"),
     ("run_mux_calibrations_parallel", ["0", "1", "2", "3"]),
     ("run_mux_chunks_parallel", [["0", "1"], ["4", "5"]]),
 ]
@@ -260,7 +259,7 @@ def test_persistent_cluster_is_reused_across_calls(shared: _Recorded) -> None:
     with dask_runner.persistent_dask_cluster():
         _call("run_qubit_calibrations_parallel", ["0", "1"])
         _call("run_mux_calibrations_parallel", [["0", "1", "2", "3"]] * 5)
-        _call("run_coupling_calibrations_parallel", ["0-1"] * 20)
+        _call("run_qubit_calibrations_parallel", ["2"] * 20)
         [cluster] = shared.clusters
         assert not cluster.closed
 
@@ -358,14 +357,14 @@ def test_scope_without_dask_is_a_no_op(monkeypatch: pytest.MonkeyPatch, shared: 
 def test_calibration_session_run_shares_one_cluster(
     monkeypatch: pytest.MonkeyPatch, shared: _Recorded
 ) -> None:
-    def run_calibration_with_runtime(*_: Any) -> tuple[dict[str, Any], Any]:
+    def run_spec_calibration_with_runtime(*_: Any) -> tuple[dict[str, Any], Any]:
         _call("run_qubit_calibrations_parallel", ["0", "1"])
         _call("run_qubit_calibrations_parallel", ["2"])
         return {}, SimpleNamespace(run_identity={}, run_execution_ids=[])
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runs.run_calibration_with_runtime",
-        run_calibration_with_runtime,
+        "qdash.workflow.service._internal.runs.run_spec_calibration_with_runtime",
+        run_spec_calibration_with_runtime,
     )
     monkeypatch.setattr(
         "qdash.workflow.service._internal.runs.load_flow_default_run_parameters",

@@ -55,7 +55,7 @@ from qdash.workflow.v2.policy import Context
 from qdash.workflow.v2.state import DependencyTracker, ParamStore
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
     from qdash.workflow.v2.policy import Policy
 
@@ -83,6 +83,30 @@ _HELD_REFUSALS = frozenset({"busy", "mode", "capacity"})
 """Refusals a held resource causes: they last until that resource is released."""
 """Holder used to check claims for a batch not admitted yet; never generated."""
 _EPS = 1e-9
+_STEP_CAP = "step-cap:"
+"""Prefix of the internal ``count`` resource that caps how many ops of one step run at
+once (see :func:`_step_cap_resources`)."""
+
+
+def _step_cap_resources(step_ids: Iterable[str], taken: Collection[str]) -> dict[str, str]:
+    """An internal resource name for each step, none of them in ``taken``.
+
+    ``taken`` holds every name a physical or host resource may have. A name that is already
+    one (a wiring resource called ``step-cap:cr``, say) gets a ``#n`` suffix instead, so a
+    step cap never takes over a hardware resource, nor a hardware resource a step cap.
+    """
+    names: dict[str, str] = {}
+    used = set(taken)
+    for step_id in step_ids:
+        name, suffix = f"{_STEP_CAP}{step_id}", 1
+        while name in used:
+            suffix += 1
+            name = f"{_STEP_CAP}{step_id}#{suffix}"
+        used.add(name)
+        names[step_id] = name
+    return names
+
+
 _BATCH_BOUND = frozenset(
     {"batch_full", "in_flight_cap", "incompatible", "not_fusable", "same_qubit", "stale_input"}
 )
@@ -450,7 +474,12 @@ class Engine:
     can start (see :meth:`_mode_phases`).
 
     ``max_in_flight_ops`` caps how many ops run at once, over every running batch: a
-    proposal larger than the room left starts as far as it fits.
+    proposal larger than the room left starts as far as it fits. ``step_caps`` caps how many
+    ops of one step run at once, by step ID: each op of a capped step claims one of the
+    step's internal ``count`` resource, so the cap holds over every batch while the step
+    shares the plan, and its dependencies, with the steps around it. That resource is named
+    apart from every device and profile resource, so a cap never replaces, nor is replaced
+    by, a hardware resource: the op claims both.
     """
 
     def __init__(
@@ -464,9 +493,14 @@ class Engine:
         max_events: int | None = None,
         serial_modes: bool = False,
         max_in_flight_ops: int | None = None,
+        step_caps: Mapping[str, int] | None = None,
     ) -> None:
         check_limit("max_in_flight_ops", max_in_flight_ops)
+        caps = dict(step_caps or {})
+        for step_id, cap in caps.items():
+            check_limit(f"step {step_id!r} cap", cap)
         self.max_in_flight_ops = max_in_flight_ops
+        self.step_caps = caps
         self.device = device
         self.profile = profile
         self.store = store if store is not None else ParamStore()
@@ -476,7 +510,18 @@ class Engine:
         self.last_mode: str | None = None
         """The mode of the batch admitted last."""
         self.events = EventLog(max_events=max_events)
-        self.tracker = ResourceTracker({**device.resources, **profile.resource_specs()})
+        physical = {**device.resources, **profile.resource_specs()}
+        taken = {
+            *physical,
+            CHIP_SCOPE,
+            *(claim.resource for claims in device.wiring.values() for claim in claims),
+        }
+        self._step_cap_names = _step_cap_resources(caps, taken)
+        capped = {
+            name: ResourceSpec(name, "count", caps[step_id])
+            for step_id, name in self._step_cap_names.items()
+        }
+        self.tracker = ResourceTracker({**physical, **capped})
         self.active = ActiveSet()
         self.busy_s: dict[str, float] = {}
         self.revision = 0
@@ -591,9 +636,19 @@ class Engine:
 
     def _info(self, op: TaskRun) -> _OpInfo:
         device_claims = self.device.op_claims(op)
+        host_claims = tuple(self.profile.host_claims(op))
+        internal = set(self._step_cap_names.values())
+        clashing = sorted(
+            claim.resource for claim in (*device_claims, *host_claims) if claim.resource in internal
+        )
+        if clashing:
+            # Only a claim made up after the engine named its caps can get here.
+            raise ValueError(f"op {op.op_id!r} claims {clashing}, which name step caps")
+        cap_name = self._step_cap_names.get(op.step_id)
+        step_claims = (Claim(cap_name, 1.0),) if cap_name is not None and not op.is_barrier else ()
         claims: list[Claim] = []
         for raw in sorted(
-            (*device_claims, *self.profile.host_claims(op)),
+            (*device_claims, *host_claims, *step_claims),
             key=lambda c: (c.resource, c.mode or "", c.amount),
         ):
             unbound = raw.mode is None and self.tracker.spec(raw.resource).kind == "mode"

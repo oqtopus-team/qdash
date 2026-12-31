@@ -7,13 +7,11 @@ Tasks:
     calibrate_mux_chunk: Execute tasks for a chunk of MUXes in one worker session
     calibrate_mux_qubits_in_session: The same, in the owner session of this process
     calibrate_single_qubit: Execute tasks for a single qubit
-    execute_coupling_pair: Execute tasks for a single coupling pair
 
 Multiprocess parallel runners, each task in its own process (see :mod:`.dask_runner`):
     - run_mux_calibrations_parallel: Run multiple MUX groups in parallel processes
     - run_mux_chunks_parallel: Run chunks of MUX groups in parallel processes
     - run_qubit_calibrations_parallel: Run multiple qubits in parallel processes
-    - run_coupling_calibrations_parallel: Run multiple coupling pairs in parallel processes
 
 Every runner takes the step's normalized calls as one ``StepCalls`` plan and
 returns, per target, the ordered call results of :mod:`.call_results`; MUX-level
@@ -47,7 +45,6 @@ from qdash.workflow.service._internal.execution.dask_runner import (
     run_dask_flow,
 )
 from qdash.workflow.service._internal.execution.mux_execution import (
-    execute_coupling_pair_with_session,
     execute_mux_chunk_with_session,
     execute_mux_qubits_with_session,
     execute_single_qubit_with_session,
@@ -139,14 +136,6 @@ def _single_qubit_task_run_name() -> str:
 
     qid = task_run.parameters.get("qid", "?")
     return f"qubit-{qid}"
-
-
-def _coupling_task_run_name() -> str:
-    """Generate dynamic task name for coupling pair calibration tasks."""
-    from prefect.runtime import task_run
-
-    coupling_qid = task_run.parameters.get("coupling_qid", "?-?")
-    return f"coupling-{coupling_qid}"
 
 
 @task(task_run_name=_mux_task_run_name, log_prints=True)
@@ -256,32 +245,6 @@ def calibrate_single_qubit(
     return qid, result
 
 
-@task(task_run_name=_coupling_task_run_name, log_prints=True)
-def execute_coupling_pair(
-    coupling_qid: str,
-    plan: StepCalls,
-    worker: WorkerSpec,
-) -> tuple[str, TargetCallSummaryDict]:
-    """Execute a step's calls for a single coupling pair.
-
-    Args:
-        coupling_qid: Coupling ID (e.g., "0-1")
-        plan: The step's calls and failure policy
-        worker: The owner's ``WorkerSpec``; the calls run in a worker session borrowed from it
-
-    Returns:
-        Tuple of (coupling_qid, ordered call results)
-    """
-    result = _run_in_task_session(
-        worker,
-        coupling_qid.split("-"),
-        lambda session, logger: execute_coupling_pair_with_session(
-            session, coupling_qid, plan, logger
-        ),
-    )
-    return coupling_qid, result
-
-
 def _run_mux_parallel_flow(
     mux_groups: list[list[str]],
     plan: StepCalls,
@@ -359,20 +322,6 @@ def _run_qubit_parallel_flow(
     return gather_subprocess_results(logger, "qubit", (dict([f.result()]) for f in futures))
 
 
-def _run_coupling_parallel_flow(
-    coupling_qids: list[str],
-    plan: StepCalls,
-    worker: WorkerSpec,
-) -> TargetResultsMap:
-    logger = get_run_logger()
-    logger.info("Running %s coupling pairs in parallel processes", len(coupling_qids))
-    futures = [
-        execute_coupling_pair.submit(coupling_qid=cqid, plan=plan, worker=worker)
-        for cqid in coupling_qids
-    ]
-    return gather_subprocess_results(logger, "coupling", (dict([f.result()]) for f in futures))
-
-
 def run_mux_calibrations_parallel(
     mux_groups: list[list[str]],
     plan: StepCalls,
@@ -439,26 +388,3 @@ def run_qubit_calibrations_parallel(
         Dictionary mapping qid to results
     """
     return run_dask_flow(_run_qubit_parallel_flow, len(qids), qids, plan, worker)
-
-
-def run_coupling_calibrations_parallel(
-    coupling_qids: list[str],
-    plan: StepCalls,
-    worker: WorkerSpec,
-) -> TargetResultsMap:
-    """Run multiple coupling pair calibrations in parallel using separate processes.
-
-    Each coupling pair runs in its own process with isolated memory space,
-    avoiding qubex's global state issues.
-
-    Args:
-        coupling_qids: List of coupling IDs (e.g., ["0-1", "2-3"])
-        plan: The step's calls and failure policy
-        worker: The owner's ``WorkerSpec`` that every worker session inherits
-
-    Returns:
-        Dictionary mapping coupling_qid to results
-    """
-    return run_dask_flow(
-        _run_coupling_parallel_flow, len(coupling_qids), coupling_qids, plan, worker
-    )

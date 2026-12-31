@@ -2,17 +2,19 @@
 
 Package map
 -----------
-- :mod:`.one_qubit`: ``OneQubitScheduler``, box-aware stages, rounds, and MUX batches
-- :mod:`.cr`: ``CRScheduler``, conflict-free groups of two-qubit (Cross-Resonance) pairs, and
-  its filter and strategy plugins
+- :mod:`.one_qubit`: ``OneQubitScheduler``, box-aware stages, rounds, and MUX batches, for the
+  one-qubit steps the step runtime runs (MUX-level bring-up, ``parallel_batch``,
+  ``simultaneous_spectroscopy``)
 - :mod:`.registry`: resolves the scheduler plugin that plans rounds from a backend's
-  hardware-neutral ``WiringIR``: an explicit plugin name, then the backend's default, then the
-  generic ``ResourceConflict*`` scheduler of ``qdash.plugin_sdk``
-- :mod:`.wiring`: loads the wiring configuration both schedulers read, and builds the
+  hardware-neutral ``WiringIR`` (an explicit plugin name, then the backend's default, then the
+  generic ``ResourceConflict*`` scheduler of ``qdash.plugin_sdk``), and the
+  ``TargetPlanner`` that selects a Workflow Core V2 step's targets
+- :mod:`.wiring`: loads the wiring configuration the schedulers read, and builds the
   ``WiringIR`` a plugin plans from
 
-``one_qubit`` and ``cr`` build on ``wiring``. ``one_qubit`` also uses the MUX mapping of
-``cr.utils``; ``cr`` never imports ``one_qubit``.
+``one_qubit`` builds on ``wiring``. Which couplings a two-qubit step runs is a
+``TargetPlanner``'s (``qubex-cr`` for Qubex), and which run together the two-qubit scheduler
+plugin's (see :mod:`qdash.workflow.service._internal.pair_planning`).
 
 Conflict types
 --------------
@@ -20,13 +22,6 @@ Conflict types
 2. **Qubit conflict**: the same qubit appears in multiple CR pairs
 3. **Box conflict**: qubits of different box types are placed in separate stages
 
-Example
--------
->>> from qdash.workflow.engine.scheduler import CRScheduler
->>> scheduler = CRScheduler(username="alice", chip_id="64Qv3")
->>> result = scheduler.generate(candidate_qubits=["0", "1", "2", "3"])
->>> for group in result.parallel_groups:
-...     print(f"Parallel group: {group}")
 """
 
 from qdash.plugin_sdk import (
@@ -39,7 +34,6 @@ from qdash.plugin_sdk import (
     TwoQubitSchedulerPlugin,
     WiringIR,
 )
-from qdash.workflow.engine.scheduler.cr import CRScheduler, CRScheduleResult
 from qdash.workflow.engine.scheduler.one_qubit import (
     BOX_A,
     BOX_B,
@@ -68,9 +62,6 @@ __all__ = [
     "BOX_B",
     "BOX_MIXED",
     "BOX_STANDALONE",
-    "CRScheduleResult",
-    # CR Scheduler (2-qubit)
-    "CRScheduler",
     "MuxBatchScheduleResult",
     "MuxBatchStepInfo",
     "OneQubitRound",

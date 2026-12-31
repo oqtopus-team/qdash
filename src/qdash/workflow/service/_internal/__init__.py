@@ -10,7 +10,10 @@ Package map
   steps
 - :mod:`.runs`: the entry points every calibration goes through; they build the
   :mod:`.settings` of a run
-- :mod:`.execution`: runs the steps, down to one task call
+- :mod:`.execution`: runs a run's spec on Workflow Core V2, its barrier steps, down to one
+  task call
+- :mod:`.pair_planning`, :mod:`.round_checks`: the two-qubit pairs a step runs and the checks
+  on user-written rounds
 - :mod:`.runtime`: ``CalibrationRuntime``, which owns the Executions, hardware reservation, and
   publication of one run
 - :mod:`.runtime_protocol`: the part of the runtime that steps and :mod:`.execution` may use
@@ -21,7 +24,7 @@ Package map
 
 Calls go one way::
 
-    flows, CalibrationSession -> runs -> execution.steps_runner -> steps
+    flows, CalibrationSession -> runs -> execution.v2_service_runner -> steps
         -> execution -> runtime -> qdash.workflow.engine
 
 The engine never imports the service.

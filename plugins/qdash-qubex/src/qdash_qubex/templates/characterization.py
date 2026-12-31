@@ -5,10 +5,10 @@ The pipeline runs in this order:
 
 1. Configure all selected MUXes once (always).
 2. GE calibration and filtering (always).
-3. Capture the coupling schedule from GE-successful qubits (if enabled).
-4. GE characterization (optional).
-5. EF calibration, filtering, and characterization (optional).
-6. Coupling characterization with JAZZ using the captured schedule (optional).
+3. GE characterization (optional).
+4. EF calibration, filtering, and characterization (optional).
+5. Coupling characterization with JAZZ on the CR pairs the ``qubex-cr`` planner selects
+   among the remaining qubits (optional).
 
 The selected MUXes are configured once before calibration. Calibration stages stop the affected
 qubit after the first failed task, while characterization stages record each measurement failure
@@ -33,7 +33,6 @@ from qdash.calibration import (
     ConfigureAll,
     ExecutionStep,
     FilterByStatus,
-    GenerateCRSchedule,
     MuxTargets,
     OneQubit,
     QubitTargets,
@@ -226,10 +225,11 @@ def characterization(
         qids: Individual targets when mux_ids is not supplied.
         run_ge_characterization: Measure GE properties after the required GE calibration.
         run_ef_characterization: Calibrate EF, then characterize EF-successful qubits.
-        run_coupling_characterization: Run JAZZ for GE-successful pairs after optional EF work.
-            Static ZZ is always measured. Coupling strength is calculated when QDash contains
-            calibrated anharmonicities for both qubits. EF failures do not remove scheduled pairs.
-        max_parallel_couplings: Maximum coupling pairs in each schedule group.
+        run_coupling_characterization: Run JAZZ after optional EF work, on the CR pairs the
+            ``qubex-cr`` planner selects among the qubits the filters kept. Static ZZ is
+            always measured. Coupling strength is calculated when QDash contains calibrated
+            anharmonicities for both qubits.
+        max_parallel_couplings: Maximum coupling pairs measured at once.
         reverse_coupling_direction: Reverse the CR direction used to select coupling pairs.
         tags: Tags applied to execution history.
         flow_name: Saved flow name QDash injects at launch; keep it in the signature
@@ -280,16 +280,7 @@ def characterization(
         FilterByStatus(step="one_qubit_check"),
     ]
 
-    # 3. Capture coupling pairs before any EF filtering changes candidate_qids.
-    if run_coupling_characterization:
-        steps.append(
-            GenerateCRSchedule(
-                max_parallel_ops=max_parallel_couplings,
-                inverse=reverse_coupling_direction,
-            )
-        )
-
-    # 4. GE characterization: record failures and continue independent measurements.
+    # 3. GE characterization: record failures and continue independent measurements.
     if run_ge_characterization:
         steps.append(
             OneQubit(
@@ -300,7 +291,7 @@ def characterization(
             )
         )
 
-    # 5. EF calibration, filtering, and characterization.
+    # 4. EF calibration, filtering, and characterization.
     if run_ef_characterization:
         steps.extend(
             [
@@ -319,12 +310,14 @@ def characterization(
             ]
         )
 
-    # 6. Coupling characterization using the saved GE schedule.
+    # 5. Coupling characterization on the CR pairs qubex-cr selects.
     if run_coupling_characterization:
         steps.append(
             TwoQubit(
                 step_id="coupling_characterization",
                 tasks=COUPLING_CHARACTERIZATION_TASKS,
+                scheduler="qubex-cr",
+                scheduler_options={"inverse": reverse_coupling_direction},
                 max_parallel_ops=max_parallel_couplings,
                 continue_on_failure=True,
             )

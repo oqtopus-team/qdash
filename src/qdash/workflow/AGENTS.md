@@ -25,10 +25,11 @@ System flows (a calibration spec or a single task) enter at `CalibrationRuntime`
 ```text
 workflow/
 ├── service/       public worker API: session, flow decorator, targets, and steps/
-│   └── _internal/ flows/ (system flows), runs.py, execution/ (steps to calls), runtime/
-├── engine/        runner.py, execution/ (records), and what they run:
+│   └── _internal/ flows/ (system flows), runs.py, execution/ (V2 runs, barriers to calls),
+│                  runtime/, pair_planning.py (two-qubit pairs), round_checks.py
+├── engine/        runner.py, execution/ (records), v2_*.py (Workflow Core V2), and what they run:
 │   ├── task/      inputs/ -> runner.py -> results/, with state/
-│   └── scheduler/ one_qubit/, cr/ (two-qubit), registry.py, wiring.py
+│   └── scheduler/ one_qubit/ (barrier steps), registry.py (target planners), wiring.py
 ├── backends/      backend registry, factory, and capability adapters
 ├── calibtasks/    loader of the tasks that plugins and extra paths provide
 └── *.py           worker and Prefect entrypoints
@@ -47,7 +48,7 @@ deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `
 | How a step's targets are grouped, retried, or run in parallel | `service/_internal/execution/` |
 | The reservation, Execution lifecycle, or publication of a run | `service/_internal/runtime/` |
 | How a calibration spec becomes steps | `service/_internal/spec_builder.py` |
-| Which qubits or pairs may run together | `engine/scheduler/one_qubit/`, `engine/scheduler/cr/` |
+| Which qubits or pairs may run together | `v2/` (the engine and its policies), `engine/scheduler/registry.py` (target planners), `service/_internal/pair_planning.py`, `engine/scheduler/one_qubit/` (MUX-level bring-up, `parallel_batch`) |
 | Input parameters, overrides, or snapshot re-execution | `engine/task/inputs/` |
 | Result validation, saving, history, or provenance | `engine/task/results/` |
 | Task status transitions and stored task data | `engine/task/state/` |

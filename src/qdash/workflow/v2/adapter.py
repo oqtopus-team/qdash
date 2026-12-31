@@ -10,7 +10,8 @@ Store keys are ``(target, parameter)``: an input with ``qid_role="control"`` on 
 ``"0-1"`` reads ``("0", name)``; a ``"self"`` or ``"coupling"`` input reads the target
 itself. Inputs use their stored ``parameter_name`` when one is declared. An output is
 stored under every calibration parameter name it publishes (``publish_targets``, else its
-own name), on the qubit its ``qid_role`` names, as V1 publishes it.
+own name), on the task's own target, as V1's ``ResultSaver`` persists it: a coupling
+task's outputs are stored on the coupling, whatever ``qid_role`` they declare.
 """
 
 from __future__ import annotations
@@ -66,10 +67,9 @@ def _check_published_name(task_name: str, output: str, target: object) -> str:
     if not isinstance(target, str) or not target.strip():
         raise ValueError(f"{task_name}.{output} publishes an empty parameter name: {target!r}")
     if "." in target:
-        # Scoping is the output's qid_role; a dotted name would alias another scope's key.
+        # A dotted name would read as a reference scoped to another qubit's key.
         raise ValueError(
-            f"{task_name}.{output} publishes {target!r}: a parameter name cannot contain "
-            "'.'; declare the qubit with qid_role instead"
+            f"{task_name}.{output} publishes {target!r}: a parameter name cannot contain '.'"
         )
     return target
 
@@ -81,8 +81,8 @@ def published_names(task_cls: type[BaseTask], name: str) -> tuple[str, ...]:
     Repeats are kept, so :func:`check_publish_collisions` refuses them as V1 does.
 
     Raises:
-        ValueError: A declared name is empty or contains ``.`` (scope syntax, which
-            :func:`output_refs` derives from ``qid_role`` alone).
+        ValueError: A declared name is empty or contains ``.`` (the scope syntax of a
+            plan reference, which a parameter name cannot carry).
     """
     spec = task_cls.output_spec.get(name)
     if spec is None:
@@ -93,7 +93,11 @@ def published_names(task_cls: type[BaseTask], name: str) -> tuple[str, ...]:
 
 def output_refs(task_cls: type[BaseTask], name: str) -> tuple[str, ...]:
     """The plan parameter references output ``name`` of ``task_cls`` is stored under: one
-    per published name, scoped to the output's ``qid_role``.
+    per published name, on the task's own target.
+
+    V1's ``ResultSaver`` stores every published output on the task's target (a coupling
+    task's on the coupling); an output's ``qid_role`` names the qubit it describes, not
+    where it is stored, so it scopes nothing here.
 
     Raises:
         ValueError: ``name`` is not a declared output (so it has nowhere to be stored), or
@@ -102,7 +106,7 @@ def output_refs(task_cls: type[BaseTask], name: str) -> tuple[str, ...]:
     spec = task_cls.output_spec.get(name)
     if spec is None:
         raise ValueError(f"output {name!r} is not declared in {task_cls.name}.output_spec")
-    return tuple(_ref(spec.qid_role, target) for target in published_names(task_cls, name))
+    return published_names(task_cls, name)
 
 
 def check_publish_collisions(task_name: str, published: Mapping[str, Iterable[str]]) -> None:

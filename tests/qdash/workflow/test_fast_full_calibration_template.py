@@ -10,7 +10,6 @@ from qdash.workflow.service.steps import (
     ConfigureAll,
     FilterByMetric,
     FilterByStatus,
-    GenerateCRSchedule,
     OneQubit,
     StepContext,
     StepSequence,
@@ -49,7 +48,6 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
         ConfigureAll,
         OneQubit,
         FilterByMetric,
-        GenerateCRSchedule,
         TwoQubit,
     ]
 
@@ -61,7 +59,11 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
     assert metric_filter.step == "one_qubit_fine_tune"
     assert metric_filter.call_id == "X90InterleavedRandomizedBenchmarking"
     assert metric_filter.metric == "x90_gate_fidelity"
-    assert steps[7].step_id == "two_qubit_calibration"
+    assert steps[6].step_id == "two_qubit_calibration"
+    two_qubit = result["definitions"][6]
+    assert two_qubit.scheduler == "qubex-cr"
+    assert two_qubit.scheduler_options == {"inverse": False}
+    assert two_qubit.max_parallel_ops == 10
 
     one_qubit_check = steps[1]
     assert names(one_qubit_check.tasks) == [
@@ -80,8 +82,8 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
     assert "Check1QGateCoherenceLimit" not in names(one_qubit_fine_tune.tasks)
 
     # The fast template keeps its explicit order while omitting the expensive coherence task.
-    assert names(steps[7].tasks) == names(fast_full_module.FAST_2Q_TASKS)
-    assert "Check2QGateCoherenceLimit" not in names(steps[7].tasks)
+    assert names(steps[6].tasks) == names(fast_full_module.FAST_2Q_TASKS)
+    assert "Check2QGateCoherenceLimit" not in names(steps[6].tasks)
 
 
 def test_fast_full_calibration_reconfigures_before_fine_tune(monkeypatch) -> None:

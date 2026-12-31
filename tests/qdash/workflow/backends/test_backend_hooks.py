@@ -15,6 +15,7 @@ import pytest
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
+from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.plugin_sdk import (
     BackendCapability,
     BaseBackend,
@@ -33,7 +34,8 @@ from qdash.workflow.backends.adapters import (
     resolve_backend_class_capability,
 )
 from qdash.workflow.backends.registry import backend_class, register_backend
-from qdash.workflow.service._internal.execution.steps_runner import run_steps
+from qdash.workflow.service._internal.execution.v2_service_runner import run_spec_steps
+from qdash.workflow.service._internal.spec_builder import build_steps
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
 
@@ -42,7 +44,14 @@ if TYPE_CHECKING:
 
 LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
 TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
-STEPS_RUNNER = "qdash.workflow.service._internal.execution.steps_runner"
+V2_RUNNER = "qdash.workflow.service._internal.execution.v2_service_runner"
+RABI_SPEC = CalibrationSpec.model_validate(
+    {
+        "spec_version": 3,
+        "targets": {"qids": ["0"]},
+        "steps": [{"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}],
+    }
+)
 
 # Qubex drives MUX N as qubits 4N..4N+3; these pairs are fine for the lab backend.
 PAIRED_LAYOUT = {0: [0, 2], 1: [1, 3]}
@@ -275,10 +284,10 @@ def test_pipeline_applies_the_custom_mux_check_before_reserving(
 
     runtime, runner = _runtime(monkeypatch, "paired_lab", MuxMapping.from_groups({0: [0, 1, 2]}))
     monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
-    monkeypatch.setattr(f"{STEPS_RUNNER}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{V2_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="two qubits per MUX"):
-        run_steps(runtime, QubitTargets(["0"]), [])
+        run_spec_steps(runtime, RABI_SPEC, QubitTargets(["0"]), build_steps(RABI_SPEC))
 
     runtime._reservation.lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()
@@ -393,10 +402,10 @@ def test_pipeline_resolves_targets_through_the_runtime_backend(
 
     runtime, _ = _runtime(monkeypatch, "lab", MuxMapping.from_groups(PAIRED_LAYOUT))
     monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
-    monkeypatch.setattr(f"{STEPS_RUNNER}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{V2_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(RuntimeError, match="stop after target resolution"):
-        run_steps(runtime, RecordingTargets(["0"]), [])
+        run_spec_steps(runtime, RABI_SPEC, RecordingTargets(["0"]), build_steps(RABI_SPEC))
 
     assert seen == ["lab"]
 

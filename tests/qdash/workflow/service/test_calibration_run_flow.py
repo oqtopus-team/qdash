@@ -17,7 +17,7 @@ from qdash.datamodel.calibration_spec import (
     step_provides,
 )
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal.execution.steps_runner import calibration_plan
+from qdash.workflow.service._internal.execution.step_records import calibration_plan
 from qdash.workflow.service._internal.flows import calibration_run_flow
 from qdash.workflow.service._internal.flows.calibration_run_flow import (
     parse_dispatched_spec,
@@ -392,7 +392,11 @@ def _run_flow(
         return fields
 
     monkeypatch.setattr(calibration_run_flow, "workflow_settings", settings)
-    monkeypatch.setattr(calibration_run_flow, "run_calibration", MagicMock())
+    monkeypatch.setattr(
+        calibration_run_flow,
+        "run_spec_calibration_with_runtime",
+        MagicMock(return_value=({}, None)),
+    )
     # The test suite stubs Prefect's decorator; ``fn`` is the body under real Prefect.
     body = getattr(calibration_run_flow.calibration_run, "fn", calibration_run_flow.calibration_run)
     body(username="alice", chip_id="chip-1", spec=raw_spec, **kwargs)

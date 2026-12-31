@@ -36,6 +36,7 @@ from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401
 from tests.qdash.workflow.test_two_qubit_pairs_emulator_e2e import (  # noqa: F401 - fixture
     coordinator,
 )
+from tests.qdash.workflow.v2_in_process import run_v2_in_process
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -89,6 +90,12 @@ def {FLOW_NAME}(
     )
     return first, second
 """
+
+
+@pytest.fixture(autouse=True)
+def _v2_batches_in_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tasks record into the in-memory MongoDB, which only this process sees."""
+    run_v2_in_process(monkeypatch)
 
 
 def _save_flow(client: TestClient) -> None:

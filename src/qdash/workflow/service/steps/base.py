@@ -12,6 +12,8 @@ from typing import TYPE_CHECKING, ClassVar
 from qdash.datamodel.task_call import StepCalls, TaskCall
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from qdash.datamodel.step_record import TransformStepRecord
     from qdash.workflow.service._internal.runtime_protocol import StepRuntime
     from qdash.workflow.service.steps.context import StepContext
@@ -68,6 +70,13 @@ class Step(ABC):
         """Reject targets the step can never run, before any step starts.
 
         Runs after :meth:`preflight`, without hardware access. Default: no check.
+        """
+
+    def check_candidates(self, session: StepRuntime, candidates: Sequence[str]) -> None:
+        """Reject the step's current qubits when it starts, before it measures anything.
+
+        Runs once the steps before it have run, without hardware access: a step with
+        manual rounds checks that they name exactly ``candidates``. Default: no check.
         """
 
     @abstractmethod

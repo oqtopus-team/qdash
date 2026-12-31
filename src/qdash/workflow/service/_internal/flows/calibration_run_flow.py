@@ -39,7 +39,6 @@ from qdash.workflow.service._internal.lifecycle import (
 )
 from qdash.workflow.service._internal.plan_approval import ApprovedPlanCheck, check_dispatched_plan
 from qdash.workflow.service._internal.runs import (
-    run_calibration,
     run_spec_calibration_with_runtime,
     workflow_settings,
 )
@@ -217,12 +216,12 @@ def calibration_run(
             when the spec, the resolved steps, or the targets' qubits differ from the plan
             (see ``qdash.workflow.service._internal.plan_approval``).
 
-    ``QDASH_WORKFLOW_ENGINE=v2`` on the worker runs the spec on Workflow Core V2 with the
-    same Executions, records and results; unset, or ``v1``, on the V1 step runtime.
+    The spec runs on Workflow Core V2. ``QDASH_WORKFLOW_ENGINE`` set on the worker to
+    anything but ``v2`` (``v1`` is retired) fails the run before the spec is read.
     """
     logger = get_run_logger()
-    # An unknown engine is refused before the spec is read or anything reserved.
-    engine = workflow_engine()
+    # A retired or unknown engine is refused before the spec is read or anything reserved.
+    workflow_engine()
     approval = _parse_approved_plan(approved_plan)
     run = _plan_dispatched_run(spec, flow_name=flow_name, tags=tags, logger=logger)
     context = resolve_calib_context(username, chip_id, project_id=project_id, backend=backend_name)
@@ -245,11 +244,7 @@ def calibration_run(
         # must not add any the approval did not show.
         **({"saved_flow_name": None} if check is not None else {}),
     )
-    if engine == "v2":
-        results, _ = run_spec_calibration_with_runtime(
-            settings, run.spec, run.targets, run.steps, approved_plan=check
-        )
-        return results
-    if check is None:
-        return run_calibration(settings, run.targets, run.steps)
-    return run_calibration(settings, run.targets, run.steps, approved_plan=check)
+    results, _ = run_spec_calibration_with_runtime(
+        settings, run.spec, run.targets, run.steps, approved_plan=check
+    )
+    return results

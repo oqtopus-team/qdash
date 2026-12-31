@@ -1,8 +1,11 @@
 """How a run's steps execute on the hardware, from the whole run down to one call.
 
-- :mod:`.steps_runner` runs the steps in order, each in its own Execution.
-- :mod:`.one_qubit_strategy`, :mod:`.one_qubit_stage_runner` and :mod:`.manual_rounds` turn a
-  step's targets into groups that run together.
+- :mod:`.v2_service_runner` runs a run's calibration spec on Workflow Core V2, each segment
+  and barrier in its own Execution; :mod:`.step_records` builds the plan and the step
+  records it shares with the barriers, and :mod:`.v2_worker_factory` the worker resources.
+- A barrier that runs on the step runtime (a MUX-level bring-up, a ``parallel_batch`` or
+  ``simultaneous_spectroscopy`` step) groups its targets with :mod:`.one_qubit_strategy` and
+  :mod:`.one_qubit_stage_runner`.
 - :mod:`.parallel_tasks` runs those groups as Prefect tasks in the worker processes of
   :mod:`.dask_runner`, and :mod:`.mux_execution` handles the MUX-level tasks among them.
 - :mod:`.call_runner` runs a step's calls on one target or one batch, and :mod:`.mux_calls`
@@ -10,13 +13,14 @@
 - :mod:`.call_results` builds the recorded results, :mod:`.call_errors` classifies the errors
   that must not be recorded or retried, and :mod:`.failure_reports` bounds the stored size.
 
-Calls go one way::
+Barrier calls go one way::
 
-    steps_runner -> steps.* -> one_qubit_strategy, manual_rounds
+    v2_service_runner -> steps.* -> one_qubit_strategy
         -> one_qubit_stage_runner, parallel_tasks -> mux_execution
         -> mux_calls -> call_runner -> the runtime
 
-:mod:`.steps_runner` is the only module that works on the whole ``CalibrationRuntime``. The
-others receive the ``StepRuntime`` of :mod:`qdash.workflow.service._internal.runtime_protocol`,
-except :mod:`.parallel_tasks`, which opens a borrowed runtime in each worker process.
+:mod:`.v2_service_runner` and :mod:`.step_records` are the only modules that work on the
+whole ``CalibrationRuntime``. The others receive the ``StepRuntime`` of
+:mod:`qdash.workflow.service._internal.runtime_protocol`, except :mod:`.parallel_tasks`,
+which opens a borrowed runtime in each worker process.
 """

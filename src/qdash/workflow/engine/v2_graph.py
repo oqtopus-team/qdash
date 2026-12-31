@@ -13,7 +13,9 @@ runtime, not by V2.
 
 A step that fixes the order of its targets (manual ``rounds``, ``sequential``) keeps it in
 its plan: round after round, isolated from the steps around it. A step that caps its
-concurrency gets a segment of its own carrying the cap.
+concurrency (an automatic two-qubit step does, at least by the default cap) stays in the
+plan of the steps around it, so it waits only for the data it reads and skips what a failed
+input holds back; its segment carries the cap, which the engine holds over every batch.
 
 A step's targets may come from a :class:`~qdash.plugin_sdk.TargetPlanner`: its plan's
 ``ordering_groups`` become rounds, and its ``priorities`` and ``batch_hints`` only order
@@ -95,14 +97,18 @@ _HARDWARE_MODES = frozenset({"simultaneous_spectroscopy", "parallel_batch"})
 class CalibrationSegment:
     """Consecutive calibration steps run as one V2 plan, ordered only by their data.
 
-    ``max_concurrency`` is the most ops of the segment its runner may run at once (a step's
-    ``max_parallel_ops``); ``None`` leaves that to the device's claims alone.
+    ``step_caps`` are the most ops of each capped step its runner may run at once, by step
+    key (the step's ``max_parallel_ops``): a capped step shares the plan, and so its
+    dependencies and failures, with the steps around it. ``max_concurrency`` is the most
+    ops of the whole segment at once; ``None`` leaves that to the device's claims alone.
+    Lowering sets only ``step_caps``.
     """
 
     segment_id: str
     steps: tuple[LogicalStepNode, ...]
     plan: CalibrationPlan
     max_concurrency: int | None = None
+    step_caps: Mapping[str, int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -111,7 +117,9 @@ class StepExecution:
 
     ``rounds`` run the targets they name in that order (see
     :class:`~qdash.workflow.v2.StepPlanInput`); a qubit step's rounds must name every
-    target. ``max_concurrency`` caps the step, in a segment of its own. ``hardware_mode``
+    target. ``max_concurrency`` caps how many of the step's ops run at once, in the segment
+    it shares with the steps around it (see :attr:`CalibrationSegment.step_caps`).
+    ``hardware_mode``
     leaves the step to the step runtime, as a hardware-mode :class:`BarrierSegment`.
 
     ``target_plan`` is what a :class:`~qdash.plugin_sdk.TargetPlanner` chose (see
@@ -196,7 +204,7 @@ def lower_logical_graph(
     transform, or explicit barrier step forms a :class:`BarrierSegment`. A step runs on
     couplings when ``step_two_qubit`` says so, else when it is a TwoQubit step, else when
     its targets are couplings. ``step_execution`` fixes how a step runs its targets (see
-    :class:`StepExecution`); a capped step forms a segment of its own.
+    :class:`StepExecution`); a capped step shares its segment, which carries its cap.
 
     A calibration step's calls must be the ones the graph declares for it, task names and
     call ids in order; a QDash call without ``on_failure`` takes the step's
@@ -274,13 +282,18 @@ def lower_logical_graph(
             batch=execution.batch,
         )
 
-    def flush(max_concurrency: int | None = None) -> None:
+    def flush() -> None:
         if not open_steps:
             return
         segment_id = f"segment-{sum(isinstance(s, CalibrationSegment) for s in segments) + 1}"
         inputs = [plan_input(node) for node in open_steps]
         plan = plan_from_steps(inputs, task_registry, name=segment_id, backend=backend)
-        segments.append(CalibrationSegment(segment_id, tuple(open_steps), plan, max_concurrency))
+        caps = {
+            node.key: cap
+            for node in open_steps
+            if (cap := executions.get(node.key, _FREE).max_concurrency) is not None
+        }
+        segments.append(CalibrationSegment(segment_id, tuple(open_steps), plan, step_caps=caps))
         open_steps.clear()
 
     for node in graph.nodes:
@@ -290,10 +303,6 @@ def lower_logical_graph(
             segments.append(BarrierSegment(node, reason))
         elif node.kind != "calibration":
             raise ValueError(f"step {node.key!r} is a {node.kind} step without a barrier mode")
-        elif (cap := executions.get(node.key, _FREE).max_concurrency) is not None:
-            flush()
-            open_steps.append(node)
-            flush(cap)
         else:
             open_steps.append(node)
     flush()
@@ -446,7 +455,9 @@ def _step_execution(
     (the plan's selection, when there is one), and ``manual`` the step's rounds.
     ``simultaneous_spectroscopy`` and ``parallel_batch`` (which ``max_parallel_workers``
     belongs to), and a bring-up with a MUX-level task, batch the hardware themselves and
-    stay with the step runtime. ``max_parallel_ops`` caps a step's concurrency.
+    stay with the step runtime. ``max_parallel_ops`` caps a step's concurrency; an
+    automatic two-qubit step without one runs at most ``DEFAULT_MAX_PARALLEL_OPS`` pairs at
+    once, as V1 grouped them, whether the spec leaves it unset or writes the default.
     """
     batch = step.batch if isinstance(step, BringUpStep | OneQubitStep | TwoQubitStep) else None
     if _runs_on_hardware_mode(step, task_registry):
@@ -464,19 +475,18 @@ def _step_execution(
         if step.execution_mode != "manual":
             return StepExecution(max_concurrency=cap, target_plan=plan, batch=batch)
     manual = step_manual_rounds(step)
-    if isinstance(step, TwoQubitStep) and step.max_parallel_ops is not None:
-        cap = step.max_parallel_ops
-        if manual is not None:
-            # As the spec refuses any cap, the default one too: it only groups
-            # automatically scheduled pairs, and manual rounds run as written.
-            raise ValueError(
-                f"step {step_name(step)!r}: manual rounds take no max_parallel_ops={cap}"
-            )
+    if isinstance(step, TwoQubitStep) and step.max_parallel_ops is not None and manual is not None:
+        # As the spec refuses any cap, the default one too: it only groups automatically
+        # scheduled pairs, and manual rounds run as written.
+        raise ValueError(
+            f"step {step_name(step)!r}: manual rounds take no "
+            f"max_parallel_ops={step.max_parallel_ops}"
+        )
+    if isinstance(step, TwoQubitStep) and manual is None:
+        cap = DEFAULT_MAX_PARALLEL_OPS if step.max_parallel_ops is None else step.max_parallel_ops
         if cap < 1:
             raise ValueError(f"step {step_name(step)!r}: max_parallel_ops must be >= 1, got {cap}")
-        # The default cap is no constraint: a spec dump writes it for an unset one.
-        if cap != DEFAULT_MAX_PARALLEL_OPS:
-            return StepExecution(max_concurrency=cap, target_plan=plan, batch=batch)
+        return StepExecution(max_concurrency=cap, target_plan=plan, batch=batch)
     if manual is None:
         return StepExecution(target_plan=plan, batch=batch)
     if manual[0] == "qubit":
@@ -605,6 +615,7 @@ def plan_spec_targets(
     step_targets: Mapping[str, Sequence[str]] | None = None,
     task_registry: Mapping[str, type[BaseTask]] | None = None,
     fixed: Mapping[str, TargetPlan] | None = None,
+    assigned: Mapping[str, TargetPlan] | None = None,
 ) -> dict[str, TargetPlan]:
     """The target plan of every step V2 plans, by step key, in step order.
 
@@ -615,8 +626,11 @@ def plan_spec_targets(
     step was given, or the topology offers it, is left out with why. A two-qubit step with
     ``targets_from`` reuses that step's plan, less the couplings on qubits no longer
     candidates and, when ``step_targets`` gives it targets, less those it was not given. A
-    plan in ``fixed`` (one a run already committed to) is kept as it is. Nothing is read or
-    written: planners see only ``planning``.
+    plan in ``fixed`` (one a run already committed to) is kept as it is. A plan in
+    ``assigned`` (one a barrier made for the step, such as a CR schedule's groups) replaces
+    the step's planner: its targets and ordering groups run as they are, less the couplings
+    on qubits no longer candidates. Nothing is read or written: planners see only
+    ``planning``.
 
     Raises:
         ValueError: A plan breaks its request (see :func:`validate_target_plan`), or a
@@ -635,6 +649,13 @@ def plan_spec_targets(
             continue
         if node.key in kept:
             plans[node.key] = kept[node.key]
+            continue
+        given_plan = (assigned or {}).get(node.key)
+        if given_plan is not None:
+            source = str(given_plan.metadata.get("source_step", node.key))
+            plans[node.key] = _reused_plan(
+                given_plan, source, planning.candidate_qids, mark_source=False
+            )
             continue
         source = step.targets_from if isinstance(step, TwoQubitStep) else None
         if source is not None:
@@ -749,10 +770,13 @@ def _reused_plan(
     source: str,
     candidates: frozenset[str] | None,
     given: Sequence[str] | None = None,
+    *,
+    mark_source: bool = True,
 ) -> TargetPlan:
     """``earlier`` again, without the couplings on qubits no longer in ``candidates``
     (``None``: no bound; empty: every one) and, when the step was ``given`` targets, without
-    those it was not given."""
+    those it was not given. ``mark_source`` records ``source`` as the plan's
+    ``targets_from``."""
     reasons: dict[str, str] = {}
     for target in earlier.selected_targets:
         if candidates is not None:
@@ -776,7 +800,9 @@ def _reused_plan(
         priorities={t: rank for t, rank in earlier.priorities.items() if t in selected},
         ordering_groups=groups,
         batch_hints={t: hint for t, hint in earlier.batch_hints.items() if t in selected},
-        metadata={**earlier.metadata, "targets_from": source},
+        metadata={**earlier.metadata, "targets_from": source}
+        if mark_source
+        else dict(earlier.metadata),
     )
 
 

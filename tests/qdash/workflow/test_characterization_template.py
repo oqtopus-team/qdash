@@ -12,7 +12,6 @@ from qdash.workflow import sweep
 from qdash.workflow.service.steps import (
     ConfigureAll,
     FilterByStatus,
-    GenerateCRSchedule,
     OneQubit,
     TwoQubit,
 )
@@ -46,14 +45,13 @@ def test_characterization_builds_full_pipeline_in_dependency_order() -> None:
         ConfigureAll,
         OneQubit,
         FilterByStatus,
-        GenerateCRSchedule,
         OneQubit,
         OneQubit,
         FilterByStatus,
         OneQubit,
         TwoQubit,
     ]
-    assert [steps[i].step_id for i in (1, 4, 5, 7)] == [
+    assert [steps[i].step_id for i in (1, 3, 4, 6)] == [
         "one_qubit_check",
         "ge_characterization",
         "one_qubit_fine_tune",
@@ -61,20 +59,23 @@ def test_characterization_builds_full_pipeline_in_dependency_order() -> None:
     ]
     # Each filter reads the calibration step just before it, not a characterization step.
     assert steps[2].step == "one_qubit_check"
-    assert steps[6].step == "one_qubit_fine_tune"
+    assert steps[5].step == "one_qubit_fine_tune"
     assert names(steps[1].tasks) == names(characterization_module.GE_CALIBRATION_TASKS)
-    assert steps[3].inverse is False
-    assert names(steps[4].tasks) == names(characterization_module.GE_CHARACTERIZATION_TASKS)
-    assert steps[4].continue_on_failure is True
-    assert all(call.on_failure is None for call in steps[4].tasks)
-    assert names(steps[5].tasks) == names(characterization_module.EF_CALIBRATION_TASKS)
-    assert names(steps[7].tasks) == names(characterization_module.EF_CHARACTERIZATION_TASKS)
-    assert steps[7].tasks[0].name == "CheckGEFRelaxation"
+    assert names(steps[3].tasks) == names(characterization_module.GE_CHARACTERIZATION_TASKS)
+    assert steps[3].continue_on_failure is True
+    assert all(call.on_failure is None for call in steps[3].tasks)
+    assert names(steps[4].tasks) == names(characterization_module.EF_CALIBRATION_TASKS)
+    assert names(steps[6].tasks) == names(characterization_module.EF_CHARACTERIZATION_TASKS)
+    assert steps[6].tasks[0].name == "CheckGEFRelaxation"
+    assert steps[6].continue_on_failure is True
+    assert all(call.on_failure is None for call in steps[6].tasks)
+    assert names(steps[7].tasks) == ["CheckCouplingStrength"]
+    assert steps[7].step_id == "coupling_characterization"
     assert steps[7].continue_on_failure is True
-    assert all(call.on_failure is None for call in steps[7].tasks)
-    assert names(steps[8].tasks) == ["CheckCouplingStrength"]
-    assert steps[8].step_id == "coupling_characterization"
-    assert steps[8].continue_on_failure is True
+    # The qubex-cr planner selects the pairs on Workflow Core V2, forward by default.
+    coupling = result["definitions"][7]
+    assert coupling.scheduler == "qubex-cr"
+    assert coupling.scheduler_options == {"inverse": False}
     assert _configure_all_mode(result) == "ge-ef-fh"
     assert "configuration_mode" not in result["kwargs"]
 
@@ -144,15 +145,15 @@ def test_coupling_characterization_does_not_imply_ef_calibration() -> None:
         ConfigureAll,
         OneQubit,
         FilterByStatus,
-        GenerateCRSchedule,
         TwoQubit,
     ]
     assert names(steps[1].tasks) == names(characterization_module.GE_CALIBRATION_TASKS)
-    assert steps[3].inverse is True
+    assert names(steps[3].tasks) == ["CheckCouplingStrength"]
+    assert steps[3].step_id == "coupling_characterization"
     assert steps[3].max_parallel_ops == 3
-    assert names(steps[4].tasks) == ["CheckCouplingStrength"]
-    assert steps[4].step_id == "coupling_characterization"
-    assert steps[4].max_parallel_ops == 3
+    coupling = result["definitions"][3]
+    assert coupling.scheduler == "qubex-cr"
+    assert coupling.scheduler_options == {"inverse": True}
     assert _configure_all_mode(result) == "ge-cr-cr"
 
 
@@ -215,7 +216,7 @@ def test_characterization_sets_the_configure_all_mode_on_its_call(
     # Every setting lives on a call; the template no longer passes per-task defaults.
     assert "task_parameters" not in result["kwargs"]
     # The pipeline runs later steps and their workers in the ConfigureAll layout.
-    from qdash.workflow.service._internal.execution.steps_runner import configured_layout
+    from qdash.workflow.service._internal.execution.step_records import configured_layout
 
     assert configured_layout(configure_all) == configuration_mode
     assert result["kwargs"]["default_run_parameters"] == {

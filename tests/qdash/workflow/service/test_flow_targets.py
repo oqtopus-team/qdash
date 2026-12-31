@@ -71,20 +71,24 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
     context = SimpleNamespace(
         flow_run=SimpleNamespace(context={TARGET_CONTEXT_KEY: override.model_dump()})
     )
-    run_steps = MagicMock(return_value={})
+    run_spec_steps = MagicMock(return_value={})
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.steps_runner.run_steps", run_steps
+        "qdash.workflow.service._internal.execution.v2_service_runner.run_spec_steps",
+        run_spec_steps,
     )
     settings = RuntimeSettings(
         username="user", chip_id="chip", project_id="project", backend_name="qubex_emulator"
     )
+    spec = MagicMock()
     with patch.dict(
         sys.modules,
         {"prefect.context": SimpleNamespace(FlowRunContext=SimpleNamespace(get=lambda: context))},
     ):
-        runs.run_calibration(settings, MuxTargets([0]), [])
+        runs.run_spec_calibration_with_runtime(settings, spec, MuxTargets([0]), [])
 
-    run_steps.assert_called_once_with(ANY, QubitTargets(["9"]), [])
+    run_spec_steps.assert_called_once_with(
+        ANY, spec, QubitTargets(["9"]), [], approved_plan=None, options=None
+    )
 
 
 def test_workers_never_read_the_override():
@@ -185,7 +189,9 @@ def test_invalid_overrides_stop_the_run_before_a_session_exists(monkeypatch):
         ),
         pytest.raises(ValueError, match="CouplingTargets"),
     ):
-        runs.run_calibration(settings, QubitTargets(["0", "1"]), [TwoQubit(tasks=CR)])
+        runs.run_spec_calibration_with_runtime(
+            settings, MagicMock(), QubitTargets(["0", "1"]), [TwoQubit(tasks=CR)]
+        )
 
     created.assert_not_called()
 
@@ -196,20 +202,27 @@ def test_selected_pairs_reach_the_pipeline_as_targets(monkeypatch):
     context = SimpleNamespace(
         flow_run=SimpleNamespace(context={TARGET_CONTEXT_KEY: SELECTED.model_dump()})
     )
-    run_steps = MagicMock(return_value={})
+    run_spec_steps = MagicMock(return_value={})
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.steps_runner.run_steps", run_steps
+        "qdash.workflow.service._internal.execution.v2_service_runner.run_spec_steps",
+        run_spec_steps,
     )
     settings = RuntimeSettings(
         username="user", chip_id="chip", project_id="project", backend_name="qubex_emulator"
     )
     steps = [TwoQubit(tasks=CR)]
+    spec = MagicMock()
     with patch.dict(
         sys.modules,
         {"prefect.context": SimpleNamespace(FlowRunContext=SimpleNamespace(get=lambda: context))},
     ):
-        runs.run_calibration(settings, CouplingTargets([("0", "1")]), steps)
+        runs.run_spec_calibration_with_runtime(settings, spec, CouplingTargets([("0", "1")]), steps)
 
-    run_steps.assert_called_once_with(
-        ANY, CouplingTargets([("63", "85"), ("85", "63"), ("64", "42")]), steps
+    run_spec_steps.assert_called_once_with(
+        ANY,
+        spec,
+        CouplingTargets([("63", "85"), ("85", "63"), ("64", "42")]),
+        steps,
+        approved_plan=None,
+        options=None,
     )

@@ -157,59 +157,6 @@ def workflow_settings(
     )
 
 
-def run_calibration(
-    settings: RuntimeSettings,
-    targets: Target,
-    steps: Sequence[Step],
-    *,
-    repositories: RuntimeRepositories | None = None,
-    approved_plan: ApprovedPlanCheck | None = None,
-) -> StepResultsDict:
-    """Run the steps under one owner session, applying the run's target override.
-
-    Selected pairs replace the initial ``CouplingTargets``; the automatic
-    two-qubit steps group them with the session's pinned MUX mapping, the one
-    its reservation and workers use. ``approved_plan`` holds a run started from a stored
-    plan to that plan (see :mod:`qdash.workflow.service._internal.plan_approval`); an override that
-    changes its targets then stops the run before anything is reserved.
-    """
-    if approved_plan is None:
-        results, _ = run_calibration_with_runtime(
-            settings, targets, steps, repositories=repositories
-        )
-    else:
-        results, _ = run_calibration_with_runtime(
-            settings, targets, steps, repositories=repositories, approved_plan=approved_plan
-        )
-    return results
-
-
-def run_calibration_with_runtime(
-    settings: RuntimeSettings,
-    targets: Target,
-    steps: Sequence[Step],
-    *,
-    repositories: RuntimeRepositories | None = None,
-    approved_plan: ApprovedPlanCheck | None = None,
-) -> tuple[StepResultsDict, CalibrationRuntime]:
-    """:func:`run_calibration`, also returning the runtime that ran it.
-
-    The runtime's ``run_identity`` and ``run_execution_ids`` name the persisted run and
-    the step Executions; ``CalibrationSession.run`` reports them.
-    """
-    from qdash.workflow.service._internal.execution.steps_runner import run_steps
-    from qdash.workflow.service._internal.flow_targets import (
-        override_run,
-        read_target_override,
-    )
-
-    targets, planned_steps = override_run(targets, steps, read_target_override())
-    runtime = CalibrationRuntime(settings, repositories=repositories)
-    if approved_plan is None:
-        return run_steps(runtime, targets, planned_steps), runtime
-    return run_steps(runtime, targets, planned_steps, approved_plan=approved_plan), runtime
-
-
 def run_spec_calibration_with_runtime(
     settings: RuntimeSettings,
     spec: CalibrationSpec,
@@ -220,10 +167,15 @@ def run_spec_calibration_with_runtime(
     approved_plan: ApprovedPlanCheck | None = None,
     options: V2RunOptions | None = None,
 ) -> tuple[StepResultsDict, CalibrationRuntime]:
-    """:func:`run_calibration_with_runtime` on Workflow Core V2 (``QDASH_WORKFLOW_ENGINE=v2``).
+    """Run ``spec`` on Workflow Core V2 under one owner runtime, applying the run's target
+    override, and return the results with the runtime that ran it.
 
-    ``steps`` are the runtime steps built from ``spec``; the run's target override applies
-    as it does to a V1 run. See
+    ``steps`` are the runtime steps built from ``spec``. Selected pairs replace the initial
+    ``CouplingTargets``. ``approved_plan`` holds a run started from a stored plan to that
+    plan (see :mod:`qdash.workflow.service._internal.plan_approval`); an override that
+    changes its targets then stops the run before anything is reserved. The runtime's
+    ``run_identity`` and ``run_execution_ids`` name the persisted run and the step
+    Executions; ``CalibrationSession.run`` reports them. See
     :func:`~qdash.workflow.service._internal.execution.v2_service_runner.run_spec_steps`.
     """
     from qdash.workflow.service._internal.execution.v2_service_runner import run_spec_steps

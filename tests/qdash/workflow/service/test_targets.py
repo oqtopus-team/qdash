@@ -9,7 +9,7 @@ import yaml
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.plugin_sdk import BackendCapability, BaseBackend, WiringCapability
+from qdash.plugin_sdk import BackendCapability, BaseBackend, TargetPlan, WiringCapability
 from qdash.workflow.service.targets import AllQubitTargets, MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
@@ -22,31 +22,40 @@ def test_database_backed_coupling_targets_require_project_id(targets) -> None:
         targets.to_coupling_ids("chip-1")
 
 
-def test_qubit_targets_pass_project_id_to_cr_scheduler() -> None:
-    scheduler = MagicMock()
-    scheduler.generate.return_value.parallel_groups = [[("0", "1")]]
+def test_qubit_targets_plan_couplings_with_the_backend_planner() -> None:
+    mapping = MuxMapping.legacy()
+    plan = TargetPlan(selected_targets=("0-1",))
 
-    with patch("qdash.workflow.engine.CRScheduler", return_value=scheduler) as scheduler_cls:
+    with (
+        patch(
+            "qdash.workflow.service.targets.resolve_chip_mux_mapping", return_value=mapping
+        ) as resolve,
+        patch(
+            "qdash.workflow.service._internal.pair_planning.plan_pairs", return_value=plan
+        ) as plan_pairs,
+    ):
         result = QubitTargets(["0", "1"]).to_coupling_ids("chip-1", project_id="proj-1")
 
     assert result == ["0-1"]
-    scheduler_cls.assert_called_once_with(
-        username="",
+    resolve.assert_called_once_with("proj-1", "chip-1")
+    plan_pairs.assert_called_once_with(
         chip_id="chip-1",
         project_id="proj-1",
-        mux_mapping=None,
         backend_name=None,
+        mux_mapping=mapping,
+        candidates=["0", "1"],
     )
 
 
-def test_mux_targets_schedule_pairs_among_resolved_qids_on_given_mapping() -> None:
-    scheduler = MagicMock()
-    scheduler.generate.return_value.parallel_groups = [[("0", "1"), ("2", "3")], [("1", "2")]]
+def test_mux_targets_plan_couplings_among_resolved_qids_on_given_mapping() -> None:
     mapping = MagicMock()
+    plan = TargetPlan(selected_targets=("0-1", "2-3", "1-2"))
 
     with (
         patch.object(MuxTargets, "to_qids", return_value=["0", "1", "2", "3"]) as to_qids,
-        patch("qdash.workflow.engine.CRScheduler", return_value=scheduler) as scheduler_cls,
+        patch(
+            "qdash.workflow.service._internal.pair_planning.plan_pairs", return_value=plan
+        ) as plan_pairs,
     ):
         result = MuxTargets([0]).to_coupling_ids(
             "chip-1", project_id="proj-1", mux_mapping=mapping, backend_name="lab"
@@ -54,11 +63,9 @@ def test_mux_targets_schedule_pairs_among_resolved_qids_on_given_mapping() -> No
 
     assert result == ["0-1", "2-3", "1-2"]
     to_qids.assert_called_once_with("chip-1", mux_mapping=mapping, backend_name="lab")
-    assert scheduler_cls.call_args.kwargs["mux_mapping"] is mapping
-    assert scheduler_cls.call_args.kwargs["backend_name"] == "lab"
-    scheduler.generate.assert_called_once_with(
-        candidate_qubits=["0", "1", "2", "3"], max_parallel_ops=100
-    )
+    assert plan_pairs.call_args.kwargs["mux_mapping"] is mapping
+    assert plan_pairs.call_args.kwargs["backend_name"] == "lab"
+    assert plan_pairs.call_args.kwargs["candidates"] == ["0", "1", "2", "3"]
 
 
 def _wiring(path: Path, mux: int) -> Path:

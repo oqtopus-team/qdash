@@ -1,6 +1,6 @@
 """Which cross-resonance couplings a Qubex two-qubit step runs, in which direction.
 
-The selection follows QDash's V1 ``CRScheduler``: a coupling runs from the lower to the
+The selection keeps the rules of QDash's retired CR scheduler: a coupling runs from the lower to the
 higher frequency qubit (``direction="reverse"`` or ``inverse=True``: the other way), the
 direction coming from the topology's design directions, else from the chip's checkerboard
 frequency pattern while no qubit frequency is measured, else from the measured
@@ -162,7 +162,7 @@ def _threshold(options: Mapping[str, Any]) -> float | None:
 
 
 def _direction_method(request: TargetPlanRequest, mode: str) -> DirectionMethod:
-    """Where the direction of every coupling comes from, as V1's ``CRScheduler`` decides:
+    """Where the direction of every coupling comes from, as the retired CR scheduler decided:
     the topology's design directions, then the design checkerboard while no qubit has a
     measured frequency, then measured frequencies."""
     if mode == "measured":

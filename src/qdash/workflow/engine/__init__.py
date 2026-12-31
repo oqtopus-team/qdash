@@ -23,8 +23,9 @@ The engine is organized into layers:
    - ExecutionState: Execution state transitions
 
 4. **Scheduling** (scheduler/)
-   - CRScheduler: 2-qubit (Cross-Resonance) scheduling with graph coloring
-   - OneQubitScheduler: 1-qubit scheduling with Box-aware grouping
+   - OneQubitScheduler: 1-qubit scheduling with Box-aware grouping, for the one-qubit
+     steps the step runtime runs (MUX-level bring-up, ``parallel_batch``,
+     ``simultaneous_spectroscopy``); two-qubit targets come from ``TargetPlanner`` plugins
 
 5. **Data Persistence** (``qdash.repository``)
    - Lives outside the engine in the shared ``qdash.repository`` package
@@ -102,7 +103,6 @@ from qdash.workflow.engine.execution.state import ExecutionState
 from qdash.workflow.engine.runner import ExecutionRunner
 
 # Scheduler components
-from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler, CRScheduleResult
 from qdash.workflow.engine.scheduler.one_qubit.plugins import (
     CheckerboardOrderingStrategy,
     DefaultOrderingStrategy,
@@ -149,8 +149,6 @@ __all__ = [
     "BOX_B",
     "BOX_MIXED",
     "BOX_STANDALONE",
-    "CRScheduleResult",
-    "CRScheduler",
     "CheckerboardOrderingStrategy",
     "DefaultOrderingStrategy",
     "ExecutionConfig",

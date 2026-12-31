@@ -6,8 +6,9 @@ task list, so a step passes explicit ``TaskCall`` entries in ``tasks``.
 The step takes an ``execution_mode`` (default ``parallel_by_round``) that decides
 where and when its targets run; see :mod:`qdash.datamodel.one_qubit_execution_mode`
 for ``parallel_by_round`` versus ``parallel_by_mux``. With ``execution_mode="manual"``
-the step's ``rounds`` list the rounds explicitly, and they run exactly as written
-(:mod:`qdash.workflow.service._internal.execution.manual_rounds`). Any other value, ``rounds`` without
+the step's ``rounds`` list the rounds explicitly, and Workflow Core V2 runs them exactly as
+written (checked by :mod:`qdash.workflow.service._internal.round_checks`). Any other value,
+``rounds`` without
 ``manual``, or ``manual`` without ``rounds`` raises ``ValueError`` when the step
 is constructed.
 
@@ -38,6 +39,7 @@ from qdash.workflow.service.results import OneQubitResult, build_one_qubit_resul
 from qdash.workflow.service.steps.base import CalibrationStep
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
     from logging import Logger, LoggerAdapter
 
     from qdash.workflow.service._internal.runtime_protocol import StepRuntime
@@ -199,7 +201,21 @@ class OneQubit(CalibrationStep):
         targets: Target,
         ctx: StepContext,
     ) -> StepContext:
-        """Run the calls on the run's targets, or on the current candidates."""
+        """Run the calls on the run's targets, or on the current candidates.
+
+        Workflow Core V2 runs this only for a hardware-mode step (``parallel_batch`` or
+        ``simultaneous_spectroscopy``), as a barrier; it plans and runs every other
+        execution mode, manual rounds included, itself.
+
+        Raises:
+            RuntimeError: The step runs manual rounds, which only V2 runs.
+        """
+        if self._rounds is not None:
+            msg = (
+                f"[{self.name}] Manual rounds run on Workflow Core V2 "
+                "(CalibrationSession.run or the calibration run flow), not on the step runtime"
+            )
+            raise RuntimeError(msg)
         logger = get_run_logger()
         plan = self.step_calls(session)
         logger.info(
@@ -211,14 +227,7 @@ class OneQubit(CalibrationStep):
         )
 
         has_previous_selection = bool(ctx.filters) or ctx.get_latest_one_qubit_result() is not None
-        if self._rounds is not None:
-            candidates = (
-                ctx.candidate_qids
-                if has_previous_selection
-                else self._target_qids(session, targets)
-            )
-            raw_results = self._execute_manual(session, candidates, plan)
-        elif has_previous_selection:
+        if has_previous_selection:
             if not ctx.candidate_qids:
                 logger.warning("[%s] No candidate qubits, skipping", self.name)
                 ctx.record_step_result(
@@ -242,7 +251,7 @@ class OneQubit(CalibrationStep):
     def preflight(self, session: StepRuntime) -> None:
         """Check manual rounds, or a batch mode's plan, before the run starts."""
         if self._rounds is not None:
-            from qdash.workflow.service._internal.execution.manual_rounds import check_qubit_rounds
+            from qdash.workflow.service._internal.round_checks import check_qubit_rounds
 
             check_qubit_rounds(session, self._rounds, step=self.name)
         if self.execution_mode == "parallel_batch":
@@ -257,6 +266,14 @@ class OneQubit(CalibrationStep):
             )
 
             check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
+
+    @override
+    def check_candidates(self, session: StepRuntime, candidates: Sequence[str]) -> None:
+        """Check manual rounds against the step's current qubits."""
+        if self._rounds is not None:
+            from qdash.workflow.service._internal.round_checks import check_qubit_rounds
+
+            check_qubit_rounds(session, self._rounds, step=self.name, candidates=candidates)
 
     @override
     def preflight_targets(self, session: StepRuntime, targets: Target) -> None:
@@ -279,18 +296,6 @@ class OneQubit(CalibrationStep):
     def _target_qids(session: StepRuntime, targets: Target) -> list[str]:
         return targets.to_qids(
             session.chip_id, mux_mapping=session.mux_mapping, backend_name=session.backend_name
-        )
-
-    def _execute_manual(
-        self, session: StepRuntime, candidates: list[str], plan: StepCalls
-    ) -> StageResultsMap:
-        """Run the step's manual rounds after checking them against its current qubits."""
-        from qdash.workflow.service._internal.execution.manual_rounds import run_qubit_rounds
-
-        if self._rounds is None:
-            raise RuntimeError("step._rounds is not set")
-        return run_qubit_rounds(
-            session, self._rounds, plan=plan, candidates=candidates, step=self.name
         )
 
     def _execute_targets(

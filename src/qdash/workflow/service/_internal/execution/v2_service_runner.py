@@ -1,10 +1,11 @@
-"""Run a calibration spec on Workflow Core V2, with the V1 runtime's lifecycle and records.
+"""Run a calibration spec on Workflow Core V2, with the runtime's lifecycle and records.
 
-``QDASH_WORKFLOW_ENGINE`` selects the engine of ``CalibrationSession.run`` and of the
-calibration run flow (see :func:`workflow_engine`): ``v1``, the default, runs the steps on
-the V1 step runtime (:func:`~.steps_runner.run_steps`); ``v2`` runs them here.
+Every calibration (``CalibrationSession.run`` and the calibration run flow) runs here. The
+V1 step runtime that once ran a run's steps one after another is retired:
+``QDASH_WORKFLOW_ENGINE`` may still say ``v2``, while ``v1`` is refused (see
+:func:`workflow_engine`).
 
-A V2 run plans, identifies and reserves itself exactly as a V1 run does: one
+A run plans, identifies and reserves itself as the V1 runtime did: one
 ``calibration_plan`` and its ``plan_digest``, one run identity (``NOTE_RUN_KEY``,
 ``NOTE_SESSION_KEY``), one reservation of the whole plan, released however the run ends.
 It then lowers the spec and runs it with :func:`~qdash.workflow.engine.v2_runner.run_spec`:
@@ -13,20 +14,21 @@ It then lowers the spec and runs it with :func:`~qdash.workflow.engine.v2_runner
   Execution for its qubits, appended to ``runtime.run_execution_ids``. Its note records
   the steps it runs (``v2_segment``) and the target plan of each (``target_plan``); each
   task result records its planned call (``invocation``) and its upstream task.
-- Each barrier (a filter, a CR schedule, a ConfigureAll, a hardware-mode step) runs on the
-  V1 step runtime, as V1 runs it: a transform step in its own Execution, any other step in
-  an owned Execution of its own.
+- Each barrier (a filter, a CR schedule, a ConfigureAll, a hardware-mode step such as a
+  MUX-level bring-up, ``parallel_batch`` or ``simultaneous_spectroscopy``) runs on the step
+  runtime: a transform step in its own Execution, any other step in an owned Execution of
+  its own.
 - After a barrier every later step is planned again on the candidates it left and the
   calibration it wrote.
 
-Each step's result is built from its ops as V1 records it (the calls in order, a call
-skipped after a failure), so filters, the returned ``StepResultsDict`` and a
-``CalibrationResult`` read the same as after a V1 run. Batches run in Dask worker
+Each step's result is built from its ops as the step runtime records it (the calls in
+order, a call skipped after a failure), so filters, the returned ``StepResultsDict`` and a
+``CalibrationResult`` read as they always did. Batches run in Dask worker
 processes, each with the resources a :class:`RuntimeWorkerFactory` builds; with
 ``V2RunOptions(in_process=True)`` they run on threads of this process instead.
 
-Only steps a calibration spec can express run on V2: a custom runtime ``Step`` has no spec
-to lower, and is refused (run it with ``QDASH_WORKFLOW_ENGINE=v1``).
+Only steps a calibration spec can express run: a custom runtime ``Step`` subclass has no
+spec to lower, and is refused before anything is reserved.
 """
 
 from __future__ import annotations
@@ -40,12 +42,12 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 from prefect import get_run_logger
 
 from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
-from qdash.plugin_sdk import TopologyView, WiringCapability
+from qdash.plugin_sdk import TargetPlan, TopologyView, WiringCapability
 from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.engine.v2_bridge import UnconfirmedWorkerError
 from qdash.workflow.engine.v2_graph import BarrierSegment, CalibrationSegment, PlanningContext
-from qdash.workflow.engine.v2_runner import calibration_state_from_store, run_spec
+from qdash.workflow.engine.v2_runner import run_spec
 from qdash.workflow.service._internal.execution.call_results import (
     STOPPED_AFTER_FAILURE,
     failed_entry,
@@ -53,14 +55,21 @@ from qdash.workflow.service._internal.execution.call_results import (
     success_entry,
     summarize_target,
 )
-from qdash.workflow.service._internal.execution.steps_runner import (
-    _step_note,
-    _step_results,
+from qdash.workflow.service._internal.execution.step_records import (
     calibration_plan,
     configured_layout,
     run_transform_step,
+    step_note,
+    step_results,
 )
 from qdash.workflow.service._internal.execution.v2_worker_factory import RuntimeWorkerFactory
+from qdash.workflow.service._internal.pair_planning import (
+    calibration_state,
+    chip_couplings,
+    chip_topology,
+    coupling_pair,
+    resolve_pair_planner,
+)
 from qdash.workflow.v2 import TargetId
 
 if TYPE_CHECKING:
@@ -114,13 +123,14 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 ENGINE_ENV: Final = "QDASH_WORKFLOW_ENGINE"
-"""Environment variable selecting the workflow engine: ``v1`` (default) or ``v2``."""
+"""Environment variable naming the workflow engine: ``v2``, the only one (and the default);
+``v1``, retired, is refused."""
 NOTE_ENGINE_KEY: Final = "workflow_engine"
 """Execution note key naming the engine that ran the step (set on V2 runs only)."""
 NOTE_SEGMENT_KEY: Final = "v2_segment"
 """Execution note key of a V2 calibration segment: its id and the keys of its steps."""
 
-WorkflowEngine = Literal["v1", "v2"]
+WorkflowEngine = Literal["v2"]
 
 _KEEP_RESERVATION: Final = (
     "The run keeps its hardware reservation: check that each worker ended (its fence is "
@@ -130,19 +140,23 @@ _KEEP_RESERVATION: Final = (
 
 
 def workflow_engine(value: str | None = None) -> WorkflowEngine:
-    """The engine ``value`` names, else ``QDASH_WORKFLOW_ENGINE``: ``v1`` when unset or
-    blank. Case and surrounding spaces are ignored.
+    """The engine ``value`` names, else ``QDASH_WORKFLOW_ENGINE``: ``v2`` when unset or
+    blank, the only engine there is. Case and surrounding spaces are ignored.
 
     Raises:
-        ValueError: It names neither ``v1`` nor ``v2``.
+        ValueError: It names ``v1``, which is retired, or anything but ``v2``.
     """
     raw = os.environ.get(ENGINE_ENV) if value is None else value
     text = (raw or "").strip().lower()
-    if text in ("", "v1"):
-        return "v1"
-    if text == "v2":
+    if text in ("", "v2"):
         return "v2"
-    raise ValueError(f"{ENGINE_ENV} must be 'v1' or 'v2', got {raw!r}")
+    if text == "v1":
+        msg = (
+            f"{ENGINE_ENV}=v1 is retired: every calibration runs on Workflow Core V2. "
+            f"Unset {ENGINE_ENV} (or set it to 'v2')"
+        )
+        raise ValueError(msg)
+    raise ValueError(f"{ENGINE_ENV} must be 'v2' or unset, got {raw!r}")
 
 
 @dataclass(frozen=True)
@@ -186,10 +200,7 @@ def spec_targets(targets: Target) -> CalibrationSpecTargets:
         )
     if isinstance(targets, QubitTargets):
         return CalibrationSpecTargets(qids=list(targets.qids))
-    msg = (
-        f"{ENGINE_ENV}=v2 runs qubit, MUX or coupling targets, not "
-        f"{type(targets).__name__}; run it with {ENGINE_ENV}=v1"
-    )
+    msg = f"A calibration runs on qubit, MUX or coupling targets, not {type(targets).__name__}"
     raise ValueError(msg)
 
 
@@ -197,8 +208,8 @@ def spec_of_steps(targets: Target, steps: Sequence[Any]) -> CalibrationSpec:
     """The calibration spec of validated spec ``steps`` on ``targets``, as V2 lowers it.
 
     Raises:
-        ValueError: A step is a runtime ``Step`` (a custom step, say), which has no spec to
-            lower, or the targets have no spec form.
+        ValueError: A step is a runtime ``Step`` (a custom ``Step`` subclass, say), which has
+            no spec to lower, or the targets have no spec form.
     """
     from qdash.datamodel.calibration_spec import CalibrationSpec
     from qdash.workflow.service.steps.base import Step
@@ -206,9 +217,10 @@ def spec_of_steps(targets: Target, steps: Sequence[Any]) -> CalibrationSpec:
     runtime_only = [type(step).__name__ for step in steps if isinstance(step, Step)]
     if runtime_only:
         msg = (
-            f"{ENGINE_ENV}=v2 runs only calibration spec steps (qdash.calibration "
-            f"definitions or spec mappings); runtime steps {runtime_only} have no spec to "
-            f"lower. Run them with {ENGINE_ENV}=v1"
+            "A calibration runs only calibration spec steps (qdash.calibration definitions "
+            f"or spec mappings); runtime steps {runtime_only} have no spec to lower. Custom "
+            "Step subclasses are no longer supported: express the step with the built-in "
+            "steps (OneQubit, TwoQubit, BringUp, filters, ConfigureAll)"
         )
         raise ValueError(msg)
     return CalibrationSpec.model_validate(
@@ -229,25 +241,25 @@ def run_spec_steps(
     approved_plan: ApprovedPlanCheck | None = None,
     options: V2RunOptions | None = None,
 ) -> StepResultsDict:
-    """Run ``spec`` on V2 in ``runtime``, reserving, planning and recording as
-    :func:`~.steps_runner.run_steps` does (see the module docstring).
+    """Run ``spec`` on V2 in ``runtime``, reserving, planning and recording it (see the
+    module docstring).
 
     ``steps`` are the runtime steps built from ``spec.steps``, in order; ``targets`` the
     run's targets (after any override). The run's ``default_run_parameters`` and per-task
-    defaults are the runtime's, as V1 resolves its calls with them.
+    defaults are the runtime's.
 
     A worker process never seen to end (its batch's outcome was lost) fails the segment's
     Execution with :class:`~qdash.workflow.engine.v2_bridge.UnconfirmedWorkerError`, naming
     each batch, its fence path and why, and the run's reservation is then kept rather than
     released: it may still measure, so nothing else may run on its hardware until an
     operator confirmed it ended and released the execution lock. Any other ending releases
-    the reservation, as V1 does.
+    the reservation.
 
     Raises:
         RuntimeError: ``runtime`` is a worker's.
         UnconfirmedWorkerError: A worker process was never seen to end.
         ValueError: ``steps`` are not the spec's, or the run is refused before anything is
-            reserved (as V1 refuses it, or as lowering and planning refuse the spec).
+            reserved (a step's preflight, or lowering and planning refuse the spec).
     """
     from qdash.workflow.service._internal.run_resources import plan_run_resources
     from qdash.workflow.service.steps.sequence import StepSequence
@@ -273,6 +285,7 @@ def run_spec_steps(
         for step in sequence:
             step.preflight(runtime)
             step.preflight_targets(runtime, targets)
+        _check_listed_pairs(runtime, targets, run.options.topology)
         if approved_plan is not None:
             approved_plan(
                 targets=targets,
@@ -325,7 +338,40 @@ def run_spec_steps(
             )
         else:
             runtime.release_lock_if_acquired()
-    return _step_results(run.ctx, run.transform_results)
+    return step_results(run.ctx, run.transform_results)
+
+
+def _check_listed_pairs(
+    runtime: CalibrationRuntime, targets: Target, topology: TopologyView | None
+) -> None:
+    """Refuse a listed ``(control, target)`` pair that is no directed coupling of the chip.
+
+    A run plans on the chip's couplings in both directions (a planner picks the one it
+    runs), but a listed pair runs exactly as written, so it must be a coupling the chip
+    records in that direction: its coupling records, or the couplings of the run's own
+    ``topology`` when it has one.
+
+    Raises:
+        ValueError: A listed pair is no directed coupling of the chip.
+    """
+    from qdash.workflow.service.targets import CouplingTargets
+
+    if not isinstance(targets, CouplingTargets):
+        return
+    if topology is not None:
+        known = {TargetId.coupling(control, target).id for control, target in topology.couplings}
+    else:
+        from qdash.workflow.service._internal.round_checks import chip_coupling_ids
+
+        known = chip_coupling_ids(runtime.project_id, runtime.chip_id)
+    listed = [TargetId.coupling(control, target).id for control, target in targets.pairs]
+    unknown = [pair for pair in listed if pair not in known]
+    if unknown:
+        msg = (
+            f"Coupling pairs not found on chip {runtime.chip_id}: {unknown}; a listed pair "
+            "runs in its written direction, which must be a coupling the chip records"
+        )
+        raise ValueError(msg)
 
 
 def _check_steps(spec: CalibrationSpec, steps: Sequence[Step]) -> None:
@@ -370,7 +416,7 @@ class _SwitchingExecutor:
 
 class _V2Run:
     """One V2 run of a spec on an owner runtime: the session, the steps' Executions, and
-    the V1 step context its barriers and results share."""
+    the step context its barriers and results share."""
 
     def __init__(
         self,
@@ -456,11 +502,9 @@ class _V2Run:
         own = options.resources if options.resources is not None else factory()
         mapping = runtime.mux_mapping
         qid_to_mux = {qid: mux for qid in self.qids if (mux := mapping.find_mux(qid)) is not None}
-        topology = self._topology()
-        run_qids = set(self.qids)
         # The device's couplings are undirected: each once, lower qubit first.
         couplings = [
-            pair for pair in topology.couplings if set(pair) <= run_qids and _ordered(*pair)
+            coupling_pair(coupling) for coupling in chip_couplings(self._topology(), self.qids)
         ]
         batch_executor = None
         if options.in_process:
@@ -520,23 +564,10 @@ class _V2Run:
         """The chip's qubits and couplings, each coupling in both directions (a planner
         picks the direction it runs), read once per run."""
         if self.topology is None:
-            self.topology = self.options.topology or self._chip_topology()
+            self.topology = self.options.topology or chip_topology(
+                self.runtime.project_id, self.runtime.chip_id
+            )
         return self.topology
-
-    def _chip_topology(self) -> TopologyView:
-        from qdash.repository.chip import MongoChipRepository
-
-        runtime = self.runtime
-        repository = MongoChipRepository()
-        qubits = repository.get_qubit_ids(runtime.project_id, runtime.chip_id)
-        couplings: list[tuple[str, str]] = []
-        for coupling in repository.get_coupling_ids(runtime.project_id, runtime.chip_id):
-            parsed = TargetId(coupling)
-            if parsed.kind != "coupling":
-                continue
-            control, target = parsed.qubits
-            couplings.extend([(control, target), (target, control)])
-        return TopologyView(qubits=tuple(qubits), couplings=tuple(dict.fromkeys(couplings)))
 
     def _planning(self, backend: BaseBackend, candidates: frozenset[str]) -> PlanningContext:
         from qdash.workflow.v2.adapter import load_wiring
@@ -567,16 +598,12 @@ class _V2Run:
         session = self.session
         if session is None:
             return {}
-        couplings = {
-            TargetId.coupling(control, target).id
-            for control, target in topology.couplings
-            if control in candidates and target in candidates
-        }
-        return calibration_state_from_store(
+        return calibration_state(
             session.state_store,
             project_id=self.runtime.project_id,
             chip_id=self.runtime.chip_id,
-            targets=[*sorted(candidates), *sorted(couplings)],
+            candidates=candidates,
+            topology=topology,
         )
 
     def _step_targets(
@@ -606,21 +633,14 @@ class _V2Run:
                 continue
             if isinstance(self.targets, CouplingTargets):
                 given[node.key] = [TargetId.coupling(c, t).id for c, t in self.targets.pairs]
-            elif _identity_plans(step.scheduler, backend, planning):
-                given[node.key] = self._chip_couplings(planning)
+            elif (
+                planning.topology is not None
+                and resolve_pair_planner(step.scheduler, backend, planning.planners).name
+                == "identity"
+            ):
+                # The identity planner runs only the targets it is given.
+                given[node.key] = chip_couplings(planning.topology, self.qids)
         return given
-
-    def _chip_couplings(self, planning: PlanningContext) -> list[str]:
-        """The chip's couplings among the run's qubits, each once, lower qubit first."""
-        topology = planning.topology
-        if topology is None:
-            return []
-        run_qids = set(self.qids)
-        return [
-            TargetId.coupling(control, target).id
-            for control, target in topology.couplings
-            if {control, target} <= run_qids and _ordered(control, target)
-        ]
 
     def _replan(
         self, segment: BarrierSegment, result: Any, planning: PlanningContext
@@ -635,18 +655,28 @@ class _V2Run:
             calibration_state=self._calibration_state(candidates, topology),
         )
 
-    def _retarget(self, segment: BarrierSegment, result: Any) -> dict[str, list[str]]:
-        """After a CR schedule, the pairs it planned for every later automatic two-qubit
-        step that names no planner and no source step, as V1 reuses the schedule."""
+    def _retarget(self, segment: BarrierSegment, result: Any) -> dict[str, TargetPlan]:
+        """After a CR schedule, its groups for every later automatic two-qubit step that
+        names no planner and no source step: they run group after group, as the schedule
+        planned them, less the pairs on qubits a later filter dropped."""
         from qdash.datamodel.calibration_spec import TwoQubitStep
 
         if segment.node.type != "GenerateCRSchedule":
             return {}
         groups = self.ctx.metadata.get("cr_schedule") or []
-        pairs = [TargetId.coupling(c, t).id for group in groups for c, t in group]
+        ordered = tuple(
+            group_ids
+            for group in groups
+            if (group_ids := tuple(TargetId.coupling(c, t).id for c, t in group))
+        )
+        plan = TargetPlan(
+            selected_targets=tuple(pair for group in ordered for pair in group),
+            ordering_groups=ordered or None,
+            metadata={"planner": "generate_cr_schedule", "source_step": segment.node.key},
+        )
         nodes = self.spec.logical_graph().nodes
         return {
-            node.key: pairs
+            node.key: plan
             for node, step in zip(nodes, self.spec.steps, strict=True)
             if node.index > segment.node.index
             and isinstance(step, TwoQubitStep)
@@ -663,7 +693,7 @@ class _V2Run:
         step = self.steps[key]
         flow_name = self.base_settings.flow_name
         has_flow_name = flow_name is not None and flow_name != ""
-        note = _step_note(
+        note = step_note(
             self.run_note,
             step,
             index=self.indexes[key],
@@ -682,9 +712,13 @@ class _V2Run:
             self.started = True
 
     def _open_segment(self, segment: CalibrationSegment) -> ExecutionRecord:
-        """Open the owned Execution a calibration segment runs in, for its qubits."""
+        """Open the owned Execution a calibration segment runs in, for its qubits, after
+        checking each of its steps against the run's current qubits (manual rounds must
+        name exactly them), before anything of the segment is opened or measured."""
         runtime, session = self.runtime, self.session
         keys = [node.key for node in segment.steps]
+        for key in keys:
+            self.steps[key].check_candidates(runtime, self.ctx.candidate_qids)
         segment_note = {"segment_id": segment.segment_id, "step_keys": keys}
         self._enter_step(keys[0], transform=False, extra={NOTE_SEGMENT_KEY: segment_note})
         qids = sorted({qid for op in segment.plan.ops for qid in op.qubits})
@@ -697,7 +731,7 @@ class _V2Run:
         if record is None:
             raise RuntimeError(f"{segment.segment_id} opened no Execution")
         if session is not None:
-            # Task data goes under the segment's own Execution, as a V1 step's does.
+            # Task data goes under the segment's own Execution.
             session.calib_dir = record.calib_data_path
         return record
 
@@ -738,7 +772,7 @@ class _V2Run:
     # -- Barriers ---------------------------------------------------------------------
 
     def _run_barrier(self, segment: BarrierSegment) -> StepContext:
-        """Run a barrier step on the V1 step runtime, in an Execution of its own."""
+        """Run a barrier step on the step runtime, in an Execution of its own."""
         from qdash.workflow.service.steps.base import TransformStep
 
         key, runtime = segment.node.key, self.runtime
@@ -785,7 +819,7 @@ class _V2Run:
     # -- Results ----------------------------------------------------------------------
 
     def _record_segment(self, segment: CalibrationSegment, summary: V2RunSummary) -> None:
-        """Record each step of ``segment`` in the run's context as V1 records it, and its
+        """Record each step of ``segment`` in the run's context, and its
         per-target results as the step's stage result in the segment's Execution."""
         from qdash.workflow.service.results import build_two_qubit_result
         from qdash.workflow.service.steps import BringUp, TwoQubit
@@ -808,25 +842,6 @@ class _V2Run:
                 self.runtime.record_stage_result(step.name, dict(results))
 
 
-def _identity_plans(scheduler: str | None, backend: BaseBackend, planning: PlanningContext) -> bool:
-    """Whether a two-qubit step naming ``scheduler`` (``None``: none) is planned by the
-    identity planner, which runs only the targets it is given: as lowering resolves it, a
-    planner of the run's own by that name, else the registry's (the backend's default for
-    none)."""
-    from qdash.workflow.engine.scheduler.registry import resolve_target_planner
-
-    own = planning.planners.get(scheduler) if scheduler is not None else None
-    planner = own or resolve_target_planner("two_qubit", scheduler, backend=backend)
-    return planner.name == "identity"
-
-
-def _ordered(control: str, target: str) -> bool:
-    """Whether ``(control, target)`` is the lower-qubit-first direction of its coupling."""
-    if control.isdecimal() and target.isdecimal():
-        return int(control) < int(target)
-    return control < target
-
-
 def _one_qubit_result(
     step: Step, results: Mapping[str, TargetCallSummaryDict], step_id: str
 ) -> OneQubitResult:
@@ -838,7 +853,7 @@ def _one_qubit_result(
 
 
 def _target_results(step: Step, ops: Iterable[V2OpResult]) -> dict[str, TargetCallSummaryDict]:
-    """Each target's result of ``step``, as V1 records it: its calls in the step's order,
+    """Each target's result of ``step``, as the step runtime records it: its calls in order,
     a call the engine skipped after a failure of the target's as skipped, and any other
     call that did not succeed as failed with why."""
     from qdash.workflow.service.steps.base import CalibrationStep

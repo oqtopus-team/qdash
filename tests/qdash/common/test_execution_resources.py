@@ -86,8 +86,8 @@ def test_backend_without_wiring_claims_the_whole_chip_for_mux_targets() -> None:
 
 
 @pytest.mark.parametrize("grouped", [False, True])
-def test_module_conflicts_match_cr_scheduler(wiring_file: Path, grouped: bool) -> None:
-    from qdash.workflow.engine.scheduler.cr.utils import build_mux_conflict_map
+def test_module_conflicts_match_the_modeled_mux_conflicts(wiring_file: Path, grouped: bool) -> None:
+    from qdash.common.manual_rounds import mux_conflicts
 
     entries = [
         {"mux": 0, "ctrl": ["R21B-5"], "read_out": "Q73A-1"},
@@ -97,7 +97,7 @@ def test_module_conflicts_match_cr_scheduler(wiring_file: Path, grouped: bool) -
     ]
     raw = {"A": entries[:2], "B": entries[2:]} if grouped else {"chip-1": entries}
     wiring_file.write_text(yaml.safe_dump(raw))
-    conflicts = build_mux_conflict_map(entries)
+    conflicts = mux_conflicts(entries)
     scopes = {}
     for entry in entries:
         mux_id = entry["mux"]
@@ -117,11 +117,7 @@ def test_module_conflicts_match_cr_scheduler(wiring_file: Path, grouped: bool) -
 def test_colon_modules_preserve_parallelism_and_shared_conflicts(
     wiring_file: Path, shared_resource: str
 ) -> None:
-    from qdash.workflow.engine.scheduler.cr.utils import (
-        build_mux_conflict_map,
-        build_qubit_to_mux_map,
-        group_cr_pairs_by_conflict,
-    )
+    from qdash.common.manual_rounds import mux_conflicts
 
     entries = [
         {"mux": 0, "ctrl": ["control-box-a:0"], "read_out": "readout-box-a:0"},
@@ -133,15 +129,7 @@ def test_colon_modules_preserve_parallelism_and_shared_conflicts(
         },
     ]
     wiring_file.write_text(yaml.safe_dump({"chip-1": entries}))
-    conflicts = build_mux_conflict_map(entries)
-    assert conflicts == {0: {2}, 2: {0}}
-
-    groups = group_cr_pairs_by_conflict(
-        ["0-1", "4-5", "8-9"], build_qubit_to_mux_map(entries), conflicts, max_parallel_ops=10
-    )
-    assert len(groups) == 2
-    assert sorted(len(group) for group in groups) == [1, 2]
-    assert not any("0-1" in group and "8-9" in group for group in groups)
+    assert mux_conflicts(entries) == {0: {2}, 2: {0}}
 
     scopes = [
         resolve_execution_resource_scope(

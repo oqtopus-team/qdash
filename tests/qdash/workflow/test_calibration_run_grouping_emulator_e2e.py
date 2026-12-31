@@ -3,9 +3,10 @@
 The flow is saved and executed through the API exactly as the workflow editor does. The test
 records what the API hands to Prefect, then runs the saved entrypoint in-process with exactly
 those parameters and that flow-run context, as the worker would. Two calibration steps run
-the Qubex emulator backend's tasks for real (QubexEmulatorBringUp, then CheckRabi) on qubit 0 of a emulator chip
-created through the API, and each step records its own execution in the in-memory MongoDB of
-``tests/conftest.py``.
+the Qubex emulator backend's tasks for real (QubexEmulatorBringUp, then CheckRabi) on qubit 0
+of a emulator chip created through the API, with a status filter between them, so the run
+records three executions (a calibration segment, the filter, a calibration segment) in the
+in-memory MongoDB of ``tests/conftest.py``.
 
 What is stubbed: Prefect (the dispatch is recorded and the flow function runs in-process with
 a flow-run context carrying the recorded context and a flow run ID), deployment registration,
@@ -38,6 +39,7 @@ from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401
 from tests.qdash.workflow.test_two_qubit_pairs_emulator_e2e import (  # noqa: F401 - fixture
     coordinator,
 )
+from tests.qdash.workflow.v2_in_process import run_v2_in_process
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -47,10 +49,11 @@ if TYPE_CHECKING:
     from tests.qdash.workflow.test_two_qubit_pairs_emulator_e2e import _RecordingCoordinator
 
 FLOW_NAME = "two_step_fake"
+STEP_NAMES = ["bringup", "filter_by_status", "second"]
 FLOW_SOURCE = """
 from prefect import flow
 
-from qdash.calibration import OneQubit, QubitTargets, TaskCall
+from qdash.calibration import FilterByStatus, OneQubit, QubitTargets, TaskCall
 from qdash.workflow import CalibrationSession, resolve_calib_context
 
 
@@ -75,6 +78,7 @@ def two_step_fake(
                 tasks=[TaskCall(name="QubexEmulatorBringUp")],
                 execution_mode="sequential",
             ),
+            FilterByStatus(step="bringup"),
             OneQubit(
                 step_id="second",
                 tasks=[TaskCall(name=second_task)],
@@ -83,6 +87,12 @@ def two_step_fake(
         ],
     )
 """
+
+
+@pytest.fixture(autouse=True)
+def _v2_batches_in_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tasks record into the in-memory MongoDB, which only this process sees."""
+    run_v2_in_process(monkeypatch)
 
 
 def _save_flow(client: TestClient) -> None:
@@ -208,8 +218,9 @@ class TestSavedWorkflowRun:
         _run_as_worker(run, monkeypatch, flow_run_id="flow-run-1")
 
         steps = _steps_of("flow-run-1")
-        # Two calibration steps, each with its own execution, ran the Qubex emulator backend's tasks.
-        assert sorted(step.note["step_name"] for step in steps) == ["bringup", "second"]
+        # Two calibration steps ran the Qubex emulator backend's tasks, each in an execution of
+        # its own, with the filter's execution between them.
+        assert sorted(step.note["step_name"] for step in steps) == STEP_NAMES
         assert all(step.status == "completed" for step in steps), [s.status for s in steps]
         for step in steps:
             assert step.note["calibration_session_id"] == session_id
@@ -239,8 +250,8 @@ class TestSavedWorkflowRun:
         assert row["calibration_session"]["origin"] == "automatic"
         [group_run] = row["runs"]
         assert group_run["run_kind"] == "workflow"
-        assert group_run["executions_total"] == len(steps) == 2
-        assert groups["grouped_executions"] == groups["total_executions"] == 2
+        assert group_run["executions_total"] == len(steps) == 3
+        assert groups["grouped_executions"] == groups["total_executions"] == 3
 
         # Each execution links back to the session and run.
         for step in steps:
@@ -313,7 +324,7 @@ class TestSavedWorkflowRun:
         [row] = test_client.get(
             "/executions/groups", headers=HEADERS, params={"chip_id": CHIP_ID}
         ).json()["items"]
-        assert [r["executions_total"] for r in row["runs"]] == [2, 2]
+        assert [r["executions_total"] for r in row["runs"]] == [3, 3]
 
 
 def _without_session(run_id: str, dispatched: dict[str, Any]) -> None:
@@ -360,7 +371,7 @@ class TestRunsWithoutASession:
         _run_as_worker(run, monkeypatch, flow_run_id="flow-run-1")
 
         steps = _steps_of("flow-run-1")
-        assert sorted(step.note["step_name"] for step in steps) == ["bringup", "second"]
+        assert sorted(step.note["step_name"] for step in steps) == STEP_NAMES
         assert all(step.status == "completed" for step in steps), [s.status for s in steps]
         for step in steps:
             assert step.note["calibration_run_id"] == run_id
@@ -439,12 +450,14 @@ class TestRunsWithoutASession:
         detail = test_client.get(f"/calibration-sessions/{session_id}", headers=HEADERS).json()
         [listed] = detail["runs"]
         assert listed["run_id"] == grouped["calibration_run_id"]
-        assert len(listed["executions"]) == 2
+        assert len(listed["executions"]) == 3
         rows = test_client.get(
             "/executions/groups", headers=HEADERS, params={"chip_id": CHIP_ID}
         ).json()["items"]
+        # The grouped run is one row; each execution of the run without a session, its own.
         assert sorted(row["kind"] for row in rows) == [
             "calibration_session",
+            "execution",
             "execution",
             "execution",
         ]
@@ -475,7 +488,7 @@ class TestScheduledRun:
             auto_scheduled=True,
         )
         steps = _steps_of("cron-run-1")
-        assert len(steps) == 2
+        assert len(steps) == 3
         [session] = CalibrationSessionDocument.find_all().to_list()
         assert session.calibration_session_id == "cs-flow-cron-run-1"
         assert session.origin == "automatic"
@@ -591,7 +604,7 @@ class TestRunClaims:
         )
         _run_as_worker(run, monkeypatch, flow_run_id="flow-run-lost")
         steps = _steps_of("flow-run-lost")
-        assert len(steps) == 2
+        assert len(steps) == 3
         assert {step.note["calibration_run_id"] for step in steps} == {body["calibration_run_id"]}
         recorded = RunDocument.find_one({"run_id": body["calibration_run_id"]}).run()
         assert recorded is not None

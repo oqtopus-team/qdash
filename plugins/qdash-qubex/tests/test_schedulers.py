@@ -1,5 +1,6 @@
 """The Qubex target planners: what they select, why they leave targets out, and how they
-match QDash's V1 ``CRScheduler`` and one-qubit ordering strategies on the same chip."""
+keep the CR selection of QDash's retired ``CRScheduler`` and match the one-qubit ordering
+strategies on the same chip."""
 
 from __future__ import annotations
 
@@ -8,15 +9,12 @@ import importlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
-from unittest.mock import MagicMock
 
 import pytest
-import yaml
 from typing_extensions import override
 
 import qdash.plugin_sdk as plugin_sdk
 import qdash_qubex.plugin as plugin_module
-from qdash.common.config.topology import QubitPosition
 from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
@@ -34,16 +32,6 @@ from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
 from qdash.repository.inmemory.execution import InMemoryExecutionRepository
 from qdash.repository.inmemory.task_result_history import InMemoryTaskResultHistoryRepository
 from qdash.workflow.engine.execution.record import ExecutionRecord
-from qdash.workflow.engine.scheduler.cr.plugins import (
-    CandidateQubitFilter,
-    FidelityFilter,
-    FrequencyDirectionalityFilter,
-)
-from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
-from qdash.workflow.engine.scheduler.cr.utils import (
-    infer_direction_from_design,
-    split_fast_slow_pairs,
-)
 from qdash.workflow.engine.scheduler.one_qubit.plugins import (
     CheckerboardOrderingStrategy,
     DefaultOrderingStrategy,
@@ -71,17 +59,11 @@ from qdash_qubex.schedulers import (
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
-    from qdash.workflow.engine.scheduler.cr.types import CRScheduleResult
-
 CHIP = "chip"
 QUBITS = tuple(str(qid) for qid in range(13))
 # Qubits 0 to 11 sit on the wired MUXes 0 to 2 of the legacy layout (MUX N holds 4N..4N+3);
 # qubit 12 is on MUX 3, which the wiring leaves out.
 QID_TO_MUX = {str(qid): qid // 4 for qid in range(12)}
-WIRING = [
-    {"mux": mux, "read_out": f"R{mux}", "ctrl": [f"C{4 * mux + slot}" for slot in range(4)]}
-    for mux in range(3)
-]
 # Lattice neighbours on the legacy 8x8 grid, each listed once; every one joins a qubit of
 # the low design frequency group to one of the high group.
 EDGES = (
@@ -98,7 +80,7 @@ FIDELITIES = dict.fromkeys(QUBITS, 0.99) | {"3": 0.9, "8": 0.94}
 
 
 def qubit_data(*, frequencies: bool = True) -> dict[str, dict[str, Any]]:
-    """Each qubit's stored parameters, as V1 reads them from its qubit documents; qubit 5
+    """Each qubit's stored parameters, as a planner reads them from the store; qubit 5
     has no fidelity."""
     data: dict[str, dict[str, Any]] = {}
     for qid in QUBITS:
@@ -108,27 +90,6 @@ def qubit_data(*, frequencies: bool = True) -> dict[str, dict[str, Any]]:
         if qid != "5":
             data[qid]["x90_gate_fidelity"] = {"value": FIDELITIES[qid], "unit": ""}
     return data
-
-
-def v1_scheduler(
-    tmp_path: Path, data: Mapping[str, Mapping[str, Any]], designed: Iterable[tuple[str, str]] = ()
-) -> CRScheduler:
-    """V1's ``CRScheduler`` on the chip, as its own tests set it up, with the topology's
-    ``checkerboard_cr`` directions when ``designed`` lists any."""
-    wiring = tmp_path / "wiring.yaml"
-    wiring.write_text(yaml.safe_dump({CHIP: WIRING}))
-    scheduler = CRScheduler(username="alice", chip_id=CHIP, wiring_config_path=str(wiring))
-    chip = MagicMock(project_id="project", topology_id=None)
-    scheduler._chip = chip
-    scheduler._qubit_models = {qid: MagicMock(data=dict(fields)) for qid, fields in data.items()}
-    scheduler._coupling_ids = [f"{control}-{target}" for control, target in COUPLINGS]
-    designed = tuple(designed)
-    if designed:
-        scheduler._topology = MagicMock(
-            direction_convention="checkerboard_cr",
-            couplings=[[int(control), int(target)] for control, target in designed],
-        )
-    return scheduler
 
 
 def cr_request(
@@ -158,26 +119,54 @@ def cr_request(
     )
 
 
-def v1_pairs(result: CRScheduleResult) -> list[str]:
-    return [f"{control}-{target}" for group in result.parallel_groups for control, target in group]
+def expected_order(pairs: Iterable[str]) -> tuple[set[str], set[str]]:
+    """``pairs`` split into intra-MUX (fast) and inter-MUX (slow) couplings."""
+    fast = {p for p in pairs if QID_TO_MUX[p.split("-")[0]] == QID_TO_MUX[p.split("-")[1]]}
+    return fast, set(pairs) - fast
 
 
-def assert_matches_v1(plan: TargetPlan, result: CRScheduleResult) -> None:
-    pairs = v1_pairs(result)
-    fast, slow = split_fast_slow_pairs(pairs, QID_TO_MUX)
-    assert set(plan.selected_targets) == set(pairs)
-    assert plan.selected_targets == (*sorted_like(plan, fast), *sorted_like(plan, slow))
-    assert {p for p, rank in plan.priorities.items() if rank == 10} == set(fast)
-    assert {p for p, rank in plan.priorities.items() if rank == 0} == set(slow)
+def assert_selects(plan: TargetPlan, pairs: Iterable[str]) -> None:
+    """``plan`` selects exactly ``pairs``, the intra-MUX ones first and ranked 10, the
+    inter-MUX ones after them ranked 0."""
+    fast, slow = expected_order(pairs)
+    assert set(plan.selected_targets) == fast | slow
+    assert set(plan.selected_targets[: len(fast)]) == fast
+    assert {p for p, rank in plan.priorities.items() if rank == 10} == fast
+    assert {p for p, rank in plan.priorities.items() if rank == 0} == slow
     assert (plan.metadata["fast_pairs"], plan.metadata["slow_pairs"]) == (len(fast), len(slow))
 
 
-def sorted_like(plan: TargetPlan, pairs: Iterable[str]) -> list[str]:
-    wanted = set(pairs)
-    return [pair for pair in plan.selected_targets if pair in wanted]
+# The couplings the retired V1 ``CRScheduler`` scheduled on this chip, by where the direction
+# came from and whether ``inverse`` was set; ``qubex-cr`` keeps its selection rules.
+SELECTED: dict[tuple[str, bool], tuple[str, ...]] = {
+    ("measured", False): (
+        "0-1", "0-2", "1-4", "3-1", "3-2", "3-6", "4-5", "5-8",
+        "6-4", "6-7", "7-5", "7-10", "9-8", "10-8", "11-9", "11-10",
+    ),
+    ("design_based", False): (
+        "0-1", "0-2", "3-1", "3-2", "3-6", "4-1", "4-5", "4-6",
+        "7-5", "7-6", "7-10", "8-5", "8-9", "8-10", "11-9", "11-10",
+    ),
+    ("topology", False): (
+        "0-1", "0-2", "1-3", "1-4", "2-3", "3-6", "4-5", "4-6",
+        "5-7", "5-8", "6-7", "7-10", "8-9", "8-10", "9-11", "10-11",
+    ),
+    ("measured", True): (
+        "1-0", "1-3", "2-0", "2-3", "4-1", "4-6", "5-4", "5-7",
+        "6-3", "7-6", "8-5", "8-9", "8-10", "9-11", "10-7", "10-11",
+    ),
+    ("design_based", True): (
+        "1-0", "1-3", "1-4", "2-0", "2-3", "5-4", "5-7", "5-8",
+        "6-3", "6-4", "6-7", "9-8", "9-11", "10-7", "10-8", "10-11",
+    ),
+    ("topology", True): (
+        "1-0", "2-0", "3-1", "3-2", "4-1", "5-4", "6-3", "6-4",
+        "7-5", "7-6", "8-5", "9-8", "10-7", "10-8", "11-9", "11-10",
+    ),
+}  # fmt: skip
 
 
-# --- CR couplings: parity with V1 ---------------------------------------------------------
+# --- CR couplings: which couplings run, in which direction -------------------------------
 
 
 @pytest.mark.parametrize("inverse", [False, True])
@@ -186,60 +175,48 @@ def sorted_like(plan: TargetPlan, pairs: Iterable[str]) -> list[str]:
     [
         (True, (), "measured"),
         (False, (), "design_based"),
-        # The topology's directions win over measured frequencies, as in V1.
+        # The topology's directions win over measured frequencies.
         (True, EDGES, "topology"),
     ],
 )
-def test_cr_selection_matches_v1(
-    tmp_path: Path,
+def test_cr_selection_orients_each_coupling(
     inverse: bool,
     measured: bool,
     designed: tuple[tuple[str, str], ...],
     method: str,
 ) -> None:
     data = qubit_data(frequencies=measured)
-    v1 = v1_scheduler(tmp_path, data, designed).generate(
-        candidate_qubits=list(QUBITS), inverse=inverse
-    )
 
     plan = run_target_planner(
         QubexCRTargetPlanner(), cr_request(data, designed=designed, inverse=inverse)
     )
 
-    assert v1.metadata["direction_method"] == plan.metadata["direction_method"] == method
-    assert_matches_v1(plan, v1)
+    assert plan.metadata["direction_method"] == method
+    assert_selects(plan, SELECTED[method, inverse])
     assert plan.ordering_groups is None
-    # Qubit 12 is on no wired MUX: V1 drops its couplings, and V2 says why.
+    # Qubit 12 is on no wired MUX: its couplings are left out, with why.
     unwired = {e.target: e.reason for e in plan.excluded if "12" in e.target.split("-")}
     assert unwired
     assert all("no wired MUX" in reason for reason in unwired.values())
 
 
-def test_cr_selection_on_candidate_qubits_matches_v1(tmp_path: Path) -> None:
+def test_cr_selection_keeps_to_the_candidate_qubits() -> None:
     data = qubit_data()
     candidates = ["0", "1", "2", "3", "4", "5"]
-    v1 = v1_scheduler(tmp_path, data).generate(candidate_qubits=candidates)
 
     plan = run_target_planner(QubexCRTargetPlanner(), cr_request(data, candidates=candidates))
 
-    assert_matches_v1(plan, v1)
+    assert_selects(plan, ["0-1", "0-2", "1-4", "3-1", "3-2", "4-5"])
     left_out = {e.target: e.reason for e in plan.excluded}
     assert left_out["5-8"] == "qubits ['8'] are not candidate qubits"
 
 
-def test_cr_fidelity_threshold_matches_v1(tmp_path: Path) -> None:
+def test_cr_fidelity_threshold_leaves_out_low_fidelity_qubits() -> None:
     data = qubit_data()
-    v1 = v1_scheduler(tmp_path, data).generate_with_plugins(
-        filters=[
-            CandidateQubitFilter(list(QUBITS)),
-            FrequencyDirectionalityFilter(use_design_based=False),
-            FidelityFilter(min_fidelity=0.95, fidelity_key="x90_gate_fidelity"),
-        ]
-    )
 
     plan = run_target_planner(QubexCRTargetPlanner(), cr_request(data, min_1q_fidelity=0.95))
 
-    assert_matches_v1(plan, v1)
+    assert_selects(plan, ["0-1", "0-2", "1-4", "6-4", "6-7", "7-10", "11-9", "11-10"])
     reasons = {e.target: e.reason for e in plan.excluded}
     assert reasons["1-3"] == "qubit 3 x90_gate_fidelity 0.9 is below 0.95"
     assert reasons["4-5"] == "qubit 5 has no x90_gate_fidelity"
@@ -753,13 +730,12 @@ def test_malformed_qubits_are_left_out_and_the_rest_runs(planner: Any) -> None:
 
 
 def test_coordinates_place_a_pair_only_when_they_place_both_qubits() -> None:
-    # Qubit 0 alone has coordinates, which would put it in the high group; as in V1, the
-    # pair takes the legacy layout instead, where 0 is low and 1 high.
+    # Qubit 0 alone has coordinates, which would put it in the high group; the pair takes
+    # the legacy layout instead, where 0 is low and 1 high.
     request = two_qubit_request({}, coordinates={"0": (0.0, 1.0)})
 
     plan = run_target_planner(QubexCRTargetPlanner(), request)
 
-    assert infer_direction_from_design("0", "1", 8, {0: QubitPosition(row=0, col=1)})
     assert plan.metadata["direction_method"] == "design_based"
     assert plan.selected_targets == ("0-1",)
     # Both placed: the coordinates decide.

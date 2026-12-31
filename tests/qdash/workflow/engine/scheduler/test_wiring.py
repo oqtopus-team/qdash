@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
-from unittest.mock import MagicMock
 
 import pytest
 import yaml
@@ -17,8 +16,7 @@ from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import BackendCapability, BaseBackend, WiringCapability
-from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
-from qdash.workflow.engine.scheduler.cr.utils import build_qubit_to_mux_map
+from qdash.workflow.engine.scheduler.one_qubit.grouping import build_qubit_to_mux_map
 from qdash.workflow.engine.scheduler.one_qubit.scheduler import OneQubitScheduler
 from qdash.workflow.engine.scheduler.wiring import (
     declared_wiring_path,
@@ -106,26 +104,12 @@ def test_missing_file_raises_file_not_found(tmp_path: Path) -> None:
         load_optional_wiring_config("chip-x", missing)
 
 
-def _cr_scheduler(path: Path) -> CRScheduler:
-    return CRScheduler(
-        username="u",
-        chip_id="chip-x",
-        wiring_config_path=path,
-        chip_repo=MagicMock(),
-        mux_mapping=MuxMapping.legacy(),
-    )
-
-
-@pytest.mark.parametrize(
-    "make",
-    [
-        lambda path: OneQubitScheduler(chip_id="chip-x", wiring_config_path=path),
-        _cr_scheduler,
-    ],
-    ids=["one_qubit", "cr"],
-)
-def test_schedulers_cache_wiring_per_instance(tmp_path: Path, make: Any) -> None:
+def test_scheduler_caches_wiring_per_instance(tmp_path: Path) -> None:
     path = _write(tmp_path / "wiring.yaml", {"A2": [MUX_0], "B1": [MUX_1]})
+
+    def make(path: Path) -> OneQubitScheduler:
+        return OneQubitScheduler(chip_id="chip-x", wiring_config_path=path)
+
     scheduler = make(path)
 
     first = scheduler._load_wiring_config()
@@ -137,8 +121,8 @@ def test_schedulers_cache_wiring_per_instance(tmp_path: Path, make: Any) -> None
         make(path)._load_wiring_config()
 
 
-def test_one_qubit_mux_map_matches_cr_mux_map(tmp_path: Path) -> None:
-    """The 1-qubit scheduler joins wiring to MUX membership like the CR scheduler."""
+def test_one_qubit_mux_map_matches_the_shared_mux_map(tmp_path: Path) -> None:
+    """The 1-qubit scheduler joins wiring to MUX membership as the shared helper does."""
     mapping = MuxMapping.from_groups({0: ["0", "1", "2", "3"], 1: ["4", "5", "6", "7"]})
     path = _write(tmp_path / "wiring.yaml", {"chip-x": [MUX_0, MUX_1, MUX_2]})
     scheduler = OneQubitScheduler(chip_id="chip-x", wiring_config_path=path, mux_mapping=mapping)

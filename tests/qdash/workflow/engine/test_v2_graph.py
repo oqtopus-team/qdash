@@ -10,8 +10,9 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import pytest
 from typing_extensions import override
 
-from qdash.datamodel.calibration_spec import CalibrationSpec, step_calls
+from qdash.datamodel.calibration_spec import CalibrationSpec, TwoQubitStep, step_calls
 from qdash.plugin_sdk import ExcludedTarget, TopologyView
+from qdash.repository.calibration_state import CalibrationTarget
 from qdash.workflow.engine.v2_graph import (
     BarrierSegment,
     CalibrationSegment,
@@ -33,6 +34,8 @@ from qdash.workflow.v2 import (
 
 from ..v2.fakes import FREQ, REGISTRY, CheckCR, CheckFreq, FakeBackend
 from .test_v2_bridge import (
+    CHIP,
+    PROJECT,
     TASKS,
     Recording,
     Timed,
@@ -106,6 +109,10 @@ def test_barriers_split_a_spec_and_calibration_steps_share_one_plan() -> None:
     assert metric_filter.node.type == "FilterByMetric"
     assert isinstance(second, CalibrationSegment) and second.segment_id == "segment-2"
     assert [op.op_id for op in second.plan.ops] == ["cr_again:CheckCR@0-1"]
+    # A two-qubit step runs at most its cap (the default, ten pairs) at once, as V1
+    # grouped its pairs, in the plan it shares with the steps around it.
+    assert (first.step_caps, second.step_caps) == ({"cr": 10}, {"cr_again": 10})
+    assert first.max_concurrency is None and second.max_concurrency is None
 
     plan = first.plan
     assert not any(op.is_barrier for op in plan.ops)
@@ -162,14 +169,11 @@ def _run(
         spec, step_targets=targets, task_registry=TASKS, backend=backend
     )
     assert isinstance(segment, CalibrationSegment)
-    running, _ = session(
-        calibration(q0=5.0, q1=5.0, q2=5.0, q3=5.0),
-        tmp_path,
-        backend=backend,
-        device=disjoint_device(),
-        **kwargs,
-    )
-    summary = running.run(segment.plan, execution_record=execution())
+    store = calibration(coupling=True, q0=5.0, q1=5.0, q2=5.0, q3=5.0)
+    # A coupling task publishes on its coupling, which must exist, as in the database.
+    store.seed(CalibrationTarget(PROJECT, CHIP, "2-3", "coupling"), {})
+    running, _ = session(store, tmp_path, backend=backend, device=disjoint_device(), **kwargs)
+    summary = running.run(segment.plan, execution_record=execution(), step_caps=segment.step_caps)
     return running, backend, summary
 
 
@@ -232,11 +236,13 @@ class FailsOnZero(CheckFreq):
 
 def test_a_failure_in_one_step_holds_back_only_what_depends_on_it(tmp_path: Path) -> None:
     TASKS["FailsOnZero"] = FailsOnZero
+    # An automatic two-qubit step, capped by the default cap, shares the plan.
     spec = parse(one_qubit("s1", "FailsOnZero"), one_qubit("s2", "CheckAmplitude"), two_qubit("cr"))
 
     running, backend, summary = _run(
         spec, {"s1": QUBITS, "s2": QUBITS, "cr": ["0-1", "2-3"]}, tmp_path
     )
+    assert isinstance(spec.steps[2], TwoQubitStep)
 
     engine = running.engine
     assert engine is not None
@@ -479,7 +485,7 @@ def test_an_automatic_two_qubit_step_lowers_the_same_after_a_round_trip() -> Non
     assert _lowered(parse({**two_qubit("c"), "max_parallel_ops": 10})) == digests[0]
 
 
-def _capped(spec: CalibrationSpec) -> list[tuple[list[str], int | None]]:
+def _capped(spec: CalibrationSpec) -> list[tuple[list[str], dict[str, int]]]:
     segments = lower_calibration_spec(
         spec,
         step_targets={"freq": QUBITS, "c": ["0-1", "2-3"], "amp": QUBITS},
@@ -487,14 +493,14 @@ def _capped(spec: CalibrationSpec) -> list[tuple[list[str], int | None]]:
     )
     assert all(isinstance(s, CalibrationSegment) for s in segments)
     return [
-        ([node.key for node in s.steps], s.max_concurrency)
+        ([node.key for node in s.steps], dict(s.step_caps))
         for s in segments
         if isinstance(s, CalibrationSegment)
     ]
 
 
 @pytest.mark.parametrize("cap", [1, 2])
-def test_an_explicit_two_qubit_cap_gets_a_segment_of_its_own_after_a_round_trip(
+def test_an_explicit_two_qubit_cap_holds_in_the_shared_plan_after_a_round_trip(
     cap: int,
 ) -> None:
     spec = parse(
@@ -504,11 +510,13 @@ def test_an_explicit_two_qubit_cap_gets_a_segment_of_its_own_after_a_round_trip(
     )
 
     for copy in _round_trips(spec):
-        assert _capped(copy) == [(["freq"], None), (["c"], cap), (["amp"], None)]
+        assert _capped(copy) == [(["freq", "c", "amp"], {"c": cap})]
 
 
 @pytest.mark.parametrize("cap", [None, 10], ids=["unset", "default"])
-def test_the_default_two_qubit_cap_is_no_constraint(cap: int | None) -> None:
+def test_an_automatic_two_qubit_step_runs_at_most_the_default_cap(cap: int | None) -> None:
+    """As V1 grouped them, at most ten pairs run at once whether the cap is unset or the
+    default, before and after a serialization round trip (which writes the default)."""
     spec = parse(
         one_qubit("freq", "CheckFreq"),
         {**two_qubit("c"), "max_parallel_ops": cap},
@@ -516,7 +524,7 @@ def test_the_default_two_qubit_cap_is_no_constraint(cap: int | None) -> None:
     )
 
     for copy in _round_trips(spec):
-        assert _capped(copy) == [(["freq", "c", "amp"], None)]
+        assert _capped(copy) == [(["freq", "c", "amp"], {"c": 10})]
 
 
 def _index(backend: Recording, *event: Any) -> int:
@@ -1004,13 +1012,13 @@ def test_batch_true_hints_the_targets_into_one_call_and_needs_a_batched_task() -
         scheduled_segment(six_qubits_spec(single), step_targets={"freq": SIX})
 
 
-def test_a_step_cap_caps_its_own_segment() -> None:
+def test_a_step_cap_is_carried_by_its_segment() -> None:
     step = {"type": "OneQubit", "step_id": "amp", "tasks": [{"name": "CheckAmplitude"}],
             "max_parallel_ops": 2}  # fmt: skip
 
     segment = scheduled_segment(six_qubits_spec(step), step_targets={"amp": SIX})
 
-    assert segment.max_concurrency == 2
+    assert segment.step_caps == {"amp": 2} and segment.max_concurrency is None
 
 
 def test_a_scheduled_step_needs_a_planning_context() -> None:

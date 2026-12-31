@@ -55,14 +55,16 @@ def test_a_run_without_targets_takes_them_from_the_first_step_s_rounds(
     grant_all_contexts(monkeypatch)
     ran: dict[str, Any] = {}
 
-    def run_calibration(settings: Any, targets: Any, steps: Any) -> tuple[dict[str, Any], Any]:
+    def run_calibration(
+        settings: Any, spec: Any, targets: Any, steps: Any
+    ) -> tuple[dict[str, Any], Any]:
         ran.update(targets=targets, steps=steps)
         return {}, SimpleNamespace(run_identity={}, run_execution_ids=[])
 
     monkeypatch.setattr("qdash.repository.initialize.initialize_repository", lambda: None)
     monkeypatch.setattr(runs, "resolve_launch_names", lambda name: (name, None))
     monkeypatch.setattr(runs, "workflow_settings", lambda *args, **kwargs: {})
-    monkeypatch.setattr(runs, "run_calibration_with_runtime", run_calibration)
+    monkeypatch.setattr(runs, "run_spec_calibration_with_runtime", run_calibration)
     monkeypatch.setattr(dask_runner, "persistent_dask_cluster", nullcontext)
     session = CalibrationSession.open("alice", "chip-1", project_id="project-1")
 
@@ -328,16 +330,21 @@ def test_runtime_steps_take_part_in_the_targets_from_check(
         session.run(QubitTargets(["0", "1"]), steps)
 
 
-def test_a_definition_may_reuse_a_runtime_step_s_planned_couplings(
+def test_a_definition_may_reuse_another_step_s_planned_couplings(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     session = bound_session(monkeypatch)
     steps = [
-        RuntimeTwoQubit(step_id="cr", tasks=WORKER_CR),
+        TwoQubit(step_id="cr", tasks=CR),
         TwoQubit(step_id="zx", tasks=CR, targets_from="cr"),
     ]
 
     assert session.validate(QubitTargets(["0", "1"]), steps).valid
+    # A runtime step has no spec, so the run refuses it, and validate reports it.
+    with_runtime = [RuntimeTwoQubit(step_id="cr", tasks=WORKER_CR), steps[1]]
+    found = session.validate(QubitTargets(["0", "1"]), with_runtime)
+    assert not found.valid
+    assert "runtime steps ['TwoQubit'] have no spec to lower" in found.problems[0]
 
 
 @pytest.mark.parametrize(
@@ -477,14 +484,16 @@ def test_a_spec_mapping_s_rounds_are_read_once(
     session = bound_session(monkeypatch)
     ran: dict[str, Any] = {}
 
-    def run_calibration(settings: Any, given: Any, steps: Any) -> tuple[dict[str, Any], Any]:
+    def run_calibration(
+        settings: Any, spec: Any, given: Any, steps: Any
+    ) -> tuple[dict[str, Any], Any]:
         ran.update(targets=given, steps=steps)
         return {}, SimpleNamespace(run_identity={}, run_execution_ids=[])
 
     monkeypatch.setattr("qdash.repository.initialize.initialize_repository", lambda: None)
     monkeypatch.setattr(runs, "resolve_launch_names", lambda name: (name, None))
     monkeypatch.setattr(runs, "workflow_settings", lambda *args, **kwargs: {})
-    monkeypatch.setattr(runs, "run_calibration_with_runtime", run_calibration)
+    monkeypatch.setattr(runs, "run_spec_calibration_with_runtime", run_calibration)
     monkeypatch.setattr(dask_runner, "persistent_dask_cluster", nullcontext)
 
     def step(rounds: Any) -> dict[str, Any]:

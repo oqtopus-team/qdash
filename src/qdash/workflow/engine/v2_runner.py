@@ -3,7 +3,8 @@
 :func:`~qdash.workflow.engine.v2_graph.lower_calibration_spec` turns a spec into
 :class:`CalibrationSegment` plans and :class:`BarrierSegment` steps. :func:`run_segments`
 runs them one after another: each calibration segment on the session, under its
-``max_concurrency``; each barrier on the caller's step runtime. A barrier that may have set
+``max_concurrency`` and the caps of its steps (``step_caps``); each barrier on the caller's
+step runtime. A barrier that may have set
 the hardware up (``explicit``, ``hardware_mode``) makes the next batch recreate the
 backend's session; whatever a barrier wrote to the calibration database is read by the next
 segment's own sync before it plans anything.
@@ -20,6 +21,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Literal
 
+from qdash.plugin_sdk import TargetPlan
 from qdash.repository.calibration_state import CalibrationTarget
 from qdash.workflow.engine.v2_graph import (
     BarrierSegment,
@@ -35,7 +37,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterable, Mapping, Sequence
 
     from qdash.datamodel.calibration_spec import CalibrationSpec
-    from qdash.plugin_sdk import BaseBackend, BaseTask, TargetPlan
+    from qdash.plugin_sdk import BaseBackend, BaseTask
     from qdash.repository.calibration_state import RevisionedCalibrationStateStore
     from qdash.workflow.engine.execution.record import ExecutionRecord
     from qdash.workflow.engine.v2_bridge import V2ExecutionSession, V2RunSummary
@@ -111,7 +113,8 @@ def run_segments(
     """Run ``segments`` in order on ``session``, and report each one's outcome.
 
     A calibration segment runs its plan on ``session`` with the execution record
-    ``execution_factory`` gives it, at most ``max_concurrency`` ops at once. A barrier runs
+    ``execution_factory`` gives it, at most ``max_concurrency`` ops at once and, for each
+    step its ``step_caps`` name, at most that step's cap of its ops. A barrier runs
     on ``barrier_runner``; after an ``explicit`` or ``hardware_mode`` one, even one that
     raised, the session's next batch recreates the backend's session. Nothing runs, and no
     barrier sets the hardware up, while workers of an interrupted run may still be
@@ -121,8 +124,8 @@ def run_segments(
 
     Raises:
         ValueError: Before anything runs: some segment is a barrier and there is no
-            ``barrier_runner``, or a calibration segment's ``max_concurrency`` is not
-            ``None`` or an int of at least 1.
+            ``barrier_runner``, or a calibration segment's ``max_concurrency`` or a step
+            cap is not ``None`` or an int of at least 1.
         RuntimeError: Workers of an interrupted run are still finishing, before anything
             runs or before a barrier.
     """
@@ -136,6 +139,7 @@ def run_segments(
                 execution_record=execution_factory(segment),
                 max_concurrency=segment.max_concurrency,
                 plan_digest=plan_digest,
+                step_caps=segment.step_caps,
             )
             steps = tuple(node.key for node in segment.steps)
             outcome = SegmentOutcome(segment.segment_id, "calibration", steps, summary=summary)
@@ -158,6 +162,8 @@ def _check_runnable(
             )
         if isinstance(segment, CalibrationSegment):
             check_limit(f"{segment.segment_id}: max_concurrency", segment.max_concurrency)
+            for step_id, cap in segment.step_caps.items():
+                check_limit(f"{segment.segment_id}: step {step_id!r} cap", cap)
 
 
 def run_spec(
@@ -173,7 +179,8 @@ def run_spec(
     backend: BaseBackend | None = None,
     on_segment_complete: Callable[[ExecutionSegment, SegmentOutcome], None] | None = None,
     plan_digest: str | None = None,
-    retarget: Callable[[BarrierSegment, Any], Mapping[str, Sequence[str]]] | None = None,
+    retarget: Callable[[BarrierSegment, Any], Mapping[str, Sequence[str] | TargetPlan]]
+    | None = None,
 ) -> V2SpecRunResult:
     """Lower ``spec`` with its steps' target plans and run it on ``session``, planning again
     after every barrier.
@@ -190,8 +197,11 @@ def run_spec(
     its source's committed plan less the couplings a filter dropped. A step not yet run whose
     manual rounds name a qubit a filter dropped is refused before it measures.
     ``plan_digest`` is recorded with each op's planned call on its task result. After a
-    barrier, ``retarget(barrier, its result)`` may give later steps new targets by step key
-    (a CR schedule a barrier made, say); a step it names takes them from then on.
+    barrier, ``retarget(barrier, its result)`` may give later steps new targets by step key;
+    a step it names takes them from then on. A :class:`~qdash.plugin_sdk.TargetPlan` in
+    place of targets (a CR schedule's groups a barrier made, say) replaces the step's
+    planner: its ordering groups run one after another, less the couplings on qubits a
+    filter dropped.
 
     Raises:
         ValueError: Before anything runs, as :func:`run_segments` refuses its segments or
@@ -201,6 +211,7 @@ def run_spec(
     """
     lowering_backend = backend if backend is not None else session.backend
     given = dict(step_targets or {})
+    assigned: dict[str, TargetPlan] = {}
     committed: dict[str, TargetPlan] = {}
     ran: set[str] = set()
 
@@ -213,6 +224,7 @@ def run_spec(
             step_targets=given,
             task_registry=task_registry,
             fixed=committed,
+            assigned=assigned,
         )
         lowered = lower_calibration_spec(
             spec,
@@ -245,6 +257,7 @@ def run_spec(
                 execution_record=record,
                 max_concurrency=segment.max_concurrency,
                 plan_digest=plan_digest,
+                step_caps=segment.step_caps,
             )
             steps = tuple(node.key for node in segment.steps)
             ran.update(steps)
@@ -253,13 +266,15 @@ def run_spec(
             outcome = _run_barrier(segment, session, barrier_runner)
             ran.add(segment.node.key)
             if retarget is not None:
-                given.update(
-                    {
-                        key: tuple(targets)
-                        for key, targets in retarget(segment, outcome.barrier_result).items()
-                        if key not in ran
-                    }
-                )
+                for key, found in retarget(segment, outcome.barrier_result).items():
+                    if key in ran:
+                        continue
+                    if isinstance(found, TargetPlan):
+                        assigned[key] = found
+                        given.pop(key, None)
+                    else:
+                        given[key] = tuple(found)
+                        assigned.pop(key, None)
             if replan is not None:
                 current = replan(segment, outcome.barrier_result, current)
             replanned, plans = lower(current)

@@ -45,7 +45,7 @@ from .test_v2_bridge import (
     session,
     stored,
 )
-from .test_v2_graph import TimedCR
+from .test_v2_graph import FailsOnZero, TimedCR
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -274,10 +274,14 @@ def test_a_whole_spec_runs_segment_after_segment(tmp_path: Path) -> None:
         ("configure_all", "barrier", ("configure_all",)),
         ("segment-1", "calibration", ("sched", "seq", "man")),
         ("filter_by_status", "barrier", ("filter_by_status",)),
-        ("segment-2", "calibration", ("cr_auto",)),
-        ("segment-3", "calibration", ("cr_man",)),
+        ("segment-2", "calibration", ("cr_auto", "cr_man")),
         ("batch", "barrier", ("batch",)),
     ]
+    # A capped step shares its segment, which carries its cap.
+    capped = {
+        s.segment_id: dict(s.step_caps) for s in segments if isinstance(s, CalibrationSegment)
+    }
+    assert capped == {"segment-1": {}, "segment-2": {"cr_auto": 2}}
     assert result.ok and result.failed_segments == ()
     assert result.outcomes[0].barrier_result == "ran configure_all"
     assert result.outcomes[0].barrier_reason == "hardware_mode"
@@ -293,11 +297,12 @@ def test_a_whole_spec_runs_segment_after_segment(tmp_path: Path) -> None:
     assert first_cr > barriers[1]
     bounds = dict(ends)
     cr_events = backend.events[bounds["filter_by_status"] : bounds["segment-2"]]
+    # cr_auto's three independent couplings run at most two at once; cr_man's rounds too.
     assert peak(cr_events) == 2
     summaries = {o.segment_id: o.summary for o in result.outcomes if o.summary is not None}
     assert summaries["segment-2"] is not None and summaries["segment-2"].status_counts == {
-        "succeeded": 3
-    }
+        "succeeded": 8
+    }  # Three couplings of each step, and the two ordering barriers around cr_man's rounds.
     # The value ConfigureAll wrote is what the first segment measured from, and what the
     # session's store holds for a parameter no op writes.
     assert history.final("Timed", "0").input_parameters[FREQ].value == 6.5
@@ -749,3 +754,71 @@ def test_manual_rounds_that_ran_before_a_filter_are_not_checked_again(tmp_path: 
     assert result.ok and filtering.ran == ["filter_by_status"]
     late = [event[2] for event in backend.events if event[:2] == ("start", "cr")]
     assert sorted(late) == ["0-1", "4-5"]
+
+
+@pytest.mark.parametrize("cap", [None, 1], ids=["default_cap", "cap_1"])
+def test_a_failed_frequency_holds_back_the_automatic_two_qubit_step_that_reads_it(
+    tmp_path: Path, cap: int | None
+) -> None:
+    """Q0's frequency calibration fails; Q1 to Q3 move to 5.25. The automatic two-qubit step
+    right after it, capped, shares the plan: 0-1 reads Q0's frequency, so it is skipped and
+    publishes nothing, while 2-3 runs on its fresh frequencies."""
+    TASKS["FailsOnZero"] = FailsOnZero
+    store = six_qubits()
+    running, _ = session(
+        store, tmp_path, backend=Recording(), device=line_device(6, mux_size=1),
+        session_reuse="safe", max_workers=4,
+    )  # fmt: skip
+    freq = {"name": "FailsOnZero", "run": {"detuning": 0.25}, "on_failure": "stop"}
+    cr: dict[str, Any] = {"type": "TwoQubit", "step_id": "cr", "tasks": [{"name": "CheckCR"}]}
+    if cap is not None:
+        cr["max_parallel_ops"] = cap
+    spec = parse({"type": "OneQubit", "step_id": "freq", "tasks": [freq]}, cr)
+    segments: list[CalibrationSegment] = []
+
+    def execution_factory(segment: CalibrationSegment) -> Any:
+        segments.append(segment)
+        return execution(f"20261231-{segment.segment_id}")
+
+    result = run_spec(
+        spec,
+        running,
+        planning=line_planning(),
+        task_registry=TASKS,
+        execution_factory=execution_factory,
+        step_targets={"freq": ["0", "1", "2", "3"], "cr": ["0-1", "2-3"]},
+    )
+
+    [segment] = segments
+    assert [node.key for node in segment.steps] == ["freq", "cr"]
+    assert segment.step_caps == {"cr": 10 if cap is None else cap}
+    [outcome] = result.outcomes
+    assert outcome.summary is not None
+    assert outcome.summary.status_counts == {"succeeded": 4, "failed": 1, "skipped": 1}
+    engine = running.engine
+    assert engine is not None
+    assert engine.status("cr:CheckCR@0-1") == "skipped"
+    assert engine.status("cr:CheckCR@2-3") == "succeeded"
+    assert stored(store, "0-1", "coupling") == {}
+    assert stored(store, "2-3", "coupling")["cr_amplitude"]["value"] == 0.0
+    assert stored(store, "1")[FREQ]["value"] == 5.25
+    assert stored(store, "0")[FREQ]["value"] == 5.0
+
+
+def test_a_step_cap_holds_while_the_step_shares_the_plan(tmp_path: Path) -> None:
+    """Three independent couplings run at most one at a time under a cap of one, while the
+    qubit step they share the plan with runs as the hardware allows."""
+    TimedCR.DELAYS.clear()
+    TimedCR.DELAYS.update(dict.fromkeys(["0-1", "2-3", "4-5"], 0.05))
+    running, backend = six_qubit_session(tmp_path)
+    spec = parse(timed("before", 1), two_qubit("cr", max_parallel_ops=1))
+    [segment] = lower(spec, {"before": QUBITS, "cr": ["0-1", "2-3", "4-5"]}, backend)
+    assert isinstance(segment, CalibrationSegment) and segment.step_caps == {"cr": 1}
+
+    summary = running.run(segment.plan, execution_record=execution(), step_caps=segment.step_caps)
+
+    assert summary.status_counts == {"succeeded": 9}
+    cr_events = [e for e in backend.events if len(e) > 1 and e[1] == "cr"]
+    assert peak(cr_events) == 1
+    with pytest.raises(ValueError, match="step 'cr' cap must be an int of at least 1"):
+        running.run(segment.plan, execution_record=execution("2"), step_caps={"cr": 0})

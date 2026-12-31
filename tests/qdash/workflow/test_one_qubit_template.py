@@ -294,3 +294,38 @@ def test_fine_one_names_every_call_after_its_round(monkeypatch) -> None:
         "RandomizedBenchmarking",
         "X90InterleavedRandomizedBenchmarking",
     ]
+
+
+@pytest.mark.parametrize("check_only", [False, True])
+def test_batch_runs_every_call_of_both_stages_natively_batched(monkeypatch, check_only) -> None:
+    from qdash.calibration import OneQubit
+    from qdash.workflow.v2.adapter import task_spec_from_base_task
+    from qdash_qubex.tasks.registry import ALL_TASKS
+
+    install_fake_session(monkeypatch, one_qubit_module, FakeSession)
+    reference = one_qubit_module.one_qubit(
+        username="alice", chip_id="64Q", mux_ids=[0], check_only=check_only
+    )
+    batched = one_qubit_module.one_qubit(
+        username="alice", chip_id="64Q", mux_ids=[0], check_only=check_only, batch=True
+    )
+
+    tasks = {task.name: task for task in ALL_TASKS}
+    plain = [d for d in reference["definitions"] if isinstance(d, OneQubit)]
+    stages = [d for d in batched["definitions"] if isinstance(d, OneQubit)]
+    assert len(stages) == (1 if check_only else 2)
+    # Unbatched, the stages leave batching to the backend and keep their plan unchanged.
+    assert all(stage.batch is None for stage in plain)
+    for stage, expected in zip(stages, plain, strict=True):
+        assert stage.batch is True
+        assert stage.execution_mode == expected.execution_mode == "parallel_by_round"
+        # Workflow Core V2 refuses batch=true for a task without batch execution or a call
+        # that overrides inputs.
+        for call in stage.tasks:
+            assert task_spec_from_base_task(tasks[call.name]).fusable, call.name
+            assert not call.input, call.resolved_call_id
+    runtime = [step for step in batched["steps"] if hasattr(step, "tasks")]
+    expected_runtime = [step for step in reference["steps"] if hasattr(step, "tasks")]
+    assert [effective_settings(step.tasks) for step in runtime] == [
+        effective_settings(step.tasks) for step in expected_runtime
+    ]

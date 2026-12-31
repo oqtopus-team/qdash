@@ -3,11 +3,25 @@
 This template combines coarse_one and fine_one, advancing successful qubits
 from the coarse stage to the fine stage. Each stage has its own Execution.
 
+``batch=True`` (experimental) has Workflow Core V2 run every call of both stages
+natively batched: one hardware call measures a call over the qubits it groups
+(one MUX slot of every MUX at a time) instead of each qubit in a call of its own.
+Every task of the stages has batch execution; a task without it is rejected before
+any hardware work.
+
 Example:
     one_qubit(
         username="alice",
         chip_id="64Qv3",
         mux_ids=[0, 1, 2, 3],
+    )
+
+    # Native batching (experimental)
+    one_qubit(
+        username="alice",
+        chip_id="64Qv3",
+        mux_ids=[0, 1, 2, 3],
+        batch=True,
     )
 """
 
@@ -42,6 +56,7 @@ def one_qubit(
     flow_name: str | None = None,
     project_id: str | None = None,
     check_only: bool = False,
+    batch: bool = False,
 ) -> Any:
     """1-Qubit calibration using step-based pipeline.
 
@@ -55,6 +70,7 @@ def one_qubit(
             and do not pass it on (session.run reads the launch name itself)
         project_id: Project ID (auto-injected)
         check_only: If True, run only the coarse stage with all four pulse types
+        batch: If True (experimental), run every call natively batched on Workflow Core V2
 
     Returns:
         Pipeline results with typed step outputs
@@ -85,10 +101,13 @@ def one_qubit(
     # exactly the step's current qubits, so a manual fine-tune step fails when
     # FilterByStatus drops a qubit it lists. See
     # docs/src/content/docs/user-guide/manual-execution-rounds.mdx.
+    # None leaves batching to the backend and keeps the plan of an unbatched run unchanged.
+    batched = True if batch else None
     steps: list[ExecutionStep] = [
         OneQubit(
             step_id="one_qubit_check",
             execution_mode="parallel_by_round",
+            batch=batched,
             tasks=[
                 # Apply the starting configuration before the readout search.
                 TaskCall(name="Configure", call_id="configure_initial"),
@@ -249,6 +268,7 @@ def one_qubit(
             OneQubit(
                 step_id="one_qubit_fine_tune",
                 execution_mode="parallel_by_round",
+                batch=batched,
                 tasks=fine_tasks,
             ),
         ]

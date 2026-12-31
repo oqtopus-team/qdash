@@ -8,7 +8,7 @@ import pytest
 import yaml
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.workflow.engine.scheduler.cr.utils import build_qubit_to_mux_map, split_fast_slow_pairs
+from qdash.workflow.engine.scheduler.one_qubit.grouping import build_qubit_to_mux_map
 from qdash.workflow.engine.scheduler.one_qubit.plugins import (
     CheckerboardOrderingStrategy,
     DefaultOrderingStrategy,
@@ -174,58 +174,18 @@ def test_ordering_context_without_mapping_keeps_legacy_offsets() -> None:
     ]
 
 
-def test_cr_mux_map_and_fast_pairs_follow_the_topology() -> None:
+def test_qubit_to_mux_map_follows_the_topology() -> None:
     mapping = MuxMapping.from_groups(GROUPS)
     qid_to_mux = build_qubit_to_mux_map(_wiring(), mapping)
 
+    # 0 and 17 share MUX 9 here; by qid // 4 they would be in different MUXes.
     assert qid_to_mux == {qid: mux for mux, qids in GROUPS.items() for qid in qids}
-    # 0 and 17 share MUX 9 here; by qid // 4 they would be an inter-MUX pair.
-    fast, slow = split_fast_slow_pairs(["0-17", "5-12"], qid_to_mux)
-    assert fast == ["0-17"]
-    assert slow == ["5-12"]
 
 
-def test_cr_mux_map_without_mapping_keeps_legacy() -> None:
+def test_qubit_to_mux_map_without_mapping_keeps_legacy() -> None:
     qid_to_mux = build_qubit_to_mux_map([{"mux": 2, "ctrl": ["A-0"]}])
 
     assert qid_to_mux == {"8": 2, "9": 2, "10": 2, "11": 2}
-
-
-def test_cr_scheduler_resolves_the_chip_topology(monkeypatch: pytest.MonkeyPatch) -> None:
-    from types import SimpleNamespace
-
-    from qdash.workflow.engine.scheduler.cr import scheduler as cr_module
-    from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
-
-    calls: list[str | None] = []
-
-    def resolve(topology_id: str | None) -> MuxMapping:
-        calls.append(topology_id)
-        return MuxMapping.from_groups(GROUPS)
-
-    monkeypatch.setattr(cr_module, "resolve_topology_mux_mapping", resolve)
-    scheduler = CRScheduler("alice", "chip-x", project_id="project-1")
-    monkeypatch.setattr(scheduler, "_chip", SimpleNamespace(topology_id="synthetic-sparse-layout"))
-
-    assert scheduler._resolve_mux_mapping().mux_of("17") == 9
-    assert calls == ["synthetic-sparse-layout"]
-
-
-def test_cr_scheduler_propagates_unusable_topology(monkeypatch: pytest.MonkeyPatch) -> None:
-    from types import SimpleNamespace
-
-    from qdash.workflow.engine.scheduler.cr import scheduler as cr_module
-    from qdash.workflow.engine.scheduler.cr.scheduler import CRScheduler
-
-    def resolve(topology_id: str | None) -> MuxMapping:
-        raise MuxMappingError(f"Topology {topology_id!r} not found")
-
-    monkeypatch.setattr(cr_module, "resolve_topology_mux_mapping", resolve)
-    scheduler = CRScheduler("alice", "chip-x", project_id="project-1")
-    monkeypatch.setattr(scheduler, "_chip", SimpleNamespace(topology_id="gone"))
-
-    with pytest.raises(MuxMappingError):
-        scheduler._resolve_mux_mapping()
 
 
 def test_checkerboard_keeps_single_slot_neighbors_in_different_rounds() -> None:

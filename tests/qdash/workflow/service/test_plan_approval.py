@@ -20,7 +20,6 @@ from qdash.datamodel.calibration_plan import (
 )
 from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.datamodel.task_call import TaskCall, calls_json
-from qdash.workflow.service._internal.execution.steps_runner import run_steps
 from qdash.workflow.service._internal.flows import calibration_run_flow
 from qdash.workflow.service._internal.plan_approval import (
     ApprovedPlanCheck,
@@ -29,15 +28,15 @@ from qdash.workflow.service._internal.plan_approval import (
     observed_review_steps,
 )
 from qdash.workflow.service._internal.spec_builder import build_steps, build_targets
-from qdash.workflow.service.steps import BringUp, GenerateCRSchedule
-from qdash.workflow.service.targets import QubitTargets
+from qdash.workflow.service.steps import BringUp
 from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fixtures
+    IncrementingExecutionCounterRepository,
+    _session,
     chips_without_topology,
     mock_flow_session_deps,
     run_execution_env,
 )
 from tests.qdash.workflow.service.test_calibration_run_flow import EVERY_STEP
-from tests.qdash.workflow.service.test_transform_step_executions import _owner
 
 ONE_QUBIT_CHECK_CALLS = [
     TaskCall(name="CheckRabi"),
@@ -268,9 +267,9 @@ def _run_flow(monkeypatch: pytest.MonkeyPatch, raw_spec: dict[str, Any], **kwarg
         captured.update(fields)
         return fields
 
-    run = MagicMock()
+    run = MagicMock(return_value=({}, None))
     monkeypatch.setattr(calibration_run_flow, "workflow_settings", settings)
-    monkeypatch.setattr(calibration_run_flow, "run_calibration", run)
+    monkeypatch.setattr(calibration_run_flow, "run_spec_calibration_with_runtime", run)
     body = getattr(calibration_run_flow.calibration_run, "fn", calibration_run_flow.calibration_run)
     body(username="alice", chip_id="chip-1", spec=raw_spec, **kwargs)
     return captured, run
@@ -295,7 +294,7 @@ def test_the_flow_checks_an_approved_plan_and_uses_only_its_defaults(
     # A spec run passes no check and keeps the saved flow's defaults.
     captured, run = _run_flow(monkeypatch, raw)
     assert "saved_flow_name" not in captured
-    assert "approved_plan" not in run.call_args.kwargs
+    assert run.call_args.kwargs["approved_plan"] is None
 
 
 def test_the_flow_refuses_a_spec_that_is_not_the_approved_one(
@@ -308,57 +307,77 @@ def test_the_flow_refuses_a_spec_that_is_not_the_approved_one(
         _run_flow(monkeypatch, raw, approved_plan=approved.model_dump())
 
 
+TRANSFORM_SPEC = CalibrationSpec.model_validate(
+    {"spec_version": 3, "targets": {"qids": ["0"]}, "steps": [{"type": "GenerateCRSchedule"}]}
+)
+
+
 @pytest.fixture
-def cr_scheduler(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    scheduler = MagicMock()
-    monkeypatch.setattr("qdash.workflow.engine.CRScheduler", lambda *a, **kw: scheduler)
-    return scheduler
+def v2_runs(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
+    """The qubits of each V2 run that got past its checks; nothing runs."""
+    from qdash.workflow.service._internal.execution import v2_service_runner
+
+    started: list[list[str]] = []
+
+    def execute(self: Any, steps: Any, qids: list[str], run_note: Any) -> None:
+        started.append(list(qids))
+
+    monkeypatch.setattr(v2_service_runner._V2Run, "execute", execute)
+    return started
 
 
 def _transform_plan(qids: list[str]) -> ApprovedPlanCheck:
-    spec = CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": {"qids": ["0"]}, "steps": [{"type": "GenerateCRSchedule"}]}
-    )
     review = review_content(
-        chip_id="chip-1", backend_name="qubex_emulator", spec=spec, target_qids=qids
+        chip_id="chip-1", backend_name="qubex_emulator", spec=TRANSFORM_SPEC, target_qids=qids
     )
     return ApprovedPlanCheck(
         ApprovedCalibrationPlan(plan_id="cpp-1", review_digest=review_digest(review), review=review)
     )
 
 
+def _owner(env: Any) -> Any:
+    return _session(
+        username="alice",
+        chip_id="chip-1",
+        project_id="project-1",
+        flow_name="nightly",
+        lock_repo=env.lock,
+        counter_repo=IncrementingExecutionCounterRepository(2),
+    )
+
+
+def _run_transform_spec(session: Any, approved_plan: ApprovedPlanCheck) -> Any:
+    from qdash.workflow.service._internal.execution.v2_service_runner import run_spec_steps
+
+    spec = TRANSFORM_SPEC
+    return run_spec_steps(
+        session, spec, build_targets(spec), build_steps(spec), approved_plan=approved_plan
+    )
+
+
 def test_a_mismatch_stops_the_run_before_any_reservation_or_execution(
     run_execution_env: Any,  # noqa: F811
-    cr_scheduler: MagicMock,
+    v2_runs: list[list[str]],
 ) -> None:
     env = run_execution_env
     session = _owner(env)
     with pytest.raises(PlanApprovalMismatch, match="target_qids"):
-        run_steps(
-            session,
-            QubitTargets(["0"]),
-            steps=[GenerateCRSchedule()],
-            approved_plan=_transform_plan(["1"]),
-        )
+        _run_transform_spec(session, _transform_plan(["1"]))
     assert env.lock.try_lock_calls == []
     assert env.records == []
-    cr_scheduler.generate.assert_not_called()
+    assert v2_runs == []
 
 
 def test_a_matching_plan_runs(
     run_execution_env: Any,  # noqa: F811
-    cr_scheduler: MagicMock,
+    v2_runs: list[list[str]],
 ) -> None:
     env = run_execution_env
     session = _owner(env)
-    run_steps(
-        session,
-        QubitTargets(["0"]),
-        steps=[GenerateCRSchedule()],
-        approved_plan=_transform_plan(["0"]),
-    )
+    _run_transform_spec(session, _transform_plan(["0"]))
     assert env.lock.try_lock_calls == ["exec-reserved"]
-    assert [record.status for record in env.records] == ["completed"]
+    assert v2_runs == [["0"]]
+    assert env.lock.locked is False
 
 
 def test_pipeline_flow_advertises_the_approved_plan_contract() -> None:
