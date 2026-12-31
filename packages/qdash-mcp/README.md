@@ -486,6 +486,29 @@ continue its task, not an error.
 
 ## Telemetry
 
+Source deployments from untagged commits on `develop` work without a release tag.
+`mise run deploy` bakes `QDASH_BUILD_REVISION` into the Agent Runtime
+image. For direct Compose builds, export `QDASH_BUILD_REVISION="$(git rev-parse HEAD)"`
+before building. Build from a clean tree because the image records only the supplied commit.
+Running the TypeScript server directly reads its own checkout once at startup and adds
+`.dirty` for tracked changes. Compiled binaries keep their embedded version.
+
+To compare two revisions, call `qdash_get_admin_mcp_usage_summary` with one project and a
+window spanning both revisions. Comparisons default to the last complete UTC hour as the end.
+For example:
+
+```json
+{
+  "projectId": "your-project-id",
+  "tool": "qdash_get_chip_metrics",
+  "source": "code_mode",
+  "baselineVersion": "0.0.0+g49c9b510",
+  "mcpVersion": "0.0.0+gb0123456",
+  "days": 14
+}
+```
+
+
 The server logs one JSON line per tool call, next to its plain
 `[qdash-mcp] tools/call <tool> <outcome> <duration>` line, whether or not the agent ever reports
 feedback. The stdio server logs to standard error; `qdash-mcp serve` and the Agent Runtime log with
@@ -499,7 +522,7 @@ their other messages.
 | --- | --- |
 | `event` | `mcp.tool_call` for a call of the client, one MCP round trip; `mcp.code_mode_nested_call` for a call a `qdash_execute` script made |
 | `timestamp` | When the call ended, in UTC |
-| `mcp_version` | Version of this server; `dev` from a checkout, `unknown` when it is not of the form `1.13.0` or `1.13.0-rc.1` |
+| `mcp_version` | Release version, checkout revision such as `0.0.0+g49c9b510`, `dev` without a revision, or `unknown` for rejected metadata |
 | `client_name` | Name the client gave in `initialize`, if it is a product's name and perhaps its version, such as `codex` or `claude-code/2.1`. Any other text, such as one with an address, a path, or a credential, is left out whole |
 | `tool` | One of the server's tools, or `(refused)` for any other name |
 | `outcome` | `ok` or `error`; also `error` for feedback that was not recorded, although the agent gets no error |

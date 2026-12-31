@@ -4,6 +4,7 @@
  * counts and recovers the outlier. QDash is a stand-in that keeps the API's contract; the API's own
  * tests are in tests/qdash/api/routers/test_mcp_usage.py.
  */
+import { QDASH_MCP_VERSION } from "../src/version.ts";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, before, test } from "node:test";
@@ -231,7 +232,7 @@ test("an owner finds a cut T1 query nobody reported, and all pages hold the outl
 
     const summary = textOf(await call(SUMMARY, { sortBy: "truncation" }));
     const [first] = summary.split("\n").filter((line) => line.startsWith("1. "));
-    assert.equal(first, `1. ${RESULTS} | source mcp | version dev | calls 3`);
+    assert.equal(first, `1. ${RESULTS} | source mcp | version ${QDASH_MCP_VERSION} | calls 3`);
     const item = summary.slice(summary.indexOf(first));
     assert.match(item, /^ {3}truncated: 1\/2 \(50\.0%\), unknown for 1 of 3 calls$/m);
     assert.match(item, /^ {3}errors: 1\/3 \(33\.3%\): not_found 1$/m);

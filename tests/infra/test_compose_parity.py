@@ -221,6 +221,7 @@ def test_source_builds_label_every_image_with_the_revision(
         name: service["build"]["labels"] for name, service in services.items() if "build" in service
     }
     assert labels == {name: {REVISION_LABEL: revision} for name in QDASH_IMAGES}
+    assert services["agent-runtime"]["build"]["args"]["QDASH_BUILD_REVISION"] == revision
     workflow = (REPO_ROOT / ".github/workflows/publish-images.yml").read_text()
     assert f"{REVISION_LABEL}=${{{{ github.sha }}}}" in workflow
 

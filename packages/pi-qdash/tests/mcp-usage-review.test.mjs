@@ -44,7 +44,7 @@ async function run(name, params, { body, status = 200, context } = {}) {
   const fetch = async (input, init) => {
     const { pathname, searchParams } = new URL(new Request(input, init).url);
     requests.push({ path: pathname, query: Object.fromEntries(searchParams) });
-    return Response.json(body, { status });
+    return Response.json(typeof body === "function" ? body(searchParams) : body, { status });
   };
   const config = new QDashConfig({ baseUrl: "http://qdash.test", apiToken: "token" });
   const connect = async () => new QDashConnection(new QDash(config, { fetch, env: {} }));
@@ -320,3 +320,61 @@ for (const name of [ADMIN_SUMMARY, ADMIN_SERIES]) {
     await assert.rejects(run(name, { projectId: "p1" }, { status: 400, body: { detail: "bad window" } }), /bad window/);
   });
 }
+
+const compare = {
+  projectId: "p2",
+  source: "mcp",
+  tool: "qdash_list_chips",
+  baselineVersion: "0.0.0+g12345678",
+  mcpVersion: "0.0.0+gabcdef12",
+};
+
+test("version comparison fixes both scopes, uses totals and separates percentages from points", async () => {
+  const body = (query) =>
+    query.get("mcp_version") === compare.baselineVersion
+      ? ANSWER
+      : {
+          ...ANSWER,
+          totals: { ...COUNTS, call_count: 40, truncation_known_count: 20, avg_duration_ms: 60.2 },
+        };
+  const { requests, text, data } = await run(ADMIN_SUMMARY, compare, { body });
+  assert.equal(requests.length, 2);
+  const until = requests[0].query.until;
+  assert.match(until, /T\d{2}:00:00\.000Z$/);
+  assert.deepEqual(
+    requests.map((r) => r.query),
+    [compare.baselineVersion, compare.mcpVersion].map((mcp_version) => ({
+      project_id: "p2",
+      source: "mcp",
+      tool: compare.tool,
+      until,
+      mcp_version,
+      limit: "1",
+    })),
+  );
+  assert.equal(data.delta.errorsPp, -10);
+  assert.equal(data.delta.truncatedPp, -30);
+  assert.equal(data.delta.meanMsPercent, -50);
+  assert.match(text, /unknown for 20 of 40/);
+  assert.match(text, /errors -10.00 pp/);
+});
+
+test("empty samples have no deltas and comparisons require matched filters", async () => {
+  const totals = {
+    ...COUNTS,
+    call_count: 0,
+    error_count: 0,
+    error_counts: {},
+    truncated_count: 0,
+    truncation_known_count: 0,
+    oversized_count: 0,
+    retry_count: 0,
+    avg_duration_ms: null,
+    avg_response_bytes: null,
+  };
+  const { data, text } = await run(ADMIN_SUMMARY, { ...compare, ...WINDOW }, { body: { ...ANSWER, totals } });
+  assert.ok(Object.values(data.delta).every((v) => v === null));
+  assert.doesNotMatch(text, /NaN|Infinity/);
+  for (const patch of [{ source: "all" }, { tool: undefined }, { mcpVersion: compare.baselineVersion }])
+    await assert.rejects(run(ADMIN_SUMMARY, { ...compare, ...patch }, { body: ANSWER }), /distinct versions/);
+});
