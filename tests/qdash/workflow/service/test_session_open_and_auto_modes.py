@@ -4,8 +4,7 @@ get a runtime step."""
 from __future__ import annotations
 
 from contextlib import nullcontext
-from types import SimpleNamespace
-from typing import Any
+from typing import Any, cast
 
 import pytest
 
@@ -25,10 +24,15 @@ from qdash.datamodel.task_call import TaskCall as WorkerTaskCall
 from qdash.workflow.execution import dask_cluster as dask_runner
 from qdash.workflow.service import calibration_session as session_module
 from qdash.workflow.service import runs
+from qdash.workflow.service.barriers import BringUp
+from qdash.workflow.service.barriers import OneQubit as RuntimeOneQubit
 from qdash.workflow.service.calibration_session import CalibrationSession
-from qdash.workflow.service.spec_conversion import build_barrier_step, validated_steps
-from qdash.workflow.service.steps import BringUp
-from qdash.workflow.service.steps import OneQubit as RuntimeOneQubit
+from qdash.workflow.service.spec_conversion import (
+    build_barrier_step,
+    spec_targets,
+    validated_steps,
+)
+from qdash.workflow.service.spec_runner import SpecRunOutcome
 from tests.qdash.workflow.context_helpers import grant_all_contexts
 
 T1 = [TaskCall(name="CheckT1")]
@@ -53,9 +57,9 @@ def test_a_run_without_targets_takes_them_from_the_first_step_s_rounds(
     grant_all_contexts(monkeypatch)
     ran: dict[str, Any] = {}
 
-    def run_calibration(settings: Any, spec: Any, targets: Any) -> tuple[dict[str, Any], Any]:
-        ran.update(targets=targets, steps=spec.steps)
-        return {}, SimpleNamespace(run_identity={}, run_execution_ids=[])
+    def run_calibration(settings: Any, spec: Any) -> SpecRunOutcome:
+        ran.update(targets=spec.targets, steps=spec.steps)
+        return SpecRunOutcome(results=cast("Any", {}), run_identity={}, execution_ids=())
 
     monkeypatch.setattr("qdash.repository.initialize.initialize_repository", lambda: None)
     monkeypatch.setattr(runs, "resolve_launch_names", lambda name: (name, None))
@@ -262,7 +266,7 @@ def test_a_runtime_step_is_refused_wherever_it_stands(
 ) -> None:
     session = bound_session(monkeypatch)
     steps: list[Any] = [TwoQubit(step_id="zx", tasks=CR, targets_from="nowhere")]
-    steps.insert(position, RuntimeOneQubit(tasks=WORKER_T1))
+    steps.insert(position, RuntimeOneQubit(tasks=WORKER_T1, execution_mode="parallel_batch"))
 
     found = session.validate(QubitTargets(["0", "1"]), steps)
 
@@ -328,14 +332,6 @@ def test_definitions_keep_ordered_rounds_and_pairs() -> None:
     assert CouplingTargets([["1", "0"]]).pairs == [("1", "0")]
 
 
-@pytest.mark.parametrize("pairs", [[{"0", "1"}], {("0", "1")}])
-def test_runtime_coupling_targets_refuse_unordered_pairs(pairs: Any) -> None:
-    from qdash.workflow.service.targets import CouplingTargets as RuntimeCouplingTargets
-
-    with pytest.raises(TypeError, match="must be an ordered list"):
-        RuntimeCouplingTargets(pairs=pairs)
-
-
 @pytest.mark.parametrize(
     "pairs",
     [
@@ -345,15 +341,12 @@ def test_runtime_coupling_targets_refuse_unordered_pairs(pairs: Any) -> None:
     ],
 )
 def test_coupling_targets_take_ordered_iterators_once(pairs: Any) -> None:
-    from qdash.workflow.service.targets import CouplingTargets as RuntimeCouplingTargets
+    targets = spec_targets(CouplingTargets(pairs()))
 
-    definition = CouplingTargets(pairs())
-    runtime = RuntimeCouplingTargets(pairs=pairs())
-
-    assert definition.pairs == [("1", "0"), ("2", "3")]
-    assert [tuple(pair) for pair in runtime.pairs] == [("1", "0"), ("2", "3")]
     # Read once into a list: reading the targets again finds every pair.
-    assert runtime.to_qids("chip") == runtime.to_qids("chip") == ["0", "1", "2", "3"]
+    for _ in range(2):
+        assert targets.directed_pairs() == [("1", "0"), ("2", "3")]
+        assert targets.pair_qids() == ["0", "1", "2", "3"]
 
 
 def test_rounds_take_ordered_iterators_once() -> None:
@@ -372,12 +365,8 @@ def test_a_pair_given_as_a_string_is_not_split_into_its_characters(pair: Any) ->
 
 @pytest.mark.parametrize("pairs", [{"a": 1}.keys(), [{"0": 1, "1": 2}.keys()]])
 def test_coupling_targets_refuse_dict_views(pairs: Any) -> None:
-    from qdash.workflow.service.targets import CouplingTargets as RuntimeCouplingTargets
-
     with pytest.raises(TypeError, match="must be an ordered list"):
         CouplingTargets(pairs)
-    with pytest.raises(TypeError, match="must be an ordered list"):
-        RuntimeCouplingTargets(pairs=pairs)
 
 
 def test_definitions_find_unordered_pairs_inside_other_iterables() -> None:
@@ -409,9 +398,9 @@ def test_a_spec_mapping_s_rounds_are_read_once(
     session = bound_session(monkeypatch)
     ran: dict[str, Any] = {}
 
-    def run_calibration(settings: Any, spec: Any, given: Any) -> tuple[dict[str, Any], Any]:
-        ran.update(targets=given, steps=spec.steps)
-        return {}, SimpleNamespace(run_identity={}, run_execution_ids=[])
+    def run_calibration(settings: Any, spec: Any) -> SpecRunOutcome:
+        ran.update(targets=spec.targets, steps=spec.steps)
+        return SpecRunOutcome(results=cast("Any", {}), run_identity={}, execution_ids=())
 
     monkeypatch.setattr("qdash.repository.initialize.initialize_repository", lambda: None)
     monkeypatch.setattr(runs, "resolve_launch_names", lambda name: (name, None))
@@ -428,17 +417,9 @@ def test_a_spec_mapping_s_rounds_are_read_once(
     for rounds in (ReadOnce([[("1", "0")]]), iter([[("1", "0")]])):
         session.run(targets, [step(rounds)])
         assert step_manual_rounds(ran["steps"][0]) == ("coupling", ((("1", "0"),),))
-        assert [tuple(pair) for pair in ran["targets"].pairs] == [("1", "0")]
+        assert ran["targets"].directed_pairs() == [("1", "0")]
         if isinstance(rounds, ReadOnce):
             assert rounds.reads == 1
-
-
-@pytest.mark.parametrize("pair", ["10", b"10"])
-def test_runtime_coupling_targets_refuse_a_pair_given_as_a_string(pair: Any) -> None:
-    from qdash.workflow.service.targets import CouplingTargets as RuntimeCouplingTargets
-
-    with pytest.raises(TypeError, match="must be two qubit IDs"):
-        RuntimeCouplingTargets(pairs=[pair])
 
 
 @pytest.mark.parametrize(
@@ -456,14 +437,6 @@ def test_definitions_refuse_mappings_as_rounds_or_pairs(build: Any) -> None:
     # A mapping's keys would be read as the rounds or the qubits of a pair.
     with pytest.raises(TypeError, match="must be an ordered list, not a dict"):
         build()
-
-
-@pytest.mark.parametrize("pairs", [{"a": ("0", "1")}, [{"0": 1, "1": 2}]])
-def test_runtime_coupling_targets_refuse_mappings(pairs: Any) -> None:
-    from qdash.workflow.service.targets import CouplingTargets as RuntimeCouplingTargets
-
-    with pytest.raises(TypeError, match="must be an ordered list, not a dict"):
-        RuntimeCouplingTargets(pairs=pairs)
 
 
 def test_a_targets_mapping_of_fields_still_builds() -> None:

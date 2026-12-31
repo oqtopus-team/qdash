@@ -16,7 +16,6 @@ from qdash.datamodel.calibration_spec import (
     step_calls,
 )
 from qdash.workflow import sweep
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -90,7 +89,7 @@ def test_ge_only_characterization_uses_ge_configuration() -> None:
         run_coupling_characterization=False,
     )
 
-    assert isinstance(result["targets"], QubitTargets)
+    assert result["targets"].kind == "qids"
     steps = result["steps"]
     assert [type(step) for step in steps] == [
         ConfigureAllStep,
@@ -167,7 +166,7 @@ def test_characterization_prefers_mux_targets_and_preserves_exclusions() -> None
         qids=["8"],
     )
 
-    assert isinstance(result["targets"], MuxTargets)
+    assert result["targets"].kind == "mux_ids"
     assert result["targets"].mux_ids == [0]
     assert result["targets"].exclude_qids == ["2"]
 

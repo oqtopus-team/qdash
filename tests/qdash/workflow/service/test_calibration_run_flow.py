@@ -18,14 +18,7 @@ from qdash.datamodel.calibration_spec import (
     step_name,
 )
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service.flows import calibration_run_flow
-from qdash.workflow.service.flows.calibration_run_flow import (
-    parse_dispatched_spec,
-    spec_note,
-)
-from qdash.workflow.service.spec_conversion import build_barrier_step, build_targets
-from qdash.workflow.service.spec_runner import calibration_plan
-from qdash.workflow.service.steps import (
+from qdash.workflow.service.barriers import (
     BringUp,
     CalibrationStep,
     ConfigureAll,
@@ -34,7 +27,12 @@ from qdash.workflow.service.steps import (
     GenerateCRSchedule,
     OneQubit,
 )
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
+from qdash.workflow.service.flows import calibration_run_flow
+from qdash.workflow.service.flows.calibration_run_flow import (
+    parse_dispatched_spec,
+    spec_note,
+)
+from qdash.workflow.service.spec_conversion import build_barrier_step, calibration_plan
 
 # One instance of every step type the spec allows, with explicit fields.
 EVERY_STEP: list[dict[str, object]] = [
@@ -199,7 +197,7 @@ def test_one_qubit_and_two_qubit_steps_need_tasks() -> None:
         with pytest.raises(ValueError, match="at least 1 item"):
             spec([{"type": kind, "tasks": []}])
     with pytest.raises(ValueError, match="at least one TaskCall"):
-        OneQubit(tasks=[])
+        OneQubit(tasks=[], execution_mode="parallel_batch")
 
 
 @pytest.mark.parametrize(
@@ -239,7 +237,7 @@ def test_version_3_spec_is_parsed_as_given() -> None:
 
 def test_configure_all_call_reaches_the_plan_and_the_task(monkeypatch: Any) -> None:
     """A spec ConfigureAll call runs with its settings; the targets' MUXes replace run.mux_ids."""
-    from qdash.workflow.service.steps import StepContext
+    from qdash.workflow.service.barriers import StepContext
 
     call = {"name": "ConfigureAll", "run": {"configuration_mode": "ge-ef-cr", "mux_ids": [9]}}
     parsed = CalibrationSpec.model_validate(
@@ -256,8 +254,7 @@ def test_configure_all_call_reaches_the_plan_and_the_task(monkeypatch: Any) -> N
     session = MagicMock()
     session._initialized = True
     session.task_parameters = {}
-    session.default_run_parameters = {}
-    plan = calibration_plan(session, parsed)
+    plan = calibration_plan(parsed, task_parameters={}, default_run_parameters={})
     assert plan["steps"][0]["calls"] == [
         {
             "name": "ConfigureAll",
@@ -267,8 +264,8 @@ def test_configure_all_call_reaches_the_plan_and_the_task(monkeypatch: Any) -> N
     ]
     session.plan_digest = plan["digest"]
 
-    monkeypatch.setattr("qdash.workflow.service.steps.box_setup.get_run_logger", MagicMock)
-    built.execute(session, build_targets(parsed), StepContext())
+    monkeypatch.setattr("qdash.workflow.service.barriers.box_setup.get_run_logger", MagicMock)
+    built.execute(session, parsed.targets, StepContext())
     _, kwargs = session.execute_task.call_args
     assert kwargs["parameters"]["run"] == {
         "configuration_mode": {"value": "ge-ef-cr"},
@@ -288,22 +285,6 @@ def test_configure_all_without_call_builds_the_default_call() -> None:
     assert isinstance(built, ConfigureAll)
     assert (built.mux_ids, built.call) == ([1], None)
     assert built.calls() == (TaskCall(name="ConfigureAll", call_id="ConfigureAll"),)
-
-
-def test_targets_map_to_target_classes() -> None:
-    one_qubit = {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}
-    qubits = CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": [one_qubit]}
-    )
-    assert build_targets(qubits) == QubitTargets(qids=["0", "1"])
-    muxes = CalibrationSpec.model_validate(
-        {
-            "spec_version": 3,
-            "targets": {"mux_ids": [0, 1], "exclude_qids": ["5"]},
-            "steps": [one_qubit],
-        }
-    )
-    assert build_targets(muxes) == MuxTargets(mux_ids=[0, 1], exclude_qids=["5"])
 
 
 def test_unknown_step_object_is_refused() -> None:
@@ -378,7 +359,7 @@ def _run_flow(
     monkeypatch.setattr(
         calibration_run_flow,
         "run_spec_calibration_with_runtime",
-        MagicMock(return_value=({}, None)),
+        MagicMock(),
     )
     # The test suite stubs Prefect's decorator; ``fn`` is the body under real Prefect.
     body = getattr(calibration_run_flow.calibration_run, "fn", calibration_run_flow.calibration_run)

@@ -1,11 +1,11 @@
 """The runtime surface calibration steps and their execution helpers use.
 
 Steps receive the run's ``CalibrationRuntime`` as ``session``, but depend only on
-:class:`StepRuntime`, so neither the steps package nor the helpers it calls import
+:class:`StepRuntime`, so neither the steps nor the helpers it calls import
 the runtime that runs them. ``CalibrationRuntime`` satisfies this protocol structurally.
 
 It is part of the execution layer and imports nothing from the service, so the steps
-(``qdash.workflow.service.steps``) and the barrier helpers both depend on it, never on the
+(``qdash.workflow.service.barriers``) and the barrier helpers both depend on it, never on the
 runtime.
 """
 

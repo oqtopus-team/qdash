@@ -25,7 +25,7 @@ from typing_extensions import override
 from qdash.api.services.execution.graph import build_execution_graph
 from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
-from qdash.datamodel.calibration_spec import CalibrationSpec, step_id
+from qdash.datamodel.calibration_spec import CalibrationSpec, CalibrationSpecTargets, step_id
 from qdash.plugin_sdk import BatchCapability, OutputParameterSpec, RunResult, TopologyView
 from qdash.repository.calibration_state import (
     CalibrationTarget,
@@ -41,12 +41,13 @@ from qdash.workflow.backends import registry as backend_registry
 from qdash.workflow.execution import dask_cluster as dask_runner
 from qdash.workflow.execution.dask_executor import WorkerResources
 from qdash.workflow.execution.record.record import ExecutionRecord
-from qdash.workflow.execution.segment_runner import TARGET_PLAN_NOTE_KEY
+from qdash.workflow.execution.segment_runner import NOTE_RUNTIME_KEY, TARGET_PLAN_NOTE_KEY
 from qdash.workflow.execution.session import HistoryTaskResultProvider
 from qdash.workflow.execution.settings import GitHubPolicy, RuntimeSettings, WorkerLease, WorkerSpec
 from qdash.workflow.execution.task.context import TaskRunContext
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.service import run_identity, runs, spec_runner
+from qdash.workflow.service.barriers import ConfigureAll
 from qdash.workflow.service.calibration_session import CalibrationSession
 from qdash.workflow.service.results import (
     FilterResult,
@@ -55,16 +56,13 @@ from qdash.workflow.service.results import (
     normalize_metric_value,
 )
 from qdash.workflow.service.runtime import CalibrationRuntime, RuntimeRepositories
-from qdash.workflow.service.spec_conversion import build_barrier_step
+from qdash.workflow.service.spec_conversion import build_barrier_step, calibration_plan
 from qdash.workflow.service.spec_runner import (
-    NOTE_RUNTIME_KEY,
     NOTE_SEGMENT_KEY,
     SpecRunOptions,
-    calibration_plan,
+    SpecRunOutcome,
     run_spec_steps,
 )
-from qdash.workflow.service.steps import ConfigureAll
-from qdash.workflow.service.targets import QubitTargets
 from qdash.workflow.service.worker_factory import RuntimeWorkerFactory
 
 from ..context_helpers import grant_all_contexts
@@ -88,7 +86,7 @@ if TYPE_CHECKING:
     from qdash.datamodel.task import BaseTaskResultModel
     from qdash.plugin_sdk import BaseBackend, PostProcessResult
     from qdash.workflow.execution.config import ExecutionConfig
-    from qdash.workflow.service.steps.context import StepContext
+    from qdash.workflow.service.barriers.context import StepContext
 
 BACKEND = "specparity"
 QUBITS = ["0", "1", "2", "3"]
@@ -333,10 +331,19 @@ class Lab:
         }
         return SpecRunOptions(**{**fields, **overrides})
 
+    def execution_ids(self) -> list[str]:
+        """Every Execution opened, oldest first."""
+        return list(self.executions._executions)
+
     def execution(self, execution_id: str) -> ExecutionModel:
         found = self.executions.find_by_id(execution_id)
         assert found is not None, execution_id
         return found
+
+
+def plan_digest_of(spec: CalibrationSpec) -> str:
+    plan = calibration_plan(spec, task_parameters={}, default_run_parameters={})
+    return plan["digest"]
 
 
 def settings_of(**overrides: Any) -> RuntimeSettings:
@@ -457,8 +464,8 @@ def run_pipeline(
 ) -> Any:
     spec = CalibrationSpec.model_validate(raw)
     runtime = runtime if runtime is not None else lab.runtime()
-    results = run_spec_steps(runtime, spec, options=lab.options(**options))
-    return SimpleNamespace(spec=spec, runtime=runtime, results=results)
+    outcome = run_spec_steps(runtime, spec, options=lab.options(**options))
+    return SimpleNamespace(spec=spec, runtime=runtime, results=outcome.results, outcome=outcome)
 
 
 def test_a_spec_runs_with_v1_executions_results_and_records(lab: Lab) -> None:
@@ -501,13 +508,15 @@ def test_a_spec_runs_with_v1_executions_results_and_records(lab: Lab) -> None:
     assert isinstance(manual, OneQubitResult) and manual.successful_qids() == ["1", "2"]
 
     # One Execution per barrier and per calibration segment, in run order, all completed.
-    executions = [lab.execution(eid) for eid in runtime.run_execution_ids]
+    execution_ids = run.outcome.execution_ids
+    assert list(execution_ids) == lab.execution_ids() and run.outcome.run_identity == IDENTITY
+    executions = [lab.execution(eid) for eid in execution_ids]
     keys = [e.note["step_key"] for e in executions]
     assert keys == ["configure_all", "freq", "filter_by_status", "filter_by_qubit_frequency", "cr"]
     assert [e.status for e in executions] == ["completed"] * 5
-    assert len(set(runtime.run_execution_ids)) == 5
+    assert len(set(execution_ids)) == 5
     assert [e.name for e in executions] == [f"nightly_{key}" for key in keys]
-    digest = calibration_plan(lab.runtime(), run.spec)["digest"]
+    digest = plan_digest_of(run.spec)
     for execution in executions:
         assert execution.note["calibration_plan"]["digest"] == digest
         assert {k: execution.note[k] for k in IDENTITY} == IDENTITY
@@ -541,8 +550,8 @@ def test_a_spec_runs_with_v1_executions_results_and_records(lab: Lab) -> None:
     assert {"cr", "zx", "manual"} <= set(stages)
 
     # The barriers ran on the V1 step runtime, in their own Execution.
-    assert lab.configured == [(runtime.run_execution_ids[0], QUBITS)]
-    assert dict(lab.connections)[runtime.run_execution_ids[1]] is False
+    assert lab.configured == [(lab.execution_ids()[0], QUBITS)]
+    assert dict(lab.connections)[lab.execution_ids()[1]] is False
     # The reservation was held once for the whole run, under the flow run's owner as V1
     # holds it, and released at its end.
     assert lab.lock.try_lock_calls == ["flow:flow-1"]
@@ -552,8 +561,7 @@ def test_a_spec_runs_with_v1_executions_results_and_records(lab: Lab) -> None:
 
 def test_every_task_result_records_its_planned_call_and_upstream(lab: Lab) -> None:
     run = run_pipeline(lab)
-    runtime = run.runtime
-    digest = calibration_plan(lab.runtime(), run.spec)["digest"]
+    digest = plan_digest_of(run.spec)
     by_call: dict[tuple[str | None, str, str], TaskGraphRow] = {}
     for row in lab.history.rows():
         assert row.invocation is not None, row
@@ -575,7 +583,7 @@ def test_every_task_result_records_its_planned_call_and_upstream(lab: Lab) -> No
     assert fine.invocation is not None and fine.invocation.settings is not None
     assert fine.invocation.settings["run"]["detuning"]["value"] == 0.001
 
-    segment = runtime.run_execution_ids[1]
+    segment = lab.execution_ids()[1]
     graph = build_execution_graph(segment, lab.history.rows(segment))
     nodes = {(n.step_id, n.call_id): n for n in graph.nodes}
     assert set(nodes) == {("freq", "coarse"), ("freq", "fine"), ("freq", "after")}
@@ -611,7 +619,7 @@ def test_a_run_that_raises_fails_its_open_execution_and_releases_the_reservation
     with pytest.raises(RuntimeError, match="scheduler broke"):
         run_spec_steps(runtime, spec, options=lab.options())
 
-    [execution_id] = runtime.run_execution_ids
+    [execution_id] = lab.execution_ids()
     assert lab.execution(execution_id).status == "failed"
     assert lab.lock.locked is False
 
@@ -631,7 +639,7 @@ def test_a_run_closes_its_executions_as_it_ends_and_releases_the_reservation(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, error: BaseException, status: str, where: str
 ) -> None:
     from qdash.workflow.execution.session import ExecutionSession
-    from qdash.workflow.service.steps import FilterByStatus
+    from qdash.workflow.service.barriers import FilterByStatus
 
     if where == "segment":
         real_run = ExecutionSession.run
@@ -666,7 +674,7 @@ def test_a_run_closes_its_executions_as_it_ends_and_releases_the_reservation(
     with pytest.raises(type(error)):
         run_pipeline(lab, raw, runtime=runtime)
 
-    statuses = [lab.execution(eid).status for eid in runtime.run_execution_ids]
+    statuses = [lab.execution(eid).status for eid in lab.execution_ids()]
     # Nothing after the step that ended was opened.
     assert statuses == expected
     assert lab.lock.locked is False
@@ -692,7 +700,7 @@ def test_manual_rounds_that_miss_a_target_stop_the_run_before_it_reserves(lab: L
     with pytest.raises(ManualRoundsError, match="current qubits 2, 3 are in no round"):
         run_pipeline(lab, raw, runtime=runtime)
 
-    assert runtime.run_execution_ids == []
+    assert lab.execution_ids() == []
     assert lab.lock.try_lock_calls == []
 
 
@@ -714,7 +722,7 @@ def test_a_cr_schedule_does_not_put_off_the_check_of_manual_rounds(lab: Lab) -> 
     with pytest.raises(ManualRoundsError, match="current qubits 2, 3 are in no round"):
         run_pipeline(lab, raw, runtime=runtime)
 
-    assert runtime.run_execution_ids == []
+    assert lab.execution_ids() == []
     assert lab.configured == []
     assert lab.lock.try_lock_calls == []
 
@@ -763,7 +771,7 @@ def test_manual_rounds_after_a_filter_are_checked_against_what_it_kept(
         run_pipeline(lab, raw, runtime=runtime)
 
     assert len(lab.lock.try_lock_calls) == 1
-    assert len(runtime.run_execution_ids) == 2
+    assert len(lab.execution_ids()) == 2
     assert lab.lock.locked is False
 
 
@@ -782,7 +790,7 @@ def test_a_configure_all_of_an_unknown_mux_stops_the_run_before_it_reserves(
     with pytest.raises(MuxMappingError, match=r"MUX IDs \[9\] are not defined"):
         run_pipeline(lab, raw, runtime=runtime)
 
-    assert runtime.run_execution_ids == []
+    assert lab.execution_ids() == []
     assert lab.lock.try_lock_calls == []
 
 
@@ -806,7 +814,7 @@ def test_a_listed_qubit_the_chip_does_not_have_stops_the_run_before_it_reserves(
     with pytest.raises(ValueError, match=r"Qubits not found on chip .*: \['9'\]"):
         run_pipeline(lab, raw, runtime=runtime, **options)
 
-    assert runtime.run_execution_ids == []
+    assert lab.execution_ids() == []
     assert lab.lock.try_lock_calls == []
 
 
@@ -837,7 +845,7 @@ def test_a_listed_pair_the_chip_does_not_record_in_that_direction_is_refused(
     with pytest.raises(ValueError, match=r"Coupling pairs not found on chip .*\['1-0'\]"):
         run_pipeline(lab, raw, runtime=runtime, **options)
 
-    assert runtime.run_execution_ids == []
+    assert lab.execution_ids() == []
     assert lab.lock.try_lock_calls == [] and lab.lock.locked is False
     assert not [e for e in lab.backend.events if e[:2] == ("start", "cr")]
 
@@ -922,7 +930,7 @@ def test_a_cr_schedule_s_groups_and_cap_hold_for_the_two_qubit_step_after_it(
     assert isinstance(cr, TwoQubitResult) and sorted(cr.successful_couplings()) == ["0-1", "2-3"]
     spans = _cr_spans(lab)
     assert sorted(spans) == ["0-1", "2-3"] and _overlap(spans) == 1
-    noted = [lab.execution(eid).note for eid in run.runtime.run_execution_ids]
+    noted = [lab.execution(eid).note for eid in lab.execution_ids()]
     [plan] = [n[TARGET_PLAN_NOTE_KEY]["cr"] for n in noted if TARGET_PLAN_NOTE_KEY in n]
     assert plan["ordering_groups"] == [["0-1"], ["2-3"]]
 
@@ -968,17 +976,17 @@ def test_a_two_qubit_step_runs_the_pairs_v1_would(
     cr = run.results["steps"]["cr"]
     assert isinstance(cr, TwoQubitResult)
     assert sorted(cr.successful_couplings()) == expected
-    noted = [lab.execution(eid).note for eid in run.runtime.run_execution_ids]
+    noted = [lab.execution(eid).note for eid in lab.execution_ids()]
     plans = [note[TARGET_PLAN_NOTE_KEY]["cr"] for note in noted if TARGET_PLAN_NOTE_KEY in note]
     assert [sorted(plan["selected_targets"]) for plan in plans] == [expected]
 
 
 def test_custom_runtime_steps_are_refused() -> None:
     from qdash.datamodel.task_call import TaskCall
+    from qdash.workflow.service.barriers import OneQubit as RuntimeOneQubit
     from qdash.workflow.service.spec_conversion import validated_steps
-    from qdash.workflow.service.steps import OneQubit as RuntimeOneQubit
 
-    custom = RuntimeOneQubit(tasks=[TaskCall(name="CheckFreq")])
+    custom = RuntimeOneQubit(tasks=[TaskCall(name="CheckFreq")], execution_mode="parallel_batch")
     with pytest.raises(ValueError, match="have no spec to lower"):
         validated_steps([custom])
 
@@ -1000,12 +1008,11 @@ def _session_run(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, dict[s
     open_contexts(monkeypatch)
     calls: dict[str, Any] = {}
 
-    def spec_run(settings: Any, spec: Any, targets: Any, **kwargs: Any) -> Any:
+    def spec_run(settings: Any, spec: Any, **kwargs: Any) -> Any:
         calls["spec"] = spec
         return real_run(
             settings,
             spec,
-            targets,
             repositories=lab.repositories(),
             options=lab.options(),
         )
@@ -1067,13 +1074,15 @@ def test_a_custom_runtime_step_is_refused_before_anything_runs(
 ) -> None:
     from qdash.calibration import QubitTargets
     from qdash.datamodel.task_call import TaskCall
-    from qdash.workflow.service.steps import OneQubit as RuntimeOneQubit
+    from qdash.workflow.service.barriers import OneQubit as RuntimeOneQubit
 
     open_contexts(monkeypatch)
     monkeypatch.setattr(runs, "run_spec_calibration_with_runtime", None)
     session = CalibrationSession.open(USER, CHIP, project_id=PROJECT, backend=BACKEND)
 
-    steps: list[Any] = [RuntimeOneQubit(tasks=[TaskCall(name="CheckFreq")])]
+    steps: list[Any] = [
+        RuntimeOneQubit(tasks=[TaskCall(name="CheckFreq")], execution_mode="parallel_batch")
+    ]
     with pytest.raises(ValueError, match="have no spec to lower"):
         session.run(QubitTargets(["0"]), steps)
 
@@ -1088,9 +1097,11 @@ def _run_flow(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(calibration_run_flow, "resolve_calib_context", MagicMock())
     monkeypatch.setattr(calibration_run_flow, "workflow_settings", lambda *a, **k: "settings")
 
-    def spec_run(settings: Any, spec: Any, targets: Any, **kwargs: Any) -> Any:
-        captured["spec"] = (settings, spec, targets, kwargs)
-        return {"candidate_qids": ["0"]}, None
+    def spec_run(settings: Any, spec: Any, **kwargs: Any) -> SpecRunOutcome:
+        captured["spec"] = (settings, spec, kwargs)
+        return SpecRunOutcome(
+            results=cast("Any", {"candidate_qids": ["0"]}), run_identity={}, execution_ids=()
+        )
 
     monkeypatch.setattr(calibration_run_flow, "run_spec_calibration_with_runtime", spec_run)
     body = getattr(calibration_run_flow.calibration_run, "fn", calibration_run_flow.calibration_run)
@@ -1110,10 +1121,10 @@ def test_the_calibration_run_flow_runs_its_spec(monkeypatch: pytest.MonkeyPatch)
     ran = _run_flow(monkeypatch)
 
     assert ran["result"] == {"candidate_qids": ["0"]}
-    settings, spec, targets, kwargs = ran["spec"]
+    settings, spec, kwargs = ran["spec"]
     assert settings == "settings" and isinstance(spec, CalibrationSpec)
     assert [step_id(step) for step in spec.steps] == ["t1"]
-    assert targets == QubitTargets(["0"])
+    assert spec.targets == CalibrationSpecTargets(qids=["0"])
     assert kwargs == {"approved_plan": None}
 
 
@@ -1381,7 +1392,7 @@ def test_a_worker_never_seen_to_end_fails_its_segment_and_keeps_the_reservation(
     fence, reason = raised.value.workers[batch_id]
     assert fence is not None and "OSError" in reason
     # The segment's Execution failed, naming the batch, its fence, why, and what to do.
-    [execution_id] = runtime.run_execution_ids
+    [execution_id] = lab.execution_ids()
     failed = lab.execution(execution_id)
     assert failed.status == "failed"
     for part in (batch_id, fence, "OSError", "release the project's execution lock"):
@@ -1407,7 +1418,7 @@ def run_pipeline_with(
     lab: Lab, runtime: CalibrationRuntime, raw: dict[str, Any], options: SpecRunOptions
 ) -> Any:
     spec = CalibrationSpec.model_validate(raw)
-    return run_spec_steps(runtime, spec, options=options)
+    return run_spec_steps(runtime, spec, options=options).results
 
 
 CONFIGURED: dict[str, Any] = {
@@ -1476,7 +1487,7 @@ def test_a_task_after_a_failed_call_runs_on_its_output_in_the_graph(lab: Lab) ->
         ("fine", "failed"),
         ("after", "success"),
     ]
-    [segment] = run.runtime.run_execution_ids
+    [segment] = lab.execution_ids()
     assert graph_edges(lab, segment) == {("coarse", "fine"): 4, ("fine", "after"): 4}
     rows = {(r.invocation.call_id, r.qid): r for r in lab.history.rows() if r.invocation}
     assert rows["after", "3"].upstream_id == rows["fine", "3"].task_id
@@ -1499,9 +1510,9 @@ def test_a_task_after_a_partly_failed_fused_batch_runs_on_its_output(lab: Lab) -
         ],
     }
 
-    run = run_pipeline(lab, raw)
+    run_pipeline(lab, raw)
 
-    [segment] = run.runtime.run_execution_ids
+    [segment] = lab.execution_ids()
     rows = {(r.invocation.call_id, r.qid): r for r in lab.history.rows() if r.invocation}
     assert rows["fused", "1"].status == "failed"
     assert rows["after", "1"].upstream_id == rows["fused", "1"].task_id
@@ -1690,7 +1701,7 @@ def assert_reservation_kept(
 ) -> dict[str, Any]:
     """The interrupted run's segment failed with its held worker noted on it, and its
     reservation blocks a run of another flow; the note, as persisted."""
-    [execution_id] = runtime.run_execution_ids
+    [execution_id] = lab.execution_ids()
     failed = lab.execution(execution_id)
     assert failed.status == "failed"
     [(batch_id, held)] = failed.note[UNCONFIRMED_WORKERS_NOTE_KEY].items()
@@ -2005,7 +2016,7 @@ def test_a_skipped_read_never_skips_or_fakes_the_next_step_s_overwrite_as_in_v1(
         assert calls["after", qid].upstream_id == calls["fine", qid].task_id
     fine3 = run.results["steps"]["fine"].get_qubit("3")
     assert fine3 is not None and fine3.call_metric("fine", FREQ) == pytest.approx(5.36)
-    [segment] = run.runtime.run_execution_ids
+    [segment] = lab.execution_ids()
     edges = graph_edges(lab, segment)
     assert edges[("fine", "after")] == 4
     assert edges[("amp", "fine")] == 3 and edges[("trigger", "fine")] == 1
@@ -2014,7 +2025,7 @@ def test_a_skipped_read_never_skips_or_fakes_the_next_step_s_overwrite_as_in_v1(
 def test_failed_spec_graph_build_does_not_leak_run_active_or_suppress_lock_release(
     lab: Lab,
 ) -> None:
-    """When ``spec.logical_graph()`` raises during ``_SpecRun`` construction, ``runtime.run_active``
+    """When ``spec.logical_graph()`` raises during ``_SpecRun`` construction, ``reservation.run_active``
     must remain ``False`` so hardware reservation release is never suppressed."""
     from qdash.common.execution_resources import ExecutionResourceScope
     from qdash.datamodel.calibration_spec import OneQubitStep
@@ -2043,7 +2054,7 @@ def test_failed_spec_graph_build_does_not_leak_run_active_or_suppress_lock_relea
     with pytest.raises(ValueError, match="reuses step_id 'first'"):
         run_spec_steps(runtime, spec, options=lab.options())
 
-    assert runtime.run_active is False
+    assert runtime.reservation.run_active is False
     runtime.release_lock_if_acquired()
     assert lab.lock.locked is False
 
@@ -2080,7 +2091,7 @@ def test_a_spec_with_duplicate_step_ids_is_refused_before_approval_or_lock(lab: 
     assert approvals == []
     assert lab.lock.try_lock_calls == []
     assert lab.lock.locked is False
-    assert runtime.run_active is False
+    assert runtime.reservation.run_active is False
 
 
 def test_only_a_barrier_gets_a_runtime_step_and_only_when_it_runs(
@@ -2090,7 +2101,7 @@ def test_only_a_barrier_gets_a_runtime_step_and_only_when_it_runs(
     runtime = lab.runtime()
 
     def build(step: Any) -> Any:
-        built.append((step.type, len(runtime.run_execution_ids)))
+        built.append((step.type, len(lab.execution_ids())))
         return build_barrier_step(step)
 
     monkeypatch.setattr(spec_runner, "build_barrier_step", build)

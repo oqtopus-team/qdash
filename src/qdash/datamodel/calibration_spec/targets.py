@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Mapping, Sequence
 from collections.abc import Set as AbstractSet
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -128,6 +128,26 @@ class CalibrationSpecTargets(BaseModel):
                     raise ValueError(f"pair [{control!r}, {target!r}] couples a qubit with itself")
         return self
 
+    @property
+    def kind(self) -> Literal["mux_ids", "pairs", "qids"]:
+        """The one kind of target in use; the other fields are unset or empty."""
+        if bool(self.mux_ids):
+            return "mux_ids"
+        return "pairs" if bool(self.pairs) else "qids"
+
     def pair_qids(self) -> list[str]:
-        """The qubits of ``pairs``, sorted as ``CouplingTargets`` sorts them; empty without pairs."""
+        """The qubits of ``pairs``, each once and sorted; empty without pairs."""
         return sorted({qid for pair in self.pairs or [] for qid in pair})
+
+    def directed_pairs(self) -> list[tuple[str, str]]:
+        """``pairs`` as ``(control, target)`` tuples, in order; empty without pairs."""
+        return [(control, target) for control, target in self.pairs or []]
+
+    def canonical_dict(self) -> dict[str, Any]:
+        """The kind of target in use as JSON, without the kinds left unset or empty, so two
+        ways to write the same targets compare equal. MUX targets keep ``exclude_qids``."""
+        if self.kind == "mux_ids":
+            return {"mux_ids": list(self.mux_ids or []), "exclude_qids": list(self.exclude_qids)}
+        if self.kind == "pairs":
+            return {"pairs": [list(pair) for pair in self.pairs or []]}
+        return {"qids": list(self.qids or [])}

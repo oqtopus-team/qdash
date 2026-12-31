@@ -14,8 +14,8 @@ import pytest
 import yaml
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.workflow.execution.scheduler.one_qubit.scheduler import OneQubitScheduler
-from qdash.workflow.execution.scheduler.one_qubit.types import BOX_STANDALONE
+from qdash.workflow.execution.barriers.one_qubit_layout.scheduler import OneQubitScheduler
+from qdash.workflow.execution.barriers.one_qubit_layout.types import BOX_STANDALONE
 
 if TYPE_CHECKING:
     from pathlib import Path

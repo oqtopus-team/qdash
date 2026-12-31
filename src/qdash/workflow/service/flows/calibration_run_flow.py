@@ -12,7 +12,7 @@ Registered on worker startup as the ``system-calibration-run`` deployment
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated, Any, NamedTuple, Protocol
+from typing import Annotated, Any, NamedTuple, Protocol
 
 from prefect import flow, get_run_logger
 from pydantic import Field
@@ -35,13 +35,9 @@ from qdash.workflow.service.context import resolve_calib_context
 from qdash.workflow.service.lifecycle import on_flow_cancellation, on_flow_crashed, on_flow_failure
 from qdash.workflow.service.plan_approval import ApprovedPlanCheck, check_dispatched_plan
 from qdash.workflow.service.runs import run_spec_calibration_with_runtime, workflow_settings
-from qdash.workflow.service.spec_conversion import build_targets
 
 # Imported at runtime: Prefect and tests resolve the flow's type hints.
 from qdash.workflow.service.types import StepResultsDict  # noqa: TC001
-
-if TYPE_CHECKING:
-    from qdash.workflow.service.targets import Target
 
 
 class _FlowLogger(Protocol):
@@ -56,7 +52,6 @@ class _DispatchedRun(NamedTuple):
     """A dispatched spec resolved into what the run executes and how it is named."""
 
     spec: CalibrationSpec
-    targets: Target
     # None leaves the run unnamed: each step's execution is then named after the step.
     flow_name: str | None
     tags: list[str]
@@ -122,11 +117,10 @@ def _plan_dispatched_run(
     tags: list[str] | None,
     logger: _FlowLogger,
 ) -> _DispatchedRun:
-    """Parse the dispatched spec and build the targets it runs on."""
+    """Parse the dispatched spec and name its run."""
     parsed = parse_dispatched_spec(spec, logger)
     run = _DispatchedRun(
         spec=parsed,
-        targets=build_targets(parsed),
         flow_name=flow_name or parsed.name,
         tags=sorted({*(tags or []), *parsed.tags}),
     )
@@ -230,7 +224,4 @@ def calibration_run(
         # must not add any the approval did not show.
         **({"saved_flow_name": None} if check is not None else {}),
     )
-    results, _ = run_spec_calibration_with_runtime(
-        settings, run.spec, run.targets, approved_plan=check
-    )
-    return results
+    return run_spec_calibration_with_runtime(settings, run.spec, approved_plan=check).results

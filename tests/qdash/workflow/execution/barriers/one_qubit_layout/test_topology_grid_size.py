@@ -9,7 +9,7 @@ import pytest
 from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.topology import load_topology
 from qdash.common.mux_mapping import MuxMapping
-from qdash.workflow.execution.scheduler.one_qubit.scheduler import OneQubitScheduler
+from qdash.workflow.execution.barriers.one_qubit_layout.scheduler import OneQubitScheduler
 
 
 @pytest.fixture

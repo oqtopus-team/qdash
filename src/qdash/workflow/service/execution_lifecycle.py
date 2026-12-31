@@ -8,13 +8,15 @@ Prefect terminal hooks. :func:`owned_execution` and :func:`transform_execution` 
 that transition from how their block ends. Workers borrow their owner's Execution and
 never record a terminal status.
 
-The runtime exposes each of these as a method; the functions take it as their first
-argument.
+Callers open them through ``CalibrationRuntime.owned_execution`` and
+``CalibrationRuntime.transform_execution``.
 """
 
 from __future__ import annotations
 
 import contextlib
+import logging
+import os
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from prefect import get_run_logger
@@ -39,12 +41,48 @@ from qdash.workflow.service.publication import update_chip_history as publish_ch
 if TYPE_CHECKING:
     from collections.abc import Generator
 
+    from qdash.workflow.execution.config import ExecutionConfig
     from qdash.workflow.execution.record.record import ExecutionRecord
+    from qdash.workflow.execution.settings import RuntimeSettings
+    from qdash.workflow.service.reservation import RuntimeReservation
     from qdash.workflow.service.runtime import CalibrationRuntime
-    from qdash.workflow.service.types import GitHubPushResultsDict, HardwareReservationNoteDict
+    from qdash.workflow.service.topology import RuntimeTopology
+    from qdash.workflow.service.types import HardwareReservationNoteDict
 
+
+logger = logging.getLogger(__name__)
+
+PLOTLY_RENDERER_ENV = "PLOTLY_RENDERER"
+
+_LEFT_TO_HOOKS = (
+    "Interrupted by a termination signal; leaving the execution for the flow run hooks to close"
+)
 
 _Runtime = TypeVar("_Runtime", bound="CalibrationRuntime")
+
+
+def disable_interactive_plotly() -> None:
+    """Make ``fig.show()`` a no-op unless ``PLOTLY_RENDERER`` names a renderer explicitly.
+
+    Backend fitting helpers and tasks call ``fig.show()``. On a host with a discoverable
+    browser (macOS, desktop Linux) Plotly then defaults to its ``"browser"`` renderer, which
+    starts a local HTTP server per figure; with many MUXes running in parallel that exhausts
+    socket buffers (``OSError: [Errno 55] No buffer space available``) and stalls the run.
+    Workflow execution never has a viewer, so the renderer is disabled unless the operator
+    chooses one.
+    """
+    if os.environ.get(PLOTLY_RENDERER_ENV, "").strip():
+        return
+    # Plotly reads this variable on first import and rejects a blank value, so a blank
+    # setting is treated as unset rather than passed through.
+    os.environ.pop(PLOTLY_RENDERER_ENV, None)
+    try:
+        import plotly.io as pio
+    except ImportError:
+        return
+    if pio.renderers.default:
+        logger.debug("Disabling Plotly renderer %r for headless execution", pio.renderers.default)
+    pio.renderers.default = ""
 
 
 def open_execution(
@@ -56,68 +94,114 @@ def open_execution(
     a worker validates ``qids`` against the reservation it borrows. The runtime
     calls this only while uninitialized and marks itself initialized when it returns.
     """
-    runtime.qids = qids
-    # Reject a MUX layout the backend cannot drive before any lock,
-    # Execution or hardware session exists.
-    execution_mux_mapping = runtime.backend_mux_mapping(backend_class(runtime.backend_name))
-    flow_run_id = run_identity.read_flow_run_id_from_context()
-
-    execution_id = runtime.ensure_execution_id()
-    runtime.validate_resource_scope({"qids": qids})
-
-    runtime.github_integration = GitHubIntegration(
-        username=runtime.username,
-        chip_id=runtime.chip_id,
-        execution_id=execution_id,
-        project_id=runtime.project_id,
-        backend_name=runtime.backend_name,
-    )
-
-    # A run reserves its complete plan before any step starts. Later
-    # step execution IDs never change the reservation owner or narrow scope.
-    if not runtime.is_worker and not runtime.lock_acquired:
-        runtime.acquire_resource_scope(runtime.resource_scope({"qids": qids}))
-
     # Interruptions before the caller holds a session also release the claim.
     try:
-        note = execution_note(runtime, flow_run_id)
-
-        config = build_execution_config(
-            runtime.settings,
-            qids=qids,
-            execution_id=execution_id,
-            note=note,
-            worker=runtime.is_worker,
-            connect_backend=connect_backend,
-            mux_mapping=execution_mux_mapping,
-            configuration_mode=runtime.configuration_mode,
+        config = (
+            worker_execution_config(
+                runtime.settings,
+                qids,
+                execution_id=runtime.ensure_execution_id(),
+                reservation=runtime.reservation,
+                topology=runtime.topology,
+                note=execution_note(runtime),
+                connect_backend=connect_backend,
+            )
+            if runtime.is_worker
+            else _owner_execution_config(runtime, qids, connect_backend=connect_backend)
         )
-        # Keep ExecutionConfig's environment-backed default when no mode is set, and
-        # hand the resolved value to this session's workers.
-        runtime.configuration_mode = config.configuration_mode
-        runner = ExecutionRunner(
+        # The backend's default mode is resolved once, here, and inherited by the workers.
+        runtime.settings = runtime.settings.with_configuration_mode(config.configuration_mode)
+        # Kept before it initializes, so a runner whose initialization fails still exposes
+        # the Execution it opened to the failure handling.
+        runtime.runner = ExecutionRunner(
             config=config,
             snapshot_loader=build_snapshot_loader(runtime.settings),
-            github_pull_fn=runtime.pull_github_config,
+            github_pull_fn=lambda: pull_github_config(runtime),
             source_task_id=runtime.settings.snapshot.task_id,
         )
-        runtime.attach_runner(runner)
-        runner.initialize()
+        runtime.runner.initialize()
     except BaseException:
         runtime.release_lock_if_acquired()
         raise
 
 
-def execution_note(runtime: CalibrationRuntime, flow_run_id: str | None) -> dict[str, Any]:
+def worker_execution_config(
+    settings: RuntimeSettings,
+    qids: list[str],
+    *,
+    execution_id: str,
+    reservation: RuntimeReservation,
+    topology: RuntimeTopology,
+    note: dict[str, Any],
+    connect_backend: bool,
+) -> ExecutionConfig:
+    """What a worker process sets its backend up with, borrowing its owner's Execution.
+
+    Raises:
+        MuxMappingError: The backend cannot drive the chip's MUX layout.
+        RuntimeError: The owner's reservation does not cover ``qids``.
+    """
+    disable_interactive_plotly()
+    mux_mapping = topology.backend_mux_mapping(backend_class(settings.backend_name))
+    reservation.validate({"qids": qids}, topology.resource_scope)
+    return build_execution_config(
+        settings,
+        qids=qids,
+        execution_id=execution_id,
+        note=note,
+        worker=True,
+        connect_backend=connect_backend,
+        mux_mapping=mux_mapping,
+        configuration_mode=settings.configuration_mode,
+    )
+
+
+def _owner_execution_config(
+    runtime: CalibrationRuntime, qids: list[str], *, connect_backend: bool
+) -> ExecutionConfig:
+    """What an owner opens its Execution with, once it holds the hardware of ``qids``."""
+    disable_interactive_plotly()
+    settings = runtime.settings
+    # Reject a MUX layout the backend cannot drive before any lock,
+    # Execution or hardware session exists.
+    mux_mapping = runtime.topology.backend_mux_mapping(backend_class(settings.backend_name))
+    execution_id = runtime.ensure_execution_id()
+    runtime.validate_resource_scope({"qids": qids})
+    # A run reserves its complete plan before any step starts. Later
+    # step execution IDs never change the reservation owner or narrow scope.
+    if not runtime.reservation.lock_acquired:
+        runtime.acquire_resource_scope(runtime.topology.resource_scope({"qids": qids}))
+    return build_execution_config(
+        settings,
+        qids=qids,
+        execution_id=execution_id,
+        note=execution_note(runtime),
+        worker=False,
+        connect_backend=connect_backend,
+        mux_mapping=mux_mapping,
+        configuration_mode=settings.configuration_mode,
+    )
+
+
+def execution_note(runtime: CalibrationRuntime) -> dict[str, Any]:
     """The note of an Execution ``runtime`` opens: settings note, flow run, run identity
     and reservation."""
-    note = dict(runtime.note or {})
+    settings = runtime.settings
+    note = dict(settings.note or {})
+    flow_run_id = run_identity.read_flow_run_id_from_context()
     if flow_run_id is not None and flow_run_id != "":
         note["flow_run_id"] = flow_run_id
     if not runtime.is_worker:
         # Every owned step execution names its calibration session and run.
-        note.update(runtime.calibration_note(runtime.flow_name))
-    reserved_scope = runtime.reserved_scope
+        note.update(
+            run_identity.calibration_note(
+                project_id=settings.project_id,
+                chip_id=settings.chip_id,
+                username=settings.username,
+                run_name=settings.flow_name,
+            )
+        )
+    reserved_scope = runtime.reservation.reserved_scope
     if reserved_scope is not None:
         reservation: HardwareReservationNoteDict = {
             "chip_id": reserved_scope.chip_id,
@@ -128,61 +212,56 @@ def execution_note(runtime: CalibrationRuntime, flow_run_id: str | None) -> dict
     return note
 
 
-def pull_github_config(runtime: CalibrationRuntime) -> str | None:
-    """Pull the GitHub configuration for the runner and return its commit id."""
-    if not GitHubIntegration.check_credentials() or runtime.github_integration is None:
-        get_run_logger().warning("GitHub credentials not configured, skipping pull")
-        return None
-    return runtime.github_integration.pull_config()
-
-
-def publication_context(runtime: CalibrationRuntime) -> PublicationContext:
-    """Snapshot what publishing ``runtime``'s owned Execution reads."""
-    record = runtime.execution_record
-    if record is None:
-        raise RuntimeError("ExecutionRecord not initialized")
-    return PublicationContext(
-        record=record,
-        backend=runtime.backend,
+def github_integration(runtime: CalibrationRuntime) -> GitHubIntegration:
+    """The configuration repository, as ``runtime``'s open Execution pulls and pushes it."""
+    if runtime.execution_id is None:
+        raise RuntimeError("GitHub sync needs an open Execution")
+    return GitHubIntegration(
+        username=runtime.username,
         chip_id=runtime.chip_id,
-        project_id=runtime.project_id,
         execution_id=runtime.execution_id,
-        push_config=runtime.github_push_config,
-        github_integration=runtime.github_integration,
+        project_id=runtime.project_id,
+        backend_name=runtime.backend_name,
     )
 
 
-def finish(
-    runtime: CalibrationRuntime,
-    *,
-    update_chip_history: bool,
-    push_to_github: bool | None,
-) -> GitHubPushResultsDict | None:
-    """Complete the owned Execution, publish it, and release the backend and lock.
+def pull_github_config(runtime: CalibrationRuntime) -> str | None:
+    """Pull the GitHub configuration for the runner and return its commit id."""
+    if not GitHubIntegration.check_credentials():
+        get_run_logger().warning("GitHub credentials not configured, skipping pull")
+        return None
+    return github_integration(runtime).pull_config()
 
-    See :meth:`CalibrationRuntime.finish_calibration` for the arguments.
-    """
+
+def finish(runtime: CalibrationRuntime) -> None:
+    """Complete the owned Execution, publish it (chip history, GitHub push), and release the
+    backend and lock."""
     logger = get_run_logger()
     try:
-        # Workers borrow their owner's Execution and must not close it.
         record = runtime.execution_record
-        if record is None or runtime.is_worker:
-            logger.info("Skipping finalization (no owned Execution)")
-            return None
-        task_context = runtime.task_context
-        if task_context is None:
-            raise RuntimeError("TaskRunContext not initialized")
-
+        if record is None:
+            raise RuntimeError("ExecutionRecord not initialized")
         finalize_stale_running_tasks(record, runtime.execution_id, logger)
-        runtime.execution_record = record.reload().complete()
-        if update_chip_history:
-            publish_chip_history(
-                username=runtime.username,
+        record = record.reload().complete()
+        runtime.execution_record = record
+        publish_chip_history(
+            username=runtime.username,
+            chip_id=runtime.chip_id,
+            project_id=runtime.project_id,
+            logger=logger,
+        )
+        push_to_github_if_configured(
+            PublicationContext(
+                record=record,
+                backend=runtime.backend,
                 chip_id=runtime.chip_id,
                 project_id=runtime.project_id,
-                logger=logger,
-            )
-        return push_to_github_if_configured(publication_context(runtime), logger, push_to_github)
+                execution_id=runtime.execution_id,
+                push_config=runtime.settings.github.push,
+                github_integration=github_integration(runtime),
+            ),
+            logger,
+        )
     finally:
         # A completed session stays initialized; only fail, cancel and abandon reset it.
         runtime.release_resources(reset_initialized=False)
@@ -191,9 +270,8 @@ def finish(
 def fail(runtime: CalibrationRuntime, error_message: str) -> None:
     """Mark the owned Execution as failed and release its resources."""
     try:
-        # Workers borrow their owner's Execution and must not close it.
         record = runtime.execution_record
-        if runtime.is_worker or not record:
+        if record is None:
             return
         finalize_stale_running_tasks(
             record,
@@ -210,7 +288,7 @@ def cancel(runtime: CalibrationRuntime) -> None:
     """Mark the owned Execution as cancelled and release its resources."""
     try:
         record = runtime.execution_record
-        if runtime.is_worker or not record:
+        if record is None:
             return
         finalize_tasks_on_cancel(record, runtime.execution_id, get_run_logger())
         runtime.execution_record = record.reload().cancel()
@@ -223,15 +301,14 @@ def close_after(runtime: CalibrationRuntime, exc: BaseException) -> None:
     run_logger = get_run_logger()
     if is_cancellation(exc):
         run_logger.info("Execution was cancelled")
-        runtime.cancel_calibration()
+        cancel(runtime)
     elif is_external_termination(exc):
-        run_logger.info(
-            "Interrupted by a termination signal; "
-            "leaving the execution for the flow run hooks to close"
-        )
-        runtime.abandon_calibration()
+        # Whether the run was cancelled or killed is only known from the flow run's
+        # terminal state, which the hooks and the API reconciliation read.
+        run_logger.info(_LEFT_TO_HOOKS)
+        runtime.release_resources()
     else:
-        runtime.fail_calibration(str(exc))
+        fail(runtime, str(exc))
 
 
 @contextlib.contextmanager
@@ -247,7 +324,7 @@ def owned_execution(
     try:
         runtime.initialize(qids, connect_backend=connect_backend)
         yield runtime
-        runtime.finish_calibration()
+        finish(runtime)
     except BaseException as exc:
         with contextlib.suppress(Exception):
             close_after(runtime, exc)
@@ -262,35 +339,27 @@ def transform_execution(runtime: CalibrationRuntime) -> Generator[ExecutionRecor
     """
     if runtime.is_worker:
         raise RuntimeError("A worker session borrows its Execution and cannot own one")
-    flow_run_id = run_identity.read_flow_run_id_from_context()
     execution_id = runtime.ensure_execution_id()
     record = create_transform_record(
-        runtime.settings, execution_id=execution_id, note=execution_note(runtime, flow_run_id)
+        runtime.settings, execution_id=execution_id, note=execution_note(runtime)
     )
-    runtime.transform_record = record
     try:
         record.save()
         record.start()
         yield record
-        runtime.transform_record = record.reload().complete()
+        record.reload().complete()
     except BaseException as exc:
         with contextlib.suppress(Exception):
-            close_transform_after(runtime, exc)
+            _close_transform_after(record, exc)
         raise
 
 
-def close_transform_after(runtime: CalibrationRuntime, exc: BaseException) -> None:
+def _close_transform_after(record: ExecutionRecord, exc: BaseException) -> None:
     """Record how a transform step's Execution ended; it holds no resource."""
-    record = runtime.transform_record
-    if record is None:
-        return
     if is_cancellation(exc):
         get_run_logger().info("Execution was cancelled")
-        runtime.transform_record = record.reload().cancel()
+        record.reload().cancel()
     elif is_external_termination(exc):
-        get_run_logger().info(
-            "Interrupted by a termination signal; "
-            "leaving the execution for the flow run hooks to close"
-        )
+        get_run_logger().info(_LEFT_TO_HOOKS)
     else:
-        runtime.transform_record = record.reload().fail(str(exc))
+        record.reload().fail(str(exc))

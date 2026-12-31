@@ -28,15 +28,15 @@ from qdash.repository.calibration_state import MongoCalibrationStateStore
 from qdash.repository.initialize import initialize_repository
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 from qdash.workflow.backends.factory import create_backend_for_execution
-from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.calibtasks import backend_tasks
-from qdash.workflow.execution.config import build_execution_config
 from qdash.workflow.execution.dask_executor import WorkerResources
 from qdash.workflow.execution.session import HistoryTaskResultProvider
 from qdash.workflow.execution.settings import WorkerSpec
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.execution.task.results.provenance_recorder import ProvenanceRecorder
-from qdash.workflow.service.runtime import CalibrationRuntime, disable_interactive_plotly
+from qdash.workflow.service.execution_lifecycle import worker_execution_config
+from qdash.workflow.service.reservation import RuntimeReservation
+from qdash.workflow.service.topology import RuntimeTopology
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
@@ -100,22 +100,22 @@ class RuntimeWorkerFactory:
     def backend(self, spec: WorkerSpec) -> BaseBackend:
         """The backend of ``spec``'s settings, from the registry, prepared for the owner's
         Execution and the run's qubits as a borrowing step-runtime worker's is, and unconnected."""
-        disable_interactive_plotly()
-        settings, qids = spec.settings, list(self.qids)
-        borrowed = CalibrationRuntime(
-            settings, lease=spec.lease, mux_mapping=spec.mux_mapping.to_mapping()
-        )
-        # As a step-runtime worker does: only qubits the owner's reservation covers.
-        borrowed.validate_resource_scope({"qids": qids})
-        config = build_execution_config(
+        settings, borrowed = spec.settings, spec.lease.reservation
+        config = worker_execution_config(
             settings,
-            qids=qids,
+            list(self.qids),
             execution_id=spec.lease.execution_id,
+            reservation=RuntimeReservation(
+                borrowed_scope=borrowed.to_scope() if borrowed is not None else None
+            ),
+            topology=RuntimeTopology(
+                project_id=settings.project_id,
+                chip_id=settings.chip_id,
+                mux_mapping=spec.mux_mapping.to_mapping(),
+                backend_name=settings.backend_name,
+            ),
             note={},
-            worker=True,
             connect_backend=False,
-            mux_mapping=borrowed.backend_mux_mapping(backend_class(settings.backend_name)),
-            configuration_mode=settings.configuration_mode,
         )
         return create_backend_for_execution(config, uuid.uuid4().hex)
 

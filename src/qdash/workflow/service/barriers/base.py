@@ -12,10 +12,10 @@ from typing import TYPE_CHECKING
 from qdash.datamodel.task_call import StepCalls, TaskCall
 
 if TYPE_CHECKING:
+    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
     from qdash.datamodel.step_record import TransformStepRecord
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
-    from qdash.workflow.service.steps.context import StepContext
-    from qdash.workflow.service.targets import Target
+    from qdash.workflow.service.barriers.context import StepContext
 
 
 @dataclass
@@ -49,24 +49,27 @@ class Step(ABC):
         Runs without hardware access. Default: no check.
         """
 
-    def preflight_targets(self, session: StepRuntime, targets: Target) -> None:
+    def preflight_targets(
+        self, session: StepRuntime, targets: CalibrationSpecTargets, qids: list[str]
+    ) -> None:
         """Reject targets the step can never run, before any step starts.
 
-        Runs after :meth:`preflight`, without hardware access. Default: no check.
+        ``qids`` are the qubits ``targets`` name on the chip. Runs after :meth:`preflight`,
+        without hardware access. Default: no check.
         """
 
     @abstractmethod
     def execute(
         self,
         session: StepRuntime,
-        targets: Target,
+        targets: CalibrationSpecTargets,
         ctx: StepContext,
     ) -> StepContext:
         """Execute the step.
 
         Args:
             session: The runtime of the step's Execution (provides execute_task, etc.)
-            targets: Target specification
+            targets: The targets of the run
             ctx: Current run context
 
         Returns:

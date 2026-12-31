@@ -7,9 +7,8 @@ import pytest
 
 from qdash.datamodel.task import CalibDataModel, TaskResultModel, TaskStatusModel
 from qdash.plugin_sdk import ParameterModel
-from qdash.workflow.execution.run_results import merge_calib_data
 from qdash.workflow.execution.run_tracking import DistributedRunTracker, PublishedParameterTracker
-from qdash.workflow.execution.runner import ExecutionRunner, _ExecutedRun
+from qdash.workflow.execution.runner import ExecutionRunner, _ExecutedRun, merge_calib_data
 from qdash.workflow.execution.task.state import TaskState
 
 if TYPE_CHECKING:

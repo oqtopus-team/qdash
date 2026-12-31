@@ -35,12 +35,7 @@ class RecordingSession(CalibrationRuntime):
         super().__init__(settings, **kwargs)
         self.initialized_qids: list[str] | None = None
         self.calls: list[tuple[str, str, Any]] = []
-        self.finished = False
-        for name in ("fail_calibration", "cancel_calibration", "abandon_calibration"):
-            handler = MagicMock()
-            if name == RecordingSession.failing_handler:
-                handler.side_effect = RuntimeError("releasing the lock failed")
-            setattr(self, name, handler)
+        self.closed: list[str] = []
         RecordingSession.instances.append(self)
 
     @override
@@ -57,9 +52,15 @@ class RecordingSession(CalibrationRuntime):
             raise RecordingSession.error
         return {"task_name": task_name, "qid": qid}
 
+    def close(self, ending: str) -> None:
+        """Stand in for the lifecycle's handling of one way an Execution ends."""
+        self.closed.append(ending)
+        if ending == RecordingSession.failing_handler:
+            raise RuntimeError("releasing the lock failed")
+
     @override
-    def finish_calibration(self, *args: Any, **kwargs: Any) -> None:
-        self.finished = True
+    def release_resources(self, *, reset_initialized: bool = True) -> None:
+        self.close("release")
 
 
 @pytest.fixture
@@ -70,6 +71,11 @@ def sessions(monkeypatch: pytest.MonkeyPatch) -> type[RecordingSession]:
     RecordingSession.failing_handler = None
     grant_all_contexts(monkeypatch)
     monkeypatch.setattr("qdash.workflow.service.runs.CalibrationRuntime", RecordingSession)
+    for ending in ("finish", "fail", "cancel"):
+        monkeypatch.setattr(
+            f"qdash.workflow.service.execution_lifecycle.{ending}",
+            lambda session, *_, ending=ending: session.close(ending),
+        )
     monkeypatch.setattr("qdash.workflow.service.flows.single_task_flow.get_run_logger", MagicMock)
     return RecordingSession
 
@@ -112,7 +118,7 @@ def test_single_task_publication_follows_persistence_and_integration(
     assert settings.task_defaults["CheckRabi"]["update_calibration_parameters"] is persist
     assert settings.github.pull is (enabled and backend == "qubex")
     assert session.calls == [("CheckRabi", "0", None)]
-    assert session.finished is True
+    assert session.closed == ["finish"]
 
 
 def test_single_task_executor_owns_its_execution_and_reservation(monkeypatch, sessions):
@@ -131,12 +137,12 @@ def test_single_task_executor_owns_its_execution_and_reservation(monkeypatch, se
 
     session = _session(sessions)
     assert result == {"task_name": "CheckRabi", "qid": "0"}
-    assert session.role.value == "owner"
+    assert session.is_worker is False
     assert session.initialized_qids == ["0"]
     assert session.execution_id is None  # Allocated when the Execution opens.
     assert session.settings.project_id == "project-1"
     assert session.settings.snapshot.execution_id == "exec-001"
-    assert session.finished is True
+    assert session.closed == ["finish"]
 
 
 def test_single_task_executor_preserves_coupling_qid(sessions):
@@ -175,7 +181,7 @@ def test_single_task_executor_exempts_reconfigure_from_snapshot(sessions):
     assert session.settings.snapshot.exempt_tasks == frozenset({"Configure"})
     assert session.settings.snapshot.task_id == "task-001"
     assert [name for name, _, _ in session.calls] == ["Configure", "CheckRabi"]
-    assert session.finished is True
+    assert session.closed == ["finish"]
 
 
 @pytest.mark.parametrize("source_task_id", [None, "source-task"])
@@ -309,7 +315,7 @@ def test_fixed_chevron_uses_transition_layout(
         update_calibration_parameters=False,
     )
 
-    assert session.configuration_mode == mode
+    assert session.settings.configuration_mode == mode
     assert session.settings.task_defaults[name]["update_calibration_parameters"] is False
     if reconfigure:
         assert session.calls[0] == (
@@ -506,9 +512,9 @@ def test_single_task_executor_ignores_settings_of_calls_it_does_not_run(monkeypa
 @pytest.mark.parametrize(
     ("exc", "handler"),
     [
-        (RuntimeError("boom"), "fail_calibration"),
-        (CancelledRun("cancelled"), "cancel_calibration"),
-        (TerminationSignal("SIGTERM"), "abandon_calibration"),
+        (RuntimeError("boom"), "fail"),
+        (CancelledRun("cancelled"), "cancel"),
+        (TerminationSignal("SIGTERM"), "release"),
     ],
 )
 @pytest.mark.parametrize("reconfigure", [False, True])
@@ -527,17 +533,15 @@ def test_single_task_executor_routes_aborts_to_one_handler(sessions, exc, handle
         )
 
     session = _session(sessions)
-    assert session.finished is False
-    for name in ("fail_calibration", "cancel_calibration", "abandon_calibration"):
-        assert getattr(session, name).called is (name == handler)
+    assert session.closed == [handler]
 
 
 @pytest.mark.parametrize(
     ("exc", "handler"),
     [
-        (RuntimeError("boom"), "fail_calibration"),
-        (CancelledRun("cancelled"), "cancel_calibration"),
-        (TerminationSignal("SIGTERM"), "abandon_calibration"),
+        (RuntimeError("boom"), "fail"),
+        (CancelledRun("cancelled"), "cancel"),
+        (TerminationSignal("SIGTERM"), "release"),
     ],
 )
 def test_single_task_executor_keeps_the_abort_when_cleanup_fails(sessions, exc, handler):

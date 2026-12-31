@@ -56,8 +56,6 @@ PUBLIC_HELPER_FILES: frozenset[str] = frozenset(
         "context.py",
         "github.py",
         "results.py",
-        "targets.py",
-        "tasks.py",
     }
 )
 

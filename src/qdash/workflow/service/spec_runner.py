@@ -10,7 +10,7 @@ A run plans, identifies and reserves itself as the step runtime did: one
 It then lowers the spec and runs it with :func:`~qdash.workflow.execution.segment_runner.run_spec`:
 
 - Each calibration segment (consecutive steps the scheduler schedules op by op) runs in one owned
-  Execution for its qubits, appended to ``runtime.run_execution_ids``. Its note records
+  Execution for its qubits, listed in the outcome's ``execution_ids``. Its note records
   the steps it runs (``segment``) and the target plan of each (``target_plan``); each
   task result records its planned call (``invocation``) and its upstream task.
 - Each barrier (a filter, a CR schedule, a ConfigureAll, a hardware-mode step such as a
@@ -36,22 +36,19 @@ from __future__ import annotations
 import contextlib
 import logging
 from dataclasses import dataclass, field, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any, Final
 
 from prefect import get_run_logger
 
-from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
-from qdash.common.mux_mapping import canonical_qid
 from qdash.datamodel.calibration_spec import (
     HARDWARE_BATCH_MODES,
-    STEP_CATALOG,
     BringUpStep,
     ConfigureAllStep,
     FilterByMetricStep,
     FilterByStatusStep,
     TwoQubitStep,
     step_calls,
-    step_continue_on_failure,
     step_id,
     step_manual_rounds,
     step_name,
@@ -62,28 +59,20 @@ from qdash.datamodel.step_record import (
     NOTE_STEP_TYPE,
     NOTE_TRANSFORM_RESULT,
 )
-from qdash.datamodel.task_call import calls_json, plan_digest
 from qdash.plugin_sdk import TargetPlan, TopologyView, WiringCapability
 from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import backend_class
 from qdash.workflow.core import TargetId
-from qdash.workflow.execution.barriers.call_results import (
-    STOPPED_AFTER_FAILURE,
-    failed_entry,
-    skipped_entry,
-    success_entry,
-    summarize_target,
-)
 from qdash.workflow.execution.dask_cluster import dask_client, resolve_max_parallel_workers
 from qdash.workflow.execution.dask_executor import DaskBatchExecutor
 from qdash.workflow.execution.execution_fence import execution_fence_dir
 from qdash.workflow.execution.segment_runner import run_spec
-from qdash.workflow.execution.session import ExecutionSession, UnconfirmedWorkerError
+from qdash.workflow.execution.session import ExecutionSession
 from qdash.workflow.planning.graph import (
     BarrierSegment,
     CalibrationSegment,
     PlanningContext,
-    resolve_step_planner,
+    run_step_targets,
 )
 from qdash.workflow.planning.pair_planning import (
     calibration_state,
@@ -93,27 +82,34 @@ from qdash.workflow.planning.pair_planning import (
 )
 from qdash.workflow.planning.task_parameters import RUN
 from qdash.workflow.planning.wiring import load_wiring
-from qdash.workflow.service import round_checks
-from qdash.workflow.service.results import build_one_qubit_result, build_two_qubit_result
+from qdash.workflow.service import round_checks, run_identity
+from qdash.workflow.service.barriers.base import CandidateSnapshot, TransformStep
+from qdash.workflow.service.barriers.bringup import bringup_metrics
+from qdash.workflow.service.barriers.context import StepContext
+from qdash.workflow.service.results import (
+    build_one_qubit_result,
+    build_two_qubit_result,
+    step_results,
+    step_target_results,
+)
 from qdash.workflow.service.spec_conversion import (
     build_barrier_step,
-    build_targets,
+    calibration_plan,
     plan_run_resources,
+    resolve_target_qids,
 )
-from qdash.workflow.service.steps.base import CandidateSnapshot, TransformStep
-from qdash.workflow.service.steps.bringup import bringup_metrics
-from qdash.workflow.service.steps.context import StepContext
-from qdash.workflow.service.targets import CouplingTargets, QubitTargets
-from qdash.workflow.service.types import PlanContentDict, PlannedStepDict
 from qdash.workflow.service.worker_factory import RuntimeWorkerFactory
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Generator, Mapping, Sequence
 
-    from qdash.datamodel.calibration_spec import CalibrationSpec, CalibrationSpecStep
-    from qdash.plugin_sdk import BaseBackend, TargetPlanner
+    from qdash.datamodel.calibration_spec import (
+        CalibrationSpec,
+        CalibrationSpecStep,
+        CalibrationSpecTargets,
+    )
+    from qdash.plugin_sdk import TargetPlanner
     from qdash.workflow.core import HardwareProfile
-    from qdash.workflow.execution.call_types import CallResultDict, TargetCallSummaryDict
     from qdash.workflow.execution.dask_executor import (
         WorkerFactory,
         WorkerResources,
@@ -122,7 +118,6 @@ if TYPE_CHECKING:
     from qdash.workflow.execution.segment_runner import SegmentOutcome
     from qdash.workflow.execution.session import (
         RemoteBatchExecutor,
-        RunSummary,
         SessionOpResult,
         SessionReusePolicy,
     )
@@ -131,14 +126,13 @@ if TYPE_CHECKING:
     from qdash.workflow.service.plan_approval import ApprovedPlanCheck
     from qdash.workflow.service.results import OneQubitResult, TwoQubitResult
     from qdash.workflow.service.runtime import CalibrationRuntime
-    from qdash.workflow.service.targets import Target
-    from qdash.workflow.service.types import CalibrationPlanDict, StepResultsDict
+    from qdash.workflow.service.types import StepResultsDict
 
 
 __all__ = [
-    "NOTE_RUNTIME_KEY",
     "NOTE_SEGMENT_KEY",
     "SpecRunOptions",
+    "SpecRunOutcome",
     "run_spec_steps",
 ]
 
@@ -146,16 +140,6 @@ logger = logging.getLogger(__name__)
 
 NOTE_SEGMENT_KEY: Final = "segment"
 """Execution note key of a calibration segment: its id and the keys of its steps."""
-NOTE_RUNTIME_KEY: Final = "runtime"
-"""Execution note key of how a calibration segment ran (see
-:meth:`~qdash.workflow.execution.session.RunSummary.runtime_note`): its batches, peak
-concurrency, recreated sessions, and worker processes."""
-
-_KEEP_RESERVATION: Final = (
-    "The run keeps its hardware reservation: check that each worker ended (its fence is "
-    "no longer held, or its process is gone), then release the project's execution lock "
-    "(POST /admin/execution-locks/{project_id}/release)"
-)
 
 
 @dataclass(frozen=True)
@@ -182,19 +166,28 @@ class SpecRunOptions:
     batch_executor: RemoteBatchExecutor | None = None
 
 
+@dataclass(frozen=True)
+class SpecRunOutcome:
+    """A finished run: its typed ``results``, the persisted run and session it was recorded
+    in (note keys, empty outside a flow run), and the Execution of every step, oldest first."""
+
+    results: StepResultsDict
+    run_identity: Mapping[str, str]
+    execution_ids: tuple[str, ...]
+
+
 def run_spec_steps(
     runtime: CalibrationRuntime,
     spec: CalibrationSpec,
-    targets: Target | None = None,
     *,
     approved_plan: ApprovedPlanCheck | None = None,
     options: SpecRunOptions | None = None,
-) -> StepResultsDict:
+) -> SpecRunOutcome:
     """Run ``spec`` on the scheduler in ``runtime``, reserving, planning and recording it (see the
     module docstring).
 
-    ``targets`` are the run's targets (after any override), by default the spec's. The
-    run's ``default_run_parameters`` and per-task defaults are the runtime's.
+    The spec's targets are the run's (after any override). The run's
+    ``default_run_parameters`` and per-task defaults are the runtime's.
 
     A worker process never seen to end (its batch's outcome was lost) fails the segment's
     Execution with :class:`~qdash.workflow.execution.session.UnconfirmedWorkerError`, naming
@@ -211,43 +204,49 @@ def run_spec_steps(
     """
     if runtime.is_worker:
         raise RuntimeError("A worker session cannot run a calibration's steps")
-    if targets is None:
-        targets = build_targets(spec)
     original_settings = runtime.settings
-    run = _SpecRun(runtime, spec, targets, options or SpecRunOptions())
+    run = _SpecRun(runtime, spec, options or SpecRunOptions())
     run_logger = get_run_logger()
     try:
-        runtime.run_active = True
+        runtime.reservation.run_active = True
         mux_mapping = runtime.mux_mapping
         wiring = resolve_backend_class_capability(
             backend_class(runtime.backend_name), WiringCapability
         )
         if wiring is not None:
             wiring.validate_mux_mapping(mux_mapping)
-        qids = targets.to_qids(
-            runtime.chip_id, mux_mapping=mux_mapping, backend_name=runtime.backend_name
+        qids = resolve_target_qids(
+            spec.targets,
+            runtime.chip_id,
+            mux_mapping=mux_mapping,
+            backend_name=runtime.backend_name,
         )
         # Up to the first filter, a step's current qubits are the run's own.
         candidates: list[str] | None = qids
         for step in spec.steps:
             if isinstance(step, FilterByStatusStep | FilterByMetricStep):
                 candidates = None
-            _preflight_step(runtime, step, targets, candidates)
-        _check_listed_qubits(runtime, targets, run.options.topology)
-        _check_listed_pairs(runtime, targets, run.options.topology)
+            _preflight_step(runtime, step, spec.targets, qids, candidates)
+        round_checks.check_listed_targets(runtime, spec.targets, run.options.topology)
         if approved_plan is not None:
             approved_plan(
-                targets=targets,
-                qids=qids,
                 spec=spec,
-                default_run_parameters=runtime.default_run_parameters,
-                task_parameters=runtime.task_parameters,
+                qids=qids,
+                default_run_parameters=original_settings.default_run_parameters,
+                task_parameters=original_settings.task_defaults,
             )
-        plan = calibration_plan(runtime, spec)
+        plan = calibration_plan(
+            spec,
+            task_parameters=original_settings.task_defaults,
+            default_run_parameters=original_settings.default_run_parameters,
+        )
         runtime.plan_digest = plan["digest"]
-        identity = runtime.calibration_note(original_settings.flow_name)
-        runtime.run_identity = dict(identity)
-        runtime.run_execution_ids = []
+        identity = run_identity.calibration_note(
+            project_id=runtime.project_id,
+            chip_id=runtime.chip_id,
+            username=runtime.username,
+            run_name=original_settings.flow_name,
+        )
         run_note = {
             **(original_settings.note or {}),
             "calibration_plan": plan,
@@ -256,7 +255,6 @@ def run_spec_steps(
         runtime.acquire_resource_scope(
             plan_run_resources(
                 runtime.chip_id,
-                targets,
                 spec,
                 mux_mapping=mux_mapping,
                 backend_name=runtime.backend_name,
@@ -271,10 +269,8 @@ def run_spec_steps(
         raise
     finally:
         runtime.settings = original_settings
-        runtime.configuration_mode = original_settings.configuration_mode
         runtime.plan_digest = None
-        runtime.run_active = False
-        runtime.transform_record = None
+        runtime.reservation.run_active = False
         held = run.unconfirmed_workers()
         if held:
             # A worker may still drive the hardware: the reservation stays held, so no
@@ -286,74 +282,33 @@ def run_spec_steps(
             )
         else:
             runtime.release_lock_if_acquired()
-    return step_results(run.ctx, run.transform_results)
-
-
-def _check_listed_qubits(
-    runtime: CalibrationRuntime, targets: Target, topology: TopologyView | None
-) -> None:
-    """Refuse a listed qubit the chip does not have: one without a qubit record (or outside
-    the run's own ``topology`` when it has one), or one its MUX mapping does not define.
-
-    Raises:
-        ValueError: A listed qubit is not on the chip.
-    """
-    if not isinstance(targets, QubitTargets):
-        return
-    recorded = (
-        topology.qubits
-        if topology is not None
-        else round_checks.chip_qubit_ids(runtime.project_id, runtime.chip_id)
+    ctx = run.ctx
+    return SpecRunOutcome(
+        results=step_results(
+            candidate_qids=ctx.candidate_qids,
+            candidate_couplings=ctx.candidate_couplings,
+            filters=ctx.filters,
+            metadata=ctx.metadata,
+            steps=ctx.step_results,
+            transforms=run.transform_results,
+        ),
+        run_identity=identity,
+        execution_ids=tuple(run.execution_ids),
     )
-    known = {canonical_qid(qid) for qid in recorded}
-    unknown = [
-        qid
-        for qid in targets.qids
-        if canonical_qid(qid) not in known or not runtime.mux_mapping.is_known(qid)
-    ]
-    if unknown:
-        raise ValueError(f"Qubits not found on chip {runtime.chip_id}: {unknown}")
-
-
-def _check_listed_pairs(
-    runtime: CalibrationRuntime, targets: Target, topology: TopologyView | None
-) -> None:
-    """Refuse a listed ``(control, target)`` pair that is no directed coupling of the chip.
-
-    A run plans on the chip's couplings in both directions (a planner picks the one it
-    runs), but a listed pair runs exactly as written, so it must be a coupling the chip
-    records in that direction: its coupling records, or the couplings of the run's own
-    ``topology`` when it has one.
-
-    Raises:
-        ValueError: A listed pair is no directed coupling of the chip.
-    """
-    if not isinstance(targets, CouplingTargets):
-        return
-    if topology is not None:
-        known = {TargetId.coupling(control, target).id for control, target in topology.couplings}
-    else:
-        known = round_checks.chip_coupling_ids(runtime.project_id, runtime.chip_id)
-    listed = [TargetId.coupling(control, target).id for control, target in targets.pairs]
-    unknown = [pair for pair in listed if pair not in known]
-    if unknown:
-        msg = (
-            f"Coupling pairs not found on chip {runtime.chip_id}: {unknown}; a listed pair "
-            "runs in its written direction, which must be a coupling the chip records"
-        )
-        raise ValueError(msg)
 
 
 def _preflight_step(
     runtime: CalibrationRuntime,
     step: CalibrationSpecStep,
-    targets: Target,
+    targets: CalibrationSpecTargets,
+    qids: list[str],
     candidates: Sequence[str] | None,
 ) -> None:
     """Reject what ``step`` can never run, before any step of the run starts and without
     hardware access: manual rounds the chip cannot run as written, MUXes it does not have, or
     a hardware mode's plan or targets.
 
+    ``qids`` are the qubits of the run's ``targets``;
     ``candidates`` are the qubits the step will run on, or ``None`` after a filter, which
     chooses them from results: its rounds are then checked against them when it starts."""
     _check_manual_rounds(runtime, step, candidates)
@@ -362,7 +317,7 @@ def _preflight_step(
     if getattr(step, "execution_mode", None) in HARDWARE_BATCH_MODES:
         barrier = build_barrier_step(step)
         barrier.preflight(runtime)
-        barrier.preflight_targets(runtime, targets)
+        barrier.preflight_targets(runtime, targets, qids)
 
 
 def _check_manual_rounds(
@@ -390,82 +345,59 @@ class _SpecRun:
         self,
         runtime: CalibrationRuntime,
         spec: CalibrationSpec,
-        targets: Target,
         options: SpecRunOptions,
     ) -> None:
         self.runtime = runtime
         self.spec = spec.model_copy(
-            update={"default_run_parameters": dict(runtime.default_run_parameters)}
+            update={"default_run_parameters": dict(runtime.settings.default_run_parameters)}
         )
         # The spec never changes during the run, so its graph is built once.
         self.graph = self.spec.logical_graph()
-        self.nodes = self.graph.nodes
-        self.targets = targets
         self.options = options
         self.ctx: StepContext = StepContext()
         self.transform_results: dict[str, dict[str, Any]] = {}
+        # The Execution of every step reached, oldest first.
+        self.execution_ids: list[str] = []
         self.base_settings: RuntimeSettings = runtime.settings
         self.started = False
-        self.open_segment: contextlib.ExitStack | None = None
         self.spec_steps: dict[str, CalibrationSpecStep] = {
-            node.key: step for node, step in zip(self.nodes, self.spec.steps, strict=True)
+            node.key: step for node, step in zip(self.graph.nodes, self.spec.steps, strict=True)
         }
-        self.indexes: dict[str, int] = {node.key: node.index for node in self.nodes}
+        self.indexes: dict[str, int] = {node.key: node.index for node in self.graph.nodes}
         self.run_note: dict[str, Any] = {}
         self.session: ExecutionSession | None = None
-        self.remote: DaskBatchExecutor | None = None
         self.qids: list[str] = []
         self.topology: TopologyView | None = None
 
     # -- Run ------------------------------------------------------------------------
 
     def execute(self, qids: list[str], run_note: dict[str, Any]) -> None:
-        """Run the spec: plan, lower, and run every segment, closing any Execution left
-        open by an error."""
+        """Run the spec: plan, lower, and run every segment, each in its own Execution."""
         self.qids = list(qids)
         self.run_note = run_note
         self.ctx.candidate_qids = list(qids)
         with contextlib.ExitStack() as resources:
-            session = self._session(resources)
-            self.session = session
-            planning = self._planning(session.backend, frozenset(qids))
-            try:
-                run_spec(
-                    self.spec,
-                    session,
-                    planning=planning,
-                    task_registry=session.task_registry,
-                    execution_factory=self._open_segment,
-                    step_targets=self._step_targets(session.backend, planning),
-                    barrier_runner=self._run_barrier,
-                    replan=self._replan,
-                    retarget=self._retarget,
-                    backend=session.backend,
-                    on_segment_complete=self._segment_complete,
-                    plan_digest=self.runtime.plan_digest,
-                    graph=self.graph,
-                )
-            except BaseException as exc:
-                # However the run stops (an error, an interrupt), a worker never seen to
-                # end is recorded on the open Execution before it closes, so the terminal
-                # hooks keep the reservation too.
-                held = self.unconfirmed_workers()
-                if held:
-                    try:
-                        self._note_unconfirmed(held)
-                    except Exception:
-                        # The reservation is still kept below; the Execution still closes.
-                        logger.exception("Workers never seen to end were not noted: %s", held)
-                self._close_segment(exc)
-                raise
+            session = self.session = self._session(resources)
+            planning = self._planning(session)
+            run_spec(
+                self.spec,
+                session,
+                planning=planning,
+                execution_factory=self._segment_execution,
+                step_targets=run_step_targets(self.spec, self.graph, planning),
+                barrier_runner=partial(self._run_barrier, session),
+                replan=partial(self._replan, session),
+                retarget=self._retarget,
+                on_segment_complete=self._record_segment,
+                plan_digest=self.runtime.plan_digest,
+                graph=self.graph,
+            )
 
     def _session(self, resources: contextlib.ExitStack) -> ExecutionSession:
         """The run's execution session: on Dask worker processes, or on this process's threads."""
         runtime, options = self.runtime, self.options
         factory = RuntimeWorkerFactory.of(runtime.worker_spec(), self.qids)
         own = options.resources if options.resources is not None else factory()
-        mapping = runtime.mux_mapping
-        qid_to_mux = {qid: mux for qid in self.qids if (mux := mapping.find_mux(qid)) is not None}
         # The device's couplings are undirected: each once, lower qubit first.
         couplings = [
             coupling_pair(coupling) for coupling in chip_couplings(self._topology(), self.qids)
@@ -490,7 +422,7 @@ class _SpecRun:
             chip_id=runtime.chip_id,
             calib_dir="",
             project_id=runtime.project_id,
-            qid_to_mux=qid_to_mux,
+            qid_to_mux=runtime.mux_mapping.muxes_of(self.qids),
             couplings=couplings,
             task_registry=own.task_registry,
             task_result_provider=own.task_result_provider,
@@ -515,8 +447,7 @@ class _SpecRun:
         client = resources.enter_context(dask_client(self.options.max_workers))
         fences = resources.enter_context(execution_fence_dir())
         # Its worker factory follows the run's settings (see _switch_backend).
-        self.remote = resources.enter_context(DaskBatchExecutor(client, factory, str(fences)))
-        return self.remote
+        return resources.enter_context(DaskBatchExecutor(client, factory, str(fences)))
 
     # -- Planning ---------------------------------------------------------------------
 
@@ -529,19 +460,15 @@ class _SpecRun:
             )
         return self.topology
 
-    def _planning(self, backend: BaseBackend, candidates: frozenset[str]) -> PlanningContext:
-        runtime = self.runtime
-        topology = self._topology()
-        mapping = runtime.mux_mapping
+    def _planning(self, session: ExecutionSession) -> PlanningContext:
+        runtime, backend, topology = self.runtime, session.backend, self._topology()
         return PlanningContext(
             chip_id=runtime.chip_id,
-            candidate_qids=candidates,
+            candidate_qids=frozenset(self.qids),
             topology=topology,
             wiring=load_wiring(backend, runtime.chip_id),
-            qid_to_mux={
-                qid: mux for qid in topology.qubits if (mux := mapping.find_mux(qid)) is not None
-            },
-            calibration_state=self._calibration_state(candidates, topology),
+            qid_to_mux=runtime.mux_mapping.muxes_of(topology.qubits),
+            calibration_state=self._calibration_state(session),
             backend_capabilities=frozenset(
                 type(capability).__name__ for capability in backend.get_capabilities()
             ),
@@ -549,66 +476,29 @@ class _SpecRun:
             planners=dict(self.options.planners),
         )
 
-    def _calibration_state(
-        self, candidates: frozenset[str], topology: TopologyView
-    ) -> dict[str, dict[str, Any]]:
+    def _calibration_state(self, session: ExecutionSession) -> dict[str, dict[str, Any]]:
         """What the store holds now for the candidate qubits and the couplings among them."""
-        session = self.session
-        if session is None:
-            return {}
         return calibration_state(
             session.state_store,
             project_id=self.runtime.project_id,
             chip_id=self.runtime.chip_id,
-            candidates=candidates,
-            topology=topology,
+            candidates=self.ctx.candidate_qids,
+            topology=self._topology(),
         )
 
-    def _step_targets(
-        self, backend: BaseBackend, planning: PlanningContext
-    ) -> dict[str, list[str]]:
-        """The targets each scheduled step is given: a manual step its rounds', a two-qubit step
-        the run's pairs, or, when only the identity planner would plan it, the chip's
-        couplings among the run's qubits. Any other step plans among the candidates."""
-        given: dict[str, list[str]] = {}
-        for key, step in self.spec_steps.items():
-            manual = step_manual_rounds(step)
-            if manual is not None:
-                # A qubit round names qubits; a pair round names (control, target) pairs.
-                given[key] = list(
-                    dict.fromkeys(
-                        item if isinstance(item, str) else TargetId.coupling(*item).id
-                        for round_ in manual[1]
-                        for item in round_
-                    )
-                )
-                continue
-            if not isinstance(step, TwoQubitStep) or step.targets_from is not None:
-                continue
-            if isinstance(self.targets, CouplingTargets):
-                given[key] = [TargetId.coupling(c, t).id for c, t in self.targets.pairs]
-            elif (
-                planning.topology is not None
-                and resolve_step_planner(
-                    "two_qubit", step.scheduler, planners=planning.planners, backend=backend
-                ).name
-                == "identity"
-            ):
-                # The identity planner runs only the targets it is given.
-                given[key] = chip_couplings(planning.topology, self.qids)
-        return given
-
     def _replan(
-        self, segment: BarrierSegment, result: Any, planning: PlanningContext
+        self,
+        session: ExecutionSession,
+        segment: BarrierSegment,
+        result: Any,
+        planning: PlanningContext,
     ) -> PlanningContext:
         """What the run knows after a barrier: the candidates it left and the calibration
         the store holds now."""
-        candidates = frozenset(self.ctx.candidate_qids)
-        topology = planning.topology or TopologyView()
         return replace(
             planning,
-            candidate_qids=candidates,
-            calibration_state=self._calibration_state(candidates, topology),
+            candidate_qids=frozenset(self.ctx.candidate_qids),
+            calibration_state=self._calibration_state(session),
         )
 
     def _retarget(self, segment: BarrierSegment, result: Any) -> dict[str, TargetPlan]:
@@ -665,78 +555,38 @@ class _SpecRun:
             self.runtime.settings = settings
             self.started = True
 
-    def _open_segment(self, segment: CalibrationSegment) -> ExecutionRecord:
-        """Open the owned Execution a calibration segment runs in, for its qubits, after
+    def _opened(self) -> None:
+        """Keep the ID of the Execution the runtime opened for a step."""
+        if self.runtime.execution_id is not None:
+            self.execution_ids.append(self.runtime.execution_id)
+
+    @contextlib.contextmanager
+    def _segment_execution(
+        self, segment: CalibrationSegment
+    ) -> Generator[ExecutionRecord, None, None]:
+        """The owned Execution a calibration segment runs in, for its qubits, opened after
         checking each of its steps against the run's current qubits (manual rounds must
-        name exactly them), before anything of the segment is opened or measured."""
-        runtime, session = self.runtime, self.session
+        name exactly them), before anything of the segment is measured."""
+        runtime = self.runtime
         keys = [node.key for node in segment.steps]
         for key in keys:
             _check_manual_rounds(runtime, self.spec_steps[key], self.ctx.candidate_qids)
         segment_note = {"segment_id": segment.segment_id, "step_keys": keys}
         self._enter_step(keys[0], transform=False, extra={NOTE_SEGMENT_KEY: segment_note})
         qids = sorted({qid for op in segment.plan.ops for qid in op.qubits})
-        stack = contextlib.ExitStack()
-        stack.enter_context(runtime.owned_execution(qids, connect_backend=False))
-        self.open_segment = stack
-        if runtime.execution_id is not None:
-            runtime.run_execution_ids.append(runtime.execution_id)
-        record = runtime.execution_record
-        if record is None:
-            raise RuntimeError(f"{segment.segment_id} opened no Execution")
-        if session is not None:
-            # Task data goes under the segment's own Execution.
-            session.calib_dir = record.calib_data_path
-        return record
-
-    def _close_segment(self, error: BaseException | None = None) -> None:
-        """Close the open segment's Execution: completed, or as ``error`` ends it."""
-        stack, self.open_segment = self.open_segment, None
-        if stack is None:
-            return
-        if error is None:
-            stack.close()
-        else:
-            stack.__exit__(type(error), error, error.__traceback__)
-
-    def _segment_complete(self, segment: ExecutionSegment, outcome: SegmentOutcome) -> None:
-        if isinstance(segment, CalibrationSegment) and outcome.summary is not None:
-            held = self.unconfirmed_workers()
-            if held:
-                self._note_unconfirmed(held)
-                # Fails the segment's Execution with each batch, its fence and why.
-                raise UnconfirmedWorkerError(held, action=_KEEP_RESERVATION)
-            self._record_segment(segment, outcome.summary)
-            self._close_segment()
-
-    def _note_unconfirmed(self, held: Mapping[str, tuple[str | None, str]]) -> None:
-        """Persist the workers never seen to end on the open segment's Execution, so the
-        terminal hooks and reconciliation, in other processes, keep the reservation too."""
-        record = self.runtime.execution_record
-        if record is None:
-            return
-        record.update_note(
-            UNCONFIRMED_WORKERS_NOTE_KEY,
-            {
-                batch_id: {"fence_path": fence, "reason": reason}
-                for batch_id, (fence, reason) in sorted(held.items())
-            },
-        )
-
-    def _note_runtime(self, summary: RunSummary) -> None:
-        """Keep how the open segment ran on its Execution, best effort: the note only
-        describes the run, so failing to save it never fails the segment."""
-        record = self.runtime.execution_record
-        if record is None:
-            return
-        try:
-            record.update_note(NOTE_RUNTIME_KEY, summary.runtime_note())
-        except Exception:
-            logger.exception("The runtime note of %s was not saved", record.execution_id)
+        with runtime.owned_execution(qids, connect_backend=False):
+            self._opened()
+            record = runtime.execution_record
+            if record is None:
+                raise RuntimeError(f"{segment.segment_id} opened no Execution")
+            if self.session is not None:
+                # Task data goes under the segment's own Execution.
+                self.session.calib_dir = record.calib_data_path
+            yield record
 
     # -- Barriers ---------------------------------------------------------------------
 
-    def _run_barrier(self, segment: BarrierSegment) -> StepContext:
+    def _run_barrier(self, session: ExecutionSession, segment: BarrierSegment) -> StepContext:
         """Run a barrier step on the step runtime, built from its spec step here, in an
         Execution of its own."""
         key, runtime = segment.node.key, self.runtime
@@ -744,104 +594,65 @@ class _SpecRun:
         if isinstance(step, TransformStep):
             self._enter_step(key, transform=True, extra={})
             self.ctx, self.transform_results[key] = run_transform_step(
-                runtime, step, self.targets, self.ctx
+                runtime, step, self.spec.targets, self.ctx
             )
+            self._opened()
             return self.ctx
         runtime.validate_resource_scope({"qids": self.ctx.candidate_qids})
         layout = configured_layout(self.spec_steps[key])
         if layout is not None:
             # The step, the steps after it and their workers share the layout.
             self.base_settings = self.base_settings.with_configuration_mode(layout)
-            runtime.configuration_mode = layout
         self._enter_step(key, transform=False, extra={})
         with runtime.owned_execution(
             self.ctx.candidate_qids, connect_backend=step.connect_parent_backend
         ):
-            if runtime.execution_id is not None:
-                runtime.run_execution_ids.append(runtime.execution_id)
-            self.ctx = step.execute(runtime, self.targets, self.ctx)
+            self._opened()
+            self.ctx = step.execute(runtime, self.spec.targets, self.ctx)
             if layout is not None:
-                self._switch_backend(runtime.worker_spec())
+                self._switch_backend(session, runtime.worker_spec())
         return self.ctx
 
-    def _switch_backend(self, spec: WorkerSpec) -> None:
+    def _switch_backend(self, session: ExecutionSession, spec: WorkerSpec) -> None:
         """Measure from now on with backends set up for ``spec``'s settings (a layout a
         ConfigureAll selected): worker processes get a factory of them, which closes their
         old session before opening one; in this process the old backend is disconnected
         and replaced by one built for them, which the next batch connects (the barrier
         made it set its session up again)."""
         factory = RuntimeWorkerFactory.of(spec, self.qids)
-        if self.remote is not None:
-            self.remote.worker_factory = factory
-        session = self.session
-        if session is None:
-            return
+        if isinstance(session.batch_executor, DaskBatchExecutor):
+            session.batch_executor.worker_factory = factory
         if self.options.in_process:
             session.backend.disconnect()
         session.backend = factory.backend(spec)
 
     # -- Results ----------------------------------------------------------------------
 
-    def _record_segment(self, segment: CalibrationSegment, summary: RunSummary) -> None:
-        """Record each step of ``segment`` in the run's context, its per-target results as
-        the step's stage result in the segment's Execution, and how the segment ran as the
-        Execution's ``runtime`` note."""
-        self._note_runtime(summary)
-
+    def _record_segment(self, segment: ExecutionSegment, outcome: SegmentOutcome) -> None:
+        """Record each step of a finished calibration segment in the run's context, and its
+        per-target results as the step's stage result in the segment's open Execution."""
+        summary = outcome.summary
+        if not isinstance(segment, CalibrationSegment) or summary is None:
+            return
         by_step: dict[str, list[SessionOpResult]] = {}
         for op in summary.op_results:
             by_step.setdefault(op.step_id, []).append(op)
         for node in segment.steps:
             step = self.spec_steps[node.key]
-            results = _target_results(step, by_step.get(node.key, []))
+            results = step_target_results(step, by_step.get(node.key, []))
             result: OneQubitResult | TwoQubitResult
             if isinstance(step, TwoQubitStep):
                 result = build_two_qubit_result(results, node.key)
             else:
-                result = _one_qubit_result(step, results, node.key)
-                if isinstance(step, BringUpStep):
+                is_bringup = isinstance(step, BringUpStep)
+                result = build_one_qubit_result(
+                    results, node.key, bringup_metrics if is_bringup else None
+                )
+                if is_bringup:
                     self.ctx.metadata["bringup"] = result
             self.ctx.record_step_result(node.key, result)
             if results:
                 self.runtime.record_stage_result(step_name(step), dict(results))
-
-
-def _one_qubit_result(
-    step: CalibrationSpecStep, results: Mapping[str, TargetCallSummaryDict], key: str
-) -> OneQubitResult:
-    extract = bringup_metrics if isinstance(step, BringUpStep) else None
-    return build_one_qubit_result({"calibration": dict(results)}, key, extract)
-
-
-def _target_results(
-    step: CalibrationSpecStep, ops: Iterable[SessionOpResult]
-) -> dict[str, TargetCallSummaryDict]:
-    """Each target's result of ``step``, as the step runtime records it: its calls in order,
-    a call the engine skipped after a failure of the target's as skipped, and any other
-    call that did not succeed as failed with why."""
-    planned = step_calls(step)
-    by_site: dict[str, dict[str, SessionOpResult]] = {}
-    for op in ops:
-        by_site.setdefault(op.site, {})[op.call_id] = op
-    results: dict[str, TargetCallSummaryDict] = {}
-    for site, by_call in by_site.items():
-        calls: list[CallResultDict] = []
-        failed: str | None = None
-        for call in planned:
-            op = by_call.get(call.resolved_call_id)
-            if op is None:
-                continue
-            if op.status == "succeeded":
-                output = {**op.output, **({"task_id": op.task_id} if op.task_id else {})}
-                calls.append(success_entry(call, output))
-            elif op.status == "skipped" and failed is not None:
-                calls.append(skipped_entry(call, STOPPED_AFTER_FAILURE, failed))
-            else:
-                error = op.error or f"not run ({op.status})"
-                calls.append(failed_entry(call, op.task_id or None, error))
-                failed = call.resolved_call_id
-        results[site] = summarize_target(calls)
-    return results
 
 
 def configured_layout(step: CalibrationSpecStep) -> str | None:
@@ -854,45 +665,11 @@ def configured_layout(step: CalibrationSpecStep) -> str | None:
     return value if isinstance(value, str) and value else None
 
 
-def calibration_plan(runtime: CalibrationRuntime, spec: CalibrationSpec) -> CalibrationPlanDict:
-    """The validated plan recorded in every step Execution's note.
-
-    Lists each step's step_id and its resolved calls together with the
-    workflow's per-task defaults and shared run defaults, and a digest of all
-    of it that identifies this plan version on every task result
-    (``invocation.plan_digest``). Each task result's own run and input
-    parameter snapshots stay the record of what actually ran; the plan alone
-    does not recreate hardware or calibration state.
-    """
-    planned: list[PlannedStepDict] = []
-    for index, step in enumerate(spec.steps, start=1):
-        entry: PlannedStepDict = {
-            "index": index,
-            "name": step_name(step),
-            "type": step.type,
-            "kind": STEP_CATALOG[step.type].kind,
-        }
-        own_id = step_id(step)
-        if own_id is not None:
-            entry["step_id"] = own_id
-            entry["continue_on_failure"] = step_continue_on_failure(step)
-            entry["calls"] = calls_json(step_calls(step))
-        else:
-            reference = {
-                key: getattr(step, key)
-                for key in ("step", "call_id", "metric", "threshold")
-                if getattr(step, key, None) is not None
-            }
-            if reference:
-                entry["reference"] = reference
-        planned.append(entry)
-    params, run = runtime.task_parameters, runtime.default_run_parameters
-    plan = PlanContentDict(steps=planned, task_parameters=params, default_run_parameters=run)
-    return {"digest": plan_digest(plan), **plan}
-
-
 def run_transform_step(
-    runtime: CalibrationRuntime, step: TransformStep, targets: Target, ctx: StepContext
+    runtime: CalibrationRuntime,
+    step: TransformStep,
+    targets: CalibrationSpecTargets,
+    ctx: StepContext,
 ) -> tuple[StepContext, dict[str, Any]]:
     """Run a transform step in its own Execution and record its outcome there.
 
@@ -901,8 +678,6 @@ def run_transform_step(
     """
     before = CandidateSnapshot.of(ctx)
     with runtime.transform_execution() as execution:
-        if runtime.execution_id is not None:
-            runtime.run_execution_ids.append(runtime.execution_id)
         ctx = step.execute(runtime, targets, ctx)
         record = step.result_record(before, ctx).model_dump(mode="json")
         execution.note.extra[NOTE_TRANSFORM_RESULT] = record
@@ -933,21 +708,3 @@ def step_note(
     if not transform:
         note["step_id"] = step_id(step)
     return note
-
-
-def step_results(ctx: StepContext, transform_results: dict[str, dict[str, Any]]) -> StepResultsDict:
-    """The typed results a finished run returns, omitting empty sections."""
-    results: StepResultsDict = {
-        "candidate_qids": ctx.candidate_qids,
-        "candidate_couplings": ctx.candidate_couplings,
-    }
-    if ctx.filters:
-        results["filters"] = ctx.filters
-    if ctx.metadata:
-        results["metadata"] = ctx.metadata
-    if ctx.step_results:
-        results["steps"] = ctx.step_results
-    if transform_results:
-        # Each transform step's recorded outcome by its step key, in plan order.
-        results["transforms"] = transform_results
-    return results

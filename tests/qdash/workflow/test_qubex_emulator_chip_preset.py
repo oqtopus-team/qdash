@@ -162,14 +162,17 @@ def test_generated_configuration_describes_the_simulated_device(
 def test_every_mux_resolves_to_its_four_qubits(
     project: None, emulator_deployment: Path, test_client: TestClient
 ) -> None:
-    from qdash.workflow.service.targets import MuxTargets
+    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
+    from qdash.workflow.service.spec_conversion import resolve_target_qids
 
     _create_emulator_chip(test_client)
 
     for mux in range(EMULATOR_DEVICE_MUXES):
         expected = sorted(str(qid) for qid in range(4 * mux, 4 * mux + 4))
-        assert MuxTargets(mux_ids=[mux]).to_qids(CHIP_ID) == expected
-    all_qids = MuxTargets(mux_ids=list(range(EMULATOR_DEVICE_MUXES))).to_qids(CHIP_ID)
+        assert resolve_target_qids(CalibrationSpecTargets(mux_ids=[mux]), CHIP_ID) == expected
+    all_qids = resolve_target_qids(
+        CalibrationSpecTargets(mux_ids=list(range(EMULATOR_DEVICE_MUXES))), CHIP_ID
+    )
     assert sorted(all_qids, key=int) == [str(qid) for qid in range(EMULATOR_DEVICE_QUBITS)]
 
 
@@ -259,7 +262,8 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
     every selected MUX in one Box A stage as its own parallel group, with the MUX's qubits in
     order inside the group, exactly as it would for a hardware chip with that wiring.
     """
-    from qdash.workflow.execution import OneQubitScheduler
+    from qdash.workflow.execution.barriers.one_qubit_layout import OneQubitScheduler
+    from qdash.workflow.service.spec_conversion import resolve_target_qids
     from qdash_qubex.config.paths import get_qubex_paths
 
     _create_emulator_chip(test_client)
@@ -269,7 +273,7 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
     expected_groups = [
         [qid for qid in _mux_qids(mux) if qid not in excluded] for mux in expected_muxes
     ]
-    assert sorted(targets.to_qids(CHIP_ID), key=int) == [
+    assert sorted(resolve_target_qids(targets, CHIP_ID), key=int) == [
         qid for group in expected_groups for qid in group
     ]
 

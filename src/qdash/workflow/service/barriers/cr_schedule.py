@@ -19,15 +19,14 @@ from typing_extensions import override
 
 from qdash.workflow.planning import pair_planning
 from qdash.workflow.service import round_checks
-from qdash.workflow.service.steps.base import CandidateSnapshot, TransformStep
-from qdash.workflow.service.targets import CouplingTargets
+from qdash.workflow.service.barriers.base import CandidateSnapshot, TransformStep
 
 if TYPE_CHECKING:
+    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
     from qdash.datamodel.step_record import TransformStepRecord
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
     from qdash.workflow.planning.pair_planning import PairGroups
-    from qdash.workflow.service.steps.context import StepContext
-    from qdash.workflow.service.targets import Target
+    from qdash.workflow.service.barriers.context import StepContext
 
 
 def _candidate_pairs(
@@ -42,25 +41,10 @@ def _candidate_pairs(
     return kept
 
 
-def _listed_pairs(
-    name: str, session: StepRuntime, pairs: list[tuple[str, str]]
-) -> list[tuple[str, str]]:
-    """``pairs`` as listed, refusing duplicates and pairs that are no directed coupling of
-    the chip: a listed pair is never added, dropped or reversed."""
-    ids = [f"{control}-{target}" for control, target in pairs]
-    if len(ids) != len(set(ids)):
-        raise ValueError(f"[{name}] Coupling pairs must not contain duplicates")
-    known = round_checks.chip_coupling_ids(session.project_id, session.chip_id)
-    unknown = [pair for pair in ids if pair not in known]
-    if unknown:
-        raise ValueError(f"[{name}] Coupling pairs not found on chip {session.chip_id}: {unknown}")
-    return pairs
-
-
 def _generate_groups(
     name: str,
     session: StepRuntime,
-    targets: Target,
+    targets: CalibrationSpecTargets,
     candidates: list[str],
     max_parallel_ops: int,
     inverse: bool = False,
@@ -73,17 +57,17 @@ def _generate_groups(
     holding at most ``max_parallel_ops`` pairs (see :mod:`qdash.workflow.planning.pair_planning`).
     """
     logger = get_run_logger()
-    if isinstance(targets, CouplingTargets):
+    if targets.kind == "pairs":
         if inverse:
             raise ValueError(
                 f"[{name}] inverse does not apply to CouplingTargets: "
                 "each (control, target) pair already states its direction"
             )
-        pairs = _candidate_pairs(name, list(targets.pairs), candidates)
+        pairs = _candidate_pairs(name, targets.directed_pairs(), candidates)
         if not pairs:
             logger.warning("[%s] No target pair has both qubits among the candidates", name)
             return []
-        pairs = _listed_pairs(name, session, pairs)
+        round_checks.check_listed_pairs(session, pairs)
     else:
         if len(candidates) < 2:
             logger.warning("[%s] Not enough candidates (%s) for 2Q", name, len(candidates))
@@ -163,15 +147,13 @@ class GenerateCRSchedule(TransformStep):
     def execute(
         self,
         session: StepRuntime,
-        targets: Target,
+        targets: CalibrationSpecTargets,
         ctx: StepContext,
     ) -> StepContext:
         """Generate the CR schedule for the targets and current candidates."""
         logger = get_run_logger()
-        if isinstance(targets, CouplingTargets):
-            direction = "as listed"
-        else:
-            direction = "reverse" if self.inverse else "forward"
+        listed = targets.kind == "pairs"
+        direction = "as listed" if listed else "reverse" if self.inverse else "forward"
         self._outcome = {"direction": direction}
 
         parallel_groups = _generate_groups(
@@ -185,7 +167,7 @@ class GenerateCRSchedule(TransformStep):
         ctx.metadata["cr_schedule"] = parallel_groups
         if not parallel_groups:
             logger.warning("[%s] No valid CR pairs found", self.name)
-            if isinstance(targets, CouplingTargets):
+            if listed:
                 reason = "No target pair has both qubits among the candidates"
             elif len(ctx.candidate_qids) < 2:
                 reason = f"Fewer than 2 candidate qubits ({len(ctx.candidate_qids)})"

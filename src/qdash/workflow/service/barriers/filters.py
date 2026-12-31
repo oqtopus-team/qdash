@@ -30,18 +30,18 @@ from prefect import get_run_logger
 from typing_extensions import override
 
 from qdash.datamodel.step_record import ExcludedTarget, TransformStepRecord
+from qdash.workflow.service.barriers.base import CandidateSnapshot, TransformStep
 from qdash.workflow.service.results import (
     FilterResult,
     OneQubitResult,
     QubitCalibData,
     normalize_metric_value,
 )
-from qdash.workflow.service.steps.base import CandidateSnapshot, TransformStep
 
 if TYPE_CHECKING:
+    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
-    from qdash.workflow.service.steps.context import StepContext
-    from qdash.workflow.service.targets import Target
+    from qdash.workflow.service.barriers.context import StepContext
 
 
 @dataclass
@@ -136,7 +136,7 @@ class StepReferenceFilter(TransformStep):
     def execute(
         self,
         session: StepRuntime,
-        targets: Target,
+        targets: CalibrationSpecTargets,
         ctx: StepContext,
     ) -> StepContext:
         """Keep the candidate qubits that pass the filter on the selected result."""

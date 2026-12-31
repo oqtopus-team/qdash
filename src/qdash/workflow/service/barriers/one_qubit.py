@@ -1,14 +1,10 @@
-"""The 1-qubit calibration step, ``OneQubit``.
+"""The ``OneQubit`` step in a hardware mode, a barrier of the run.
 
-``OneQubit`` runs the task calls it lists on every qubit; it has no default
-task list, so a step passes explicit ``TaskCall`` entries in ``tasks``.
-
-The step's ``execution_mode`` decides where and when its targets run (see
-:mod:`qdash.datamodel.one_qubit_execution_mode`). The scheduler
-(:mod:`qdash.workflow.planning` and :mod:`qdash.workflow.execution`) plans and runs every
-mode, manual rounds included, straight from the spec, except the two hardware modes,
-``parallel_batch`` and ``simultaneous_spectroscopy``, which batch the hardware themselves:
-only those get this runtime step, as a barrier.
+The two hardware modes, ``parallel_batch`` and ``simultaneous_spectroscopy`` (see
+:mod:`qdash.datamodel.one_qubit_execution_mode`), batch the hardware themselves, so only
+those get this runtime step. The scheduler (:mod:`qdash.workflow.planning` and
+:mod:`qdash.workflow.execution`) plans and runs every other mode, manual rounds included,
+straight from the spec.
 
 The step lists its work as ``TaskCall`` entries. It may run the same task
 more than once when each occurrence has its own ``call_id``; each call on each
@@ -27,7 +23,6 @@ from qdash.datamodel.calibration_spec import HARDWARE_BATCH_MODES
 from qdash.datamodel.one_qubit_execution_mode import (
     OneQubitExecutionMode,
     validate_max_parallel_workers,
-    validate_one_qubit_execution_mode,
 )
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.workflow.execution.barriers import one_qubit_strategy
@@ -36,80 +31,35 @@ from qdash.workflow.execution.barriers.mux_execution import (
     check_parallel_batch_targets,
     check_simultaneous_spectroscopy_plan,
 )
+from qdash.workflow.service.barriers.base import CalibrationStep
 from qdash.workflow.service.results import OneQubitResult, build_one_qubit_result
-from qdash.workflow.service.steps.base import CalibrationStep
-from qdash.workflow.service.targets import MuxTargets
 
 if TYPE_CHECKING:
     from logging import Logger, LoggerAdapter
 
+    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
     from qdash.workflow.execution.call_types import StageResultsMap
-    from qdash.workflow.service.steps.context import StepContext
-    from qdash.workflow.service.targets import Target
-
-
-def _execute_scheduled_one_qubit(
-    session: StepRuntime,
-    *,
-    qids: list[str],
-    plan: StepCalls,
-    execution_mode: OneQubitExecutionMode,
-    max_parallel_workers: int | None = None,
-) -> StageResultsMap:
-    """Run explicit qubit targets through the same scheduler used by MUX targets."""
-    if not qids:
-        return {}
-
-    # Standalone qubits are scheduled after the MUX stages, one at a time.
-    mux_ids, standalone_qids = session.mux_mapping.partition_qids(qids)
-    config = one_qubit_strategy.OneQubitConfig(
-        mux_ids=mux_ids,
-        exclude_qids=[],
-        qids=qids,
-        standalone_qids=standalone_qids,
-        plan=plan,
-        max_parallel_workers=max_parallel_workers,
-    )
-    return one_qubit_strategy.get_one_qubit_strategy(execution_mode).execute(session, config)
-
-
-def _execute_mux_one_qubit(
-    session: StepRuntime,
-    *,
-    targets: MuxTargets,
-    plan: StepCalls,
-    execution_mode: OneQubitExecutionMode,
-    max_parallel_workers: int | None = None,
-) -> StageResultsMap:
-    """Run MUX targets through the selected one-qubit strategy."""
-    config = one_qubit_strategy.OneQubitConfig(
-        mux_ids=targets.mux_ids,
-        exclude_qids=targets.exclude_qids,
-        plan=plan,
-        max_parallel_workers=max_parallel_workers,
-    )
-    return one_qubit_strategy.get_one_qubit_strategy(execution_mode).execute(session, config)
+    from qdash.workflow.service.barriers.context import StepContext
 
 
 @dataclass
 class OneQubit(CalibrationStep):
-    """One-qubit calibration step that runs the listed task calls on every qubit.
+    """One-qubit calibration step that runs the listed task calls in batches of qubits.
 
-    The calls run in order on each qubit; a step may run the same task several
-    times when each occurrence has its own ``call_id``. ``tasks`` is required;
-    put ``TaskCall(name="Configure")`` first to configure each qubit before its
-    tasks.
+    Every target runs the calls in order; a step may run the same task several
+    times when each occurrence has its own ``call_id``. ``tasks`` and
+    ``execution_mode``, one of the hardware modes, are required.
 
     Example:
         OneQubit(
-            step_id="ramsey_two_pass",
+            step_id="spectroscopy_two_pass",
             tasks=[
-                TaskCall(name="CheckRamsey", call_id="ramsey_coarse",
-                         run={"detuning": 0.001}),
-                TaskCall(name="CheckRamsey", call_id="ramsey_fine",
-                         run={"detuning": 0.0002}),
+                TaskCall(name="CheckQubitSpectroscopy", call_id="spec_coarse"),
+                TaskCall(name="CheckQubitSpectroscopy", call_id="spec_fine",
+                         run={"shots": 2048}),
             ],
+            execution_mode="simultaneous_spectroscopy",
             continue_on_failure=True,
         )
 
@@ -121,10 +71,10 @@ class OneQubit(CalibrationStep):
     calls fails. A call's ``on_failure="stop"`` keeps a prerequisite such as
     ``Configure`` fail-fast for that target; ``on_failure="continue"`` does the
     opposite under the default fail-fast policy. The step's result keeps every
-    call in order; read one with ``result.get_qubit(qid).call("ramsey_fine")``.
+    call in order; read one with ``result.get_qubit(qid).call("spec_fine")``.
     ``max_parallel_workers`` caps the worker processes of a ``parallel_batch``
     step; ``None`` uses the server's ``QDASH_MAX_PARALLEL_WORKERS``, which also
-    caps a larger value. Other modes reject it.
+    caps a larger value. ``simultaneous_spectroscopy`` rejects it.
     The step derives no step-level metrics: filter on a call's output with
     ``FilterByMetric(call_id=..., metric=...)``.
 
@@ -132,12 +82,17 @@ class OneQubit(CalibrationStep):
     """
 
     tasks: list[TaskCall]
-    execution_mode: OneQubitExecutionMode = "parallel_by_round"
+    execution_mode: OneQubitExecutionMode
     continue_on_failure: bool = False
     max_parallel_workers: int | None = None
 
     def __post_init__(self) -> None:
-        self.execution_mode = validate_one_qubit_execution_mode(self.execution_mode)
+        if self.execution_mode not in HARDWARE_BATCH_MODES:
+            msg = (
+                f"{self.name}: a OneQubit step with execution_mode={self.execution_mode!r} "
+                "runs on the scheduler, not as a barrier"
+            )
+            raise ValueError(msg)
         self.max_parallel_workers = validate_max_parallel_workers(
             self.execution_mode, self.max_parallel_workers, step=self.name
         )
@@ -165,24 +120,10 @@ class OneQubit(CalibrationStep):
     def execute(
         self,
         session: StepRuntime,
-        targets: Target,
+        targets: CalibrationSpecTargets,
         ctx: StepContext,
     ) -> StepContext:
-        """Run a hardware-mode step on the run's targets, or on the current candidates.
-
-        Only a ``parallel_batch`` or ``simultaneous_spectroscopy`` step runs here, as a
-        barrier; the scheduler plans and runs every other execution mode itself.
-
-        Raises:
-            RuntimeError: The step's mode is not a hardware mode.
-        """
-        if self.execution_mode not in HARDWARE_BATCH_MODES:
-            msg = (
-                f"[{self.name}] A OneQubit step with execution_mode={self.execution_mode!r} "
-                "runs on the scheduler (CalibrationSession.run or the calibration run flow), "
-                "not on the step runtime"
-            )
-            raise RuntimeError(msg)
+        """Run the step on the run's targets, or on the current candidates."""
         logger = get_run_logger()
         plan = self.step_calls(session)
         logger.info(
@@ -212,59 +153,58 @@ class OneQubit(CalibrationStep):
 
     @override
     def preflight(self, session: StepRuntime) -> None:
-        """Check a batch mode's plan before the run starts."""
+        """Check the mode's plan before the run starts."""
         if self.execution_mode == "parallel_batch":
             check_parallel_batch_plan(session, self.step_calls(session))
-        elif self.execution_mode == "simultaneous_spectroscopy":
+        else:
             check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
 
     @override
-    def preflight_targets(self, session: StepRuntime, targets: Target) -> None:
+    def preflight_targets(
+        self, session: StepRuntime, targets: CalibrationSpecTargets, qids: list[str]
+    ) -> None:
         """Reject ``parallel_batch`` targets that drop a needed MUX representative.
 
         Later steps run on a subset of the run's targets, so a selection
         rejected here could never run either.
         """
-        if self.execution_mode != "parallel_batch":
-            return
-        check_parallel_batch_targets(
-            session, self.step_calls(session), self._target_qids(session, targets), step=self.name
-        )
-
-    @staticmethod
-    def _target_qids(session: StepRuntime, targets: Target) -> list[str]:
-        return targets.to_qids(
-            session.chip_id, mux_mapping=session.mux_mapping, backend_name=session.backend_name
-        )
+        if self.execution_mode == "parallel_batch":
+            check_parallel_batch_targets(session, self.step_calls(session), qids, step=self.name)
 
     def _execute_targets(
-        self, session: StepRuntime, targets: Target, plan: StepCalls
+        self, session: StepRuntime, targets: CalibrationSpecTargets, plan: StepCalls
     ) -> StageResultsMap:
         """Run the initial targets: MUX targets by MUX, any other targets by qubit."""
-        if isinstance(targets, MuxTargets):
-            return _execute_mux_one_qubit(
-                session,
-                targets=targets,
-                plan=plan,
-                execution_mode=self.execution_mode,
-                max_parallel_workers=self.max_parallel_workers,
-            )
-        return self._execute_scheduled(session, self._target_qids(session, targets), plan)
-
-    def _execute_scheduled(
-        self,
-        session: StepRuntime,
-        qids: list[str],
-        plan: StepCalls | None = None,
-    ) -> StageResultsMap:
-        """Execute explicit qubit IDs through hardware-aware scheduling."""
-        return _execute_scheduled_one_qubit(
-            session,
-            qids=qids,
-            plan=plan or self.step_calls(session),
-            execution_mode=self.execution_mode,
+        if targets.kind != "mux_ids":
+            return self._execute_scheduled(session, targets.qids or targets.pair_qids(), plan)
+        config = one_qubit_strategy.OneQubitConfig(
+            mux_ids=targets.mux_ids or [],
+            exclude_qids=targets.exclude_qids,
+            plan=plan,
             max_parallel_workers=self.max_parallel_workers,
         )
+        strategy = one_qubit_strategy.get_one_qubit_strategy(self.execution_mode)
+        return strategy.execute(session, config)
+
+    def _execute_scheduled(
+        self, session: StepRuntime, qids: list[str], plan: StepCalls
+    ) -> StageResultsMap:
+        """Run explicit qubit targets through the same layout used by MUX targets."""
+        if not qids:
+            return {}
+
+        # Standalone qubits are scheduled after the MUX stages, one at a time.
+        mux_ids, standalone_qids = session.mux_mapping.partition_qids(qids)
+        config = one_qubit_strategy.OneQubitConfig(
+            mux_ids=mux_ids,
+            exclude_qids=[],
+            qids=qids,
+            standalone_qids=standalone_qids,
+            plan=plan,
+            max_parallel_workers=self.max_parallel_workers,
+        )
+        strategy = one_qubit_strategy.get_one_qubit_strategy(self.execution_mode)
+        return strategy.execute(session, config)
 
     def _complete(
         self,

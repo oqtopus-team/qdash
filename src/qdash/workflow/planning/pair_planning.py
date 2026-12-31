@@ -18,6 +18,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from qdash.plugin_sdk import TargetPlan, TargetPlanRequest, TopologyView, WiringIR
+from qdash.repository.calibration_state import CalibrationTarget
 from qdash.workflow.core import TargetId
 
 if TYPE_CHECKING:
@@ -30,6 +31,7 @@ if TYPE_CHECKING:
 __all__ = [
     "PairGroups",
     "calibration_state",
+    "calibration_state_from_store",
     "chip_couplings",
     "chip_topology",
     "conflict_rounds",
@@ -129,6 +131,25 @@ def chip_couplings(topology: TopologyView, qids: Iterable[str]) -> list[str]:
     ]
 
 
+def calibration_state_from_store(
+    store: RevisionedCalibrationStateStore,
+    *,
+    project_id: str,
+    chip_id: str,
+    targets: Iterable[str],
+) -> dict[str, dict[str, Any]]:
+    """The stored parameters of each of ``targets`` (qubits, or couplings such as ``"0-1"``),
+    as a planner reads them (``{name: {"value": ..., "unit": ...}}``); a target with no
+    record has none."""
+    state: dict[str, dict[str, Any]] = {}
+    for target in targets:
+        kind = "coupling" if TargetId(target).kind == "coupling" else "qubit"
+        stored = store.read_parameters(CalibrationTarget(project_id, chip_id, target, kind))
+        if stored is not None and len(stored) > 0:
+            state[target] = {name: dict(value) for name, value in stored.items()}
+    return state
+
+
 def calibration_state(
     store: RevisionedCalibrationStateStore,
     *,
@@ -139,8 +160,6 @@ def calibration_state(
 ) -> dict[str, dict[str, Any]]:
     """What ``store`` holds now for the candidate qubits and the couplings among them, as
     a planner reads it."""
-    from qdash.workflow.execution.segment_runner import calibration_state_from_store
-
     qubits = frozenset(candidates)
     couplings = {
         TargetId.coupling(control, target).id
@@ -195,9 +214,7 @@ def plan_pairs(
         candidate_targets=offered,
         candidate_qids=frozenset(candidates),
         topology=found,
-        qid_to_mux={
-            qid: mux for qid in found.qubits if (mux := mux_mapping.find_mux(qid)) is not None
-        },
+        qid_to_mux=mux_mapping.muxes_of(found.qubits),
         calibration_state=state,
         options={"inverse": True} if inverse else {},
     )
@@ -228,7 +245,7 @@ def group_pairs(
     rounds = conflict_rounds(
         [TargetId.coupling(control, target).id for control, target in pairs],
         wiring=load_backend_wiring_ir(chip_id, backend_name=backend_name),
-        qid_to_mux={qid: mux for qid in qubits if (mux := mux_mapping.find_mux(qid)) is not None},
+        qid_to_mux=mux_mapping.muxes_of(qubits),
         standalone_qids=frozenset(qid for qid in qubits if mux_mapping.is_standalone(qid)),
     )
     groups: PairGroups = []

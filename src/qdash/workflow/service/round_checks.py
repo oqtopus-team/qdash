@@ -1,4 +1,4 @@
-"""Check user-written execution rounds before anything measures.
+"""Check user-written targets and execution rounds before anything measures.
 
 ``execution_mode="manual"`` steps list their rounds; before any target runs, the rounds are
 checked with :mod:`qdash.common.manual_rounds` against the session's pinned MUX mapping,
@@ -24,12 +24,16 @@ from qdash.common.manual_rounds import (
     qubit_round_issues,
     qubit_topology_issues,
 )
+from qdash.common.mux_mapping import canonical_qid
+from qdash.workflow.core import TargetId
 from qdash.workflow.planning.wiring import declared_wiring_path
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from qdash.common.mux_mapping import MuxMapping
+    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
+    from qdash.plugin_sdk import TopologyView
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
 
 
@@ -70,6 +74,74 @@ def chip_coupling_ids(project_id: str | None, chip_id: str) -> set[str]:
     if project_id is None or project_id == "":
         raise ValueError(f"Cannot read the couplings of chip {chip_id!r} without a project")
     return set(MongoChipRepository().get_coupling_ids(project_id, chip_id))
+
+
+def check_listed_targets(
+    session: StepRuntime, targets: CalibrationSpecTargets, topology: TopologyView | None = None
+) -> None:
+    """Refuse listed qubits or pairs the chip does not have, as its records or the run's own
+    ``topology`` list them; MUX targets resolve through the chip's own mapping.
+
+    Raises:
+        ValueError: A listed qubit or directed pair is not on the chip.
+    """
+    if targets.kind == "qids":
+        check_listed_qubits(session, targets.qids or [], topology)
+    elif targets.kind == "pairs":
+        check_listed_pairs(session, targets.directed_pairs(), topology)
+
+
+def check_listed_qubits(
+    session: StepRuntime, qids: Sequence[str], topology: TopologyView | None = None
+) -> None:
+    """Refuse a listed qubit the chip does not have: one without a qubit record (or outside
+    ``topology`` when given), or one its MUX mapping does not define.
+
+    Raises:
+        ValueError: A listed qubit is not on the chip.
+    """
+    recorded = (
+        topology.qubits
+        if topology is not None
+        else chip_qubit_ids(session.project_id, session.chip_id)
+    )
+    known = {canonical_qid(qid) for qid in recorded}
+    unknown = [
+        qid
+        for qid in qids
+        if canonical_qid(qid) not in known or not session.mux_mapping.is_known(qid)
+    ]
+    if unknown:
+        raise ValueError(f"Qubits not found on chip {session.chip_id}: {unknown}")
+
+
+def check_listed_pairs(
+    session: StepRuntime,
+    pairs: Sequence[tuple[str, str]],
+    topology: TopologyView | None = None,
+) -> None:
+    """Refuse a listed ``(control, target)`` pair that is no directed coupling of the chip.
+
+    A run plans on the chip's couplings in both directions (a planner picks the one it
+    runs), but a listed pair runs exactly as written, so it must be a coupling the chip
+    records in that direction: its coupling records, or the couplings of ``topology`` when
+    given.
+
+    Raises:
+        ValueError: A listed pair is no directed coupling of the chip.
+    """
+    if topology is not None:
+        known = {TargetId.coupling(control, target).id for control, target in topology.couplings}
+    else:
+        known = chip_coupling_ids(session.project_id, session.chip_id)
+    listed = [TargetId.coupling(control, target).id for control, target in pairs]
+    unknown = [pair for pair in listed if pair not in known]
+    if unknown:
+        msg = (
+            f"Coupling pairs not found on chip {session.chip_id}: {unknown}; a listed pair "
+            "runs in its written direction, which must be a coupling the chip records"
+        )
+        raise ValueError(msg)
 
 
 def check_qubit_rounds(

@@ -24,17 +24,12 @@ Execution is organized into layers:
    - ExecutionRecord: One Execution's state transitions and MongoDB persistence
    - ExecutionState: Execution state transitions
 
-4. **Scheduling** (scheduler/)
-   - OneQubitScheduler: 1-qubit scheduling with Box-aware grouping, for the one-qubit
-     steps the step runtime runs (MUX-level bring-up, ``parallel_batch``,
-     ``simultaneous_spectroscopy``); two-qubit targets come from ``TargetPlanner`` plugins
-
-5. **Data Persistence** (``qdash.repository``)
+4. **Data Persistence** (``qdash.repository``)
    - Lives outside execution in the shared ``qdash.repository`` package
    - Protocol-based abstractions with MongoDB, filesystem, and in-memory
      implementations, used by both the API and the workflow
 
-6. **Execution session** (session.py, batch_runner.py, segment_runner.py, worker_pool.py)
+5. **Execution session** (session.py, batch_runner.py, segment_runner.py, worker_pool.py)
    - The database-free core (``qdash.workflow.core``) schedules; the session's driver runs
      each admitted batch on the ``TaskRunner`` above, so results are persisted as every
      task run persists them, and keeps the scheduler's store in line with the calibration
@@ -44,14 +39,15 @@ Execution is organized into layers:
      in order, with barrier steps on the step runtime; ``run_spec`` lowers a spec with its
      steps' target plans and plans the later steps again after every barrier
 
-7. **Barriers and run plumbing** (barriers/, settings.py, dask_cluster.py, config.py)
+6. **Barriers and run plumbing** (barriers/, settings.py, dask_cluster.py, config.py)
    - ``barriers/``: the steps the scheduler does not run itself (a MUX-level bring-up, the
-     hardware modes), on the step runtime and its worker processes
+     hardware modes), on the step runtime and its worker processes; its
+     ``one_qubit_layout/`` groups their qubits by the hardware they share
    - ``settings``: the run settings and worker specs passed to worker processes;
      ``dask_cluster``: the shared Dask clusters; ``failure_reports``,
      ``task_finalization``, ``memory_logging``: what a run records and logs
 
-8. **Backend Abstraction** (``qdash.workflow.backends``)
+7. **Backend Abstraction** (``qdash.workflow.backends``)
    - Lives outside execution, which depends only on ``BaseBackend``
      and the backend factory
    - QubexBackend (real hardware) and QubexEmulatorBackend (simulation) load
@@ -112,27 +108,6 @@ from qdash.workflow.execution.record.record import ExecutionRecord
 from qdash.workflow.execution.record.state import ExecutionState
 from qdash.workflow.execution.runner import ExecutionRunner
 
-# Scheduler components
-from qdash.workflow.execution.scheduler.one_qubit.plugins import (
-    CheckerboardOrderingStrategy,
-    DefaultOrderingStrategy,
-    MuxOrderingStrategy,
-    OrderingContext,
-)
-from qdash.workflow.execution.scheduler.one_qubit.scheduler import OneQubitScheduler
-from qdash.workflow.execution.scheduler.one_qubit.types import (
-    BOX_A,
-    BOX_B,
-    BOX_MIXED,
-    BOX_STANDALONE,
-    MuxBatchScheduleResult,
-    MuxBatchStepInfo,
-    OneQubitRound,
-    OneQubitRoundScheduleResult,
-    OneQubitScheduleResult,
-    OneQubitStageInfo,
-)
-
 # Segment runner
 from qdash.workflow.execution.segment_runner import (
     SegmentOutcome,
@@ -155,26 +130,11 @@ from qdash.workflow.execution.task.state import TaskState
 from qdash.workflow.execution.task.types import TaskExecutionError
 
 __all__ = [
-    "BOX_A",
-    "BOX_B",
-    "BOX_MIXED",
-    "BOX_STANDALONE",
-    "CheckerboardOrderingStrategy",
-    "DefaultOrderingStrategy",
     "ExecutionConfig",
     "ExecutionRecord",
     "ExecutionRunner",
     "ExecutionState",
     "FidelityValidationError",
-    "MuxBatchScheduleResult",
-    "MuxBatchStepInfo",
-    "MuxOrderingStrategy",
-    "OneQubitRound",
-    "OneQubitRoundScheduleResult",
-    "OneQubitScheduleResult",
-    "OneQubitScheduler",
-    "OneQubitStageInfo",
-    "OrderingContext",
     "R2ValidationError",
     "SegmentOutcome",
     "SegmentRunResult",

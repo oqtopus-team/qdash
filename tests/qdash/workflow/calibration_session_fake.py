@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from qdash.workflow.service.spec_conversion import runtime_target, spec_of_steps, validated_steps
+from qdash.workflow.service.spec_conversion import spec_of_steps, spec_targets, validated_steps
 
 if TYPE_CHECKING:
     import pytest
@@ -72,7 +72,7 @@ def fake_session_class() -> type[Any]:
             type(self).last_definitions = list(steps)
             spec = spec_of_steps(targets, validated_steps(steps))
             return {
-                "targets": runtime_target(targets),
+                "targets": spec_targets(targets),
                 "spec": spec,
                 "steps": spec.steps,
                 "definitions": list(steps),

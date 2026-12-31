@@ -1,67 +1,23 @@
+"""Which qubits a spec's targets name on the chip."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, ClassVar
-from unittest.mock import MagicMock, patch
 
 import pytest
 import yaml
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.plugin_sdk import BackendCapability, BaseBackend, TargetPlan, WiringCapability
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
+from qdash.datamodel.calibration_spec import CalibrationSpecTargets
+from qdash.plugin_sdk import BackendCapability, BaseBackend, WiringCapability
+from qdash.workflow.service.spec_conversion import resolve_target_qids
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-
-@pytest.mark.parametrize("targets", [MuxTargets([0]), QubitTargets(["0", "1"])])
-def test_database_backed_coupling_targets_require_project_id(targets) -> None:
-    with pytest.raises(ValueError, match="project_id is required"):
-        targets.to_coupling_ids("chip-1")
-
-
-def test_qubit_targets_plan_couplings_with_the_backend_planner() -> None:
-    mapping = MuxMapping.legacy()
-    plan = TargetPlan(selected_targets=("0-1",))
-
-    with (
-        patch(
-            "qdash.workflow.service.targets.resolve_chip_mux_mapping", return_value=mapping
-        ) as resolve,
-        patch("qdash.workflow.planning.pair_planning.plan_pairs", return_value=plan) as plan_pairs,
-    ):
-        result = QubitTargets(["0", "1"]).to_coupling_ids("chip-1", project_id="proj-1")
-
-    assert result == ["0-1"]
-    resolve.assert_called_once_with("proj-1", "chip-1")
-    plan_pairs.assert_called_once_with(
-        chip_id="chip-1",
-        project_id="proj-1",
-        backend_name=None,
-        mux_mapping=mapping,
-        candidates=["0", "1"],
-    )
-
-
-def test_mux_targets_plan_couplings_among_resolved_qids_on_given_mapping() -> None:
-    mapping = MagicMock()
-    plan = TargetPlan(selected_targets=("0-1", "2-3", "1-2"))
-
-    with (
-        patch.object(MuxTargets, "to_qids", return_value=["0", "1", "2", "3"]) as to_qids,
-        patch("qdash.workflow.planning.pair_planning.plan_pairs", return_value=plan) as plan_pairs,
-    ):
-        result = MuxTargets([0]).to_coupling_ids(
-            "chip-1", project_id="proj-1", mux_mapping=mapping, backend_name="lab"
-        )
-
-    assert result == ["0-1", "2-3", "1-2"]
-    to_qids.assert_called_once_with("chip-1", mux_mapping=mapping, backend_name="lab")
-    assert plan_pairs.call_args.kwargs["mux_mapping"] is mapping
-    assert plan_pairs.call_args.kwargs["backend_name"] == "lab"
-    assert plan_pairs.call_args.kwargs["candidates"] == ["0", "1", "2", "3"]
+MAPPING = MuxMapping.from_groups({0: [0, 1, 2, 3], 1: [4, 5, 6, 7]})
 
 
 def _wiring(path: Path, mux: int) -> Path:
@@ -104,24 +60,43 @@ def lab_wiring(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[str | No
     return asked
 
 
+@pytest.mark.parametrize(
+    ("targets", "expected"),
+    [
+        # Listed qubits keep their order.
+        ({"qids": ["3", "0"]}, ["3", "0"]),
+        ({"pairs": [["2", "1"], ["1", "0"]]}, ["0", "1", "2"]),
+    ],
+    ids=["qids", "pairs"],
+)
+def test_listed_targets_name_their_qubits_without_any_wiring(
+    lab_wiring: list[str | None], targets: dict[str, object], expected: list[str]
+) -> None:
+    parsed = CalibrationSpecTargets.model_validate(targets)
+
+    assert resolve_target_qids(parsed, "chip-1", mux_mapping=MAPPING) == expected
+    assert lab_wiring == []
+
+
+@pytest.mark.parametrize(
+    ("mux", "excluded", "backend", "expected"),
+    [
+        (1, [], "lab", ["4", "5", "6", "7"]),
+        (1, ["5"], "lab", ["4", "6", "7"]),
+        # Without a backend, the default one's wiring.
+        (0, [], None, ["0", "1", "2", "3"]),
+    ],
+)
 def test_mux_targets_resolve_through_the_given_backends_wiring(
     lab_wiring: list[str | None],
+    mux: int,
+    excluded: list[str],
+    backend: str | None,
+    expected: list[str],
 ) -> None:
-    mapping = MuxMapping.from_groups({0: [0, 1, 2, 3], 1: [4, 5, 6, 7]})
+    targets = CalibrationSpecTargets(mux_ids=[mux], exclude_qids=excluded)
 
-    assert MuxTargets([1]).to_qids("chip-1", mux_mapping=mapping, backend_name="lab") == [
-        "4",
-        "5",
-        "6",
-        "7",
-    ]
-    assert lab_wiring == ["lab"]
+    qids = resolve_target_qids(targets, "chip-1", mux_mapping=MAPPING, backend_name=backend)
 
-
-def test_mux_targets_without_a_backend_keep_the_default_wiring(
-    lab_wiring: list[str | None],
-) -> None:
-    mapping = MuxMapping.from_groups({0: [0, 1, 2, 3], 1: [4, 5, 6, 7]})
-
-    assert MuxTargets([0]).to_qids("chip-1", mux_mapping=mapping) == ["0", "1", "2", "3"]
-    assert lab_wiring == [None]
+    assert qids == expected
+    assert lab_wiring == [backend]

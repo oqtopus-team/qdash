@@ -12,7 +12,6 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Final
 
 from qdash.datamodel.task_settings import INPUT
-from qdash.workflow.execution.barriers.call_results import batch_entries, summarize_target
 from qdash.workflow.execution.barriers.call_runner import (
     active_qids,
     apply_batch_call,
@@ -21,6 +20,7 @@ from qdash.workflow.execution.barriers.call_runner import (
     run_call_on_batch,
     run_call_on_target,
 )
+from qdash.workflow.execution.call_results import batch_entries, summarize_target
 from qdash.workflow.execution.failure_reports import compact_failure_reports
 from qdash.workflow.execution.task.errors import aborts_batch_retry, is_run_ending
 

@@ -11,7 +11,6 @@ import pytest
 from qdash.datamodel.calibration_spec import OneQubitStep, step_name
 from qdash.datamodel.task_call import StepCalls, normalize_calls
 from qdash.workflow import sweep
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from qdash_qubex.tasks import CheckChevron
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -169,7 +168,7 @@ def test_coherence_check_uses_explicit_qubits() -> None:
         qids=["0", "1"],
     )
 
-    assert isinstance(result["targets"], QubitTargets)
+    assert result["targets"].kind == "qids"
     assert result["targets"].qids == ["0", "1"]
 
 
@@ -182,7 +181,7 @@ def test_coherence_check_prefers_mux_targets_and_preserves_exclusions() -> None:
         qids=["8"],
     )
 
-    assert isinstance(result["targets"], MuxTargets)
+    assert result["targets"].kind == "mux_ids"
     assert result["targets"].mux_ids == [0, 1]
     assert result["targets"].exclude_qids == ["2"]
 

@@ -21,10 +21,11 @@ from qdash.workflow.execution.settings import (
     WorkerLease,
     WorkerSpec,
 )
+from qdash.workflow.service import execution_lifecycle
+from qdash.workflow.service.barriers import Step
 from qdash.workflow.service.lifecycle import is_cancellation as _is_cancellation
 from qdash.workflow.service.lifecycle import is_external_termination as _is_external_termination
 from qdash.workflow.service.runtime import CalibrationRuntime, RuntimeRepositories, borrowed_session
-from qdash.workflow.service.steps import Step
 
 ONE_QUBIT_CALLS = [
     TaskCall(name="CheckRabi"),
@@ -421,11 +422,11 @@ class TestCalibrationRuntimeInitialization:
         assert session.execution_id == "20240101-001"
         assert session.chip_id == "chip_1"
         assert session.backend_name == "qubex"
-        assert session.qids == ["0", "1"]
         assert session.execution_record is not None
         assert session.backend is not None
-        assert session._runner is not None
-        assert session._runner.config.skip_execution is False
+        assert session.runner is not None
+        assert session.runner.config.qids == ["0", "1"]
+        assert session.runner.config.skip_execution is False
 
     def test_configuration_mode_is_applied_to_the_session_config(
         self, mock_flow_session_deps, mock_lock_repo
@@ -437,9 +438,9 @@ class TestCalibrationRuntimeInitialization:
             lock_repo=mock_lock_repo,
         )
 
-        assert session.configuration_mode == "ge-ef-fh"
-        assert session._runner is not None
-        assert session._runner.config.configuration_mode == "ge-ef-fh"
+        assert session.settings.configuration_mode == "ge-ef-fh"
+        assert session.runner is not None
+        assert session.runner.config.configuration_mode == "ge-ef-fh"
 
     def test_resolved_configuration_mode_reaches_workers(
         self, mock_flow_session_deps, mock_lock_repo, monkeypatch
@@ -453,10 +454,10 @@ class TestCalibrationRuntimeInitialization:
     def test_worker_inherits_configuration_mode(self, mock_flow_session_deps):
         session = _worker(["0"], configuration_mode="ge-ef-fh")
 
-        assert session.configuration_mode == "ge-ef-fh"
-        assert session._runner is not None
-        assert session._runner.config.configuration_mode == "ge-ef-fh"
-        assert session._runner.config.skip_execution is True
+        assert session.settings.configuration_mode == "ge-ef-fh"
+        assert session.runner is not None
+        assert session.runner.config.configuration_mode == "ge-ef-fh"
+        assert session.runner.config.skip_execution is True
 
     def test_worker_resolves_writeback_like_its_parent(self, mock_flow_session_deps):
         """Per-task write-back defaults reach the worker; calls still decide for themselves."""
@@ -466,8 +467,8 @@ class TestCalibrationRuntimeInitialization:
             ["0"], task_defaults={"CheckRabi": {"update_calibration_parameters": False}}
         )
 
-        assert session._runner is not None
-        resolve = ExecutionRunner(session._runner.config)._should_update_calibration_parameters
+        assert session.runner is not None
+        resolve = ExecutionRunner(session.runner.config)._should_update_calibration_parameters
         assert resolve("CheckRabi", None) is False
         assert resolve("CheckRabi", {"update_calibration_parameters": True}) is True
         assert resolve("CheckT1", None) is True
@@ -499,8 +500,8 @@ class TestCalibrationRuntimeInitialization:
         session = _session(qids=["0"], lock_repo=mock_lock_repo)
 
         assert session.execution_id == "20240101-777"
-        assert session._runner is not None
-        assert (session._runner.config.note or {})["flow_run_id"] == "flow-run-9"
+        assert session.runner is not None
+        assert (session.runner.config.note or {})["flow_run_id"] == "flow-run-9"
         assert fake_repo.calls == [{"project_id": "test_project", "flow_run_id": "flow-run-9"}]
 
     def test_initialize_generates_execution_id_when_nothing_claimed(
@@ -539,11 +540,11 @@ class TestCalibrationRuntimeInitialization:
         )
 
         assert session.execution_id == "20240101-777"
-        assert session._reservation.lock_acquired is True
+        assert session.reservation.lock_acquired is True
         assert lock_repo.try_lock_calls == ["20240101-777"]
         assert lock_repo.owner == "20240101-777"
-        assert session._runner is not None
-        assert session._runner.config.skip_execution is False
+        assert session.runner is not None
+        assert session.runner.config.skip_execution is False
 
     @pytest.mark.parametrize("owner", ["20240101-111", None])
     def test_initialize_refuses_a_lock_held_by_another_execution(
@@ -592,13 +593,14 @@ class TestCalibrationRuntimeInitialization:
             f"{LIFECYCLE}.finalize_tasks_on_cancel",
             MagicMock(),
         )
+        monkeypatch.setattr(f"{LIFECYCLE}.publish_chip_history", MagicMock())
 
         if terminal == "complete":
-            session.finish_calibration(update_chip_history=False, push_to_github=False)
+            execution_lifecycle.finish(session)
         elif terminal == "fail":
-            session.fail_calibration("measurement failed")
+            execution_lifecycle.fail(session, "measurement failed")
         else:
-            session.cancel_calibration()
+            execution_lifecycle.cancel(session)
 
         getattr(execution_record.reload.return_value, terminal).assert_called_once()
         backend = session.backend
@@ -607,7 +609,7 @@ class TestCalibrationRuntimeInitialization:
         if terminal == "fail":
             execution_record.reload.return_value.fail.assert_called_once_with("measurement failed")
         assert lock_repo.locked is False
-        assert session._reservation.lock_acquired is False
+        assert session.reservation.lock_acquired is False
 
     def test_worker_does_not_claim_lock_or_finalize_its_owners_execution(
         self, mock_flow_session_deps, monkeypatch
@@ -622,14 +624,14 @@ class TestCalibrationRuntimeInitialization:
         execution_record = MagicMock()
         session.execution_record = execution_record
 
-        session.finish_calibration(update_chip_history=False, push_to_github=False)
+        with pytest.raises(RuntimeError, match="cannot own"), session.owned_execution(["0"]):
+            pass
+        with pytest.raises(RuntimeError, match="cannot own"), session.transform_execution():
+            pass
+        session.release_borrowed()
         backend = session.backend
         assert isinstance(backend, MockBackend)
         backend.disconnect.assert_called_once_with()
-        session.fail_calibration()
-        session.cancel_calibration()
-        with pytest.raises(RuntimeError, match="cannot own"), session.owned_execution(["0"]):
-            pass
 
         assert fake_repo.calls == []
         assert session.execution_id == "parent-execution"
@@ -644,6 +646,7 @@ class TestCalibrationRuntimeInitialization:
     ):
         """Credentials alone do not enable sync; ``github.enabled`` gates pull and push."""
         integration = MagicMock()
+        integration.push_files.return_value = {"calib_note": "abc"}
         monkeypatch.setattr(
             "qdash.common.config.loader.ConfigLoader.load_workflow", lambda: {"github": github}
         )
@@ -663,20 +666,18 @@ class TestCalibrationRuntimeInitialization:
             github=GitHubPolicy.from_deployment("qubex"),
         )
         session.execution_record = cast("Any", MockExecutionRecord())
-        session.github_integration = integration
-        integration.push_files.return_value = {"calib_note": "abc"}
-
+        monkeypatch.setattr(f"{LIFECYCLE}.github_integration", lambda _runtime: integration)
+        monkeypatch.setattr(f"{LIFECYCLE}.publish_chip_history", MagicMock())
         monkeypatch.setattr(
             f"{LIFECYCLE}.finalize_stale_running_tasks",
             MagicMock(),
         )
 
-        pushed = session.finish_calibration(update_chip_history=False)
+        execution_lifecycle.finish(session)
 
-        assert session._runner is not None
-        assert session._runner.config.enable_github_pull is github["enabled"]
+        assert session.runner is not None
+        assert session.runner.config.enable_github_pull is github["enabled"]
         assert integration.push_files.called is github["enabled"]
-        assert (pushed is None) is not github["enabled"]
 
     @pytest.mark.parametrize("has_credentials", [True, False])
     def test_github_pull_warns_in_run_log_without_credentials(
@@ -695,9 +696,9 @@ class TestCalibrationRuntimeInitialization:
         session = _session(execution_id="20240101-001", qids=["0"], lock_repo=mock_lock_repo)
         integration = MagicMock()
         integration.pull_config.return_value = "abc123"
-        session.github_integration = integration
+        monkeypatch.setattr(f"{LIFECYCLE}.github_integration", lambda _runtime: integration)
 
-        commit_id = session.pull_github_config()
+        commit_id = execution_lifecycle.pull_github_config(session)
 
         if has_credentials:
             assert commit_id == "abc123"
@@ -721,10 +722,10 @@ class TestCalibrationRuntimeInitialization:
             execution_record = MagicMock()
             session.execution_record = execution_record
             backend = session.backend
-            assert session._runner is not None
-            assert session._runner.config.enable_github_pull is False
-            assert session.github_push_config.enabled is False
-            assert session._runner.config.skip_execution is True
+            assert session.runner is not None
+            assert session.runner.config.enable_github_pull is False
+            assert session.settings.github.push.enabled is False
+            assert session.runner.config.skip_execution is True
 
         assert isinstance(backend, MockBackend)
         backend.disconnect.assert_called_once_with()
@@ -769,39 +770,6 @@ class TestCalibrationRuntimeInitialization:
         assert lock_repo.owner == session.execution_id
 
 
-class TestCalibrationRuntimeParameterManagement:
-    """Test parameter get/set operations."""
-
-    def test_set_and_get_parameter(self, mock_flow_session_deps, mock_lock_repo, mock_user_repo):
-        """Test setting and getting parameters."""
-        session = _session(
-            execution_id="20240101-001",
-            qids=["0"],
-            lock_repo=mock_lock_repo,
-        )
-
-        # Set parameter
-        session.set_parameter("0", "qubit_frequency", 5.0)
-
-        # Get parameter
-        freq = session.get_parameter("0", "qubit_frequency")
-        assert freq == 5.0
-
-    def test_get_nonexistent_parameter(
-        self, mock_flow_session_deps, mock_lock_repo, mock_user_repo
-    ):
-        """Test getting a parameter that doesn't exist."""
-        session = _session(
-            execution_id="20240101-001",
-            qids=["0"],
-            lock_repo=mock_lock_repo,
-        )
-
-        # Get nonexistent parameter
-        result = session.get_parameter("0", "nonexistent")
-        assert result is None
-
-
 class TestOwnedExecution:
     """The one lifecycle every owned Execution goes through."""
 
@@ -822,41 +790,42 @@ class TestOwnedExecution:
         backend.disconnect.assert_called_once_with()
 
     @pytest.mark.parametrize(
-        ("exc", "handler"),
+        ("exc", "closing"),
         [
-            (RuntimeError("boom"), "fail_calibration"),
-            (CancelledRun("cancelled"), "cancel_calibration"),
-            (TerminationSignal("SIGTERM"), "abandon_calibration"),
+            (RuntimeError("boom"), "fail"),
+            (CancelledRun("cancelled"), "cancel"),
+            # Left open for the flow run hooks.
+            (TerminationSignal("SIGTERM"), None),
         ],
     )
-    def test_abort_routes_to_one_handler(
-        self, mock_flow_session_deps, mock_lock_repo, monkeypatch, exc, handler
+    def test_abort_closes_the_execution_once_and_releases(
+        self, mock_flow_session_deps, mock_lock_repo, monkeypatch, exc, closing
     ):
         session = _session(execution_id="20240101-001", lock_repo=mock_lock_repo)
-        handlers = {
-            name: MagicMock()
-            for name in ("fail_calibration", "cancel_calibration", "abandon_calibration")
-        }
-        for name, mock in handlers.items():
-            monkeypatch.setattr(session, name, mock)
+        monkeypatch.setattr(f"{LIFECYCLE}.finalize_stale_running_tasks", MagicMock())
+        monkeypatch.setattr(f"{LIFECYCLE}.finalize_tasks_on_cancel", MagicMock())
+        record = MagicMock()
+        record.reload.return_value = record
 
         def abort():
             with session.owned_execution(["0"]):
+                session.execution_record = record
                 raise exc
 
         with pytest.raises(type(exc)):
             abort()
 
-        for name, mock in handlers.items():
-            assert mock.called is (name == handler)
+        for name in ("complete", "fail", "cancel"):
+            assert getattr(record, name).called is (name == closing)
+        assert mock_lock_repo.locked is False
+        assert session.reservation.lock_acquired is False
+        assert session._initialized is False
 
     def test_abort_is_kept_when_cleanup_fails(
         self, mock_flow_session_deps, mock_lock_repo, monkeypatch
     ):
         session = _session(execution_id="20240101-001", lock_repo=mock_lock_repo)
-        monkeypatch.setattr(
-            session, "fail_calibration", MagicMock(side_effect=RuntimeError("cleanup"))
-        )
+        monkeypatch.setattr(f"{LIFECYCLE}.fail", MagicMock(side_effect=RuntimeError("cleanup")))
 
         with pytest.raises(ValueError, match="measurement"), session.owned_execution(["0"]):
             raise ValueError("measurement")
@@ -1029,7 +998,7 @@ def test_pipeline_preflight_rejects_bringupv2_under_simultaneous_spectroscopy(
     """
     import importlib
 
-    from qdash.workflow.service.steps import ConfigureAll
+    from qdash.workflow.service.barriers import ConfigureAll
 
     bringupv2 = importlib.import_module("qdash_qubex.templates.bringupv2")
     env = run_execution_env
@@ -1064,14 +1033,14 @@ def test_pipeline_preflight_rejects_parallel_batch_bringup_on_qubit_targets(
     run_execution_env, monkeypatch
 ):
     """BringUp's parallel_batch runs MUX targets only; the pipeline rejects others up front."""
-    from qdash.workflow.service.steps import ConfigureAll
+    from qdash.workflow.service.barriers import ConfigureAll
 
     env = run_execution_env
     configure = MagicMock(side_effect=AssertionError("ConfigureAll must not run"))
     monkeypatch.setattr(ConfigureAll, "execute", configure)
     session = _session(lock_repo=env.lock, counter_repo=IncrementingExecutionCounterRepository(2))
 
-    with pytest.raises(ValueError, match="parallel_batch needs MUX targets, got QubitTargets"):
+    with pytest.raises(ValueError, match="parallel_batch needs MUX targets, got qubits"):
         _run_spec(
             session,
             {"qids": ["0", "1", "2", "3"]},
@@ -1093,7 +1062,7 @@ def test_pipeline_preflight_rejects_parallel_batch_targets_without_a_representat
     run_execution_env, monkeypatch
 ):
     """A MUX-level batch call needs the representative of every MUX it keeps members of."""
-    from qdash.workflow.service.steps import ConfigureAll
+    from qdash.workflow.service.barriers import ConfigureAll
 
     env = run_execution_env
     configure = MagicMock(side_effect=AssertionError("ConfigureAll must not run"))
@@ -1139,18 +1108,16 @@ def run_wiring(tmp_path, monkeypatch):
 
 def test_pipeline_plan_includes_later_configuration_and_target_pairs(run_wiring):
     from qdash.workflow.service.spec_conversion import plan_run_resources
-    from qdash.workflow.service.targets import CouplingTargets
 
-    pairs = [("0", "1"), ("8", "12")]
     spec = _spec(
-        {"pairs": pairs},
+        {"pairs": [["0", "1"], ["8", "12"]]},
         [
             {"type": "OneQubit", "tasks": ONE_QUBIT_CALLS},
             {"type": "ConfigureAll", "mux_ids": [1]},
             {"type": "TwoQubit", "tasks": TWO_QUBIT_CALLS},
         ],
     )
-    scope = plan_run_resources("chip-1", CouplingTargets(pairs), spec)
+    scope = plan_run_resources("chip-1", spec)
     assert not scope.exclusive
     assert {r for r in scope.resources if r.startswith("mux:")} == {
         "mux:0",
@@ -1165,15 +1132,10 @@ def test_coupling_override_plans_only_the_selected_pairs(run_wiring):
     from qdash.datamodel.flow_targets import FlowTargetOverride
     from qdash.workflow.service.flow_targets import override_run
     from qdash.workflow.service.spec_conversion import plan_run_resources
-    from qdash.workflow.service.targets import CouplingTargets
 
     spec = _spec({"pairs": [["8", "12"]]}, [{"type": "TwoQubit", "tasks": TWO_QUBIT_CALLS}])
-    targets = override_run(
-        CouplingTargets([("8", "12")]),
-        spec,
-        FlowTargetOverride(coupling_pairs=[["1", "0"]]),
-    )
-    scope = plan_run_resources("chip-1", targets, spec)
+    run = override_run(spec, FlowTargetOverride(coupling_pairs=[["1", "0"]]))
+    scope = plan_run_resources("chip-1", run)
     assert not scope.exclusive
     assert {r for r in scope.resources if r.startswith("mux:")} == {"mux:0"}
 
@@ -1184,7 +1146,7 @@ def test_pipeline_blocks_on_later_step_resources_before_running_any_step(
     monkeypatch,
 ):
     from qdash.repository.inmemory.execution_lock import InMemoryExecutionLockRepository
-    from qdash.workflow.service.steps import ConfigureAll
+    from qdash.workflow.service.barriers import ConfigureAll
 
     repo = InMemoryExecutionLockRepository()
     assert repo.try_lock("project-1", "other-run", "chip-1", ("mux:1",), False)
@@ -1231,7 +1193,7 @@ def test_task_and_isolated_worker_reject_unreserved_hardware(run_wiring, mock_fl
     scope = resolve_execution_resource_scope("chip-1", {"qid": "0"}, wiring_path=run_wiring)
     session = _borrowing_worker(scope)
     runner = MagicMock()
-    session._runner = runner
+    session.runner = runner
     with pytest.raises(RuntimeError, match="outside the workflow"):
         session.execute_task("CheckRabi", "4")
     with pytest.raises(RuntimeError, match="outside the workflow"):
@@ -1257,7 +1219,7 @@ def test_rejected_task_forgets_its_previous_distributed_runs(run_wiring, mock_fl
     scope = resolve_execution_resource_scope("chip-1", {"qid": "0"}, wiring_path=run_wiring)
     session = _borrowing_worker(scope)
     runner = MagicMock()
-    session._runner = runner
+    session.runner = runner
     invocation = TaskInvocation(step_id="bringup", call_id="reso")
 
     with pytest.raises(RuntimeError, match="outside the workflow"):
@@ -1280,7 +1242,7 @@ def test_configure_all_scope_uses_session_task_defaults(run_wiring):
     scope = resolve_execution_resource_scope("chip-1", {"mux_ids": [0]}, wiring_path=run_wiring)
     session = _borrowing_worker(scope, task_defaults={"ConfigureAll": {"run": {"mux_ids": [0]}}})
     runner = MagicMock()
-    session._runner = runner
+    session.runner = runner
 
     session.execute_task("ConfigureAll", "")
 
@@ -1363,27 +1325,6 @@ class TestAbortClassification:
         exc.__cause__ = exc
         assert _is_cancellation(exc) is False
         assert _is_external_termination(exc) is False
-
-
-class TestAbandonCalibration:
-    """``abandon_calibration`` leaves a terminated Execution to the flow hooks."""
-
-    def test_abandon_calibration_releases_lock_without_closing_execution(
-        self, mock_flow_session_deps, mock_lock_repo, mock_user_repo
-    ):
-        """abandon_calibration releases the lock and resets state without a terminal write."""
-        session = _session(execution_id="20240101-001", qids=["0"], lock_repo=mock_lock_repo)
-        session._reservation.lock_acquired = True
-        execution_record = MagicMock()
-        session.execution_record = execution_record
-
-        session.abandon_calibration()
-
-        assert session._reservation.lock_acquired is False
-        assert session._initialized is False
-        execution_record.complete.assert_not_called()
-        execution_record.fail.assert_not_called()
-        execution_record.cancel.assert_not_called()
 
 
 @pytest.mark.parametrize("signal", [TerminationSignal("SIGTERM"), asyncio.CancelledError()])
@@ -1479,8 +1420,8 @@ def test_workers_apply_the_inherited_snapshot(mock_flow_session_deps, monkeypatc
     )
 
     with borrowed_session(spec, ["0"]) as worker:
-        assert worker._runner is not None
-        config = worker._runner.config
+        assert worker.runner is not None
+        config = worker.runner.config
         assert config.configuration_mode == "ge-ef-cr"
         assert config.task_parameters == spec.settings.task_defaults
         assert config.default_run_parameters == spec.settings.default_run_parameters

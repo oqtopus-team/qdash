@@ -6,7 +6,6 @@ import pytest
 
 from qdash.calibration import sweep
 from qdash.datamodel.calibration_spec import step_calls
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -28,7 +27,7 @@ def test_one_qubit_template_uses_explicit_qids(monkeypatch) -> None:
         qids=["0", "1"],
     )
 
-    assert isinstance(result["targets"], QubitTargets)
+    assert result["targets"].kind == "qids"
     assert result["targets"].qids == ["0", "1"]
 
 
@@ -42,7 +41,7 @@ def test_one_qubit_template_prefers_mux_ids(monkeypatch) -> None:
         qids=["8"],
     )
 
-    assert isinstance(result["targets"], MuxTargets)
+    assert result["targets"].kind == "mux_ids"
     assert result["targets"].mux_ids == [0]
 
 
@@ -185,11 +184,11 @@ def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
     )
 
     if use_mux:
-        assert isinstance(result["targets"], MuxTargets)
+        assert result["targets"].kind == "mux_ids"
         assert result["targets"].mux_ids == [0]
         assert result["targets"].exclude_qids == ["2"]
     else:
-        assert isinstance(result["targets"], QubitTargets)
+        assert result["targets"].kind == "qids"
         assert result["targets"].qids == ["8"]
     assert len(result["steps"]) == 1
     step = result["steps"][0]

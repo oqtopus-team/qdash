@@ -19,7 +19,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from qdash.workflow.execution.barriers.call_results import (
+from qdash.workflow.execution.call_results import (
     FAILED,
     NOT_MUX_REPRESENTATIVE,
     SKIPPED,

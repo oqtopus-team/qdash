@@ -16,7 +16,7 @@ fine ``CheckRamsey`` with different run settings::
 
 Identity has three levels, and none of them is an array index:
 
-* ``step_id`` names a step within a plan (see ``qdash.workflow.service.steps``).
+* ``step_id`` names a step within a plan (see ``qdash.workflow.service.barriers``).
 * ``call_id`` names a call within its step. It defaults to the task name, so a
   task that appears once needs no explicit id; every occurrence of a task that
   appears more than once must carry its own unique ``call_id``.

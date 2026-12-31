@@ -10,14 +10,13 @@ from typing_extensions import override
 
 from qdash.datamodel.calibration_spec import configure_all_call
 from qdash.datamodel.task_settings import merge_task_parameters, normalize_task_settings
-from qdash.workflow.service.steps.base import CalibrationStep
-from qdash.workflow.service.targets import MuxTargets
+from qdash.workflow.service.barriers.base import CalibrationStep
 
 if TYPE_CHECKING:
+    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
     from qdash.datamodel.task_call import TaskCall
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
-    from qdash.workflow.service.steps.context import StepContext
-    from qdash.workflow.service.targets import Target
+    from qdash.workflow.service.barriers.context import StepContext
 
 
 @dataclass
@@ -50,7 +49,7 @@ class ConfigureAll(CalibrationStep):
     def execute(
         self,
         session: StepRuntime,
-        targets: Target,
+        targets: CalibrationSpecTargets,
         ctx: StepContext,
     ) -> StepContext:
         logger = get_run_logger()
@@ -74,16 +73,15 @@ class ConfigureAll(CalibrationStep):
         logger.info("[%s] Completed", self.name)
         return ctx
 
-    def _resolve_mux_ids(self, session: StepRuntime, targets: Target) -> list[int]:
+    def _resolve_mux_ids(self, session: StepRuntime, targets: CalibrationSpecTargets) -> list[int]:
         """The MUXes to configure: the step's own, or the targets'."""
         if self.mux_ids is not None:
             return list(self.mux_ids)
-        if isinstance(targets, MuxTargets):
-            return list(targets.mux_ids)
-        qids = targets.to_qids(
-            session.chip_id, mux_mapping=session.mux_mapping, backend_name=session.backend_name
+        if targets.kind == "mux_ids":
+            return list(targets.mux_ids or [])
+        mux_ids, standalone_qids = session.mux_mapping.partition_qids(
+            targets.qids or targets.pair_qids()
         )
-        mux_ids, standalone_qids = session.mux_mapping.partition_qids(qids)
         if standalone_qids:
             # Boxes are configured per MUX; a standalone qubit has no MUX to configure.
             msg = (

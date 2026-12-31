@@ -272,23 +272,21 @@ def test_runtime_applies_the_custom_mux_check_before_locking(
     with pytest.raises(MuxMappingError, match="two qubits per MUX"):
         runtime.initialize(["0"])
 
-    runtime._reservation.lock_repo.try_lock.assert_not_called()
+    runtime.reservation.lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()
 
 
 def test_pipeline_applies_the_custom_mux_check_before_reserving(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.service.targets import QubitTargets
-
     runtime, runner = _runtime(monkeypatch, "paired_lab", MuxMapping.from_groups({0: [0, 1, 2]}))
     monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
     monkeypatch.setattr(f"{SPEC_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="two qubits per MUX"):
-        run_spec_steps(runtime, RABI_SPEC, QubitTargets(["0"]))
+        run_spec_steps(runtime, RABI_SPEC)
 
-    runtime._reservation.lock_repo.try_lock.assert_not_called()
+    runtime.reservation.lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()
 
 
@@ -381,30 +379,16 @@ def test_batch_capability_is_read_from_the_task(monkeypatch: pytest.MonkeyPatch)
 def test_pipeline_resolves_targets_through_the_runtime_backend(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.service.targets import QubitTargets
-
-    seen: list[str | None] = []
-
-    class RecordingTargets(QubitTargets):
-        @override
-        def to_qids(
-            self,
-            chip_id: str,
-            *,
-            mux_mapping: MuxMapping | None = None,
-            backend_name: str | None = None,
-        ) -> list[str]:
-            seen.append(backend_name)
-            raise RuntimeError("stop after target resolution")
-
+    resolve = MagicMock(side_effect=RuntimeError("stop after target resolution"))
+    monkeypatch.setattr(f"{SPEC_RUNNER}.resolve_target_qids", resolve)
     runtime, _ = _runtime(monkeypatch, "lab", MuxMapping.from_groups(PAIRED_LAYOUT))
     monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
     monkeypatch.setattr(f"{SPEC_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(RuntimeError, match="stop after target resolution"):
-        run_spec_steps(runtime, RABI_SPEC, RecordingTargets(["0"]))
+        run_spec_steps(runtime, RABI_SPEC)
 
-    assert seen == ["lab"]
+    assert resolve.call_args.kwargs["backend_name"] == "lab"
 
 
 def test_a_checkout_without_config_sync_skips_every_sync_path(

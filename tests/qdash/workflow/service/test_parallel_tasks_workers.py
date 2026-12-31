@@ -10,8 +10,7 @@ import sys
 import textwrap
 import threading
 from dataclasses import dataclass, field
-from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -19,6 +18,7 @@ from qdash.calibration import OneQubit, QubitTargets, TaskCall
 from qdash.workflow import CalibrationSession
 from qdash.workflow.execution import dask_cluster as dask_runner
 from qdash.workflow.execution.barriers import parallel_tasks
+from qdash.workflow.service.spec_runner import SpecRunOutcome
 from tests.qdash.workflow.context_helpers import granted_context
 
 if TYPE_CHECKING:
@@ -358,10 +358,10 @@ def test_scope_without_dask_is_a_no_op(monkeypatch: pytest.MonkeyPatch, shared: 
 def test_calibration_session_run_shares_one_cluster(
     monkeypatch: pytest.MonkeyPatch, shared: _Recorded
 ) -> None:
-    def run_spec_calibration_with_runtime(*_: Any) -> tuple[dict[str, Any], Any]:
+    def run_spec_calibration_with_runtime(*_: Any) -> SpecRunOutcome:
         _call("run_qubit_calibrations_parallel", ["0", "1"])
         _call("run_qubit_calibrations_parallel", ["2"])
-        return {}, SimpleNamespace(run_identity={}, run_execution_ids=[])
+        return SpecRunOutcome(results=cast("Any", {}), run_identity={}, execution_ids=())
 
     monkeypatch.setattr(
         "qdash.workflow.service.runs.run_spec_calibration_with_runtime",

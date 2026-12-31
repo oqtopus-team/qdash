@@ -16,8 +16,8 @@ from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk import BackendCapability, BaseBackend, WiringCapability
-from qdash.workflow.execution.scheduler.one_qubit.grouping import build_qubit_to_mux_map
-from qdash.workflow.execution.scheduler.one_qubit.scheduler import OneQubitScheduler
+from qdash.workflow.execution.barriers.one_qubit_layout.grouping import build_qubit_to_mux_map
+from qdash.workflow.execution.barriers.one_qubit_layout.scheduler import OneQubitScheduler
 from qdash.workflow.planning.wiring import (
     declared_wiring_path,
     load_optional_wiring_config,

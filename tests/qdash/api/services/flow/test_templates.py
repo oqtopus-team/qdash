@@ -211,18 +211,18 @@ class TestListHelperFiles:
 
     def test_lists_public_modules_with_init_first(self, tmp_path: Path):
         catalog, _, helpers_dir = _catalog(tmp_path)
-        for name in ("tasks.py", "context.py", "notes.txt", "__init__.py"):
+        for name in ("results.py", "context.py", "notes.txt", "__init__.py"):
             (helpers_dir / name).write_text("# helper\n", encoding="utf-8")
 
         files = catalog.list_helper_files()
 
-        assert files == ["__init__.py", "context.py", "tasks.py"]
+        assert files == ["__init__.py", "context.py", "results.py"]
 
     def test_excludes_internal_modules_and_system_flows(self, tmp_path: Path):
         """Only allowlisted public modules are listed; worker plumbing never is."""
         catalog, _, helpers_dir = _catalog(tmp_path)
         for name in (
-            "targets.py",
+            "results.py",
             "_private.py",
             "one_qubit_strategy.py",
             "calibration_run_flow.py",
@@ -233,7 +233,7 @@ class TestListHelperFiles:
             (helpers_dir / name).write_text("# helper\n", encoding="utf-8")
         (helpers_dir / "flows").mkdir()
 
-        assert catalog.list_helper_files() == ["targets.py"]
+        assert catalog.list_helper_files() == ["results.py"]
 
     def test_unlistable_helpers_dir_raises_500(self, tmp_path: Path):
         helpers_file = tmp_path / "helpers.py"
@@ -250,7 +250,7 @@ class TestListHelperFiles:
     def test_logs_the_listing(self, tmp_path: Path, caplog):
         """Listing helper files logs how many were found."""
         catalog, _, helpers_dir = _catalog(tmp_path)
-        (helpers_dir / "tasks.py").write_text("# helper\n", encoding="utf-8")
+        (helpers_dir / "results.py").write_text("# helper\n", encoding="utf-8")
 
         with caplog.at_level(logging.INFO, logger="uvicorn.app"):
             catalog.list_helper_files()
@@ -313,20 +313,20 @@ class TestGetHelperFile:
     def test_returns_the_source(self, tmp_path: Path, caplog):
         """Reading a helper file returns its source."""
         catalog, _, helpers_dir = _catalog(tmp_path)
-        (helpers_dir / "tasks.py").write_text("def helper():\n    return 1\n", encoding="utf-8")
+        (helpers_dir / "results.py").write_text("def helper():\n    return 1\n", encoding="utf-8")
 
         with caplog.at_level(logging.INFO, logger="uvicorn.app"):
-            content = catalog.get_helper_file("tasks.py")
+            content = catalog.get_helper_file("results.py")
 
         assert content == "def helper():\n    return 1\n"
         assert "Read flow helper file" in caplog.text
 
     def test_unreadable_file_raises_500(self, tmp_path: Path):
         catalog, _, helpers_dir = _catalog(tmp_path)
-        (helpers_dir / "tasks.py").mkdir()
+        (helpers_dir / "results.py").mkdir()
 
         with pytest.raises(OperationFailedError) as exc_info:
-            catalog.get_helper_file("tasks.py")
+            catalog.get_helper_file("results.py")
 
         assert exc_info.value.status_code == 500
         assert exc_info.value.code == "flow_helper_read_failed"

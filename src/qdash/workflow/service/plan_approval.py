@@ -34,13 +34,11 @@ from qdash.datamodel.task_settings import (
     normalize_default_run_parameters,
     normalize_task_parameters,
 )
-from qdash.workflow.service.spec_conversion import build_target, spec_targets
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from qdash.datamodel.calibration_spec import CalibrationSpec
-    from qdash.workflow.service.targets import Target
 
 
 class PlanApprovalMismatch(RuntimeError):
@@ -51,12 +49,6 @@ def observed_review_steps(spec: CalibrationSpec) -> list[ReviewStepDict]:
     """The review entries of the steps the worker is about to run, which it reads from
     ``spec`` alone."""
     return review_steps(spec)
-
-
-def _targets_json(targets: Target) -> dict[str, Any]:
-    """The spec form of runtime targets. The approved targets are compared through it too: a
-    spec may write the target kinds it does not use as empty lists, which a target drops."""
-    return spec_targets(targets).model_dump(mode="json", exclude_none=True)
 
 
 def check_dispatched_plan(
@@ -95,9 +87,8 @@ class ApprovedPlanCheck:
     def __call__(
         self,
         *,
-        targets: Target,
-        qids: Sequence[str],
         spec: CalibrationSpec,
+        qids: Sequence[str],
         default_run_parameters: dict[str, Any],
         task_parameters: dict[str, Any],
     ) -> None:
@@ -105,7 +96,7 @@ class ApprovedPlanCheck:
         approved_targets = (review.get("spec") or {}).get("targets")
         expected = {
             "targets": (
-                _targets_json(build_target(CalibrationSpecTargets.model_validate(approved_targets)))
+                CalibrationSpecTargets.model_validate(approved_targets).canonical_dict()
                 if approved_targets is not None
                 else None
             ),
@@ -117,11 +108,10 @@ class ApprovedPlanCheck:
             ),
             "task_parameters": normalize_task_parameters(dict(review.get("task_parameters") or {})),
         }
-        pairs = getattr(targets, "pairs", None)
         observed = {
-            "targets": _targets_json(targets),
+            "targets": spec.targets.canonical_dict(),
             "target_qids": canonical_qids(qids),
-            "target_pairs": [list(pair) for pair in pairs] if pairs else [],
+            "target_pairs": [list(pair) for pair in spec.targets.directed_pairs()],
             "steps": observed_review_steps(spec),
             "default_run_parameters": dict(default_run_parameters),
             "task_parameters": dict(task_parameters),

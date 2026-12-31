@@ -38,7 +38,7 @@ Example:
     Basic usage in a calibration flow:
 
     ```python
-    from qdash.workflow.execution.scheduler import OneQubitScheduler
+    from qdash.workflow.execution.barriers.one_qubit_layout import OneQubitScheduler
 
     scheduler = OneQubitScheduler(chip_id="64Qv3")
 
@@ -63,7 +63,7 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk.wiring import channel_box_type
-from qdash.workflow.execution.scheduler.one_qubit.grouping import (
+from qdash.workflow.execution.barriers.one_qubit_layout.grouping import (
     box_atomic_blocks,
     build_mux_port_map,
     group_by_local_slot,
@@ -72,8 +72,11 @@ from qdash.workflow.execution.scheduler.one_qubit.grouping import (
     partition_muxes_by_conflict_map,
     partition_muxes_by_module_conflict,
 )
-from qdash.workflow.execution.scheduler.one_qubit.targets import OneQubitTargetResolver, Targets
-from qdash.workflow.execution.scheduler.one_qubit.types import (
+from qdash.workflow.execution.barriers.one_qubit_layout.targets import (
+    OneQubitTargetResolver,
+    Targets,
+)
+from qdash.workflow.execution.barriers.one_qubit_layout.types import (
     BOX_A,
     BOX_B,
     BOX_MIXED,
@@ -93,7 +96,7 @@ from qdash.workflow.planning.wiring import WiringResourceCache
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from qdash.workflow.execution.scheduler.one_qubit.plugins import (
+    from qdash.workflow.execution.barriers.one_qubit_layout.plugins import (
         MuxOrderingStrategy,
         OrderingContext,
     )
@@ -202,7 +205,7 @@ class OneQubitScheduler:
         return 12 if "144" in self.chip_id else 8
 
     def _ordering_context(self, qid_to_mux: dict[str, int]) -> OrderingContext:
-        from qdash.workflow.execution.scheduler.one_qubit.plugins import OrderingContext
+        from qdash.workflow.execution.barriers.one_qubit_layout.plugins import OrderingContext
 
         grid_size = self._grid_size()
         return OrderingContext(
@@ -536,7 +539,7 @@ class OneQubitScheduler:
                 execute_parallel(round_.parallel_qids)
             ```
         """
-        from qdash.workflow.execution.scheduler.one_qubit.plugins import (
+        from qdash.workflow.execution.barriers.one_qubit_layout.plugins import (
             CheckerboardOrderingStrategy,
             DefaultOrderingStrategy,
         )

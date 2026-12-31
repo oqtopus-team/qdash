@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid, normalize_qid
-from qdash.workflow.execution.scheduler.one_qubit.grouping import (
+from qdash.workflow.execution.barriers.one_qubit_layout.grouping import (
     build_mux_box_map,
     build_mux_module_map,
     build_qubit_to_mux_map,

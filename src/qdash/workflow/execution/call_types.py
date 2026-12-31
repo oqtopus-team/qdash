@@ -1,7 +1,7 @@
 """Shapes of the per-call results the step runtime's barriers build and return.
 
 A barrier returns, per target, the ordered results of the step's calls (see
-:mod:`qdash.workflow.execution.barriers.call_results`). These results cross Prefect task and
+:mod:`qdash.workflow.execution.call_results`). These results cross Prefect task and
 Dask process boundaries as plain dicts, so they are described here as ``TypedDict`` shapes
 instead of models: the runtime value stays the same dict.
 

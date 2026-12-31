@@ -35,7 +35,7 @@ def _context(
         project_id="test_project",
         execution_id=execution_id,
         push_config=push_config or GitHubPushConfig(),
-        github_integration=None,
+        github_integration=MagicMock(),
     )
 
 

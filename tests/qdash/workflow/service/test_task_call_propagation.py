@@ -19,17 +19,17 @@ import pytest
 
 import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
+from qdash.datamodel.calibration_spec import CalibrationSpecTargets
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.execution.barriers import parallel_tasks
 from qdash.workflow.execution.runner import DistributedRun
-from qdash.workflow.service.results import OneQubitResult, QubitCalibData, TwoQubitResult
-from qdash.workflow.service.steps import (
+from qdash.workflow.service.barriers import (
     BringUp,
     FilterByStatus,
     OneQubit,
     StepContext,
 )
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
+from qdash.workflow.service.results import OneQubitResult, QubitCalibData, TwoQubitResult
 
 if TYPE_CHECKING:
     from collections.abc import Generator
@@ -121,9 +121,6 @@ class RecordingSession:
         return DistributedRun(
             representative_qid="0", task_id=f"dist-{qid}", failed=True, error="no_response"
         )
-
-    def finish_calibration(self, **_: Any) -> None:
-        pass
 
 
 def _worker_spec() -> Any:
@@ -254,7 +251,9 @@ def test_parallel_modes_run_every_call_per_target_in_order(
     recorder.fail.add(("ramsey_coarse", "4"))
     step = BringUp(step_id="ramsey", execution_mode=mode, tasks=list(REPEATED))
 
-    ctx = step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0, 1]), StepContext())
+    ctx = step.execute(
+        _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0, 1]), StepContext()
+    )
 
     result = _one_qubit(ctx, "ramsey")
     for qid in ("0", "1", "5"):
@@ -295,7 +294,7 @@ def test_serial_mode_runs_calls_in_the_parent_session(
     _schedule(monkeypatch)
     parent = RecordingSession(recorder.log, recorder.fail)
     step = BringUp(step_id="ramsey", execution_mode="sequential", tasks=list(REPEATED))
-    ctx = step.execute(_session(parent), MuxTargets(mux_ids=[0, 1]), StepContext())
+    ctx = step.execute(_session(parent), CalibrationSpecTargets(mux_ids=[0, 1]), StepContext())
 
     assert recorder.sessions == []
     assert [(call_id, qid) for _, call_id, _, qid in recorder.log] == [
@@ -318,7 +317,9 @@ def test_mux_tasks_run_on_representatives_and_are_skipped_on_the_others(
         ],
     )
 
-    ctx = step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0, 1]), StepContext())
+    ctx = step.execute(
+        _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0, 1]), StepContext()
+    )
 
     result = _one_qubit(ctx, "bringup")
     assert _per_target(recorder.log, "0") == ["CheckResonatorSpectroscopy", "CheckT1"]
@@ -345,7 +346,9 @@ def test_failed_mux_distribution_stops_the_members_later_calls(
         tasks=[TaskCall(name="CheckResonatorSpectroscopy"), TaskCall(name="CheckT1")],
     )
 
-    ctx = step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0, 1]), StepContext())
+    ctx = step.execute(
+        _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0, 1]), StepContext()
+    )
     result = _one_qubit(ctx, "bringup")
 
     assert _per_target(recorder.log, "0") == ["CheckResonatorSpectroscopy", "CheckT1"]
@@ -375,7 +378,9 @@ def test_failed_mux_distribution_continues_when_the_step_continues_on_failure(
     )
 
     result = _one_qubit(
-        step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0]), StepContext()),
+        step.execute(
+            _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0]), StepContext()
+        ),
         "custom",
     )
 
@@ -401,7 +406,9 @@ def test_representative_failure_before_distribution_stops_its_members(
     )
 
     result = _one_qubit(
-        step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0, 1]), StepContext()),
+        step.execute(
+            _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0, 1]), StepContext()
+        ),
         "bringup",
     )
 
@@ -437,7 +444,9 @@ def test_member_with_a_completed_distribution_goes_on_when_the_representative_fa
     )
 
     result = _one_qubit(
-        step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0]), StepContext()),
+        step.execute(
+            _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0]), StepContext()
+        ),
         "bringup",
     )
 
@@ -465,7 +474,9 @@ def test_member_stops_at_a_mux_call_its_representative_skipped_after_failure(
     )
 
     result = _one_qubit(
-        step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0]), StepContext()),
+        step.execute(
+            _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0]), StepContext()
+        ),
         "custom",
     )
 
@@ -493,7 +504,9 @@ def test_batch_mode_runs_each_call_once_per_batch(
             TaskCall(name="CheckQubitSpectroscopy", call_id="spec_fine", run={"shots": 2048}),
         ],
     )
-    ctx = step.execute(_session(parent), QubitTargets(["0", "1", "4", "5"]), StepContext())
+    ctx = step.execute(
+        _session(parent), CalibrationSpecTargets(qids=["0", "1", "4", "5"]), StepContext()
+    )
 
     # One batch per schedule round and call; qubit 4 leaves after its failed coarse call.
     assert [(call_id, qid) for _, call_id, _, qid in recorder.log] == [
@@ -539,7 +552,7 @@ def test_batch_missing_target_is_failed_and_obeys_call_policy(
             TaskCall(name="CheckQubitSpectroscopy", call_id="spec_fine"),
         ],
     )
-    ctx = step.execute(_session(parent), QubitTargets(["0", "4"]), StepContext())
+    ctx = step.execute(_session(parent), CalibrationSpecTargets(qids=["0", "4"]), StepContext())
     result = ctx.get_step_result("spectroscopy")
     assert isinstance(result, OneQubitResult)
     missing = result.get_qubit("4")
@@ -568,7 +581,9 @@ def test_batch_mode_rejects_input_overrides_before_any_batch(
     )
 
     with pytest.raises(ValueError, match="calibration input overrides"):
-        step.execute(_session(opener=recorder.opener), QubitTargets(["0", "1"]), StepContext())
+        step.execute(
+            _session(opener=recorder.opener), CalibrationSpecTargets(qids=["0", "1"]), StepContext()
+        )
     assert recorder.log == []
 
 
@@ -587,7 +602,9 @@ def test_isolated_workers_receive_each_calls_input_and_writeback(
     calibrate = TaskCall(name="CheckRabi", call_id="rabi_calibrate")
     step = BringUp(step_id="rabi", execution_mode=mode, tasks=[measure, calibrate])
 
-    step.execute(_session(opener=recorder.opener), MuxTargets(mux_ids=[0, 1]), StepContext())
+    step.execute(
+        _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0, 1]), StepContext()
+    )
 
     assert recorder.sessions
     for session in recorder.sessions:
@@ -619,7 +636,7 @@ def test_stage_runner_batch_carries_measurement_only_calls(
         ],
     )
 
-    step.execute(_session(parent), QubitTargets(["0", "1"]), StepContext())
+    step.execute(_session(parent), CalibrationSpecTargets(qids=["0", "1"]), StepContext())
 
     assert parent.parameters["spec_measure"]["update_calibration_parameters"] is False
 
@@ -637,13 +654,13 @@ def test_pipeline_filter_reads_the_custom_step_call(
         tasks=list(REPEATED),
         continue_on_failure=True,
     )
-    ctx = step.execute(session, MuxTargets(mux_ids=[0]), ctx)
+    ctx = step.execute(session, CalibrationSpecTargets(mux_ids=[0]), ctx)
     ctx = FilterByStatus(step="ramsey", call_id="ramsey_fine").execute(
-        session, QubitTargets(["0", "1"]), ctx
+        session, CalibrationSpecTargets(qids=["0", "1"]), ctx
     )
     assert ctx.candidate_qids == ["0"]
     ctx.candidate_qids = ["0", "1"]
     ctx = FilterByStatus(step="ramsey", call_id="ramsey_coarse").execute(
-        session, QubitTargets(["0", "1"]), ctx
+        session, CalibrationSpecTargets(qids=["0", "1"]), ctx
     )
     assert ctx.candidate_qids == ["0", "1"]

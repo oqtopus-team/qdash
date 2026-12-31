@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 from prefect import get_run_logger
 from typing_extensions import override
 
+from qdash.datamodel.calibration_spec import BRINGUP_TASKS
 from qdash.datamodel.one_qubit_execution_mode import (
     BringUpExecutionMode,
     scheduled_one_qubit_mode,
@@ -24,29 +25,27 @@ from qdash.datamodel.one_qubit_execution_mode import (
 )
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.workflow.execution.barriers import one_qubit_strategy
-from qdash.workflow.execution.barriers.call_results import (
-    NOT_MUX_REPRESENTATIVE,
-    call_results,
-    latest_call_output,
-)
 from qdash.workflow.execution.barriers.mux_execution import (
     check_parallel_batch_plan,
     check_parallel_batch_targets,
     check_simultaneous_spectroscopy_plan,
 )
 from qdash.workflow.execution.barriers.parallel_tasks import run_qubit_calibrations_parallel
+from qdash.workflow.execution.call_results import (
+    NOT_MUX_REPRESENTATIVE,
+    call_results,
+    latest_call_output,
+)
+from qdash.workflow.service.barriers.base import CalibrationStep
 from qdash.workflow.service.results import (
     build_one_qubit_result,
     normalize_metric_value,
 )
-from qdash.workflow.service.steps.base import CalibrationStep
-from qdash.workflow.service.targets import MuxTargets
-from qdash.workflow.service.tasks import BRINGUP_TASKS
 
 if TYPE_CHECKING:
+    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
-    from qdash.workflow.service.steps.context import StepContext
-    from qdash.workflow.service.targets import Target
+    from qdash.workflow.service.barriers.context import StepContext
 
 
 def bringup_metrics(raw: dict[str, Any]) -> dict[str, float]:
@@ -196,7 +195,9 @@ class BringUp(CalibrationStep):
             check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
 
     @override
-    def preflight_targets(self, session: StepRuntime, targets: Target) -> None:
+    def preflight_targets(
+        self, session: StepRuntime, targets: CalibrationSpecTargets, qids: list[str]
+    ) -> None:
         """Reject ``parallel_batch`` targets it cannot run, before ConfigureAll.
 
         ``parallel_batch`` needs MUX targets, and a MUX whose members stay
@@ -204,21 +205,21 @@ class BringUp(CalibrationStep):
         """
         if self.execution_mode != "parallel_batch":
             return
-        if isinstance(targets, MuxTargets):
-            qids = targets.to_qids(
-                session.chip_id, mux_mapping=session.mux_mapping, backend_name=session.backend_name
-            )
-            check_parallel_batch_targets(session, self.step_calls(session), qids, step=self.name)
-            return
-        # Explicit qubit targets run one process per qubit, which is not batch execution.
-        msg = f"[{self.name}] parallel_batch needs MUX targets, got {type(targets).__name__}"
-        raise ValueError(msg)
+        self._require_mux_targets(targets)
+        check_parallel_batch_targets(session, self.step_calls(session), qids, step=self.name)
+
+    def _require_mux_targets(self, targets: CalibrationSpecTargets) -> None:
+        """Refuse other targets for ``parallel_batch``: explicit qubit targets run one process
+        per qubit, which is not batch execution."""
+        if targets.kind != "mux_ids":
+            kind = "coupling pairs" if targets.kind == "pairs" else "qubits"
+            raise ValueError(f"[{self.name}] parallel_batch needs MUX targets, got {kind}")
 
     @override
     def execute(
         self,
         session: StepRuntime,
-        targets: Target,
+        targets: CalibrationSpecTargets,
         ctx: StepContext,
     ) -> StepContext:
         """Execute MUX-level bring-up calibration.
@@ -236,25 +237,19 @@ class BringUp(CalibrationStep):
             len(plan.calls),
         )
 
-        if isinstance(targets, MuxTargets):
+        if self.execution_mode == "parallel_batch":
+            self._require_mux_targets(targets)
+        if targets.kind == "mux_ids":
             config = one_qubit_strategy.OneQubitConfig(
-                mux_ids=targets.mux_ids,
+                mux_ids=targets.mux_ids or [],
                 exclude_qids=targets.exclude_qids,
                 plan=plan,
                 max_parallel_workers=self.max_parallel_workers,
             )
             strategy = one_qubit_strategy.get_one_qubit_strategy(self.execution_mode)
             raw_results = strategy.execute(session, config)
-        elif self.execution_mode == "parallel_batch":
-            # Explicit qubit targets run one process per qubit, which is not batch execution.
-            msg = f"[{self.name}] parallel_batch needs MUX targets, got {type(targets).__name__}"
-            raise ValueError(msg)
         else:
-            qids = targets.to_qids(
-                session.chip_id,
-                mux_mapping=session.mux_mapping,
-                backend_name=session.backend_name,
-            )
+            qids = targets.qids or targets.pair_qids()
             _, standalone_qids = session.mux_mapping.partition_qids(qids)
             if standalone_qids:
                 # Bring-up runs MUX-level tasks; a standalone qubit has no MUX.
@@ -279,7 +274,7 @@ class BringUp(CalibrationStep):
                 call.get("reason") == NOT_MUX_REPRESENTATIVE for call in call_results(data.raw)
             )
         )
-        total_muxes = len(targets.mux_ids) if isinstance(targets, MuxTargets) else 0
+        total_muxes = len(targets.mux_ids or [])
 
         logger.info(
             "[%s] Completed. %s MUX(es) processed%s",
@@ -295,7 +290,7 @@ class BringUp(CalibrationStep):
         qids: list[str],
         plan: StepCalls | None = None,
     ) -> dict[str, Any]:
-        """Direct execution for QubitTargets using multiprocess parallelism."""
+        """Direct execution of explicit qubits using multiprocess parallelism."""
         results = run_qubit_calibrations_parallel(
             qids=qids,
             plan=plan or self.step_calls(session),

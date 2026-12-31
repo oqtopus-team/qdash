@@ -132,7 +132,7 @@ def test_two_qubit_pairs_template_targets_exactly_the_directed_pairs(monkeypatch
         "alice", "64Q", [("0", "1"), ("1", "0")], None, 10, ["daily"], "custom_flow", "project-1"
     )
 
-    assert result["targets"].to_coupling_ids("64Q") == ["0-1", "1-0"]
+    assert result["targets"].directed_pairs() == [("0", "1"), ("1", "0")]
     assert result["kwargs"]["tags"] == ["daily"]
     # The run is named from the launch; the template does not pass flow_name on.
     assert result["kwargs"]["flow_name"] is None
@@ -150,9 +150,9 @@ def test_two_qubit_pairs_template_accepts_a_pair_override(monkeypatch) -> None:
     )
     override = FlowTargetOverride(coupling_pairs=[["63", "85"], ["85", "63"]])
 
-    targets = override_run(result["targets"], result["spec"], override)
+    run = override_run(result["spec"], override)
 
-    assert targets.to_coupling_ids("64Q") == ["63-85", "85-63"]
+    assert run.targets.directed_pairs() == [("63", "85"), ("85", "63")]
 
 
 @pytest.mark.parametrize(
@@ -190,7 +190,7 @@ def test_two_qubit_manual_rounds_template_runs_its_rounds(monkeypatch) -> None:
         if params != DEFAULT_TASK_SETTINGS
     } == TWO_QUBIT_SETTINGS
     pairs = [pair for round_ in _pair_rounds(step) for pair in round_]
-    assert result["targets"].pairs == pairs == two_qubit_manual_module.TARGET_PAIRS
+    assert result["targets"].directed_pairs() == pairs == two_qubit_manual_module.TARGET_PAIRS
 
 
 def test_two_qubit_manual_rounds_template_keeps_custom_tasks(monkeypatch) -> None:
@@ -215,11 +215,7 @@ def test_two_qubit_manual_rounds_template_rejects_target_overrides(monkeypatch) 
     result = two_qubit_manual_module.two_qubit_manual_rounds(username="alice", chip_id="64Q")
 
     with pytest.raises(ValueError, match="Target overrides are not accepted"):
-        override_run(
-            result["targets"],
-            result["spec"],
-            FlowTargetOverride(coupling_pairs=[["0", "1"]]),
-        )
+        override_run(result["spec"], FlowTargetOverride(coupling_pairs=[["0", "1"]]))
 
 
 def test_two_qubit_manual_rounds_template_requires_matching_targets(monkeypatch) -> None:

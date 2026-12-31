@@ -10,12 +10,11 @@ import pytest
 
 from qdash.common.execution_resources import ExecutionResourceScope
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.datamodel.calibration_spec import CalibrationSpec
+from qdash.datamodel.calibration_spec import CalibrationSpec, CalibrationSpecTargets
 from qdash.workflow.execution.barriers.mux_execution import (
     is_mux_representative,
     should_skip_task_for_qid,
 )
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
 
 if TYPE_CHECKING:
     from qdash.workflow.service.runtime import CalibrationRuntime
@@ -57,34 +56,40 @@ def test_mux_task_skip_uses_the_session_mapping() -> None:
 
 
 def test_mux_targets_pass_the_mapping_to_the_scheduler() -> None:
+    from qdash.workflow.service.spec_conversion import resolve_target_qids
+
     mapping = _mapping()
     scheduler = MagicMock()
     scheduler.generate_from_mux.return_value.stages = [SimpleNamespace(qids=["0", "17", "5", "2"])]
 
     with patch(
-        "qdash.workflow.execution.OneQubitScheduler", return_value=scheduler
+        "qdash.workflow.service.spec_conversion.OneQubitScheduler", return_value=scheduler
     ) as scheduler_cls:
-        qids = MuxTargets([9]).to_qids("chip-x", mux_mapping=mapping)
+        qids = resolve_target_qids(
+            CalibrationSpecTargets(mux_ids=[9]), "chip-x", mux_mapping=mapping
+        )
 
     assert qids == ["0", "17", "2", "5"]
     assert scheduler_cls.call_args.kwargs["mux_mapping"] is mapping
 
 
 def test_configure_all_derives_mux_ids_from_the_mapping() -> None:
-    from qdash.workflow.service.steps.box_setup import ConfigureAll
+    from qdash.workflow.service.barriers.box_setup import ConfigureAll
 
     service = cast(
         "CalibrationRuntime",
         SimpleNamespace(chip_id="chip-x", backend_name="qubex", mux_mapping=_mapping()),
     )
 
-    mux_ids = ConfigureAll()._resolve_mux_ids(service, QubitTargets(["17", "3", "30"]))
+    mux_ids = ConfigureAll()._resolve_mux_ids(
+        service, CalibrationSpecTargets(qids=["17", "3", "30"])
+    )
 
     assert mux_ids == [4, 9]
 
 
 def test_qubit_targets_outside_the_topology_fail() -> None:
-    from qdash.workflow.service.steps.box_setup import ConfigureAll
+    from qdash.workflow.service.barriers.box_setup import ConfigureAll
 
     service = cast(
         "CalibrationRuntime",
@@ -92,7 +97,7 @@ def test_qubit_targets_outside_the_topology_fail() -> None:
     )
 
     with pytest.raises(MuxMappingError):
-        ConfigureAll()._resolve_mux_ids(service, QubitTargets(["1"]))
+        ConfigureAll()._resolve_mux_ids(service, CalibrationSpecTargets(qids=["1"]))
 
 
 def _spec(*steps: dict[str, Any]) -> CalibrationSpec:
@@ -123,7 +128,6 @@ def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
     ):
         planned = plan_run_resources(
             "chip-x",
-            QubitTargets(["17"]),
             _spec({"type": "ConfigureAll", "mux_ids": [9]}),
             mux_mapping=mapping,
         )
@@ -136,15 +140,16 @@ def test_pipeline_plan_resolves_targets_with_the_mapping() -> None:
 def test_pipeline_plan_reserves_the_chip_for_unresolvable_targets() -> None:
     from qdash.workflow.service.spec_conversion import plan_run_resources
 
-    targets = MagicMock()
-    targets.to_qids.side_effect = MuxMappingError("MUX 0 is not defined")
-
-    planned = plan_run_resources(
-        "chip-x",
-        targets,
-        _spec({"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}),
-        mux_mapping=_mapping(),
+    spec = CalibrationSpec.model_validate(
+        {
+            "spec_version": 3,
+            "targets": {"mux_ids": [0]},
+            "steps": [{"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}],
+        }
     )
+
+    # MUX 0 is not in the mapping.
+    planned = plan_run_resources("chip-x", spec, mux_mapping=_mapping())
 
     assert planned.exclusive
 
@@ -171,7 +176,7 @@ def test_calib_session_scope_claims_chip_when_topology_is_unusable() -> None:
         "qdash.workflow.service.topology.resolve_chip_mux_mapping",
         side_effect=MuxMappingError("Topology 'gone' not found"),
     ):
-        assert session.resource_scope({"qid": "0"}).exclusive
+        assert session.topology.resource_scope({"qid": "0"}).exclusive
         with pytest.raises(MuxMappingError):
             _ = session.mux_mapping
 
@@ -190,8 +195,8 @@ def test_calib_session_scope_uses_the_resolved_mapping() -> None:
             return_value=ExecutionResourceScope("chip-x", ("mux:9",)),
         ) as scope,
     ):
-        session.resource_scope({"qid": "17"})
-        session.resource_scope({"qid": "0"})
+        session.topology.resource_scope({"qid": "17"})
+        session.topology.resource_scope({"qid": "0"})
 
     resolve.assert_called_once_with("project-1", "chip-x")
     assert scope.call_args.kwargs["mux_mapping"] is mapping

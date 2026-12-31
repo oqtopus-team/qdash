@@ -202,7 +202,7 @@ def test_unknown_targets_are_rejected_before_the_emulator_backend_runs(
     with session.owned_execution(["4"]):
         connected = _record_fake_connects(monkeypatch)
         executed: list[Any] = []
-        runner = session._runner
+        runner = session.runner
         assert runner is not None
         for method in ("run_task", "run_task_batch"):
             original = getattr(runner, method)

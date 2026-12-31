@@ -10,28 +10,23 @@ Hardware reservation, worker borrowing and publication belong to
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import traceback
+from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from prefect import get_run_logger
 
 from qdash.common.mux_mapping import MuxMappingError, canonical_qid
+from qdash.datamodel.task import CalibDataModel
 from qdash.repository.initialize import initialize_repository
 from qdash.workflow.backends.adapters import backend_shared_resource
 from qdash.workflow.backends.factory import create_backend_for_execution
 from qdash.workflow.calibtasks.instances import generate_task_instances
 from qdash.workflow.execution.prefect_tasks import run_task_batch, run_task_for_qid
 from qdash.workflow.execution.record.record import ExecutionRecord
-from qdash.workflow.execution.run_results import (
-    BatchTaskRunResults,
-    TaskRunResult,
-    add_batch_status,
-    attach_task_ids,
-    extract_run_result,
-    merge_calib_data,
-)
 from qdash.workflow.execution.run_tracking import (
     DistributedRun,
     DistributedRunTracker,
@@ -41,7 +36,6 @@ from qdash.workflow.execution.task.context import TaskRunContext
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.execution.task.results.provenance_recorder import ProvenanceRecorder
 from qdash.workflow.execution.task.state.lookup import ensure_planned_call
-from qdash.workflow.execution.task_run_context import build_task_run_context
 from qdash.workflow.planning.task_parameters import (
     resolve_task_instance_params,
     should_update_calibration_parameters,
@@ -52,6 +46,7 @@ if TYPE_CHECKING:
 
     from prefect import Task
 
+    from qdash.datamodel.task import BaseTaskResultModel
     from qdash.datamodel.task_invocation import TaskInvocation
     from qdash.plugin_sdk import BaseBackend, BaseTask
     from qdash.workflow.execution.config import ExecutionConfig
@@ -65,6 +60,82 @@ __all__ = [
     "ExecutionRunner",
     "TaskRunResult",
 ]
+
+TaskRunResult = dict[str, Any]
+"""One task run's output parameters by name, plus its ``task_id``.
+
+Output parameter names depend on the task, so the shape stays an open ``dict``: a
+``TypedDict`` would reject reading a task's outputs such as ``result["qubit_frequency"]``.
+A batch run's result also carries ``status`` (``"success"``, ``"failed"`` or the
+run's own status) and, when the run has one, its ``error`` (failed) or ``message``.
+"""
+
+BatchTaskRunResults = dict[str, TaskRunResult]
+"""Each qid of a batch run to that run's :data:`TaskRunResult`."""
+
+
+def _scoped_calib_data(session_data: CalibDataModel, qids: list[str]) -> CalibDataModel:
+    """Copy the session calibration data a run on ``qids`` may read: each qubit's own, and a
+    coupling's with that of both its qubits."""
+    # A qubit ID has no "-", so it splits into itself.
+    relevant = dict.fromkeys(q for qid in qids for q in qid.split("-"))
+    return CalibDataModel(
+        qubit={q: deepcopy(session_data.qubit[q]) for q in relevant if q in session_data.qubit},
+        coupling={
+            q: deepcopy(session_data.coupling[q]) for q in qids if q in session_data.coupling
+        },
+    )
+
+
+def merge_calib_data(session: CalibDataModel, executed: CalibDataModel) -> None:
+    """Copy a run's calibration data into the session's.
+
+    Merged per parameter, so a qid's values that the run did not carry, such as ones
+    another call published meanwhile, are kept.
+    """
+    for target, source in (
+        (session.qubit, executed.qubit),
+        (session.coupling, executed.coupling),
+    ):
+        for qid, params in source.items():
+            target.setdefault(qid, {}).update(params)
+
+
+def _extract_run_result(
+    executed_context: TaskRunContext,
+    executed_task: BaseTaskResultModel,
+    task_name: str,
+    task_type: str,
+    qid: str,
+) -> TaskRunResult:
+    """Return the output parameters of ``executed_task`` with its ``task_id``."""
+    result = executed_context.state.get_output_parameter_by_task_name(
+        task_name, task_type=task_type, qid=qid
+    )
+    result["task_id"] = executed_task.task_id
+    return dict(result)
+
+
+def _add_batch_status(result: TaskRunResult, executed_task: BaseTaskResultModel) -> None:
+    """Add a batch run's ``status`` and its ``error`` or ``message`` to ``result``."""
+    status = executed_task.status.value
+    if status == "failed":
+        result["status"] = "failed"
+        if executed_task.message:
+            result["error"] = executed_task.message
+    elif status == "completed":
+        result["status"] = "success"
+    else:
+        result["status"] = status
+        if executed_task.message:
+            result["message"] = executed_task.message
+
+
+def _attach_task_ids(exc: Exception, task_ids: Mapping[str, str]) -> None:
+    """Record the failed runs' task ids on the exception for the call result."""
+    # Some builtin exceptions reject attributes; the result then lacks the id.
+    with contextlib.suppress(AttributeError, TypeError):
+        vars(exc)["qdash_task_ids"] = dict(task_ids)
 
 
 class _ExecutedRun(NamedTuple):
@@ -388,7 +459,7 @@ class ExecutionRunner:
             executed_context = execute(task_instance, exec_context)
         except Exception as exc:
             self._fail_running_tasks(exec_context, task_name, task_type, qids, exc)
-            attach_task_ids(exc, planned_ids)
+            _attach_task_ids(exc, planned_ids)
             # A representative rejected after MUX distribution has already recorded
             # its siblings' runs on the context it was given.
             self._track_distributed_runs(exec_context, task_name, task_type, qids, invocation)
@@ -479,18 +550,38 @@ class ExecutionRunner:
         *,
         update_calibration_parameters: bool,
     ) -> TaskRunContext:
-        """Prepare a fresh TaskRunContext for ``qids``; see :func:`build_task_run_context`."""
-        return build_task_run_context(
-            self.config,
-            self.task_context,
-            qids,
-            upstream_id,
+        """Create a fresh TaskRunContext for one call on ``qids``.
+
+        It carries a copy of the session calibration data the call may read and chains
+        each run to ``upstream_id``, or else to the qid's own previous run.
+        """
+        exec_context = TaskRunContext(
+            username=self.config.username,
+            execution_id=self.config.execution_id,
+            qids=qids,
+            calib_dir=self.task_context.calib_dir,
             history_recorder=self._create_history_recorder(),
             snapshot_loader=self._snapshot_loader,
             source_task_id=self._source_task_id,
             update_calibration_parameters=update_calibration_parameters,
-            last_task_id_by_qid=self._last_executed_task_id_by_qid,
+            mux_mapping=self.config.mux_mapping,
         )
+        exec_context.state.calib_data = _scoped_calib_data(self.task_context.calib_data, qids)
+
+        if upstream_id is not None:
+            exec_context.set_upstream_task_id(upstream_id)
+        else:
+            # Every qubit or coupling run, including MUX-distributed siblings that
+            # are not in ``qids``, chains to its own previous run. Global and
+            # system tasks have no per-qid identity and keep the first target's.
+            last_ids = [
+                self._last_executed_task_id_by_qid.get(canonical_qid(qid), "") for qid in qids
+            ]
+            exec_context.set_upstream_task_ids_by_qid(
+                self._last_executed_task_id_by_qid,
+                fallback_task_id=next((task_id for task_id in last_ids if task_id), ""),
+            )
+        return exec_context
 
     def _fail_running_tasks(
         self,
@@ -596,9 +687,9 @@ class ExecutionRunner:
             # Keyed by canonical_qid so "Q01", "1" and MUX-distributed "1" share one
             # history; coupling IDs such as "0-1" are left unchanged by it.
             self._last_executed_task_id_by_qid[canonical_qid(qid)] = executed_task.task_id
-            result = extract_run_result(executed_context, executed_task, task_name, task_type, qid)
+            result = _extract_run_result(executed_context, executed_task, task_name, task_type, qid)
             if with_status:
-                add_batch_status(result, executed_task)
+                _add_batch_status(result, executed_task)
             results[qid] = result
 
         self._track_distributed_runs(executed_context, task_name, task_type, qids, invocation)

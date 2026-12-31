@@ -509,7 +509,7 @@ class _Harness:
             project_id="project-1",
             execution_id=EXECUTION_ID,
             push_config=GitHubPushConfig(),
-            github_integration=None,
+            github_integration=cast("Any", None),
         )
         sync_backend_params_before_push(context, logging.getLogger(__name__))
         return {qid: params.get(PARAM) for qid, params in files.synced.items()}

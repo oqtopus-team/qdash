@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.plugin_sdk.wiring import channel_module_id, mux_box_types
-from qdash.workflow.execution.scheduler.one_qubit.types import BOX_A, BOX_B, BOX_MIXED
+from qdash.workflow.execution.barriers.one_qubit_layout.types import BOX_A, BOX_B, BOX_MIXED
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping

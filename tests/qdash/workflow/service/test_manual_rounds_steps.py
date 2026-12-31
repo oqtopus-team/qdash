@@ -18,6 +18,7 @@ from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.calibration_spec import (
     CalibrationSpec,
     CalibrationSpecStep,
+    CalibrationSpecTargets,
     step_manual_rounds,
 )
 from qdash.datamodel.flow_targets import FlowTargetOverride
@@ -25,7 +26,6 @@ from qdash.workflow.service import round_checks
 from qdash.workflow.service.flow_targets import override_run
 from qdash.workflow.service.spec_conversion import plan_run_resources
 from qdash.workflow.service.spec_runner import _check_manual_rounds, _preflight_step
-from qdash.workflow.service.targets import QubitTargets
 
 if TYPE_CHECKING:
     from qdash.workflow.service.runtime import CalibrationRuntime
@@ -118,6 +118,10 @@ def test_two_qubit_steps_take_manual_rounds(own: dict[str, str]) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _preflight(step: Any, qids: list[str]) -> None:
+    _preflight_step(_session(), step, CalibrationSpecTargets(qids=qids), qids, qids)
+
+
 @pytest.mark.usefixtures("chip")
 def test_qubit_rounds_must_name_exactly_the_current_qubits() -> None:
     step = _step("OneQubit", rounds=ONE_QUBIT_ROUNDS)
@@ -135,7 +139,7 @@ def test_hardware_conflicts_fail_before_the_run_and_when_the_step_starts() -> No
     step = _step("OneQubit", rounds=[["0", "1"]])
 
     with pytest.raises(ManualRoundsError, match="qubits 0 and 1 share MUX 0"):
-        _preflight_step(_session(), step, QubitTargets(["0", "1"]), ["0", "1"])
+        _preflight(step, ["0", "1"])
     with pytest.raises(ManualRoundsError, match="qubits 0 and 1 share MUX 0"):
         _check_manual_rounds(_session(), step, ["0", "1"])
 
@@ -145,7 +149,7 @@ def test_reversed_or_unknown_pairs_fail_before_the_run() -> None:
     step = _step("TwoQubit", rounds=[[("5", "4")]])
 
     with pytest.raises(ManualRoundsError, match=r"5-4 is not a coupling.*4-5 is"):
-        _preflight_step(_session(), step, QubitTargets(["4", "5"]), ["4", "5"])
+        _preflight(step, ["4", "5"])
 
 
 @pytest.mark.usefixtures("chip")
@@ -160,7 +164,7 @@ def test_pair_qubits_outside_the_current_qubits_fail() -> None:
 
 @pytest.mark.parametrize("kind", ["OneQubit", "TwoQubit"])
 def test_a_scheduled_step_without_rounds_checks_nothing(kind: str) -> None:
-    _preflight_step(_session(), _step(kind), QubitTargets([]), [])
+    _preflight(_step(kind), ["0", "1"])
     _check_manual_rounds(_session(), _step(kind), [])
 
 
@@ -176,7 +180,7 @@ def test_target_overrides_never_replace_manual_rounds() -> None:
         FlowTargetOverride(coupling_pairs=[["0", "1"]]),
     ):
         with pytest.raises(ValueError, match=r"Target overrides are not accepted.*two_qubit"):
-            override_run(QubitTargets(["0"]), spec, override)
+            override_run(spec, override)
 
 
 def test_manual_rounds_are_part_of_the_hardware_reservation(
@@ -204,7 +208,7 @@ def test_manual_rounds_are_part_of_the_hardware_reservation(
     )
     spec = _spec([_step("OneQubit"), _step("TwoQubit", rounds=PAIR_ROUNDS)])
     mapping = MuxMapping.legacy()
-    result = plan_run_resources("chip", QubitTargets(["0"]), spec, mux_mapping=mapping)
+    result = plan_run_resources("chip", spec, mux_mapping=mapping)
     assert requested == [["0"], ["0", "1", "4", "5", "8", "9"]]
     # The rounds reserve hardware with the run's pinned MUX mapping, as the targets do.
     assert mappings == [mapping, mapping]

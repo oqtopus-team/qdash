@@ -16,13 +16,13 @@ import pytest
 from typing_extensions import override
 
 from qdash.plugin_sdk import BaseBackend, WiringIR
-from qdash.workflow.execution.scheduler.one_qubit.grouping import (
+from qdash.workflow.execution.barriers.one_qubit_layout.grouping import (
     partition_muxes_by_conflict_map,
     wiring_ir_mux_box_map,
     wiring_ir_mux_conflicts,
 )
-from qdash.workflow.execution.scheduler.one_qubit.scheduler import OneQubitScheduler
-from qdash.workflow.execution.scheduler.one_qubit.types import BOX_A, BOX_B, BOX_MIXED
+from qdash.workflow.execution.barriers.one_qubit_layout.scheduler import OneQubitScheduler
+from qdash.workflow.execution.barriers.one_qubit_layout.types import BOX_A, BOX_B, BOX_MIXED
 
 if TYPE_CHECKING:
     from pathlib import Path

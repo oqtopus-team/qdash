@@ -33,9 +33,11 @@ untouched.
   been removed.
 - **Retired legacy schedulers and custom `Step` subclasses**: The legacy `CRScheduler`,
   `steps_runner`, `manual_rounds` runner, and custom Python `Step` subclasses (as well as
-  runtime-only `OneQubit`/`TwoQubit` step objects) have been removed. `CalibrationSession.run()`
-  and `CalibrationSession.validate()` now accept only `qdash.calibration` step definitions or
-  version 3 spec mappings.
+  runtime-only `OneQubit`/`TwoQubit` step objects and internal `qdash.workflow.service.targets`,
+  `qdash.workflow.service.tasks`, and `qdash.workflow.service.steps` modules) have been removed.
+  `CalibrationSession.run()` and `CalibrationSession.validate()` now accept only
+  `qdash.calibration` target and step definitions or version 3 spec mappings; import
+  `BRINGUP_TASKS` from `qdash.datamodel.calibration_spec`.
 - **Qubex templates and target planners**: The separate `one_qubit_batch` template has been
   folded into `one_qubit(batch=True)`. Two-qubit CR pair selection and orientation now run
   through the `TargetPlanner` plugin contract (`qubex-cr` in `qdash-qubex`, `identity` in core),

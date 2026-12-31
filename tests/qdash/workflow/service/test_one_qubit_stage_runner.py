@@ -5,14 +5,14 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.execution.barriers.one_qubit_strategy import OneQubitStageRunner
-from qdash.workflow.execution.call_types import CallResultDict
-from qdash.workflow.execution.scheduler.one_qubit.types import (
+from qdash.workflow.execution.barriers.one_qubit_layout.types import (
     MuxBatchScheduleResult,
     MuxBatchStepInfo,
     OneQubitScheduleResult,
     OneQubitStageInfo,
 )
+from qdash.workflow.execution.barriers.one_qubit_strategy import OneQubitStageRunner
+from qdash.workflow.execution.call_types import CallResultDict
 from qdash.workflow.execution.settings import RuntimeSettings, WorkerLease, WorkerSpec
 from qdash.workflow.service.runtime import CalibrationRuntime
 
@@ -274,10 +274,10 @@ def test_step_preflight_rejects_a_mux_level_simultaneous_spectroscopy_plan(
     monkeypatch: Any, step_kind: str
 ) -> None:
     import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
-    from qdash.workflow.service import steps
+    from qdash.workflow.service import barriers
 
     session = SimpleNamespace(backend_name="qubex", task_parameters={})
-    step_class = getattr(steps, step_kind)
+    step_class = getattr(barriers, step_kind)
     bad = step_class(
         execution_mode="simultaneous_spectroscopy",
         tasks=[TaskCall(name="CheckResonatorQubitMapping")],

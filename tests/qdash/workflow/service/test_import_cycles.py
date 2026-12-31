@@ -7,7 +7,8 @@ Steps and the step runtime's barriers depend on the ``StepRuntime`` protocol in
 ``TYPE_CHECKING``; that one typing-only edge (:data:`TYPING_ONLY_EDGES`) is the only one
 left out. The import graph covers every module under ``src/qdash/workflow``, so a cycle
 through an intermediate helper counts, and no strongly connected component of it may
-contain a module of the steps package, the runtime package or the plan approval module.
+contain a module of the service's barriers package, the runtime package or the plan approval
+module.
 Every import counts: imports under ``TYPE_CHECKING``, imports inside functions, relative
 imports, and the package ``__init__`` modules Python initializes before an imported module.
 """
@@ -29,7 +30,7 @@ SRC_ROOT = Path(__file__).resolve().parents[4] / "src"
 WORKFLOW_ROOT = SRC_ROOT / "qdash" / "workflow"
 # Packages and modules that may share no import cycle with any module, each with its children.
 GUARDED_MODULES = (
-    "qdash.workflow.service.steps",
+    "qdash.workflow.service.barriers",
     "qdash.workflow.service.runtime",
     "qdash.workflow.service.plan_approval",
 )
@@ -195,8 +196,8 @@ def test_steps_runtime_and_plan_approval_are_in_no_workflow_import_cycle() -> No
     sources = _workflow_sources()
 
     assert {
-        "qdash.workflow.service.steps",
-        "qdash.workflow.service.steps.base",
+        "qdash.workflow.service.barriers",
+        "qdash.workflow.service.barriers.base",
         "qdash.workflow.service.runtime",
         "qdash.workflow.service.plan_approval",
         "qdash.workflow.service.spec_runner",

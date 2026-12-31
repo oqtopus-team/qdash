@@ -31,7 +31,7 @@ class TaskRunContext:
     """The task state and task runner for runs on ``qids`` within one Execution.
 
     ExecutionRunner keeps one for the whole Execution and builds a fresh one for each
-    task call (see :func:`~qdash.workflow.execution.task_run_context.build_task_run_context`).
+    task call (see :class:`~qdash.workflow.execution.runner.ExecutionRunner`).
 
     Attributes
     ----------

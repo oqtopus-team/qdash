@@ -9,7 +9,10 @@ from typing import TYPE_CHECKING
 import plotly.io as pio
 import pytest
 
-from qdash.workflow.service.runtime import PLOTLY_RENDERER_ENV, disable_interactive_plotly
+from qdash.workflow.service.execution_lifecycle import (
+    PLOTLY_RENDERER_ENV,
+    disable_interactive_plotly,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator

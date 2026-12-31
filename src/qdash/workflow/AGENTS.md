@@ -22,18 +22,18 @@ layer above it:
 System flows (a calibration spec or a single task) enter at `CalibrationRuntime` through
 `service/runs.py`, as `CalibrationSession` does.
 
-A run's steps exist only as its `CalibrationSpec`: planning, preflight, notes, and results read
-the spec steps. `spec_conversion.build_barrier_step` builds a runtime step (`service/steps/`)
-only when the run reaches a barrier (`ConfigureAll`, `BringUp`, hardware-mode `OneQubit`,
-`FilterByStatus`, `FilterByMetric`, or `GenerateCRSchedule`); a `TwoQubit` step is never one.
-Workflows write targets and steps with `qdash.calibration`, and a runtime `Step` passed to
-`CalibrationSession.run` is refused.
+A run's targets and steps exist only as its `CalibrationSpec`: planning, preflight, notes, and
+results read `spec.targets` and `spec.steps` directly. `spec_conversion.build_barrier_step` builds
+a runtime barrier (`service/barriers/`) for hardware-mode preflight and when the run reaches a
+barrier (`ConfigureAll`, `BringUp`, hardware-mode `OneQubit`, `FilterByStatus`, `FilterByMetric`,
+or `GenerateCRSchedule`); a `TwoQubit` step is never one. Workflows write targets and steps with
+`qdash.calibration`, and a runtime `Step` passed to `CalibrationSession.run` is refused.
 
 ```text
 workflow/
 ├── service/       execution API: session and flow decorator; and its plumbing: flows/
 │                  (system flows), runs.py, spec_conversion.py, spec_runner.py and
-│                  worker_factory.py (spec runs), steps/ (barrier steps), targets.py,
+│                  worker_factory.py (spec runs), barriers/ (barrier steps),
 │                  runtime.py with execution_lifecycle.py, reservation.py, topology.py,
 │                  publication.py; round_checks.py
 ├── core/          pure scheduling, no I/O: operation.py, resources.py, parameters.py,
@@ -45,10 +45,10 @@ workflow/
 │                  guards.py, freshness.py (the session that runs what core/ admits);
 │                  segment_runner.py; dask_executor.py and prefect_observer.py (worker
 │                  processes, Prefect task runs); settings.py (run settings, worker
-│                  specs), dask_cluster.py, config.py; and what they run:
+│                  specs), dask_cluster.py, config.py, call_types.py, call_results.py;
+│                  and what they run:
 │   ├── task/      inputs/ -> runner.py -> results/, with state/
-│   ├── barriers/  the step runtime's barrier steps: strategies down to one call
-│   └── scheduler/ one_qubit/ (barrier steps)
+│   └── barriers/  barrier execution strategies, call runners, and one_qubit_layout/
 ├── backends/      backend registry, factory, and capability adapters
 ├── calibtasks/    loader of the tasks that plugins and extra paths provide
 └── *.py           worker and Prefect entrypoints
@@ -69,11 +69,11 @@ deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `
 | To change | Start in |
 | --- | --- |
 | The options of a step | `src/qdash/datamodel/calibration_spec/` and the SDK's `qdash.calibration` |
-| What a barrier step does | `service/steps/` |
+| What a barrier step does | `service/barriers/` |
 | How a step's targets are grouped, retried, or run in parallel | `service/spec_runner.py`, `execution/barriers/` |
 | The reservation, Execution lifecycle, or publication of a run | `service/runtime.py`, `service/execution_lifecycle.py`, `service/reservation.py`, `service/publication.py` |
 | How definitions become a spec, and a barrier its runtime step | `service/spec_conversion.py` |
-| Which qubits or pairs may run together | `core/` (the scheduler and its policies), `planning/registry.py` (target planners), `planning/pair_planning.py`, `execution/scheduler/one_qubit/` (MUX-level bring-up, `parallel_batch`) |
+| Which qubits or pairs may run together | `core/` (the scheduler and its policies), `planning/registry.py` (target planners), `planning/pair_planning.py`, `execution/barriers/one_qubit_layout/` (MUX-level bring-up, `parallel_batch`) |
 | Input parameters, overrides, or snapshot re-execution | `execution/task/inputs/` |
 | Result validation, saving, history, or provenance | `execution/task/results/` |
 | Task status transitions and stored task data | `execution/task/state/` |

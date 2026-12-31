@@ -14,7 +14,7 @@ import pytest
 import yaml
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.workflow.execution.scheduler.one_qubit.grouping import (
+from qdash.workflow.execution.barriers.one_qubit_layout.grouping import (
     box_atomic_blocks,
     build_mux_module_map,
     build_mux_port_map,
@@ -23,8 +23,8 @@ from qdash.workflow.execution.scheduler.one_qubit.grouping import (
     pack_blocks,
     partition_muxes_by_module_conflict,
 )
-from qdash.workflow.execution.scheduler.one_qubit.scheduler import OneQubitScheduler
-from qdash.workflow.execution.scheduler.one_qubit.types import BOX_STANDALONE
+from qdash.workflow.execution.barriers.one_qubit_layout.scheduler import OneQubitScheduler
+from qdash.workflow.execution.barriers.one_qubit_layout.types import BOX_STANDALONE
 
 if TYPE_CHECKING:
     from pathlib import Path

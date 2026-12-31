@@ -5,6 +5,7 @@ from typing import Any
 
 import pytest
 
+from qdash.workflow.service.barriers.bringup import bringup_metrics
 from qdash.workflow.service.results import (
     OneQubitResult,
     QubitCalibData,
@@ -12,7 +13,6 @@ from qdash.workflow.service.results import (
     build_two_qubit_result,
     normalize_metric_value,
 )
-from qdash.workflow.service.steps.bringup import bringup_metrics
 
 
 @pytest.mark.parametrize(
@@ -68,6 +68,16 @@ def test_build_one_qubit_result_skips_non_dict_stage_values(stage_value: object)
     assert data is not None
     assert data.status == "success"
     assert data.raw is qubit
+
+
+def test_build_one_qubit_result_reads_targets_alone_or_by_stage() -> None:
+    results = {"0": target(ok("CheckRabi")), "1": target(ok("CheckRabi"))}
+
+    flat = build_one_qubit_result(results, step_id="check")
+
+    assert flat.all_qids() == ["0", "1"]
+    by_stage = {"Box_A": {"0": results["0"]}, "Box_B": {"1": results["1"]}}
+    assert build_one_qubit_result(by_stage, step_id="check") == flat
 
 
 def test_one_qubit_filters_serialized_call_metric() -> None:

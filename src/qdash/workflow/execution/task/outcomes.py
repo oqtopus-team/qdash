@@ -148,7 +148,7 @@ class TaskOutcomeRecorder:
                     result.message = f"{task_name} history was not recorded: {error}"
         if execution_record is not None:
             try:
-                # Chip history is snapshotted once per execution by finish_calibration,
+                # Chip history is snapshotted once per execution when it completes,
                 # not per task: every task would rewrite the same daily document.
                 execution_record = update_execution(execution_record)
             except Exception as error:

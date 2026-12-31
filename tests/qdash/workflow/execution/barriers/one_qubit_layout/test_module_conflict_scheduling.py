@@ -16,14 +16,13 @@ import yaml
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.workflow.execution.barriers import one_qubit_strategy
-from qdash.workflow.execution.barriers.one_qubit_strategy import OneQubitStageRunner
-from qdash.workflow.execution.scheduler.one_qubit.grouping import (
+from qdash.workflow.execution.barriers.one_qubit_layout.grouping import (
     build_mux_module_map,
     channel_physical_module,
     partition_muxes_by_module_conflict,
 )
-from qdash.workflow.execution.scheduler.one_qubit.scheduler import OneQubitScheduler
-from qdash.workflow.execution.scheduler.one_qubit.types import (
+from qdash.workflow.execution.barriers.one_qubit_layout.scheduler import OneQubitScheduler
+from qdash.workflow.execution.barriers.one_qubit_layout.types import (
     BOX_A,
     BOX_B,
     BOX_MIXED,
@@ -31,6 +30,7 @@ from qdash.workflow.execution.scheduler.one_qubit.types import (
     OneQubitScheduleResult,
     OneQubitStageInfo,
 )
+from qdash.workflow.execution.barriers.one_qubit_strategy import OneQubitStageRunner
 
 if TYPE_CHECKING:
     from pathlib import Path

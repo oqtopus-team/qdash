@@ -8,11 +8,10 @@ from unittest.mock import ANY, MagicMock, patch
 import pytest
 from pydantic import ValidationError
 
-from qdash.datamodel.calibration_spec import CalibrationSpec
+from qdash.datamodel.calibration_spec import CalibrationSpec, CalibrationSpecTargets
 from qdash.datamodel.flow_targets import TARGET_CONTEXT_KEY, FlowTargetOverride
 from qdash.workflow.execution.settings import RuntimeSettings
 from qdash.workflow.service.flow_targets import override_run, override_target, read_target_override
-from qdash.workflow.service.targets import CouplingTargets, MuxTargets, QubitTargets
 
 CR: dict[str, Any] = {"type": "TwoQubit", "tasks": [{"name": "CheckCrossResonance"}]}
 SELECTED = FlowTargetOverride(coupling_pairs=[["63", "85"], ["85", "63"], ["64", "42"]])
@@ -46,14 +45,14 @@ def test_invalid_overrides(value):
 
 
 def test_unchanged_targets_preserve_identity():
-    target = MuxTargets([1], ["4"])
+    target = CalibrationSpecTargets(mux_ids=[1], exclude_qids=["4"])
     assert override_target(target, None) is target
 
 
 def test_mode_switch_replaces_original_exclusions():
-    assert override_target(MuxTargets([1], ["4"]), FlowTargetOverride(qids=["9"])) == QubitTargets(
-        ["9"]
-    )
+    assert override_target(
+        CalibrationSpecTargets(mux_ids=[1], exclude_qids=["4"]), FlowTargetOverride(qids=["9"])
+    ) == CalibrationSpecTargets(qids=["9"])
 
 
 def test_no_flow_context_leaves_defaults():
@@ -67,7 +66,7 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
     context = SimpleNamespace(
         flow_run=SimpleNamespace(context={TARGET_CONTEXT_KEY: override.model_dump()})
     )
-    run_spec_steps = MagicMock(return_value={})
+    run_spec_steps = MagicMock()
     monkeypatch.setattr(
         "qdash.workflow.service.spec_runner.run_spec_steps",
         run_spec_steps,
@@ -84,9 +83,10 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
     ):
         runs.run_spec_calibration_with_runtime(settings, spec)
 
-    run_spec_steps.assert_called_once_with(
-        ANY, spec, QubitTargets(["9"]), approved_plan=None, options=None
-    )
+    overridden = spec.model_copy(update={"targets": CalibrationSpecTargets(qids=["9"])})
+    run_spec_steps.assert_called_once_with(ANY, overridden, approved_plan=None, options=None)
+    # The caller's spec keeps its own targets.
+    assert spec.targets == CalibrationSpecTargets(mux_ids=[0])
 
 
 def test_workers_never_read_the_override():
@@ -103,7 +103,9 @@ def test_directed_pairs_are_preserved_in_order():
     assert SELECTED.mode == "coupling_pairs"
 
 
-@pytest.mark.parametrize("target", [MuxTargets([0]), QubitTargets(["0"])])
+@pytest.mark.parametrize(
+    "target", [CalibrationSpecTargets(mux_ids=[0]), CalibrationSpecTargets(qids=["0"])]
+)
 def test_coupling_override_requires_coupling_targets(target):
     with pytest.raises(ValueError, match="CouplingTargets"):
         override_target(target, SELECTED)
@@ -111,29 +113,31 @@ def test_coupling_override_requires_coupling_targets(target):
 
 def test_qubit_override_rejects_coupling_targets():
     with pytest.raises(ValueError, match="MuxTargets or QubitTargets"):
-        override_target(CouplingTargets([("0", "1")]), FlowTargetOverride(qids=["1"]))
+        override_target(CalibrationSpecTargets(pairs=[("0", "1")]), FlowTargetOverride(qids=["1"]))
 
 
 def _spec(steps: list[dict[str, Any]], pairs: list[list[str]] | None = None) -> CalibrationSpec:
-    targets = {"pairs": pairs or [["0", "1"]]}
+    targets = {"pairs": pairs if pairs is not None else [["0", "1"]]}
     return CalibrationSpec.model_validate({"spec_version": 3, "targets": targets, "steps": steps})
 
 
 def test_coupling_override_replaces_only_the_targets():
     """The selected pairs replace the targets; the spec's steps are left as they are."""
-    spec = _spec([{"type": "GenerateCRSchedule", "max_parallel_ops": 4}, CR])
+    pairs = [["0", "1"], ["4", "5"], ["2", "3"]]
+    spec = _spec([{"type": "GenerateCRSchedule", "max_parallel_ops": 4}, CR], pairs)
     before = spec.model_dump()
 
-    target = override_run(CouplingTargets([("0", "1"), ("4", "5"), ("2", "3")]), spec, SELECTED)
+    run = override_run(spec, SELECTED)
 
-    assert target == CouplingTargets([("63", "85"), ("85", "63"), ("64", "42")])
+    assert run.targets.directed_pairs() == [("63", "85"), ("85", "63"), ("64", "42")]
+    assert run.steps == spec.steps
     assert spec.model_dump() == before
 
 
-def test_missing_override_preserves_targets():
-    target = CouplingTargets([("0", "1")])
+def test_missing_override_preserves_the_spec():
+    spec = _spec([CR])
 
-    assert override_run(target, _spec([CR]), None) is target
+    assert override_run(spec, None) is spec
 
 
 @pytest.mark.parametrize(
@@ -146,7 +150,7 @@ def test_missing_override_preserves_targets():
 )
 def test_coupling_override_needs_a_two_qubit_step(step):
     with pytest.raises(ValueError, match="a TwoQubit step"):
-        override_run(CouplingTargets([("0", "1")]), _spec([step]), SELECTED)
+        override_run(_spec([step]), SELECTED)
 
 
 @pytest.mark.parametrize(
@@ -167,7 +171,7 @@ def test_coupling_override_needs_a_two_qubit_step(step):
 )
 def test_an_override_rejects_manual_steps(step, name):
     with pytest.raises(ValueError, match=f"Manual steps: {name}"):
-        override_run(CouplingTargets([("0", "1")]), _spec([step, CR | {"step_id": "cr"}]), SELECTED)
+        override_run(_spec([step, CR | {"step_id": "cr"}]), SELECTED)
 
 
 def test_invalid_overrides_stop_the_run_before_a_session_exists(monkeypatch):
@@ -192,7 +196,12 @@ def test_invalid_overrides_stop_the_run_before_a_session_exists(monkeypatch):
         ),
         pytest.raises(ValueError, match="CouplingTargets"),
     ):
-        runs.run_spec_calibration_with_runtime(settings, _spec([CR]), QubitTargets(["0", "1"]))
+        runs.run_spec_calibration_with_runtime(
+            settings,
+            CalibrationSpec.model_validate(
+                {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": [CR]}
+            ),
+        )
 
     created.assert_not_called()
 
@@ -203,7 +212,7 @@ def test_selected_pairs_reach_the_pipeline_as_targets(monkeypatch):
     context = SimpleNamespace(
         flow_run=SimpleNamespace(context={TARGET_CONTEXT_KEY: SELECTED.model_dump()})
     )
-    run_spec_steps = MagicMock(return_value={})
+    run_spec_steps = MagicMock()
     monkeypatch.setattr(
         "qdash.workflow.service.spec_runner.run_spec_steps",
         run_spec_steps,
@@ -216,12 +225,7 @@ def test_selected_pairs_reach_the_pipeline_as_targets(monkeypatch):
         sys.modules,
         {"prefect.context": SimpleNamespace(FlowRunContext=SimpleNamespace(get=lambda: context))},
     ):
-        runs.run_spec_calibration_with_runtime(settings, spec, CouplingTargets([("0", "1")]))
+        runs.run_spec_calibration_with_runtime(settings, spec)
 
-    run_spec_steps.assert_called_once_with(
-        ANY,
-        spec,
-        CouplingTargets([("63", "85"), ("85", "63"), ("64", "42")]),
-        approved_plan=None,
-        options=None,
-    )
+    selected = _spec([CR], [["63", "85"], ["85", "63"], ["64", "42"]])
+    run_spec_steps.assert_called_once_with(ANY, selected, approved_plan=None, options=None)

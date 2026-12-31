@@ -11,9 +11,9 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 from qdash.datamodel.step_record import TransformStepRecord, step_keys
+from qdash.workflow.service.barriers import FilterByMetric, StepContext
+from qdash.workflow.service.barriers.base import CandidateSnapshot
 from qdash.workflow.service.results import OneQubitResult, QubitCalibData
-from qdash.workflow.service.steps import FilterByMetric, StepContext
-from qdash.workflow.service.steps.base import CandidateSnapshot
 
 
 def test_step_keys_keep_repeated_transforms_apart() -> None:

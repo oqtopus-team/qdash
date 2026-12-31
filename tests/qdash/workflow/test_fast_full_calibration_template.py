@@ -14,9 +14,8 @@ from qdash.datamodel.calibration_spec import (
     TwoQubitStep,
     step_id,
 )
+from qdash.workflow.service.barriers import StepContext
 from qdash.workflow.service.spec_conversion import build_barrier_step
-from qdash.workflow.service.steps import StepContext
-from qdash.workflow.service.targets import MuxTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -38,7 +37,7 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
         mux_ids=[0],
     )
 
-    assert isinstance(result["targets"], MuxTargets)
+    assert result["targets"].kind == "mux_ids"
     assert result["targets"].mux_ids == [0]
 
     steps = result["steps"]
@@ -107,7 +106,7 @@ def test_fast_full_calibration_reconfigures_before_fine_tune(monkeypatch) -> Non
 
 def test_fast_full_calibration_second_configure_keeps_filtered_candidates(monkeypatch) -> None:
     install_fake_session(monkeypatch, fast_full_module, FakeSession)
-    monkeypatch.setattr("qdash.workflow.service.steps.box_setup.get_run_logger", MagicMock)
+    monkeypatch.setattr("qdash.workflow.service.barriers.box_setup.get_run_logger", MagicMock)
 
     result = fast_full_module.fast_full_calibration(username="alice", chip_id="64Q", mux_ids=[0, 1])
     second_configure = result["steps"][3]

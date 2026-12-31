@@ -53,19 +53,14 @@ from qdash.workflow.execution.dask_cluster import persistent_dask_cluster
 from qdash.workflow.planning.task_parameters import normalize_default_run_parameters
 from qdash.workflow.service import runs
 from qdash.workflow.service.context import CalibContext, resolve_calib_context
-from qdash.workflow.service.spec_conversion import (
-    build_targets,
-    spec_of_steps,
-    validated_steps,
-)
-from qdash.workflow.service.targets import Target
+from qdash.workflow.service.spec_conversion import spec_of_steps, validated_steps
 
 if TYPE_CHECKING:
     from qdash.calibration import CalibrationTargets, ExecutionStep
     from qdash.datamodel.calibration_spec import CalibrationSpecStep
 
-    SessionTargets = CalibrationTargets | Target | Mapping[str, Any]
-    """Targets a run accepts: a definition, a spec mapping or a runtime target."""
+    SessionTargets = CalibrationTargets | Mapping[str, Any]
+    """Targets a run accepts: a definition or a spec mapping."""
 
     SessionStep = ExecutionStep | Mapping[str, Any]
     """A step a run accepts: a definition or a spec mapping."""
@@ -230,9 +225,7 @@ class CalibrationSession:
         """
         # Each step is validated once, so an iterator in a spec mapping is read once.
         validated = validated_steps(_step_list(steps))
-        targets_in = _targets_or_rounds(targets, validated)
-        spec = spec_of_steps(targets_in, validated)
-        runtime_targets = targets_in if isinstance(targets_in, Target) else build_targets(spec)
+        spec = spec_of_steps(_targets_or_rounds(targets, validated), validated)
         # The context may have been resolved in another process, such as the parent of a
         # Dask task. Connect before the saved defaults are read, which only warns on failure.
         initialize_repository()
@@ -252,17 +245,15 @@ class CalibrationSession:
         # Every parallel stage, round and CR group of the run shares one Dask cluster
         # instead of starting worker processes for each call.
         with persistent_dask_cluster():
-            results, runtime = runs.run_spec_calibration_with_runtime(
-                settings, spec, runtime_targets
-            )
-        identity = runtime.run_identity
+            outcome = runs.run_spec_calibration_with_runtime(settings, spec)
+        results, identity = outcome.results, outcome.run_identity
         self._calibration_session_id = identity.get(NOTE_SESSION_KEY, self._calibration_session_id)
         self._run_id = identity.get(NOTE_RUN_KEY, self._run_id)
         return CalibrationResult(
             status="completed",
             calibration_session_id=identity.get(NOTE_SESSION_KEY),
             run_id=identity.get(NOTE_RUN_KEY),
-            execution_ids=tuple(runtime.run_execution_ids),
+            execution_ids=outcome.execution_ids,
             candidate_qids=tuple(results.get("candidate_qids") or ()),
             candidate_couplings=tuple(results.get("candidate_couplings") or ()),
             steps=dict(results.get("steps") or {}),

@@ -13,8 +13,8 @@ from qdash.api.lib.flow_metadata import declared_session_name
 from qdash.api.services.flow.validation import validate_flow_code
 from qdash.calibration import BringUp
 from qdash.datamodel.calibration_spec import BringUpStep, step_name
+from qdash.workflow.service.barriers.bringup import BringUp as RuntimeBringUp
 from qdash.workflow.service.spec_conversion import build_barrier_step
-from qdash.workflow.service.steps.bringup import BringUp as RuntimeBringUp
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,

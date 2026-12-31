@@ -6,8 +6,11 @@ import importlib
 
 import pytest
 
-from qdash.datamodel.calibration_spec import OneQubitStep, TwoQubitStep, step_name
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
+from qdash.datamodel.calibration_spec import (
+    OneQubitStep,
+    TwoQubitStep,
+    step_name,
+)
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -51,12 +54,12 @@ def test_coherence_limit_prefers_mux_targets_and_requires_targets() -> None:
         username="alice", chip_id="64Q", mux_ids=[0], exclude_qids=["2"], qids=["8"]
     )
 
-    assert isinstance(result["targets"], MuxTargets)
+    assert result["targets"].kind == "mux_ids"
     assert result["targets"].mux_ids == [0]
     assert result["targets"].exclude_qids == ["2"]
     assert result["steps"][0].execution_mode == "parallel_by_mux"
 
     qubits = coherence_limit_module.coherence_limit(username="alice", chip_id="64Q", qids=["0"])
-    assert isinstance(qubits["targets"], QubitTargets)
+    assert qubits["targets"].kind == "qids"
     with pytest.raises(ValueError, match="mux_ids or qids is required"):
         coherence_limit_module.coherence_limit(username="alice", chip_id="64Q")

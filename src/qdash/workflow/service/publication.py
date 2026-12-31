@@ -38,20 +38,19 @@ class PublicationContext:
     project_id: str
     execution_id: str | None
     push_config: GitHubPushConfig
-    github_integration: GitHubIntegration | None
+    github_integration: GitHubIntegration
 
 
 def push_to_github_if_configured(
-    context: PublicationContext, logger: Any, push_to_github: bool | None
+    context: PublicationContext, logger: Any
 ) -> GitHubPushResultsDict | None:
     """Push results to GitHub if configured."""
     record = context.record
-    should_push = push_to_github if push_to_github is not None else context.push_config.enabled
-    if not should_push:
+    if not context.push_config.enabled:
         return None
 
     push_config = sync_backend_params_before_push(context, logger)
-    if GitHubIntegration.check_credentials() and context.github_integration is not None:
+    if GitHubIntegration.check_credentials():
         try:
             push_results = context.github_integration.push_files(push_config)
             if push_results:

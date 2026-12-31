@@ -9,10 +9,9 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.datamodel.calibration_spec import CalibrationSpec
+from qdash.datamodel.calibration_spec import CalibrationSpec, CalibrationSpecTargets
 from qdash.datamodel.task_call import StepCalls, TaskCall
 from qdash.workflow.execution.barriers.mux_execution import should_skip_task_for_qid
-from qdash.workflow.service.targets import QubitTargets
 
 if TYPE_CHECKING:
     from qdash.workflow.service.runtime import CalibrationRuntime
@@ -101,7 +100,7 @@ def test_runtime_reserves_through_the_wiring_of_its_own_backend(
 
     monkeypatch.setattr(topology_module, "resource_wiring_path", wiring_path)
 
-    _session(_mapping(), backend_name="lab_backend").resource_scope({"qids": ["0"]})
+    _session(_mapping(), backend_name="lab_backend").topology.resource_scope({"qids": ["0"]})
 
     assert requested == [("chip-x", "lab_backend")]
 
@@ -136,7 +135,7 @@ def test_owner_mapping_failure_is_final_for_late_worker_specs() -> None:
         patch("qdash.workflow.service.runtime.WorkerSpec") as worker_spec,
     ):
         # A non-qubex owner tolerates the failure by reserving the whole chip.
-        assert session.resource_scope({"qid": "0"}).exclusive
+        assert session.topology.resource_scope({"qid": "0"}).exclusive
         # The topology is repaired afterwards, but the owner never planned with it.
         with pytest.raises(MuxMappingError, match="Topology unavailable"):
             session.worker_spec()
@@ -193,12 +192,12 @@ def _reserved_session(mapping: MuxMapping) -> tuple[CalibrationRuntime, MagicMoc
     from qdash.common.execution_resources import ExecutionResourceScope
 
     session = _session(mapping, backend_name="qubex")
-    session._reservation.lock_acquired = True
-    session._reservation.reserved_scope = ExecutionResourceScope("chip-x", exclusive=True)
+    session.reservation.lock_acquired = True
+    session.reservation.reserved_scope = ExecutionResourceScope("chip-x", exclusive=True)
     runner = MagicMock()
     runner.run_task.return_value = {"task_id": "t-1"}
     runner.run_task_batch.return_value = {}
-    session._runner = runner
+    session.runner = runner
     return session, runner
 
 
@@ -290,8 +289,10 @@ def test_legacy_unbounded_chip_skips_membership_checks() -> None:
 
 
 def test_qubit_targets_pass_standalone_qubits_to_the_strategy() -> None:
-    from qdash.workflow.service.steps.one_qubit import _execute_scheduled_one_qubit
+    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
+    from qdash.workflow.service.barriers import OneQubit, StepContext
 
+    step = OneQubit(tasks=[TaskCall(name="CheckRabi")], execution_mode="simultaneous_spectroscopy")
     session = cast("CalibrationRuntime", SimpleNamespace(mux_mapping=_mapping()))
     strategy = MagicMock()
     strategy.execute.return_value = {}
@@ -300,12 +301,7 @@ def test_qubit_targets_pass_standalone_qubits_to_the_strategy() -> None:
         "qdash.workflow.execution.barriers.one_qubit_strategy.get_one_qubit_strategy",
         return_value=strategy,
     ):
-        _execute_scheduled_one_qubit(
-            session,
-            qids=["20", "17", "6", "12"],
-            plan=_plan(),
-            execution_mode="parallel_by_mux",
-        )
+        step.execute(session, CalibrationSpecTargets(qids=["20", "17", "6", "12"]), StepContext())
 
     config = strategy.execute.call_args.args[1]
     assert config.mux_ids == [4, 9]
@@ -318,7 +314,7 @@ def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
 
     import yaml
 
-    from qdash.workflow.execution import OneQubitScheduler
+    from qdash.workflow.execution.barriers.one_qubit_layout import OneQubitScheduler
     from qdash.workflow.execution.barriers.one_qubit_strategy import (
         OneQubitConfig,
         OneQubitParallelByMuxStrategy,
@@ -367,7 +363,7 @@ def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
 
 
 def test_configure_all_refuses_to_derive_muxes_from_standalone_qubits() -> None:
-    from qdash.workflow.service.steps.box_setup import ConfigureAll
+    from qdash.workflow.service.barriers.box_setup import ConfigureAll
 
     service = cast(
         "CalibrationRuntime",
@@ -375,21 +371,23 @@ def test_configure_all_refuses_to_derive_muxes_from_standalone_qubits() -> None:
     )
 
     with pytest.raises(ValueError, match=r"standalone qubits \['6'\]"):
-        ConfigureAll()._resolve_mux_ids(service, QubitTargets(["17", "6"]))
-    assert ConfigureAll(mux_ids=[9])._resolve_mux_ids(service, QubitTargets(["6"])) == [9]
+        ConfigureAll()._resolve_mux_ids(service, CalibrationSpecTargets(qids=["17", "6"]))
+    assert ConfigureAll(mux_ids=[9])._resolve_mux_ids(
+        service, CalibrationSpecTargets(qids=["6"])
+    ) == [9]
 
 
 def test_bring_up_refuses_standalone_qubit_targets() -> None:
-    from qdash.workflow.service.steps import StepContext
-    from qdash.workflow.service.steps.bringup import BringUp
+    from qdash.workflow.service.barriers import StepContext
+    from qdash.workflow.service.barriers.bringup import BringUp
 
     service = MagicMock(chip_id="chip-x", mux_mapping=_mapping())
 
     with (
-        patch("qdash.workflow.service.steps.bringup.get_run_logger"),
+        patch("qdash.workflow.service.barriers.bringup.get_run_logger"),
         pytest.raises(ValueError, match="cannot target standalone qubits"),
     ):
-        BringUp().execute(service, QubitTargets(["0", "20"]), StepContext())
+        BringUp().execute(service, CalibrationSpecTargets(qids=["0", "20"]), StepContext())
 
 
 def test_pipeline_plan_reserves_the_chip_for_standalone_targets() -> None:
@@ -402,7 +400,7 @@ def test_pipeline_plan_reserves_the_chip_for_standalone_targets() -> None:
             "steps": [{"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}],
         }
     )
-    planned = plan_run_resources("chip-x", QubitTargets(["6"]), spec, mux_mapping=_no_mux_mapping())
+    planned = plan_run_resources("chip-x", spec, mux_mapping=_no_mux_mapping())
 
     assert planned.exclusive
 

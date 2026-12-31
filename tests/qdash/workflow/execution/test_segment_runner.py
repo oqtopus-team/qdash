@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 from dataclasses import replace
@@ -10,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from typing_extensions import override
 
+from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
 from qdash.datamodel.calibration_spec import CalibrationSpec, TwoQubitStep
 from qdash.plugin_sdk import TopologyView
 from qdash.repository.calibration_state import (
@@ -21,10 +23,8 @@ from qdash.workflow.core import BatchPolicy, HardwareProfile, Scheduler, TaskCal
 from qdash.workflow.core.operation import Batch
 from qdash.workflow.core.scheduler import OpOutcome
 from qdash.workflow.execution import run_segments, run_spec
-from qdash.workflow.execution.segment_runner import (
-    TARGET_PLAN_NOTE_KEY,
-    calibration_state_from_store,
-)
+from qdash.workflow.execution.segment_runner import NOTE_RUNTIME_KEY, TARGET_PLAN_NOTE_KEY
+from qdash.workflow.execution.session import UnconfirmedWorkerError
 from qdash.workflow.planning import plan_from_steps
 from qdash.workflow.planning.graph import (
     BarrierSegment,
@@ -32,6 +32,7 @@ from qdash.workflow.planning.graph import (
     PlanningContext,
     lower_calibration_spec,
 )
+from qdash.workflow.planning.pair_planning import calibration_state_from_store
 
 from ..core.fakes import FREQ, AmplitudeRunner, CheckAmplitude, CheckFreq, FakeBackend
 from ..core.helpers import line_device, op
@@ -52,7 +53,7 @@ from .test_session import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Generator
     from pathlib import Path
 
     from qdash.plugin_sdk import BaseBackend, RunResult
@@ -160,7 +161,30 @@ def lower(
 
 
 def records(segment: CalibrationSegment) -> Any:
-    return execution(f"20261230-{segment.segment_id}")
+    return contextlib.nullcontext(execution(f"20261230-{segment.segment_id}"))
+
+
+class Executions:
+    """Opens each segment's Execution and logs how it closed, with the note it closed with."""
+
+    def __init__(self) -> None:
+        self.log: list[tuple[str, str]] = []
+        self.notes: dict[str, dict[str, Any]] = {}
+
+    @contextlib.contextmanager
+    def __call__(self, segment: CalibrationSegment) -> Generator[Any, None, None]:
+        key = segment.segment_id
+        record = execution(f"20261230-{key}")
+        self.log.append((key, "opened"))
+        try:
+            yield record
+        except BaseException:
+            self.log.append((key, "failed"))
+            raise
+        else:
+            self.log.append((key, "completed"))
+        finally:
+            self.notes[key] = dict(record.state.note.extra)
 
 
 @pytest.mark.parametrize(("cap", "expected"), [(2, 2), (None, 6)], ids=["capped", "uncapped"])
@@ -403,6 +427,71 @@ def test_a_raising_segment_stops_the_run(tmp_path: Path, failing: str) -> None:
     assert running.freshness.invalidated
 
 
+@pytest.mark.parametrize("run", ["segments", "spec"])
+def test_a_segment_completes_inside_its_open_execution(tmp_path: Path, run: str) -> None:
+    running, backend = six_qubit_session(tmp_path)
+    executions = Executions()
+    spec = parse(timed("s", 1))
+
+    def completed(segment: ExecutionSegment, _outcome: SegmentOutcome) -> None:
+        assert isinstance(segment, CalibrationSegment)
+        executions.log.append((segment.segment_id, "recorded"))
+
+    if run == "segments":
+        run_segments(
+            lower(spec, {"s": QUBITS}, backend),
+            running,
+            execution_factory=executions,
+            on_segment_complete=completed,
+        )
+    else:
+        run_spec(
+            spec,
+            running,
+            planning=line_planning(),
+            execution_factory=executions,
+            step_targets={"s": QUBITS},
+            on_segment_complete=completed,
+        )
+
+    assert [event for _, event in executions.log] == ["opened", "recorded", "completed"]
+    note = executions.notes["segment-1"]
+    assert note[NOTE_RUNTIME_KEY]["batches_executed"] >= 1
+    assert UNCONFIRMED_WORKERS_NOTE_KEY not in note
+
+
+@pytest.mark.parametrize("ending", ["returned", "interrupted"])
+def test_workers_never_seen_to_end_are_noted_before_the_execution_closes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, ending: str
+) -> None:
+    running, backend = six_qubit_session(tmp_path)
+    segments = lower(parse(timed("s", 1), {"type": "ConfigureAll"}), {"s": QUBITS}, backend)
+    held = {"batch-1": ("/fences/batch-1", "connection lost")}
+    monkeypatch.setattr(running, "unconfirmed_worker_details", lambda: held)
+    if ending == "interrupted":
+
+        def interrupted(*args: Any, **kwargs: Any) -> Any:
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(running, "run", interrupted)
+    executions, ran = Executions(), []
+    expected = UnconfirmedWorkerError if ending == "returned" else KeyboardInterrupt
+
+    with pytest.raises(expected):
+        run_segments(
+            segments,
+            running,
+            execution_factory=executions,
+            barrier_runner=lambda b: ran.append(b.node.key),
+        )
+
+    assert [event for _, event in executions.log] == ["opened", "failed"]
+    assert executions.notes["segment-1"][UNCONFIRMED_WORKERS_NOTE_KEY] == {
+        "batch-1": {"fence_path": "/fences/batch-1", "reason": "connection lost"}
+    }
+    assert ran == []
+
+
 def test_a_segment_with_ops_left_unrun_is_not_ok(tmp_path: Path) -> None:
     running, backend = six_qubit_session(tmp_path)
     # Qubit 0's drive line was quarantined by an earlier run: its op can never start.
@@ -602,13 +691,12 @@ def test_a_two_qubit_step_after_a_filter_plans_its_couplings_among_the_survivors
 
     def execution_factory(segment: CalibrationSegment) -> Any:
         records[segment.segment_id] = execution(f"20261231-{segment.segment_id}")
-        return records[segment.segment_id]
+        return contextlib.nullcontext(records[segment.segment_id])
 
     result = run_spec(
         spec,
         running,
         planning=planning,
-        task_registry=TASKS,
         execution_factory=execution_factory,
         step_targets={"freq": QUBITS},
         barrier_runner=filtering,
@@ -666,7 +754,6 @@ def test_without_replanning_the_steps_after_a_barrier_keep_the_run_s_candidates(
         spec,
         running,
         planning=line_planning(calibration_state=state),
-        task_registry=TASKS,
         execution_factory=records,
         step_targets={"freq": QUBITS},
         barrier_runner=lambda segment: None,
@@ -695,7 +782,6 @@ def run_filtered(
         spec,
         running,
         planning=line_planning(calibration_state=state),
-        task_registry=TASKS,
         execution_factory=records,
         step_targets={"freq": QUBITS, "after": QUBITS, **(targets or {})},
         barrier_runner=filtering,
@@ -783,13 +869,12 @@ def test_a_failed_frequency_holds_back_the_automatic_two_qubit_step_that_reads_i
 
     def execution_factory(segment: CalibrationSegment) -> Any:
         segments.append(segment)
-        return execution(f"20261231-{segment.segment_id}")
+        return contextlib.nullcontext(execution(f"20261231-{segment.segment_id}"))
 
     result = run_spec(
         spec,
         running,
         planning=line_planning(),
-        task_registry=TASKS,
         execution_factory=execution_factory,
         step_targets={"freq": ["0", "1", "2", "3"], "cr": ["0-1", "2-3"]},
     )
@@ -861,7 +946,6 @@ def test_replan_mutating_later_step_target_assignment_uses_updated_spec(tmp_path
         spec,
         running,
         planning=line_planning(calibration_state=state),
-        task_registry=TASKS,
         execution_factory=records,
         step_targets={"freq": QUBITS, "late": ["0-1", "4-5"]},
         barrier_runner=lambda _segment: None,
@@ -908,7 +992,6 @@ def test_replan_renaming_later_step_id_refuses_changed_segment_instead_of_measur
             spec,
             running,
             planning=line_planning(calibration_state=state),
-            task_registry=TASKS,
             execution_factory=records,
             step_targets={"freq": QUBITS, "late": ["0-1"], "late_renamed": ["4-5"]},
             barrier_runner=lambda _segment: None,
@@ -951,7 +1034,6 @@ def test_replan_introducing_duplicate_step_id_fails_before_measuring_later_step(
             spec,
             running,
             planning=line_planning(calibration_state=state),
-            task_registry=TASKS,
             execution_factory=records,
             step_targets={"freq": QUBITS, "late": ["0-1"]},
             barrier_runner=lambda _segment: None,

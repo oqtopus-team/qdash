@@ -19,9 +19,9 @@ Package map (everything but the names above is worker plumbing, not a public API
     - ``flows/``: the Prefect system flows (a calibration spec, a single task, an agent's
       candidate apply)
     - ``spec_conversion``: definitions to the calibration spec a run executes, the hardware
-      it reserves, and the runtime step of a barrier; ``targets`` resolves targets to qubits
+      it reserves, and the runtime step of a barrier
     - ``runs``: the entry points every calibration goes through; ``spec_runner`` runs a
-      run's spec on the scheduler and its barriers (``steps/``), with ``worker_factory``
+      run's spec on the scheduler and its barriers (``barriers/``), with ``worker_factory``
       building the worker processes' resources and ``results`` the typed results
     - ``runtime``: ``CalibrationRuntime``, which owns one run's Executions, with
       ``execution_lifecycle``, ``reservation``, ``topology`` and ``publication``
@@ -78,12 +78,12 @@ from qdash.workflow.service.context import (
     CalibContextError,
     resolve_calib_context,
 )
-from qdash.workflow.service.execution_id import generate_execution_id
 from qdash.workflow.service.github import (
     ConfigFileType,
     GitHubIntegration,
     GitHubPushConfig,
 )
+from qdash.workflow.service.runtime import generate_execution_id
 
 __all__ = [
     "CalibContext",

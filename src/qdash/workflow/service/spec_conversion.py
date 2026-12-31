@@ -1,5 +1,5 @@
-"""Convert calibration specs and :mod:`qdash.calibration` definitions to runtime objects, and
-plan the hardware reservation of a run's steps.
+"""Convert :mod:`qdash.calibration` definitions to the calibration spec a run executes, and
+read from that spec what the run needs: its qubits, plan, reservation and barrier steps.
 
 Every route into a calibration — the system calibration run flow
 (``flows/calibration_run_flow.py``) and a workflow passing :mod:`qdash.calibration`
@@ -31,6 +31,7 @@ from qdash.common.execution_resources import (
 from qdash.common.mux_mapping import MuxMappingError
 from qdash.datamodel.calibration_spec import (
     HARDWARE_BATCH_MODES,
+    STEP_CATALOG,
     BringUpStep,
     CalibrationSpec,
     CalibrationSpecStep,
@@ -41,12 +42,16 @@ from qdash.datamodel.calibration_spec import (
     GenerateCRScheduleStep,
     OneQubitStep,
     step_calls,
+    step_continue_on_failure,
+    step_id,
     step_manual_rounds,
+    step_name,
 )
 from qdash.datamodel.one_qubit_execution_mode import validate_one_qubit_execution_mode
-from qdash.datamodel.task_call import worker_call
+from qdash.datamodel.task_call import calls_json, plan_digest, worker_call
 from qdash.workflow.backends.adapters import resource_wiring_path
-from qdash.workflow.service.steps import (
+from qdash.workflow.execution.barriers.one_qubit_layout import OneQubitScheduler
+from qdash.workflow.service.barriers import (
     BringUp,
     ConfigureAll,
     FilterByMetric,
@@ -55,17 +60,20 @@ from qdash.workflow.service.steps import (
     OneQubit,
     Step,
 )
-from qdash.workflow.service.targets import CouplingTargets, MuxTargets, QubitTargets, Target
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
+    from qdash.workflow.service.types import (
+        CalibrationPlanDict,
+        PlanContentDict,
+        PlannedStepDict,
+    )
 
 __all__ = [
     "build_barrier_step",
-    "build_target",
-    "build_targets",
+    "calibration_plan",
     "plan_run_resources",
-    "runtime_target",
+    "resolve_target_qids",
     "spec_of_steps",
     "spec_targets",
     "validated_steps",
@@ -76,64 +84,48 @@ _STEP_ADAPTER: TypeAdapter[CalibrationSpecStep] = TypeAdapter(CalibrationSpecSte
 # -- Target conversion ----------------------------------------------------------------
 
 
-def spec_targets(targets: Any) -> CalibrationSpecTargets:
-    """The spec form of ``targets`` (a spec model, definition, mapping, or runtime target).
+def spec_targets(
+    targets: CalibrationSpecTargets | CalibrationTargets | Mapping[str, Any],
+) -> CalibrationSpecTargets:
+    """The spec form of ``targets`` (a spec model, a definition or a spec mapping).
 
     Raises:
-        TypeError: ``targets`` is not a target definition, spec mapping, or runtime target.
-        ValueError: ``targets`` is a runtime target with no spec form (only qubit, MUX,
-            and coupling targets have one).
+        TypeError: ``targets`` is none of them.
     """
     if isinstance(targets, CalibrationSpecTargets):
         return targets
     if isinstance(targets, CalibrationTargets | Mapping):
         return CalibrationSpecTargets.model_validate(targets_spec(targets))
-    if isinstance(targets, Target):
-        if isinstance(targets, CouplingTargets):
-            return CalibrationSpecTargets(pairs=[[c, t] for c, t in targets.pairs])
-        if isinstance(targets, MuxTargets):
-            return CalibrationSpecTargets(
-                mux_ids=list(targets.mux_ids), exclude_qids=list(targets.exclude_qids)
-            )
-        if isinstance(targets, QubitTargets):
-            return CalibrationSpecTargets(qids=list(targets.qids))
-        msg = f"A calibration runs on qubit, MUX or coupling targets, not {type(targets).__name__}"
-        raise ValueError(msg)
     raise TypeError(
         "targets must be QubitTargets, MuxTargets or CouplingTargets from qdash.calibration, "
         f"got {type(targets).__name__}"
     )
 
 
-def build_target(targets: CalibrationSpecTargets) -> Target:
-    """The runtime Target of a spec's ``targets``; pairs keep their direction."""
-    if targets.mux_ids is not None and len(targets.mux_ids) > 0:
-        return MuxTargets(mux_ids=list(targets.mux_ids), exclude_qids=list(targets.exclude_qids))
-    if targets.pairs is not None and len(targets.pairs) > 0:
-        return CouplingTargets(pairs=[(control, target) for control, target in targets.pairs])
-    # the spec validator guarantees exactly one kind
-    if targets.qids is None:
-        raise RuntimeError("targets.qids is not set")
-    return QubitTargets(qids=list(targets.qids))
+def resolve_target_qids(
+    targets: CalibrationSpecTargets,
+    chip_id: str,
+    *,
+    mux_mapping: MuxMapping | None = None,
+    backend_name: str | None = None,
+) -> list[str]:
+    """The qubits ``targets`` name on the chip.
 
+    MUXes resolve through ``mux_mapping`` (without one, by the legacy convention: MUX N is
+    qubits 4N..4N+3) and the wiring file of ``backend_name`` (the default backend's if
+    None), less ``exclude_qids``.
 
-def build_targets(spec: CalibrationSpec) -> Target:
-    """The Target the spec starts from."""
-    return build_target(spec.targets)
-
-
-def runtime_target(targets: Any) -> Target:
-    """The runtime target of a definition, spec model/mapping, or a runtime target as it is."""
-    if isinstance(targets, Target):
-        return targets
-    if isinstance(targets, CalibrationSpecTargets):
-        return build_target(targets)
-    if isinstance(targets, CalibrationTargets | Mapping):
-        return build_target(CalibrationSpecTargets.model_validate(targets_spec(targets)))
-    raise TypeError(
-        "targets must be QubitTargets, MuxTargets or CouplingTargets from qdash.calibration, "
-        f"got {type(targets).__name__}"
-    )
+    Raises:
+        MuxMappingError: A MUX of a chip with a topology has no wiring.
+    """
+    if targets.kind == "mux_ids":
+        schedule = OneQubitScheduler(
+            chip_id=chip_id, mux_mapping=mux_mapping, backend_name=backend_name
+        ).generate_from_mux(
+            mux_ids=list(targets.mux_ids or []), exclude_qids=list(targets.exclude_qids)
+        )
+        return sorted({qid for stage in schedule.stages for qid in stage.qids})
+    return targets.pair_qids() if targets.kind == "pairs" else list(targets.qids or [])
 
 
 # -- Step and spec conversion ---------------------------------------------------------
@@ -244,15 +236,15 @@ def _validated_step(step: Any, index: int) -> CalibrationSpecStep:
     return _spec_step(step, index)
 
 
-def spec_of_steps(targets: Any, steps: Sequence[CalibrationSpecStep]) -> CalibrationSpec:
+def spec_of_steps(
+    targets: CalibrationSpecTargets | CalibrationTargets | Mapping[str, Any],
+    steps: Sequence[CalibrationSpecStep],
+) -> CalibrationSpec:
     """The calibration spec of :func:`validated_steps` on ``targets``, as planning lowers it.
-
-    Resolves ``targets`` directly to :class:`CalibrationSpecTargets` without round-tripping
-    through a runtime :class:`Target`.
 
     Raises:
         TypeError: ``targets`` is not a recognized target type.
-        ValueError: The targets have no spec form, or the step chain is invalid.
+        ValueError: The targets or the step chain are invalid.
     """
     return CalibrationSpec.model_validate(
         {
@@ -263,20 +255,67 @@ def spec_of_steps(targets: Any, steps: Sequence[CalibrationSpecStep]) -> Calibra
     )
 
 
+# -- Recorded plan --------------------------------------------------------------------
+
+
+def calibration_plan(
+    spec: CalibrationSpec,
+    *,
+    task_parameters: dict[str, dict[str, Any]],
+    default_run_parameters: dict[str, Any],
+) -> CalibrationPlanDict:
+    """The validated plan recorded in every step Execution's note.
+
+    Lists each step's step_id and its resolved calls together with the
+    workflow's per-task defaults and shared run defaults, and a digest of all
+    of it that identifies this plan version on every task result
+    (``invocation.plan_digest``). Each task result's own run and input
+    parameter snapshots stay the record of what actually ran; the plan alone
+    does not recreate hardware or calibration state.
+    """
+    planned: list[PlannedStepDict] = []
+    for index, step in enumerate(spec.steps, start=1):
+        entry: PlannedStepDict = {
+            "index": index,
+            "name": step_name(step),
+            "type": step.type,
+            "kind": STEP_CATALOG[step.type].kind,
+        }
+        own_id = step_id(step)
+        if own_id is not None:
+            entry["step_id"] = own_id
+            entry["continue_on_failure"] = step_continue_on_failure(step)
+            entry["calls"] = calls_json(step_calls(step))
+        else:
+            reference = {
+                key: getattr(step, key)
+                for key in ("step", "call_id", "metric", "threshold")
+                if getattr(step, key, None) is not None
+            }
+            if reference:
+                entry["reference"] = reference
+        planned.append(entry)
+    plan: PlanContentDict = {
+        "steps": planned,
+        "task_parameters": task_parameters,
+        "default_run_parameters": default_run_parameters,
+    }
+    return {"digest": plan_digest(plan), **plan}
+
+
 # -- Hardware resource reservation planning -------------------------------------------
 
 
 def plan_run_resources(
     chip_id: str,
-    targets: Target,
     spec: CalibrationSpec,
     *,
     mux_mapping: MuxMapping | None = None,
     backend_name: str | None = None,
 ) -> ExecutionResourceScope:
-    """The hardware a run of ``spec`` on ``targets`` reserves for all of its steps.
+    """The hardware a run of ``spec`` reserves for all of its steps.
 
-    The run's targets, plus what a step names itself: the MUXes of a ``ConfigureAll`` and
+    The spec's targets, plus what a step names itself: the MUXes of a ``ConfigureAll`` and
     the qubits of manual rounds. Every other step runs on the run's targets or fewer.
 
     ``mux_mapping`` is the chip's MUX membership; without it the legacy
@@ -292,7 +331,9 @@ def plan_run_resources(
         )
 
     try:
-        qids = targets.to_qids(chip_id, mux_mapping=mux_mapping, backend_name=backend_name)
+        qids = resolve_target_qids(
+            spec.targets, chip_id, mux_mapping=mux_mapping, backend_name=backend_name
+        )
     except MuxMappingError:
         return ExecutionResourceScope(chip_id, exclusive=True)
     scope = scope_of({"qids": qids})

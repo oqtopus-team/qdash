@@ -13,7 +13,7 @@ from qdash.api.services.flow.target_defaults import flow_parameter_names, resolv
 from qdash.datamodel.flow_targets import FlowTargetOverride
 from qdash.workflow.service.calibration_flow import SESSION_NAME_ATTRIBUTE
 from qdash.workflow.service.flow_targets import override_target
-from qdash.workflow.service.spec_conversion import runtime_target
+from qdash.workflow.service.spec_conversion import spec_targets
 from qdash_tergite_emulator.manifest import FLOW_TEMPLATES_DIR
 
 template = importlib.import_module("qdash_tergite_emulator.templates.tergite_emulator")
@@ -152,5 +152,5 @@ def test_template_targets_match_an_execution_override(override: FlowTargetOverri
 
     result = run_flow(username="alice", **parameters)
 
-    targets = runtime_target(result["targets"])
+    targets = spec_targets(result["targets"])
     assert targets == override_target(targets, override)

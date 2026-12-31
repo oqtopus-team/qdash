@@ -28,7 +28,6 @@ from qdash.workflow.execution import ExecutionConfig, ExecutionRunner
 from qdash.workflow.execution.record import ExecutionRecord
 from qdash.workflow.service import lifecycle, runtime
 from qdash.workflow.service.context import CalibContextResolver
-from qdash.workflow.service.targets import MuxTargets
 from qdash.workflow.user_flow_storage import pull_user_flow
 from tests.qdash.workflow.context_helpers import granted_context
 
@@ -347,10 +346,6 @@ def _resolve_default_project() -> None:
     CalibContextResolver().resolve("alice", "chip-1")
 
 
-def _resolve_mux_couplings() -> None:
-    MuxTargets([0]).to_coupling_ids("chip-1", project_id="project-1")
-
-
 def _run_session() -> None:
     CalibrationSession.from_context(granted_context()).run(
         targets=QubitTargets(["0"]),
@@ -388,7 +383,6 @@ def _pull_saved_flow() -> None:
         _resolve_context,
         _resolve_context_directly,
         _resolve_default_project,
-        _resolve_mux_couplings,
         _run_session,
         _borrow_worker_session,
         _initialize_runner,

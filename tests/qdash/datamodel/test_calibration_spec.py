@@ -15,6 +15,7 @@ from qdash.datamodel.calibration_spec import (
     STEP_CATALOG,
     BringUpStep,
     CalibrationSpec,
+    CalibrationSpecTargets,
     OneQubitStep,
     TwoQubitStep,
     UnsupportedCalibrationSpecError,
@@ -786,3 +787,34 @@ def test_configure_all_mux_ids_settings_warn_that_the_step_replaces_them() -> No
     warned = dict(calibration_spec_warnings(parsed))
     assert "replaces this value" in warned["steps[0].call.run.mux_ids"]
     assert "replaces this value" in warned["task_parameters.ConfigureAll.run.mux_ids"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "kind", "canonical"),
+    [
+        ({"qids": ["1", "0"], "mux_ids": [], "pairs": []}, "qids", {"qids": ["1", "0"]}),
+        (
+            {"mux_ids": [2, 0], "exclude_qids": ["8", "1"], "qids": []},
+            "mux_ids",
+            {"mux_ids": [2, 0], "exclude_qids": ["8", "1"]},
+        ),
+        ({"mux_ids": [0]}, "mux_ids", {"mux_ids": [0], "exclude_qids": []}),
+        ({"pairs": [("1", "0"), ["4", "5"]]}, "pairs", {"pairs": [["1", "0"], ["4", "5"]]}),
+    ],
+)
+def test_targets_have_one_canonical_form_of_the_kind_in_use(
+    raw: dict[str, Any], kind: str, canonical: dict[str, Any]
+) -> None:
+    targets = CalibrationSpecTargets.model_validate(raw)
+
+    assert targets.kind == kind
+    assert targets.canonical_dict() == canonical
+    assert CalibrationSpecTargets.model_validate(canonical).canonical_dict() == canonical
+
+
+def test_target_pairs_keep_their_order_and_direction() -> None:
+    targets = CalibrationSpecTargets(pairs=[["4", "5"], ["1", "0"]])
+
+    assert targets.directed_pairs() == [("4", "5"), ("1", "0")]
+    assert targets.pair_qids() == ["0", "1", "4", "5"]
+    assert CalibrationSpecTargets(qids=["0"]).directed_pairs() == []

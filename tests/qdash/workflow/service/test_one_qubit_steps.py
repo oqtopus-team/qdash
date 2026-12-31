@@ -5,7 +5,7 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service.steps.one_qubit import OneQubit
+from qdash.workflow.service.barriers.one_qubit import OneQubit
 
 if TYPE_CHECKING:
     from qdash.workflow.service.results import OneQubitResult
@@ -13,8 +13,8 @@ if TYPE_CHECKING:
 
 
 def test_hardware_mode_qubit_targets_use_scheduled_strategy(monkeypatch) -> None:
-    from qdash.workflow.service.steps import StepContext
-    from qdash.workflow.service.targets import QubitTargets
+    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
+    from qdash.workflow.service.barriers import StepContext
 
     calls = []
 
@@ -47,7 +47,9 @@ def test_hardware_mode_qubit_targets_use_scheduled_strategy(monkeypatch) -> None
         continue_on_failure=True,
     )
 
-    step.execute(cast("CalibrationRuntime", session), QubitTargets(["1", "4"]), StepContext())
+    step.execute(
+        cast("CalibrationRuntime", session), CalibrationSpecTargets(qids=["1", "4"]), StepContext()
+    )
 
     assert len(calls) == 1
     assert calls[0].mux_ids == [0, 1]
@@ -58,8 +60,8 @@ def test_hardware_mode_qubit_targets_use_scheduled_strategy(monkeypatch) -> None
 
 
 def test_hardware_mode_qubit_targets_keep_their_order(monkeypatch) -> None:
-    from qdash.workflow.service.steps import StepContext
-    from qdash.workflow.service.targets import QubitTargets
+    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
+    from qdash.workflow.service.barriers import StepContext
 
     calls = []
 
@@ -87,7 +89,9 @@ def test_hardware_mode_qubit_targets_keep_their_order(monkeypatch) -> None:
     )
     step = OneQubit(execution_mode="simultaneous_spectroscopy", tasks=[TaskCall(name="CheckRabi")])
 
-    step.execute(cast("CalibrationRuntime", session), QubitTargets(["2", "5"]), StepContext())
+    step.execute(
+        cast("CalibrationRuntime", session), CalibrationSpecTargets(qids=["2", "5"]), StepContext()
+    )
 
     assert len(calls) == 1
     assert calls[0].mux_ids == [0, 1]
@@ -99,9 +103,9 @@ def test_hardware_mode_qubit_targets_keep_their_order(monkeypatch) -> None:
 def test_a_hardware_mode_step_runs_on_the_filtered_candidates(monkeypatch, successful_qids) -> None:
     from unittest.mock import MagicMock
 
+    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
+    from qdash.workflow.service.barriers import FilterByStatus, StepContext
     from qdash.workflow.service.results import OneQubitResult, QubitCalibData
-    from qdash.workflow.service.steps import FilterByStatus, StepContext
-    from qdash.workflow.service.targets import QubitTargets
 
     coarse_result = OneQubitResult(step_id="one_qubit_check")
     for qid in ["0", "1"]:
@@ -111,7 +115,7 @@ def test_a_hardware_mode_step_runs_on_the_filtered_candidates(monkeypatch, succe
     ctx = StepContext(candidate_qids=["0", "1"])
     ctx.record_step_result("one_qubit_check", coarse_result)
     session = cast("CalibrationRuntime", SimpleNamespace(chip_id="64Q"))
-    targets = QubitTargets(["0", "1"])
+    targets = CalibrationSpecTargets(qids=["0", "1"])
     # Without step, the filter reads the latest one-qubit result.
     ctx = FilterByStatus().execute(session, targets, ctx)
     execute = MagicMock(return_value={})
@@ -134,40 +138,6 @@ def test_a_hardware_mode_step_runs_on_the_filtered_candidates(monkeypatch, succe
     assert isinstance(result, OneQubitResult)
     assert result.qubits == {}
     assert ctx.get_latest_one_qubit_result() is result
-
-
-@pytest.mark.parametrize(
-    "step_factory",
-    [
-        lambda: OneQubit(step_id="custom", tasks=[TaskCall(name="CheckRabi")]),
-        lambda: OneQubit(tasks=[TaskCall(name="CheckRabi")]),
-        lambda: OneQubit(execution_mode="sequential", tasks=[TaskCall(name="CheckRabi")]),
-    ],
-)
-def test_one_qubit_steps_schedule_explicit_qids_with_their_mode(monkeypatch, step_factory) -> None:
-    calls = []
-
-    def scheduled(session, **kwargs):
-        calls.append(kwargs)
-        return {}
-
-    monkeypatch.setattr(
-        "qdash.workflow.service.steps.one_qubit._execute_scheduled_one_qubit", scheduled
-    )
-    step = step_factory()
-    session = cast("CalibrationRuntime", SimpleNamespace(chip_id="64Qv3"))
-    plan = object()
-
-    step._execute_scheduled(session, ["1", "4"], plan)
-
-    assert calls == [
-        {
-            "qids": ["1", "4"],
-            "plan": plan,
-            "execution_mode": step.execution_mode,
-            "max_parallel_workers": None,
-        }
-    ]
 
 
 def _x90_result(step_id: str, fidelities: dict[str, float]) -> "OneQubitResult":
@@ -198,9 +168,9 @@ def _x90_result(step_id: str, fidelities: dict[str, float]) -> "OneQubitResult":
 def test_filter_without_step_reads_the_latest_one_qubit_or_bringup_result(
     order: tuple[str, str], kept: list[str], kind: str
 ) -> None:
-    from qdash.workflow.service.steps import FilterByMetric, FilterByStatus, StepContext
-    from qdash.workflow.service.steps.base import CandidateSnapshot
-    from qdash.workflow.service.targets import QubitTargets
+    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
+    from qdash.workflow.service.barriers import FilterByMetric, FilterByStatus, StepContext
+    from qdash.workflow.service.barriers.base import CandidateSnapshot
 
     results = {
         "one_qubit": _x90_result("one_qubit", {"0": 0.99, "1": 0.95, "2": 0.4}),
@@ -221,7 +191,7 @@ def test_filter_without_step_reads_the_latest_one_qubit_or_bringup_result(
     )
     before = CandidateSnapshot.of(ctx)
 
-    ctx = step.execute(session, QubitTargets(["0", "1", "2"]), ctx)
+    ctx = step.execute(session, CalibrationSpecTargets(qids=["0", "1", "2"]), ctx)
 
     assert ctx.candidate_qids == kept
     assert step.result_record(before, ctx).source_step == order[-1]

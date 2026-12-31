@@ -28,12 +28,12 @@ from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
 from qdash.repository.inmemory.execution import InMemoryExecutionRepository
 from qdash.repository.inmemory.task_result_history import InMemoryTaskResultHistoryRepository
 from qdash.workflow.core import TaskCall
-from qdash.workflow.execution.record.record import ExecutionRecord
-from qdash.workflow.execution.scheduler.one_qubit.plugins import (
+from qdash.workflow.execution.barriers.one_qubit_layout.plugins import (
     CheckerboardOrderingStrategy,
     DefaultOrderingStrategy,
     OrderingContext,
 )
+from qdash.workflow.execution.record.record import ExecutionRecord
 from qdash.workflow.execution.session import ExecutionSession
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.planning import StepPlanInput, plan_from_steps

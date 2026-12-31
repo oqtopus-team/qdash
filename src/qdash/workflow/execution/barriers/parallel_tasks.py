@@ -29,13 +29,13 @@ from prefect import get_run_logger, task
 # Runtime imports: Prefect resolves the annotations of the flows defined here.
 from qdash.datamodel.task_call import StepCalls  # noqa: TC001
 from qdash.workflow.execution import execution_fence
-from qdash.workflow.execution.barriers.call_results import chunk_failure_results
 from qdash.workflow.execution.barriers.mux_execution import (
     execute_mux_chunk_with_session,
     execute_mux_qubits_with_session,
     execute_single_qubit_with_session,
 )
 from qdash.workflow.execution.barriers.step_runtime import WorkerSessionOpener  # noqa: TC001
+from qdash.workflow.execution.call_results import chunk_failure_results
 from qdash.workflow.execution.call_types import TargetCallSummaryDict, TargetResultsMap  # noqa: TC001
 from qdash.workflow.execution.dask_cluster import (
     ensure_prefect_logging,

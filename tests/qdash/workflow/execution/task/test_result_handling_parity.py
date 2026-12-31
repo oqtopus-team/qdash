@@ -337,7 +337,7 @@ def _fail_history_for(harness: _Harness, qid: str, *, terminal_only: bool = True
 class _CleanupSpy:
     """Record each execution update and whether a history write had failed before it.
 
-    Chip history is snapshotted once per execution by ``finish_calibration``, never
+    Chip history is snapshotted once per execution when it completes, never
     per task, so the snapshot repository must stay untouched.
     """
 

@@ -17,36 +17,36 @@ selection or ordering as ``TargetPlanner`` plugins.
 """
 
 # Base classes
-from qdash.workflow.service.steps.base import (
+from qdash.workflow.service.barriers.base import (
     CalibrationStep,
     Step,
     TransformStep,
 )
 
 # Box setup steps
-from qdash.workflow.service.steps.box_setup import (
+from qdash.workflow.service.barriers.box_setup import (
     ConfigureAll,
 )
 
 # MUX-level bring-up steps
-from qdash.workflow.service.steps.bringup import (
+from qdash.workflow.service.barriers.bringup import (
     BringUp,
 )
 
 # Context the steps of a run share
-from qdash.workflow.service.steps.context import StepContext
+from qdash.workflow.service.barriers.context import StepContext
+
+# CR schedule step
+from qdash.workflow.service.barriers.cr_schedule import GenerateCRSchedule
 
 # Filter steps
-from qdash.workflow.service.steps.filters import (
+from qdash.workflow.service.barriers.filters import (
     FilterByMetric,
     FilterByStatus,
 )
 
 # 1-Qubit steps
-from qdash.workflow.service.steps.one_qubit import OneQubit
-
-# CR schedule step
-from qdash.workflow.service.steps.two_qubit import GenerateCRSchedule
+from qdash.workflow.service.barriers.one_qubit import OneQubit
 
 __all__ = [
     # MUX-level bring-up steps

@@ -126,7 +126,7 @@ either overrides `call.run.mux_ids`. Define per-task settings on each `TaskCall`
 ### Default task lists
 
 Only `BringUp` has a default task list: `BRINGUP_TASKS`, defined in
-`qdash.datamodel.calibration_spec` and re-exported by `qdash.workflow.service.tasks`. It runs
+`qdash.datamodel.calibration_spec`. It runs
 resonator and qubit spectroscopy, control amplitude, and adaptive chevron. `OneQubit` and
 `TwoQubit` have no default; list the calls each one runs in its `tasks`. The catalog lists the
 tasks a chip supports.
@@ -231,6 +231,6 @@ task list. Existing history is not backfilled.
 ## Where the pieces live
 
 Spec models, catalog, and validation live under `src/qdash/datamodel/calibration_spec/` (with
-shared calls in `src/qdash/datamodel/task_call.py`); worker execution and steps live in
-`src/qdash/workflow/service/flows/calibration_run_flow.py` and `src/qdash/workflow/service/steps/`. Run
+shared calls in `src/qdash/datamodel/task_call.py`); worker execution and barrier steps live in
+`src/qdash/workflow/service/flows/calibration_run_flow.py` and `src/qdash/workflow/service/barriers/`. Run
 `mise exec -- ./scripts/ci.sh test-api` and `mise exec -- ./scripts/ci.sh test-workflow` after changes.

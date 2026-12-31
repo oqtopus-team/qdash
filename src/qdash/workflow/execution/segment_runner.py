@@ -14,17 +14,24 @@ each barrier (a filter that dropped qubits, a ConfigureAll) it plans every later
 what the run knows now (``replan`` gives the new :class:`PlanningContext`), so a two-qubit
 step after a filter plans its couplings among the qubits that survived. The plan each step
 ran with is recorded in its execution's note under ``target_plan``.
+
+A calibration segment runs inside the Execution ``execution_factory`` opens for it, which
+closes as the segment ends: completed, or as an error ended it. How the segment ran is
+recorded there under ``runtime``, and any worker process never seen to end before the
+Execution closes.
 """
 
 from __future__ import annotations
 
+import contextlib
+import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Final, Literal
 
+from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
 from qdash.plugin_sdk import TargetPlan
-from qdash.repository.calibration_state import CalibrationTarget
-from qdash.workflow.core import TargetId
 from qdash.workflow.core.operation import check_limit
+from qdash.workflow.execution.freshness import UnconfirmedWorkerError
 from qdash.workflow.planning.graph import (
     BarrierSegment,
     CalibrationSegment,
@@ -35,27 +42,39 @@ from qdash.workflow.planning.graph import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Generator, Mapping, Sequence
+    from contextlib import AbstractContextManager
 
     from qdash.datamodel.calibration_spec import CalibrationSpec, LogicalWorkflowGraph
-    from qdash.plugin_sdk import BaseBackend, BaseTask
-    from qdash.repository.calibration_state import RevisionedCalibrationStateStore
     from qdash.workflow.execution.record.record import ExecutionRecord
     from qdash.workflow.execution.session import ExecutionSession, RunSummary
     from qdash.workflow.planning.graph import BarrierReason, ExecutionSegment, PlanningContext
 
 __all__ = [
+    "NOTE_RUNTIME_KEY",
     "TARGET_PLAN_NOTE_KEY",
     "SegmentOutcome",
     "SegmentRunResult",
     "SpecRunResult",
-    "calibration_state_from_store",
     "run_segments",
     "run_spec",
 ]
 
 TARGET_PLAN_NOTE_KEY: Final = "target_plan"
 """Execution note key under which each step's target plan is recorded, by step key."""
+
+NOTE_RUNTIME_KEY: Final = "runtime"
+"""Execution note key of how a calibration segment ran (see
+:meth:`~qdash.workflow.execution.session.RunSummary.runtime_note`): its batches, peak
+concurrency, recreated sessions, and worker processes."""
+
+_KEEP_RESERVATION: Final = (
+    "The run keeps its hardware reservation: check that each worker ended (its fence is "
+    "no longer held, or its process is gone), then release the project's execution lock "
+    "(POST /admin/execution-locks/{project_id}/release)"
+)
+
+logger = logging.getLogger(__name__)
 
 # Barriers that may leave the hardware set up otherwise than the session holds it.
 _HARDWARE_BARRIERS: frozenset[str] = frozenset({"explicit", "hardware_mode"})
@@ -106,15 +125,16 @@ def run_segments(
     segments: Sequence[ExecutionSegment],
     session: ExecutionSession,
     *,
-    execution_factory: Callable[[CalibrationSegment], ExecutionRecord],
+    execution_factory: Callable[[CalibrationSegment], AbstractContextManager[ExecutionRecord]],
     barrier_runner: Callable[[BarrierSegment], Any] | None = None,
     on_segment_complete: Callable[[ExecutionSegment, SegmentOutcome], None] | None = None,
     plan_digest: str | None = None,
 ) -> SegmentRunResult:
     """Run ``segments`` in order on ``session``, and report each one's outcome.
 
-    A calibration segment runs its plan on ``session`` with the execution record
-    ``execution_factory`` gives it, at most ``max_concurrency`` ops at once and, for each
+    A calibration segment runs its plan on ``session`` in the Execution
+    ``execution_factory`` opens for it, which stays open until ``on_segment_complete``
+    returned, at most ``max_concurrency`` ops at once and, for each
     step its ``step_caps`` name, at most that step's cap of its ops. A barrier runs
     on ``barrier_runner``; after an ``explicit`` or ``hardware_mode`` one, even one that
     raised, the session's next batch recreates the backend's session. Nothing runs, and no
@@ -124,6 +144,7 @@ def run_segments(
     recorded with each op's planned call on its task result.
 
     Raises:
+        UnconfirmedWorkerError: A worker process of a segment was never seen to end.
         ValueError: Before anything runs: some segment is a barrier and there is no
             ``barrier_runner``, or a calibration segment's ``max_concurrency`` or a step
             cap is not ``None`` or an int of at least 1.
@@ -135,12 +156,45 @@ def run_segments(
     outcomes: list[SegmentOutcome] = []
     for segment in segments:
         if isinstance(segment, CalibrationSegment):
-            record = execution_factory(segment)
-            outcome = _run_calibration(segment, session, record, plan_digest)
+            with _segment_execution(segment, session, execution_factory) as record:
+                outcome = _run_calibration(segment, session, record, plan_digest)
+                _completed(outcomes, segment, outcome, on_segment_complete)
         else:
             outcome = _run_barrier(segment, session, barrier_runner)
-        _completed(outcomes, segment, outcome, on_segment_complete)
+            _completed(outcomes, segment, outcome, on_segment_complete)
     return SegmentRunResult(tuple(outcomes))
+
+
+@contextlib.contextmanager
+def _segment_execution(
+    segment: CalibrationSegment,
+    session: ExecutionSession,
+    execution_factory: Callable[[CalibrationSegment], AbstractContextManager[ExecutionRecord]],
+) -> Generator[ExecutionRecord, None, None]:
+    """``segment``'s Execution, open for the block.
+
+    However the block stops (an error, an interrupt), the workers never seen to end are
+    recorded on the Execution before it closes, so the terminal hooks and reconciliation, in
+    other processes, keep the reservation too.
+    """
+    with execution_factory(segment) as record:
+        try:
+            yield record
+        except BaseException:
+            held = session.unconfirmed_worker_details()
+            if held:
+                try:
+                    record.update_note(
+                        UNCONFIRMED_WORKERS_NOTE_KEY,
+                        {
+                            batch_id: {"fence_path": fence, "reason": reason}
+                            for batch_id, (fence, reason) in sorted(held.items())
+                        },
+                    )
+                except Exception:
+                    # The run still keeps its reservation, and the Execution still closes.
+                    logger.exception("Workers never seen to end were not noted: %s", held)
+            raise
 
 
 def _run_calibration(
@@ -150,7 +204,12 @@ def _run_calibration(
     plan_digest: str | None,
 ) -> SegmentOutcome:
     """Run a calibration segment's plan on ``session``, in ``record``, under its
-    ``max_concurrency`` and step caps."""
+    ``max_concurrency`` and step caps, and note how it ran.
+
+    Raises:
+        UnconfirmedWorkerError: A worker process was never seen to end; it names each
+            batch, its fence and why.
+    """
     summary = session.run(
         segment.plan,
         execution_record=record,
@@ -158,6 +217,14 @@ def _run_calibration(
         plan_digest=plan_digest,
         step_caps=segment.step_caps,
     )
+    held = session.unconfirmed_worker_details()
+    if held:
+        raise UnconfirmedWorkerError(held, action=_KEEP_RESERVATION)
+    try:
+        record.update_note(NOTE_RUNTIME_KEY, summary.runtime_note())
+    except Exception:
+        # The note only describes the run: failing to save it never fails the segment.
+        logger.exception("The runtime note of %s was not saved", record.execution_id)
     steps = tuple(node.key for node in segment.steps)
     return SegmentOutcome(segment.segment_id, "calibration", steps, summary=summary)
 
@@ -194,12 +261,10 @@ def run_spec(
     session: ExecutionSession,
     *,
     planning: PlanningContext,
-    task_registry: Mapping[str, type[BaseTask]],
-    execution_factory: Callable[[CalibrationSegment], ExecutionRecord],
+    execution_factory: Callable[[CalibrationSegment], AbstractContextManager[ExecutionRecord]],
     step_targets: Mapping[str, Sequence[str]] | None = None,
     barrier_runner: Callable[[BarrierSegment], Any] | None = None,
     replan: Callable[[BarrierSegment, Any, PlanningContext], PlanningContext] | None = None,
-    backend: BaseBackend | None = None,
     on_segment_complete: Callable[[ExecutionSegment, SegmentOutcome], None] | None = None,
     plan_digest: str | None = None,
     retarget: Callable[[BarrierSegment, Any], Mapping[str, Sequence[str] | TargetPlan]]
@@ -228,12 +293,14 @@ def run_spec(
     filter dropped.
 
     Raises:
+        UnconfirmedWorkerError: As :func:`run_segments` raises it.
         ValueError: Before anything runs, as :func:`run_segments` refuses its segments or
             as lowering and planning refuse the spec; or later, when planning again is.
         RuntimeError: Planning again changed which segments the spec runs, or workers of
             an interrupted run are still finishing.
     """
-    lowering_backend = backend if backend is not None else session.backend
+    # The one the run starts with: a barrier may replace the session's to change its layout.
+    backend, task_registry = session.backend, session.task_registry
     given = dict(step_targets or {})
     assigned: dict[str, TargetPlan] = {}
     committed: dict[str, TargetPlan] = {}
@@ -258,7 +325,7 @@ def run_spec(
             spec,
             step_targets=given,
             task_registry=task_registry,
-            backend=lowering_backend,
+            backend=backend,
             planning=context,
             plans=plans,
             ran=ran,
@@ -275,14 +342,17 @@ def run_spec(
     while index < len(segments):
         segment = segments[index]
         if isinstance(segment, CalibrationSegment):
-            record = execution_factory(segment)
             chosen = {node.key: plans[node.key] for node in segment.steps if node.key in plans}
-            if chosen:
-                summary_by_step = {key: target_plan_summary(plan) for key, plan in chosen.items()}
-                record.update_note(TARGET_PLAN_NOTE_KEY, summary_by_step)
-            committed.update(chosen)
-            outcome = _run_calibration(segment, session, record, plan_digest)
-            ran.update(outcome.step_ids)
+            with _segment_execution(segment, session, execution_factory) as record:
+                if chosen:
+                    record.update_note(
+                        TARGET_PLAN_NOTE_KEY,
+                        {key: target_plan_summary(plan) for key, plan in chosen.items()},
+                    )
+                committed.update(chosen)
+                outcome = _run_calibration(segment, session, record, plan_digest)
+                ran.update(outcome.step_ids)
+                _completed(outcomes, segment, outcome, on_segment_complete)
         else:
             outcome = _run_barrier(segment, session, barrier_runner)
             ran.add(segment.node.key)
@@ -304,7 +374,7 @@ def run_spec(
             replanned, plans = lower(current, resolved_graph)
             _check_same_segments(segments, replanned)
             segments = replanned
-        _completed(outcomes, segment, outcome, on_segment_complete)
+            _completed(outcomes, segment, outcome, on_segment_complete)
         index += 1
     return SpecRunResult(tuple(outcomes), target_plans=dict(committed))
 
@@ -324,25 +394,6 @@ def _check_same_segments(
 
     if shape(before) != shape(after):
         raise RuntimeError("planning the spec again changed the segments it runs")
-
-
-def calibration_state_from_store(
-    store: RevisionedCalibrationStateStore,
-    *,
-    project_id: str,
-    chip_id: str,
-    targets: Iterable[str],
-) -> dict[str, dict[str, Any]]:
-    """The stored parameters of each of ``targets`` (qubits, or couplings such as ``"0-1"``),
-    as a planner reads them (``{name: {"value": ..., "unit": ...}}``); a target with no
-    record has none."""
-    state: dict[str, dict[str, Any]] = {}
-    for target in targets:
-        kind = "coupling" if TargetId(target).kind == "coupling" else "qubit"
-        stored = store.read_parameters(CalibrationTarget(project_id, chip_id, target, kind))
-        if stored is not None and len(stored) > 0:
-            state[target] = {name: dict(value) for name, value in stored.items()}
-    return state
 
 
 def _run_barrier(

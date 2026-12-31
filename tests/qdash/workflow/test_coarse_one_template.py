@@ -7,7 +7,6 @@ import importlib
 import pytest
 
 from qdash.datamodel.calibration_spec import OneQubitStep
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -55,7 +54,7 @@ def test_coarse_one_configures_before_readout_search_and_calibrates_all_pulses()
 def test_coarse_one_uses_explicit_qubits() -> None:
     result = coarse_one_module.coarse_one(username="alice", chip_id="64Q", qids=["0", "1"])
 
-    assert isinstance(result["targets"], QubitTargets)
+    assert result["targets"].kind == "qids"
     assert result["targets"].qids == ["0", "1"]
 
 
@@ -64,7 +63,7 @@ def test_coarse_one_prefers_mux_targets_and_preserves_exclusions() -> None:
         username="alice", chip_id="64Q", mux_ids=[0, 1], exclude_qids=["2"], qids=["8"]
     )
 
-    assert isinstance(result["targets"], MuxTargets)
+    assert result["targets"].kind == "mux_ids"
     assert result["targets"].mux_ids == [0, 1]
     assert result["targets"].exclude_qids == ["2"]
 

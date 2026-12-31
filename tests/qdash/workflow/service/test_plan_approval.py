@@ -18,7 +18,7 @@ from qdash.datamodel.calibration_plan import (
     review_digest,
     review_steps,
 )
-from qdash.datamodel.calibration_spec import CalibrationSpec
+from qdash.datamodel.calibration_spec import CalibrationSpec, CalibrationSpecTargets
 from qdash.datamodel.task_call import TaskCall, calls_json
 from qdash.workflow.service.flows import calibration_run_flow
 from qdash.workflow.service.plan_approval import (
@@ -27,8 +27,7 @@ from qdash.workflow.service.plan_approval import (
     check_dispatched_plan,
     observed_review_steps,
 )
-from qdash.workflow.service.spec_conversion import build_targets
-from qdash.workflow.service.targets import MuxTargets, QubitTargets, Target
+from qdash.workflow.service.spec_conversion import resolve_target_qids
 from tests.qdash.workflow.service.test_calib_session import (  # noqa: F401 - fixtures
     IncrementingExecutionCounterRepository,
     _session,
@@ -119,7 +118,6 @@ def _approved(spec: CalibrationSpec, qids: list[str]) -> ApprovedCalibrationPlan
 
 def _check(approved: ApprovedCalibrationPlan, spec: CalibrationSpec, **observed: Any) -> None:
     ApprovedPlanCheck(approved)(
-        targets=observed.pop("targets", build_targets(spec)),
         qids=observed.pop("qids", ["0", "1"]),
         spec=spec,
         default_run_parameters=observed.pop("default_run_parameters", {}),
@@ -275,7 +273,7 @@ def _run_flow(monkeypatch: pytest.MonkeyPatch, raw_spec: dict[str, Any], **kwarg
         captured.update(fields)
         return fields
 
-    run = MagicMock(return_value=({}, None))
+    run = MagicMock()
     monkeypatch.setattr(calibration_run_flow, "workflow_settings", settings)
     monkeypatch.setattr(calibration_run_flow, "run_spec_calibration_with_runtime", run)
     body = getattr(calibration_run_flow.calibration_run, "fn", calibration_run_flow.calibration_run)
@@ -399,8 +397,8 @@ def wired_muxes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     "override",
     [
-        MuxTargets(mux_ids=[0, 1], exclude_qids=["4", "5", "6", "7"]),
-        QubitTargets(qids=["0", "1", "2", "3"]),
+        CalibrationSpecTargets(mux_ids=[0, 1], exclude_qids=["4", "5", "6", "7"]),
+        CalibrationSpecTargets(qids=["0", "1", "2", "3"]),
     ],
     ids=["another_mux", "qubits"],
 )
@@ -408,7 +406,7 @@ def wired_muxes(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 def test_other_targets_of_the_same_qubits_are_refused_before_any_reservation(
     run_execution_env: Any,  # noqa: F811
     spec_runs: list[list[str]],
-    override: Target,
+    override: CalibrationSpecTargets,
 ) -> None:
     """A ConfigureAll configures the MUXes its targets name, and a BringUp runs listed qubits
     without its MUX schedule, so the same qubits in another form are another run."""
@@ -422,14 +420,14 @@ def test_other_targets_of_the_same_qubits_are_refused_before_any_reservation(
     )
     check = ApprovedPlanCheck(_approved(spec, qids))
     session = _owner(env)
-    assert override.to_qids("chip-1", mux_mapping=session.mux_mapping) == qids
+    assert resolve_target_qids(override, "chip-1", mux_mapping=session.mux_mapping) == qids
 
     with pytest.raises(PlanApprovalMismatch, match=r"it differs in targets\."):
-        run_spec_steps(session, spec, override, approved_plan=check)
+        run_spec_steps(session, spec.model_copy(update={"targets": override}), approved_plan=check)
     assert env.lock.try_lock_calls == []
     assert spec_runs == []
 
-    run_spec_steps(session, spec, MuxTargets([0]), approved_plan=check)
+    run_spec_steps(session, spec, approved_plan=check)
     assert env.lock.try_lock_calls == ["exec-reserved"]
     assert spec_runs == [qids]
 
@@ -437,14 +435,20 @@ def test_other_targets_of_the_same_qubits_are_refused_before_any_reservation(
 @pytest.mark.parametrize(
     ("targets", "override"),
     [
-        ({"qids": ["0", "1"], "mux_ids": [], "pairs": []}, MuxTargets([0], ["2", "3"])),
-        ({"mux_ids": [0], "qids": [], "pairs": []}, QubitTargets(["0", "1"])),
-        ({"pairs": [["0", "1"]], "qids": [], "mux_ids": []}, QubitTargets(["0", "1"])),
+        (
+            {"qids": ["0", "1"], "mux_ids": [], "pairs": []},
+            CalibrationSpecTargets(mux_ids=[0], exclude_qids=["2", "3"]),
+        ),
+        ({"mux_ids": [0], "qids": [], "pairs": []}, CalibrationSpecTargets(qids=["0", "1"])),
+        (
+            {"pairs": [["0", "1"]], "qids": [], "mux_ids": []},
+            CalibrationSpecTargets(qids=["0", "1"]),
+        ),
     ],
     ids=["qids", "mux_ids", "pairs"],
 )
 def test_unused_empty_target_kinds_are_no_difference(
-    targets: dict[str, Any], override: Target
+    targets: dict[str, Any], override: CalibrationSpecTargets
 ) -> None:
     spec = _spec([{"type": "ConfigureAll"}], targets=targets)
     approved = _approved(spec, ["0", "1"])
@@ -452,7 +456,7 @@ def test_unused_empty_target_kinds_are_no_difference(
 
     _check(approved, spec)
     with pytest.raises(PlanApprovalMismatch, match="targets"):
-        _check(approved, spec, targets=override)
+        _check(approved, spec.model_copy(update={"targets": override}))
 
 
 def test_approved_content_without_targets_is_refused() -> None:

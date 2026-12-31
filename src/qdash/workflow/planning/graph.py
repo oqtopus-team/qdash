@@ -53,6 +53,7 @@ from qdash.plugin_sdk import ExcludedTarget, TargetPlan, TargetPlanRequest
 from qdash.workflow.core import TargetId, TaskCall
 from qdash.workflow.core.plan import resolve_on_failure
 from qdash.workflow.planning.lowering import StepPlanInput, plan_from_steps
+from qdash.workflow.planning.pair_planning import chip_couplings
 from qdash.workflow.planning.task_parameters import (
     normalize_default_run_parameters,
     resolve_task_params,
@@ -742,6 +743,49 @@ def plan_spec_targets(
         plan = run_target_planner(_planner(step, planning), request)
         plans[node.key] = _with_excluded(plan, dropped) if dropped else plan
     return plans
+
+
+def run_step_targets(
+    spec: CalibrationSpec, graph: LogicalWorkflowGraph, planning: PlanningContext
+) -> dict[str, list[str]]:
+    """The targets a run of ``spec`` gives its steps, by step key, before any barrier: a
+    manual step its rounds', a two-qubit step the spec's pairs, or, when only the identity
+    planner would plan it, the chip's couplings among the candidates. Any other step plans
+    among the candidates."""
+    given: dict[str, list[str]] = {}
+    for node, step in zip(graph.nodes, spec.steps, strict=True):
+        manual = step_manual_rounds(step)
+        if manual is not None:
+            # A qubit round names qubits; a pair round names (control, target) pairs.
+            given[node.key] = list(
+                dict.fromkeys(
+                    item if isinstance(item, str) else TargetId.coupling(*item).id
+                    for round_ in manual[1]
+                    for item in round_
+                )
+            )
+            continue
+        if not isinstance(step, TwoQubitStep) or step.targets_from is not None:
+            continue
+        if spec.targets.kind == "pairs":
+            given[node.key] = [
+                TargetId.coupling(control, target).id
+                for control, target in spec.targets.directed_pairs()
+            ]
+        elif (
+            planning.topology is not None
+            and planning.candidate_qids is not None
+            and resolve_step_planner(
+                "two_qubit",
+                step.scheduler,
+                planners=planning.planners,
+                backend=planning.backend,
+            ).name
+            == "identity"
+        ):
+            # The identity planner runs only the targets it is given.
+            given[node.key] = chip_couplings(planning.topology, planning.candidate_qids)
+    return given
 
 
 def _offered(
