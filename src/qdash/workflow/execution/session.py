@@ -318,16 +318,13 @@ class ExecutionSession:
             dict(task_registry) if task_registry is not None else dict(backend_tasks(backend.name))
         )
         self.task_result_provider = task_result_provider
-        self.device = device or device_from_backend(
-            backend, qid_to_mux or {}, couplings=couplings, chip_id=chip_id
-        )
-        # Batches are as large as the backend's BatchCapability allows (each op held to its
-        # own task's and kind's bound); a backend without one runs every op alone. A profile
-        # given here may bound batches further, never beyond what the backend measures.
-        capability = backend.get_capability(BatchCapability)
-        self.profile = (profile or HardwareProfile.from_capability(capability)).bounded_by(
-            capability
-        )
+        # What the caller gave, from which a replaced backend's device and profile follow.
+        self._explicit_device = device
+        self._requested_profile = profile
+        self._qid_to_mux = dict(qid_to_mux or {})
+        self._couplings = tuple(couplings)
+        self.device = self._device_of(backend)
+        self.profile = self._profile_of(backend)
         self.policy: Policy = policy or BatchPolicy()
         self.crosstalk = crosstalk
         self.max_workers = max_workers
@@ -373,6 +370,20 @@ class ExecutionSession:
     @property
     def project_id(self) -> str | None:
         return self._project
+
+    def _device_of(self, backend: BaseBackend) -> Device:
+        """The device given to the session, else the one ``backend``'s wiring describes."""
+        return self._explicit_device or device_from_backend(
+            backend, self._qid_to_mux, couplings=self._couplings, chip_id=self.chip_id
+        )
+
+    def _profile_of(self, backend: BaseBackend) -> HardwareProfile:
+        """The profile of ``backend``'s batches: as large as its BatchCapability allows (each
+        op held to its own task's and kind's bound), and without one every op alone. A profile
+        given to the session may bound them further, never beyond what the backend measures."""
+        capability = backend.get_capability(BatchCapability)
+        profile = self._requested_profile or HardwareProfile.from_capability(capability)
+        return profile.bounded_by(capability)
 
     def now(self) -> float:
         return self._clock() - self._clock0
@@ -582,6 +593,19 @@ class ExecutionSession:
                 raise RuntimeError("abandoned workers from an interrupted run are still finishing")
             if self.holds:
                 raise UnconfirmedWorkerError(self.holds.details())
+
+    def replace_backend(self, backend: BaseBackend) -> None:
+        """Run the next batches on ``backend``: its wiring gives the device, its
+        BatchCapability the batch bounds, and its session is set up before the first one.
+
+        What the runs so far left (the calibration store, task history, quarantine) stays.
+        The caller closes the old backend's session.
+        """
+        # Both are read before anything changes: a backend whose wiring cannot be read leaves
+        # the session as it was.
+        device, profile = self._device_of(backend), self._profile_of(backend)
+        self.backend, self.device, self.profile = backend, device, profile
+        self.invalidate_hardware_session()
 
     def invalidate_hardware_session(self) -> None:
         """Make the next batch recreate the backend's session: the hardware was set up

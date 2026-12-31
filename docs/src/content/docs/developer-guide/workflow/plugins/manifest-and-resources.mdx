@@ -60,10 +60,10 @@ skipped with one logged warning, and the other plugins stay available.
 `config_schema` on the `PluginSpec` is an optional `<module>:<attribute>` reference to a Pydantic
 model, dataclass, or callable that the plugin's `plugins.yaml` `config` is validated into.
 
-A name can have only one plugin: a backend, manifest, or scheduler that two plugins claim fails,
-and a plugin cannot claim a built-in scheduler. A `plugins.yaml` `adapter` and the in-process
-`register_backend()`, `register_backend_manifest()`, `register_scheduler_plugin()`, and
-`register_plugin()` replace a plugin's spec.
+A name can have only one plugin: a backend, manifest, or target planner that two plugins claim
+fails, and a plugin cannot claim the built-in `identity` planner. A `plugins.yaml` `adapter` and
+the in-process `register_backend()`, `register_backend_manifest()`, `register_target_planner()`,
+and `register_plugin()` replace a plugin's spec.
 
 ## Task loading and precedence
 
@@ -199,7 +199,7 @@ it checks each enabled, installed plugin's `config` against the plugin's `config
 QDash never loads the entry point of a disabled plugin; `list` and `doctor` still report it.
 The API and the workflow workers read `plugins.yaml` once per process, and
 `POST /api/admin/config/reload` does not apply it, so restart both after changing it. A
-hook, before-hook, exporter, scheduler, agent tool, or route factory whose constructor takes a
+hook, before-hook, exporter, target planner, agent tool, or route factory whose constructor takes a
 `config` parameter receives the plugin's `config`, validated into `config_schema` when the plugin
 declares one; `${NAME}` in a value reads an environment variable. A backend adapter receives the
 same value as its `plugin_config` keyword argument. A config the schema rejects fails only the

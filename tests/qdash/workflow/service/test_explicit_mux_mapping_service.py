@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 import pytest
 
@@ -55,22 +55,16 @@ def test_mux_task_skip_uses_the_session_mapping() -> None:
         assert not should_skip_task_for_qid("CheckRabi", "17", "qubex", broken)
 
 
-def test_mux_targets_pass_the_mapping_to_the_scheduler() -> None:
+def test_mux_targets_are_the_members_the_mapping_gives() -> None:
     from qdash.workflow.service.spec_conversion import resolve_target_qids
 
-    mapping = _mapping()
-    scheduler = MagicMock()
-    scheduler.generate_from_mux.return_value.stages = [SimpleNamespace(qids=["0", "17", "5", "2"])]
-
-    with patch(
-        "qdash.workflow.service.spec_conversion.OneQubitScheduler", return_value=scheduler
-    ) as scheduler_cls:
+    # A backend that declares no wiring file: the mapping alone names the qubits.
+    with patch("qdash.workflow.planning.wiring.declared_wiring_path", return_value=None):
         qids = resolve_target_qids(
-            CalibrationSpecTargets(mux_ids=[9]), "chip-x", mux_mapping=mapping
+            CalibrationSpecTargets(mux_ids=[9]), "chip-x", mux_mapping=_mapping()
         )
 
     assert qids == ["0", "17", "2", "5"]
-    assert scheduler_cls.call_args.kwargs["mux_mapping"] is mapping
 
 
 def test_configure_all_derives_mux_ids_from_the_mapping() -> None:

@@ -11,15 +11,15 @@ import logging
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from qdash.common.mux_mapping import MuxMappingError, canonical_qid, normalize_qid
+from qdash.common.mux_mapping import MuxMappingError, normalize_qid
 from qdash.workflow.execution.barriers.one_qubit_layout.grouping import (
     build_mux_box_map,
     build_mux_module_map,
-    build_qubit_to_mux_map,
     classify_qubits,
     wiring_ir_mux_box_map,
     wiring_ir_mux_conflicts,
 )
+from qdash.workflow.planning.wiring import build_qubit_to_mux_map, check_muxes_wired
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
@@ -177,19 +177,7 @@ class OneQubitTargetResolver:
                 wiring_ir_mux_conflicts(wiring_ir, muxed_qids, qid_to_mux),
             )
         qid_to_mux = self.qubit_to_mux_map(wiring_config)
-        if not self.mux_mapping.unbounded:
-            # A targeted MUX of the topology without a wiring row has no hardware:
-            # fail instead of silently scheduling none of its qubits. Legacy chips
-            # keep their historical behavior of skipping MUXes outside the wiring.
-            unwired = sorted(
-                {self.mux_mapping.mux_of(qid) for qid in muxed_qids if qid not in qid_to_mux}
-            )
-            if unwired:
-                raise MuxMappingError(
-                    f"MUXes {unwired} of {self.mux_mapping.label()} have no row in the "
-                    f"wiring of chip {self.chip_id}; add them to wiring.yaml or leave them "
-                    "out of the targets"
-                )
+        check_muxes_wired(self.chip_id, muxed_qids, qid_to_mux, self.mux_mapping)
         return MuxResources(wiring_config, self.mux_box_map(wiring_config), qid_to_mux, None)
 
     def prepare(self, qids: list[str]) -> Targets:
@@ -226,44 +214,3 @@ class OneQubitTargetResolver:
             mixed=mixed,
             standalone=standalone_qids,
         )
-
-    def mux_ids_to_qids(
-        self,
-        mux_ids: list[int],
-        exclude_qids: list[str] | None = None,
-        standalone_qids: list[str] | None = None,
-    ) -> list[str]:
-        """Convert MUX IDs to qubit IDs, optionally excluding specified qubits.
-
-        Members come from ``mux_mapping`` in local slot order. A MUX the
-        mapping does not define is an error, never an arithmetic guess.
-        ``standalone_qids`` are appended after the MUX members.
-
-        Raises:
-            ValueError: If no MUX IDs or standalone qubits are provided, a MUX is
-                undefined, a ``standalone_qids`` entry is not standalone, or all
-                qubits are excluded
-        """
-        standalone = [str(qid) for qid in standalone_qids or []]
-        if len(mux_ids) == 0 and not standalone:
-            msg = "No MUX IDs provided"
-            raise ValueError(msg)
-        not_standalone = [qid for qid in standalone if not self.mux_mapping.is_standalone(qid)]
-        if not_standalone:
-            raise MuxMappingError(
-                f"Qubits {not_standalone} are not standalone qubits of the chip topology"
-            )
-        qids = self.mux_mapping.qids_for_muxes(mux_ids)
-        qids += [qid for qid in dict.fromkeys(standalone) if qid not in qids]
-        if exclude_qids is not None and len(exclude_qids) > 0:
-            exclude_set = {canonical_qid(qid) for qid in exclude_qids}
-            original_count = len(qids)
-            qids = [qid for qid in qids if qid not in exclude_set]
-            excluded_count = original_count - len(qids)
-            if excluded_count > 0:
-                logger.info("Excluded %s qubits from %s MUXes", excluded_count, len(mux_ids))
-            if len(qids) == 0:
-                msg = "All qubits were excluded"
-                raise ValueError(msg)
-        logger.info("Converting %s MUX IDs to %s qubit IDs", len(mux_ids), len(qids))
-        return qids

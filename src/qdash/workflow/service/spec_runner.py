@@ -258,6 +258,7 @@ def run_spec_steps(
                 spec,
                 mux_mapping=mux_mapping,
                 backend_name=runtime.backend_name,
+                resolved_qids=qids,
             )
         )
         run_logger.info("Starting calibration run with %s steps", len(spec.steps))
@@ -464,7 +465,7 @@ class _SpecRun:
         runtime, backend, topology = self.runtime, session.backend, self._topology()
         return PlanningContext(
             chip_id=runtime.chip_id,
-            candidate_qids=frozenset(self.qids),
+            candidate_qids=frozenset(self.ctx.candidate_qids),
             topology=topology,
             wiring=load_wiring(backend, runtime.chip_id),
             qid_to_mux=runtime.mux_mapping.muxes_of(topology.qubits),
@@ -494,7 +495,10 @@ class _SpecRun:
         planning: PlanningContext,
     ) -> PlanningContext:
         """What the run knows after a barrier: the candidates it left and the calibration
-        the store holds now."""
+        the store holds now and, once a barrier replaced the backend, the new one's wiring
+        and capabilities."""
+        if session.backend is not planning.backend:
+            return self._planning(session)
         return replace(
             planning,
             candidate_qids=frozenset(self.ctx.candidate_qids),
@@ -617,14 +621,16 @@ class _SpecRun:
         """Measure from now on with backends set up for ``spec``'s settings (a layout a
         ConfigureAll selected): worker processes get a factory of them, which closes their
         old session before opening one; in this process the old backend is disconnected
-        and replaced by one built for them, which the next batch connects (the barrier
-        made it set its session up again)."""
+        and replaced by one built for them, which the next batch connects."""
         factory = RuntimeWorkerFactory.of(spec, self.qids)
+        old_backend = session.backend
+        # First, as it may fail (on the new wiring, say): the workers and the run's teardown
+        # then still have the old backend, connected as it was.
+        session.replace_backend(factory.backend(spec))
         if isinstance(session.batch_executor, DaskBatchExecutor):
             session.batch_executor.worker_factory = factory
         if self.options.in_process:
-            session.backend.disconnect()
-        session.backend = factory.backend(spec)
+            old_backend.disconnect()
 
     # -- Results ----------------------------------------------------------------------
 

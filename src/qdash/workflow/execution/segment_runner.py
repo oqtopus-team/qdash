@@ -299,8 +299,6 @@ def run_spec(
         RuntimeError: Planning again changed which segments the spec runs, or workers of
             an interrupted run are still finishing.
     """
-    # The one the run starts with: a barrier may replace the session's to change its layout.
-    backend, task_registry = session.backend, session.task_registry
     given = dict(step_targets or {})
     assigned: dict[str, TargetPlan] = {}
     committed: dict[str, TargetPlan] = {}
@@ -316,7 +314,7 @@ def run_spec(
             spec,
             planning=context,
             step_targets=given,
-            task_registry=task_registry,
+            task_registry=session.task_registry,
             fixed=committed,
             assigned=assigned,
             graph=current_graph,
@@ -324,8 +322,9 @@ def run_spec(
         lowered = lower_calibration_spec(
             spec,
             step_targets=given,
-            task_registry=task_registry,
-            backend=backend,
+            task_registry=session.task_registry,
+            # Read each time: a barrier may have replaced it to change the layout.
+            backend=session.backend,
             planning=context,
             plans=plans,
             ran=ran,

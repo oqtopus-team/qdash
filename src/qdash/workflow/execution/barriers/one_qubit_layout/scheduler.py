@@ -91,7 +91,7 @@ from qdash.workflow.execution.barriers.one_qubit_layout.types import (
     ParallelBatchScheduleResult,
     ParallelBatchStage,
 )
-from qdash.workflow.planning.wiring import WiringResourceCache
+from qdash.workflow.planning.wiring import WiringResourceCache, expand_mux_targets
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -408,7 +408,7 @@ class OneQubitScheduler:
             # Results in qids: ["0", "1", "3", "4", "6", "7"]
             ```
         """
-        qids = self._targets.mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
+        qids = expand_mux_targets(self.mux_mapping, mux_ids, exclude_qids, standalone_qids)
         return self.generate(qids=qids, ordering_strategy=ordering_strategy)
 
     def generate_parallel_batch(
@@ -480,7 +480,7 @@ class OneQubitScheduler:
         that will run, and calls :meth:`generate_parallel_batch`. A filter that
         leaves no qubit gives a schedule without stages.
         """
-        qids = self._targets.mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
+        qids = expand_mux_targets(self.mux_mapping, mux_ids, exclude_qids, standalone_qids)
         if allowed_qids is not None:
             allowed = set(allowed_qids)
             qids = [qid for qid in qids if qid in allowed]
@@ -606,7 +606,7 @@ class OneQubitScheduler:
             FileNotFoundError: If wiring configuration not found
             ValueError: If no valid MUX IDs provided or all qubits excluded
         """
-        qids = self._targets.mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
+        qids = expand_mux_targets(self.mux_mapping, mux_ids, exclude_qids, standalone_qids)
         return self.generate_rounds(qids=qids, use_checkerboard=use_checkerboard)
 
     def generate_simultaneous_spectroscopy_batches(
@@ -691,5 +691,5 @@ class OneQubitScheduler:
         standalone_qids: list[str] | None = None,
     ) -> MuxBatchScheduleResult:
         """Generate simultaneous spectroscopy MUX-batch schedule from MUX IDs."""
-        qids = self._targets.mux_ids_to_qids(mux_ids, exclude_qids, standalone_qids)
+        qids = expand_mux_targets(self.mux_mapping, mux_ids, exclude_qids, standalone_qids)
         return self.generate_simultaneous_spectroscopy_batches(qids=qids, mode=mode)

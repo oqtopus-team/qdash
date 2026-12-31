@@ -8,13 +8,13 @@ import pytest
 import yaml
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
-from qdash.workflow.execution.barriers.one_qubit_layout.grouping import build_qubit_to_mux_map
 from qdash.workflow.execution.barriers.one_qubit_layout.plugins import (
     CheckerboardOrderingStrategy,
     DefaultOrderingStrategy,
     OrderingContext,
 )
 from qdash.workflow.execution.barriers.one_qubit_layout.scheduler import OneQubitScheduler
+from qdash.workflow.planning.wiring import build_qubit_to_mux_map
 
 if TYPE_CHECKING:
     from pathlib import Path

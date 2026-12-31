@@ -50,7 +50,7 @@ from qdash.datamodel.calibration_spec import (
 from qdash.datamodel.one_qubit_execution_mode import validate_one_qubit_execution_mode
 from qdash.datamodel.task_call import calls_json, plan_digest, worker_call
 from qdash.workflow.backends.adapters import resource_wiring_path
-from qdash.workflow.execution.barriers.one_qubit_layout import OneQubitScheduler
+from qdash.workflow.planning.wiring import resolve_mux_targets
 from qdash.workflow.service.barriers import (
     BringUp,
     ConfigureAll,
@@ -119,12 +119,14 @@ def resolve_target_qids(
         MuxMappingError: A MUX of a chip with a topology has no wiring.
     """
     if targets.kind == "mux_ids":
-        schedule = OneQubitScheduler(
-            chip_id=chip_id, mux_mapping=mux_mapping, backend_name=backend_name
-        ).generate_from_mux(
-            mux_ids=list(targets.mux_ids or []), exclude_qids=list(targets.exclude_qids)
+        found = resolve_mux_targets(
+            chip_id,
+            targets.mux_ids or [],
+            exclude_qids=targets.exclude_qids,
+            mux_mapping=mux_mapping,
+            backend_name=backend_name,
         )
-        return sorted({qid for stage in schedule.stages for qid in stage.qids})
+        return sorted(set(found))
     return targets.pair_qids() if targets.kind == "pairs" else list(targets.qids or [])
 
 
@@ -312,6 +314,7 @@ def plan_run_resources(
     *,
     mux_mapping: MuxMapping | None = None,
     backend_name: str | None = None,
+    resolved_qids: Sequence[str] | None = None,
 ) -> ExecutionResourceScope:
     """The hardware a run of ``spec`` reserves for all of its steps.
 
@@ -321,7 +324,8 @@ def plan_run_resources(
     ``mux_mapping`` is the chip's MUX membership; without it the legacy
     ``qid // 4`` mapping applies. Targets outside the mapping reserve the chip.
     ``backend_name`` selects the wiring file MUX targets resolve through; the
-    default backend if None.
+    default backend if None. ``resolved_qids`` are the targets' qubits when the caller
+    already resolved them (:func:`resolve_target_qids` with the same mapping and backend).
     """
     wiring_path = resource_wiring_path(chip_id, backend_name)
 
@@ -330,13 +334,14 @@ def plan_run_resources(
             chip_id, parameters, wiring_path=wiring_path, mux_mapping=mux_mapping
         )
 
-    try:
-        qids = resolve_target_qids(
-            spec.targets, chip_id, mux_mapping=mux_mapping, backend_name=backend_name
-        )
-    except MuxMappingError:
-        return ExecutionResourceScope(chip_id, exclusive=True)
-    scope = scope_of({"qids": qids})
+    if resolved_qids is None:
+        try:
+            resolved_qids = resolve_target_qids(
+                spec.targets, chip_id, mux_mapping=mux_mapping, backend_name=backend_name
+            )
+        except MuxMappingError:
+            return ExecutionResourceScope(chip_id, exclusive=True)
+    scope = scope_of({"qids": list(resolved_qids)})
     for step in spec.steps:
         if isinstance(step, ConfigureAllStep) and step.mux_ids is not None:
             scope = merge_resource_scopes(scope, scope_of({"mux_ids": step.mux_ids}))

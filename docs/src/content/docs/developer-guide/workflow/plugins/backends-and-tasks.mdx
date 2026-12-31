@@ -117,7 +117,7 @@ backend without a capability gets the behavior in the Default column.
 | `BeforeTaskRunHook.before_task_run(task_name, qid)` | `TaskRunner`, just before a task measures; raising refuses the run | No check |
 | `CalibrationNoteCapability.update_note(..., task=...)` | `ResultSaver`, for accepted and rejected results; initialize any note in `prepare_for_execution` and inspect `task` for task-level opt-out | No calibration note |
 | `SharedResourceCapability.resource_keys`, `mode`, `lock_scope`, `lock_timeout_s`, `cross_process` | `ExecutionRunner`, which logs these fields with the backend name after `connect()` succeeds; the backend acquires and releases the lease itself | No shared resource; nothing is logged |
-| `BatchCapability.max_one_qubit_batch`, `max_two_qubit_batch`, `auto_batch_modes` | `planning/lowering.py`, `execution/session.py`, `execution/batch_runner.py`, and `execution/dask_executor.py`, which clamp every batch to the smaller of `BatchCapability` and the task's `BatchSpec` | Limit of 1 target per call; no automatic batching |
+| `BatchCapability.max_one_qubit_batch`, `max_two_qubit_batch`, `auto_batch_modes` | Workflow lowering and execution, which clamp every batch to the smaller of `BatchCapability` and the task's `BatchSpec` | Limit of 1 target per call; no automatic batching |
 
 `ParameterExportCapability` and `ConfigSyncCapability` are independent: a backend that writes
 parameter files the configuration repository does not track offers only the first.
@@ -215,9 +215,42 @@ falls back to `identity`).
 The retired `OneQubitSchedulerPlugin`, `TwoQubitSchedulerPlugin`, and `SchedulerSpec` contracts
 are no longer supported.
 The planner returns `selected_targets`, `excluded` (`ExcludedTarget`), optional `priorities`,
-and optional `ordering_groups`; hardware exclusion and `max_parallel_ops` remain enforced by
-the workflow `Scheduler`. The `qdash-qubex` plugin registers `qubex-cr`, `qubex-local-slot`, and
+optional `ordering_groups`, and optional `batch_hints` (to group compatible targets into one
+batch, such as by local slot or controller cluster); hardware exclusion, dependencies, and
+batch/concurrency limits remain enforced by the workflow `Scheduler` with its default
+`BatchPolicy`. The `qdash-qubex` plugin registers `qubex-cr`, `qubex-local-slot`, and
 `qubex-checkerboard` this way.
+
+```python title="src/my_lab/schedulers.py"
+from qdash.plugin_sdk import TargetPlan, TargetPlanRequest
+
+
+class ClusterTargetPlanner:
+    name = "my-lab-cluster"
+    supported_kinds = frozenset({"one_qubit"})
+
+    def plan(self, request: TargetPlanRequest) -> TargetPlan:
+        selected = request.candidate_targets or tuple(sorted(request.candidate_qids))
+        wiring = request.wiring
+        # Group targets sharing a controller so BatchPolicy fuses them together.
+        hints = {
+            qid: (
+                f"ctrl:{sorted(resources)[0]}"
+                if wiring is not None and (resources := wiring.qubit_resources.get(qid))
+                else "ctrl:default"
+            )
+            for qid in selected
+        }
+        return TargetPlan(selected_targets=selected, batch_hints=hints)
+```
+
+A MUX-based backend (such as `qdash-qubex`) builds its `WiringIR` with `wiring_rows_to_ir()` and
+uses `TargetPlanner`s to encode slot or checkerboard priorities and CR orientation. A MUX-less
+multi-controller backend constructs `WiringIR(qubit_resources=...)` directly in `load_wiring_ir`
+and pairs `TargetPlan.batch_hints` with
+`BatchCapability(max_one_qubit_batch=8, auto_batch_modes=frozenset({"simultaneous"}))` so QDash
+automatically fuses compatible simultaneous measurements within each controller's limit without
+any custom scheduling policy.
 
 ### Use QDash's server services
 

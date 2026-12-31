@@ -4,19 +4,26 @@ one-qubit and CR schedulers of the step runtime.
 :func:`load_wiring` is the wiring a backend instance describes (its ``load_wiring_ir``,
 else the ``wiring.yaml`` its ``WiringCapability`` names); the functions after it read a
 backend's declared ``wiring.yaml`` by name, for callers without an instance.
+:func:`resolve_mux_targets` is the qubits a run's MUX targets name on that wiring.
 """
 
 from __future__ import annotations
 
+import logging
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import yaml
 
+from qdash.common.mux_mapping import MuxMapping, MuxMappingError, canonical_qid
 from qdash.plugin_sdk.wiring import wiring_rows, wiring_rows_to_ir
 
 if TYPE_CHECKING:
+    from collections.abc import Collection, Iterable, Sequence
+
     from qdash.plugin_sdk import BaseBackend, WiringIR
+
+logger = logging.getLogger(__name__)
 
 
 def load_wiring(backend: BaseBackend, chip_id: str) -> WiringIR | None:
@@ -115,6 +122,119 @@ def load_backend_wiring_ir(
     from qdash.workflow.backends.registry import backend_class
 
     return backend_class(backend_name).load_wiring_ir(chip_id)
+
+
+def build_qubit_to_mux_map(
+    yaml_mux_list: list[dict[str, Any]], mux_mapping: MuxMapping | None = None
+) -> dict[str, int]:
+    """Build mapping from qubit ID to MUX ID for the wired MUXes.
+
+    Membership comes from ``mux_mapping`` (the chip topology) and is joined to
+    the wiring rows by MUX ID. Without a mapping the legacy convention applies:
+    MUX_N controls qubits [4N, 4N+1, 4N+2, 4N+3].
+
+    Raises:
+        MuxMappingError: If a member slot has no control port in the wiring
+    """
+    mapping = mux_mapping if mux_mapping is not None else MuxMapping.legacy()
+    mapping.check_wiring(yaml_mux_list)
+    return mapping.qid_to_mux(
+        entry["mux"] for entry in yaml_mux_list if mapping.has_mux(entry["mux"])
+    )
+
+
+def check_muxes_wired(
+    chip_id: str, qids: Iterable[str], wired_qids: Collection[str], mux_mapping: MuxMapping
+) -> None:
+    """Refuse targets on a MUX of the topology that has no wiring row, so no hardware.
+
+    A legacy chip (an unbounded mapping) passes: it has always skipped the MUXes
+    outside its wiring.
+
+    Raises:
+        MuxMappingError: If the MUX of one of ``qids`` has no row in the wiring
+    """
+    if mux_mapping.unbounded:
+        return
+    unwired = sorted({mux_mapping.mux_of(qid) for qid in qids if qid not in wired_qids})
+    if unwired:
+        raise MuxMappingError(
+            f"MUXes {unwired} of {mux_mapping.label()} have no row in the "
+            f"wiring of chip {chip_id}; add them to wiring.yaml or leave them "
+            "out of the targets"
+        )
+
+
+def expand_mux_targets(
+    mux_mapping: MuxMapping,
+    mux_ids: Sequence[int],
+    exclude_qids: Sequence[str] | None = None,
+    standalone_qids: Sequence[str] | None = None,
+) -> list[str]:
+    """The qubits of ``mux_ids``, less ``exclude_qids``, as the chip topology lists them.
+
+    Members come from ``mux_mapping`` in local slot order. A MUX the
+    mapping does not define is an error, never an arithmetic guess.
+    ``standalone_qids`` are appended after the MUX members.
+
+    Raises:
+        ValueError: If no MUX IDs or standalone qubits are provided, a MUX is
+            undefined, a ``standalone_qids`` entry is not standalone, or all
+            qubits are excluded
+    """
+    standalone = [str(qid) for qid in standalone_qids or []]
+    if len(mux_ids) == 0 and not standalone:
+        msg = "No MUX IDs provided"
+        raise ValueError(msg)
+    not_standalone = [qid for qid in standalone if not mux_mapping.is_standalone(qid)]
+    if not_standalone:
+        raise MuxMappingError(
+            f"Qubits {not_standalone} are not standalone qubits of the chip topology"
+        )
+    qids = mux_mapping.qids_for_muxes(mux_ids)
+    qids += [qid for qid in dict.fromkeys(standalone) if qid not in qids]
+    if exclude_qids is not None and len(exclude_qids) > 0:
+        exclude_set = {canonical_qid(qid) for qid in exclude_qids}
+        original_count = len(qids)
+        qids = [qid for qid in qids if qid not in exclude_set]
+        excluded_count = original_count - len(qids)
+        if excluded_count > 0:
+            logger.info("Excluded %s qubits from %s MUXes", excluded_count, len(mux_ids))
+        if len(qids) == 0:
+            msg = "All qubits were excluded"
+            raise ValueError(msg)
+    logger.info("Converting %s MUX IDs to %s qubit IDs", len(mux_ids), len(qids))
+    return qids
+
+
+def resolve_mux_targets(
+    chip_id: str,
+    mux_ids: Sequence[int],
+    *,
+    exclude_qids: Sequence[str] = (),
+    mux_mapping: MuxMapping | None = None,
+    backend_name: str | None = None,
+) -> list[str]:
+    """The qubits a run on ``mux_ids`` measures, in MUX then local slot order.
+
+    Members come from ``mux_mapping`` (the legacy convention without one), less
+    ``exclude_qids``. The ``wiring.yaml`` that backend ``backend_name`` declares must wire
+    them, except on a legacy chip, whose unwired MUXes are left out. A backend that declares
+    none keeps every member.
+
+    Raises:
+        FileNotFoundError: The backend-declared wiring file does not exist.
+        ValueError: As :func:`expand_mux_targets` raises.
+        MuxMappingError: A member slot has no control port, or a targeted MUX no wiring row.
+    """
+    mapping = mux_mapping if mux_mapping is not None else MuxMapping.legacy()
+    qids = expand_mux_targets(mapping, mux_ids, exclude_qids)
+    rows = load_optional_wiring_config(chip_id, None, backend_name=backend_name)
+    if rows is None:
+        return qids
+    wired = build_qubit_to_mux_map(rows, mapping)
+    check_muxes_wired(chip_id, qids, wired, mapping)
+    return [qid for qid in qids if qid in wired]
 
 
 class WiringResourceCache:
