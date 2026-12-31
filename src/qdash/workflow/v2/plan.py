@@ -33,15 +33,30 @@ from dataclasses import KW_ONLY, dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
-from qdash.workflow.v2.model import BARRIER_TASK, ParamKey, TargetId, TaskRun, check_ttl
+from qdash.workflow.v2.model import (
+    BARRIER_TASK,
+    ParamKey,
+    TargetId,
+    TaskRun,
+    check_limit,
+    check_ttl,
+)
 from qdash.workflow.v2.state import derive_rw_dependencies
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-__all__ = ["CalibrationPlan", "PlanBuilder", "TaskCall", "TaskSpec"]
+__all__ = ["CalibrationPlan", "PlanBuilder", "TaskCall", "TaskSpec", "resolve_on_failure"]
 
 OnFailure = Literal["stop", "continue"]
+
+
+def resolve_on_failure(on_failure: str | None, *, continue_on_failure: bool) -> OnFailure:
+    """A call's failure policy: its own ``on_failure``, else its step's
+    ``continue_on_failure``."""
+    if on_failure == "continue" or (on_failure is None and continue_on_failure):
+        return "continue"
+    return "stop"
 
 
 @dataclass(frozen=True)
@@ -50,7 +65,11 @@ class TaskSpec:
     its outputs stay valid.
 
     ``fusable=False`` means the task measures one target per hardware call (it has no batch
-    runner). ``outputs_optional`` means a successful result may leave declared outputs out,
+    runner). ``max_batch_size`` bounds a batch of its ops (its runner's and its backend's
+    bound; ``None``: the profile's alone), ``disjoint_resources`` keeps ops that share an
+    exclusive device resource out of one batch, and ``batch_mode`` is how its runner
+    measures a batch (``None`` without a runner). ``outputs_optional`` means a successful
+    result may leave declared outputs out,
     as a QDash ``BaseTask`` may. Everything from ``mode`` on is keyword-only, so a call
     written for an older field order fails instead of binding to the wrong field.
     """
@@ -70,9 +89,13 @@ class TaskSpec:
     output_writes: tuple[tuple[str, tuple[str, ...]], ...] = ()
     """Each output's write references, in order (a subset of ``writes``); see
     ``TaskRun.output_writes``. Empty when the task does not say which output writes what."""
+    max_batch_size: int | None = None
+    disjoint_resources: bool = False
+    batch_mode: str | None = None
 
     def __post_init__(self) -> None:
         check_ttl(self.default_ttl_s, f"task {self.name!r}")
+        check_limit(f"task {self.name!r}: max_batch_size", self.max_batch_size)
 
 
 @dataclass(frozen=True)
@@ -358,4 +381,6 @@ def _lower(
         ),
         priority=priority,
         batch_hint=batch_hint,
+        max_batch_size=spec.max_batch_size,
+        disjoint_resources=spec.disjoint_resources,
     )

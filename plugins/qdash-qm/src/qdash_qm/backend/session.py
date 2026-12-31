@@ -20,15 +20,16 @@ must give up cleanly instead of waiting forever. Two pieces cover that:
 The unit of work is a :class:`QuaProgramRequest`: a task's own QUA program builder, the QuAM
 qubit it drives, its sweep axes, and the result streams to fetch. The session and the runner
 run any request the same way, without knowing which task made it, and return a
-:class:`QuaProgramResult`. Nothing here imports ``qm``; the runner is any
-:class:`ProgramRunner`.
+:class:`QuaProgramResult`. A :class:`QuaBatchRequest` runs several such requests as one
+program that drives their qubits simultaneously, under one cluster claim, and returns one
+result per request. Nothing here imports ``qm``; the runner is any :class:`ProgramRunner`.
 """
 
 from __future__ import annotations
 
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, Protocol, Self
@@ -192,11 +193,116 @@ class QuaProgramResult:
         )
 
 
+BatchProgramBuilder = Callable[[Sequence[Any]], BuiltProgram]
+"""Builds one QUA program that drives several QuAM qubits at once.
+
+It receives the QuAM qubit objects in the order of the batch's requests and saves the
+streams of request ``k`` as :func:`batch_stream_name` ``(stream, k)``. Its metadata maps each
+QuAM qubit name to what the builder read for that qubit. Like a :data:`ProgramBuilder`, it
+runs only on a real runner.
+"""
+
+
+def batch_stream_name(stream: str, index: int) -> str:
+    """The name under which a batch program saves ``stream`` of its ``index``-th request."""
+    return f"{stream}_{index}"
+
+
+@dataclass(frozen=True)
+class QuaBatchRequest:
+    """One QUA program that measures the qubits of several requests simultaneously.
+
+    Every request runs the same program over the same sweep; each keeps its own QuAM qubit
+    and its own settings (such as a stored readout frequency), and gets a result of its own.
+
+    Attributes:
+        requests: The single-qubit requests the program serves, one per QuAM qubit.
+        build: The task's builder of the combined program.
+
+    """
+
+    requests: tuple[QuaProgramRequest, ...]
+    build: BatchProgramBuilder = field(compare=False)
+
+    def __post_init__(self) -> None:
+        """Check the requests can share one program.
+
+        Raises:
+            ValueError: If there is no request, a QuAM qubit repeats, or the requests differ
+                in program, sweep, or streams.
+
+        """
+        requests = tuple(self.requests)
+        if not requests:
+            raise ValueError("A QUA batch request needs at least one request")
+        qubits = [request.qubit for request in requests]
+        if len(set(qubits)) != len(qubits):
+            raise ValueError(f"A QUA batch drives each QuAM qubit once, got {qubits}")
+        first = requests[0]
+        for request in requests[1:]:
+            if (
+                request.name != first.name
+                or request.streams != first.streams
+                or request.axes.keys() != first.axes.keys()
+                or not all(np.array_equal(request.axes[a], first.axes[a]) for a in first.axes)
+            ):
+                raise ValueError(
+                    f"QUA batch {first.name} needs one program over one sweep; "
+                    f"{request.qubit} runs {request.name} over another"
+                )
+        object.__setattr__(self, "requests", requests)
+
+    @property
+    def name(self) -> str:
+        """The program every request runs."""
+        return self.requests[0].name
+
+    @property
+    def qubits(self) -> tuple[str, ...]:
+        """The QuAM qubits the program drives, in request order."""
+        return tuple(request.qubit for request in self.requests)
+
+    @property
+    def streams(self) -> tuple[str, ...]:
+        """Every stream the combined program saves, request by request."""
+        return tuple(
+            batch_stream_name(stream, index)
+            for index, request in enumerate(self.requests)
+            for stream in request.streams
+        )
+
+    def split(
+        self, streams: Mapping[str, np.ndarray], metadata: Mapping[str, Any]
+    ) -> tuple[QuaProgramResult, ...]:
+        """Each request's result: its own streams, and the builder's metadata of its qubit
+        with the job's (``metadata`` minus the per-qubit entries)."""
+        shared = {key: value for key, value in metadata.items() if key not in self.qubits}
+        results: list[QuaProgramResult] = []
+        for index, request in enumerate(self.requests):
+            own = metadata.get(request.qubit)
+            results.append(
+                QuaProgramResult(
+                    request=request,
+                    streams={s: streams[batch_stream_name(s, index)] for s in request.streams},
+                    metadata={
+                        **(own if isinstance(own, Mapping) else {}),
+                        **shared,
+                        "batch_qubits": list(self.qubits),
+                    },
+                )
+            )
+        return tuple(results)
+
+
 class ProgramRunner(Protocol):
     """Runs QUA program requests on one cluster connection; the real one is in ``runtime.py``."""
 
     def run(self, request: QuaProgramRequest) -> QuaProgramResult:
         """Build, run, and fetch ``request``."""
+        ...
+
+    def run_batch(self, batch: QuaBatchRequest) -> tuple[QuaProgramResult, ...]:
+        """Build, run, and fetch the one program of ``batch``; one result per request."""
         ...
 
     def version(self) -> str:
@@ -371,6 +477,21 @@ class ClusterSession:
                 return runner.run(request)
             with self._lease_factory():
                 return runner.run(request)
+
+    def run_batch(self, batch: QuaBatchRequest) -> tuple[QuaProgramResult, ...]:
+        """Run ``batch``'s one program, claiming the cluster for it as :meth:`run` does.
+
+        Raises:
+            ClusterSessionClosedError: If the session is not open.
+            ClusterBusyError: If the cluster stays claimed longer than the lock timeout.
+
+        """
+        with self._run_lock:
+            runner = self._require_runner()
+            if self.lock_scope == "session":
+                return runner.run_batch(batch)
+            with self._lease_factory():
+                return runner.run_batch(batch)
 
     def __enter__(self) -> Self:
         """Open the session."""

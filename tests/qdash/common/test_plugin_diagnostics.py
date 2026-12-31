@@ -242,7 +242,7 @@ def test_doctor_reports_names_two_plugins_share(capsys: pytest.CaptureFixture[st
 
 
 @pytest.mark.usefixtures("setup")
-def test_doctor_reports_a_plugin_claiming_a_built_in_scheduler(
+def test_doctor_reports_a_plugin_claiming_the_built_in_planner(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     register_plugin(
@@ -251,7 +251,7 @@ def test_doctor_reports_a_plugin_claiming_a_built_in_scheduler(
             name="Greedy",
             version="1",
             sdk_api_version=PLUGIN_SDK_API_VERSION,
-            schedulers=(SchedulerSpec(name="resource-conflict-1q", target="a.b:S"),),
+            schedulers=(SchedulerSpec(name="identity", target="a.b:S"),),
         )
     )
 
@@ -259,7 +259,7 @@ def test_doctor_reports_a_plugin_claiming_a_built_in_scheduler(
 
     assert code == 1
     assert _codes(report) == [("error", "duplicate_scheduler")]
-    assert "built-in scheduler" in report["issues"][0]["message"]
+    assert "built-in target planner" in report["issues"][0]["message"]
 
 
 def test_doctor_warns_about_unprovided_and_unconfigured_backends(

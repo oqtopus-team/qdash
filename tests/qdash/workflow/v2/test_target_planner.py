@@ -47,7 +47,7 @@ from qdash.workflow.v2.engine import OpOutcome
 from qdash.workflow.v2.model import Claim, ResourceSpec
 from qdash.workflow.v2.policy import Context
 
-from .fakes import REGISTRY
+from .fakes import REGISTRY, AutoBatchingBackend
 from .v2_helpers import line_device
 
 if TYPE_CHECKING:
@@ -98,6 +98,8 @@ def plan_of(
             )
         ],
         REGISTRY,
+        # Batches simultaneous tasks (CheckAmplitude) unasked, as the hints need.
+        backend=AutoBatchingBackend(),
     )
 
 
@@ -957,41 +959,33 @@ def test_fitting_a_batch_changes_nothing() -> None:
     assert engine.fit_batch((), 0.0) is None
 
 
-def test_a_target_planner_spec_is_no_v1_scheduler_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_a_scheduler_spec_adds_a_target_planner(monkeypatch: pytest.MonkeyPatch) -> None:
     lab = PluginSpec(
         id="lab",
         name="Lab",
         version="0.1.0",
-        sdk_api_version="1.4.0",
-        schedulers=(
-            SchedulerSpec(name="lab-reverse", target=f"{__name__}:Reverse", kind="target_planner"),
-            SchedulerSpec(
-                name="lab-1q", target="qdash.plugin_sdk:ResourceConflictOneQubitScheduler"
-            ),
-        ),
+        sdk_api_version="1.5.0",
+        schedulers=(SchedulerSpec(name="lab-reverse", target=f"{__name__}:Reverse"),),
     )
     monkeypatch.setattr(
         registry, "iter_scheduler_specs", lambda: tuple((lab, s) for s in lab.schedulers)
     )
-    monkeypatch.setattr(registry, "_registered", {})
     monkeypatch.setattr(registry, "_registered_planners", {})
 
-    # Listed without importing anything, and only where it can be used.
-    assert registry.available_scheduler_plugins() == (
-        "resource-conflict-1q",
-        "resource-conflict-2q",
-        "lab-1q",
-    )
-    with pytest.raises(ValueError, match="Unknown scheduler plugin 'lab-reverse'"):
-        registry.get_scheduler_plugin("lab-reverse")
-    assert isinstance(registry.get_target_planner("lab-reverse"), Reverse)
+    # Listed without importing anything.
     assert registry.list_target_planners() == ["identity", "lab-reverse"]
+    assert isinstance(registry.get_target_planner("lab-reverse"), Reverse)
 
 
-def test_a_scheduler_spec_is_a_v1_plugin_unless_it_says_otherwise() -> None:
-    assert SchedulerSpec(name="lab-1q", target="lab.schedulers:One").kind == "v1"
-    with pytest.raises(ValueError, match="kind 'planner' is unknown"):
-        SchedulerSpec(name="lab-1q", target="lab.schedulers:One", kind="planner")  # ty: ignore[invalid-argument-type]
+def test_a_scheduler_spec_adds_only_target_planners() -> None:
+    assert SchedulerSpec(name="lab-cr", target="lab.schedulers:Cr").kind == "target_planner"
+    assert (
+        SchedulerSpec(name="lab-cr", target="lab.schedulers:Cr", kind="target_planner").kind
+        == "target_planner"
+    )
+    for kind in ("v1", "planner"):
+        with pytest.raises(ValueError, match=f"kind '{kind}' is unknown.*retired V1 runtime"):
+            SchedulerSpec(name="lab-1q", target="lab.schedulers:One", kind=kind)  # ty: ignore[invalid-argument-type]
 
 
 def test_the_default_planner_too_must_plan_the_step_s_kind() -> None:

@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, Final
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import RunResult
+from qdash.plugin_sdk import BatchSpec, RunResult
 from qdash_qubex.tasks._multiplexed.one_qubit import (
     MeasureGroup,
     MissingResult,
@@ -73,6 +73,18 @@ class TwoQubitBatchRunner(OneQubitBatchRunner):
             missing_result=missing_result,
         )
         self.saves_after_batch = save_after_batch
+
+    @property
+    @override
+    def batch_spec(self) -> BatchSpec:
+        """Up to ``max_targets_per_acquisition`` couplings on distinct hardware, measured
+        in one Qubex call with ``measure_group``, else one after another in one session."""
+        return BatchSpec(
+            max_targets=self.max_targets_per_acquisition,
+            mode="session_sequential" if self.measures_each_qubit else "simultaneous",
+            target_kind="two_qubit",
+            disjoint_resources=True,
+        )
 
     @override
     def target_label(self, backend: QubexBackend, qid: str) -> str:

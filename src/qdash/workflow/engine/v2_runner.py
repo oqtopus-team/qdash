@@ -134,21 +134,43 @@ def run_segments(
     outcomes: list[SegmentOutcome] = []
     for segment in segments:
         if isinstance(segment, CalibrationSegment):
-            summary = session.run(
-                segment.plan,
-                execution_record=execution_factory(segment),
-                max_concurrency=segment.max_concurrency,
-                plan_digest=plan_digest,
-                step_caps=segment.step_caps,
-            )
-            steps = tuple(node.key for node in segment.steps)
-            outcome = SegmentOutcome(segment.segment_id, "calibration", steps, summary=summary)
+            record = execution_factory(segment)
+            outcome = _run_calibration(segment, session, record, plan_digest)
         else:
             outcome = _run_barrier(segment, session, barrier_runner)
-        outcomes.append(outcome)
-        if on_segment_complete is not None:
-            on_segment_complete(segment, outcome)
+        _completed(outcomes, segment, outcome, on_segment_complete)
     return V2SegmentRunResult(tuple(outcomes))
+
+
+def _run_calibration(
+    segment: CalibrationSegment,
+    session: V2ExecutionSession,
+    record: ExecutionRecord,
+    plan_digest: str | None,
+) -> SegmentOutcome:
+    """Run a calibration segment's plan on ``session``, in ``record``, under its
+    ``max_concurrency`` and step caps."""
+    summary = session.run(
+        segment.plan,
+        execution_record=record,
+        max_concurrency=segment.max_concurrency,
+        plan_digest=plan_digest,
+        step_caps=segment.step_caps,
+    )
+    steps = tuple(node.key for node in segment.steps)
+    return SegmentOutcome(segment.segment_id, "calibration", steps, summary=summary)
+
+
+def _completed(
+    outcomes: list[SegmentOutcome],
+    segment: ExecutionSegment,
+    outcome: SegmentOutcome,
+    on_segment_complete: Callable[[ExecutionSegment, SegmentOutcome], None] | None,
+) -> None:
+    """Keep ``segment``'s outcome, then tell ``on_segment_complete`` of it."""
+    outcomes.append(outcome)
+    if on_segment_complete is not None:
+        on_segment_complete(segment, outcome)
 
 
 def _check_runnable(
@@ -252,16 +274,8 @@ def run_spec(
                 summary_by_step = {key: target_plan_summary(plan) for key, plan in chosen.items()}
                 record.update_note(TARGET_PLAN_NOTE_KEY, summary_by_step)
             committed.update(chosen)
-            summary = session.run(
-                segment.plan,
-                execution_record=record,
-                max_concurrency=segment.max_concurrency,
-                plan_digest=plan_digest,
-                step_caps=segment.step_caps,
-            )
-            steps = tuple(node.key for node in segment.steps)
-            ran.update(steps)
-            outcome = SegmentOutcome(segment.segment_id, "calibration", steps, summary=summary)
+            outcome = _run_calibration(segment, session, record, plan_digest)
+            ran.update(outcome.step_ids)
         else:
             outcome = _run_barrier(segment, session, barrier_runner)
             ran.add(segment.node.key)
@@ -280,9 +294,7 @@ def run_spec(
             replanned, plans = lower(current)
             _check_same_segments(segments, replanned)
             segments = replanned
-        outcomes.append(outcome)
-        if on_segment_complete is not None:
-            on_segment_complete(segment, outcome)
+        _completed(outcomes, segment, outcome, on_segment_complete)
         index += 1
     return V2SpecRunResult(tuple(outcomes), target_plans=dict(committed))
 

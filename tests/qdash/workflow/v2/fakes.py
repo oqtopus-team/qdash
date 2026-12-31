@@ -10,7 +10,9 @@ from typing_extensions import override
 from qdash.plugin_sdk import (
     BaseBackend,
     BaseTask,
+    BatchCapability,
     BatchRunner,
+    BatchSpec,
     InputParameterSpec,
     OutputParameterSpec,
     PostProcessResult,
@@ -69,6 +71,19 @@ class FakeBackend(BaseBackend):
         return wiring_rows_to_ir(ROWS) if chip_id == "chip" else None
 
 
+class AutoBatchingBackend(FakeBackend):
+    """A fake backend that batches simultaneous tasks unasked, up to 64 targets, and sets
+    no session mode of its own."""
+
+    capabilities: ClassVar[tuple[Any, ...]] = (
+        BatchCapability(
+            max_one_qubit_batch=64,
+            max_two_qubit_batch=64,
+            auto_batch_modes=frozenset({"simultaneous"}),
+        ),
+    )
+
+
 class FakeTask(BaseTask):
     backend = "fake"
     task_type = "qubit"
@@ -102,6 +117,13 @@ class CheckFreq(FakeTask):
 
 
 class AmplitudeRunner(BatchRunner):
+    """Measures any number of qubits in one simultaneous call, MUX-mates included."""
+
+    @property
+    @override
+    def batch_spec(self) -> BatchSpec:
+        return BatchSpec(max_targets=64, mode="simultaneous", target_kind="one_qubit")
+
     def __init__(self) -> None:
         self.frequency: dict[str, float] = {}
         self.participants: dict[str, list[str]] | None = None
@@ -154,6 +176,58 @@ class CheckAmplitude(FakeTask):
         self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         return self.accept(outputs={"amplitude": run_result.raw_result[qid]})
+
+
+class CouplingRunner(AmplitudeRunner):
+    """An amplitude runner declared for couplings only: it batches no qubits."""
+
+    @property
+    @override
+    def batch_spec(self) -> BatchSpec:
+        return BatchSpec(max_targets=64, mode="simultaneous", target_kind="two_qubit")
+
+
+class MisdeclaredAmplitude(CheckAmplitude):
+    """A qubit task whose batch runner declares coupling targets: never fused."""
+
+    name = "MisdeclaredAmplitude"
+
+    def __init__(self, params: dict[str, Any] | None = None) -> None:
+        super().__init__(params)
+        self._runner = CouplingRunner()
+
+
+class TunedRunner(AmplitudeRunner):
+    """An amplitude runner whose bounds its task's run parameters set."""
+
+    def __init__(self, max_targets: int, disjoint_resources: bool) -> None:
+        super().__init__()
+        self.max_targets, self.disjoint_resources = max_targets, disjoint_resources
+
+    @property
+    @override
+    def batch_spec(self) -> BatchSpec:
+        return BatchSpec(
+            max_targets=self.max_targets,
+            mode="simultaneous",
+            target_kind="one_qubit",
+            disjoint_resources=self.disjoint_resources,
+        )
+
+
+class TunedAmplitude(CheckAmplitude):
+    """CheckAmplitude whose run parameters bound its batches: by default up to 4 qubits on
+    shared resources; ``max_targets`` and ``disjoint`` (0 or 1) change that per run."""
+
+    name = "TunedAmplitude"
+    run_spec: ClassVar[Mapping[str, RunParameterSpec]] = {
+        "max_targets": RunParameterSpec(value_type="int", default=4),
+        "disjoint": RunParameterSpec(value_type="int", default=0),
+    }
+
+    def __init__(self, params: dict[str, Any] | None = None) -> None:
+        super().__init__(params)
+        self._runner = TunedRunner(self.run_int("max_targets"), bool(self.run_int("disjoint")))
 
 
 class Rejecting(CheckFreq):

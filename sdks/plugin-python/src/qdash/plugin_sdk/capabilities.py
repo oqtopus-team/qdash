@@ -8,7 +8,8 @@ backend implements none of them.
 Subclass a capability and override its methods; a subclass may add dataclass fields, since
 the base fields are keyword-only. The defaults describe a backend without the behavior: no
 calibration note, no configuration repository, no parameter files, no control layout, no
-pre-run check, no MUX constraint or wiring file, and no shared lab resource.
+pre-run check, no MUX constraint or wiring file, no shared lab resource, and no batch of
+more than one target.
 """
 
 from __future__ import annotations
@@ -23,10 +24,12 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from pathlib import Path
 
+    from qdash.plugin_sdk.batch_runner import BatchMode, BatchTargetKind
     from qdash.plugin_sdk.params_updater import ParamsUpdater
     from qdash.plugin_sdk.protocols import MuxMappingProtocol, TaskDescriptorProtocol
 
 __all__ = [
+    "BatchCapability",
     "BeforeTaskRunHook",
     "CalibrationNoteCapability",
     "ConfigSyncCapability",
@@ -223,3 +226,49 @@ class SharedResourceCapability(BackendCapability):
     lock_scope: LockScope = field(default="execution", kw_only=True)
     lock_timeout_s: float = field(default=0.0, kw_only=True)
     cross_process: bool = field(default=False, kw_only=True)
+
+
+@dataclass(frozen=True)
+class BatchCapability(BackendCapability):
+    """How many targets the backend measures in one batch, by kind, and which batches it
+    forms without being asked.
+
+    A task's ``BatchRunner.batch_spec`` bounds a batch further; QDash takes the smaller
+    bound. A step that sets ``batch`` decides for itself: ``true`` batches every call up to
+    these bounds, ``false`` none. A step that leaves it unset batches a call only when its
+    runner's mode is in :attr:`auto_batch_modes` and both bounds exceed one.
+
+    Attributes:
+        max_one_qubit_batch: The most qubits one batch of a one-qubit task holds.
+        max_two_qubit_batch: The most couplings one batch of a two-qubit task holds.
+        auto_batch_modes: The batch modes a step that leaves ``batch`` unset gets; empty
+            batches nothing unasked.
+
+    Raises:
+        ValueError: A bound is below 1, or a mode is unknown.
+    """
+
+    max_one_qubit_batch: int = field(default=1, kw_only=True)
+    max_two_qubit_batch: int = field(default=1, kw_only=True)
+    auto_batch_modes: frozenset[BatchMode] = field(default=frozenset(), kw_only=True)
+
+    def __post_init__(self) -> None:
+        for name in ("max_one_qubit_batch", "max_two_qubit_batch"):
+            value = getattr(self, name)
+            if isinstance(value, bool) or not isinstance(value, int) or value < 1:
+                msg = f"BatchCapability.{name} must be an int of at least 1, got {value!r}"
+                raise ValueError(msg)
+        modes = frozenset(self.auto_batch_modes)
+        unknown = sorted(str(mode) for mode in modes - {"simultaneous", "session_sequential"})
+        if unknown:
+            msg = f"BatchCapability.auto_batch_modes lists unknown modes {unknown}"
+            raise ValueError(msg)
+        object.__setattr__(self, "auto_batch_modes", modes)
+
+    def max_targets_for(self, kind: BatchTargetKind) -> int:
+        """The most targets of ``kind`` one batch holds: for ``"any"``, the larger bound."""
+        if kind == "one_qubit":
+            return self.max_one_qubit_batch
+        if kind == "two_qubit":
+            return self.max_two_qubit_batch
+        return max(self.max_one_qubit_batch, self.max_two_qubit_batch)

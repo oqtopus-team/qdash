@@ -18,8 +18,9 @@ from qdash.plugin_sdk.backend import (
     TaskResultParameters,
     TaskResultProvider,
 )
-from qdash.plugin_sdk.batch_runner import BatchRunner
+from qdash.plugin_sdk.batch_runner import BatchMode, BatchRunner, BatchSpec
 from qdash.plugin_sdk.capabilities import (
+    BatchCapability,
     BeforeTaskRunHook,
     CalibrationNoteCapability,
     ConfigSyncCapability,
@@ -174,18 +175,11 @@ from qdash.plugin_sdk.runtime import (
 from qdash.plugin_sdk.scheduler import (
     ExcludedTarget,
     IdentityTargetPlanner,
-    OneQubitScheduleInput,
-    OneQubitSchedulerPlugin,
-    ResourceConflictOneQubitScheduler,
-    ResourceConflictTwoQubitScheduler,
-    SchedulePlan,
     TargetPlan,
     TargetPlanKind,
     TargetPlanner,
     TargetPlanRequest,
     TopologyView,
-    TwoQubitScheduleInput,
-    TwoQubitSchedulerPlugin,
 )
 from qdash.plugin_sdk.task import BaseTask, TaskInputs
 from qdash.plugin_sdk.units import (
@@ -223,7 +217,10 @@ __all__ = [
     "BackendSpec",
     "BaseBackend",
     "BaseTask",
+    "BatchCapability",
+    "BatchMode",
     "BatchRunner",
+    "BatchSpec",
     "BeforeEvent",
     "BeforeExecutionEvent",
     "BeforeHookHandler",
@@ -269,8 +266,6 @@ __all__ = [
     "NDArray",
     "NetCDFArtifact",
     "NetCDFDataModel",
-    "OneQubitScheduleInput",
-    "OneQubitSchedulerPlugin",
     "OutputParameterModel",
     "OutputParameterSpec",
     "ParameterDef",
@@ -310,13 +305,10 @@ __all__ = [
     "ReanalysisSpec",
     "ResolvedInputs",
     "ResourceBusyError",
-    "ResourceConflictOneQubitScheduler",
-    "ResourceConflictTwoQubitScheduler",
     "ResourceLease",
     "RunParameterModel",
     "RunParameterSpec",
     "RunResult",
-    "SchedulePlan",
     "SchedulerSpec",
     "SeedImportSpec",
     "SeedParameterFile",
@@ -343,8 +335,6 @@ __all__ = [
     "TaskTypes",
     "TaskWarning",
     "TopologyView",
-    "TwoQubitScheduleInput",
-    "TwoQubitSchedulerPlugin",
     "Unit",
     "UnitFamily",
     "UnitLabel",

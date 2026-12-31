@@ -39,7 +39,6 @@ from qdash.workflow.engine.scheduler.one_qubit.plugins import (
 )
 from qdash.workflow.engine.scheduler.registry import (
     SchedulerRegistrationError,
-    available_scheduler_plugins,
     get_target_planner,
     list_target_planners,
     resolve_target_planner,
@@ -746,11 +745,10 @@ def test_coordinates_place_a_pair_only_when_they_place_both_qubits() -> None:
 # --- Registration and imports -------------------------------------------------------------
 
 
-def test_the_planners_stay_out_of_the_v1_scheduler_list() -> None:
+def test_the_plugin_contributes_its_target_planners() -> None:
     planners = {"qubex-cr", "qubex-local-slot", "qubex-checkerboard"}
 
     assert {scheduler.kind for scheduler in PLUGIN.schedulers} == {"target_planner"}
-    assert not planners & set(available_scheduler_plugins())
     assert planners <= set(list_target_planners())
 
 

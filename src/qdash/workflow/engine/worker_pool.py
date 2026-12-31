@@ -4,10 +4,14 @@
 a batch, then waits for *any* batch to finish, so the batches that became ready meanwhile
 are dispatched at once instead of waiting for the slowest one. With one worker it runs each
 batch inline, in the caller's thread, with no thread or serialization overhead.
+
+A job on a worker thread runs in a copy of the submitting thread's context, so context
+variables set there (a Prefect flow run's, say) reach it as they would inline.
 """
 
 from __future__ import annotations
 
+import contextvars
 from concurrent.futures import FIRST_COMPLETED, Executor, Future, ThreadPoolExecutor, wait
 from concurrent.futures import wait as wait_all
 from typing import TYPE_CHECKING, Generic, TypeVar
@@ -61,7 +65,7 @@ class WorkerPool(Generic[T]):
             raise RuntimeError("every worker is busy")
         future: Future[T]
         if self._executor is not None:
-            future = self._executor.submit(job)
+            future = self._executor.submit(contextvars.copy_context().run, job)
         else:
             future = Future()
             try:

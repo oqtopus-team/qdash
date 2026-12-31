@@ -56,8 +56,8 @@ from qdash.workflow.calibtasks.loader import backend_tasks
 from qdash.workflow.engine.scheduler import registry as scheduler_registry
 from qdash.workflow.engine.scheduler.registry import (
     SchedulerRegistrationError,
-    available_scheduler_plugins,
-    get_scheduler_plugin,
+    get_target_planner,
+    list_target_planners,
 )
 
 if TYPE_CHECKING:
@@ -138,6 +138,7 @@ _SOURCES = {
     "scheduling": """
         class UnifiedScheduler:
             name = "unified-lab-1q"
+            supported_kinds = frozenset({"one_qubit"})
 
             def plan(self, request):
                 raise NotImplementedError
@@ -222,8 +223,9 @@ def install(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callabl
     clear_plugins_config_cache()
     monkeypatch.setenv("CALIB_TASKS_EXTRA_PATHS", str(tmp_path / "extra"))
     monkeypatch.setattr(backend_registry, "_registered", {})
-    monkeypatch.setattr(scheduler_registry, "_registered", {})
+    monkeypatch.setattr(scheduler_registry, "_registered_planners", {})
     monkeypatch.setattr(loader, "_published", {})
+    monkeypatch.setattr(loader, "_definitions", {})
     monkeypatch.setattr(extensions, "_failed_modules", set())
 
     def install_entry_points(*installed: EntryPoint) -> None:
@@ -310,9 +312,9 @@ def test_task_catalog_finds_the_task_module_sources(published: PluginSpec) -> No
 
 def test_scheduler_spec_resolves(published: PluginSpec) -> None:
     assert iter_scheduler_specs() == ((published, published.schedulers[0]),)
-    assert available_scheduler_plugins()[-1] == SCHEDULER
+    assert list_target_planners()[-1] == SCHEDULER
 
-    plugin = get_scheduler_plugin(SCHEDULER)
+    plugin = get_target_planner(SCHEDULER)
 
     assert type(plugin).__name__ == "UnifiedScheduler"
 
@@ -330,12 +332,12 @@ def test_a_scheduler_spec_cannot_claim_a_built_in_name() -> None:
             name="Greedy",
             version="1",
             sdk_api_version=PLUGIN_SDK_API_VERSION,
-            schedulers=(SchedulerSpec(name="resource-conflict-1q", target="a.b:C"),),
+            schedulers=(SchedulerSpec(name="identity", target="a.b:C"),),
         )
     )
 
     with pytest.raises(SchedulerRegistrationError, match="is built in"):
-        available_scheduler_plugins()
+        list_target_planners()
 
 
 @pytest.mark.usefixtures("install")
@@ -400,7 +402,7 @@ def test_a_broken_plugin_leaves_the_healthy_ones_usable(
 
     with caplog.at_level("WARNING", logger=plugin_registry.__name__):
         assert available_backends() == (BACKEND,)
-        assert available_scheduler_plugins()[-1] == SCHEDULER
+        assert list_target_planners()[-1] == SCHEDULER
         assert [spec.id for spec, _ in iter_task_specs()] == ["unified-extra"]
         assert [spec.id for spec, _ in iter_hook_specs()] == ["unified-lab"]
         assert get_backend_manifest(BACKEND) is _plugin_spec().backends[0].manifest

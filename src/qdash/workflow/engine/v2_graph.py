@@ -55,6 +55,7 @@ from qdash.workflow.engine.task_parameters import (
     should_update_calibration_parameters,
 )
 from qdash.workflow.v2 import StepPlanInput, TargetId, TaskCall, plan_from_steps
+from qdash.workflow.v2.plan import resolve_on_failure
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -127,7 +128,10 @@ class StepExecution:
     ``ordering_groups`` are the step's rounds, and its ``priorities`` and ``batch_hints``
     go to the step's ops. It takes no ``rounds`` of its own and runs no hardware mode.
 
-    ``batch`` is the step's native batching (see :class:`~qdash.workflow.v2.StepPlanInput`).
+    ``batch`` is the step's native batching: ``False`` never, ``True`` every call (each must
+    be batchable), ``None`` each call the backend's ``BatchCapability`` batches unasked;
+    always within the task's and the backend's bounds (see
+    :class:`~qdash.workflow.v2.StepPlanInput`).
     """
 
     rounds: tuple[tuple[str, ...], ...] | None = None
@@ -532,9 +536,6 @@ def _resolved_call(
         task_parameters=task_defaults,
         parameters=explicit,
     )
-    continues = call.on_failure == "continue" or (
-        call.on_failure is None and step_continue_on_failure(step)
-    )
     return TaskCall(
         name=call.name,
         call_id=call.resolved_call_id,
@@ -544,7 +545,9 @@ def _resolved_call(
         update_params=should_update_calibration_parameters(
             call.name, task_parameters=task_defaults, parameters=explicit
         ),
-        on_failure="continue" if continues else "stop",
+        on_failure=resolve_on_failure(
+            call.on_failure, continue_on_failure=step_continue_on_failure(step)
+        ),
     )
 
 

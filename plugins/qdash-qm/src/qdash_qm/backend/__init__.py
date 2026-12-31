@@ -13,6 +13,7 @@ from qdash_qm.backend.adapter import (
     SharedClusterCapability,
 )
 from qdash_qm.backend.session import (
+    BatchProgramBuilder,
     BuiltProgram,
     ClusterBusyError,
     ClusterLease,
@@ -20,12 +21,15 @@ from qdash_qm.backend.session import (
     ClusterSessionClosedError,
     ProgramBuilder,
     ProgramRunner,
+    QuaBatchRequest,
     QuaProgramRequest,
     QuaProgramResult,
+    batch_stream_name,
 )
 
 __all__ = [
     "MISSING_QM_MESSAGE",
+    "BatchProgramBuilder",
     "BuiltProgram",
     "ClusterBusyError",
     "ClusterLease",
@@ -34,8 +38,10 @@ __all__ = [
     "ProgramBuilder",
     "ProgramRunner",
     "QMBackend",
+    "QuaBatchRequest",
     "QuaProgramRequest",
     "QuaProgramResult",
     "RunnerFactory",
     "SharedClusterCapability",
+    "batch_stream_name",
 ]

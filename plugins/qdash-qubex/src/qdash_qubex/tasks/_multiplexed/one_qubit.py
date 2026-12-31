@@ -45,6 +45,7 @@ from typing_extensions import override
 
 from qdash.plugin_sdk import (
     BatchRunner,
+    BatchSpec,
     InputParameterModel,
     PostProcessResult,
     RunParameterModel,
@@ -270,6 +271,19 @@ class OneQubitBatchRunner(BatchRunner):
     def measures_each_qubit(self) -> bool:
         """Whether each qubit of a group runs on its own with the task's ``run``."""
         return self._measure_group is None
+
+    @property
+    @override
+    def batch_spec(self) -> BatchSpec:
+        """Up to ``max_targets_per_acquisition`` qubits on distinct hardware (never two of
+        one MUX), measured in one Qubex call with ``measure_group``, else one after another
+        in one session."""
+        return BatchSpec(
+            max_targets=self.max_targets_per_acquisition,
+            mode="session_sequential" if self.measures_each_qubit else "simultaneous",
+            target_kind="one_qubit",
+            disjoint_resources=True,
+        )
 
     def target_label(self, backend: QubexBackend, qid: str) -> str:
         """The Qubex label of target ``qid``: its qubit's label."""

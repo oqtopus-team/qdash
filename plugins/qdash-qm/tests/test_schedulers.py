@@ -3,16 +3,12 @@
 from __future__ import annotations
 
 import ast
-import importlib
-from dataclasses import dataclass
 from importlib import import_module
 from pathlib import Path
 from typing import Any
 
 import pytest
 
-import qdash.plugin_sdk as plugin_sdk
-import qdash_qm.plugin as plugin_module
 from qdash.plugin_sdk import ExcludedTarget, TargetPlanRequest, TopologyView, WiringIR
 from qdash.workflow.engine.v2_graph import run_target_planner, validate_target_plan
 from qdash_qm.backend import QMBackend, adapter
@@ -195,7 +191,7 @@ def test_the_spec_declares_a_target_planner() -> None:
 
 
 def test_the_backend_imports_the_planner_only_when_asked() -> None:
-    # A module-level import would make the backend need a plugin SDK with target planning.
+    # Building the backend never loads the planner module.
     tree = ast.parse(Path(adapter.__file__).read_text(encoding="utf-8"))
 
     top_level = {
@@ -212,28 +208,6 @@ def test_a_non_ascii_digit_is_no_qubit_id() -> None:
 
     assert plan.selected_targets == ("0", "1")
     assert plan.excluded == (ExcludedTarget("²", "not a qubit ID, such as '0'"),)
-
-
-@dataclass(frozen=True)
-class SchedulerSpecWithoutKind:
-    """``SchedulerSpec`` as plugin SDKs before target planning (1.3.0 among them) define it."""
-
-    name: str
-    target: str
-
-
-def test_an_sdk_without_target_planning_loads_the_plugin_without_its_planner(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(plugin_sdk, "SchedulerSpec", SchedulerSpecWithoutKind)
-    try:
-        older = importlib.reload(plugin_module)
-        assert older.PLUGIN.schedulers == ()
-        assert [backend.name for backend in older.PLUGIN.backends] == ["qm"]
-    finally:
-        monkeypatch.undo()
-        importlib.reload(plugin_module)
-    assert [scheduler.name for scheduler in plugin_module.PLUGIN.schedulers] == ["qm-cluster"]
 
 
 def test_a_qm_spec_lowers_and_previews_with_the_backend_s_planner() -> None:

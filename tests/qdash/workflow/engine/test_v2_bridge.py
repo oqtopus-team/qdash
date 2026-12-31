@@ -20,6 +20,7 @@ from typing_extensions import override
 from qdash.datamodel.task import NativeExportStatus, QubitTaskModel, TaskStatusModel
 from qdash.plugin_sdk import (
     BaseBackend,
+    BatchCapability,
     BeforeTaskRunHook,
     CalibrationNoteCapability,
     FigureArtifact,
@@ -891,7 +892,7 @@ def test_a_write_landing_after_its_read_back_is_held_invalid(tmp_path: Path):
     held = running.store.current(("0", FREQ))
     assert held is not None and held.value == 6.0
     assert held.invalidated_by == "f:CheckFreq@0: written but not verified"
-    assert ("0", FREQ) not in running.unverified_tasks
+    assert not running.unverified_writes.get(("0", FREQ)).tasks
     # A newer value from anyone else is read as valid.
     store.apply_parameters(
         CalibrationTarget(PROJECT, CHIP, "0", "qubit"),
@@ -1012,9 +1013,11 @@ def test_another_task_writing_over_a_lost_write_is_read_as_valid(tmp_path: Path,
     assert later.status_counts == {"succeeded": 1}
     assert running.engine is not None
     assert running.engine.bound_inputs("a:CheckAmplitude@0") == {("0", FREQ): 7.0}
-    assert running.unverified == {}
+    assert all(
+        running.unverified_writes.get(key).untagged is None for key in running.unverified_writes
+    )
     # Still waiting for the lost write itself, should it land later.
-    assert len(running.unverified_tasks[("0", FREQ)]) == 1
+    assert len(running.unverified_writes.get(("0", FREQ)).tasks) == 1
 
 
 def test_writes_that_did_not_succeed_are_remembered_boundedly(tmp_path: Path):
@@ -1022,11 +1025,11 @@ def test_writes_that_did_not_succeed_are_remembered_boundedly(tmp_path: Path):
     key, bound = ("0", FREQ), v2_bridge.MAX_UNVERIFIED_TASKS_PER_KEY
     for i in range(bound + 6):
         running.suspect({key: f"task-{i}"}, by=f"op{i}")
-    remembered = running.unverified_tasks[key]
+    remembered = running.unverified_writes.get(key).tasks
     assert len(remembered) == bound
     # The oldest go first.
     assert list(remembered) == [f"task-{i}" for i in range(6, bound + 6)]
-    assert running.unverified == {}
+    assert running.unverified_writes.get(key).untagged is None
 
 
 def test_a_fused_batch_runs_through_v1_execute_batch(tmp_path: Path):
@@ -2306,13 +2309,13 @@ def test_r6_b1_the_last_check_is_atomic_with_a_stop(
 
     locks: list[CountingLock] = []
 
-    class Counted(v2_bridge._Cancellation):
+    class Counted(v2_bridge.Cancellation):
         def __init__(self) -> None:
             super().__init__()
             locks.append(CountingLock())
             self.lock = locks[-1]
 
-    monkeypatch.setattr(v2_bridge, "_Cancellation", Counted)
+    monkeypatch.setattr(v2_bridge, "Cancellation", Counted)
     running, _ = fused(calibration(q0=5.0, q1=5.0), tmp_path)
     plan = plan_of(("a", qids, [TaskCall("CheckAmplitude", update_params=False)]))
     assert running.run(plan, execution_record=execution()).batches_executed == 1
@@ -2477,7 +2480,8 @@ def sixteen_qubits_on_four_muxes(tmp_path: Path, **kwargs: Any) -> tuple[V2Execu
     store = InMemoryCalibrationStateStore()
     for qid in SIXTEEN:
         store.seed(CalibrationTarget(PROJECT, CHIP, qid, "qubit"), {FREQ: {"value": 5.0}})
-    backend = Recording()
+    # The backend measures up to four qubits in one call; a step batches only when asked.
+    backend = with_capabilities(BatchCapability(max_one_qubit_batch=4))
     running, _ = session(
         store, tmp_path, backend=backend, device=line_device(16, mux_size=4),
         qid_to_mux={qid: int(qid) // 4 for qid in SIXTEEN}, **kwargs,
@@ -2501,14 +2505,15 @@ def calls_made(backend: FakeBackend) -> list[tuple[str, ...]]:
     ]
 
 
-def test_a_batch_step_shares_one_call_per_mux_with_the_default_profile(tmp_path: Path):
+def test_a_batch_step_shares_calls_as_large_as_the_backend_s_batch_capability(tmp_path: Path):
     running, backend = sixteen_qubits_on_four_muxes(tmp_path)
 
     summary = running.run(amplitude_step(True), execution_record=execution())
 
+    assert running.profile.max_batch_size == 4
     assert summary.ok and summary.status_counts == {"succeeded": 16}
     calls = calls_made(backend)
-    # Four calls of four qubits each: one MUX per call, average occupancy 4.0.
+    # Four calls of four qubits each (the runner shares a MUX), occupancy 4.0.
     assert {frozenset(call) for call in calls} == {
         frozenset(SIXTEEN[m * 4 : m * 4 + 4]) for m in range(4)
     } and len(calls) == 4

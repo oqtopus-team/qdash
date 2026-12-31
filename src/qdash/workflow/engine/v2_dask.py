@@ -34,7 +34,7 @@ import os
 import threading
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from importlib import import_module
 from pathlib import Path
@@ -42,6 +42,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from typing_extensions import override
 
+from qdash.plugin_sdk import BatchCapability
 from qdash.workflow.engine.execution.record import ExecutionRecord
 from qdash.workflow.engine.execution_fence import (
     ExecutionCancelledError,
@@ -53,21 +54,22 @@ from qdash.workflow.engine.execution_fence import (
     execution_fence_dir,
     hold_execution_fence,
 )
-from qdash.workflow.engine.task.context import TaskRunContext
 from qdash.workflow.engine.task.errors import ends_batch
-from qdash.workflow.engine.task.types import TaskPersistenceError
-from qdash.workflow.engine.v2_bridge import (
+from qdash.workflow.engine.v2_guards import Cancellation, batch_guards, publication_drift
+from qdash.workflow.engine.v2_kernel import (
+    BatchProgress,
     StoreCalibrationDataProvider,
+    batch_context,
+    batch_refusal,
+    before_run_gate,
     call_invocation,
-    plan_invocations,
-    publication_drift,
     read_snapshot,
-    remote_batch_guards,
-    task_outputs,
+    run_on_v1,
 )
+from qdash.workflow.v2.model import thaw_value
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Iterable, Mapping
+    from collections.abc import Iterable, Mapping
 
     from qdash.datamodel.task import CalibDataModel
     from qdash.plugin_sdk import BaseBackend, BaseTask, TaskResultProvider
@@ -77,13 +79,10 @@ if TYPE_CHECKING:
     )
     from qdash.workflow.engine.execution.state import ExecutionState
     from qdash.workflow.engine.task.results.history_recorder import TaskHistoryRecorder
-    from qdash.workflow.engine.task.runner import BeforeRunStage
-    from qdash.workflow.engine.task.types import TaskExecutionResult
-    from qdash.workflow.engine.v2_bridge import SessionFingerprint, SessionReusePolicy
+    from qdash.workflow.engine.v2_freshness import SessionFingerprint, SessionReusePolicy
     from qdash.workflow.v2.model import ParamKey, TaskRun
 
 __all__ = [
-    "BatchStream",
     "DaskBatchExecutor",
     "DaskBatchOutcome",
     "DaskBatchRequest",
@@ -130,21 +129,11 @@ class WorkerFactory(Protocol):
     def __hash__(self) -> int: ...
 
 
-def _plain(value: Any) -> Any:
-    """``value`` with every mapping a dict, so it pickles (a frozen op's mappings do not)."""
-    if isinstance(value, dict) or type(value).__name__ == "mappingproxy":
-        return {key: _plain(item) for key, item in value.items()}
-    if isinstance(value, tuple):
-        return tuple(_plain(item) for item in value)
-    if isinstance(value, list):
-        return [_plain(item) for item in value]
-    return value
-
-
 @dataclass(frozen=True)
 class PlannedOp:
-    """What one op of a batch was planned to publish, as a worker process checks it, and
-    the planned call (``step_id``, ``call_id``) its task result records."""
+    """What one op of a batch was planned to publish, as a worker process checks it, the
+    planned call (``step_id``, ``call_id``) its task result records, and whether the plan
+    kept it off the exclusive resources of the batch's other ops (``disjoint_resources``)."""
 
     op_id: str
     sites: tuple[str, ...]
@@ -153,6 +142,7 @@ class PlannedOp:
     output_writes: tuple[tuple[str, tuple[ParamKey, ...]], ...] = ()
     step_id: str = ""
     call_id: str = ""
+    disjoint_resources: bool = False
 
     @classmethod
     def of(cls, op: TaskRun) -> PlannedOp:
@@ -164,6 +154,7 @@ class PlannedOp:
             op.output_writes,
             step_id=op.step_id,
             call_id=op.call_id,
+            disjoint_resources=op.disjoint_resources,
         )
 
 
@@ -209,7 +200,8 @@ class DaskBatchRequest:
     plan_digest: str | None = None
 
     def __post_init__(self) -> None:
-        object.__setattr__(self, "task_params", _plain(self.task_params))
+        # Plain values, so it pickles (a frozen op's mappings do not).
+        object.__setattr__(self, "task_params", thaw_value(self.task_params))
         object.__setattr__(self, "upstream_task_ids", dict(self.upstream_task_ids))
 
 
@@ -259,6 +251,11 @@ class DaskBatchOutcome:
     recorded_task_ids: Mapping[str, str] = field(default_factory=dict)
     """The task ID of each target whose task started, as V1 recorded it: a run that raised
     (a rejected result, say) has no op outcome to carry one."""
+    worker_id: str | None = None
+    """The Dask worker that ran it (``None``: it ran outside a Dask worker, or never
+    reached one)."""
+    cancelled: bool = False
+    """Refused before it measured anything: its run was interrupted (its fence cancelled)."""
 
 
 # --- In the worker process ---------------------------------------------------------
@@ -391,12 +388,6 @@ def _close_unclosed() -> None:
         raise UnclosedSessionError(msg) from failures[0]
 
 
-@dataclass
-class _Progress:
-    started_hardware: bool = False
-    expired: bool = False
-
-
 def _drift(request: DaskBatchRequest, resources: WorkerResources) -> str:
     """Why the batch would publish elsewhere than it was planned to here, or ``""``."""
     task_cls = resources.task_registry.get(request.task_name)
@@ -409,10 +400,17 @@ def _drift(request: DaskBatchRequest, resources: WorkerResources) -> str:
     return next((d for op in request.planned if (d := publication_drift(op, task_cls))), "")
 
 
-def _not_run(request: DaskBatchRequest, pid: int, error: Exception) -> DaskBatchOutcome:
-    """The outcome of a batch that failed before it touched the hardware."""
+def _not_run(
+    request: DaskBatchRequest, pid: int, error: Exception, *, cancelled: bool = False
+) -> DaskBatchOutcome:
+    """The outcome of a batch that failed before it touched the hardware (``cancelled``:
+    because its run was interrupted)."""
     return DaskBatchOutcome(
-        request.batch_id, pid, error_type=type(error).__name__, error_message=str(error)
+        request.batch_id,
+        pid,
+        error_type=type(error).__name__,
+        error_message=str(error),
+        cancelled=cancelled,
     )
 
 
@@ -431,14 +429,25 @@ def execute_dask_batch(request: DaskBatchRequest) -> DaskBatchOutcome:
     try:
         # Held until the batch ends here, or this process dies: its driver watches it.
         with hold_execution_fence(request.fence_path):
-            return _execute_held(request, pid)
+            outcome = _execute_held(request, pid)
     except ExecutionCancelledError as err:
-        return _not_run(request, pid, err)
+        outcome = _not_run(request, pid, err, cancelled=True)
     except HardwareTaskReplayError as err:
-        return DaskBatchOutcome(
+        outcome = DaskBatchOutcome(
             request.batch_id, pid, error_type=type(err).__name__, error_message=str(err),
             ambiguous=True,
         )  # fmt: skip
+    return replace(outcome, worker_id=dask_worker_id())
+
+
+def dask_worker_id() -> str | None:
+    """The ID of the Dask worker this runs on, ``None`` outside one."""
+    try:
+        get_worker = import_module("distributed").get_worker
+        return str(get_worker().id)
+    except (ImportError, ValueError):
+        # distributed raises ValueError when no worker runs this.
+        return None
 
 
 def _execute_held(request: DaskBatchRequest, pid: int) -> DaskBatchOutcome:
@@ -448,8 +457,8 @@ def _execute_held(request: DaskBatchRequest, pid: int) -> DaskBatchOutcome:
         return _not_run(request, pid, err)
     if isinstance(prepared, DaskBatchOutcome):
         return prepared
-    worker, snapshot, recreated = prepared
-    return _measure(request, pid, worker, snapshot, recreated)
+    worker, snapshot, recreated, task = prepared
+    return _measure(request, pid, worker, snapshot, recreated, task)
 
 
 def _check_plan(request: DaskBatchRequest) -> None:
@@ -471,17 +480,28 @@ def _check_plan(request: DaskBatchRequest) -> None:
 
 def _prepare(
     request: DaskBatchRequest, pid: int
-) -> DaskBatchOutcome | tuple[_WorkerSession, Mapping[str, Any], bool]:
-    """Everything before the hardware: the worker, its session, and the states checked;
-    or the outcome of a batch that must not measure."""
+) -> DaskBatchOutcome | tuple[_WorkerSession, Mapping[str, Any], bool, BaseTask]:
+    """Everything before the hardware: the worker, its session, the states checked, and the
+    task that measures; or the outcome of a batch that must not measure."""
     _check_plan(request)
     worker = _worker_session(request.worker_factory)
     resources = worker.resources
     if execution_cancelled(request.fence_path):
-        return _not_run(request, pid, RuntimeError("run cancelled"))
+        return _not_run(request, pid, RuntimeError("run cancelled"), cancelled=True)
     drift = _drift(request, resources)
     if drift:
         return _not_run(request, pid, RuntimeError(f"not measured: {drift}"))
+    # Never trust the driver to have bounded the batch: the task and this backend decide.
+    # The instance that measures, built with the batch's own parameters: the one checked.
+    task = resources.task_registry[request.task_name](params=dict(request.task_params))
+    refusal = batch_refusal(
+        task,
+        request.sites,
+        resources.backend.get_capability(BatchCapability),
+        planned_disjoint=all(op.disjoint_resources for op in request.planned),
+    )
+    if refusal:
+        return _not_run(request, pid, RuntimeError(f"not measured: {refusal}"))
     store, project_id, chip_id = resources.state_store, request.project_id, request.chip_id
     if read_snapshot(store, project_id, chip_id, request.expected_hw) is None:
         return DaskBatchOutcome(request.batch_id, pid, hw_stale=True)
@@ -498,7 +518,7 @@ def _prepare(
     snapshot = read_snapshot(store, project_id, chip_id, request.expected)
     if snapshot is None:
         return DaskBatchOutcome(request.batch_id, pid, stale=True, session_recreated=recreated)
-    return worker, snapshot, recreated
+    return worker, snapshot, recreated, task
 
 
 def _measure(
@@ -507,48 +527,46 @@ def _measure(
     worker: _WorkerSession,
     snapshot: Mapping[str, Any],
     recreated: bool,
+    task: BaseTask,
 ) -> DaskBatchOutcome:
-    """Run the prepared batch on V1's task runner and report what it did."""
+    """Run the prepared batch on ``task`` with V1's task runner and report what it did."""
     resources = worker.resources
-    progress = _Progress()
+    task_cls = type(task)
+    progress = BatchProgress()
+
+    def drift() -> str:
+        return _drift(request, resources)
 
     def verify() -> None:
-        drift = _drift(request, resources)
-        if drift:
-            raise RuntimeError(f"not written: {drift}")
+        why = drift()
+        if why:
+            raise RuntimeError(f"not written: {why}")
 
-    store, history, writes = remote_batch_guards(
-        resources.state_store, resources.history, fence_path=request.fence_path, verify=verify
+    # The driver's interrupt arrives as the cancel marker of the batch's fence.
+    store, history, writes = batch_guards(
+        resources.state_store,
+        resources.history,
+        Cancellation(request.fence_path),
+        verify=verify,
     )
-
-    def before_run(stage: BeforeRunStage) -> None:
-        if execution_cancelled(request.fence_path):
-            raise RuntimeError("run cancelled")
-        if request.deadline is not None and time.time() >= request.deadline:
-            progress.expired = True
-            raise RuntimeError("inputs expired before measurement")
-        drift = _drift(request, resources)
-        if drift:
-            raise RuntimeError(f"not measured: {drift}")
-        if stage == "measure":
-            progress.started_hardware = True
-
-    context = TaskRunContext(
+    context = batch_context(
         username=request.username,
         execution_id=request.execution_id,
-        qids=list(request.sites),
+        sites=request.sites,
         calib_dir=request.calib_dir,
-        history_recorder=history,
-        update_calibration_parameters=request.update_params,
-        calibration_state=store,
-        before_run=before_run,
-    )
-    context.set_upstream_task_ids_by_qid(dict(request.upstream_task_ids))
-    task_cls = resources.task_registry[request.task_name]
-    plan_invocations(
-        context,
-        task_cls,
-        {
+        history=history,
+        store=store,
+        update_params=request.update_params,
+        # The worker's clock is not the driver's: the deadline is wall-clock time.
+        before_run=before_run_gate(
+            progress,
+            cancelled=lambda: execution_cancelled(request.fence_path),
+            expired=lambda: request.deadline is not None and time.time() >= request.deadline,
+            drift=drift,
+        ),
+        upstream_task_ids=request.upstream_task_ids,
+        task_cls=task_cls,
+        invocations={
             op.sites[0]: call_invocation(
                 op.step_id,
                 op.call_id,
@@ -563,14 +581,31 @@ def _measure(
     provider = StoreCalibrationDataProvider(
         resources.state_store, request.project_id, request.chip_id, resources.task_result_provider
     )
-    results, error = _run(request, resources, context, record, provider, snapshot)
+    backend = resources.backend
+    previous = backend._calibration_data_provider
+    backend.bind_calibration_data_provider(provider)
+    try:
+        ran = run_on_v1(
+            task=task,
+            backend=backend,
+            context=context,
+            record=record,
+            sites=request.sites,
+            provider=provider,
+            snapshot=dict(snapshot),
+        )
+    finally:
+        if previous is not None:
+            backend.bind_calibration_data_provider(previous)
+        else:
+            backend._calibration_data_provider = None
+    results, error, outputs = ran.results, ran.error, ran.outputs
     ambiguous = error is not None and ends_batch(error)
     failed = error is not None or any(not result.success for result in results.values())
     if ambiguous or (failed and progress.started_hardware):
         worker.spoiled = True
     if progress.expired:
         return DaskBatchOutcome(request.batch_id, pid, expired=True, session_recreated=recreated)
-    outputs = task_outputs(context, task_cls, request.sites)
     return DaskBatchOutcome(
         batch_id=request.batch_id,
         worker_pid=pid,
@@ -596,40 +631,8 @@ def _measure(
         ambiguous=ambiguous,
         started_hardware=progress.started_hardware,
         session_recreated=recreated,
+        cancelled=progress.cancelled,
     )
-
-
-def _run(
-    request: DaskBatchRequest,
-    resources: WorkerResources,
-    context: TaskRunContext,
-    record: ExecutionRecord,
-    provider: StoreCalibrationDataProvider,
-    snapshot: Mapping[str, Any],
-) -> tuple[dict[str, TaskExecutionResult], Exception | None]:
-    """Run the batch on V1's task runner, with the backend reading the pinned snapshot."""
-    backend, runner = resources.backend, context.runner
-    previous = backend._calibration_data_provider
-    backend.bind_calibration_data_provider(provider)
-    try:
-        task = resources.task_registry[request.task_name](params=dict(request.task_params))
-        with provider.pinned(dict(snapshot)):
-            if len(request.sites) == 1:
-                site = request.sites[0]
-                _, result = runner.execute(task, backend, site, record)
-                return {site: result}, None
-            _, found = runner.execute_batch(task, backend, list(request.sites), record)
-            return dict(found), None
-    except TaskPersistenceError as err:
-        # Targets the batch completed before the failure keep their results.
-        return dict(err.results), err
-    except Exception as err:
-        return {}, err
-    finally:
-        if previous is not None:
-            backend.bind_calibration_data_provider(previous)
-        else:
-            backend._calibration_data_provider = None
 
 
 # --- In the driver's process ---------------------------------------------------------
@@ -648,7 +651,9 @@ class DaskBatchExecutor:
 
     def __init__(self, client: Any, worker_factory: WorkerFactory, fence_dir: str) -> None:
         self.client = client
-        self._worker_factory = worker_factory
+        self.worker_factory = worker_factory
+        """Sent with each batch: a run whose settings change (a ConfigureAll selecting a
+        layout) gives later batches workers set up for them by setting it."""
         self.fence_dir = fence_dir
         self._fences: dict[str, ExecutionFence] = {}
         self._fences_lock = threading.Lock()
@@ -657,10 +662,6 @@ class DaskBatchExecutor:
         self._made: set[str] = set()
         """Every fence this executor made, held or released."""
         self._closed = False
-
-    @property
-    def worker_factory(self) -> WorkerFactory:
-        return self._worker_factory
 
     def fence_path(self) -> str:
         """A new fence, held by this executor until its batch's outcome is known.
@@ -794,48 +795,6 @@ class DaskBatchExecutor:
             fence = self._fences.get(fence_path)
             return fence is not None and fence.running()
 
-    def execute(
-        self, request: DaskBatchRequest, *, workers: Iterable[str] | None = None
-    ) -> DaskBatchOutcome:
-        """Run ``request`` on a worker process and wait for its outcome; one that could not
-        be sent comes back as a failure before the hardware."""
-        try:
-            future = self.submit(request, workers=workers)
-        except Exception as err:
-            return DaskBatchOutcome(
-                request.batch_id, -1, error_type=type(err).__name__, error_message=str(err)
-            )
-        return self.outcome(request, future)
-
-    def stream(self, requests: Iterable[DaskBatchRequest]) -> BatchStream:
-        """Run ``requests`` at once, yielding each outcome as soon as its batch completed.
-
-        Leaving early (an error while submitting, an exception, ``close()``) revokes every
-        batch not yet reported: one that has not started never will, and one that started
-        is cancelled (see :meth:`revoke`). A caller that may stop before the last outcome
-        must use the stream as a context manager (``with executor.stream(...) as
-        outcomes:``), so leaving the block revokes the rest, ``break`` included.
-        """
-        return BatchStream(self._stream(requests))
-
-    def _stream(self, requests: Iterable[DaskBatchRequest]) -> Generator[DaskBatchOutcome]:
-        pending: dict[Any, DaskBatchRequest] = {}
-        try:
-            for request in requests:
-                pending[self.submit(request)] = request
-            # The client's own loop: it is no default client (set_as_default=False).
-            completed = import_module("distributed").as_completed(
-                list(pending), loop=self.client.loop
-            )
-            for future in completed:
-                request = pending.pop(future)
-                yield self.outcome(request, future)
-        finally:
-            for future, request in pending.items():
-                if self.revoke(request.fence_path):
-                    future.cancel()
-                self.release(request.fence_path)
-
     def revoke(self, fence_path: str) -> bool:
         """Keep the batch of ``fence_path`` from ever starting: ``True`` when it had not
         started (a worker that takes it now refuses it). One that already started is
@@ -866,32 +825,6 @@ class DaskBatchExecutor:
             cancel_execution(fence_path)
             return False
         return True
-
-
-class BatchStream:
-    """The outcomes of :meth:`DaskBatchExecutor.stream`, as their batches complete.
-
-    An iterator that is also a context manager: leaving the ``with`` block, or
-    :meth:`close`, revokes every batch not reported yet.
-    """
-
-    def __init__(self, outcomes: Generator[DaskBatchOutcome]) -> None:
-        self._outcomes = outcomes
-
-    def __iter__(self) -> BatchStream:
-        return self
-
-    def __next__(self) -> DaskBatchOutcome:
-        return next(self._outcomes)
-
-    def close(self) -> None:
-        self._outcomes.close()
-
-    def __enter__(self) -> BatchStream:
-        return self
-
-    def __exit__(self, *exc_info: object) -> None:
-        self.close()
 
 
 def _lost(request: DaskBatchRequest, error: BaseException) -> DaskBatchOutcome:

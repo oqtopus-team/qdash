@@ -84,8 +84,8 @@ def _generate_groups(
 
     ``CouplingTargets`` pairs run as listed. Other targets let the backend's two-qubit
     TargetPlanner select and orient pairs among ``candidates`` (``inverse``: the other
-    way). The backend's two-qubit scheduler plugin groups them, each group holding at most
-    ``max_parallel_ops`` pairs (see :mod:`qdash.workflow.service._internal.pair_planning`).
+    way). QDash groups them into rounds that share no qubit, MUX or wiring resource, each
+    holding at most ``max_parallel_ops`` pairs (see :mod:`qdash.workflow.service._internal.pair_planning`).
     """
     from qdash.workflow.service._internal.pair_planning import (
         coupling_pair,
@@ -132,8 +132,8 @@ class GenerateCRSchedule(TransformStep):
     """Generate CR (Cross-Resonance) schedule for 2-qubit calibration.
 
     The backend's two-qubit TargetPlanner (``qubex-cr`` for Qubex) selects the pairs and
-    its two-qubit scheduler plugin groups them, so that pairs sharing a qubit, a MUX or a
-    wiring resource run in different groups. Later automatic two-qubit steps that name no
+    QDash groups them, so that pairs sharing a qubit, a MUX or a wiring resource run in
+    different groups. Later automatic two-qubit steps that name no
     planner run the scheduled pairs, leaving out those whose qubits a later filter removed.
 
     Prefer ``TwoQubit(scheduler="qubex-cr", ...)``, which plans the pairs itself; this step

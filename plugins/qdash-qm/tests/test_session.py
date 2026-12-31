@@ -10,16 +10,19 @@ import threading
 import time
 import uuid
 
+import numpy as np
 import pytest
 from fake_runner import FakeCluster, FakeQMRunner, t1_request
 
 from qdash.plugin_sdk import ResourceBusyError
 from qdash_qm.backend.config import QMBackendOptions, QuamState
 from qdash_qm.backend.session import (
+    BuiltProgram,
     ClusterBusyError,
     ClusterLease,
     ClusterSession,
     ClusterSessionClosedError,
+    QuaBatchRequest,
     lock_file_path,
 )
 
@@ -228,6 +231,40 @@ def test_execution_scope_claims_the_cluster_only_while_a_program_runs():
         with lease(key) as other:
             assert other.held
         session.run(EXPERIMENT)
+
+
+def test_a_batch_claims_the_cluster_once_for_its_one_program():
+    key = unique_key()
+    cluster = FakeCluster()
+    first, _ = t1_request("q0")
+    second, _ = t1_request("q1")
+    batch = QuaBatchRequest((first, second), build=lambda qubits: BuiltProgram("prog"))
+    with make_session(cluster, key, "execution") as session:
+        results = session.run_batch(batch)
+        with lease(key) as other:
+            assert other.held
+        with lease(key), pytest.raises(ClusterBusyError):
+            session.run_batch(batch)
+
+    assert [result.request for result in results] == [first, second]
+    assert all(result.metadata["batch_qubits"] == ["q0", "q1"] for result in results)
+    assert cluster.batches == [batch]
+    assert cluster.runs == []
+
+
+def test_a_batch_splits_the_program_s_streams_per_request():
+    first, _ = t1_request("q0")
+    second, _ = t1_request("q1")
+    batch = QuaBatchRequest((first, second), build=lambda qubits: BuiltProgram("prog"))
+    points = first.points
+    streams = {name: np.full(points, float(i)) for i, name in enumerate(batch.streams)}
+
+    own, other = batch.split(streams, {"q0": {"x": 1}, "q1": {"x": 2}, "job_id": "7"})
+
+    assert batch.streams == ("I_0", "Q_0", "I_1", "Q_1")
+    assert own.streams["Q"][0] == 1.0 and other.streams["I"][0] == 2.0
+    assert dict(own.metadata) == {"x": 1, "job_id": "7", "batch_qubits": ["q0", "q1"]}
+    assert other.metadata["x"] == 2
 
 
 def test_execution_scope_times_out_while_another_user_holds_the_cluster():

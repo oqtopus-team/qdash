@@ -181,6 +181,10 @@ _EXPERIMENTAL: Final = frozenset(
         "ApiRouteSpec",
         "ExporterSpec",
         "SchedulerSpec",
+        # Backend and task batch bounds for Workflow Core V2.
+        "BatchCapability",
+        "BatchMode",
+        "BatchSpec",
         # The task catalog.
         "TASK_CATALOG_VERSION",
         "TaskCatalogEntry",
@@ -206,14 +210,6 @@ _EXPERIMENTAL: Final = frozenset(
         "ForumStatusChangedEvent",
         "AgentInterventionEvent",
         "AgentSessionEvent",
-        # Scheduling.
-        "OneQubitScheduleInput",
-        "TwoQubitScheduleInput",
-        "SchedulePlan",
-        "OneQubitSchedulerPlugin",
-        "TwoQubitSchedulerPlugin",
-        "ResourceConflictOneQubitScheduler",
-        "ResourceConflictTwoQubitScheduler",
         # Target planning for Workflow Core V2.
         "TargetPlanKind",
         "TopologyView",

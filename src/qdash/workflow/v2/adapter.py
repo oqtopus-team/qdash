@@ -17,14 +17,28 @@ task's outputs are stored on the coupling, whatever ``qid_role`` they declare.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import yaml
 
-from qdash.plugin_sdk import BaseTask, SessionModeCapability, TaskTypes, WiringCapability
+from qdash.plugin_sdk import (
+    BaseTask,
+    BatchCapability,
+    BatchSpec,
+    SessionModeCapability,
+    TaskTypes,
+    WiringCapability,
+)
 from qdash.plugin_sdk.wiring import wiring_rows, wiring_rows_to_ir
-from qdash.workflow.v2.model import NATIVE_BATCH_HINT_PREFIX, Device, TargetId
-from qdash.workflow.v2.plan import CalibrationPlan, OnFailure, PlanBuilder, TaskCall, TaskSpec
+from qdash.workflow.v2.model import Device, TargetId
+from qdash.workflow.v2.plan import (
+    CalibrationPlan,
+    OnFailure,
+    PlanBuilder,
+    TaskCall,
+    TaskSpec,
+    resolve_on_failure,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
@@ -129,8 +143,36 @@ def check_publish_collisions(task_name: str, published: Mapping[str, Iterable[st
             owners[target] = output
 
 
+_BATCH_KINDS: Final[dict[str, Literal["one_qubit", "two_qubit"]]] = {
+    TaskTypes.QUBIT: "one_qubit",
+    TaskTypes.COUPLING: "two_qubit",
+}
+_STEP_BATCH_HINT: Final = "batch:"
+"""Batch hint prefix that keeps a batching step's ops in batches of their own step."""
+
+
+def task_batch_spec(task_cls: type[BaseTask]) -> BatchSpec | None:
+    """The ``BatchSpec`` of ``task_cls``'s batch runner, read from a task built without
+    parameters; ``None`` for a task without one.
+
+    Raises:
+        ValueError: The task or its runner cannot be built to read it.
+    """
+    if not task_cls.supports_batch_run():
+        return None
+    try:
+        runner = task_cls().batch_runner
+    except Exception as err:
+        raise ValueError(f"{task_cls.name}: its batch runner cannot be read: {err}") from err
+    return None if runner is None else runner.batch_spec
+
+
 def task_spec_from_base_task(
-    task_cls: type[BaseTask], *, mode: str = "default", default_ttl_s: float | None = None
+    task_cls: type[BaseTask],
+    *,
+    mode: str = "default",
+    default_ttl_s: float | None = None,
+    batch_capability: BatchCapability | None = None,
 ) -> TaskSpec:
     """The :class:`TaskSpec` a plugin task declares.
 
@@ -138,13 +180,17 @@ def task_spec_from_base_task(
     MUX) raises, because V2 does not fan results out yet.
 
     A task without a batch runner is marked not fusable, so the engine never puts two of its
-    targets in one hardware call. Outputs are optional: a task may accept only some of its
-    declared outputs, and the ones it leaves out are not stored. Each output writes every
-    name it publishes (see :func:`output_refs`).
+    targets in one hardware call. A task with one batches at most its runner's
+    ``BatchSpec.max_targets`` targets, and at most ``batch_capability``'s bound for its kind
+    when the backend declares one; its ``disjoint_resources`` and ``mode`` come with it.
+    Outputs are optional: a task may accept only some of its declared outputs, and the ones
+    it leaves out are not stored. Each output writes every name it publishes (see
+    :func:`output_refs`).
 
     Raises:
-        ValueError: The task is not a qubit or coupling task, is MUX-level, or two of its
-            outputs publish the same calibration parameter name.
+        ValueError: The task is not a qubit or coupling task, is MUX-level, two of its
+            outputs publish the same calibration parameter name, or its batch runner cannot
+            be read.
     """
     if task_cls.task_type not in (TaskTypes.QUBIT, TaskTypes.COUPLING):
         raise ValueError(
@@ -159,6 +205,14 @@ def task_spec_from_base_task(
     repeated = sorted({ref for ref in writes if writes.count(ref) > 1})
     if repeated:
         raise ValueError(f"{task_cls.name}: outputs resolve to the same parameter {repeated}")
+    batch = task_batch_spec(task_cls)
+    bound: int | None = None
+    if batch is not None:
+        kind = _BATCH_KINDS[task_cls.task_type]
+        # A runner declared for another kind of target batches nothing of this task.
+        bound = batch.max_targets if batch.target_kind in ("any", kind) else 1
+        if batch_capability is not None:
+            bound = min(bound, batch_capability.max_targets_for(kind))
     return TaskSpec(
         name=task_cls.name,
         reads=tuple(
@@ -174,8 +228,11 @@ def task_spec_from_base_task(
         roles=("drive", "readout"),
         default_ttl_s=default_ttl_s,
         mode=mode,
-        fusable=task_cls.supports_batch_run(),
+        fusable=batch is not None,
         outputs_optional=True,
+        max_batch_size=bound,
+        disjoint_resources=batch is not None and batch.disjoint_resources,
+        batch_mode=None if batch is None else batch.mode,
     )
 
 
@@ -187,7 +244,9 @@ def load_wiring(backend: BaseBackend, chip_id: str) -> WiringIR | None:
 
 
 def _load_wiring(backend: BaseBackend, chip_id: str) -> WiringIR | None:
-    loaded = type(backend).load_wiring_ir(chip_id)
+    # Asked of the instance: a backend whose wiring comes from its options (QM's QuAM
+    # state) describes it only there.
+    loaded = backend.load_wiring_ir(chip_id)
     if loaded is not None:
         return loaded
     capability = backend.get_capability(WiringCapability)
@@ -237,15 +296,13 @@ def _v2_call(call: Any, *, continue_on_failure: bool = False) -> TaskCall:
     if isinstance(call, TaskCall):
         return call
     run = call.run if hasattr(call, "run") else call.run_params
-    continues = call.on_failure == "continue" or (call.on_failure is None and continue_on_failure)
-    on_failure: Literal["stop", "continue"] = "continue" if continues else "stop"
     return TaskCall(
         name=call.name,
         call_id=call.call_id,
         run=dict(run or {}),
         input=dict(call.input or {}),
         update_params=call.update_calibration_parameters is not False,
-        on_failure=on_failure,
+        on_failure=resolve_on_failure(call.on_failure, continue_on_failure=continue_on_failure),
     )
 
 
@@ -269,10 +326,13 @@ class StepPlanInput:
     batch affinity (see ``TaskRun.priority`` and ``TaskRun.batch_hint``); neither ever
     makes an op wait.
 
-    ``batch`` controls native batching: ``None`` leaves it to each task; ``False`` keeps
-    every op in a hardware call of its own (ops on independent hardware still run at once);
-    ``True`` requires every call to be batchable (a task with batch execution and no input
-    overrides) and hints the step's targets into shared calls where a planner gave none.
+    ``batch`` controls native batching, always within the bounds of the task's
+    ``BatchSpec`` and the backend's ``BatchCapability``: ``False`` keeps every op in a
+    hardware call of its own (ops on independent hardware still run at once); ``True``
+    requires every call to be batchable (a task with batch execution and no input
+    overrides); ``None`` batches a call only when the backend batches its runner's mode
+    unasked (``BatchCapability.auto_batch_modes``), both bounds exceed one, and it overrides
+    no input. A batching step's ops share calls only with their own step's.
     """
 
     step_id: str
@@ -308,6 +368,7 @@ def _step_specs(
                 f"its targets {list(step.targets)} once each"
             )
     v2_calls = [_v2_call(call, continue_on_failure=step.continue_on_failure) for call in step.calls]
+    capability = backend.get_capability(BatchCapability) if backend is not None else None
     specs: dict[str, TaskSpec] = {}
     expected = TaskTypes.COUPLING if step.is_two_qubit else TaskTypes.QUBIT
     for call in v2_calls:
@@ -316,10 +377,21 @@ def _step_specs(
             raise ValueError(f"task {call.name!r} is not registered")
         if task_cls.task_type != expected:
             raise ValueError(f"{call.name} is a {task_cls.task_type} task, targets are {kind}s")
-        specs[call.name] = task_spec_from_base_task(task_cls, mode=_mode(backend, call.name))
+        specs[call.name] = task_spec_from_base_task(
+            task_cls, mode=_mode(backend, call.name), batch_capability=capability
+        )
     if step.batch is False:
         v2_calls = [replace(call, fusable=False) for call in v2_calls]
-    elif step.batch is True:
+    elif step.batch is None:
+        v2_calls = [
+            # An explicit fusable=False of the call always holds.
+            replace(
+                call,
+                fusable=call.fusable and _auto_batches(specs[call.name], call, capability, kind),
+            )
+            for call in v2_calls
+        ]
+    else:
         for call in v2_calls:
             if not specs[call.name].fusable:
                 raise ValueError(
@@ -331,6 +403,22 @@ def _step_specs(
                     "overrides inputs, which run per target"
                 )
     return v2_calls, specs
+
+
+def _auto_batches(
+    spec: TaskSpec, call: TaskCall, capability: BatchCapability | None, kind: str
+) -> bool:
+    """Whether a call of a step that leaves ``batch`` unset batches: the backend batches
+    its runner's mode unasked, its and the runner's bounds exceed one, and the call
+    overrides no input (which applies per target)."""
+    if capability is None or spec.batch_mode is None or len(call.input or {}) > 0:
+        return False
+    batch_kind = "two_qubit" if kind == "coupling" else "one_qubit"
+    return (
+        spec.batch_mode in capability.auto_batch_modes
+        and capability.max_targets_for(batch_kind) > 1
+        and (spec.max_batch_size or 1) > 1
+    )
 
 
 def plan_from_steps(
@@ -373,10 +461,10 @@ def plan_from_steps(
         if has_ops and before is not None:
             builder.barrier(on_failure=before)
         ranks, hints = step.priorities, step.batch_hints
-        if step.batch is True:
-            # One hint marks the step's native batching; a planner's own hint (a slot, say)
+        if any(call.fusable and specs[call.name].fusable for call in calls):
+            # One hint keeps the step's batches its own; a planner's own hint (a slot, say)
             # narrows it to that group, so both hold: groups never mix, each one batches.
-            native = f"{NATIVE_BATCH_HINT_PREFIX}{step.step_id}"
+            native = f"{_STEP_BATCH_HINT}{step.step_id}"
             given = dict(hints or {})
             hints = {
                 target: f"{native}/{given[target]}" if target in given else native

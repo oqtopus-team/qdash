@@ -26,7 +26,7 @@ from qdash.api.services.execution.graph import build_execution_graph
 from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.calibration_spec import CalibrationSpec
-from qdash.plugin_sdk import OutputParameterSpec, RunResult, TopologyView
+from qdash.plugin_sdk import BatchCapability, OutputParameterSpec, RunResult, TopologyView
 from qdash.repository.calibration_state import (
     CalibrationTarget,
     CalibrationWriteOptions,
@@ -50,6 +50,7 @@ from qdash.workflow.service._internal.execution.step_records import calibration_
 from qdash.workflow.service._internal.execution.v2_service_runner import (
     ENGINE_ENV,
     NOTE_ENGINE_KEY,
+    NOTE_RUNTIME_KEY,
     NOTE_SEGMENT_KEY,
     V2RunOptions,
     run_spec_steps,
@@ -529,6 +530,13 @@ def test_a_spec_runs_on_v2_with_v1_executions_results_and_records(lab: Lab) -> N
     }
     # The capped two-qubit steps share their segment with the manual step after them.
     assert segments["cr"].note[NOTE_SEGMENT_KEY]["step_keys"] == ["cr", "zx", "manual"]
+    # Each segment keeps how it ran: its batches, their concurrency, and their workers.
+    for segment in segments.values():
+        runtime_note = segment.note[NOTE_RUNTIME_KEY]
+        assert runtime_note["batches_executed"] >= 1
+        assert runtime_note["peak_concurrency"] >= 1
+        assert runtime_note["task_runs"] == 0
+        assert runtime_note["worker_ids"] == []
     assert segments["freq"].note[TARGET_PLAN_NOTE_KEY]["freq"]["selected_targets"] == QUBITS
     second = segments["cr"].note[TARGET_PLAN_NOTE_KEY]
     assert second["cr"]["selected_targets"] == ["1-2"]
@@ -1269,7 +1277,7 @@ def test_a_worker_never_seen_to_end_blocks_the_session_until_an_operator_confirm
     [batch_id] = running.unconfirmed_batches()
     fence, reason = running.unconfirmed_worker_details()[batch_id]
     assert fence is not None and fence.startswith("/fences/")
-    assert "OSError" in reason and running.unconfirmed_fences == {batch_id: fence}
+    assert "OSError" in reason and running.unconfirmed_batches() == (batch_id,)
     # The rest of the run never started, and says which worker and fence held it.
     [withheld] = [why for why in first.errors.values() if why.startswith("not started")]
     assert batch_id in withheld and fence in withheld and not first.ok
@@ -1290,7 +1298,7 @@ def test_a_worker_never_seen_to_end_blocks_the_session_until_an_operator_confirm
     remote.lose = False
     second = running.run(plan, execution_record=execution("20261230-003"))
 
-    assert not running.has_unconfirmed_workers() and running.unconfirmed_fences == {}
+    assert not running.has_unconfirmed_workers() and running.unconfirmed_worker_details() == {}
     assert second.ok and second.status_counts == {"succeeded": 2}
 
 
@@ -1300,12 +1308,12 @@ def test_a_worker_held_without_a_fence_names_it_unknown(tmp_path: Path) -> None:
     from ..engine.test_v2_bridge import calibration, session
 
     running, _ = session(calibration(), tmp_path)
-    running.hold_unconfirmed_worker("b1", "TimeoutError: lost")
+    running.holds.hold("b1", "TimeoutError: lost")
 
     with pytest.raises(UnconfirmedWorkerError, match=r"batch b1 \(fence unknown: TimeoutError"):
         running.ensure_idle()
-    running.release_unconfirmed_worker("b1")
-    running.release_unconfirmed_worker("b1")
+    running.confirm_worker_finished("b1", missing_ok=True)
+    running.confirm_worker_finished("b1", missing_ok=True)
     running.ensure_idle()
 
 
@@ -1720,15 +1728,15 @@ def test_an_interruption_never_replaces_or_lifts_a_lost_worker_s_hold(tmp_path: 
     from ..engine.test_v2_bridge import calibration, session
 
     running, _ = session(calibration(), tmp_path)
-    running.hold_unconfirmed_worker("b1", LOST, "/fences/b1")
+    running.holds.hold("b1", LOST, "/fences/b1")
 
-    running.hold_interrupted_worker("b1", "/fences/other")
-    running.worker_seen_to_end("b1")
+    running.holds.hold_interrupted("b1", "/fences/other")
+    running.holds.seen_to_end("b1")
 
     assert running.unconfirmed_worker_details() == {"b1": ("/fences/b1", LOST)}
     # Only an interruption hold is lifted by its worker's outcome.
-    running.hold_interrupted_worker("b2", "/fences/b2")
-    running.worker_seen_to_end("b2")
+    running.holds.hold_interrupted("b2", "/fences/b2")
+    running.holds.seen_to_end("b2")
     assert running.unconfirmed_batches() == ("b1",)
 
 
@@ -1749,9 +1757,9 @@ class SlowlyLosingExecutor(LosingExecutor):
 def interrupt_right_after_the_loss(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
     """SIGINT the run right after a lost outcome is held, before the batch's own future
     completes (it completes once the returned event is set)."""
-    from qdash.workflow.engine.v2_bridge import V2ExecutionSession
+    from qdash.workflow.engine.v2_freshness import WorkerHolds
 
-    hold = V2ExecutionSession.hold_unconfirmed_worker
+    hold = WorkerHolds.hold
     complete = threading.Event()
 
     def held_then_interrupted(self: Any, batch_id: str, reason: str, *args: Any) -> None:
@@ -1760,7 +1768,7 @@ def interrupt_right_after_the_loss(monkeypatch: pytest.MonkeyPatch) -> threading
             os.kill(os.getpid(), signal.SIGINT)
             complete.wait(timeout=20.0)
 
-    monkeypatch.setattr(V2ExecutionSession, "hold_unconfirmed_worker", held_then_interrupted)
+    monkeypatch.setattr(WorkerHolds, "hold", held_then_interrupted)
     return complete
 
 
@@ -1853,7 +1861,25 @@ def revision_of(lab: Lab, qid: str) -> int:
     return found[1][FREQ]
 
 
-def test_a_batch_step_shares_one_call_per_mux_by_default(lab: Lab) -> None:
+@pytest.mark.parametrize(
+    ("capability", "expected"),
+    [
+        # The run's MUXes hold qubits 0-1 and 2-3; calls of two hold one MUX each.
+        (BatchCapability(max_one_qubit_batch=2), [("0", "1"), ("2", "3")]),
+        (BatchCapability(max_one_qubit_batch=4), [("0", "1", "2", "3")]),
+        # A backend without a batch capability measures every qubit alone.
+        (None, []),
+    ],
+    ids=["two", "four", "none"],
+)
+def test_a_batch_step_shares_calls_as_large_as_the_backend_allows(
+    lab: Lab,
+    monkeypatch: pytest.MonkeyPatch,
+    capability: BatchCapability | None,
+    expected: list[tuple[str, ...]],
+) -> None:
+    capabilities = (*lab.backend.capabilities, *((capability,) if capability else ()))
+    monkeypatch.setattr(lab.backend, "capabilities", capabilities)
     raw = {
         "spec_version": 3,
         "targets": {"qids": QUBITS},
@@ -1871,8 +1897,7 @@ def test_a_batch_step_shares_one_call_per_mux_by_default(lab: Lab) -> None:
 
     assert run.results["steps"]["amp"].successful_qids() == QUBITS
     fused = [event[2] for event in lab.backend.events if event[0] == "batch"]
-    # The run's MUXes hold qubits 0-1 and 2-3: one call each.
-    assert sorted(fused) == [("0", "1"), ("2", "3")]
+    assert sorted(fused) == expected
 
 
 SKIPPED_READ_THEN_OVERWRITTEN: dict[str, Any] = {

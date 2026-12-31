@@ -18,8 +18,13 @@ from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.hardware.chip import ChipDocument
 from qdash.dbmodel.hardware.coupling import CouplingDocument
 from qdash.dbmodel.hardware.qubit import QubitDocument
+from qdash.plugin_sdk import WiringIR
 from qdash.repository.chip_mux_mapping import resolve_chip_mux_mapping
-from qdash.workflow.service._internal.pair_planning import chip_topology, plan_pairs
+from qdash.workflow.service._internal.pair_planning import (
+    chip_topology,
+    conflict_rounds,
+    plan_pairs,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -126,3 +131,55 @@ def test_inverse_runs_the_topology_s_pair_the_other_way() -> None:
     )
 
     assert plan.selected_targets == ("1-0",)
+
+
+# MUX 0 and 1 share a readout module; MUX 2 has its own. Qubits 8 and 9 sit outside every
+# MUX and share a drive line.
+WIRING = WiringIR(
+    qubit_resources={"8": {"drive:line8"}, "9": ["drive:line8"], "10": {"drive:line10"}},
+    mux_resources={
+        0: {"module:read_out:R0", "module:ctrl:C0"},
+        1: {"module:read_out:R0", "module:ctrl:C1"},
+        2: {"module:read_out:R2", "module:ctrl:C2"},
+    },
+)
+QID_TO_MUX = {"0": 0, "1": 0, "4": 1, "5": 1, "6": 2, "7": 2}
+
+
+def test_cr_rounds_separate_shared_qubits_muxes_and_resources() -> None:
+    pairs = ["0-6", "6-1", "4-7", "8-10", "9-11"]
+
+    rounds = conflict_rounds(
+        pairs, wiring=WIRING, qid_to_mux=QID_TO_MUX, standalone_qids=frozenset()
+    )
+
+    assert sorted(pair for round_ in rounds for pair in round_) == sorted(pairs)
+    round_of = {pair: index for index, round_ in enumerate(rounds) for pair in round_}
+    # 0-6 and 6-1 share qubit 6; 0-6 and 4-7 sit on MUXes 0 and 1, which share a module and
+    # both touch MUX 2; 8-10 and 9-11 share qubit 8's and 9's drive line.
+    assert round_of["0-6"] != round_of["6-1"]
+    assert round_of["0-6"] != round_of["4-7"]
+    assert round_of["8-10"] != round_of["9-11"]
+    assert round_of["8-10"] == round_of["0-6"]
+
+
+def test_cr_rounds_without_wiring_run_disjoint_pairs_together() -> None:
+    rounds = conflict_rounds(
+        ["0-1", "2-3", "1-2", "0-1"], wiring=None, qid_to_mux={}, standalone_qids=frozenset()
+    )
+
+    assert rounds == [("0-1", "2-3"), ("1-2",)]
+
+
+def test_cr_rounds_run_pairs_on_standalone_qubits_alone_and_last() -> None:
+    rounds = conflict_rounds(
+        ["0-1", "9-2", "3-4"], wiring=None, qid_to_mux={}, standalone_qids=frozenset({"9"})
+    )
+
+    assert rounds == [("0-1", "3-4"), ("9-2",)]
+
+
+@pytest.mark.parametrize("pair", ["0", "0-", "-1"])
+def test_cr_rounds_refuse_a_malformed_coupling_id(pair: str) -> None:
+    with pytest.raises(ValueError, match="coupling"):
+        conflict_rounds([pair], wiring=None, qid_to_mux={}, standalone_qids=frozenset())

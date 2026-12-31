@@ -42,6 +42,19 @@ untouched.
   with hardware exclusion and per-step `max_parallel_ops` caps (default 10) enforced by the V2
   `Engine` over isolated Dask workers. `BringUp`, `ConfigureAll`, `parallel_batch`, and
   `simultaneous_spectroscopy` continue to run as barrier stages.
+- **Retired V1 scheduler plugin interfaces and `qdash-plugin-sdk` 1.5.0**: The legacy
+  `OneQubitSchedulerPlugin`, `TwoQubitSchedulerPlugin`, `SchedulePlan`,
+  `ResourceConflictOneQubitScheduler`, `ResourceConflictTwoQubitScheduler`, and
+  `BaseBackend.default_*_scheduler_plugin()` contracts have been removed; `SchedulerSpec` now
+  accepts only `kind="target_planner"`. `qdash-plugin-sdk` 1.5.0 adds `BatchCapability` on
+  backends and `BatchSpec` / `BatchMode` on `BatchRunner`, allowing each backend to declare its
+  1Q/2Q batch limits and auto-batch modes while enforcing bounds at both planning and execution
+  time.
+- **Parallel batch visibility in Prefect and QDash UI**: Inside a Prefect flow run, each executed
+  V2 batch runs under one driver-side Prefect `@task` (`v2_prefect.BatchObserver`) so parallel
+  batch execution appears directly in the Prefect timeline without double-scheduling. Compact
+  runtime telemetry (`peak_active`, `task_runs`, `worker_ids`, `worker_pids`) is stored in
+  `ExecutionRecord.note["v2_runtime"]` and surfaced in the QDash execution run summary.
 
 #### One public port and one override directory
 
@@ -275,6 +288,37 @@ still import them fail to load; migrate those flows to `CalibrationSession` and 
 - `qdash.plugin_sdk.quality_warnings` is removed from `qdash-plugin-sdk`. Its
   `frequency_edge_warning` is a Qubex CW spectroscopy heuristic and now lives in the
   `qdash-qubex` plugin; a plugin that imported it defines its own edge check.
+- Plugin SDK contract 1.5.0 makes batching backend-specific and retires the V1 scheduler
+  plugin contract:
+  - The V1 scheduler plugin types are removed: `OneQubitScheduleInput`,
+    `TwoQubitScheduleInput`, `SchedulePlan`, `OneQubitSchedulerPlugin`,
+    `TwoQubitSchedulerPlugin`, `ResourceConflictOneQubitScheduler`,
+    `ResourceConflictTwoQubitScheduler`, and `BaseBackend.default_one_qubit_scheduler_plugin()`
+    and `default_two_qubit_scheduler_plugin()`. A `SchedulerSpec` now adds only a
+    `TargetPlanner` (`kind="target_planner"`, the default); any other `kind` raises
+    `ValueError`. Port a scheduler plugin to `TargetPlanner` and return it from
+    `BaseBackend.default_target_planner(kind)`. QDash itself keeps two-qubit pairs that share a
+    qubit, a MUX, or a wiring resource in separate rounds.
+  - A `BatchRunner` declares what one batch may hold with the new `batch_spec` property, a
+    `BatchSpec(max_targets, mode, target_kind, disjoint_resources)`. The default,
+    `BatchSpec()`, holds one target, so a runner that declares none is never batched with
+    other targets; declare `max_targets` above 1 to batch. A backend declares its own bounds
+    with `BatchCapability(max_one_qubit_batch, max_two_qubit_batch, auto_batch_modes)`; a
+    backend without one runs one target per call. Workflow Core V2 no longer infers batch
+    sizes from the chip's MUX layout.
+  - A step's `batch` field keeps its values: `false` never batches, and `true` requires every
+    call to have batch execution and no input overrides. When `batch` is unset, a call is
+    batched only when the backend lists its runner's `mode` in `auto_batch_modes`, both bounds
+    exceed one, and it overrides no input. `qdash-qubex` and `qdash-qubex-emulator` list no
+    mode, so Qubex steps batch only with `batch: true`, at most 16 qubits or 8 couplings per
+    call and one qubit per MUX; its Configure, CW spectroscopy, and other runners that declare
+    no `batch_spec` now run one qubit per call.
+  - `qdash-qubex`, `qdash-qubex-emulator`, and `qdash-qm` require contract 1.5.0. The
+    experimental `qdash-qm` backend describes each qubit's controller ports from the QuAM
+    wiring through `load_wiring_ir`,
+    measures T1, Hahn echo, and power Rabi on several qubits in one simultaneous QUA program
+    (bounded by the new `max_batch_qubits` backend option, else every QuAM qubit), and batches
+    them unasked.
 
 #### Calibration run terminology
 

@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from qdash_qm.analysis.fitting import FitResult
+    from qdash_qm.backend import BatchProgramBuilder
 
 # QUA durations are in clock cycles of 4 ns, and wait() needs at least 4 cycles.
 CLOCK_CYCLE_NS: Final = 4
@@ -294,6 +295,9 @@ class QMTask(BaseTask):
     checks the request before the cluster is claimed. The SDK's default ``resolve_inputs`` resolves the declared
     inputs from the qubit's stored calibration; the QuAM state supplies the pulses and wiring,
     and an input only overrides what it names.
+
+    A task that can measure several qubits in one program implements :meth:`batch_program`
+    and returns a :class:`~qdash_qm.tasks.batch.QMBatchRunner` as its ``batch_runner``.
     """
 
     backend: str = "qm"
@@ -322,6 +326,19 @@ class QMTask(BaseTask):
             ValueError: If the run parameters or inputs do not make a valid program.
 
         """
+
+    def batch_program(self, requests: Sequence[QuaProgramRequest]) -> BatchProgramBuilder:
+        """Return the builder of one program that serves ``requests`` simultaneously.
+
+        Each request is the one :meth:`build_request` returned for its qubit, and all share
+        the task's run parameters.
+
+        Raises:
+            NotImplementedError: The task measures one qubit per program.
+            ValueError: If the requests cannot share one program.
+
+        """
+        raise NotImplementedError(f"{self.name} measures one qubit per QUA program")
 
     @override
     def prepare_run(self, backend: BaseBackend, qid: str) -> None:

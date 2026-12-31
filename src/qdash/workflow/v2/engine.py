@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import sys
 from bisect import bisect_left, bisect_right, insort
 from collections import deque
 from dataclasses import dataclass, field
@@ -108,7 +109,15 @@ def _step_cap_resources(step_ids: Iterable[str], taken: Collection[str]) -> dict
 
 
 _BATCH_BOUND = frozenset(
-    {"batch_full", "in_flight_cap", "incompatible", "not_fusable", "same_qubit", "stale_input"}
+    {
+        "batch_full",
+        "in_flight_cap",
+        "incompatible",
+        "not_fusable",
+        "same_qubit",
+        "shared_resource",
+        "stale_input",
+    }
 )
 """Refusals that depend on the batch an op would join: alone or in another, it may start.
 Every other refusal holds for the rest of a dispatch, whose admissions only take more."""
@@ -384,6 +393,10 @@ class _OpInfo:
     resource blocks for every op claiming them alike (see ``Engine._park``)."""
     fusable: bool = False
     """Whether its batch key lets it share a hardware call with another op."""
+    batch_limit: int = 1
+    """The most ops a batch holding it may hold: the profile's bound, and its own."""
+    exclusive: frozenset[str] = frozenset()
+    """Its exclusive device resources, which a ``disjoint_resources`` batch may not share."""
 
 
 @dataclass
@@ -459,6 +472,15 @@ class _Candidate:
     targets: int = 0
     acquire_s: float = 0.0
     expires_at: float = float("inf")
+    limit: int | None = None
+    """The most ops the batch may hold: the tightest ``_OpInfo.batch_limit`` of its ops."""
+    exclusive: set[str] = field(default_factory=set)
+    """The exclusive device resources its ops claim."""
+    disjoint: bool = False
+    """Whether its ops may share no exclusive device resource."""
+    overlapping: bool = False
+    """Whether two of its ops already share an exclusive device resource: no op that needs
+    disjoint resources may join it then, whatever order its ops joined in."""
 
 
 class Engine:
@@ -666,6 +688,12 @@ class Engine:
                 if self.tracker.spec(claim.resource).kind in ("exclusive", "mode")
             ),
             fusable=not key.startswith(_SOLO),
+            batch_limit=min(self.profile.max_batch_for(op), op.max_batch_size or sys.maxsize),
+            exclusive=frozenset(
+                claim.resource
+                for claim in device_claims
+                if self.tracker.spec(claim.resource).kind == "exclusive"
+            ),
         )
 
     def state(self, op_id: str) -> _OpState | None:
@@ -935,7 +963,7 @@ class Engine:
         if self._at_cap(candidate):
             return "in_flight_cap"
         if candidate.ops:
-            if len(candidate.ops) >= self.profile.max_batch_size:
+            if len(candidate.ops) >= min(candidate.limit or 1, info.batch_limit):
                 return "batch_full"
             if info.key != candidate.key:
                 return "incompatible"
@@ -943,6 +971,11 @@ class Engine:
                 return "not_fusable"
             if not candidate.qubits.isdisjoint(op.qubits):
                 return "same_qubit"
+            shares = not candidate.exclusive.isdisjoint(info.exclusive)
+            if (candidate.disjoint and shares) or (
+                op.disjoint_resources and (shares or candidate.overlapping)
+            ):
+                return "shared_resource"
         elif self.serial_modes and any(m != op.mode for m in self._running_modes):
             return "serial_mode"
         reason = self.tracker.check(
@@ -961,6 +994,15 @@ class Engine:
         if not self.crosstalk.admissible(op, self.active, self.store.view(now)):
             return "crosstalk"
         candidate.key = info.key
+        # Every op bounds the batch: the tightest one of them holds.
+        candidate.limit = (
+            info.batch_limit if candidate.limit is None else min(candidate.limit, info.batch_limit)
+        )
+        candidate.disjoint = candidate.disjoint or op.disjoint_resources
+        candidate.overlapping = candidate.overlapping or not candidate.exclusive.isdisjoint(
+            info.exclusive
+        )
+        candidate.exclusive.update(info.exclusive)
         candidate.ops.append(op)
         candidate.ids.add(op.op_id)
         candidate.qubits.update(op.qubits)
@@ -995,7 +1037,7 @@ class Engine:
         candidate = _Candidate(batch_id, mode)
         try:
             for op in ops:
-                full = len(candidate.ops) >= self.profile.max_batch_size
+                full = len(candidate.ops) >= (candidate.limit or self.profile.max_batch_size)
                 if not strict and (full or self._at_cap(candidate)):
                     break
                 if not strict and not self.may_start(op):

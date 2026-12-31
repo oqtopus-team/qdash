@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "sdk_api_version": "1.4.0",
+  "sdk_api_version": "1.5.0",
   "symbols": {
     "ALLOWED_FIGURE_ROLES": {
       "kind": "constant",
@@ -411,11 +411,6 @@
           "kind": "method",
           "parameters": []
         },
-        "default_one_qubit_scheduler_plugin": {
-          "abstract": false,
-          "kind": "classmethod",
-          "parameters": []
-        },
         "default_target_planner": {
           "abstract": false,
           "kind": "classmethod",
@@ -426,11 +421,6 @@
               "required": true
             }
           ]
-        },
-        "default_two_qubit_scheduler_plugin": {
-          "abstract": false,
-          "kind": "classmethod",
-          "parameters": []
         },
         "disconnect": {
           "abstract": false,
@@ -1148,7 +1138,11 @@
           ]
         }
       },
-      "properties": {},
+      "properties": {
+        "batch_spec": {
+          "abstract": false
+        }
+      },
       "stability": "stable"
     },
     "BeforeTaskRunHook": {
@@ -2616,7 +2610,7 @@
       "kind": "constant",
       "stability": "stable",
       "type": "str",
-      "value": "1.4.0"
+      "value": "1.5.0"
     },
     "PNG_SIGNATURE": {
       "kind": "constant",

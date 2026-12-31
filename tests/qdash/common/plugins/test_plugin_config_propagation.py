@@ -1,4 +1,5 @@
-"""Scheduler and backend targets of a plugin receive its validated ``plugins.yaml`` config."""
+"""Target planner and backend targets of a plugin receive its validated ``plugins.yaml``
+config."""
 
 from __future__ import annotations
 
@@ -11,7 +12,7 @@ from qdash.plugin_sdk import PLUGIN_SDK_API_VERSION, BackendSpec, PluginSpec, Sc
 from qdash.workflow.backends.registry import build_backend
 from qdash.workflow.engine.scheduler.registry import (
     SchedulerRegistrationError,
-    get_scheduler_plugin,
+    get_target_planner,
 )
 
 if TYPE_CHECKING:
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 MODULE = """
 from pydantic import BaseModel
 
-from qdash.plugin_sdk import BaseBackend, SchedulePlan
+from qdash.plugin_sdk import BaseBackend, TargetPlan
 
 
 class LabConfig(BaseModel):
@@ -29,19 +30,21 @@ class LabConfig(BaseModel):
 
 class ConfiguredScheduler:
     name = "lab-1q"
+    supported_kinds = frozenset({"one_qubit"})
 
     def __init__(self, config):
         self.config = config
 
     def plan(self, request):
-        return SchedulePlan(rounds=())
+        return TargetPlan(())
 
 
 class PlainScheduler:
     name = "plain-1q"
+    supported_kinds = frozenset({"one_qubit"})
 
     def plan(self, request):
-        return SchedulePlan(rounds=())
+        return TargetPlan(())
 
 
 def make_scheduler(config):
@@ -108,42 +111,42 @@ def module(plugin_env: PluginEnv) -> str:
     return name
 
 
-def test_a_scheduler_class_receives_the_validated_config(module: str) -> None:
+def test_a_planner_class_receives_the_validated_config(module: str) -> None:
     _register(
         module,
         config_schema=f"{module}:LabConfig",
         schedulers=(SchedulerSpec("lab-1q", f"{module}:ConfiguredScheduler"),),
     )
 
-    scheduler: Any = get_scheduler_plugin("lab-1q")
+    scheduler: Any = get_target_planner("lab-1q")
 
     assert type(scheduler.config).__name__ == "LabConfig"
     assert scheduler.config.rounds == 3
 
 
-def test_a_scheduler_factory_receives_the_raw_config_without_a_schema(module: str) -> None:
+def test_a_planner_factory_receives_the_raw_config_without_a_schema(module: str) -> None:
     _register(
         module,
         config_schema=None,
         schedulers=(SchedulerSpec("factory-1q", f"{module}:make_scheduler"),),
     )
 
-    scheduler: Any = get_scheduler_plugin("factory-1q")
+    scheduler: Any = get_target_planner("factory-1q")
 
     assert scheduler.config == {"rounds": 3}
 
 
-def test_a_scheduler_without_a_config_parameter_is_built_without_arguments(module: str) -> None:
+def test_a_planner_without_a_config_parameter_is_built_without_arguments(module: str) -> None:
     _register(
         module,
         config_schema=f"{module}:LabConfig",
         schedulers=(SchedulerSpec("plain-1q", f"{module}:PlainScheduler"),),
     )
 
-    assert get_scheduler_plugin("plain-1q").name == "plain-1q"
+    assert get_target_planner("plain-1q").name == "plain-1q"
 
 
-def test_a_rejected_scheduler_config_fails_without_quoting_it(
+def test_a_rejected_planner_config_fails_without_quoting_it(
     plugin_env: PluginEnv, module: str
 ) -> None:
     plugin_env.plugins_yaml("backends: {}\nplugins: {lab: {config: {rounds: secret-xyz}}}\n")
@@ -154,7 +157,7 @@ def test_a_rejected_scheduler_config_fails_without_quoting_it(
     )
 
     with pytest.raises(SchedulerRegistrationError) as caught:
-        get_scheduler_plugin("lab-1q")
+        get_target_planner("lab-1q")
 
     error: BaseException | None = caught.value
     while error is not None:

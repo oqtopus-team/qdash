@@ -20,7 +20,12 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import OutputParameterSpec, RunParameterSpec
+from qdash.plugin_sdk import (
+    BackendCapability,
+    BatchCapability,
+    OutputParameterSpec,
+    RunParameterSpec,
+)
 from qdash.repository.calibration_state import InMemoryCalibrationStateStore
 from qdash.repository.calibration_state.inmemory import (
     InMemoryCalibrationRecord,
@@ -167,11 +172,25 @@ class LoggingBackend(FakeBackend):
     its sessions fail to close."""
 
     def __init__(
-        self, log_path: str, *, connect_delay: float = 0.0, fail_disconnect: bool = False
+        self,
+        log_path: str,
+        *,
+        connect_delay: float = 0.0,
+        fail_disconnect: bool = False,
+        max_one_qubit_batch: int | None = None,
     ) -> None:
         super().__init__()
         self.events = FileEvents(log_path)
         self.connect_delay, self.fail_disconnect = connect_delay, fail_disconnect
+        self.max_one_qubit_batch = max_one_qubit_batch
+
+    @override
+    def get_capabilities(self) -> tuple[BackendCapability, ...]:
+        """The fake's capabilities, and a qubit batch bound when it was given one."""
+        found = super().get_capabilities()
+        if self.max_one_qubit_batch is None:
+            return found
+        return (*found, BatchCapability(max_one_qubit_batch=self.max_one_qubit_batch))
 
     @override
     def connect(self) -> None:
@@ -296,6 +315,7 @@ class FakeWorkerFactory:
     die_after_write: bool = False
     fail_reads: bool = False
     slow_writes: bool = False
+    max_one_qubit_batch: int | None = None
 
     def __call__(self) -> WorkerResources:
         store_class = (
@@ -311,7 +331,10 @@ class FakeWorkerFactory:
             else store_class(self.store_path)
         )
         backend = LoggingBackend(
-            self.log_path, connect_delay=self.connect_delay, fail_disconnect=self.fail_disconnect
+            self.log_path,
+            connect_delay=self.connect_delay,
+            fail_disconnect=self.fail_disconnect,
+            max_one_qubit_batch=self.max_one_qubit_batch,
         )
         return WorkerResources(
             backend=backend,

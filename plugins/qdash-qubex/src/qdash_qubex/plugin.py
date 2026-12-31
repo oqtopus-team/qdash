@@ -34,7 +34,7 @@ def _target_planners(
     return tuple(spec(name=name, target=target, kind="target_planner") for name, target in planners)
 
 
-REQUIRED_SDK_API_VERSION: Final[str] = "1.4.0"
+REQUIRED_SDK_API_VERSION: Final[str] = "1.5.0"
 """The ``qdash-plugin-sdk`` contract this plugin was built against, as a literal.
 
 Raise it only when the plugin adopts a newer contract. Its backends and manifests inherit it.

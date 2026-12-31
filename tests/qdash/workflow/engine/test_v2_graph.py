@@ -11,7 +11,7 @@ import pytest
 from typing_extensions import override
 
 from qdash.datamodel.calibration_spec import CalibrationSpec, TwoQubitStep, step_calls
-from qdash.plugin_sdk import ExcludedTarget, TopologyView
+from qdash.plugin_sdk import BatchCapability, BatchMode, ExcludedTarget, TopologyView
 from qdash.repository.calibration_state import CalibrationTarget
 from qdash.workflow.engine.v2_graph import (
     BarrierSegment,
@@ -204,7 +204,9 @@ def test_ready_ops_of_the_next_step_regroup_into_new_batches_as_qubits_finish(
 ) -> None:
     Timed.DELAYS.clear()
     Timed.DELAYS.update({("2", 1): 0.4, ("3", 1): 0.4})
-    spec = parse(one_qubit("s1", "Timed", step=1), one_qubit("s2", "CheckAmplitude"))
+    spec = parse(
+        one_qubit("s1", "Timed", step=1), {**one_qubit("s2", "CheckAmplitude"), "batch": True}
+    )
 
     _, backend, summary = _run(
         spec, {"s1": QUBITS, "s2": QUBITS}, tmp_path,
@@ -985,8 +987,52 @@ def test_a_reused_plan_leaves_out_couplings_on_qubits_dropped_since() -> None:
     assert later["zx"].metadata["targets_from"] == "cr"
 
 
-@pytest.mark.parametrize(("batch", "fusable"), [(None, True), (False, False)])
-def test_batch_false_keeps_every_op_in_a_call_of_its_own(batch: bool | None, fusable: bool) -> None:
+class _Batching(FakeBackend):
+    """Measures up to ``bound`` qubits in one call; batches the ``auto`` modes unasked."""
+
+    def __init__(self, bound: int, auto: frozenset[BatchMode]) -> None:
+        super().__init__()
+        self.capability = BatchCapability(
+            max_one_qubit_batch=bound, max_two_qubit_batch=1, auto_batch_modes=auto
+        )
+
+    @override
+    def get_capabilities(self) -> tuple[Any, ...]:
+        return (self.capability,)
+
+
+SIMULTANEOUS: frozenset[BatchMode] = frozenset({"simultaneous"})
+
+
+@pytest.mark.parametrize(
+    ("batch", "backend", "fusable"),
+    [
+        # Unset: only what the backend batches unasked.
+        (None, None, False),
+        (None, _Batching(16, frozenset()), False),
+        (None, _Batching(1, SIMULTANEOUS), False),
+        (None, _Batching(16, frozenset({"session_sequential"})), False),
+        (None, _Batching(16, SIMULTANEOUS), True),
+        # Never, whatever the backend batches.
+        (False, _Batching(16, SIMULTANEOUS), False),
+        # Always, up to the bounds.
+        (True, None, True),
+        (True, _Batching(16, frozenset()), True),
+    ],
+    ids=[
+        "unset-no-capability",
+        "unset-nothing-unasked",
+        "unset-bound-one",
+        "unset-other-mode",
+        "unset-auto",
+        "false",
+        "true-no-capability",
+        "true",
+    ],
+)
+def test_a_step_batches_a_call_as_its_batch_field_and_the_backend_say(
+    batch: bool | None, backend: FakeBackend | None, fusable: bool
+) -> None:
     step: dict[str, Any] = {
         "type": "OneQubit",
         "step_id": "amp",
@@ -995,9 +1041,47 @@ def test_batch_false_keeps_every_op_in_a_call_of_its_own(batch: bool | None, fus
     if batch is not None:
         step["batch"] = batch
 
-    segment = scheduled_segment(six_qubits_spec(step), step_targets={"amp": SIX})
+    segment = scheduled_segment(six_qubits_spec(step), step_targets={"amp": SIX}, backend=backend)
 
     assert {op.fusable for op in segment.plan.ops} == {fusable}
+
+
+def test_a_call_that_overrides_inputs_never_batches_unasked() -> None:
+    call = {"name": "CheckAmplitude", "input": {"qubit_frequency": 5.0}}
+    step = {"type": "OneQubit", "step_id": "amp", "tasks": [call]}
+
+    segment = scheduled_segment(
+        six_qubits_spec(step), step_targets={"amp": SIX}, backend=_Batching(16, SIMULTANEOUS)
+    )
+
+    assert {op.fusable for op in segment.plan.ops} == {False}
+
+
+def test_a_call_that_refuses_fusion_is_never_batched_unasked() -> None:
+    # The backend batches simultaneous runners unasked; the call's own fusable=False holds.
+    step = StepPlanInput("amp", ("0", "1"), (TaskCall("CheckAmplitude", fusable=False),))
+    plan = plan_from_steps([step], REGISTRY, backend=_Batching(16, SIMULTANEOUS))
+
+    assert {op.fusable for op in plan.ops} == {False}
+
+
+def test_an_op_s_batch_bound_is_its_task_s_and_its_backend_s() -> None:
+    step = {
+        "type": "OneQubit",
+        "step_id": "amp",
+        "tasks": [{"name": "CheckAmplitude"}],
+        "batch": True,
+    }
+
+    # CheckAmplitude's runner takes up to 64 qubits; the backend allows 16, or none says.
+    capped = scheduled_segment(
+        six_qubits_spec(step), step_targets={"amp": SIX}, backend=_Batching(16, frozenset())
+    )
+    free = scheduled_segment(six_qubits_spec(step), step_targets={"amp": SIX})
+
+    assert {op.max_batch_size for op in capped.plan.ops} == {16}
+    assert {op.max_batch_size for op in free.plan.ops} == {64}
+    assert {op.disjoint_resources for op in capped.plan.ops} == {False}
 
 
 def test_batch_true_hints_the_targets_into_one_call_and_needs_a_batched_task() -> None:

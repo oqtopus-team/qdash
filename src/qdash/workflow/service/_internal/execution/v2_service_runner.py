@@ -87,8 +87,6 @@ if TYPE_CHECKING:
     )
     from qdash.workflow.engine.v2_dask import (
         DaskBatchExecutor,
-        DaskBatchOutcome,
-        DaskBatchRequest,
         WorkerFactory,
         WorkerResources,
     )
@@ -111,6 +109,7 @@ if TYPE_CHECKING:
 __all__ = [
     "ENGINE_ENV",
     "NOTE_ENGINE_KEY",
+    "NOTE_RUNTIME_KEY",
     "NOTE_SEGMENT_KEY",
     "V2RunOptions",
     "WorkflowEngine",
@@ -129,6 +128,10 @@ NOTE_ENGINE_KEY: Final = "workflow_engine"
 """Execution note key naming the engine that ran the step (set on V2 runs only)."""
 NOTE_SEGMENT_KEY: Final = "v2_segment"
 """Execution note key of a V2 calibration segment: its id and the keys of its steps."""
+NOTE_RUNTIME_KEY: Final = "v2_runtime"
+"""Execution note key of how a V2 calibration segment ran (see
+:meth:`~qdash.workflow.engine.v2_bridge.V2RunSummary.runtime_note`): its batches, peak
+concurrency, recreated sessions, and worker processes."""
 
 WorkflowEngine = Literal["v2"]
 
@@ -385,35 +388,6 @@ def _check_steps(spec: CalibrationSpec, steps: Sequence[Step]) -> None:
             raise ValueError(msg)
 
 
-class _SwitchingExecutor:
-    """The run's Dask batch executor, sending each batch with the worker factory of the
-    run's current settings: a ConfigureAll that selects a layout gives later batches
-    workers set up for it."""
-
-    def __init__(self, executor: DaskBatchExecutor, factory: WorkerFactory) -> None:
-        self.executor = executor
-        self.factory = factory
-
-    @property
-    def worker_factory(self) -> WorkerFactory:
-        return self.factory
-
-    def fence_path(self) -> str:
-        return self.executor.fence_path()
-
-    def submit(self, request: DaskBatchRequest) -> Any:
-        return self.executor.submit(request)
-
-    def outcome(self, request: DaskBatchRequest, future: Any) -> DaskBatchOutcome:
-        return self.executor.outcome(request, future)
-
-    def revoke(self, fence_path: str) -> bool:
-        return self.executor.revoke(fence_path)
-
-    def release(self, fence_path: str) -> None:
-        self.executor.release(fence_path)
-
-
 class _V2Run:
     """One V2 run of a spec on an owner runtime: the session, the steps' Executions, and
     the step context its barriers and results share."""
@@ -442,7 +416,7 @@ class _V2Run:
         self.indexes: dict[str, int] = {}
         self.run_note: dict[str, Any] = {}
         self.session: V2ExecutionSession | None = None
-        self.remote: _SwitchingExecutor | None = None
+        self.remote: DaskBatchExecutor | None = None
         self.qids: list[str] = []
         self.topology: TopologyView | None = None
 
@@ -547,15 +521,15 @@ class _V2Run:
 
     def _dask_executor(
         self, resources: contextlib.ExitStack, factory: WorkerFactory
-    ) -> _SwitchingExecutor:
+    ) -> DaskBatchExecutor:
         from qdash.workflow.engine.execution_fence import execution_fence_dir
         from qdash.workflow.engine.v2_dask import DaskBatchExecutor
         from qdash.workflow.service._internal.execution.dask_runner import dask_client
 
         client = resources.enter_context(dask_client(self.options.max_workers))
         fences = resources.enter_context(execution_fence_dir())
-        executor = resources.enter_context(DaskBatchExecutor(client, factory, str(fences)))
-        self.remote = _SwitchingExecutor(executor, factory)
+        # Its worker factory follows the run's settings (see _switch_backend).
+        self.remote = resources.enter_context(DaskBatchExecutor(client, factory, str(fences)))
         return self.remote
 
     # -- Planning ---------------------------------------------------------------------
@@ -769,6 +743,17 @@ class _V2Run:
             },
         )
 
+    def _note_runtime(self, summary: V2RunSummary) -> None:
+        """Keep how the open segment ran on its Execution, best effort: the note only
+        describes the run, so failing to save it never fails the segment."""
+        record = self.runtime.execution_record
+        if record is None:
+            return
+        try:
+            record.update_note(NOTE_RUNTIME_KEY, summary.runtime_note())
+        except Exception:
+            logger.exception("The V2 runtime note of %s was not saved", record.execution_id)
+
     # -- Barriers ---------------------------------------------------------------------
 
     def _run_barrier(self, segment: BarrierSegment) -> StepContext:
@@ -808,7 +793,7 @@ class _V2Run:
         made it set its session up again)."""
         factory = RuntimeWorkerFactory.of(spec, self.qids)
         if self.remote is not None:
-            self.remote.factory = factory
+            self.remote.worker_factory = factory
         session = self.session
         if session is None:
             return
@@ -819,10 +804,13 @@ class _V2Run:
     # -- Results ----------------------------------------------------------------------
 
     def _record_segment(self, segment: CalibrationSegment, summary: V2RunSummary) -> None:
-        """Record each step of ``segment`` in the run's context, and its
-        per-target results as the step's stage result in the segment's Execution."""
+        """Record each step of ``segment`` in the run's context, its per-target results as
+        the step's stage result in the segment's Execution, and how the segment ran as the
+        Execution's ``v2_runtime`` note."""
         from qdash.workflow.service.results import build_two_qubit_result
         from qdash.workflow.service.steps import BringUp, TwoQubit
+
+        self._note_runtime(summary)
 
         by_step: dict[str, list[V2OpResult]] = {}
         for op in summary.op_results:

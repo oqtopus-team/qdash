@@ -28,12 +28,7 @@ from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter
 from qdash.plugin_sdk.protocols import ExecutionConfigProtocol, TaskDescriptorProtocol
 
 if TYPE_CHECKING:
-    from qdash.plugin_sdk.scheduler import (
-        OneQubitSchedulerPlugin,
-        TargetPlanKind,
-        TargetPlanner,
-        TwoQubitSchedulerPlugin,
-    )
+    from qdash.plugin_sdk.scheduler import TargetPlanKind, TargetPlanner
     from qdash.plugin_sdk.wiring import WiringIR
 
 __all__ = [
@@ -161,24 +156,11 @@ class BaseBackend(ABC):
     def load_wiring_ir(cls, chip_id: str) -> "WiringIR | None":
         """The chip's wiring as a hardware-neutral ``WiringIR``, or ``None`` if there is none.
 
-        A backend converts its native wiring here so the generic scheduler plugins can
-        avoid hardware conflicts without reading the backend's format.
-        """
-        return None
-
-    @classmethod
-    def default_one_qubit_scheduler_plugin(cls) -> "OneQubitSchedulerPlugin | None":
-        """The 1-qubit scheduler plugin a run uses when it names none.
-
-        ``None``, the default, selects QDash's ``resource-conflict-1q`` plugin.
-        """
-        return None
-
-    @classmethod
-    def default_two_qubit_scheduler_plugin(cls) -> "TwoQubitSchedulerPlugin | None":
-        """The 2-qubit scheduler plugin a run uses when it names none.
-
-        ``None``, the default, selects QDash's ``resource-conflict-2q`` plugin.
+        A backend converts its native wiring here so QDash's scheduling can avoid hardware
+        conflicts without reading the backend's format. Workflow Core V2 asks the backend
+        instance it plans with, so a backend whose wiring lives in its options may answer
+        per instance, as long as the class itself still answers (``None`` when it knows
+        none without them).
         """
         return None
 

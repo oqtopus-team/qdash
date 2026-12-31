@@ -75,7 +75,7 @@ def load_backend_wiring_ir(
     backend_name: str | None = None,
     wiring_config_path: str | Path | None = None,
 ) -> WiringIR | None:
-    """The chip's wiring as a ``WiringIR``, for the scheduler plugins.
+    """The chip's wiring as a ``WiringIR``, for QDash's scheduling.
 
     An explicit ``wiring_config_path`` is read as a Qubex ``wiring.yaml``. Otherwise
     backend ``backend_name`` (the deployment's default when None) converts its own wiring

@@ -28,6 +28,41 @@ describe("ExecutionRunSummary", () => {
     expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
+  it("says nothing of parallel work while one task runs", () => {
+    render(<ExecutionRunSummary status="running" tasks={tasks} />);
+
+    expect(screen.getByRole("status")).not.toHaveTextContent("active");
+    expect(screen.getByText("0", { selector: "span.font-mono" })).toBeInTheDocument();
+  });
+
+  it("counts the tasks running in parallel and names the first one with its targets", async () => {
+    const parallel = [
+      { name: "CheckRabi", qid: "4", status: "completed" },
+      ...["0", "4", "8", "12", "16"].map((qid) => ({ name: "CheckT1", qid, status: "running" })),
+      { name: "CheckRamsey", qid: "1", status: "running" },
+      { name: "CheckRamsey", qid: "5", status: "running" },
+      { name: "CheckEcho", qid: "2", status: "running" },
+    ];
+    const { container } = render(<ExecutionRunSummary status="running" tasks={parallel} />);
+
+    const summary = screen.getByRole("status");
+    expect(screen.getByText("· 8 active", { selector: ".sr-only" })).toBeInTheDocument();
+    expect(summary).toHaveTextContent("1 task done");
+    expect(summary).toHaveTextContent("now CheckT1");
+    expect(summary).toHaveTextContent("+2");
+    expect(summary).toHaveTextContent("and 2 other tasks");
+    const tiles = [...summary.querySelectorAll("span.font-mono")].map((tile) => tile.textContent);
+    expect(tiles).toEqual(["0", "4", "8"]);
+    await expectNoA11yViolations(container);
+  });
+
+  it("drops the parallel count once the run is being cancelled", () => {
+    const parallel = ["0", "1"].map((qid) => ({ name: "CheckT1", qid, status: "running" }));
+    render(<ExecutionRunSummary status="cancelling" tasks={parallel} />);
+
+    expect(screen.getByRole("status")).not.toHaveTextContent("active");
+  });
+
   it("announces the updated finished-task count as one phrase", () => {
     const { rerender } = render(<ExecutionRunSummary status="running" tasks={tasks} />);
     expect(screen.getByText("· 2 tasks done", { selector: ".sr-only" })).toBeInTheDocument();

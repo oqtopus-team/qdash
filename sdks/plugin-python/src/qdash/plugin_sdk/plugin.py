@@ -159,31 +159,30 @@ class BackendSpec:
             _check_reference(f"Backend {self.name!r} task catalog", self.task_catalog)
 
 
-SchedulerKind = Literal["v1", "target_planner"]
-"""What a :class:`SchedulerSpec` adds: a 1-qubit or 2-qubit scheduler plugin (``"v1"``) or
-a Workflow Core V2 ``TargetPlanner`` (``"target_planner"``)."""
+SchedulerKind = Literal["target_planner"]
+"""What a :class:`SchedulerSpec` adds: a Workflow Core V2 ``TargetPlanner``, the only
+scheduler plugin contract."""
 
-_SCHEDULER_KINDS: Final[frozenset[str]] = frozenset({"v1", "target_planner"})
+_SCHEDULER_KINDS: Final[frozenset[str]] = frozenset({"target_planner"})
 
 
 @dataclass(frozen=True)
 class SchedulerSpec:
-    """A scheduler plugin a plugin adds.
+    """A target planner a plugin adds.
 
     Attributes:
-        name: Scheduler plugin name, such as ``"my-lab-1q"``.
-        target: ``"<module>:<attribute>"`` of a scheduler plugin instance, or of a class or
+        name: Planner name, such as ``"my-lab-cr"``.
+        target: ``"<module>:<attribute>"`` of a ``TargetPlanner`` instance, or of a class or
             factory that builds one. A class or factory that takes a ``config`` parameter
             receives the plugin's validated ``plugins.yaml`` config; otherwise it is called
             without arguments.
-        kind: ``"v1"`` (the default) for a 1-qubit or 2-qubit scheduler plugin, or
-            ``"target_planner"`` for a ``TargetPlanner``, which QDash lists only among
-            the target planners. Names are unique across both kinds.
+        kind: ``"target_planner"``, the only kind; the 1-qubit and 2-qubit scheduler
+            plugins of the retired V1 runtime are refused.
     """
 
     name: str
     target: str
-    kind: SchedulerKind = "v1"
+    kind: SchedulerKind = "target_planner"
 
     def __post_init__(self) -> None:
         """Reject a malformed name, target or kind.
@@ -191,12 +190,13 @@ class SchedulerSpec:
         Raises:
             ValueError: The name or target is malformed, or the kind is unknown.
         """
-        _check_pattern("scheduler plugin name", self.name, _SLUG_PATTERN, "my-lab-1q")
+        _check_pattern("scheduler plugin name", self.name, _SLUG_PATTERN, "my-lab-cr")
         _check_reference(f"Scheduler plugin {self.name!r} target", self.target)
         if self.kind not in _SCHEDULER_KINDS:
             msg = (
-                f"Scheduler plugin {self.name!r} kind {self.kind!r} is unknown: use one of "
-                f"{sorted(_SCHEDULER_KINDS)}"
+                f"Scheduler plugin {self.name!r} kind {self.kind!r} is unknown: a "
+                "SchedulerSpec adds a TargetPlanner (kind 'target_planner'); the 1-qubit and "
+                "2-qubit scheduler plugins of the retired V1 runtime are no longer supported"
             )
             raise ValueError(msg)
 

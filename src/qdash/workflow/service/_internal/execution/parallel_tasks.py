@@ -20,8 +20,6 @@ task handling lives in :mod:`.mux_execution`.
 
 from __future__ import annotations
 
-import shutil
-import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar
@@ -83,11 +81,8 @@ def _claim_execution_fence(fence_path: str | None) -> None:
 @contextmanager
 def _execution_fences(count: int) -> Generator[list[str], None, None]:
     """``count`` unclaimed fence paths in a private directory removed afterwards."""
-    directory = tempfile.mkdtemp(prefix="qdash-hardware-fence-")
-    try:
+    with execution_fence.execution_fence_dir() as directory:
         yield [str(Path(directory) / f"task-{index}") for index in range(count)]
-    finally:
-        shutil.rmtree(directory, ignore_errors=True)
 
 
 def _run_in_task_session(

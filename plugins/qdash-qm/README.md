@@ -158,6 +158,7 @@ backend is built.
 | `quam_wiring` | none | An extra QuAM document (path or mapping) merged into the state, for a wiring file kept elsewhere. |
 | `quam_root_class` | the state's `__class__` | `"module:Class"` of the QuAM root class to load the state with, such as `"quam_builder.architecture.superconducting.qpu:FixedFrequencyQuam"` or `"quam.components:QuamRoot"`. |
 | `qubit_map` | see below | QDash qid to QuAM qubit name, such as `{"0": "qA1"}`. |
+| `max_batch_qubits` | every QuAM qubit | The most qubits one QUA program measures simultaneously, at least 2. |
 | `lock_scope` | `execution` | `execution` claims the cluster for each program; `session` from connect to disconnect. |
 | `lock_dir` | none | Shared directory for the cross-process cluster lock file. |
 | `lock_timeout_s` | `600` | Longest wait for the cluster lock. |
@@ -322,7 +323,10 @@ Plotly JSON `FigureArtifact` that needs neither Plotly nor an image renderer, is
 - `relaxation_ns` defaults to 500 μs and does not read QuAM's `thermalization_time`.
 - The runtime targets the QM job queue of qm-qua 1.2 and later (`add_to_queue` and
   `wait_until`) and falls back to the older `queue.add` and `wait_for_execution`.
-- Tasks run one qubit at a time; batch execution is not supported.
+- `CheckT1`, `CheckT2Echo`, and `CheckRabi` measure a step's qubits in one simultaneous QUA
+  program over a shared sweep, unless the step sets `batch: false`; a qubit with its own run
+  parameters gets a program of its own. The other tasks run one qubit at a time. Simultaneous
+  programs are covered only by the offline tests.
 - `lock_dir` needs POSIX file locks, so the cross-process lock is unavailable on Windows.
 
 ## Develop

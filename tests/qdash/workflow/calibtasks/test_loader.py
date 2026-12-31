@@ -157,6 +157,7 @@ def gate(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[types.Simp
     vars(module).update(entered=namespace.entered, release=namespace.release)
     monkeypatch.setitem(sys.modules, _GATE_MODULE, module)
     monkeypatch.setattr(loader, "_published", {})
+    monkeypatch.setattr(loader, "_definitions", {})
     monkeypatch.setattr(extensions, "_failed_modules", set())
     monkeypatch.setenv("CALIB_TASKS_EXTRA_PATHS", str(tmp_path))
     yield namespace
@@ -260,6 +261,7 @@ def plugin_env(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[type
         directory.mkdir(parents=True)
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
     monkeypatch.setattr(loader, "_published", {})
+    monkeypatch.setattr(loader, "_definitions", {})
     monkeypatch.setattr(extensions, "_failed_modules", set())
     monkeypatch.setenv("CALIB_TASKS_EXTRA_PATHS", str(extra_root))
     monkeypatch.syspath_prepend(str(plugin_root))

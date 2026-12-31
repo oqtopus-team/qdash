@@ -1,4 +1,4 @@
-"""A Qubex ``wiring.yaml`` converts into the neutral ``WiringIR`` the scheduler plugins read."""
+"""A Qubex ``wiring.yaml`` converts into the neutral ``WiringIR`` the schedulers read."""
 
 from __future__ import annotations
 
@@ -13,10 +13,6 @@ from qdash.common.manual_rounds import mux_conflicts
 from qdash.plugin_sdk import (
     BackendCapability,
     BaseBackend,
-    OneQubitScheduleInput,
-    ResourceConflictOneQubitScheduler,
-    ResourceConflictTwoQubitScheduler,
-    TwoQubitScheduleInput,
     WiringCapability,
     WiringIR,
 )
@@ -64,22 +60,18 @@ def test_ir_conflicts_match_the_existing_wiring_model() -> None:
     assert wiring_rows_to_ir(ROWS).mux_conflict_map() == mux_conflicts(ROWS)
 
 
-def test_generic_plugins_respect_module_conflicts_from_the_ir() -> None:
-    wiring = wiring_rows_to_ir(ROWS)
+def test_cr_rounds_respect_module_conflicts_from_the_ir() -> None:
+    from qdash.workflow.service._internal.pair_planning import conflict_rounds
 
-    one_qubit = ResourceConflictOneQubitScheduler().plan(
-        OneQubitScheduleInput(
-            chip_id="chip", qids=tuple(QID_TO_MUX), wiring=wiring, qid_to_mux=QID_TO_MUX
-        )
-    )
-    two_qubit = ResourceConflictTwoQubitScheduler().plan(
-        TwoQubitScheduleInput(
-            chip_id="chip", pairs=("0-1", "4-5", "8-9"), wiring=wiring, qid_to_mux=QID_TO_MUX
-        )
+    rounds = conflict_rounds(
+        ["0-1", "4-5", "8-9"],
+        wiring=wiring_rows_to_ir(ROWS),
+        qid_to_mux=QID_TO_MUX,
+        standalone_qids=frozenset(),
     )
 
-    assert one_qubit.rounds == (("0", "8"), ("1", "9"), ("4",), ("5",))
-    assert two_qubit.rounds == (("0-1", "8-9"), ("4-5",))
+    # MUX 0 and 1 share readout module Q73A: their couplings never run together.
+    assert rounds == [("0-1", "8-9"), ("4-5",)]
 
 
 def test_explicit_path_is_read_as_a_qubex_wiring_file(tmp_path: Path) -> None:

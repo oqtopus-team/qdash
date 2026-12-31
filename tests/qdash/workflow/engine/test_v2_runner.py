@@ -164,7 +164,8 @@ def test_no_more_ops_than_the_cap_measure_at_once(
     tmp_path: Path, cap: int | None, expected: int
 ) -> None:
     running, backend = six_qubit_session(tmp_path)
-    [segment] = lower(parse(one_qubit("amp", "Slow")), {"amp": QUBITS}, backend)
+    # A batching step: uncapped, its six qubits share one call.
+    [segment] = lower(parse(one_qubit("amp", "Slow", batch=True)), {"amp": QUBITS}, backend)
     assert isinstance(segment, CalibrationSegment)
 
     summary = running.run(segment.plan, execution_record=execution(), max_concurrency=cap)

@@ -16,6 +16,7 @@ from typing_extensions import override
 from qdash.plugin_sdk import (
     BackendCapability,
     BaseBackend,
+    BatchCapability,
     CalibrationNoteStore,
     ExecutionConfigProtocol,
     MuxMappingProtocol,
@@ -81,6 +82,12 @@ class QubexBackend(BaseBackend):
         QubexWiring(),
         QubexSessionMode(),
         QubexConfigSync(),
+        # One Qubex call measures up to 16 qubits or 8 couplings (each task's runner may
+        # allow fewer). Nothing batches unasked: a step batches only with ``batch=true``,
+        # so templates keep their per-qubit measurements.
+        BatchCapability(
+            max_one_qubit_batch=16, max_two_qubit_batch=8, auto_batch_modes=frozenset()
+        ),
     )
 
     @override

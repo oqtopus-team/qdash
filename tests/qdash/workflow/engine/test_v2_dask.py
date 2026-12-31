@@ -1,4 +1,4 @@
-"""V2 batches in Dask worker processes: isolation, streaming, sessions, and safety.
+"""V2 batches in Dask worker processes: isolation, outcomes, sessions, and safety.
 
 Every test runs a real multiprocess ``LocalCluster`` (one thread per worker, no task
 replay). Worker processes share the calibration state through a file-backed store and
@@ -57,7 +57,7 @@ from qdash.workflow.service._internal.execution.dask_runner import (
 )
 from qdash.workflow.v2 import StepPlanInput, TaskCall, plan_from_steps
 
-from ..v2.fakes import FREQ, FakeBackend, FakeModes
+from ..v2.fakes import FREQ, FakeBackend, FakeModes, MisdeclaredAmplitude, TunedAmplitude
 from ._dask_fakes import (
     REGISTRY,
     ChangesOutputs,
@@ -155,6 +155,21 @@ class Lab:
         return read[1][name]
 
 
+def execute(
+    executor: DaskBatchExecutor, request: DaskBatchRequest, **options: Any
+) -> DaskBatchOutcome:
+    """Run ``request`` on a worker process and wait for its outcome, as the driver follows
+    a batch it sent; one that could not be sent comes back as a failure before the
+    hardware."""
+    try:
+        future = executor.submit(request, **options)
+    except Exception as err:
+        return DaskBatchOutcome(
+            request.batch_id, -1, error_type=type(err).__name__, error_message=str(err)
+        )
+    return executor.outcome(request, future)
+
+
 def session(lab: Lab, remote: DaskBatchExecutor, **kwargs: Any) -> V2ExecutionSession:
     kwargs.setdefault("max_workers", 2)
     kwargs.setdefault("session_reuse", "safe")
@@ -192,6 +207,10 @@ def test_parallel_batches_run_in_worker_processes_of_their_own(
     assert summary.ok and len(summary.worker_runs) == 2
     pids = {run.worker_pid for run in summary.worker_runs}
     assert len(pids) == 2 and os.getpid() not in pids
+    # Each worker process is a Dask worker of its own, named by its ID.
+    ids = {run.worker_id for run in summary.worker_runs}
+    assert len(ids) == 2 and all(worker_id and worker_id.startswith("Worker-") for worker_id in ids)
+    assert set(summary.worker_ids) == ids and set(summary.worker_pids) == pids
     # They measured at once, each in its own process.
     assert {event[0] for event in lab.log("start")} == pids
     assert lab.at("start", "2", 0.5) < lab.at("end", "0", 0.5)
@@ -308,23 +327,24 @@ def test_a_worker_reads_what_another_worker_wrote(
     first_worker, second_worker = sorted(two_workers.scheduler_info()["workers"])[:2]
     before = ((("0", FREQ), (True, lab.revision("0", FREQ))),)
 
-    wrote = executor.execute(
+    wrote = execute(
+        executor,
         request(lab, executor, "CheckFreq", run={"detuning": 1.0}, expected=before),
         workers=[first_worker],
     )
     value, revision = written(wrote, FREQ)
     assert value == 6.0
     after = ((("0", FREQ), (True, revision)),)
-    read = executor.execute(
-        request(lab, executor, "CheckAmplitude", expected=after), workers=[second_worker]
+    read = execute(
+        executor, request(lab, executor, "CheckAmplitude", expected=after), workers=[second_worker]
     )
 
     assert read.worker_pid != wrote.worker_pid
     assert written(read, "amplitude")[0] == 0.6
     # Bound to the revision before the first write: refused before it measures.
     measured_before = len(lab.log("run"))
-    stale = executor.execute(
-        request(lab, executor, "CheckAmplitude", expected=before), workers=[second_worker]
+    stale = execute(
+        executor, request(lab, executor, "CheckAmplitude", expected=before), workers=[second_worker]
     )
     assert stale.stale and stale.ops == () and not stale.started_hardware
     assert len(lab.log("run")) == measured_before
@@ -335,8 +355,8 @@ def test_a_batch_never_starts_twice(tmp_path: Path, two_workers: Any, fences: st
     executor = DaskBatchExecutor(two_workers, lab.factory, fences)
     once = request(lab, executor, "Measured")
 
-    assert executor.execute(once).ops[0].success
-    again = executor.execute(once)
+    assert execute(executor, once).ops[0].success
+    again = execute(executor, once)
 
     assert again.ambiguous and again.error_type == "HardwareTaskReplayError"
     assert again.ops == () and not again.started_hardware
@@ -344,7 +364,7 @@ def test_a_batch_never_starts_twice(tmp_path: Path, two_workers: Any, fences: st
     # A batch revoked before it started never starts either; one that started stays so.
     revoked = request(lab, executor, "Measured")
     assert executor.revoke(revoked.fence_path)
-    assert executor.execute(revoked).error_type == "HardwareTaskReplayError"
+    assert execute(executor, revoked).error_type == "HardwareTaskReplayError"
     assert not executor.revoke(once.fence_path)
     assert len(lab.log("start")) == 1
 
@@ -491,67 +511,6 @@ def test_a_write_whose_outcome_was_lost_is_held_unverified(tmp_path: Path, fence
     assert stored_freq(lab, "0")[0] == 6.0
     held = running.store.current(("0", FREQ))
     assert held is not None and held.value == 6.0 and held.invalidated_by is not None
-
-
-def test_streamed_batches_need_no_default_client(tmp_path: Path, fences: str) -> None:
-    lab = Lab(tmp_path)
-    with dask_client(n_workers=1) as client:
-        executor = DaskBatchExecutor(client, lab.factory, fences)
-        requests = [request(lab, executor, "Measured", site=site) for site in ("0", "1")]
-
-        outcomes = list(executor.stream(requests))
-
-    assert sorted(outcome.batch_id for outcome in outcomes) == sorted(r.batch_id for r in requests)
-    assert all(outcome.ops[0].success for outcome in outcomes)
-
-
-def test_leaving_a_stream_early_revokes_what_it_did_not_report(
-    tmp_path: Path, one_worker: Any, fences: str
-) -> None:
-    lab = Lab(tmp_path)
-    executor = DaskBatchExecutor(one_worker, lab.factory, fences)
-    first, started, queued = (
-        request(lab, executor, "Measured", site=site, run={"delay": delay})
-        for site, delay in (("0", 0.5), ("1", 1.0), ("2", 0.0))
-    )
-    before = stored_freq(lab, "1")
-    stream = executor.stream([first, started, queued])
-
-    assert next(stream).batch_id == first.batch_id
-    eventually(lambda: any(event[3] == "1" for event in lab.log("start")))
-    stream.close()
-
-    eventually(lambda: any(event[3] == "1" for event in lab.log("end")))
-    time.sleep(0.5)
-    # The queued batch never started; the started one was cancelled before it wrote.
-    assert not [event for event in lab.log("start") if event[3] == "2"]
-    assert stored_freq(lab, "1") == before
-
-
-def test_a_stream_that_fails_to_submit_revokes_what_it_submitted(
-    tmp_path: Path, one_worker: Any, fences: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    lab = Lab(tmp_path)
-    executor = DaskBatchExecutor(one_worker, lab.factory, fences)
-    # The only worker is busy, so the first streamed batch waits in its queue.
-    blocker = executor.submit(request(lab, executor, "Measured", site="3", run={"delay": 1.0}))
-    submit, calls = executor.submit, []
-
-    def fails_second(batch: DaskBatchRequest, **options: Any) -> Any:
-        calls.append(batch.batch_id)
-        if len(calls) == 2:
-            raise RuntimeError("the scheduler went away")
-        return submit(batch, **options)
-
-    monkeypatch.setattr(executor, "submit", fails_second)
-    batches = [request(lab, executor, "Measured", site=site) for site in ("0", "1")]
-
-    with pytest.raises(RuntimeError, match="scheduler went away"):
-        list(executor.stream(batches))
-
-    blocker.result()
-    time.sleep(0.5)
-    assert not [event for event in lab.log("start") if event[3] in ("0", "1")]
 
 
 @pytest.mark.usefixtures("in_process")
@@ -791,19 +750,19 @@ def test_a_later_read_holds_a_lost_write_unverified(tmp_path: Path) -> None:
     running.sync(PROJECT, ["0"])
     key = ("0", FREQ)
     baseline = running.last_revisions[key]
-    running.lost_writes[key] = ("lost: written but not verified", baseline)
+    running.unverified_writes.lose(key, "lost: written but not verified", baseline)
 
     running.sync(PROJECT, ["0"])
     unchanged = running.store.current(key)
     assert unchanged is not None and unchanged.invalidated_by is None
-    assert key in running.lost_writes
+    assert running.unverified_writes.get(key).lost is not None
     # The lost write lands only now, after a read that found nothing.
     lab.write("0", FREQ, 9.0)
     running.sync(PROJECT, ["0"])
 
     held = running.store.current(key)
     assert held is not None and held.value == 9.0 and held.invalidated_by is not None
-    assert key not in running.lost_writes
+    assert running.unverified_writes.get(key).lost is None
 
 
 @pytest.mark.usefixtures("in_process")
@@ -860,30 +819,6 @@ def test_a_task_cancelled_while_it_measures_ends_failed_once(tmp_path: Path, fen
     assert TaskStatusModel.COMPLETED not in statuses
 
 
-def test_a_stream_left_by_break_starts_nothing_more(
-    tmp_path: Path, one_worker: Any, fences: str
-) -> None:
-    lab = Lab(tmp_path)
-    executor = DaskBatchExecutor(one_worker, lab.factory, fences)
-    batches = [
-        request(lab, executor, "Measured", site=site, run={"delay": 0.3})
-        for site in ("0", "1", "2")
-    ]
-
-    reported: list[DaskBatchOutcome] = []
-    with executor.stream(batches) as outcomes:
-        for outcome in outcomes:
-            reported.append(outcome)
-            break
-    left = time.time()
-    time.sleep(1.0)
-
-    # The stream is still referenced, yet nothing it did not report started after it.
-    assert outcomes is not None and reported[0].ops[0].success
-    late = [event for event in lab.log("start") if event[1] > left]
-    assert late == []
-
-
 @pytest.mark.usefixtures("in_process")
 @pytest.mark.parametrize(
     "mismatch",
@@ -907,6 +842,119 @@ def test_a_request_whose_plan_is_not_its_batch_is_refused(
 
     assert refused.error_type == "ValueError" and not refused.ambiguous
     assert not lab.log("start") and stored_freq(lab, "0") == before
+
+
+def fused_request(
+    lab: Lab, task: str, sites: list[str], fences: str, run: dict[str, Any] | None = None
+) -> DaskBatchRequest:
+    """One request measuring ``task`` (with ``run``) on every one of ``sites`` together, as
+    the driver sends a fused batch."""
+    parts = [request(lab, None, task, site=site, fences=fences, run=run) for site in sites]
+    first = parts[0]
+    return replace(
+        first,
+        sites=tuple(sites),
+        op_ids=tuple(part.op_ids[0] for part in parts),
+        planned=tuple(part.planned[0] for part in parts),
+        fingerprint=replace(first.fingerprint, targets=tuple(sites)),
+    )
+
+
+@pytest.mark.usefixtures("in_process")
+@pytest.mark.parametrize(
+    ("task", "options", "why"),
+    [
+        ("MisdeclaredAmplitude", {}, "batches two_qubit targets, not one_qubit ones"),
+        (
+            "CheckAmplitude",
+            {"max_one_qubit_batch": 1},
+            "the backend measures at most 1 one_qubit targets per call, not 2",
+        ),
+    ],
+    ids=["target-kind", "backend-bound"],
+)
+def test_a_worker_refuses_a_batch_its_task_or_backend_cannot_run_before_measuring(
+    tmp_path: Path,
+    fences: str,
+    monkeypatch: pytest.MonkeyPatch,
+    task: str,
+    options: dict[str, Any],
+    why: str,
+) -> None:
+    monkeypatch.setitem(REGISTRY, "MisdeclaredAmplitude", MisdeclaredAmplitude)
+    lab = Lab(tmp_path, options)
+
+    refused = v2_dask.execute_dask_batch(fused_request(lab, task, ["0", "1"], fences))
+
+    assert refused.error_type == "RuntimeError" and why in refused.error_message
+    assert not refused.started_hardware and not refused.ambiguous and not refused.ops
+    assert lab.log("batch") == [] and lab.log("connect") == []
+
+
+@pytest.mark.usefixtures("in_process")
+@pytest.mark.parametrize(
+    ("run", "why"),
+    [
+        ({"max_targets": 1}, "TunedAmplitude batches at most 1 targets, not 2"),
+        ({"disjoint": 1}, "needs disjoint resources, which the plan did not keep"),
+    ],
+    ids=["fewer-targets", "disjoint-resources"],
+)
+def test_a_worker_refuses_a_batch_its_runner_bounds_tighter_for_its_run(
+    tmp_path: Path,
+    fences: str,
+    monkeypatch: pytest.MonkeyPatch,
+    run: dict[str, int],
+    why: str,
+) -> None:
+    # Planned with the runner's defaults (4 qubits, shared resources), run with its own.
+    monkeypatch.setitem(REGISTRY, "TunedAmplitude", TunedAmplitude)
+    lab = Lab(tmp_path)
+    batch = fused_request(lab, "TunedAmplitude", ["0", "1"], fences, run=run)
+    assert not any(op.disjoint_resources for op in batch.planned)
+
+    refused = v2_dask.execute_dask_batch(batch)
+
+    assert refused.error_type == "RuntimeError" and why in refused.error_message
+    assert not refused.started_hardware and not refused.ops
+    assert lab.log("batch") == [] and lab.log("connect") == []
+
+
+@pytest.mark.usefixtures("in_process")
+def test_a_worker_measures_a_batch_the_plan_kept_on_disjoint_resources(
+    tmp_path: Path, fences: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setitem(REGISTRY, "TunedAmplitude", TunedAmplitude)
+    lab = Lab(tmp_path)
+    batch = fused_request(lab, "TunedAmplitude", ["0", "2"], fences, run={"disjoint": 1})
+    planned = tuple(replace(op, disjoint_resources=True) for op in batch.planned)
+
+    measured = v2_dask.execute_dask_batch(replace(batch, planned=planned))
+
+    assert measured.error_type is None and [op.success for op in measured.ops] == [True, True]
+    assert [event[3:] for event in lab.log("batch")] == [["CheckAmplitude", ["0", "2"]]]
+
+
+@pytest.mark.usefixtures("in_process")
+def test_a_worker_measures_a_batch_within_its_backend_s_bound(tmp_path: Path, fences: str) -> None:
+    lab = Lab(tmp_path, {"max_one_qubit_batch": 2})
+
+    measured = v2_dask.execute_dask_batch(fused_request(lab, "CheckAmplitude", ["0", "1"], fences))
+
+    assert measured.error_type is None and [op.success for op in measured.ops] == [True, True]
+    assert [event[3:] for event in lab.log("batch")] == [["CheckAmplitude", ["0", "1"]]]
+
+
+@pytest.mark.usefixtures("in_process")
+def test_a_worker_reports_a_batch_cancelled_before_it_measured(tmp_path: Path, fences: str) -> None:
+    lab = Lab(tmp_path)
+    batch = request(lab, None, "Measured", fences=fences)
+    cancel_execution(batch.fence_path)
+
+    refused = v2_dask.execute_dask_batch(batch)
+
+    assert refused.cancelled and not refused.started_hardware
+    assert not lab.log("start")
 
 
 # --- Round 3: fences closed on every path, lost writes, and measure-only history -----
@@ -992,12 +1040,12 @@ def test_a_verified_calibration_clears_an_earlier_lost_write(tmp_path: Path, fen
 
         # The worker dies before it writes: its planned write is remembered as lost.
         crashed = run_once(TaskCall("Crash"))
-        assert not crashed.ok and ("0", FREQ) in running.lost_writes
+        assert not crashed.ok and running.unverified_writes.get(("0", FREQ)).lost is not None
         for resource in sorted(running.quarantined):
             running.release_quarantine(resource)
         # Calibrated again, and verified: 7.0 at a new revision.
         assert run_once(TaskCall("CheckFreq", run={"detuning": 2.0})).ok
-        assert ("0", FREQ) not in running.lost_writes
+        assert running.unverified_writes.get(("0", FREQ)).lost is None
         # What follows reads the new value as verified and measures with it.
         follows = run_once(TaskCall("CheckAmplitude"))
 
@@ -1149,7 +1197,7 @@ def test_a_batch_the_driver_lost_track_of_fails_closed(tmp_path: Path, fences: s
 
     # Ended ambiguous: quarantined, and whatever it may have written is never verified.
     assert not summary.ok and summary.quarantined_resources
-    assert ("0", FREQ) in running.lost_writes
+    assert running.unverified_writes.get(("0", FREQ)).lost is not None
     assert open_fences(fences) == []
 
 
@@ -1203,7 +1251,7 @@ def test_a_closed_executor_sends_no_batch(tmp_path: Path, one_worker: Any, fence
 
     with pytest.raises(RuntimeError, match="executor is closed"):
         executor.submit(early[0])
-    refused = executor.execute(early[1])
+    refused = execute(executor, early[1])
     time.sleep(0.5)
 
     assert refused.error_type == "RuntimeError" and not refused.ambiguous
@@ -1320,7 +1368,7 @@ def test_a_released_fence_is_cancelled_when_revoked(
     lab = Lab(tmp_path)
     executor = DaskBatchExecutor(one_worker, lab.factory, fences)
     batch = request(lab, executor, "Measured")
-    assert executor.execute(batch).ops[0].success
+    assert execute(executor, batch).ops[0].success
 
     assert executor.revoke(batch.fence_path) is False
     assert Path(f"{batch.fence_path}.cancelled").exists()
@@ -1449,7 +1497,7 @@ def test_a_batch_in_flight_is_never_sent_again(
 
     with pytest.raises(HardwareTaskReplayError, match="already in flight"):
         executor.submit(batch)
-    again = executor.execute(batch)
+    again = execute(executor, batch)
 
     assert again.error_type == "HardwareTaskReplayError" and not again.started_hardware
     # The first send still owns its fence, open until its batch ended.
@@ -1559,13 +1607,13 @@ def test_a_session_whose_worker_was_never_seen_to_end_runs_nothing_more(
     steps = plan(("f", ["0"], [TaskCall("CheckFreq", run={"detuning": 2.0})]))
     assert not running.run(steps, execution_record=execution()).ok
 
-    [batch_id] = running.unconfirmed_workers
+    [batch_id] = running.unconfirmed_batches()
     with pytest.raises(RuntimeError, match="never seen to end"):
         running.ensure_idle()
     with pytest.raises(RuntimeError, match="never seen to end"):
         running.run(steps, execution_record=execution("2"))
     # An operator confirmed it ended.
-    running.release_unconfirmed_worker(batch_id)
+    running.confirm_worker_finished(batch_id, missing_ok=True)
     running.ensure_idle()
 
 
@@ -1624,7 +1672,7 @@ def test_a_worker_never_seen_to_end_starts_nothing_more_in_its_run(
     assert stored_freq(lab, "2") == before
     assert not summary.ok and "not started" in summary.errors["b:b@2"]
     [batch_id] = running.unconfirmed_batches()
-    assert "OSError" in running.unconfirmed_workers[batch_id]
+    assert "OSError" in running.unconfirmed_worker_details()[batch_id][1]
     with pytest.raises(RuntimeError, match="never seen to end"):
         running.ensure_idle()
     assert open_fences(fences) == []
@@ -1641,7 +1689,7 @@ class FindsAWorkerNeverEnded(DaskBatchExecutor):
     def fence_path(self) -> str:
         path = super().fence_path()
         assert self.session is not None
-        self.session.hold_unconfirmed_worker("elsewhere", "OSError: lost")
+        self.session.holds.hold("elsewhere", "OSError: lost")
         return path
 
     @override
@@ -1715,7 +1763,7 @@ def test_a_worker_found_never_ended_before_a_batch_is_sent_withholds_it(
 
     def find_a_worker_never_ended() -> None:
         assert entered.wait(timeout=10.0)
-        running.hold_unconfirmed_worker("elsewhere", "OSError: lost")
+        running.holds.hold("elsewhere", "OSError: lost")
         go.set()
 
     finder = threading.Thread(target=find_a_worker_never_ended)
@@ -1740,9 +1788,7 @@ def test_a_worker_found_never_ended_while_a_batch_is_sent_waits_for_the_send(
 
     def find_a_worker_never_ended() -> None:
         assert executor.entered.wait(timeout=10.0)
-        holding = threading.Thread(
-            target=lambda: running.hold_unconfirmed_worker("elsewhere", "OSError: lost")
-        )
+        holding = threading.Thread(target=lambda: running.holds.hold("elsewhere", "OSError: lost"))
         holding.start()
         time.sleep(0.3)
         # Qubit 2's batch is being sent: the worker is recorded only once it was.

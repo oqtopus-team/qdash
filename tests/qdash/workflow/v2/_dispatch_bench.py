@@ -9,10 +9,10 @@ the earliest batch, with no hardware. It reports the thread CPU spent in
 
 Scenarios: ``mapped`` (QuEL-like wiring, one op per call), ``contended`` (no wiring:
 every op claims the whole chip, so all but one ready op is blocked), ``native`` and
-``contended-native`` (the same under the default profile, which batches MUXes), and
-``batched`` (a ``batch=True`` step: every op hinted to share calls of one MUX), and ``qa``
-(the QA run: the default profile on 256 MUXes of 4 qubits, calls of 80 ms, 240 ms on MUX
-0). Each also reports how often the ready ops were built into a tuple and how many ready ops
+``contended-native`` (the same under a backend that batches four targets per call, for a
+step that does not ask for batching), and ``batched`` (a ``batch=True`` step: every op may
+share calls of up to four), and ``qa`` (the QA run: that profile on 256 MUXes of 4 qubits,
+calls of 80 ms, 240 ms on MUX 0). Each also reports how often the ready ops were built into a tuple and how many ready ops
 were read lazily, the scans dispatch makes.
 """
 
@@ -29,7 +29,6 @@ from typing_extensions import override
 
 from qdash.workflow.v2 import BatchPolicy, Device, Engine, HardwareProfile, PlanBuilder, TaskCall
 from qdash.workflow.v2.engine import OpOutcome
-from qdash.workflow.v2.model import NATIVE_BATCH_HINT_PREFIX, NativeBatchProfile
 
 from ._sim import device_qubits, sim_task_specs, synthetic_device
 
@@ -72,11 +71,15 @@ def _workload(scenario: str, n: int) -> tuple[Device, HardwareProfile, tuple[Tas
     )
     profile: HardwareProfile = HardwareProfile("conservative")
     if scenario in ("native", "contended-native", "batched", "qa"):
-        profile = NativeBatchProfile.for_layout({str(q): q // 4 for q in range(n)})
+        profile = HardwareProfile("batching", max_batch_size=4)
+        # A step that leaves batching unset on a backend that batches nothing unasked.
+        ops = tuple(replace(op, fusable=False) for op in ops)
     if scenario.startswith("contended"):
         device = Device("unmapped", {}, {}, device.adjacency)
     if scenario == "batched":
-        ops = tuple(replace(op, batch_hint=f"{NATIVE_BATCH_HINT_PREFIX}chain") for op in ops)
+        ops = tuple(
+            replace(op, fusable=True, batch_hint="batch:chain", max_batch_size=4) for op in ops
+        )
     return device, profile, ops
 
 

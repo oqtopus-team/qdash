@@ -30,11 +30,10 @@ from decimal import Decimal
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-from typing_extensions import override
-
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+    from qdash.plugin_sdk import BatchCapability
     from qdash.plugin_sdk.wiring import WiringIR
 
 __all__ = [
@@ -43,14 +42,12 @@ __all__ = [
     "HOST_ACQUIRE",
     "HOST_LAYOUT",
     "HOST_MEMORY",
-    "NATIVE_BATCH_HINT_PREFIX",
     "SHARED_SCOPE",
     "STAGES",
     "Batch",
     "Claim",
     "Device",
     "HardwareProfile",
-    "NativeBatchProfile",
     "ParamKey",
     "ResourceKind",
     "ResourceSpec",
@@ -79,9 +76,6 @@ CHIP_SCOPE = "chip:scope"
 SHARED_SCOPE = "shared"
 BARRIER_TASK = "__barrier__"
 """Task name of a barrier op: no sites, no hardware, done once everything before it is."""
-
-NATIVE_BATCH_HINT_PREFIX = "batch:"
-"""Batch hint prefix of the ops of a step that asks for native batching (``batch=True``)."""
 
 HOST_MEMORY = "host:memory"
 HOST_ACQUIRE = "host:acquire_targets"
@@ -407,7 +401,14 @@ class TaskRun:
     now. It never makes an op wait for another."""
     batch_hint: str | None = field(default=None, kw_only=True)
     """Soft affinity: a policy proposes ops with the same hint for one hardware call when
-    they may share one. It never makes an op wait for another."""
+    they may share one. It never makes an op wait for another, nor lets a batch hold more,
+    or other, ops than ``max_batch_size`` and ``disjoint_resources`` allow."""
+    max_batch_size: int | None = field(default=None, kw_only=True)
+    """The most ops a batch holding this op may hold (its task's and its backend's bound,
+    below the profile's ``max_batch_size``); ``None`` bounds it by the profile alone."""
+    disjoint_resources: bool = field(default=False, kw_only=True)
+    """Whether the ops of a batch holding this op must claim no exclusive device resource in
+    common (no two qubits of one MUX, say)."""
     qubits: tuple[str, ...] = field(init=False, repr=False, hash=False, compare=False)
     """Distinct qubits of every site, in order (derived from ``sites``)."""
     run_key: str = field(init=False, repr=False)
@@ -425,6 +426,7 @@ class TaskRun:
             not isinstance(self.batch_hint, str) or not self.batch_hint
         ):
             raise ValueError(f"op {self.op_id!r}: a batch hint must be a non-empty string")
+        check_limit(f"op {self.op_id!r}: max_batch_size", self.max_batch_size)
         if self.tolerance is not None and (math.isnan(self.tolerance) or self.tolerance < 0):
             raise ValueError(f"op {self.op_id!r}: tolerance must be >= 0")
         qubits = tuple(dict.fromkeys(q for site in self.sites for q in TargetId(site).qubits))
@@ -504,6 +506,8 @@ class TaskRun:
             # Only when set, so a plan without either keeps the digest it had before them.
             **({"priority": self.priority} if self.priority else {}),
             **({"batch_hint": self.batch_hint} if self.batch_hint is not None else {}),
+            **({"max_batch_size": self.max_batch_size} if self.max_batch_size is not None else {}),
+            **({"disjoint_resources": True} if self.disjoint_resources else {}),
         }
 
 
@@ -603,19 +607,27 @@ class Device:
 
         ``module:read_out:*`` resources go to the readout role, ``module:ctrl:*`` to the drive
         role, and any other resource of a qubit or its MUX to both. Every resource is
-        exclusive. Each MUX also gets a ``mux:<id>`` site claiming all its resources.
+        exclusive. Each MUX also gets a ``mux:<id>`` site claiming all its resources. A qubit
+        outside every MUX (absent from ``qid_to_mux``), as on hardware without readout
+        MUXes, claims the resources the IR gives it alone.
 
-        A qubit whose MUX the IR does not describe, or a role that gets no resource, stays
-        unmapped, so ops on it run alone on the chip instead of claiming nothing.
+        A qubit whose MUX the IR does not describe, a qubit outside every MUX that the IR
+        gives no resource, or a role that gets no resource, stays unmapped, so ops on it run
+        alone on the chip instead of claiming nothing.
         """
         wiring: dict[tuple[str, str], frozenset[Claim]] = {}
         names: set[str] = set()
-        for qid, mux_id in qid_to_mux.items():
-            if mux_id not in wiring_ir.mux_resources:
+        for qid in dict.fromkeys([*qid_to_mux, *wiring_ir.qubit_resources]):
+            mux_id = qid_to_mux.get(qid)
+            if mux_id is None:
+                resources = wiring_ir.resources_for_qubit(qid)
+            elif mux_id in wiring_ir.mux_resources:
+                resources = wiring_ir.resources_for_qubit(qid, mux_id)
+            else:
                 continue
             drive: set[Claim] = set()
             readout: set[Claim] = set()
-            for resource in wiring_ir.resources_for_qubit(qid, mux_id):
+            for resource in resources:
                 names.add(resource)
                 claim = Claim(resource)
                 if resource.startswith("module:read_out:"):
@@ -646,7 +658,9 @@ class Device:
 class HardwareProfile:
     """What a backend can do at the QDash layer, and what its hardware stages cost.
 
-    ``max_batch_size`` ops of one task call may share a hardware call. Host memory
+    ``max_batch_size`` ops of one task call may share a hardware call, and no more than
+    ``max_one_qubit_batch`` qubit ops or ``max_two_qubit_batch`` coupling ops when given (a
+    backend's ``BatchCapability`` bounds each kind on its own). Host memory
     (``memory_mib_per_target`` of ``memory_budget_mib``), acquisition targets and a shared
     layout become host claims. Durations are per hardware call: ``stage_fixed_s`` is paid
     once per batch, ``stage_per_target_s`` once per target qubit in it, and acquisition of
@@ -664,12 +678,17 @@ class HardwareProfile:
     stage_per_target_s: Mapping[str, float] = field(default_factory=dict)
     acquire_s_by_task: Mapping[str, float] = field(default_factory=dict)
     default_acquire_s: float = 1.0
+    # Keyword-only and last, so positional profiles written before them bind as they did.
+    max_one_qubit_batch: int | None = field(default=None, kw_only=True)
+    max_two_qubit_batch: int | None = field(default=None, kw_only=True)
 
     def __post_init__(self) -> None:
         for name in ("stage_fixed_s", "stage_per_target_s", "acquire_s_by_task"):
             object.__setattr__(self, name, MappingProxyType(dict(getattr(self, name))))
         if self.max_batch_size < 1:
             raise ValueError("max_batch_size must be at least 1")
+        check_limit("max_one_qubit_batch", self.max_one_qubit_batch)
+        check_limit("max_two_qubit_batch", self.max_two_qubit_batch)
         unknown = (set(self.stage_fixed_s) | set(self.stage_per_target_s)) - set(STAGES)
         if unknown:
             raise ValueError(f"unknown stages: {sorted(unknown)}")
@@ -688,6 +707,27 @@ class HardwareProfile:
         ]
         if any(not math.isfinite(v) or v < 0 for v in durations):
             raise ValueError("profile costs and durations must be finite and >= 0")
+
+    @classmethod
+    def from_capability(
+        cls, capability: BatchCapability | None, name: str = "batch-capability"
+    ) -> HardwareProfile:
+        """The profile of a backend that declares ``capability``: batches of qubit ops and
+        of coupling ops each up to their own bound, however the plan was lowered; without one,
+        every op keeps a hardware call of its own."""
+        if capability is None:
+            return cls(name)
+        one, two = capability.max_one_qubit_batch, capability.max_two_qubit_batch
+        return cls(
+            name, max_batch_size=max(one, two), max_one_qubit_batch=one, max_two_qubit_batch=two
+        )
+
+    def max_batch_for(self, op: TaskRun) -> int:
+        """The most ops a batch holding ``op`` may have: ``max_batch_size``, and the bound of
+        ``op``'s kind (a coupling op is two-qubit work) when the profile gives one."""
+        couples = any(TargetId(site).kind == "coupling" for site in op.sites)
+        kind_bound = self.max_two_qubit_batch if couples else self.max_one_qubit_batch
+        return self.max_batch_size if kind_bound is None else min(self.max_batch_size, kind_bound)
 
     def batch_compatibility_key(self, op: TaskRun) -> str:
         """Ops with equal keys may share one hardware call: same task call, same mode, same
@@ -739,29 +779,3 @@ class HardwareProfile:
         targets = sum(max(1, len(op.qubits)) for op in ops)
         acquire = max((self.acquire_s(op) for op in ops), default=0.0)
         return self.acquire_end_s(targets, acquire) + self.stage_s("drain", targets)
-
-
-@dataclass(frozen=True)
-class NativeBatchProfile(HardwareProfile):
-    """The profile a backend gets when none is given: the ops of a step that asks for
-    native batching (``batch=True``) share hardware calls of up to ``max_batch_size`` ops
-    (see :meth:`for_layout`), and every other op keeps a call of its own, as with no
-    batching at all."""
-
-    @classmethod
-    def for_layout(
-        cls, qid_to_mux: Mapping[str, int], name: str = "native-batch"
-    ) -> NativeBatchProfile:
-        """Batches of at most one MUX's qubits of ``qid_to_mux``: the targets one native
-        batched call measures together (1 without a MUX)."""
-        sizes: dict[int, int] = {}
-        for mux in qid_to_mux.values():
-            sizes[mux] = sizes.get(mux, 0) + 1
-        return cls(name, max_batch_size=max(sizes.values(), default=1))
-
-    @override
-    def batch_compatibility_key(self, op: TaskRun) -> str:
-        hint = op.batch_hint
-        if hint is None or not hint.startswith(NATIVE_BATCH_HINT_PREFIX):
-            return f"solo:{op.op_id}"
-        return super().batch_compatibility_key(op)

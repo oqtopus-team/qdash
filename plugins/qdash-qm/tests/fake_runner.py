@@ -3,7 +3,8 @@
 It honors the same ``ProgramRunner`` protocol as ``qdash_qm.backend.runtime``, so the
 backend, the session coordination, and every task run unchanged without qm-qua or QuAM. It
 never calls a request's QUA builder; it recognizes the program by its name and synthesizes the
-streams that program would save, plus the metadata its builder would record.
+streams that program would save, plus the metadata its builder would record. A batch is one
+program: it is recorded once in ``FakeCluster.batches`` and returns each request's own data.
 """
 
 from __future__ import annotations
@@ -15,7 +16,7 @@ from typing import TYPE_CHECKING, Literal
 
 import numpy as np
 
-from qdash_qm.backend import BuiltProgram, QuaProgramRequest, QuaProgramResult
+from qdash_qm.backend import BuiltProgram, QuaBatchRequest, QuaProgramRequest, QuaProgramResult
 
 if TYPE_CHECKING:
     from qdash_qm.backend.config import QMBackendOptions, QuamState
@@ -50,6 +51,7 @@ class FakeCluster:
     active: int = 0
     max_active: int = 0
     runs: list[QuaProgramRequest] = field(default_factory=list)
+    batches: list[QuaBatchRequest] = field(default_factory=list)
     opened: int = 0
     closed: int = 0
     lock: threading.Lock = field(default_factory=threading.Lock)
@@ -127,53 +129,77 @@ class FakeQMRunner:
                 time.sleep(self.cluster.run_seconds)
             with self.cluster.lock:
                 self.cluster.runs.append(request)
-            if self.cluster.behavior == "error":
-                raise RuntimeError("controller fault")
-            if request.name == "qm.qua.t1":
-                delays = np.asarray(request.axes["delay_ns"], dtype=float)
-                clean = 0.8 * np.exp(-delays / TRUE_T1_NS) + 0.1
-                return _result(request, _rotate(self._signal(delays, clean)))
-            if request.name == "qm.qua.qubit_spectroscopy":
-                detunings = np.asarray(request.axes["detuning_hz"], dtype=float)
-                u = (detunings - QUBIT_LINE_OFFSET_HZ) / QUBIT_LINE_HALF_WIDTH_HZ
-                clean = 0.2 + 0.5 / (1.0 + u**2)
-                return _result(
-                    request, _rotate(self._signal(detunings, clean)), xy_rf_frequency_hz=QUBIT_RF_HZ
-                )
-            if request.name == "qm.qua.power_rabi":
-                scales = np.asarray(request.axes["amplitude_scale"], dtype=float)
-                clean = 0.5 - 0.4 * np.cos(np.pi * scales / TRUE_PI_SCALE)
-                return _result(
-                    request, _rotate(self._signal(scales, clean)), pulse_amplitude=PULSE_AMPLITUDE
-                )
-            if request.name == "qm.qua.ramsey":
-                delays = np.asarray(request.axes["delay_ns"], dtype=float)
-                signs = np.asarray(request.axes["detuning_sign"], dtype=float)
-                detuning = float(request.parameters["detuning_hz"])
-                # Advancing the frame by sign * detuning * t drives at f_drive + sign * detuning.
-                fringe_hz = np.abs(QUBIT_DETUNING_HZ - signs * detuning)
-                clean = 0.5 + 0.4 * np.exp(-delays / TRUE_T2_STAR_NS) * np.cos(
-                    2 * np.pi * fringe_hz * delays * 1e-9
-                )
-                return _result(
-                    request, _rotate(self._signal(delays, clean)), xy_rf_frequency_hz=QUBIT_RF_HZ
-                )
-            if request.name == "qm.qua.t2_echo":
-                delays = np.asarray(request.axes["delay_ns"], dtype=float)
-                clean = 0.8 * np.exp(-delays / TRUE_T2_ECHO_NS) + 0.1
-                return _result(request, _rotate(self._signal(delays, clean)))
-            if request.name == "qm.qua.readout_classification":
-                return self._shots(request)
-            if request.name == "qm.qua.resonator_spectroscopy":
-                detunings = np.asarray(request.axes["detuning_hz"], dtype=float)
-                u = (detunings - RESONANCE_OFFSET_HZ) / RESONANCE_HALF_WIDTH_HZ
-                clean = 1.0 - 0.6 / (1.0 + u**2)
-                # A magnitude dip: keep the phase fixed so |IQ| is the signal itself.
-                iq = self._signal(detunings, clean) * np.exp(1j * 0.3)
-                return _result(request, iq, resonator_rf_frequency_hz=RESONATOR_RF_HZ)
-            raise ValueError(f"no synthetic data for {request.name}")
+            return self._synthesize(request)
         finally:
             self.cluster.leave()
+
+    def run_batch(self, batch: QuaBatchRequest) -> tuple[QuaProgramResult, ...]:
+        if self.closed:
+            raise RuntimeError("runner is closed")
+        self.cluster.enter()
+        try:
+            if self.cluster.run_seconds:
+                time.sleep(self.cluster.run_seconds)
+            with self.cluster.lock:
+                self.cluster.batches.append(batch)
+            results = tuple(self._synthesize(request) for request in batch.requests)
+            return tuple(
+                QuaProgramResult(
+                    request=result.request,
+                    streams=result.streams,
+                    metadata={**result.metadata, "batch_qubits": list(batch.qubits)},
+                )
+                for result in results
+            )
+        finally:
+            self.cluster.leave()
+
+    def _synthesize(self, request: QuaProgramRequest) -> QuaProgramResult:
+        if self.cluster.behavior == "error":
+            raise RuntimeError("controller fault")
+        if request.name == "qm.qua.t1":
+            delays = np.asarray(request.axes["delay_ns"], dtype=float)
+            clean = 0.8 * np.exp(-delays / TRUE_T1_NS) + 0.1
+            return _result(request, _rotate(self._signal(delays, clean)))
+        if request.name == "qm.qua.qubit_spectroscopy":
+            detunings = np.asarray(request.axes["detuning_hz"], dtype=float)
+            u = (detunings - QUBIT_LINE_OFFSET_HZ) / QUBIT_LINE_HALF_WIDTH_HZ
+            clean = 0.2 + 0.5 / (1.0 + u**2)
+            return _result(
+                request, _rotate(self._signal(detunings, clean)), xy_rf_frequency_hz=QUBIT_RF_HZ
+            )
+        if request.name == "qm.qua.power_rabi":
+            scales = np.asarray(request.axes["amplitude_scale"], dtype=float)
+            clean = 0.5 - 0.4 * np.cos(np.pi * scales / TRUE_PI_SCALE)
+            return _result(
+                request, _rotate(self._signal(scales, clean)), pulse_amplitude=PULSE_AMPLITUDE
+            )
+        if request.name == "qm.qua.ramsey":
+            delays = np.asarray(request.axes["delay_ns"], dtype=float)
+            signs = np.asarray(request.axes["detuning_sign"], dtype=float)
+            detuning = float(request.parameters["detuning_hz"])
+            # Advancing the frame by sign * detuning * t drives at f_drive + sign * detuning.
+            fringe_hz = np.abs(QUBIT_DETUNING_HZ - signs * detuning)
+            clean = 0.5 + 0.4 * np.exp(-delays / TRUE_T2_STAR_NS) * np.cos(
+                2 * np.pi * fringe_hz * delays * 1e-9
+            )
+            return _result(
+                request, _rotate(self._signal(delays, clean)), xy_rf_frequency_hz=QUBIT_RF_HZ
+            )
+        if request.name == "qm.qua.t2_echo":
+            delays = np.asarray(request.axes["delay_ns"], dtype=float)
+            clean = 0.8 * np.exp(-delays / TRUE_T2_ECHO_NS) + 0.1
+            return _result(request, _rotate(self._signal(delays, clean)))
+        if request.name == "qm.qua.readout_classification":
+            return self._shots(request)
+        if request.name == "qm.qua.resonator_spectroscopy":
+            detunings = np.asarray(request.axes["detuning_hz"], dtype=float)
+            u = (detunings - RESONANCE_OFFSET_HZ) / RESONANCE_HALF_WIDTH_HZ
+            clean = 1.0 - 0.6 / (1.0 + u**2)
+            # A magnitude dip: keep the phase fixed so |IQ| is the signal itself.
+            iq = self._signal(detunings, clean) * np.exp(1j * 0.3)
+            return _result(request, iq, resonator_rf_frequency_hz=RESONATOR_RF_HZ)
+        raise ValueError(f"no synthetic data for {request.name}")
 
     def _shots(self, request: QuaProgramRequest) -> QuaProgramResult:
         rng = np.random.default_rng(self.cluster.seed)

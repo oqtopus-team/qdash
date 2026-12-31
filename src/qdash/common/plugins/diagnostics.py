@@ -59,10 +59,9 @@ from qdash.common.plugins.registry import (
 from qdash.common.work_pools import DEFAULT_WORK_POOL
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
+    IdentityTargetPlanner,
     PluginCompatibilityError,
     PluginSpec,
-    ResourceConflictOneQubitScheduler,
-    ResourceConflictTwoQubitScheduler,
 )
 from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility, parse_semver
 
@@ -82,9 +81,7 @@ __all__ = [
     "format_plugin_list",
 ]
 
-_BUILTIN_SCHEDULERS: Final = frozenset(
-    {ResourceConflictOneQubitScheduler.name, ResourceConflictTwoQubitScheduler.name}
-)
+_BUILTIN_SCHEDULERS: Final = frozenset({IdentityTargetPlanner.name})
 
 Severity = Literal["error", "warning"]
 
@@ -479,7 +476,7 @@ def _check_consistency(
         for scheduler in spec.schedulers:
             schedulers[scheduler.name].append(origin)
     for name in _BUILTIN_SCHEDULERS & schedulers.keys():
-        schedulers[name].insert(0, "built-in scheduler")
+        schedulers[name].insert(0, "built-in target planner")
     requested = configured_default or config.default_backend
     if (
         config.load_error is None
@@ -498,7 +495,7 @@ def _check_consistency(
         )
     _report_duplicates(issues, "duplicate_backend", "Backend", backends)
     _report_duplicates(issues, "duplicate_manifest", "Backend manifest", manifests)
-    _report_duplicates(issues, "duplicate_scheduler", "Scheduler plugin", schedulers)
+    _report_duplicates(issues, "duplicate_scheduler", "Target planner", schedulers)
 
     for name, definition in definitions.items():
         if definition.adapter is None and name not in backends:

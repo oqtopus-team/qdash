@@ -1,7 +1,7 @@
-"""A Qibolab platform converts into a WiringIR that the generic scheduler plugins plan from.
+"""A Qibolab platform converts into a WiringIR whose conflicts QDash schedules by.
 
 The platform double has the attribute layout of Qibolab 0.2, so the test needs neither
-Qibolab nor the QDash server: the schedulers come from ``qdash.plugin_sdk`` alone.
+Qibolab nor the QDash server: ``WiringIR`` comes from ``qdash.plugin_sdk`` alone.
 """
 
 from __future__ import annotations
@@ -10,12 +10,6 @@ from types import SimpleNamespace
 
 from isolation import loaded_modules
 
-from qdash.plugin_sdk import (
-    OneQubitScheduleInput,
-    ResourceConflictOneQubitScheduler,
-    ResourceConflictTwoQubitScheduler,
-    TwoQubitScheduleInput,
-)
 from qdash_qibocal_emulator.backend.wiring import platform_to_wiring_ir
 
 
@@ -131,35 +125,24 @@ def test_same_port_number_on_different_devices_does_not_conflict() -> None:
     assert not wiring.qubits_conflict("a", "b")
 
 
-def test_one_qubit_plan_separates_conflicting_qubits_and_parallelizes_the_rest() -> None:
+def test_qubits_conflict_only_where_they_share_a_line_or_a_port() -> None:
     wiring = platform_to_wiring_ir(_platform())
-    request = OneQubitScheduleInput(
-        chip_id="emulator", qids=("0", "1", "2", "3", "4"), wiring=wiring
-    )
 
-    plan = ResourceConflictOneQubitScheduler().plan(request)
+    # 0 and 1 share readout line A; 2 and 3 share a controller port.
+    assert wiring.qubits_conflict("0", "1")
+    assert wiring.qubits_conflict("2", "3")
+    for first, second in (("0", "2"), ("0", "4"), ("2", "4"), ("1", "3")):
+        assert not wiring.qubits_conflict(first, second), (first, second)
 
-    assert plan.rounds == (("0", "2", "4"), ("1", "3"))
 
-
-def test_two_qubit_plan_separates_conflicting_pairs_and_parallelizes_the_rest() -> None:
+def test_the_conflict_map_holds_every_conflicting_qubit() -> None:
     wiring = platform_to_wiring_ir(_platform())
-    # 0-2 and 1-4 meet on readout line A; 0-2 and 3-4 meet on qubit 2's and 3's port.
-    request = TwoQubitScheduleInput(
-        chip_id="emulator", pairs=("0-2", "1-4", "3-4", "1-3"), wiring=wiring
-    )
 
-    plan = ResourceConflictTwoQubitScheduler().plan(request)
+    conflicts = wiring.qubit_conflict_map(["0", "1", "2", "3", "4"])
 
-    round_of = {pair: index for index, round_ in enumerate(plan.rounds) for pair in round_}
-    assert round_of["0-2"] != round_of["1-4"]
-    assert round_of["0-2"] != round_of["3-4"]
-    assert round_of["1-4"] != round_of["3-4"]
-    assert sorted(pair for round_ in plan.rounds for pair in round_) == sorted(request.pairs)
-    parallel = ResourceConflictTwoQubitScheduler().plan(
-        TwoQubitScheduleInput(chip_id="emulator", pairs=("0-4", "2-1"), wiring=None)
-    )
-    assert parallel.rounds == (("0-4", "2-1"),)
+    assert conflicts["0"] == {"1"} and conflicts["1"] == {"0"}
+    assert conflicts["2"] == {"3"} and conflicts["3"] == {"2"}
+    assert conflicts["4"] == set()
 
 
 def test_wiring_module_imports_only_the_plugin_sdk_from_qdash() -> None:
