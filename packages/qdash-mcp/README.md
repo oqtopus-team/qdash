@@ -508,7 +508,6 @@ For example:
 }
 ```
 
-
 The server logs one JSON line per tool call, next to its plain
 `[qdash-mcp] tools/call <tool> <outcome> <duration>` line, whether or not the agent ever reports
 feedback. The stdio server logs to standard error; `qdash-mcp serve` and the Agent Runtime log with

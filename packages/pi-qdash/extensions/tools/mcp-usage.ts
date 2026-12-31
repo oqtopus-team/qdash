@@ -149,6 +149,32 @@ function usageScope({ projectId, since, until }: AdminWindow) {
   return { project_id: projectId === "all" ? undefined : projectId, since, until };
 }
 
+interface ComparisonParams {
+  baselineVersion?: string;
+  mcpVersion?: string;
+  tool?: string;
+  source?: string;
+}
+
+/** The versions to compare, or `undefined` when no baseline is given. */
+function comparedVersions({ baselineVersion: baseline, mcpVersion: current, tool, source }: ComparisonParams) {
+  if (baseline === undefined) return undefined;
+  if (
+    !baseline.trim() ||
+    !current?.trim() ||
+    baseline.trim() === current.trim() ||
+    baseline !== baseline.trim() ||
+    current !== current.trim() ||
+    !tool?.trim() ||
+    tool !== tool.trim() ||
+    (source !== "mcp" && source !== "code_mode")
+  )
+    throw new Error(
+      "Compare two distinct versions with mcpVersion, baselineVersion, tool and source (mcp or code_mode).",
+    );
+  return { baseline, current };
+}
+
 async function adminRead<T>(read: () => Promise<T>): Promise<T> {
   try {
     return await read();
@@ -203,6 +229,7 @@ function registerAdminUsageTools(pi: Pick<ExtensionAPI, "registerTool">): void {
     }),
     async execute(_id, params) {
       const scope = usageScope(params);
+      const comparison = comparedVersions(params);
       const client = await makeClient(params);
       const request = {
         ...scope,
@@ -213,21 +240,8 @@ function registerAdminUsageTools(pi: Pick<ExtensionAPI, "registerTool">): void {
         sort_by: params.sortBy,
         limit: params.limit,
       };
-      if (params.baselineVersion !== undefined) {
-        const baseline = params.baselineVersion;
-        const current = params.mcpVersion;
-        if (
-          !baseline.trim() ||
-          !current?.trim() ||
-          baseline.trim() === current.trim() ||
-          baseline !== baseline.trim() ||
-          current !== current.trim() ||
-          !params.tool?.trim() ||
-          (params.source !== "mcp" && params.source !== "code_mode")
-        )
-          throw new Error(
-            "Compare two distinct versions with mcpVersion, baselineVersion, tool and source (mcp or code_mode).",
-          );
+      if (comparison) {
+        const { baseline, current } = comparison;
         // The API rounds the end up to an hour and clips it to server time. An open
         // hour would have different end times on the two reads.
         const hour = new Date();

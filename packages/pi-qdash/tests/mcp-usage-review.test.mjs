@@ -39,15 +39,17 @@ const ANSWER = {
 };
 
 /** Run the tool `name` against a QDash that answers `body`; resolves with the requests sent too. */
-async function run(name, params, { body, status = 200, context } = {}) {
-  const requests = [];
+async function run(name, params, { body, status = 200, context, requests = [], onConnect } = {}) {
   const fetch = async (input, init) => {
     const { pathname, searchParams } = new URL(new Request(input, init).url);
     requests.push({ path: pathname, query: Object.fromEntries(searchParams) });
     return Response.json(typeof body === "function" ? body(searchParams) : body, { status });
   };
   const config = new QDashConfig({ baseUrl: "http://qdash.test", apiToken: "token" });
-  const connect = async () => new QDashConnection(new QDash(config, { fetch, env: {} }));
+  const connect = async () => {
+    onConnect?.();
+    return new QDashConnection(new QDash(config, { fetch, env: {} }));
+  };
   const result = await runInQDashConnectionScope({ connect, ...(context ? { context } : {}) }, () =>
     runHeadlessQDashTool(TOOLS.get(name), "call-1", params, { hostName: "test" }),
   );
@@ -359,7 +361,7 @@ test("version comparison fixes both scopes, uses totals and separates percentage
   assert.match(text, /errors -10.00 pp/);
 });
 
-test("empty samples have no deltas and comparisons require matched filters", async () => {
+test("empty samples have no deltas and no invented rates", async () => {
   const totals = {
     ...COUNTS,
     call_count: 0,
@@ -375,6 +377,44 @@ test("empty samples have no deltas and comparisons require matched filters", asy
   const { data, text } = await run(ADMIN_SUMMARY, { ...compare, ...WINDOW }, { body: { ...ANSWER, totals } });
   assert.ok(Object.values(data.delta).every((v) => v === null));
   assert.doesNotMatch(text, /NaN|Infinity/);
-  for (const patch of [{ source: "all" }, { tool: undefined }, { mcpVersion: compare.baselineVersion }])
-    await assert.rejects(run(ADMIN_SUMMARY, { ...compare, ...patch }, { body: ANSWER }), /distinct versions/);
+});
+
+test("an invalid comparison fails before it connects or sends a request", async () => {
+  const requests = [];
+  let connections = 0;
+  const options = { body: ANSWER, requests, onConnect: () => connections++ };
+  for (const patch of [
+    { source: "all" },
+    { tool: undefined },
+    { mcpVersion: compare.baselineVersion },
+    ...["baselineVersion", "mcpVersion", "tool"].flatMap((key) => [
+      { [key]: ` ${compare[key]}` },
+      { [key]: `${compare[key]} ` },
+    ]),
+  ])
+    await assert.rejects(
+      run(ADMIN_SUMMARY, { ...compare, ...patch }, options),
+      /distinct versions/,
+      JSON.stringify(patch),
+    );
+  assert.equal(connections, 0);
+  assert.deepEqual(requests, []);
+  await run(ADMIN_SUMMARY, compare, options);
+  assert.ok(connections > 0);
+  assert.equal(requests.length, 2);
+});
+
+test("a comparison refuses answers with different windows or size thresholds", async () => {
+  for (const patch of [
+    { window_start: "2026-01-02T00:00:00Z" },
+    { window_end: "2026-01-09T00:00:00Z" },
+    { oversized_threshold_bytes: 1024 },
+  ]) {
+    const body = (query) => (query.get("mcp_version") === compare.baselineVersion ? ANSWER : { ...ANSWER, ...patch });
+    await assert.rejects(
+      run(ADMIN_SUMMARY, compare, { body }),
+      /Cannot compare different usage windows or response size thresholds/,
+      JSON.stringify(patch),
+    );
+  }
 });
