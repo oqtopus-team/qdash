@@ -227,6 +227,15 @@ A backend selects its defaults with `default_one_qubit_scheduler_plugin()` and
 `default_two_qubit_scheduler_plugin()`, or a plugin registers a named scheduler with
 `SchedulerSpec(name="my-lab-1q", target="my_lab.scheduling:MyLabScheduler")`.
 
+For Workflow Core V2 target selection and ranking, implement the `TargetPlanner` protocol
+(`name`, `supported_kinds`, and `plan(request: TargetPlanRequest) -> TargetPlan`, using
+`IdentityTargetPlanner` as the default fallback) and register it with
+`SchedulerSpec(name="my-lab-cr", target="my_lab.schedulers:MyLabCRPlanner", kind="target_planner")`.
+The planner returns `selected_targets`, `excluded` (`ExcludedTarget`), optional `priorities`,
+and optional `ordering_groups`; hardware exclusion and `max_parallel_ops` remain enforced by
+the V2 `Engine`. The `qdash-qubex` plugin registers `qubex-cr`, `qubex-local-slot`, and
+`qubex-checkerboard` this way.
+
 ### Use QDash's server services
 
 A plugin that needs QDash's database or deployment settings calls `get_services()`, which

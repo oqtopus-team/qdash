@@ -1,29 +1,40 @@
 ---
 title: "CR Gate Scheduler"
-description: "How the CR scheduler groups coupling pairs under wiring constraints and runs the groups in sequence."
+description: "How the qubex-cr target planner selects directed coupling pairs and how Workflow Core V2 schedules them under wiring constraints."
 ---
 
-`CRScheduler` groups directed coupling pairs that can run together under QDash's modeled wiring
-constraints. Groups execute sequentially; each pair runs its task list independently.
+Two-qubit cross-resonance (CR) planning is split between backend `TargetPlanner` plugins (such as
+`qubex-cr`) and the Workflow Core V2 `Engine`. The planner chooses and orients coupling pairs;
+the engine enforces hardware wiring exclusion and `max_parallel_ops`.
 
 ## Inputs and Output
 
-The scheduler reads project-scoped chip couplings, calibration values, topology, and wiring.
-`CRScheduleResult.parallel_groups` is a list of groups of `(control, target)` pairs.
-Scheduling does not acquire hardware or execute measurements.
+A `TargetPlanner` receives a `TargetPlanRequest` carrying project-scoped candidate qubits or
+couplings, `TopologyView` (including `design_directions` and `coordinates` from the chip's
+topology), `WiringIR`, and current calibration state. It returns a `TargetPlan` with
+`selected_targets`, `excluded` reasons, optional `priorities`, and optional `ordering_groups`.
+Planning does not acquire hardware or execute measurements.
 
-## Scheduling Pipeline
+## Direction Selection (`qubex-cr`)
 
-For qubit/MUX targets, `generate()` selects candidate couplings, chooses direction, checks
-membership, and groups conflicts. Direction priority is topology `checkerboard_cr`, checkerboard
-design when no measured frequencies exist, then measured frequency. The measured rule uses
-`f_control < f_target`; `inverse` reverses the applicable direction.
+For qubit or MUX targets, `QubexCRTargetPlanner` (`qubex-cr`) selects connected candidate pairs
+and orients each pair as `(control, target)`. Direction priority is topology `checkerboard_cr`,
+checkerboard design when no measured frequencies exist, then measured frequency (`f_control <
+f_target`). Setting `inverse=True` reverses the chosen direction.
 
-## Conflict Graph and Groups
+## Conflict Graph, Wavefront Execution, and `max_parallel_ops`
 
-Pairs conflict when they share a qubit, a MUX, or MUX readout/control modules. A pair containing a
-standalone qubit runs alone. Graph coloring forms groups, then `max_parallel_ops` caps their
-size. Intra-MUX groups precede inter-MUX groups.
+Pairs conflict when they share a qubit, a MUX, or MUX readout/control modules in `WiringIR`. A
+pair containing a standalone qubit runs alone.
+
+- **Automatic `TwoQubit` step (default)**: `v2_graph` keeps the step in the same
+  `CalibrationSegment` as preceding `OneQubit` steps. The V2 `Engine` starts each coupling as
+  soon as its control and target qubits finish and its `WiringIR` resources are free, capping
+  in-flight pairs at `max_parallel_ops` (default 10) via a collision-free per-step internal
+  `count` resource (`step_caps`).
+- **Explicit `GenerateCRSchedule` step**: Forms deterministic conflict-colored groups capped by
+  `max_parallel_ops` (intra-MUX groups before inter-MUX groups) and emits them as
+  `ordering_groups` so a following automatic `TwoQubit` step runs group by group.
 
 <Diagram name="cr-schedule-conflict-graph" caption="Example fixture with max_parallel_ops = 4: selected pairs on schematic wiring, their conflict graph with coloring, and the resulting execution groups." />
 
@@ -32,34 +43,29 @@ Control modules are compared with control modules and readout with readout; read
 ports are not part of these checks. With QuEL-3 `<box ID>:<port>` wiring, module identity is the
 whole box ID.
 
-## Explicit Pairs
+## Explicit Pairs and Manual Rounds
 
-`schedule_pairs()` preserves the requested directions and pairs: it never adds, drops, or reverses
-them. Empty, duplicate, unknown, or unmapped pairs fail. `CouplingTargets` uses this path; an
-`inverse` request is invalid because directions are already explicit.
+`CouplingTargets` preserves the requested directed pairs without adding, dropping, or reversing
+them. Before reserving hardware, `_check_listed_pairs()` verifies every listed pair exists in the
+chip's directed coupling records; empty, duplicate, unknown, or unmapped pairs fail, and
+`inverse=True` is rejected because directions are already explicit.
 
-## Manual Rounds
+A two-qubit step with `execution_mode="manual"` runs its checked `rounds` exactly as written. It
+ignores an earlier CR schedule and rejects `max_parallel_ops`; split rounds yourself. Shared
+validators in `src/qdash/common/manual_rounds.py` check direction, topology, candidate
+membership, duplicates, and conflicts. See
+[Manual Execution Rounds](/user-guide/manual-execution-rounds/).
 
-A two-qubit step with `execution_mode="manual"` runs its checked `rounds` exactly as written.
-It ignores an earlier CR schedule and rejects `max_parallel_ops`; split rounds yourself.
-Shared validators check direction, topology, candidate membership, duplicates, and conflicts.
-See [Manual Execution Rounds](/user-guide/manual-execution-rounds/).
+## Custom Planners
 
-## Workflow Integration
-
-`GenerateCRSchedule` stores groups in `StepContext.metadata["cr_schedule"]`. A following automatic
-two-qubit step reuses them. Later filters remove pairs with excluded qubits without regrouping.
-Without a stored schedule, an automatic step generates one. Keep filters before schedule creation
-when possible.
-
-## Configurable Pipeline
-
-`generate_with_plugins()` accepts `CRPairFilter` and `CRSchedulingStrategy` implementations.
-Extensions must preserve scope, directed-pair validity, and hardware constraints, and report
-metadata describing their choices.
+Backends and plugins register custom planners through `SchedulerSpec(..., kind="target_planner")`
+in `qdash.plugin_sdk`. See
+[Describe wiring and scheduling](/developer-guide/workflow/plugins/backends-and-tasks/#describe-wiring-and-scheduling).
 
 ## Source and Tests
 
-Start with `src/qdash/workflow/engine/scheduler/cr/scheduler.py`, `utils.py`, and `plugins/`
-in the same directory. Run `uv run pytest tests/qdash/workflow/engine/scheduler/test_cr_scheduler.py`.
-Manual-round changes also require the common and workflow manual-round tests.
+- `plugins/qdash-qubex/src/qdash_qubex/schedulers/cr.py` (`QubexCRTargetPlanner`, registered as `qubex-cr`)
+- `src/qdash/workflow/service/_internal/pair_planning.py` (`topology_view`, `chip_couplings`)
+- `src/qdash/workflow/v2/engine.py` (`ResourceTracker`, `step_caps`)
+
+Run `mise exec -- uv run pytest tests/qdash/workflow/v2/ tests/qdash/workflow/service/test_pair_planning.py plugins/qdash-qubex/tests/` after changes.

@@ -3,8 +3,10 @@ title: "1-Qubit Calibration Scheduler"
 description: "How the 1-qubit scheduler orders qubit and MUX targets from chip topology and wiring."
 ---
 
-`OneQubitScheduler` orders qubit or MUX targets using the chip's topology and wiring. It produces
-an order; execution and hardware reservations belong to the workflow service.
+`OneQubitScheduler` orders qubit or MUX targets using the chip's topology and wiring. Under
+Workflow Core V2, standard `OneQubit` steps run on the event-driven V2 `Engine`, while
+`OneQubitScheduler` drives `BringUp` and hardware-mode barrier steps (`parallel_batch`,
+`simultaneous_spectroscopy`). Execution and hardware reservations belong to the workflow service.
 
 ## Wiring Model
 
@@ -74,7 +76,7 @@ could not be saved after it measured, aborts the stage instead and is never retr
 the hardware may have stopped midway or measuring again would repeat the work.
 
 The Qubex one-qubit calibration tasks whose `batch_runner` is a `OneQubitBatchRunner`, the coarse, fine, readout, and
-benchmarking tasks of the `one_qubit_batch` template, measure a chunk one local MUX slot at a
+benchmarking tasks run by the `one_qubit` template with `batch=True`, measure a chunk one local MUX slot at a
 time, so their Qubex calls never hold two qubits of one MUX. This does not apply to bring-up
 tasks: `CheckQubitSpectroscopy`, `CheckControlAmplitude`, and `CheckAdaptiveChevron` with
 `multiplex_qubits` enabled measure readout-band pairs of one MUX together. A call takes at most 16 qubits (8 for `CheckT1`,
@@ -84,7 +86,7 @@ qubit of a group in turn. `ReadoutClassification` trains a group's classifiers f
 simultaneous measurement, and randomized benchmarking runs a group with `in_parallel`, so its
 qubits share random seeds and sequence lengths. A qubit whose inputs, context, waveform, or fit is
 missing fails alone; the batch keeps the other qubits' results and does not raise. The
-`one_qubit_batch` template runs the `one_qubit` stages this way.
+`one_qubit` template with `batch=True` runs the `one_qubit` stages this way.
 
 Except spectroscopy and `parallel_batch`, a target runs its entire call list independently. Parallel modes do not
 synchronize pulses. Templates and `BringUp` default to `parallel_by_mux`; direct one-qubit

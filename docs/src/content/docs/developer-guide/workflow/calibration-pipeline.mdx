@@ -138,7 +138,7 @@ tasks a chip supports.
 default and has no `manual` mode. `parallel_batch` runs only tasks with batch support,
 in [box-atomic chunks](/developer-guide/architecture/one-qubit-scheduler/#schedule-forms);
 `BringUp` and `OneQubit` cap their worker processes with `max_parallel_workers`, which other modes
-reject. The one-qubit calibration batch tasks that the `one_qubit_batch` template runs, such as
+reject. The one-qubit calibration batch tasks that the `one_qubit` template runs with `batch=True`, such as
 `CheckRabi`, `CheckT1`, and `ReadoutClassification`, measure the qubits of a `parallel_batch` chunk
 in groups that hold one qubit of each MUX, the qubit at the same local slot, so two qubits of one
 MUX are never measured together. This slot grouping belongs to those tasks only: bring-up tasks

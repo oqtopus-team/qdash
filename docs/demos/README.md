@@ -65,16 +65,16 @@ Regenerate the execution animations from fixed illustrative timelines:
 ```bash
 uv run --no-project --with pillow==13.0.0 python3 docs/demos/one_qubit_execution_modes.py
 uv run --no-project --with pillow==13.0.0 python3 docs/demos/two_qubit_cr_schedule.py
+uv run --no-project --with pillow==13.0.0 python3 docs/demos/workflow_v2_wavefront.py
 ```
 
-Both scripts also update GIFs and posters in `ui/public/images/execution-help/`.
+The first two scripts also update GIFs and posters in `ui/public/images/execution-help/`.
 Use `--frames DIR` to inspect individual frames or `--no-ui` to skip UI assets.
 Do not edit generated copies by hand.
 
 Keep the CR animation fixture aligned with `docs/diagrams/cr-schedule-conflict-graph.svg`.
-Check both the schedule and the copied assets:
+Check the copied editor help assets:
 
 ```bash
-uv run --locked pytest tests/qdash/workflow/engine/scheduler/test_cr_schedule_docs_example.py
 uv run pytest tests/docs/test_execution_help_assets.py
 ```

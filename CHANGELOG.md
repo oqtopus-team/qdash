@@ -26,6 +26,23 @@ untouched.
 
 ### Breaking changes and upgrade requirements
 
+#### Workflow Core V2 is now the sole workflow engine (V1 retired)
+
+- **Default engine cutover**: Workflow Core V2 is now the default and only workflow engine.
+  Setting `QDASH_WORKFLOW_ENGINE=v1` (or any value other than unset/empty/`v2`) is refused before
+  loading tasks or reserving hardware.
+- **Retired V1 scheduler and custom `Step` subclasses**: The legacy `CRScheduler`,
+  `steps_runner`, `manual_rounds` runner, and custom Python `Step` subclasses (as well as
+  runtime-only `OneQubit`/`TwoQubit` step objects) have been removed. `CalibrationSession.run()`
+  and `CalibrationSession.validate()` now accept only `qdash.calibration` step definitions or
+  version 3 spec mappings.
+- **Qubex templates and target planners**: The separate `one_qubit_batch` template has been
+  folded into `one_qubit(batch=True)`. Two-qubit CR pair selection and orientation now run
+  through the `TargetPlanner` plugin contract (`qubex-cr` in `qdash-qubex`, `identity` in core),
+  with hardware exclusion and per-step `max_parallel_ops` caps (default 10) enforced by the V2
+  `Engine` over isolated Dask workers. `BringUp`, `ConfigureAll`, `parallel_batch`, and
+  `simultaneous_spectroscopy` continue to run as barrier stages.
+
 #### One public port and one override directory
 
 `QDASH_PORT` is the port browsers open in both Docker Compose (Caddy's published port) and
