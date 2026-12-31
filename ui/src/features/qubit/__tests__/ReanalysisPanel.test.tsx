@@ -1,7 +1,9 @@
-import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { ReanalysisPanel } from "@/features/qubit/ReanalysisPanel";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 const mocks = vi.hoisted(() => ({
   mutate: vi.fn(),
@@ -40,20 +42,27 @@ function renderPanel(taskName: string, sourceTaskId: string | null = "task-1") {
   );
 }
 
-/** Sets the value of the field with the given label. */
+/** Sets the numeric field with the given label in one change, as a paste does, and leaves it. */
 function setField(label: string, value: string) {
-  fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  const input = screen.getByLabelText(label);
+  fireEvent.focus(input);
+  fireEvent.change(input, { target: { value } });
+  fireEvent.blur(input);
 }
 
-/** Sets a value that a number input would sanitize away (e.g. 1e999) by switching the input to text. */
-function setNonFiniteField(label: string, value: string) {
-  const input = screen.getByLabelText(label) as HTMLInputElement;
-  input.type = "text";
-  fireEvent.change(input, { target: { value } });
-  // React restores type="number", whose own validation would block the submit before the
-  // form's schema sees the value; these tests check the schema's error.
-  input.form?.setAttribute("novalidate", "");
+/** Picks the option with the given name from the select with the given label. */
+function pickOption(label: string, name: string) {
+  fireEvent.click(screen.getByRole("combobox", { name: label }));
+  // Base UI commits a mouse click on an item only after a pointerdown on that item.
+  const option = screen.getByRole("option", { name });
+  fireEvent.pointerDown(option, { pointerType: "mouse" });
+  fireEvent.click(option);
 }
+
+const ESTIMATOR = "bare_shift_estimator_type";
+const MANUAL = "manual — specify high/low power explicitly";
+const AUTO = "auto — detect from FFT energy";
+const ORIGINAL = "(use original task setting)";
 
 /** Clicks the Preview submit button. */
 function submit() {
@@ -146,18 +155,49 @@ describe("ReanalysisPanel", () => {
       expect(mocks.mutate).not.toHaveBeenCalled();
     });
 
-    it("rejects a non-finite edge with a field error", async () => {
+    it("drops a non-finite edge pasted in one go instead of submitting it", async () => {
       renderPanel(task);
-      setNonFiniteField("frequency_min (GHz)", "1e999");
+      setField("frequency_min (GHz)", "1e999");
       setField("frequency_max (GHz)", "7.9");
+
+      expect((screen.getByLabelText("frequency_min (GHz)") as HTMLInputElement).value).toBe("");
       submit();
 
-      expect(await screen.findByText("Must be a number")).toBeTruthy();
-      expect(screen.getByLabelText("frequency_min (GHz)").getAttribute("aria-invalid")).toBe(
-        "true",
+      await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
+      expect(mocks.mutate.mock.calls[0][0].data.parameters).toMatchObject({
+        frequency_min: null,
+        frequency_max: 7.9,
+      });
+      expect(screen.queryByText("Must be a number")).toBeNull();
+    });
+
+    it("focuses the first invalid field on submit", async () => {
+      renderPanel(task);
+      setField("frequency_min (GHz)", "7.9");
+      setField("frequency_max (GHz)", "7.3");
+      submit();
+
+      await screen.findByText("Must be greater than frequency_min");
+      expect(document.activeElement).toBe(screen.getByLabelText("frequency_max (GHz)"));
+    });
+
+    it("keeps the full precision of a typed frequency", async () => {
+      renderPanel(task);
+      setField("frequency_min (GHz)", "7.123456789");
+      submit();
+
+      await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
+      expect(mocks.mutate.mock.calls[0][0].data.parameters.frequency_min).toBe(7.123456789);
+      expect((screen.getByLabelText("frequency_min (GHz)") as HTMLInputElement).value).toBe(
+        "7.123456789",
       );
-      expect(screen.queryByText("Must be greater than frequency_min")).toBeNull();
-      expect(mocks.mutate).not.toHaveBeenCalled();
+    });
+
+    it("shows the fallback of an empty edge as a placeholder", () => {
+      renderPanel(task);
+      expect(screen.getByLabelText("frequency_min (GHz)").getAttribute("placeholder")).toBe(
+        "full sweep",
+      );
     });
 
     it("clears the window on reset", async () => {
@@ -202,7 +242,7 @@ describe("ReanalysisPanel", () => {
     it("submits normalized numbers in manual mode", async () => {
       renderPanel(TASK, null);
       setField("num_resonators", "4");
-      setField("bare_shift_estimator_type", "config");
+      pickOption(ESTIMATOR, MANUAL);
       setField("high_power_min (dB)", "-20");
       setField("high_power_max (dB)", "0.5");
       setField("low_power (dB)", "-30");
@@ -233,15 +273,28 @@ describe("ReanalysisPanel", () => {
       const input = screen.getByLabelText("num_resonators");
       expect(input.getAttribute("aria-invalid")).toBe("true");
       expect(input.getAttribute("aria-describedby")).toBe(error.id);
-      expect(input.className).toContain("input-error");
+      expect(input.closest(".input")?.classList).toContain("input-error");
       expect(mocks.mutate).not.toHaveBeenCalled();
+    });
+
+    it("steps num_resonators by whole numbers and stops at 1", () => {
+      renderPanel(TASK);
+      const input = screen.getByLabelText("num_resonators") as HTMLInputElement;
+
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+      expect(input.value).toBe("1");
+      fireEvent.keyDown(input, { key: "ArrowUp" });
+      expect(input.value).toBe("2");
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      fireEvent.keyDown(input, { key: "ArrowDown" });
+      expect(input.value).toBe("1");
     });
 
     it("nulls and ignores disabled power fields in auto mode", async () => {
       renderPanel(TASK);
       setField("high_power_min (dB)", "-20");
       setField("low_power (dB)", "-30");
-      setField("bare_shift_estimator_type", "high_frequency_strength");
+      pickOption(ESTIMATOR, AUTO);
       setField("bare_shift_strength_limit", "4");
 
       expect((screen.getByLabelText("high_power_min (dB)") as HTMLInputElement).disabled).toBe(
@@ -264,34 +317,71 @@ describe("ReanalysisPanel", () => {
 
     it("nulls the strength limit in manual mode and keeps it in auto mode", async () => {
       renderPanel(TASK);
-      setField("bare_shift_estimator_type", "high_frequency_strength");
+      pickOption(ESTIMATOR, AUTO);
       setField("bare_shift_strength_limit", "4");
-      setField("bare_shift_estimator_type", "config");
+      pickOption(ESTIMATOR, MANUAL);
       submit();
 
       await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
       expect(mocks.mutate.mock.calls[0][0].data.parameters.bare_shift_strength_limit).toBeNull();
 
-      setField("bare_shift_estimator_type", "high_frequency_strength");
+      pickOption(ESTIMATOR, AUTO);
       submit();
 
       await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(2));
       expect(mocks.mutate.mock.calls[1][0].data.parameters.bare_shift_strength_limit).toBe(4);
     });
 
-    it("clears a stale power-field error when switching to auto mode", async () => {
+    it("starts on the original estimator setting and can return to it", async () => {
       renderPanel(TASK);
-      setNonFiniteField("low_power (dB)", "1e999");
+      const estimator = screen.getByRole("combobox", { name: ESTIMATOR });
+      expect(estimator.textContent).toContain(ORIGINAL);
+
+      pickOption(ESTIMATOR, AUTO);
+      expect(estimator.textContent).toContain(AUTO);
+      pickOption(ESTIMATOR, ORIGINAL);
+      expect(estimator.textContent).toContain(ORIGINAL);
+      expect((screen.getByLabelText("high_power_min (dB)") as HTMLInputElement).disabled).toBe(
+        false,
+      );
       submit();
 
-      const input = screen.getByLabelText("low_power (dB)");
-      expect(await screen.findByText("Must be a number")).toBeTruthy();
-      expect(input.getAttribute("aria-invalid")).toBe("true");
+      await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
+      expect(mocks.mutate.mock.calls[0][0].data.parameters.bare_shift_estimator_type).toBeNull();
+    });
 
-      setField("bare_shift_estimator_type", "high_frequency_strength");
+    it("resets the estimator to the original task setting", async () => {
+      renderPanel(TASK);
+      pickOption(ESTIMATOR, AUTO);
+      fireEvent.click(screen.getByRole("button", { name: "Reset" }));
 
-      await waitFor(() => expect(screen.queryByText("Must be a number")).toBeNull());
-      expect(input.getAttribute("aria-invalid")).toBe("false");
+      await waitFor(() =>
+        expect(screen.getByRole("combobox", { name: ESTIMATOR }).textContent).toContain(ORIGINAL),
+      );
+    });
+
+    it("picks an estimator inside a modal dialog", () => {
+      render(
+        <Dialog open>
+          <DialogContent>
+            <DialogTitle>Task detail</DialogTitle>
+            <DialogDescription>Reanalysis</DialogDescription>
+            <ReanalysisPanel chipId="chip-1" qubitId="Q00" taskName={TASK} sourceTaskId="task-1" />
+          </DialogContent>
+        </Dialog>,
+      );
+      const strengthLimit = screen.getByLabelText("bare_shift_strength_limit") as HTMLInputElement;
+      expect(strengthLimit.disabled).toBe(true);
+
+      fireEvent.click(screen.getByRole("combobox", { name: ESTIMATOR }));
+      // A modal dialog makes everything outside it inert, so the option has to be inside it.
+      // happy-dom does not enforce that, hence the containment check.
+      const option = screen.getByRole("option", { name: AUTO });
+      expect(screen.getByRole("dialog").contains(option)).toBe(true);
+      fireEvent.pointerDown(option, { pointerType: "mouse" });
+      fireEvent.click(option);
+
+      expect(strengthLimit.disabled).toBe(false);
     });
 
     it("renders a mutation error separately from field errors", async () => {
@@ -313,6 +403,27 @@ describe("ReanalysisPanel", () => {
         expect((screen.getByLabelText("num_resonators") as HTMLInputElement).value).toBe(""),
       );
       expect(mocks.reset).toHaveBeenCalledTimes(1);
+    });
+
+    it("has no accessibility violations with a field error", async () => {
+      renderPanel(TASK);
+      setField("num_resonators", "0");
+      submit();
+
+      await screen.findByText("Must be a positive integer");
+      await expectNoA11yViolations();
+    });
+
+    // Checked while the list is open: happy-dom keeps the closed listbox mounted, which axe then
+    // reports as an unnamed input field.
+    it("has no accessibility violations with the estimator list open", async () => {
+      renderPanel(TASK);
+      fireEvent.click(screen.getByRole("combobox", { name: ESTIMATOR }));
+      expect(screen.getByRole("listbox")).toBeTruthy();
+
+      await act(async () => {
+        await expectNoA11yViolations();
+      });
     });
 
     it("keeps ids unique when rendered twice", () => {
@@ -373,16 +484,14 @@ describe("ReanalysisPanel", () => {
       });
     });
 
-    it("rejects a non-finite number with a field error", async () => {
+    it("drops a non-finite number pasted in one go instead of submitting it", async () => {
       renderPanel(TASK);
-      setNonFiniteField("top_power (dB)", "1e999");
+      setField("top_power (dB)", "1e999");
       submit();
 
-      const error = await screen.findByText("Must be a number");
-      const input = screen.getByLabelText("top_power (dB)");
-      expect(input.getAttribute("aria-invalid")).toBe("true");
-      expect(input.getAttribute("aria-describedby")).toBe(error.id);
-      expect(mocks.mutate).not.toHaveBeenCalled();
+      await waitFor(() => expect(mocks.mutate).toHaveBeenCalledTimes(1));
+      expect(mocks.mutate.mock.calls[0][0].data.parameters.top_power).toBeNull();
+      expect(screen.queryByText("Must be a number")).toBeNull();
     });
 
     it("renders a mutation error without field errors", () => {
@@ -392,6 +501,11 @@ describe("ReanalysisPanel", () => {
 
       expect(screen.getByText("Reanalysis failed: server down")).toBeTruthy();
       expect(screen.queryByText("Must be a number")).toBeNull();
+    });
+
+    it("has no accessibility violations", async () => {
+      renderPanel(TASK);
+      await expectNoA11yViolations();
     });
   });
 });

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/Dialog";
 import { Select } from "@/components/ui/Select";
 import { expectNoA11yViolations } from "@/test/a11y";
 
@@ -128,6 +129,34 @@ describe("Select", () => {
     expect(trigger).toHaveAttribute("data-popup-open");
     pickOption("T1");
     expect(trigger).not.toHaveAttribute("data-popup-open");
+  });
+
+  it("renders its options inside an enclosing dialog, where they stay usable", () => {
+    render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>Settings</DialogTitle>
+          <DialogDescription>Pick a metric</DialogDescription>
+          <ControlledSelect />
+        </DialogContent>
+      </Dialog>,
+    );
+    openSelect();
+
+    // A modal dialog makes everything outside it inert; happy-dom does not enforce that, so
+    // containment stands in for a real click.
+    expect(screen.getByRole("dialog").contains(screen.getByRole("listbox"))).toBe(true);
+    pickOption("T2 echo");
+    expect(screen.getByTestId("value").textContent).toBe("t2");
+  });
+
+  it("portals its options to the body outside a dialog", () => {
+    const { container } = render(<ControlledSelect />);
+    openSelect();
+
+    const listbox = screen.getByRole("listbox");
+    expect(container.contains(listbox)).toBe(false);
+    expect(document.body.contains(listbox)).toBe(true);
   });
 
   it("has no blocking accessibility violations while open", async () => {
