@@ -46,6 +46,10 @@ function settingText(value: unknown): string | null {
   return value === null || value === undefined ? null : String(value);
 }
 
+function compareTargetId(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true });
+}
+
 function readExcluded(value: unknown): ExcludedReasonGroup[] {
   const byReason = new Map<string, string[]>();
   for (const entry of Array.isArray(value) ? value : []) {
@@ -55,9 +59,10 @@ function readExcluded(value: unknown): ExcludedReasonGroup[] {
     if (targets) targets.push(entry.target);
     else byReason.set(reason, [entry.target]);
   }
-  return Array.from(byReason, ([reason, targets]) => ({ reason, targets })).sort(
-    (first, second) => second.targets.length - first.targets.length,
-  );
+  return Array.from(byReason, ([reason, targets]) => ({
+    reason,
+    targets: targets.sort(compareTargetId),
+  })).sort((first, second) => second.targets.length - first.targets.length);
 }
 
 function readBatchHints(value: unknown): [string, number][] | null {
@@ -77,7 +82,7 @@ function readPlan(stepKey: string, plan: unknown): StepTargetPlan | null {
     stepKey,
     planner: firstText(metadata.planner, metadata.planner_name),
     directionality: firstText(metadata.directionality, metadata.direction),
-    selected: plan.selected_targets.filter(isText),
+    selected: plan.selected_targets.filter(isText).sort(compareTargetId),
     excluded,
     excludedCount: excluded.reduce((total, { targets }) => total + targets.length, 0),
     orderingGroupCount: Array.isArray(plan.ordering_groups) ? plan.ordering_groups.length : null,
