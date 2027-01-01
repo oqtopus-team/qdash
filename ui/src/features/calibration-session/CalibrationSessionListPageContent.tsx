@@ -1,6 +1,6 @@
 import { AppLink } from "@/components/ui/AppLink";
 
-import { X } from "lucide-react";
+import { ChevronRight, X } from "lucide-react";
 
 import type {
   CalibrationSessionOrigin,
@@ -15,10 +15,7 @@ import {
 import { projectRequest, useLinkedProject } from "@/features/agent-session/useLinkedProject";
 import { ExecutionViewSwitch } from "@/features/execution/ExecutionAreaNav";
 import { ExecutionActor } from "@/features/execution/ExecutionAttribution";
-import {
-  CalibrationSessionStatusBadge,
-  calibrationSessionBorderStyle,
-} from "@/features/execution/CalibrationSessionStatus";
+import { CalibrationSessionStatusBadge } from "@/features/execution/CalibrationSessionStatus";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageFiltersBar } from "@/components/ui/PageFiltersBar";
@@ -182,7 +179,7 @@ export function CalibrationSessionListPageContent() {
       </PageFiltersBar>
 
       <section aria-labelledby="calibration-sessions-heading">
-        <h2 id="calibration-sessions-heading" className="mb-3 text-sm font-medium">
+        <h2 id="calibration-sessions-heading" className="sr-only">
           Calibration sessions
         </h2>
         {linked.status === "pending" || list.isLoading ? (
@@ -208,45 +205,46 @@ export function CalibrationSessionListPageContent() {
             emoji="empty"
           />
         ) : (
-          <ul className="grid grid-cols-1 gap-2">
+          <ul className="divide-y divide-base-300/60 overflow-hidden rounded-box border border-base-300/70 bg-base-100">
             {items.map((session) => (
               <li
                 key={session.calibration_session_id}
-                className={`rounded-box border border-base-300/70 bg-base-100 px-4 py-3 transition-colors hover:border-base-300 ${calibrationSessionBorderStyle(session.status)}`}
+                className="flex items-center justify-between gap-4 px-4 py-3 transition-colors hover:bg-base-200/40"
               >
-                <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0 flex-1">
                   <AppLink
                     href={calibrationSessionDetailHref(
                       session.calibration_session_id,
                       projectId,
                       sessionReturn,
                     )}
-                    className="link link-hover line-clamp-2 min-w-0 text-sm font-medium wrap-anywhere"
+                    className="link link-hover line-clamp-2 text-sm font-medium wrap-anywhere"
                   >
                     {session.objective}
                   </AppLink>
-                  <span className="flex shrink-0 items-center gap-1.5">
-                    {session.origin === "automatic" ? (
-                      <span
-                        className="badge badge-ghost badge-sm"
-                        title="QDash created this session for a run started without one"
-                      >
-                        Automatic
-                      </span>
-                    ) : null}
-                    <CalibrationSessionStatusBadge status={session.status} />
-                  </span>
+                  <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-base-content/55">
+                    <span className="tabular-nums">{formatDateTime(session.created_at)}</span>
+                    <span aria-hidden="true" className="text-base-content/25">
+                      ·
+                    </span>
+                    <ExecutionActor actor={{ username: session.created_by }} />
+                    <span aria-hidden="true" className="text-base-content/25">
+                      ·
+                    </span>
+                    <span className="font-mono">Chip {session.chip_id}</span>
+                  </div>
                 </div>
-                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-base-content/60">
-                  <span className="tabular-nums">{formatDateTime(session.created_at)}</span>
-                  <span aria-hidden="true" className="text-base-content/25">
-                    ·
-                  </span>
-                  <ExecutionActor actor={{ username: session.created_by }} />
-                  <span aria-hidden="true" className="text-base-content/25">
-                    ·
-                  </span>
-                  <span>Chip {session.chip_id}</span>
+                <div className="flex shrink-0 items-center gap-2">
+                  {session.origin === "automatic" ? (
+                    <span
+                      className="badge badge-ghost badge-sm"
+                      title="QDash created this session for a run started without one"
+                    >
+                      Automatic
+                    </span>
+                  ) : null}
+                  <CalibrationSessionStatusBadge status={session.status} />
+                  <ChevronRight className="size-4 text-base-content/30" aria-hidden="true" />
                 </div>
               </li>
             ))}

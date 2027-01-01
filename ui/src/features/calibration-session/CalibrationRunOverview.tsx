@@ -22,20 +22,23 @@ function StepRow({ step }: { step: WorkflowOverviewStep }) {
   const plan = step.target_plan;
   const tasks = stepTasksText(step);
   return (
-    <li className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs">
+    <li className="flex flex-wrap items-center gap-x-2.5 gap-y-1 py-1.5 text-xs">
       <span className="min-w-0 truncate font-medium">
-        {step.index}. {step.name}
+        <span className="mr-1 font-mono text-base-content/45">{step.index}.</span>
+        {step.name}
       </span>
-      <span className="min-w-0 truncate text-base-content/60" title={stepCallsText(step)}>
+      <span className="min-w-0 truncate text-base-content/55" title={stepCallsText(step)}>
         {stepCallsText(step)}
       </span>
       {plan && (
-        <span className="tabular-nums text-base-content/60" title={targetPlanDetail(plan)}>
+        <span className="tabular-nums text-base-content/50" title={targetPlanDetail(plan)}>
           {targetPlanText(plan)}
         </span>
       )}
       <span className="ml-auto flex items-center gap-2">
-        {tasks && <span className="tabular-nums text-base-content/60">{tasks}</span>}
+        {tasks && (
+          <span className="font-mono text-[11px] tabular-nums text-base-content/55">{tasks}</span>
+        )}
         <PlannedStatusBadge status={step.status} size="badge-xs" />
       </span>
     </li>
@@ -58,14 +61,18 @@ function SegmentItem({
   return (
     <li
       data-testid={barrier ? "workflow-barrier" : "workflow-segment"}
-      className={`flex flex-col gap-2 px-3 py-2 ${
+      className={`overflow-hidden ${
         barrier
-          ? "border-y-4 border-double border-base-content/30 bg-base-200/60"
-          : "rounded-box border border-base-300"
+          ? "flex flex-col gap-2 border-y-4 border-double border-base-content/30 bg-base-200/60 px-3 py-2"
+          : "rounded-box border border-base-300/70 bg-base-200/15"
       }`}
     >
-      <div className="flex flex-wrap items-center gap-2 text-sm">
-        <Icon className="h-4 w-4 shrink-0 text-base-content/60" aria-hidden="true" />
+      <div
+        className={`flex flex-wrap items-center gap-2 text-sm ${
+          barrier ? "" : "border-b border-base-300/50 bg-base-200/35 px-3.5 py-2"
+        }`}
+      >
+        <Icon className="h-4 w-4 shrink-0 text-base-content/55" aria-hidden="true" />
         <span className="min-w-0 truncate font-medium">
           {barrier && `${step?.index}. `}
           {segmentTitle(segment)}
@@ -95,7 +102,7 @@ function SegmentItem({
           {segment.execution_id && (
             <AppLink
               href={executionHref(segment.execution_id)}
-              className="link link-hover font-mono text-xs"
+              className="link link-hover font-mono text-xs text-primary"
             >
               {segment.execution_id}
             </AppLink>
@@ -113,7 +120,10 @@ function SegmentItem({
           </p>
         )
       ) : (
-        <ol className="flex flex-col gap-1" aria-label={`Steps of ${segmentTitle(segment)}`}>
+        <ol
+          className="flex flex-col divide-y divide-base-300/40 px-3.5 py-1"
+          aria-label={`Steps of ${segmentTitle(segment)}`}
+        >
           {segment.steps.map((entry) => (
             <StepRow key={entry.key} step={entry} />
           ))}
