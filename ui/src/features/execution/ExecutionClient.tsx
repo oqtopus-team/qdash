@@ -1,6 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useState } from "react";
 
-import { useQueryClient } from "@tanstack/react-query";
 import { Download, GitBranch, Info, LayoutGrid, SlidersHorizontal, StopCircle } from "lucide-react";
 
 import {
@@ -17,7 +16,7 @@ import {
   useExecutionListReturn,
 } from "@/hooks/url-state/useExecutionDetailUrlState";
 import { executionDetailPollInterval } from "@/lib/executionPolling";
-import { isExecutionCancellable, isExecutionTerminal } from "@/lib/executionStatus";
+import { isExecutionCancellable } from "@/lib/executionStatus";
 import { isTransformExecution } from "@/lib/transformStep";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { formatDateTime as formatDateTimeUtil, normalizeUtcInput } from "@/lib/utils/datetime";
@@ -40,6 +39,7 @@ import { graphRunActivity } from "./executionRunActivity";
 import { TransformStepOutcome } from "./TransformStepOutcome";
 import { useCalibrationRun } from "./useCalibrationRun";
 import { useLiveElapsedTime } from "./useLiveElapsedTime";
+import { useReloadOnceEnded } from "./useReloadOnceEnded";
 
 import { InvestigateWithAiButton } from "@/features/chat/InvestigateWithAiButton";
 import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
@@ -59,11 +59,6 @@ import { useGetChip } from "@/client/chip/chip";
 import { useBrowseExecution, useBrowseExecutionGraph } from "@/hooks/useBrowseQueries";
 import { useExecutionCancellation } from "@/hooks/useExecutionCancellation";
 import { chipTopologyId, useTopologyConfig } from "@/hooks/useTopologyConfig";
-import {
-  invalidateBrowseResource,
-  invalidateExecutions,
-  invalidateTaskResults,
-} from "@/lib/browse/invalidation";
 import { saveBlob } from "@/lib/utils/download";
 
 interface ExecutionDetailClientProps {
@@ -93,31 +88,6 @@ function calculateDetailedDuration(
   if (!start || !end) return "-";
   const diffMs = Date.parse(normalizeUtcInput(end)) - Date.parse(normalizeUtcInput(start));
   return Number.isFinite(diffMs) ? formatDetailedDuration(diffMs) : "-";
-}
-
-/**
- * Reloads what is shown of the execution once it ends. Its tasks are polled apart from its status,
- * so the poll that reports the end stops the others before they have read the last results.
- */
-function useReloadOnceEnded(
-  executionId: string,
-  projectId: string | null,
-  status: string | undefined,
-) {
-  const queryClient = useQueryClient();
-  const runningExecutionId = useRef<string | null>(null);
-  useEffect(() => {
-    if (!status) return;
-    if (!isExecutionTerminal(status)) {
-      runningExecutionId.current = executionId;
-    } else if (runningExecutionId.current === executionId) {
-      runningExecutionId.current = null;
-      void invalidateExecutions(queryClient, projectId, executionId);
-      void invalidateTaskResults(queryClient, projectId);
-      // The run's workflow shows this execution's status and may have moved on to the next one.
-      if (projectId) void invalidateBrowseResource(queryClient, projectId, "/calibration-sessions");
-    }
-  }, [queryClient, executionId, projectId, status]);
 }
 
 /** Stands in for the task graph while it loads or when it could not be read. */

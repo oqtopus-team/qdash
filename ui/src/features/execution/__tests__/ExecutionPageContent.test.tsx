@@ -4,12 +4,25 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test"
 import { ExecutionPageContent } from "@/features/execution/ExecutionPageContent";
 import { EXECUTION_SEARCH_DEFAULTS, executionSearchSchema } from "@/hooks/url-state";
 import { setActiveProjectId } from "@/lib/auth/session";
+import { expectNoA11yViolations } from "@/test/a11y";
 import { fakeMutate } from "@/test/mutation";
 import { type UrlUpdate, renderAtRoute } from "@/test/router";
+
+import { type TaskFixture, graphOf } from "./executionGraphFixture";
 
 let loadingNextPage = false;
 const DEFAULT_DETAIL = { note: { flow_run_id: "flow-123" }, task: [] };
 let executionDetail: Record<string, unknown> = DEFAULT_DETAIL;
+/** The tasks the graph and the task lists are answered from. */
+let executionTasks: TaskFixture[] = [];
+let isDetailPending = false;
+let isGraphError = false;
+let hasGraph = true;
+const mockRefetchGraph = vi.fn();
+const mockGetExecution = vi.fn();
+const mockGetGraph = vi.fn();
+const mockListTasks = vi.fn();
+const mockGetTask = vi.fn();
 const mockInvestigate = vi.fn();
 const mockCancelMutate = vi.fn();
 const mockToastSuccess = vi.fn();
@@ -35,6 +48,7 @@ vi.mock("@/client/chip/chip", () => ({
   useListChips: () => ({ data: chipList ? { data: { chips: chipList } } : undefined }),
 }));
 
+type QueryArgs = { query: { enabled?: boolean; refetchInterval?: number | false } };
 type ListArgs = { skip: number; chip_id: string; date?: string; timezone?: string };
 
 /** The one day with runs; the API returns nothing for any other picked day. */
@@ -135,11 +149,22 @@ vi.mock("@/client/execution/execution", async (importOriginal) => ({
       isLoading: args.skip > 0 && loadingNextPage,
     };
   },
-  useGetExecution: () => ({
-    data: { data: executionDetail },
-    isLoading: false,
-    isError: false,
-  }),
+  useGetExecution: (id: string, params: unknown, options: QueryArgs) => {
+    if (!options.query.enabled) return { data: undefined, isLoading: false, isError: false };
+    mockGetExecution(id, params);
+    if (isDetailPending) return { data: undefined, isLoading: true, isError: false };
+    return { data: { data: executionDetail }, isLoading: false, isError: false };
+  },
+  useGetExecutionGraph: (id: string, params: unknown, options: QueryArgs) => {
+    if (!options.query.enabled) return { data: undefined, isLoading: false, isError: false };
+    mockGetGraph(id, params, options.query.refetchInterval);
+    return {
+      data: hasGraph ? { data: { ...graphOf(executionTasks), execution_id: id } } : undefined,
+      isLoading: false,
+      isError: isGraphError,
+      refetch: mockRefetchGraph,
+    };
+  },
   useCancelExecution: (options?: object) => ({
     mutate: fakeMutate(mockCancelMutate, options),
     isPending: false,
@@ -147,6 +172,28 @@ vi.mock("@/client/execution/execution", async (importOriginal) => ({
     isSuccess: false,
     error: null,
   }),
+}));
+
+vi.mock("@/client/task-result/task-result", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/client/task-result/task-result")>()),
+  useListTaskResults: (params: { skip: number; limit: number }) => {
+    mockListTasks(params);
+    const items = executionTasks.slice(params.skip, params.skip + params.limit);
+    return {
+      data: { data: { ...params, items, total: executionTasks.length, status_counts: {} } },
+      isLoading: false,
+      isError: false,
+    };
+  },
+}));
+
+vi.mock("@/client/task/task", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/client/task/task")>()),
+  useGetTaskResult: (taskId: string) => {
+    mockGetTask(taskId);
+    const result = { task_id: taskId, status: "completed", qid: "0", figure_path: ["a.png"] };
+    return { data: { data: result }, isLoading: false, isError: false };
+  },
 }));
 
 vi.mock("@/contexts/ChatDockContext", () => ({
@@ -604,42 +651,142 @@ describe("ExecutionPageContent status presentation", () => {
     expect(badge.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
     expect(document.querySelector(".status-pulse")).toBeNull();
   });
+});
 
-  it("renders task rows flat with text status cues and toggles their figures", async () => {
-    executionDetail = {
-      ...DEFAULT_DETAIL,
-      status: "running",
-      task: [
-        { name: "CheckRabi", qid: "0", status: "running", figure_path: ["a.png"] },
-        { name: "CheckT1", qid: "1", status: "unexpected" },
-      ],
-    };
-    await render(<ExecutionPageContent />);
+describe("ExecutionPageContent task calls", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    loadingNextPage = false;
+    executionDetail = { ...DEFAULT_DETAIL, status: "running" };
+    executionTasks = [
+      { task_id: "rabi-0", task_name: "CheckRabi", qid: "0", status: "completed" },
+      { task_id: "t1-0", task_name: "CheckT1", qid: "0", status: "running" },
+    ];
+  });
+
+  afterEach(() => {
+    cleanup();
+    executionDetail = DEFAULT_DETAIL;
+    executionTasks = [];
+    isDetailPending = false;
+    isGraphError = false;
+    hasGraph = true;
+  });
+
+  const openPanel = () => {
     fireEvent.click(screen.getByText("Running Execution"));
-    const panel = screen.getByRole("complementary", { name: "Execution details" });
+    return screen.getByRole("complementary", { name: "Execution details" });
+  };
 
-    const row = within(panel).getByText("0-CheckRabi").closest("h4")?.parentElement
-      ?.parentElement as HTMLElement;
-    const runningLabel = within(row).getByText("Running");
-    expect(runningLabel.className).toContain("text-info");
-    expect(runningLabel.className).not.toContain("status-pulse");
-    expect(runningLabel.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
-    // Unknown task statuses keep reading as failed.
-    const unknownRow = within(panel).getByText("1-CheckT1").closest("h4")?.parentElement
-      ?.parentElement as HTMLElement;
-    expect(within(unknownRow).getByText("Failed").className).toContain("text-error");
-    expect(panel.querySelector(".status-pulse")).toBeNull();
+  it("reads the execution without its tasks and summarizes the run from the graph", async () => {
+    await render(<ExecutionPageContent />);
+    expect(mockGetExecution).not.toHaveBeenCalled();
+    expect(mockGetGraph).not.toHaveBeenCalled();
+    const panel = openPanel();
 
-    expect(row.className).not.toMatch(/shadow-(md|lg)/);
-    expect(row.className).toContain("border-l-info");
-    expect(within(panel).queryByText("TaskFigure")).toBeNull();
+    expect(mockGetExecution).toHaveBeenCalledWith("exec-1", {
+      include_tasks: false,
+      include_run_progress: false,
+    });
+    expect(mockGetGraph).toHaveBeenCalledWith("exec-1", { include_qids: false }, 5000);
+    expect(within(panel).getByText("· 1 task done", { selector: ".sr-only" })).toBeTruthy();
+    expect(within(panel).getByText(/now CheckT1/)).toBeTruthy();
+    expect(
+      within(within(panel).getByRole("list", { name: "Task calls" })).getAllByRole("listitem"),
+    ).toHaveLength(2);
+    expect(mockListTasks).not.toHaveBeenCalled();
+    expect(mockGetTask).not.toHaveBeenCalled();
+    await expectNoA11yViolations(panel);
+  });
 
-    fireEvent.click(row);
-    expect(row.className).toContain("border-l-info");
+  it("reads tasks and a result on demand, and closes them for another execution", async () => {
+    await render(<ExecutionPageContent />);
+    const panel = openPanel();
+    fireEvent.click(within(panel).getByRole("button", { name: /^CheckRabi/ }));
+    expect(mockListTasks).toHaveBeenCalledWith(
+      expect.objectContaining({ execution_id: "exec-1", skip: 0, limit: 50 }),
+    );
+    expect(mockGetTask).not.toHaveBeenCalled();
+    fireEvent.click(within(panel).getByRole("button", { name: "Details of 0-CheckRabi" }));
+    expect(mockGetTask).toHaveBeenCalledWith("rabi-0");
     expect(within(panel).getByText("TaskFigure")).toBeTruthy();
 
-    fireEvent.click(row);
+    mockListTasks.mockClear();
+    fireEvent.click(within(panel).getByRole("button", { name: "Next execution" }));
     expect(within(panel).queryByText("TaskFigure")).toBeNull();
+    expect(
+      within(panel)
+        .getByRole("button", { name: /^CheckRabi/ })
+        .getAttribute("aria-expanded"),
+    ).toBe("false");
+    expect(mockListTasks).not.toHaveBeenCalled();
+
+    // Closing and opening the panel starts over too.
+    fireEvent.click(within(panel).getByRole("button", { name: /^CheckRabi/ }));
+    fireEvent.keyDown(document, { key: "Escape" });
+    openPanel();
+    expect(within(panel).queryByRole("list", { name: "CheckRabi tasks" })).toBeNull();
+  });
+
+  it("reloads the graph and the tasks once the open execution ends", async () => {
+    const { rerender } = await render(<ExecutionPageContent />);
+    openPanel();
+    expect(mockInvalidateQueries).not.toHaveBeenCalled();
+
+    executionDetail = { ...DEFAULT_DETAIL, status: "completed" };
+    rerender(<ExecutionPageContent />);
+    const invalidated = (path: string) =>
+      mockInvalidateQueries.mock.calls.some(([{ predicate }]) =>
+        predicate({ queryKey: ["browse", "project-1", path] }),
+      );
+    expect(invalidated("/executions/exec-1/graph")).toBe(true);
+    expect(invalidated("/task-results")).toBe(true);
+    expect(mockGetGraph).toHaveBeenLastCalledWith("exec-1", { include_qids: false }, false);
+  });
+
+  it.each([true, false])(
+    "offers a retry when the graph cannot be read (earlier graph kept: %s)",
+    async (kept) => {
+      const { rerender } = await render(<ExecutionPageContent />);
+      const panel = openPanel();
+      expect(within(panel).queryByRole("alert")).toBeNull();
+
+      // The reload at the end of the run fails, and nothing polls any more.
+      executionDetail = { ...DEFAULT_DETAIL, status: "completed" };
+      isGraphError = true;
+      hasGraph = kept;
+      rerender(<ExecutionPageContent />);
+      expect(within(panel).getByRole("alert").textContent).toContain(
+        kept ? "They may be out of date" : "Could not load the tasks",
+      );
+      expect(within(panel).queryByRole("list", { name: "Task calls" }) !== null).toBe(kept);
+      await expectNoA11yViolations(panel);
+
+      fireEvent.click(within(panel).getByRole("button", { name: "Retry" }));
+      expect(mockRefetchGraph).toHaveBeenCalledTimes(1);
+
+      isGraphError = false;
+      hasGraph = true;
+      rerender(<ExecutionPageContent />);
+      expect(within(panel).queryByRole("alert")).toBeNull();
+    },
+  );
+
+  it("asks for no graph of a transform step, even before its metadata arrives", async () => {
+    executionDetail = { status: "completed", note: { step_kind: "transform" }, task: [] };
+    executionTasks = [];
+    isDetailPending = true;
+    const { rerender } = await render(<ExecutionPageContent />);
+    const panel = openPanel();
+    expect(within(panel).getByText("Loading details...")).toBeTruthy();
+    expect(mockGetGraph).not.toHaveBeenCalled();
+    expect(within(panel).queryByText("No tasks were recorded")).toBeNull();
+
+    isDetailPending = false;
+    rerender(<ExecutionPageContent />);
+    expect(within(panel).queryByText("Loading details...")).toBeNull();
+    expect(mockGetGraph).not.toHaveBeenCalled();
+    expect(within(panel).queryByText("No tasks were recorded")).toBeNull();
   });
 });
 

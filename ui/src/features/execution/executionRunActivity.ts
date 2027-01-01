@@ -1,13 +1,5 @@
 import type { ExecutionGraphNode } from "@/schemas";
 
-import { isExecutionTerminal } from "@/lib/executionStatus";
-
-interface ActivityTask {
-  name?: string | null;
-  qid?: string | null;
-  status?: string | null;
-}
-
 /** Ended tasks by how they ended. */
 interface TaskOutcomeCounts {
   completed: number;
@@ -33,31 +25,6 @@ export interface ExecutionRunActivity {
   } | null;
   /** Other task names that run beside `current`. */
   otherTasks: number;
-}
-
-/** The activity read from every task result of the execution. */
-export function taskRunActivity(tasks: readonly ActivityTask[]): ExecutionRunActivity {
-  const running = tasks.filter((task) => task.status === "running");
-  const first = running[0];
-  const sameName = running.filter((task) => task.name === first?.name);
-  const targets = sameName.flatMap((task) => (task.qid ? [task.qid] : []));
-  const count = (status: string) => tasks.filter((task) => task.status === status).length;
-  return {
-    done: tasks.filter((task) => isExecutionTerminal(task.status)).length,
-    outcomes: {
-      completed: count("completed"),
-      failed: count("failed"),
-      cancelled: count("cancelled"),
-      skipped: count("skipped"),
-    },
-    active: running.length,
-    current: first
-      ? { name: first.name || "a task", running: targets.length || sameName.length, targets }
-      : null,
-    otherTasks: new Set(
-      running.filter((task) => task.name !== first?.name).map((task) => task.name || "a task"),
-    ).size,
-  };
 }
 
 /**

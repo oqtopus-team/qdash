@@ -108,14 +108,14 @@ export function useBrowseExecutionGraph(
   >,
 ) {
   const { projectId, isPending } = useBrowseProject();
-  const { data, isLoading, isError } = useGetExecutionGraph(executionId, params, {
+  const { data, isLoading, isError, refetch } = useGetExecutionGraph(executionId, params, {
     query: {
       ...(projectId && scopedExecutionGraphQueryOptions(projectId, executionId, params)),
       ...options,
       ...(isPending && { enabled: false }),
     },
   });
-  return settledAnswer({ data, isLoading, isError }, isPending);
+  return { ...settledAnswer({ data, isLoading, isError }, isPending), refetch };
 }
 
 type TaskResultList = Awaited<ReturnType<typeof listTaskResults>>;
