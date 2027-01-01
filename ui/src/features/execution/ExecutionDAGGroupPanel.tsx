@@ -155,11 +155,11 @@ export function ExecutionDAGGroupPanel({
         {list?.items.map((task) => {
           const isSelected = task.task_id === selectedTaskId;
           return (
-            <li key={task.task_id}>
+            <li key={task.task_id} className="flex items-center gap-1">
               <button
                 type="button"
                 aria-current={isSelected ? "true" : undefined}
-                className={`flex w-full items-center gap-2 rounded-[var(--radius-field)] px-2 py-1.5 text-left text-sm hover:bg-base-200 ${
+                className={`flex min-w-0 flex-1 items-center gap-2 rounded-[var(--radius-field)] px-2 py-1.5 text-left text-sm hover:bg-base-200 ${
                   isSelected ? "bg-base-200 font-medium" : ""
                 }`}
                 onClick={() => onSelectTask(task.task_id)}

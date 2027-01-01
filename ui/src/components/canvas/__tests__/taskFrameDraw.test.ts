@@ -90,3 +90,73 @@ describe.each([
     expect(texts).not.toContain("1");
   });
 });
+
+describe("figure cache capacity fallback", () => {
+  it("skips qubit figures for the whole frame when visible figures exceed maxEntries", () => {
+    const { frame } = createFrame();
+    const getImage = vi.fn(() => image);
+    const source = {
+      beginFrame: vi.fn(),
+      endFrame: vi.fn(),
+      getImage,
+      getScaledSource: () => image,
+      maxEntries: 1,
+    };
+
+    drawQubitTaskFrame(frame, {
+      layout,
+      taskOf: () => task,
+      figures: source,
+    });
+
+    expect(source.beginFrame).toHaveBeenCalledOnce();
+    expect(source.endFrame).toHaveBeenCalledOnce();
+    expect(getImage).not.toHaveBeenCalled();
+  });
+
+  it("draws qubit figures when visible figures fit within maxEntries", () => {
+    const { frame } = createFrame();
+    const getImage = vi.fn(() => image);
+    const source = {
+      beginFrame: vi.fn(),
+      endFrame: vi.fn(),
+      getImage,
+      getScaledSource: () => image,
+      maxEntries: 2,
+    };
+
+    drawQubitTaskFrame(frame, {
+      layout,
+      taskOf: () => task,
+      figures: source,
+    });
+
+    expect(getImage).toHaveBeenCalledTimes(2);
+  });
+
+  it("skips coupling figures for the whole frame when visible figures exceed maxEntries", () => {
+    const { frame } = createFrame();
+    const getImage = vi.fn(() => image);
+    const source = {
+      beginFrame: vi.fn(),
+      endFrame: vi.fn(),
+      getImage,
+      getScaledSource: () => image,
+      maxEntries: 1,
+    };
+
+    drawCouplingTaskFrame(frame, {
+      layout,
+      couplings: [
+        { id: "7-8", source: 7, target: 8, row: 0, col: 0.5 },
+        { id: "8-7", source: 8, target: 7, row: 0, col: 0.5 },
+      ],
+      taskOf: () => task,
+      figures: source,
+    });
+
+    expect(source.beginFrame).toHaveBeenCalledOnce();
+    expect(source.endFrame).toHaveBeenCalledOnce();
+    expect(getImage).not.toHaveBeenCalled();
+  });
+});

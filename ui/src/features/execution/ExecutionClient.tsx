@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { useQueryClient } from "@tanstack/react-query";
-import { Calendar, ChevronRight, Clock, Download, StopCircle, UserRound } from "lucide-react";
+import { Download, GitBranch, Info, LayoutGrid, SlidersHorizontal, StopCircle } from "lucide-react";
 
 import {
   type ExecutionCrumb,
@@ -11,7 +11,11 @@ import {
   executionListHref,
   runAnchorId,
 } from "@/lib/executionArea";
-import { useExecutionListReturn } from "@/hooks/url-state/useExecutionDetailUrlState";
+import {
+  type ExecutionTab,
+  useExecutionDetailExplorerState,
+  useExecutionListReturn,
+} from "@/hooks/url-state/useExecutionDetailUrlState";
 import { executionDetailPollInterval } from "@/lib/executionPolling";
 import { isExecutionCancellable, isExecutionTerminal } from "@/lib/executionStatus";
 import { isTransformExecution } from "@/lib/transformStep";
@@ -30,6 +34,7 @@ import { ExecutionRuntimeSummary } from "./ExecutionRuntimeSummary";
 import { ExecutionTargetPlanPanel } from "./ExecutionTargetPlanPanel";
 import { readTargetPlans } from "./executionTargetPlan";
 import { ExecutionTaskTopology } from "./ExecutionTaskTopology";
+import { PlannedStatusBadge } from "./PlannedStatusBadge";
 import { EXECUTION_GRAPH_PARAMS, EXECUTION_METADATA_PARAMS } from "./executionDetailPrefetch";
 import { graphRunActivity } from "./executionRunActivity";
 import { TransformStepOutcome } from "./TransformStepOutcome";
@@ -48,9 +53,12 @@ import { ExecutionDetailPageSkeleton } from "@/components/ui/Skeleton/PageSkelet
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/Tooltip";
 import { useToast } from "@/components/ui/Toast";
+import { ViewSwitch, type ViewSwitchItem, viewSwitchTabId } from "@/components/ui/ViewSwitch";
 import { useProject } from "@/contexts/ProjectContext";
+import { useGetChip } from "@/client/chip/chip";
 import { useBrowseExecution, useBrowseExecutionGraph } from "@/hooks/useBrowseQueries";
 import { useExecutionCancellation } from "@/hooks/useExecutionCancellation";
+import { chipTopologyId, useTopologyConfig } from "@/hooks/useTopologyConfig";
 import {
   invalidateBrowseResource,
   invalidateExecutions,
@@ -138,15 +146,56 @@ function ExecutionTasksPlaceholder({
   ) : null;
 }
 
+const EXECUTION_TABS: readonly ViewSwitchItem<ExecutionTab>[] = [
+  {
+    value: "flow",
+    label: "Flow",
+    icon: <GitBranch aria-hidden="true" />,
+  },
+  {
+    value: "topology",
+    label: "Topology",
+    icon: <LayoutGrid aria-hidden="true" />,
+  },
+  {
+    value: "parameters",
+    label: "Parameters",
+    icon: <SlidersHorizontal aria-hidden="true" />,
+  },
+  {
+    value: "details",
+    label: "Details",
+    icon: <Info aria-hidden="true" />,
+  },
+];
+
 export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailClientProps) {
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
-  // Folded by default; the comparison is fetched only once the user opens it.
-  const [parameterChangesOpen, setParameterChangesOpen] = useState(false);
+  const panelId = useId();
 
   // The project the execution was read from; links to its calibration session stay in it.
   const { projectId } = useProject();
   // The Executions list view this page was opened from; an absent or invalid value is the default.
   const listView = useExecutionListReturn();
+  // The open tab, and the call, target and matrix filter the Flow and Topology tabs share.
+  const {
+    tab: activeTab,
+    call,
+    target,
+    query,
+    failedOnly,
+    setTab,
+    setCall,
+    setTarget,
+    setQuery,
+    setFailedOnly,
+  } = useExecutionDetailExplorerState();
+  const { data: chipData } = useGetChip(chipId, {
+    query: { staleTime: Infinity, gcTime: Infinity, enabled: !!chipId },
+  });
+  const topology = useTopologyConfig(chipTopologyId(chipData?.data));
+  const muxGroups = topology?.muxGroups;
+
   const {
     data: executionDetailData,
     isLoading: isDetailLoading,
@@ -259,50 +308,50 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
     }
   }
 
-  return (
-    <div className="w-full px-4 py-6">
-      <div className="space-y-6">
-        <ExecutionBreadcrumbs crumbs={crumbs} />
+  const hasExecutionNote =
+    execution.note && typeof execution.note === "object" && Object.keys(execution.note).length > 0;
+  const showMultiSegmentStrip = Boolean(planned && runId && planned.overview.segments.length > 1);
 
-        <div className="space-y-4">
+  return (
+    <div className="w-full px-4 py-4">
+      <div className="space-y-3">
+        <div className="space-y-2 border-b border-base-300/70 pb-3">
+          <ExecutionBreadcrumbs crumbs={crumbs} />
+
           <div
-            className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-4"
+            className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"
             data-coachmark="execution-header"
           >
-            <h1 className="text-xl font-medium break-all">{execution.name}</h1>
-            <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
+            <div className="flex min-w-0 flex-wrap items-center gap-2.5">
+              <h1 className="text-xl font-medium tracking-tight break-all">{execution.name}</h1>
+              {execution.status ? <PlannedStatusBadge status={execution.status} /> : null}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
               <CopyLinkButton />
               {isCancellable && (
                 <button
+                  type="button"
                   onClick={() => setShowCancelConfirm(true)}
                   disabled={cancelMutation.isPending}
-                  className="bg-error text-error-content px-4 py-2 rounded flex items-center justify-center hover:opacity-80 transition-colors text-sm disabled:opacity-50"
+                  className="btn btn-error btn-sm"
                 >
-                  <StopCircle className="mr-2" size={16} />
+                  <StopCircle data-icon="inline-start" aria-hidden="true" />
                   {cancelMutation.isPending ? "Cancelling..." : "Cancel Execution"}
                 </button>
               )}
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-6 text-sm bg-base-100/50 px-4 py-3 rounded-lg">
-            <div className="flex items-center text-base-content/70">
-              <Calendar className="mr-2 text-info/70 flex-shrink-0" size={14} />
-              <span className="font-medium mr-1">Start:</span>
-              <time className="truncate">{formatDateTimeUtil(execution.start_at)}</time>
-            </div>
-            <div className="flex items-center text-base-content/70">
-              <Calendar className="mr-2 text-info/70 flex-shrink-0" size={14} />
-              <span className="font-medium mr-1">End:</span>
-              <time className="truncate">{formatDateTimeUtil(execution.end_at)}</time>
-            </div>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-base-content/60">
             <Tooltip>
               <TooltipTrigger asChild>
-                <div className="flex items-center text-base-content/70" tabIndex={0}>
-                  <Clock className="mr-2 text-info/70 flex-shrink-0" size={14} />
-                  <span className="font-medium mr-1">Duration:</span>
-                  <span className="tabular-nums">{liveDuration.display ?? "-"}</span>
-                </div>
+                <span
+                  className="inline-flex items-center font-mono text-base-content/80 tabular-nums"
+                  tabIndex={0}
+                >
+                  <span className="sr-only">Duration:</span>
+                  <span>{liveDuration.display ?? "-"}</span>
+                </span>
               </TooltipTrigger>
               <TooltipContent side="bottom">
                 {liveDuration.elapsedMs !== null && !execution.end_at
@@ -310,37 +359,48 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
                   : calculateDetailedDuration(execution.start_at, execution.end_at)}
               </TooltipContent>
             </Tooltip>
-            <div className="flex items-center text-base-content/70 min-w-0">
+            <span aria-hidden="true" className="text-base-content/25">
+              ·
+            </span>
+            <span className="tabular-nums">
+              <span className="sr-only">Start:</span>
+              <time>{formatDateTimeUtil(execution.start_at)}</time>
+              {execution.end_at && (
+                <>
+                  <span aria-hidden="true" className="mx-1 text-base-content/35">
+                    →
+                  </span>
+                  <span className="sr-only">End:</span>
+                  <time>{formatDateTimeUtil(execution.end_at)}</time>
+                </>
+              )}
+            </span>
+            <span aria-hidden="true" className="text-base-content/25">
+              ·
+            </span>
+            <span className="flex min-w-0 items-center gap-1.5">
               {isAgentDispatched(execution.agent_session) ? (
                 <>
-                  <span className="font-medium mr-1">Run by:</span>
+                  <span className="sr-only">Run by:</span>
                   <ExecutionActor actor={execution} link={execution.agent_session} />
                 </>
               ) : (
                 <>
-                  <UserRound className="mr-2 text-info/70 flex-shrink-0" size={14} />
-                  <span className="font-medium mr-1">User:</span>
+                  <span className="sr-only">User:</span>
                   <span className="truncate">{recordedUserLabel(execution)}</span>
                   {execution.reported_origin ? (
-                    <span className="ml-2">
-                      <ReportedOriginBadge origin={execution.reported_origin} />
-                    </span>
+                    <ReportedOriginBadge origin={execution.reported_origin} />
                   ) : null}
                 </>
               )}
-            </div>
+            </span>
           </div>
+
           <ExecutionAgentSessionNotice
             link={execution.agent_session}
             chipId={execution.chip_id || chipId}
           />
-          <ExecutionCalibrationNotice
-            link={execution.calibration_session}
-            origin={execution.reported_origin}
-            projectId={projectId}
-            sessionReturn={sessionReturn}
-          />
-          {planned && runId && (
+          {showMultiSegmentStrip && planned && runId && (
             <ExecutionRunContext
               overview={planned.overview}
               executionHref={planned.executionHref}
@@ -354,15 +414,6 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
             startAt={execution.start_at}
             elapsedTime={execution.elapsed_time}
           />
-          {!transformStep && (
-            <ExecutionRuntimeSummary status={execution.status} note={execution.note} />
-          )}
-          {!transformStep && (
-            <ExecutionAiDiagnosisPanel
-              executionId={executionId}
-              executionStatus={execution.status}
-            />
-          )}
           {execution.status === "failed" && (
             <TaskMessagePanel
               status="failed"
@@ -379,93 +430,139 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
         </div>
 
         {transformStep ? (
-          <div className="card bg-base-100 p-6">
-            <h2 className="text-sm font-medium mb-4">Step outcome</h2>
-            <TransformStepOutcome note={execution.note} status={execution.status} />
+          <div className="space-y-4">
+            <div className="card border border-base-300/60 bg-base-100 p-5">
+              <h2 className="mb-4 text-sm font-medium">Step outcome</h2>
+              <TransformStepOutcome note={execution.note} status={execution.status} />
+            </div>
+            <ExecutionCalibrationNotice
+              link={execution.calibration_session}
+              origin={execution.reported_origin}
+              projectId={projectId}
+              sessionReturn={sessionReturn}
+            />
           </div>
         ) : (
-          <div className="card bg-base-100 p-6">
-            <h2 className="text-sm font-medium mb-4">Execution Flow</h2>
-            {graph ? (
-              <ExecutionDAG graph={graph} pollInterval={pollInterval} planned={planned} />
-            ) : (
-              <ExecutionTasksPlaceholder isLoading={isGraphLoading} isError={isGraphError} />
-            )}
-          </div>
-        )}
+          <div className="space-y-4">
+            <ViewSwitch
+              items={EXECUTION_TABS}
+              value={activeTab}
+              onValueChange={setTab}
+              ariaLabel="Execution view"
+              size="sm"
+              panelId={panelId}
+            />
 
-        {!transformStep && <ExecutionTargetPlanPanel plans={targetPlans} />}
-
-        {!transformStep && (
-          <div id="parameter-changes" className="card bg-base-100 p-6">
-            <details className="group" open={parameterChangesOpen}>
-              <summary
-                className="flex cursor-pointer list-none items-start gap-1.5"
-                onClick={(event) => {
-                  // Controlled so the comparison (and its requests) exists only while open.
-                  event.preventDefault();
-                  setParameterChangesOpen((current) => !current);
-                }}
-              >
-                <ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-base-content/60 transition-transform group-open:rotate-90" />
-                <div>
-                  <h2 className="text-sm font-medium mb-1">Parameter changes</h2>
-                  <p className="text-xs text-base-content/60">
-                    Values this run wrote to the calibration database, against the previous run.
-                  </p>
+            <div id={panelId} role="tabpanel" aria-labelledby={viewSwitchTabId(panelId, activeTab)}>
+              {activeTab === "flow" && (
+                <div className="overflow-hidden rounded-box border border-base-300/60 bg-base-100">
+                  <h2 className="sr-only">Execution Flow</h2>
+                  {graph ? (
+                    <ExecutionDAG
+                      graph={graph}
+                      pollInterval={pollInterval}
+                      planned={planned}
+                      selectedNodeId={call}
+                      onSelectCall={setCall}
+                      selectedTarget={target}
+                      onSelectTarget={setTarget}
+                      matrixQuery={query}
+                      onMatrixQueryChange={setQuery}
+                      failedOnly={failedOnly}
+                      onFailedOnlyChange={setFailedOnly}
+                      muxGroups={muxGroups}
+                    />
+                  ) : (
+                    <ExecutionTasksPlaceholder isLoading={isGraphLoading} isError={isGraphError} />
+                  )}
                 </div>
-              </summary>
-              {parameterChangesOpen && (
-                <div className="mt-3">
+              )}
+
+              {activeTab === "topology" &&
+                (graph ? (
+                  <ExecutionTaskTopology
+                    chipId={chipId}
+                    executionName={execution.name}
+                    executionStatus={execution.status}
+                    graph={graph}
+                    targetPlans={targetPlans}
+                    pollInterval={pollInterval}
+                    selectedNodeId={call}
+                    onSelectNode={setCall}
+                    selectedTarget={target}
+                    onSelectTarget={setTarget}
+                  />
+                ) : (
+                  <div className="card border border-base-300/60 bg-base-100 p-5">
+                    <ExecutionTasksPlaceholder isLoading={isGraphLoading} isError={isGraphError} />
+                  </div>
+                ))}
+
+              {activeTab === "parameters" && (
+                <div
+                  id="parameter-changes"
+                  className="card border border-base-300/60 bg-base-100 p-5"
+                >
+                  <div className="mb-3">
+                    <h2 className="text-sm font-medium">Parameter changes</h2>
+                    <p className="text-xs text-base-content/60">
+                      Values this run wrote to the calibration database, against the previous run.
+                    </p>
+                  </div>
                   <ExecutionParameterChanges chipId={chipId} executionId={executionId} />
                 </div>
               )}
-            </details>
-          </div>
-        )}
 
-        {/* Execution Note (if available) */}
-        {execution.note &&
-          typeof execution.note === "object" &&
-          Object.keys(execution.note).length > 0 && (
-            <div className="card bg-base-100 p-6">
-              <details className="collapse collapse-arrow border border-base-300">
-                <summary className="collapse-title text-sm font-medium">Execution Note</summary>
-                <div className="collapse-content">
-                  <div className="pt-4 space-y-4">
-                    <div className="flex justify-end">
-                      <button
-                        onClick={() => {
-                          const jsonStr = JSON.stringify(execution.note, null, 2);
-                          const blob = new Blob([jsonStr], {
-                            type: "application/json",
-                          });
-                          saveBlob(blob, `execution_note_${chipId}_${executionId}.json`);
-                        }}
-                        className="btn btn-sm btn-primary"
-                      >
-                        <Download data-icon="inline-start" />
-                        Download JSON
-                      </button>
+              {activeTab === "details" && (
+                <div className="space-y-4">
+                  <ExecutionAiDiagnosisPanel
+                    executionId={executionId}
+                    executionStatus={execution.status}
+                  />
+                  <ExecutionRuntimeSummary status={execution.status} note={execution.note} />
+                  <ExecutionTargetPlanPanel plans={targetPlans} />
+                  <ExecutionCalibrationNotice
+                    link={execution.calibration_session}
+                    origin={execution.reported_origin}
+                    projectId={projectId}
+                    sessionReturn={sessionReturn}
+                  />
+                  {hasExecutionNote && (
+                    <div className="card border border-base-300/60 bg-base-100 p-5">
+                      <details className="collapse collapse-arrow border border-base-300">
+                        <summary className="collapse-title text-sm font-medium">
+                          Execution Note
+                        </summary>
+                        <div className="collapse-content">
+                          <div className="space-y-4 pt-4">
+                            <div className="flex justify-end">
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  const jsonStr = JSON.stringify(execution.note, null, 2);
+                                  const blob = new Blob([jsonStr], {
+                                    type: "application/json",
+                                  });
+                                  saveBlob(blob, `execution_note_${chipId}_${executionId}.json`);
+                                }}
+                                className="btn btn-primary btn-sm"
+                              >
+                                <Download data-icon="inline-start" aria-hidden="true" />
+                                Download JSON
+                              </button>
+                            </div>
+                            <pre className="max-h-96 overflow-x-auto rounded-lg bg-base-200 p-4 text-xs">
+                              <code>{JSON.stringify(execution.note, null, 2)}</code>
+                            </pre>
+                          </div>
+                        </div>
+                      </details>
                     </div>
-                    <pre className="bg-base-200 p-4 rounded-lg overflow-x-auto text-xs max-h-96">
-                      <code>{JSON.stringify(execution.note, null, 2)}</code>
-                    </pre>
-                  </div>
+                  )}
                 </div>
-              </details>
+              )}
             </div>
-          )}
-
-        {!transformStep && graph && (
-          <ExecutionTaskTopology
-            chipId={chipId}
-            executionName={execution.name}
-            executionStatus={execution.status}
-            graph={graph}
-            targetPlans={targetPlans}
-            pollInterval={pollInterval}
-          />
+          </div>
         )}
       </div>
 

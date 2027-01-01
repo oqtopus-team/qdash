@@ -620,6 +620,7 @@ class ExecutionClient:
         execution_id: str,
         *,
         include_qids: typing.Optional[bool] = None,
+        include_tasks: typing.Optional[bool] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ExecutionGraphResponse:
         """
@@ -635,6 +636,9 @@ class ExecutionClient:
 
         include_qids : typing.Optional[bool]
             Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set.
+
+        include_tasks : typing.Optional[bool]
+            Include lightweight per-task entries for per-target matrix rendering in the DAG.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -658,7 +662,7 @@ class ExecutionClient:
         )
         """
         _response = self._raw_client.get_execution_graph(
-            execution_id, include_qids=include_qids, request_options=request_options
+            execution_id, include_qids=include_qids, include_tasks=include_tasks, request_options=request_options
         )
         return _response.data
 
@@ -1498,6 +1502,7 @@ class AsyncExecutionClient:
         execution_id: str,
         *,
         include_qids: typing.Optional[bool] = None,
+        include_tasks: typing.Optional[bool] = None,
         request_options: typing.Optional[RequestOptions] = None,
     ) -> ExecutionGraphResponse:
         """
@@ -1513,6 +1518,9 @@ class AsyncExecutionClient:
 
         include_qids : typing.Optional[bool]
             Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set.
+
+        include_tasks : typing.Optional[bool]
+            Include lightweight per-task entries for per-target matrix rendering in the DAG.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1544,7 +1552,7 @@ class AsyncExecutionClient:
         asyncio.run(main())
         """
         _response = await self._raw_client.get_execution_graph(
-            execution_id, include_qids=include_qids, request_options=request_options
+            execution_id, include_qids=include_qids, include_tasks=include_tasks, request_options=request_options
         )
         return _response.data
 

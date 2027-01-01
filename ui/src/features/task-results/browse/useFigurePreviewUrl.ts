@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useMemo, useSyncExternalStore } from "react";
 
-import { useAuth } from "@/contexts/AuthContext";
+import { useAuth, useAuthOptional } from "@/contexts/AuthContext";
 import { useBrowseProject } from "@/hooks/useBrowseQueries";
 import { figurePreviewCache } from "@/lib/browse/figureRenditionLoader";
 import {
@@ -23,14 +23,28 @@ function subscribeToSession(onChange: () => void): () => void {
   };
 }
 
-/** The scope the results on screen belong to: the current project and session. */
-export function useResultScope(): ResultScope {
+/** The project and the session cookie that requests send, as `useResultScope` names them. */
+function useSessionScope(): ResultScope {
   const { projectId } = useBrowseProject();
-  // Renders again on sign-in and sign-out, which reads the cookie that requests send.
-  useAuth();
   const accessToken = useSyncExternalStore(subscribeToSession, getAccessToken);
   const key = resultScopeKey(projectId, accessToken);
   return useMemo(() => ({ key, projectId }), [key, projectId]);
+}
+
+/** The scope the results on screen belong to: the current project and session. */
+export function useResultScope(): ResultScope {
+  // Renders again on sign-in and sign-out, which reads the cookie that requests send.
+  useAuth();
+  return useSessionScope();
+}
+
+/**
+ * `useResultScope` for a view that is also rendered outside an `AuthProvider`, as the execution
+ * graph is in its unit tests; inside one it follows sign-in and sign-out the same way.
+ */
+export function useOptionalResultScope(): ResultScope {
+  useAuthOptional();
+  return useSessionScope();
 }
 
 /**

@@ -5,33 +5,46 @@ import dagre from "dagre";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ExecutionDAG } from "@/features/execution/ExecutionDAG";
+import { MatrixCardContext } from "@/features/execution/ExecutionDagNodes";
+import { buildQubitMatrix } from "@/features/execution/executionQubitMatrix";
 import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
 import { filterTaskResults } from "@/lib/demo/demoTaskResults";
-import type { ListTaskResultsParams, TaskResultListItem } from "@/schemas";
+import type {
+  ExecutionGraphTask,
+  GetExecutionGraphParams,
+  ListTaskResultsParams,
+  TaskResultListItem,
+} from "@/schemas";
 
-import { type TaskFixture, graphOf } from "./executionGraphFixture";
+import { type TaskFixture, graphOf, nodeIdOf } from "./executionGraphFixture";
 
 const mocks = vi.hoisted(() => ({
   capturedProps: null as Record<string, unknown> | null,
   capturedControlsProps: null as Record<string, unknown> | null,
   fitView: vi.fn(),
-  /** What the API holds: the list and the full execution are answered from these. */
+  /** What the API holds: the list, the graph's tasks and the full execution are answered from these. */
   tasks: [] as unknown[],
   listRequests: [] as Record<string, unknown>[],
+  /** The parameters of each enabled request for the graph with its tasks. */
+  graphRequests: [] as unknown[],
   /** Whether each request for the full execution was enabled, by its parameters. */
   executionRequests: [] as unknown[],
   isExecutionLoading: false,
+  /** Draw every node with its real component, inside the graph's context, instead of a button. */
+  renderNodeTypes: false,
 }));
 
 vi.mock("@xyflow/react", () => {
   type FakeNode = {
     id: string;
+    type?: string;
     data: Record<string, unknown>;
     position: { x: number; y: number };
   };
   type FakeReactFlowProps = {
     nodes?: FakeNode[];
+    nodeTypes?: Record<string, ComponentType<{ data: Record<string, unknown> }>>;
     children?: ReactNode;
     onNodeClick?: (event: unknown, node: FakeNode) => void;
     [key: string]: unknown;
@@ -41,16 +54,30 @@ vi.mock("@xyflow/react", () => {
       mocks.capturedProps = props;
       return (
         <div data-testid="react-flow">
-          {props.nodes?.map((node) => (
-            <button
-              key={node.id}
-              type="button"
-              data-testid={`node-${node.id}`}
-              onClick={(event) => props.onNodeClick?.(event, node)}
-            >
-              {node.id}
-            </button>
-          ))}
+          {props.nodes?.map((node) => {
+            const NodeComponent = mocks.renderNodeTypes
+              ? props.nodeTypes?.[node.type ?? ""]
+              : undefined;
+            return NodeComponent ? (
+              // A click inside the node bubbles to the flow's node click, as in React Flow.
+              <div
+                key={node.id}
+                data-testid={`node-${node.id}`}
+                onClick={(event) => props.onNodeClick?.(event, node)}
+              >
+                <NodeComponent data={node.data} />
+              </div>
+            ) : (
+              <button
+                key={node.id}
+                type="button"
+                data-testid={`node-${node.id}`}
+                onClick={(event) => props.onNodeClick?.(event, node)}
+              >
+                {node.id}
+              </button>
+            );
+          })}
           {props.children}
         </div>
       );
@@ -71,6 +98,11 @@ vi.mock("@xyflow/react", () => {
     Panel: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     MarkerType: { ArrowClosed: "arrowclosed" },
     useReactFlow: () => ({ fitView: mocks.fitView }),
+    // The viewport bridge reads the flow's unzoomed, unpanned transform.
+    useStoreApi: () => ({
+      getState: () => ({ transform: [0, 0, 1] }),
+      subscribe: () => () => {},
+    }),
   };
 });
 
@@ -112,7 +144,13 @@ vi.mock("@/features/provenance/TaskLineageSection", () => ({
 
 vi.mock("@/client/task-result/task-result", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/client/task-result/task-result")>()),
-  useListTaskResults: (params: ListTaskResultsParams) => {
+  useListTaskResults: (
+    params: ListTaskResultsParams,
+    options?: { query?: { enabled?: boolean } },
+  ) => {
+    if (options?.query?.enabled === false) {
+      return { data: undefined, isLoading: false, isError: false };
+    }
     mocks.listRequests.push(params);
     return { data: { data: answerList(params) }, isLoading: false, isError: false };
   },
@@ -120,6 +158,19 @@ vi.mock("@/client/task-result/task-result", async (importOriginal) => ({
 
 vi.mock("@/client/execution/execution", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/client/execution/execution")>()),
+  useGetExecutionGraph: (
+    _id: string,
+    params: GetExecutionGraphParams,
+    options?: { query?: { enabled?: boolean } },
+  ) => {
+    if (options?.query?.enabled === false) {
+      return { data: undefined, isLoading: false, isError: false };
+    }
+    mocks.graphRequests.push(params);
+    const graph = graphOf(mocks.tasks as TaskFixture[]);
+    const tasks = params.include_tasks ? graphTasksOf(mocks.tasks as TaskFixture[]) : [];
+    return { data: { data: { ...graph, tasks } }, isLoading: false, isError: false };
+  },
   useGetExecution: (_id: string, params: unknown, options: { query: { enabled?: boolean } }) => {
     if (!options.query.enabled) return { data: undefined, isLoading: false, isError: false };
     mocks.executionRequests.push(params);
@@ -149,6 +200,20 @@ vi.mock("@/client/task-file/task-file", () => ({
   useListTaskInfo: () => ({ data: undefined }),
 }));
 
+/** The light task entries the graph lists with `include_tasks`. */
+function graphTasksOf(fixtures: readonly TaskFixture[]): ExecutionGraphTask[] {
+  return fixtures.map((task) => ({
+    task_id: task.task_id,
+    node_id: nodeIdOf(task),
+    name: task.task_name,
+    qid: task.qid ?? "",
+    status: task.status ?? "completed",
+    upstream_id: task.upstream_id ?? null,
+    warning_count: task.warnings?.length ?? 0,
+    elapsed_time: task.elapsed_time ?? null,
+  }));
+}
+
 /** The list API's answer over `mocks.tasks`, filtered, counted and paged as the server does. */
 function answerList(params: ListTaskResultsParams) {
   const items = (mocks.tasks as TaskFixture[]).map((task): TaskResultListItem => ({
@@ -176,12 +241,23 @@ const tasks: TaskFixture[] = [
   { task_id: "task-3", task_name: "CheckT2", status: "completed" },
 ];
 
-function dag(fixtures: readonly TaskFixture[], pollInterval: number | false = false) {
+const MUX0 = [{ muxId: 0, qids: [0, 1, 2, 3] }] as const;
+
+function dag(
+  fixtures: readonly TaskFixture[],
+  pollInterval: number | false = false,
+  muxGroups?: readonly { muxId: number; qids: readonly number[] }[],
+) {
   mocks.tasks = [...fixtures];
-  return <ExecutionDAG graph={graphOf(fixtures)} pollInterval={pollInterval} />;
+  return (
+    <ExecutionDAG graph={graphOf(fixtures)} pollInterval={pollInterval} muxGroups={muxGroups} />
+  );
 }
 
-const renderDag = (fixtures: readonly TaskFixture[]) => renderWithRouter(dag(fixtures));
+const renderDag = (
+  fixtures: readonly TaskFixture[],
+  muxGroups?: readonly { muxId: number; qids: readonly number[] }[],
+) => renderWithRouter(dag(fixtures, false, muxGroups));
 
 /** The graph with one node per task, whose click opens the task's result. */
 function renderIndividual() {
@@ -198,8 +274,10 @@ afterEach(() => {
   mocks.fitView.mockClear();
   mocks.tasks = [];
   mocks.listRequests = [];
+  mocks.graphRequests = [];
   mocks.executionRequests = [];
   mocks.isExecutionLoading = false;
+  mocks.renderNodeTypes = false;
 });
 
 describe("ExecutionDAG lock control", () => {
@@ -222,9 +300,12 @@ describe("ExecutionDAG lock control", () => {
       showInteractive: false,
       showZoom: true,
       showFitView: true,
-      fitViewOptions: { padding: 0.05, minZoom: 0.1, maxZoom: 1.5 },
+      fitViewOptions: {
+        padding: { top: "56px", bottom: "60px", left: "32px", right: "32px" },
+        minZoom: 0.1,
+        maxZoom: 1.5,
+      },
     });
-    expect(screen.getByTitle("Fit to view")).toBeTruthy();
   });
 
   it("locks pan/zoom on the first click of the lock control", () => {
@@ -234,7 +315,7 @@ describe("ExecutionDAG lock control", () => {
     fireEvent.click(screen.getByRole("button", { name: "Lock view" }));
 
     expect(mocks.fitView).toHaveBeenCalledWith({
-      padding: 0.05,
+      padding: { top: "56px", bottom: "60px", left: "32px", right: "32px" },
       minZoom: 0.1,
       maxZoom: 1.5,
       duration: 0,
@@ -277,7 +358,6 @@ describe("ExecutionDAG lock control", () => {
       showZoom: true,
       showFitView: true,
     });
-    expect(screen.getByTitle("Fit to view")).toBeTruthy();
     expect(screen.getByRole("button", { name: "Lock view" })).toBeTruthy();
     expect(mocks.capturedProps).toMatchObject({
       zoomOnScroll: true,
@@ -603,13 +683,25 @@ type CapturedNode = {
   position: { x: number; y: number };
   data: {
     isSelected: boolean;
+    isActive?: boolean;
     node: Record<string, unknown>;
     onShowFailed: (nodeId: string) => void;
   };
 };
 
+/** The drawn calls and steps, without the Start and End dots around them. */
 function renderedNodes(): CapturedNode[] {
-  return (mocks.capturedProps?.nodes ?? []) as CapturedNode[];
+  return ((mocks.capturedProps?.nodes ?? []) as CapturedNode[]).filter(
+    ({ type }) => type !== "terminal",
+  );
+}
+
+type TerminalNode = { id: string; type?: string; data: { kind: string; status: string } };
+
+function terminalNodes(): TerminalNode[] {
+  return ((mocks.capturedProps?.nodes ?? []) as (CapturedNode | TerminalNode)[]).filter(
+    (node): node is TerminalNode => node.type === "terminal",
+  );
 }
 
 function groupNode(taskName: string): CapturedNode {
@@ -643,14 +735,17 @@ describe("ExecutionDAG grouped view", () => {
       TASK_TYPES.map((type) => ["taskGroup", type]),
     );
     expect(groupNode("CheckT1").id).toBe('["call","calibrate","CheckT1"]');
-    expect(mocks.capturedProps?.edges).toHaveLength(3);
-    expect(screen.getByRole("button", { name: /Grouped/ })).toHaveAttribute("aria-pressed", "true");
-    // 1,024 tasks are past the individual view's layout cap.
-    expect(screen.getByRole("button", { name: /Individual/ })).toBeDisabled();
-    expect(screen.getByText("Individual view shows up to 300 tasks")).toBeTruthy();
-    expect(screen.getByText("Select a group to list its tasks")).toBeTruthy();
+    // Three lines between the calls, and one from the Start dot and one to the End dot.
+    expect(mocks.capturedProps?.edges).toHaveLength(5);
+    // 1,024 tasks are past the individual view's layout cap: only the grouped view is offered,
+    // so there is no view toggle to show.
+    expect(screen.queryByRole("group", { name: "Graph view" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Individual/ })).toBeNull();
     expect(mocks.executionRequests).toEqual([]);
     expect(mocks.listRequests).toEqual([]);
+    // The matrix cards read one light entry per task instead.
+    expect(last(mocks.graphRequests)).toEqual({ include_qids: false, include_tasks: true });
+    expect(screen.queryByRole("button", { name: "Full" })).toBeNull();
   });
 
   it("draws a node with its call, status, counts, and duration", () => {
@@ -675,7 +770,7 @@ describe("ExecutionDAG grouped view", () => {
       "false",
     );
     expect(container).toHaveTextContent("calibrate · t1_fine");
-    expect(container).toHaveTextContent("250/256 completed · 256 targets");
+    expect(container).toHaveTextContent("250/256");
     expect(container).toHaveTextContent("1 running");
     expect(container).toHaveTextContent("3 failed");
     expect(container).toHaveTextContent("1 skipped");
@@ -693,11 +788,14 @@ describe("ExecutionDAG grouped view", () => {
     expect(screen.getByText("No tasks were recorded")).toBeTruthy();
   });
 
-  it("offers no view toggle when every node is one task", () => {
+  it("offers no view toggle or matrix filter when every node is one task", () => {
     renderDag(qubitTasks(1));
 
     expect(screen.queryByRole("group", { name: "Graph view" })).toBeNull();
-    expect(screen.getAllByTestId(/^node-/)).toHaveLength(4);
+    expect(screen.queryByRole("combobox", { name: /Filter qubits/ })).toBeNull();
+    expect(mocks.graphRequests).toEqual([]);
+    // Four calls between the Start and End dots.
+    expect(screen.getAllByTestId(/^node-/)).toHaveLength(6);
   });
 
   it("groups by task name when tasks carry no invocation", () => {
@@ -759,7 +857,7 @@ describe("ExecutionDAG focus running", () => {
     fireEvent.click(screen.getByRole("button", { name: "Focus running" }));
 
     expect(mocks.fitView).toHaveBeenCalledExactlyOnceWith(
-      expect.objectContaining({ nodes: [{ id: groupNode("CheckT1").id }], maxZoom: 1 }),
+      expect.objectContaining({ nodes: [{ id: groupNode("CheckT1").id }], maxZoom: 2.2 }),
     );
 
     rerender(dag(qubitTasks(8), 5000));
@@ -790,8 +888,8 @@ describe("ExecutionDAG task list", () => {
       skip: 0,
       limit: 50,
     });
-    expect(within(list).getAllByRole("button")).toHaveLength(50);
-    expect(within(list).getAllByRole("button")[0]).toHaveTextContent("0-CheckT1");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(50);
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("0-CheckT1");
     expect(within(panel).getByText("1–50 of 256")).toBeTruthy();
     expect(within(panel).getByRole("button", { name: "Previous page" })).toBeDisabled();
     expect(groupNode("CheckT1").data.isSelected).toBe(true);
@@ -799,12 +897,12 @@ describe("ExecutionDAG task list", () => {
     fireEvent.click(within(panel).getByRole("button", { name: "Next page" }));
     expect(last(mocks.listRequests)).toMatchObject({ skip: 50, limit: 50 });
     expect(within(panel).getByText("51–100 of 256")).toBeTruthy();
-    expect(within(list).getAllByRole("button")[0]).toHaveTextContent("50-CheckT1");
+    expect(within(list).getAllByRole("listitem")[0]).toHaveTextContent("50-CheckT1");
 
     fireEvent.click(within(panel).getByRole("radio", { name: "failed (3)" }));
     expect(last(mocks.listRequests)).toMatchObject({ status: "failed", skip: 0 });
     expect(within(panel).getByText("1–3 of 3")).toBeTruthy();
-    expect(within(list).getAllByRole("button")).toHaveLength(3);
+    expect(within(list).getAllByRole("listitem")).toHaveLength(3);
     expect(within(panel).getByRole("button", { name: "Next page" })).toBeDisabled();
 
     fireEvent.click(within(list).getByRole("button", { name: /^1-CheckT1/ }));
@@ -818,6 +916,13 @@ describe("ExecutionDAG task list", () => {
 
     fireEvent.click(within(panel).getByRole("radio", { name: "All statuses" }));
     expect(within(panel).getByText("1–50 of 256")).toBeTruthy();
+    expect(within(list).queryByRole("button", { name: /Open DAG for/ })).toBeNull();
+
+    fireEvent.click(within(preview()).getByRole("button", { name: "View Q1 flow" }));
+    expect(queryGroupPanel()).toBeNull();
+    expect(preview()).toHaveAttribute("aria-hidden", "true");
+    expect(last(mocks.listRequests)).toMatchObject({ execution_id: "exec-1", qid: "1" });
+    expect(screen.getByRole("button", { name: "Clear qubit DAG filter" })).toBeTruthy();
   });
 
   it("opens on the failed tasks from a node's failed count, even over an open list", () => {
@@ -923,7 +1028,7 @@ describe("ExecutionDAG task list", () => {
 describe("ExecutionDAG individual view", () => {
   it("reads the full execution only once the user opens the view", () => {
     renderDag(qubitTasks(2));
-    expect(screen.getAllByTestId(/^node-/)).toHaveLength(4);
+    expect(screen.getAllByTestId(/^node-/)).toHaveLength(6);
     expect(mocks.executionRequests).toEqual([]);
 
     fireEvent.click(screen.getByRole("button", { name: /Individual/ }));
@@ -931,10 +1036,10 @@ describe("ExecutionDAG individual view", () => {
       include_tasks: true,
       include_run_progress: false,
     });
+    // One node per task, and no Start or End dot.
     expect(screen.getAllByTestId(/^node-/)).toHaveLength(8);
     expect(mocks.capturedProps?.edges).toHaveLength(6);
     expect(renderedNodes()[0].data).toMatchObject({ name: "0-CheckRabi", status: "failed" });
-    expect(screen.getByText("Select a node to preview its result")).toBeTruthy();
 
     fireEvent.click(screen.getByRole("button", { name: /Grouped/ }));
     openGroup("CheckT2");
@@ -964,9 +1069,10 @@ describe("ExecutionDAG individual view", () => {
     fireEvent.click(individual);
 
     expect(mocks.executionRequests).not.toEqual([]);
-    expect(screen.getAllByTestId(/^node-/)).toHaveLength(1);
+    expect(screen.getAllByTestId(/^node-/)).toHaveLength(3);
     expect(layout.mock.calls.map(([graph]) => graph.nodeCount())).toEqual([1]);
-    expect(screen.getByRole("button", { name: /Individual/ })).toBeDisabled();
+    // Past the cap there is no individual view to offer, so the toggle goes with it.
+    expect(screen.queryByRole("group", { name: "Graph view" })).toBeNull();
     expect(screen.queryByText("Loading individual tasks…")).toBeNull();
   });
 
@@ -977,6 +1083,406 @@ describe("ExecutionDAG individual view", () => {
     fireEvent.click(screen.getByRole("button", { name: /Individual/ }));
 
     expect(screen.getByText("Loading individual tasks…")).toBeTruthy();
-    expect(screen.getAllByTestId(/^node-/)).toHaveLength(4);
+    expect(screen.getAllByTestId(/^node-/)).toHaveLength(6);
+  });
+});
+
+/** The matrix card of a call, drawn with the matrix of `fixtures` and spies for its cells. */
+function renderMatrixCard(taskName: string, fixtures: readonly TaskFixture[]) {
+  const matrix = buildQubitMatrix(graphTasksOf(fixtures));
+  if (!matrix) throw new Error("No targets in the fixtures");
+  const onHoverCell = vi.fn();
+  const onSelectCell = vi.fn();
+  const onExpandNode = vi.fn();
+  const nodeTypes = mocks.capturedProps?.nodeTypes as Record<
+    string,
+    ComponentType<{ data: CapturedNode["data"] }>
+  >;
+  const GroupNode = nodeTypes.taskGroup;
+  const { container } = render(
+    <MatrixCardContext.Provider
+      value={{
+        matrix,
+        visibility: null,
+        hoveredQid: null,
+        selectedQid: null,
+        selectedTaskId: null,
+        figureScopeKey: null,
+        onHoverCell,
+        onSelectCell,
+        onExpandNode,
+      }}
+    >
+      <GroupNode data={groupNode(taskName).data} />
+    </MatrixCardContext.Provider>,
+  );
+  return { container, onHoverCell, onSelectCell, onExpandNode };
+}
+
+describe("ExecutionDAG qubit matrix", () => {
+  it("frames the recorded graph with Start and End dots that show the outcome", () => {
+    const { rerender } = renderWithRouter(
+      dag(withStatus(qubitTasks(8), "completed", "running"), 5000),
+    );
+
+    expect(terminalNodes().map(({ id, data }) => [id, data.kind, data.status])).toEqual([
+      ["terminal:start", "start", "running"],
+      ["terminal:end", "end", "running"],
+    ]);
+    const edges = mocks.capturedProps?.edges as { source: string; target: string }[];
+    expect(edges.filter(({ source }) => source === "terminal:start")).toEqual([
+      expect.objectContaining({ target: groupNode("CheckRabi").id }),
+    ]);
+    expect(edges.filter(({ target }) => target === "terminal:end")).toEqual([
+      expect.objectContaining({ source: groupNode("CheckRamsey").id }),
+    ]);
+
+    rerender(dag(qubitTasks(8), 5000));
+    expect(terminalNodes()[1].data.status).toBe("failed");
+
+    const nodeTypes = mocks.capturedProps?.nodeTypes as Record<
+      string,
+      ComponentType<{ data: TerminalNode["data"] }>
+    >;
+    const Terminal = nodeTypes.terminal;
+    const { container } = render(<Terminal data={{ kind: "end", status: "failed" }} />);
+    expect(container).toHaveTextContent("End");
+    expect(container.querySelector(".bg-error")).not.toBeNull();
+  });
+
+  it("draws each call as a matrix card once the graph's tasks are known", async () => {
+    const graph = graphOf(qubitTasks(256));
+    graph.nodes[1].elapsed_time = "0:05:00";
+    mocks.tasks = qubitTasks(256);
+    renderWithRouter(<ExecutionDAG graph={graph} pollInterval={false} />);
+    // The layout leaves room for the cards, and the dots sit between them.
+    expect(groupNode("CheckT1")).toMatchObject({ width: 216, height: 252 });
+
+    const { container } = renderMatrixCard("CheckT1", qubitTasks(256));
+
+    const card = container.firstElementChild as HTMLElement;
+    expect(card.className).toContain("border-error/60");
+    expect(within(container).getByRole("button", { name: "CheckT1" })).toHaveAttribute(
+      "aria-expanded",
+      "false",
+    );
+    expect(container).toHaveTextContent("253/256");
+    expect(container).toHaveTextContent("Elapsed 0:05:00");
+    expect(within(container).getByRole("button", { name: "3 failed, list them" })).toBeTruthy();
+    expect(within(container).getByRole("img")).toHaveAttribute(
+      "aria-label",
+      "CheckT1 qubit matrix, 253 of 256 completed, 3 failed",
+    );
+    await expectNoA11yViolations(container);
+  });
+
+  it("opens a cell's task from the matrix and tells the other cards which qubit is hovered", () => {
+    renderDag(qubitTasks(256));
+    const { container, onHoverCell, onSelectCell } = renderMatrixCard("CheckT1", qubitTasks(256));
+    const outerClick = vi.fn();
+    document.body.addEventListener("click", outerClick);
+    try {
+      const canvas = within(container).getByRole("img");
+      // 256 targets fill a 16 by 16 grid of 12px cells; Q1 is the second cell of the first row.
+      fireEvent.mouseMove(canvas, { clientX: 18, clientY: 6 });
+      expect(onHoverCell).toHaveBeenCalledExactlyOnceWith(
+        groupNode("CheckT1").id,
+        expect.objectContaining({ cell: expect.objectContaining({ qid: "1", taskId: "t-257" }) }),
+      );
+      fireEvent.mouseMove(canvas, { clientX: 20, clientY: 8 });
+      expect(onHoverCell).toHaveBeenCalledTimes(1);
+
+      fireEvent.click(canvas, { clientX: 18, clientY: 6 });
+      expect(onSelectCell).toHaveBeenCalledExactlyOnceWith(
+        groupNode("CheckT1").id,
+        expect.objectContaining({ taskId: "t-257", status: "failed" }),
+      );
+      // The click stays in the matrix; the node's own click would list every task.
+      expect(outerClick).not.toHaveBeenCalled();
+
+      fireEvent.mouseLeave(canvas);
+      expect(onHoverCell).toHaveBeenLastCalledWith(groupNode("CheckT1").id, null);
+    } finally {
+      document.body.removeEventListener("click", outerClick);
+    }
+  });
+
+  it("asks to expand a card's matrix without listing its tasks", () => {
+    renderDag(qubitTasks(256));
+    const { container, onExpandNode } = renderMatrixCard("CheckT1", qubitTasks(256));
+    const outerClick = vi.fn();
+    document.body.addEventListener("click", outerClick);
+    try {
+      const expand = within(container).getByRole("button", { name: "Expand CheckT1" });
+      expect(expand).toHaveAttribute("title", "Expand matrix");
+
+      fireEvent.click(expand);
+
+      expect(onExpandNode).toHaveBeenCalledExactlyOnceWith(groupNode("CheckT1").id);
+      expect(outerClick).not.toHaveBeenCalled();
+    } finally {
+      document.body.removeEventListener("click", outerClick);
+    }
+  });
+
+  it("expands a call's matrix into a dialog that steps through the calls and opens a cell", () => {
+    mocks.renderNodeTypes = true;
+    renderDag(qubitTasks(256), MUX0);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Expand CheckT1" }));
+
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toHaveAccessibleName("CheckT1");
+    expect(dialog).toHaveTextContent("253/256");
+    // The card's expand button does not open the call's task list as the card itself would.
+    expect(queryGroupPanel()).toBeNull();
+    const canvas = within(dialog).getByRole("application", {
+      name: "CheckT1 qubit matrix, 253 of 256 completed, 3 failed, expanded",
+    });
+    expect(canvas).toBeTruthy();
+    // The dialog shares the toolbar's filter.
+    fireEvent.change(within(dialog).getByRole("combobox", { name: "Filter qubits or MUX" }), {
+      target: { value: "mux0" },
+    });
+    expect(within(dialog).getByRole("status")).toHaveTextContent("4 / 256");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clear qubit filter" }));
+
+    fireEvent.click(within(dialog).getByRole("button", { name: "Next call" }));
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("CheckT2");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Previous call" }));
+    expect(screen.getByRole("dialog")).toHaveAccessibleName("CheckT1");
+
+    const search = within(dialog).getByRole("searchbox", { name: "Jump to target" });
+    fireEvent.change(search, { target: { value: "Q1" } });
+    fireEvent.submit(search.closest("form")!);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Open details" }));
+
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(preview()).toHaveAttribute("aria-hidden", "false");
+    expect(screen.getByRole("heading", { level: 2, name: "CheckT1" })).toBeTruthy();
+    expect(groupNode("CheckT1").data.isActive).toBe(true);
+  });
+
+  it("filters the matrix from the toolbar and offers the failed filter only while qubits failed", () => {
+    const { rerender } = renderWithRouter(dag(qubitTasks(256), 5000, MUX0));
+    const layout = vi.spyOn(dagre, "layout");
+
+    // An input with a datalist is a combobox.
+    const filter = screen.getByRole("combobox", { name: "Filter qubits or MUX" });
+    expect(filter).toHaveAttribute("placeholder", "0-15, mux0, Q4…");
+    expect(filter).toHaveAttribute("list");
+    expect(screen.queryByRole("button", { name: "Clear qubit filter" })).toBeNull();
+    fireEvent.change(filter, { target: { value: "mux0" } });
+    expect(screen.getByRole("button", { name: "Clear qubit filter" })).toBeTruthy();
+
+    const failed = screen.getByRole("button", { name: "3 failed" });
+    expect(failed).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(failed);
+    expect(failed).toHaveAttribute("aria-pressed", "true");
+    // Filtering only redraws the cells.
+    expect(layout).not.toHaveBeenCalled();
+
+    mocks.tasks = qubitTasks(256).map((task) => ({ ...task, status: "completed" }));
+    rerender(
+      <ExecutionDAG
+        graph={graphOf(mocks.tasks as TaskFixture[])}
+        pollInterval={5000}
+        muxGroups={MUX0}
+      />,
+    );
+    expect(screen.queryByRole("button", { name: /failed$/ })).toBeNull();
+    expect(screen.getByRole("combobox", { name: "Filter qubits or MUX" })).toHaveValue("mux0");
+  });
+
+  it("shows the page's filter and reports what is typed into it", () => {
+    const onMatrixQueryChange = vi.fn();
+    const onFailedOnlyChange = vi.fn();
+    mocks.tasks = qubitTasks(256);
+    const { rerender } = renderWithRouter(
+      <ExecutionDAG
+        graph={graphOf(mocks.tasks as TaskFixture[])}
+        pollInterval={false}
+        matrixQuery="mux0"
+        onMatrixQueryChange={onMatrixQueryChange}
+        failedOnly={false}
+        onFailedOnlyChange={onFailedOnlyChange}
+        muxGroups={MUX0}
+      />,
+    );
+    const filter = screen.getByRole("combobox", { name: "Filter qubits or MUX" });
+    expect(filter).toHaveValue("mux0");
+    // MUX 0 is four qubits.
+    expect(screen.getByRole("status")).toHaveTextContent("4 / 256");
+
+    fireEvent.change(filter, { target: { value: "0-7" } });
+    expect(onMatrixQueryChange).toHaveBeenCalledExactlyOnceWith("0-7");
+    // What was typed shows until the page hands it back.
+    expect(filter).toHaveValue("0-7");
+    fireEvent.click(screen.getByRole("button", { name: "3 failed" }));
+    expect(onFailedOnlyChange).toHaveBeenCalledExactlyOnceWith(true);
+
+    rerender(
+      <ExecutionDAG
+        graph={graphOf(mocks.tasks as TaskFixture[])}
+        pollInterval={false}
+        matrixQuery="0-7"
+        onMatrixQueryChange={onMatrixQueryChange}
+        failedOnly
+        onFailedOnlyChange={onFailedOnlyChange}
+      />,
+    );
+    expect(screen.getByRole("button", { name: "3 failed" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    expect(screen.getByRole("status")).toHaveTextContent("3 / 256");
+  });
+});
+
+describe("ExecutionDAG shared selection", () => {
+  it("rings the call selected on the page and tells it which call a task list opens", () => {
+    const onSelectCall = vi.fn();
+    mocks.tasks = qubitTasks(256);
+    const graph = graphOf(mocks.tasks as TaskFixture[]);
+    const callOf = (type: string) =>
+      nodeIdOf({ task_name: type, invocation: { step_id: "calibrate", call_id: type } });
+    const { rerender } = renderWithRouter(
+      <ExecutionDAG
+        graph={graph}
+        pollInterval={false}
+        selectedNodeId={callOf("CheckT2")}
+        onSelectCall={onSelectCall}
+      />,
+    );
+    expect(groupNode("CheckT2").data.isActive).toBe(true);
+    expect(groupNode("CheckT1").data.isActive).toBe(false);
+    const card = renderGroupNode("CheckT2").firstElementChild as HTMLElement;
+    expect(card.className).toContain("ring-primary/40");
+    expect(card).toHaveAttribute("aria-current", "true");
+
+    openGroup("CheckT1");
+    expect(onSelectCall).toHaveBeenCalledExactlyOnceWith(groupNode("CheckT1").id);
+
+    rerender(
+      <ExecutionDAG
+        graph={graph}
+        pollInterval={false}
+        selectedNodeId={groupNode("CheckT1").id}
+        onSelectCall={onSelectCall}
+      />,
+    );
+    // An open list keeps the solid ring of its own.
+    const open = renderGroupNode("CheckT1").firstElementChild as HTMLElement;
+    expect(open.className).toContain("ring-primary ");
+    expect(open).not.toHaveAttribute("aria-current");
+  });
+});
+
+describe("ExecutionDAG task navigator", () => {
+  const navigator = () => screen.getByRole("toolbar", { name: "Task navigator" });
+  const callSelect = () => within(navigator()).getByRole("combobox", { name: "Jump to task call" });
+
+  it("steps through the calls, wrapping around, and centers the picked one", async () => {
+    const onSelectCall = vi.fn();
+    mocks.tasks = qubitTasks(8);
+    renderWithRouter(
+      <ExecutionDAG
+        graph={graphOf(mocks.tasks as TaskFixture[])}
+        pollInterval={false}
+        onSelectCall={onSelectCall}
+      />,
+    );
+    expect(navigator()).toHaveTextContent("–/4");
+    expect(callSelect()).toHaveValue("");
+
+    fireEvent.click(within(navigator()).getByRole("button", { name: "Next call" }));
+    expect(onSelectCall).toHaveBeenLastCalledWith(groupNode("CheckRabi").id);
+    expect(groupNode("CheckRabi").data.isActive).toBe(true);
+    expect(callSelect()).toHaveValue(groupNode("CheckRabi").id);
+    expect(navigator()).toHaveTextContent("1/4");
+    await waitFor(() =>
+      expect(mocks.fitView).toHaveBeenLastCalledWith(
+        expect.objectContaining({ nodes: [{ id: groupNode("CheckRabi").id }], maxZoom: 2.2 }),
+      ),
+    );
+
+    fireEvent.click(within(navigator()).getByRole("button", { name: "Previous call" }));
+    expect(groupNode("CheckRamsey").data.isActive).toBe(true);
+    expect(navigator()).toHaveTextContent("4/4");
+
+    fireEvent.change(callSelect(), { target: { value: groupNode("CheckT2").id } });
+    expect(groupNode("CheckT2").data.isActive).toBe(true);
+    expect(navigator()).toHaveTextContent("3/4");
+
+    fireEvent.keyDown(window, { key: "]" });
+    expect(groupNode("CheckRamsey").data.isActive).toBe(true);
+    fireEvent.keyDown(window, { key: "[" });
+    fireEvent.keyDown(window, { key: "[" });
+    expect(groupNode("CheckT1").data.isActive).toBe(true);
+    // Typing a bracket into the filter is not a step.
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Filter qubits" }), {
+      key: "]",
+    });
+    expect(groupNode("CheckT1").data.isActive).toBe(true);
+    expect(onSelectCall).toHaveBeenCalledTimes(6);
+  });
+
+  it("jumps through the failed tasks, opening each with its call and qubit", () => {
+    const onSelectCall = vi.fn();
+    const onSelectTarget = vi.fn();
+    mocks.tasks = qubitTasks(8);
+    renderWithRouter(
+      <ExecutionDAG
+        graph={graphOf(mocks.tasks as TaskFixture[])}
+        pollInterval={false}
+        onSelectCall={onSelectCall}
+        onSelectTarget={onSelectTarget}
+      />,
+    );
+    // Three qubits failed every one of the four calls.
+    const jump = () => within(navigator()).getByRole("button", { name: /failed/i });
+    expect(jump()).toHaveTextContent("Next failed (12)");
+
+    fireEvent.click(jump());
+    expect(jump()).toHaveTextContent("Failed 1/12");
+    expect(onSelectCall).toHaveBeenLastCalledWith(groupNode("CheckRabi").id);
+    expect(onSelectTarget).toHaveBeenLastCalledWith("0");
+    expect(preview()).toHaveAttribute("aria-hidden", "false");
+
+    fireEvent.click(jump());
+    fireEvent.click(jump());
+    expect(jump()).toHaveTextContent("Failed 3/12");
+    expect(onSelectTarget).toHaveBeenLastCalledWith("2");
+
+    fireEvent.click(jump());
+    expect(jump()).toHaveTextContent("Failed 4/12");
+    expect(onSelectCall).toHaveBeenLastCalledWith(groupNode("CheckT1").id);
+    expect(onSelectTarget).toHaveBeenLastCalledWith("0");
+
+    // Closing the preview forgets the place; the next jump starts over.
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(jump()).toHaveTextContent("Next failed (12)");
+  });
+
+  it("offers no failed jump when nothing failed, and no navigator off the grouped view", () => {
+    mocks.tasks = qubitTasks(8).map((task) => ({ ...task, status: "completed" }));
+    const { unmount } = renderWithRouter(
+      <ExecutionDAG graph={graphOf(mocks.tasks as TaskFixture[])} pollInterval={false} />,
+    );
+    expect(within(navigator()).queryByRole("button", { name: /failed/i })).toBeNull();
+    unmount();
+
+    renderIndividual();
+    expect(screen.queryByRole("toolbar", { name: "Task navigator" })).toBeNull();
+  });
+
+  it("keeps the navigator accessible", async () => {
+    mocks.tasks = withStatus(qubitTasks(8), "completed", "running");
+    renderWithRouter(
+      <ExecutionDAG graph={graphOf(mocks.tasks as TaskFixture[])} pollInterval={5000} />,
+    );
+    expect(within(navigator()).getByRole("button", { name: "Focus running" })).toBeTruthy();
+    await expectNoA11yViolations(navigator());
   });
 });

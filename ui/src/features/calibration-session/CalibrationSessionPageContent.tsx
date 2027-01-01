@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 
 import { ChevronRight, Info } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
@@ -83,15 +83,6 @@ function PlainHeader({ crumbs }: { crumbs: ExecutionCrumb[] }) {
       <ExecutionBreadcrumbs crumbs={crumbs} />
       <PageHeader title="Calibration session" className="mt-2" />
     </>
-  );
-}
-
-function Field({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div>
-      <div className="text-xs text-base-content/60">{label}</div>
-      <div className="mt-1 text-sm">{children}</div>
-    </div>
   );
 }
 
@@ -294,20 +285,20 @@ function CalibrationRunItem({
   return (
     <li
       id={runAnchorId(run.run_id)}
-      className={`flex scroll-mt-20 flex-col gap-2 py-3 ${
-        targeted ? "-mx-2 rounded-box bg-base-200 px-2" : ""
+      className={`flex scroll-mt-20 flex-col gap-2.5 px-4 py-3.5 ${
+        targeted ? "bg-base-200/60" : ""
       }`}
       aria-current={targeted ? "location" : undefined}
       data-testid="calibration-run"
     >
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium">{runDisplayName(run)}</span>
-        <span className="badge badge-outline badge-sm">{runKindLabel(run.run_kind)}</span>
-        {trigger ? <span className="badge badge-ghost badge-sm">{trigger}</span> : null}
-        <span className={`badge badge-soft badge-sm ${dispatch.badge}`}>{dispatch.label}</span>
+        <span className="font-mono text-sm font-medium">{runDisplayName(run)}</span>
+        <span className="badge badge-outline badge-xs">{runKindLabel(run.run_kind)}</span>
+        {trigger ? <span className="badge badge-ghost badge-xs">{trigger}</span> : null}
+        <span className={`badge badge-soft badge-xs ${dispatch.badge}`}>{dispatch.label}</span>
         {run.run_progress ? <StatusBadge status={run.run_progress.status} /> : null}
         {run.reported_origin ? <ReportedOriginBadge origin={run.reported_origin} /> : null}
-        <span className="ml-auto text-xs text-base-content/60">
+        <span className="ml-auto text-xs text-base-content/55 tabular-nums">
           {run.requested_by} · {formatDateTime(run.requested_at)}
         </span>
       </div>
@@ -354,7 +345,7 @@ function AgentSessionItem({
 }) {
   const executions = agent.executions ?? [];
   return (
-    <li className="flex flex-col gap-2 py-3" data-testid="calibration-agent-session">
+    <li className="flex flex-col gap-2 px-4 py-3.5" data-testid="calibration-agent-session">
       <div className="flex flex-wrap items-center gap-2">
         <AppLink
           href={sessionAuditHref(agent.session_id, projectId)}
@@ -482,45 +473,27 @@ export function CalibrationSessionPageContent({
   const agents = data.agent_sessions ?? [];
   const runTotal = data.run_total ?? runs.length;
   const agentTotal = data.agent_session_total ?? agents.length;
+  const decisionTotal = data.decision_total ?? 0;
   const blockers = data.close_blockers ?? [];
   const unknownAgentStarts = (data.unknown_starts ?? []).map((start) => start.child_id);
   const isOpen = data.status === "open";
   const isAutomatic = data.origin === "automatic";
   const longObjective = data.objective.length > LONG_OBJECTIVE || data.objective.includes("\n");
+  const canClose = isOpen && projectId && username === data.created_by;
   return (
     <PageContainer maxWidth>
-      <header className="mb-4 flex min-w-0 flex-col gap-1 sm:mb-6">
+      <header className="mb-5 space-y-2.5 border-b border-base-300/60 pb-4">
         <ExecutionBreadcrumbs crumbs={crumbs} />
-        <p className="mt-2 text-xs text-base-content/60">
-          {isAutomatic ? "Automatic calibration session" : "Calibration session"}
-        </p>
-        {/* The objective names the session; for an automatic one it is the run's recorded name. */}
-        <div className="flex min-w-0 items-start justify-between gap-2">
-          <h1 className="line-clamp-3 min-w-0 text-xl font-medium wrap-anywhere">
-            {data.objective}
-          </h1>
-          <CopyLinkButton className="btn btn-ghost btn-sm shrink-0" />
-        </div>
-        <p className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-base-content/60">
-          <span>Chip {data.chip_id}</span>
-          <ExecutionActor actor={{ username: data.created_by }} />
-          <span>Created {formatDateTime(data.created_at)}</span>
-        </p>
-      </header>
-      <div className="flex flex-col gap-4">
-        <section className="card card-border bg-base-100" aria-label="Summary">
-          <div className="card-body grid gap-3 p-4 sm:grid-cols-2 md:grid-cols-4">
-            {longObjective ? (
-              <div className="sm:col-span-2 md:col-span-4">
-                <Field label="Objective">
-                  <p className="whitespace-pre-wrap wrap-anywhere">{data.objective}</p>
-                </Field>
-              </div>
-            ) : null}
-            <Field label="Status">
+        <div className="space-y-1">
+          <p className="text-[11px] font-medium tracking-wide text-base-content/45 uppercase">
+            {isAutomatic ? "Automatic calibration session" : "Calibration session"}
+          </p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
+              <h1 className="line-clamp-3 min-w-0 text-2xl font-semibold tracking-tight wrap-anywhere">
+                {data.objective}
+              </h1>
               <CalibrationSessionStatusBadge status={data.status} />
-            </Field>
-            <Field label="Origin">
               {isAutomatic ? (
                 <span
                   className="badge badge-ghost badge-sm"
@@ -528,34 +501,11 @@ export function CalibrationSessionPageContent({
                 >
                   Automatic
                 </span>
-              ) : (
-                <span className="badge badge-ghost badge-sm">Created for an objective</span>
-              )}
-            </Field>
-            <Field label="Runs">{runTotal}</Field>
-            <Field label="Agent sessions">{agentTotal}</Field>
-            <Field label="Still running or waiting">{blockers.length}</Field>
-            <Field label="Decisions">{data.decision_total ?? 0}</Field>
-            {!isOpen ? (
-              <div className="sm:col-span-2 md:col-span-4">
-                <Field label="Closed">
-                  {/* An automatic close is QDash's record that the work ended, not a person's. */}
-                  {data.close_origin === "automatic"
-                    ? "Automatically, when its work ended"
-                    : data.closed_by}{" "}
-                  · {formatDateTime(data.closed_at ?? null)}
-                  {data.closing_note ? `: ${data.closing_note}` : ""}
-                </Field>
-              </div>
-            ) : null}
-            <p className="text-xs text-base-content/60 sm:col-span-2 md:col-span-4">
-              It grants nothing: runs and agent sessions keep their own approvals.
-              {isAutomatic
-                ? " QDash created it for a run started without a session and closes it when everything in it has ended."
-                : ""}
-            </p>
-            {isOpen && projectId && username === data.created_by ? (
-              <div className="sm:col-span-2 md:col-span-4">
+              ) : null}
+            </div>
+            <div className="flex shrink-0 items-center gap-2">
+              <CopyLinkButton className="btn btn-ghost btn-sm" />
+              {canClose ? (
                 <CloseCalibrationSessionButton
                   calibrationSessionId={calibrationSessionId}
                   projectId={projectId}
@@ -564,9 +514,120 @@ export function CalibrationSessionPageContent({
                   unknownAgentStarts={unknownAgentStarts}
                   onClosed={() => void session.refetch()}
                 />
-              </div>
-            ) : null}
+              ) : null}
+            </div>
           </div>
+        </div>
+        {longObjective ? (
+          <p className="text-sm whitespace-pre-wrap text-base-content/80 wrap-anywhere">
+            {data.objective}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-base-content/60">
+          <span className="font-mono text-base-content/75">Chip {data.chip_id}</span>
+          <span aria-hidden="true" className="text-base-content/25">
+            ·
+          </span>
+          <ExecutionActor actor={{ username: data.created_by }} />
+          <span aria-hidden="true" className="text-base-content/25">
+            ·
+          </span>
+          <span className="tabular-nums">
+            {formatDateTime(data.created_at)}
+            {!isOpen && data.closed_at ? ` → ${formatDateTime(data.closed_at)}` : ""}
+          </span>
+          <span aria-hidden="true" className="text-base-content/25">
+            ·
+          </span>
+          <span className="tabular-nums">
+            {runTotal} {runTotal === 1 ? "run" : "runs"}
+          </span>
+          <span aria-hidden="true" className="text-base-content/25">
+            ·
+          </span>
+          <span className="tabular-nums">
+            {agentTotal} {agentTotal === 1 ? "agent session" : "agent sessions"}
+          </span>
+          {blockers.length > 0 ? (
+            <>
+              <span aria-hidden="true" className="text-base-content/25">
+                ·
+              </span>
+              <span className="tabular-nums text-info">
+                <span className="font-medium">{blockers.length}</span> active
+              </span>
+            </>
+          ) : null}
+          {decisionTotal > 0 ? (
+            <>
+              <span aria-hidden="true" className="text-base-content/25">
+                ·
+              </span>
+              <span className="tabular-nums">
+                <span className="font-medium text-base-content/80">{decisionTotal}</span>{" "}
+                {decisionTotal === 1 ? "decision" : "decisions"}
+              </span>
+            </>
+          ) : null}
+        </div>
+      </header>
+
+      <div className="flex flex-col gap-4">
+        <section
+          className="overflow-hidden rounded-box border border-base-300/70 bg-base-100"
+          aria-label="Runs"
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-base-300/50 bg-base-200/35 px-4 py-2.5">
+            <div className="flex items-center gap-2">
+              <h2 className="text-xs font-semibold tracking-wide text-base-content/70 uppercase">
+                Runs
+              </h2>
+              <span className="badge badge-ghost badge-xs tabular-nums">{runTotal}</span>
+            </div>
+            <ListedOf shown={runs.length} total={runTotal} noun="runs" />
+          </div>
+          {targetRunId && !targetRunShown ? (
+            <div
+              role="status"
+              className="alert alert-info alert-soft m-4 text-sm"
+              data-testid="calibration-run-not-listed"
+            >
+              <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
+              <span className="wrap-anywhere">
+                {runs.length > 0
+                  ? `Run ${targetRunId} is not among the latest ${runs.length} runs listed here.`
+                  : `Run ${targetRunId} is not listed here.`}{" "}
+                Its executions stay on the Execution list.
+              </span>
+            </div>
+          ) : null}
+          {runs.length === 0 ? (
+            <div className="p-4">
+              <EmptyState
+                title="No runs"
+                description="Runs started with this session's ID appear here"
+                emoji="empty"
+              />
+            </div>
+          ) : (
+            <ul className="flex flex-col divide-y divide-base-300/50">
+              {runs.map((run) => (
+                <CalibrationRunItem
+                  key={run.run_id}
+                  run={run}
+                  executionLink={executionLink}
+                  targeted={run.run_id === targetRunId}
+                  defaultOpen={run.run_id === openRunId}
+                  triage={{
+                    projectId,
+                    username,
+                    agentEnabled,
+                    onChanged: () => void session.refetch(),
+                  }}
+                />
+              ))}
+            </ul>
+          )}
         </section>
 
         <CalibrationSearchProgress
@@ -577,65 +638,33 @@ export function CalibrationSessionPageContent({
           executionHref={(executionId) => executionLink(data.chip_id, executionId)}
         />
 
-        <section className="card card-border bg-base-100" aria-label="Runs">
-          <div className="card-body gap-1 p-4">
-            <h2 className="text-sm font-medium">Runs</h2>
-            <ListedOf shown={runs.length} total={runTotal} noun="runs" />
-            {targetRunId && !targetRunShown ? (
-              <div
-                role="status"
-                className="alert alert-info alert-soft my-2 text-sm"
-                data-testid="calibration-run-not-listed"
-              >
-                <Info className="h-4 w-4 shrink-0" aria-hidden="true" />
-                <span className="wrap-anywhere">
-                  {runs.length > 0
-                    ? `Run ${targetRunId} is not among the latest ${runs.length} runs listed here.`
-                    : `Run ${targetRunId} is not listed here.`}{" "}
-                  Its executions stay on the Execution list.
-                </span>
+        <section
+          className={
+            agents.length === 0
+              ? "rounded-box border border-dashed border-base-300/70 bg-base-200/15 px-4 py-2.5"
+              : "overflow-hidden rounded-box border border-base-300/70 bg-base-100"
+          }
+          aria-label="Agent sessions"
+        >
+          {agents.length === 0 ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h2 className="text-xs font-semibold tracking-wide text-base-content/55 uppercase">
+                Agent sessions
+              </h2>
+              <span className="text-xs text-base-content/45">No agent sessions</span>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-2 border-b border-base-300/50 bg-base-200/35 px-4 py-2.5">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-xs font-semibold tracking-wide text-base-content/70 uppercase">
+                    Agent sessions
+                  </h2>
+                  <span className="badge badge-ghost badge-xs tabular-nums">{agentTotal}</span>
+                </div>
+                <ListedOf shown={agents.length} total={agentTotal} noun="agent sessions" />
               </div>
-            ) : null}
-            {runs.length === 0 ? (
-              <EmptyState
-                title="No runs"
-                description="Runs started with this session's ID appear here"
-                emoji="empty"
-              />
-            ) : (
-              <ul className="flex flex-col divide-y divide-base-content/10">
-                {runs.map((run) => (
-                  <CalibrationRunItem
-                    key={run.run_id}
-                    run={run}
-                    executionLink={executionLink}
-                    targeted={run.run_id === targetRunId}
-                    defaultOpen={run.run_id === openRunId}
-                    triage={{
-                      projectId,
-                      username,
-                      agentEnabled,
-                      onChanged: () => void session.refetch(),
-                    }}
-                  />
-                ))}
-              </ul>
-            )}
-          </div>
-        </section>
-
-        <section className="card card-border bg-base-100" aria-label="Agent sessions">
-          <div className="card-body gap-1 p-4">
-            <h2 className="text-sm font-medium">Agent sessions</h2>
-            <ListedOf shown={agents.length} total={agentTotal} noun="agent sessions" />
-            {agents.length === 0 ? (
-              <EmptyState
-                title="No agent sessions"
-                description="Agent sessions created with this session's ID appear here"
-                emoji="robot"
-              />
-            ) : (
-              <ul className="flex flex-col divide-y divide-base-content/10">
+              <ul className="flex flex-col divide-y divide-base-300/50">
                 {agents.map((agent) => (
                   <AgentSessionItem
                     key={agent.session_id}
@@ -646,15 +675,49 @@ export function CalibrationSessionPageContent({
                   />
                 ))}
               </ul>
-            )}
-          </div>
+            </>
+          )}
         </section>
+
         {projectId ? (
-          <CalibrationSessionAuditTimeline
-            calibrationSessionId={calibrationSessionId}
-            projectId={projectId}
-          />
+          <details className="group overflow-hidden rounded-box border border-base-300/70 bg-base-100">
+            <summary className="flex cursor-pointer list-none items-center gap-2 bg-base-200/25 px-4 py-2.5 text-xs hover:bg-base-200/50">
+              <ChevronRight
+                className="size-3.5 shrink-0 text-base-content/50 transition-transform group-open:rotate-90"
+                aria-hidden="true"
+              />
+              <span className="font-semibold tracking-wide text-base-content/70 uppercase">
+                Audit trail
+              </span>
+              <span className="text-base-content/45">Decisions, runs, and agent session steps</span>
+            </summary>
+            <div className="border-t border-base-300/50 p-3">
+              <CalibrationSessionAuditTimeline
+                calibrationSessionId={calibrationSessionId}
+                projectId={projectId}
+              />
+            </div>
+          </details>
         ) : null}
+
+        <footer className="space-y-1 border-t border-base-300/50 pt-3 text-[11px] text-base-content/50">
+          {!isOpen ? (
+            <p className="tabular-nums">
+              Closed{" "}
+              {data.close_origin === "automatic"
+                ? "Automatically, when its work ended"
+                : data.closed_by}{" "}
+              · {formatDateTime(data.closed_at ?? null)}
+              {data.closing_note ? ` — ${data.closing_note}` : ""}
+            </p>
+          ) : null}
+          <p>
+            It grants nothing: runs and agent sessions keep their own approvals.
+            {isAutomatic
+              ? " QDash created it for a run started without a session and closes it when everything in it has ended."
+              : ""}
+          </p>
+        </footer>
       </div>
     </PageContainer>
   );

@@ -16,6 +16,7 @@ from qdash.api.schemas.execution import (
     ExecutionGraphEdge,
     ExecutionGraphNode,
     ExecutionGraphResponse,
+    ExecutionGraphTask,
 )
 from qdash.common.utils.datetime import MAX_ELAPSED_TIME_SECONDS
 from qdash.datamodel.graph_node_id import GraphNodeKey, format_graph_node_id
@@ -119,8 +120,21 @@ def _node(group: _Group, *, include_qids: bool) -> ExecutionGraphNode:
     )
 
 
+def _task_elapsed(row: TaskGraphRow) -> timedelta | None:
+    if row.start_at is None or row.end_at is None:
+        return None
+    span = _utc(row.end_at) - _utc(row.start_at)
+    if 0 <= span.total_seconds() <= MAX_ELAPSED_TIME_SECONDS:
+        return span
+    return None
+
+
 def build_execution_graph(
-    execution_id: str, rows: Sequence[TaskGraphRow], *, include_qids: bool = True
+    execution_id: str,
+    rows: Sequence[TaskGraphRow],
+    *,
+    include_qids: bool = True,
+    include_tasks: bool = False,
 ) -> ExecutionGraphResponse:
     """Aggregate ``rows``, an execution's task results, into one node per planned call.
 
@@ -156,6 +170,24 @@ def build_execution_graph(
             counts[source, target] = counts.get((source, target), 0) + 1
 
     nodes = [_node(group, include_qids=include_qids) for group in groups.values()]
+    tasks = (
+        [
+            ExecutionGraphTask(
+                task_id=row.task_id,
+                node_id=format_graph_node_id(key),
+                name=row.name,
+                qid=row.qid,
+                status=row.status,
+                upstream_id=row.upstream_id or None,
+                warning_count=len(row.warnings),
+                elapsed_time=_task_elapsed(row),
+            )
+            for row, key in keyed
+            if row.task_id
+        ]
+        if include_tasks
+        else []
+    )
     return ExecutionGraphResponse(
         execution_id=execution_id,
         total_tasks=len(rows),
@@ -169,4 +201,5 @@ def build_execution_graph(
             )
             for (source, target), count in counts.items()
         ],
+        tasks=tasks,
     )

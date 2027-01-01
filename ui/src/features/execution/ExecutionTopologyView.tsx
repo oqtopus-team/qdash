@@ -61,6 +61,12 @@ interface ExecutionTopologyViewProps {
   /** Whether the plan is drawn over the results. */
   planShown?: boolean;
   onPlanShownChange?: (shown: boolean) => void;
+  /**
+   * The entity selected on the page, shown when it is on the canvas. Given, the page owns the
+   * selection and is told of every change; absent, the view keeps its own.
+   */
+  selectedTarget?: string | null;
+  onSelectTarget?: (id: string | null) => void;
 }
 
 const NO_QIDS: string[] = [];
@@ -116,14 +122,18 @@ export function ExecutionTopologyView({
   plan = null,
   planShown = false,
   onPlanShownChange,
+  selectedTarget,
+  onSelectTarget,
 }: ExecutionTopologyViewProps) {
   const isCouplingMode = topologyMode === "2q";
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const isControlled = selectedTarget !== undefined;
+  const [ownSelectedId, setOwnSelectedId] = useState<string | null>(null);
   const [detailOpen, setDetailOpen] = useState(false);
   const viewKey = `${executionId}:${topologyMode}:${occurrenceKey}`;
   const [selectionViewKey, setSelectionViewKey] = useState(viewKey);
   const select = (id: string | null) => {
-    setSelectedId(id);
+    setOwnSelectedId(id);
+    onSelectTarget?.(id);
     setDetailOpen(false);
   };
 
@@ -189,12 +199,28 @@ export function ExecutionTopologyView({
   }, [isCouplingMode, couplings, layout, rowById, marks, placed]);
   const itemIds = useMemo(() => new Set(items.map((item) => item.id)), [items]);
 
-  // A selection belongs to the view it was made in and ends when its entity leaves the canvas.
-  // It is cleared, not just hidden, so it cannot reopen by itself when the entity comes back.
-  if (selectionViewKey !== viewKey || (selectedId !== null && !itemIds.has(selectedId))) {
+  // The view's own selection belongs to the view it was made in and ends when its entity leaves
+  // the canvas. It is cleared, not just hidden, so it cannot reopen by itself when the entity
+  // comes back. The page's selection outlives the view: it is shown whenever its entity is drawn.
+  if (
+    !isControlled &&
+    (selectionViewKey !== viewKey || (ownSelectedId !== null && !itemIds.has(ownSelectedId)))
+  ) {
     setSelectionViewKey(viewKey);
     select(null);
   }
+  const resolveTargetId = (target: string | null): string | null => {
+    if (target === null) return null;
+    if (itemIds.has(target)) return target;
+    if (isCouplingMode) {
+      for (const [first, second] of pairsFromCouplingIds([target])) {
+        const canonical = couplingPairKey(first, second);
+        if (itemIds.has(canonical)) return canonical;
+      }
+    }
+    return null;
+  };
+  const selectedId = isControlled ? resolveTargetId(selectedTarget) : ownSelectedId;
 
   // Only the runs of one call are loaded for the canvas; the entity's other tasks follow once it
   // is selected.

@@ -1,5 +1,7 @@
 import { useMemo, useState } from "react";
 
+import { ChevronRight } from "lucide-react";
+
 import { useListExecutions } from "@/client/execution/execution";
 import { useCompareExecutions } from "@/client/provenance/provenance";
 import { ParameterLineageDialog } from "@/features/provenance/ParameterLineageDialog";
@@ -26,6 +28,13 @@ interface TargetChange {
   magnitude: number;
 }
 
+interface ValueSummary {
+  median: number;
+  min: number;
+  max: number;
+  count: number;
+}
+
 /** Every change to one parameter across the chip, so a 100-qubit run reads as ~20 rows. */
 interface ParameterGroup {
   parameterName: string;
@@ -37,6 +46,31 @@ interface ParameterGroup {
   largest: TargetChange | null;
   /** Median absolute relative change over the targets that have one. */
   medianPercent: number | null;
+  /** Summary of numeric values written by this run (or before-values when none were written). */
+  valueSummary: ValueSummary | null;
+}
+
+function compareTargetId(a: string, b: string): number {
+  return a.localeCompare(b, undefined, { numeric: true });
+}
+
+function summarizeValues(values: number[]): ValueSummary | null {
+  if (values.length === 0) return null;
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+  const med = sorted.length % 2 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
+  return {
+    median: med,
+    min: sorted[0],
+    max: sorted[sorted.length - 1],
+    count: sorted.length,
+  };
+}
+
+function formatValueSummary(summary: ValueSummary): string {
+  const med = formatParameterValue(summary.median);
+  if (summary.count === 1 || summary.min === summary.max) return med;
+  return `median ${med} (${formatParameterValue(summary.min)}–${formatParameterValue(summary.max)})`;
 }
 
 function changeText(change: TargetChange): string {
@@ -69,6 +103,7 @@ function groupByParameter(diff: {
       removed: 0,
       largest: null,
       medianPercent: null,
+      valueSummary: null,
     };
     const magnitude =
       kind === "changed" ? Math.abs(row.delta_percent ?? 0) : Number.POSITIVE_INFINITY;
@@ -81,7 +116,9 @@ function groupByParameter(diff: {
   diff.removed_parameters.forEach((row) => add(row, "removed"));
 
   for (const group of groups.values()) {
-    group.targets.sort((a, b) => b.magnitude - a.magnitude);
+    group.targets.sort(
+      (a, b) => b.magnitude - a.magnitude || compareTargetId(a.row.qid, b.row.qid),
+    );
     const changedTargets = group.targets.filter((target) => target.kind === "changed");
     group.largest = changedTargets[0] ?? null;
     group.medianPercent = median(
@@ -90,6 +127,19 @@ function groupByParameter(diff: {
         .filter((percent): percent is number => typeof percent === "number")
         .map(Math.abs),
     );
+    const writtenValues = group.targets
+      .filter((target) => target.kind !== "removed")
+      .map((target) => target.row.value_after)
+      .filter((value): value is number => typeof value === "number" && Number.isFinite(value));
+    const fallbackValues =
+      writtenValues.length > 0
+        ? writtenValues
+        : group.targets
+            .map((target) => target.row.value_before)
+            .filter(
+              (value): value is number => typeof value === "number" && Number.isFinite(value),
+            );
+    group.valueSummary = summarizeValues(fallbackValues);
   }
   return [...groups.values()].sort(
     (a, b) =>
@@ -118,17 +168,30 @@ function ParameterGroupRow({
   const visible = showAll ? group.targets : group.targets.slice(0, VISIBLE_TARGETS);
   return (
     <details className="group rounded-lg border border-base-300">
-      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2 hover:bg-base-200">
+      <summary className="flex cursor-pointer list-none flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 hover:bg-base-200">
+        <ChevronRight
+          className="size-3.5 shrink-0 text-base-content/50 transition-transform group-open:rotate-90"
+          aria-hidden="true"
+        />
         <span className="min-w-40 font-medium">{group.parameterName}</span>
         <span className="text-xs text-base-content/60">{countText(group)}</span>
-        {group.largest && (
-          <span className="ml-auto flex items-center gap-1.5 text-xs">
-            <span className="text-base-content/50">largest</span>
-            <QubitTile qid={group.largest.row.qid} />
-            <span className="font-mono">{changeText(group.largest)}</span>
-            {group.medianPercent !== null && group.changed > 1 && (
-              <span className="text-base-content/50">
-                , median {group.medianPercent.toFixed(2)} %
+        {(group.valueSummary || group.largest) && (
+          <span className="ml-auto flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            {group.valueSummary && (
+              <span className="font-mono text-base-content/80 tabular-nums">
+                {formatValueSummary(group.valueSummary)}
+              </span>
+            )}
+            {group.largest && (
+              <span className="flex items-center gap-1.5">
+                <span className="text-base-content/50">largest</span>
+                <QubitTile qid={group.largest.row.qid} />
+                <span className="font-mono tabular-nums">{changeText(group.largest)}</span>
+                {group.medianPercent !== null && group.changed > 1 && (
+                  <span className="text-base-content/50">
+                    , median {group.medianPercent.toFixed(2)} %
+                  </span>
+                )}
               </span>
             )}
           </span>
@@ -224,8 +287,29 @@ export function ExecutionParameterChanges({
     { query: { enabled: !!previousId } },
   );
   const [target, setTarget] = useState<ProvenanceTarget | null>(null);
+  const [filter, setFilter] = useState("");
   const diff = data?.data;
   const groups = useMemo(() => (diff ? groupByParameter(diff) : []), [diff]);
+  const distinctTargetCount = useMemo(() => {
+    const qids = new Set<string>();
+    for (const group of groups) {
+      for (const entry of group.targets) qids.add(entry.row.qid);
+    }
+    return qids.size;
+  }, [groups]);
+  const filteredGroups = useMemo(() => {
+    const normalized = filter.trim().toLowerCase();
+    if (!normalized) return groups;
+    const targetNeedle = normalized.replace(/^q/, "");
+    return groups.flatMap((group) => {
+      if (group.parameterName.toLowerCase().includes(normalized)) return [group];
+      const matched = group.targets.filter((entry) =>
+        entry.row.qid.toLowerCase().includes(targetNeedle),
+      );
+      if (matched.length === 0) return [];
+      return [{ ...group, targets: matched }];
+    });
+  }, [groups, filter]);
 
   if (isListLoading || (previousId && isLoading)) {
     return <div className="skeleton h-16 w-full" />;
@@ -260,21 +344,38 @@ export function ExecutionParameterChanges({
     );
   }
 
-  const targetCount = groups.reduce((sum, group) => sum + group.targets.length, 0);
+  const entryCount = groups.reduce((sum, group) => sum + group.targets.length, 0);
   return (
     <div className="space-y-3 text-sm">
-      <p className="text-base-content/60">
-        Compared with <span className="font-mono text-base-content">{previousId}</span>:{" "}
-        {groups.length} parameters differ on {targetCount} targets, largest change first.{" "}
-        {diff.removed_parameters.length > 0 &&
-          "A value not written by this run keeps the previous run's version. "}
-        Expand a parameter for its targets and their lineage.
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-base-content/60">
+          Compared with <span className="font-mono text-base-content">{previousId}</span>:{" "}
+          {groups.length} parameters differ across {distinctTargetCount} targets ({entryCount}{" "}
+          entries), largest change first.{" "}
+          {diff.removed_parameters.length > 0 &&
+            "A value not written by this run keeps the previous run's version. "}
+          Expand a parameter for its targets and their lineage.
+        </p>
+        {groups.length > 0 && (
+          <input
+            type="search"
+            className="input input-xs w-56"
+            aria-label="Filter parameters or targets"
+            placeholder="Filter parameter or target..."
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+          />
+        )}
+      </div>
       {groups.length === 0 ? (
         <p className="text-base-content/60">No published value differs from the previous run.</p>
+      ) : filteredGroups.length === 0 ? (
+        <p className="text-base-content/60">
+          No parameter or target matches &ldquo;{filter}&rdquo;.
+        </p>
       ) : (
         <div className="space-y-2">
-          {groups.map((group) => (
+          {filteredGroups.map((group) => (
             <ParameterGroupRow
               key={group.parameterName}
               group={group}

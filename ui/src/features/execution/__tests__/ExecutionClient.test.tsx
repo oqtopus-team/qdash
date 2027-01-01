@@ -9,6 +9,7 @@ import {
   executionDetailSearchSchema,
 } from "@/hooks/url-state/useExecutionDetailUrlState";
 import { setActiveProjectId } from "@/lib/auth/session";
+import { parseSearch } from "@/lib/router/search";
 import type { ListTaskResultsParams } from "@/schemas";
 import { fakeMutate } from "@/test/mutation";
 import { renderAtRoute } from "@/test/router";
@@ -69,6 +70,13 @@ vi.mock("@/client/calibration-session/calibration-session", async (importOrigina
     return { data: answer ? { data: answer } : undefined, isLoading: !answer, isError: false };
   },
 }));
+vi.mock("@/client/chip/chip", () => ({
+  useGetChip: () => ({ data: undefined, isLoading: false, isError: false }),
+}));
+vi.mock("@/hooks/useTopologyConfig", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/hooks/useTopologyConfig")>()),
+  useTopologyConfig: () => null,
+}));
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({ projectId: "lab-a" }),
   useProjectOptional: () => ({ browseProjectId: "lab-a" }),
@@ -92,8 +100,21 @@ vi.mock("@/client/task-result/task-result", async (importOriginal) => ({
     },
   }),
 }));
-type DagProps = { graph: unknown; pollInterval: unknown; planned?: PlannedWorkflow | null };
+type DagProps = {
+  graph: unknown;
+  pollInterval: unknown;
+  planned?: PlannedWorkflow | null;
+  selectedNodeId: string | null;
+  onSelectCall: (nodeId: string | null) => void;
+  selectedTarget: string | null;
+  onSelectTarget: (target: string | null) => void;
+  matrixQuery: string;
+  onMatrixQueryChange: (query: string) => void;
+  failedOnly: boolean;
+  onFailedOnlyChange: (failedOnly: boolean) => void;
+};
 const dagProps = vi.hoisted(() => [] as DagProps[]);
+const lastDag = () => dagProps[dagProps.length - 1];
 vi.mock("../ExecutionDAG", () => ({
   ExecutionDAG: (props: DagProps) => {
     dagProps.push(props);
@@ -113,16 +134,32 @@ vi.mock("@/features/execution/ExecutionTopologyView", () => ({
     occurrenceKey: string;
     tasks: { task_id: string }[];
     plan?: { selected: ReadonlySet<string> } | null;
+    selectedTarget?: string | null;
+    onSelectTarget?: (id: string | null) => void;
   }) => (
-    <output
-      data-testid="topology-occurrence"
-      data-tasks={props.tasks.length}
-      data-plan={props.plan ? [...props.plan.selected].join() : undefined}
-    >
-      {props.occurrenceKey}
-    </output>
+    <>
+      <output
+        data-testid="topology-occurrence"
+        data-tasks={props.tasks.length}
+        data-plan={props.plan ? [...props.plan.selected].join() : undefined}
+        data-target={props.selectedTarget ?? undefined}
+      >
+        {props.occurrenceKey}
+      </output>
+      <button type="button" onClick={() => props.onSelectTarget?.("3")}>
+        Select Q3 on the chip
+      </button>
+    </>
   ),
 }));
+
+/** Opens a tab. The tab lives in the URL, which the router writes after the click returns. */
+async function openTab(name: string) {
+  fireEvent.click(screen.getByRole("tab", { name }));
+  await waitFor(() =>
+    expect(screen.getByRole("tab", { name })).toHaveAttribute("aria-selected", "true"),
+  );
+}
 
 afterEach(() => {
   cleanup();
@@ -171,11 +208,12 @@ describe("ExecutionDetailClient failure investigation", () => {
     execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
     await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
-    // The read-only AI diagnosis panel decides for itself whether to offer a diagnosis.
-    expect(screen.getByTestId("ai-diagnosis-panel").textContent).toBe("completed");
-
     expect(screen.queryByRole("button", { name: "Investigate with AI" })).toBeNull();
     expect(screen.getByRole("button", { name: "Copy link" })).toBeTruthy();
+
+    await openTab("Details");
+    // The read-only AI diagnosis panel decides for itself whether to offer a diagnosis.
+    expect(screen.getByTestId("ai-diagnosis-panel").textContent).toBe("completed");
   });
 });
 
@@ -234,10 +272,14 @@ describe("ExecutionDetailClient task graph", () => {
       new Set(['{"include_tasks":false,"include_run_progress":false}']),
     );
     expect(requests.graph[0]).toEqual({ params: { include_qids: false }, refetchInterval: false });
-    expect(dagProps[dagProps.length - 1]).toEqual({
+    expect(lastDag()).toMatchObject({
       graph: graphOf(tasks),
       pollInterval: false,
       planned: null,
+      selectedNodeId: null,
+      selectedTarget: null,
+      matrixQuery: "",
+      failedOnly: false,
     });
   });
 
@@ -308,7 +350,10 @@ describe("ExecutionDetailClient target plan", () => {
     tasks = [t1("coarse")];
     await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
+    await openTab("Details");
     expect(screen.getByRole("heading", { name: "Target Plan" })).toBeInTheDocument();
+
+    await openTab("Topology");
     expect(await screen.findByTestId("topology-occurrence")).toHaveAttribute("data-plan", "0,1");
   });
 
@@ -317,7 +362,10 @@ describe("ExecutionDetailClient target plan", () => {
     tasks = [t1("coarse")];
     await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
+    await openTab("Details");
     expect(screen.queryByRole("heading", { name: "Target Plan" })).toBeNull();
+
+    await openTab("Topology");
     expect(await screen.findByTestId("topology-occurrence")).not.toHaveAttribute("data-plan");
   });
 });
@@ -333,6 +381,7 @@ describe("ExecutionDetailClient runtime telemetry", () => {
     }));
     await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
     expect(screen.getByText("· 16 active tasks", { selector: ".sr-only" })).toBeTruthy();
+    await openTab("Details");
     expect(screen.getByTestId("runtime-unavailable")).toHaveTextContent(
       "Live batch and worker telemetry is unavailable while this execution runs",
     );
@@ -348,27 +397,24 @@ describe("ExecutionDetailClient runtime telemetry", () => {
       note: { runtime: { batches_executed: 8, worker_ids: ["w-0"] } },
     };
     await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await openTab("Details");
     expect(screen.getByRole("region", { name: "Segment Summary (completed)" })).toBeTruthy();
     expect(screen.queryByTestId("runtime-unavailable")).toBeNull();
   });
 });
 
 describe("ExecutionDetailClient parameter changes", () => {
-  it("starts collapsed and loads the comparison only when the user expands it", async () => {
+  it("loads the comparison only when the user opens the Parameters tab", async () => {
     execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
     await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
-    const heading = screen.getByRole("heading", { name: "Parameter changes" });
-    const details = heading.closest("details")!;
-    expect(details.open).toBe(false);
     expect(screen.queryByText("parameter changes body")).toBeNull();
 
-    fireEvent.click(details.querySelector("summary")!);
-    expect(details.open).toBe(true);
+    await openTab("Parameters");
+    expect(screen.getByRole("heading", { name: "Parameter changes" })).toBeTruthy();
     expect(screen.getByText("parameter changes body")).toBeTruthy();
 
-    fireEvent.click(details.querySelector("summary")!);
-    expect(details.open).toBe(false);
+    await openTab("Flow");
     expect(screen.queryByText("parameter changes body")).toBeNull();
   });
 });
@@ -603,6 +649,7 @@ describe("ExecutionDetailClient calibration session", () => {
       calibration_session: member,
     };
     await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await openTab("Details");
     const note = screen.getByTestId("execution-calibration-notice");
     expect(note.textContent).toContain("Bring up qubits (closed)");
     expect(
@@ -610,6 +657,16 @@ describe("ExecutionDetailClient calibration session", () => {
     ).toBe("/calibration-sessions/cs-1?project=lab-a&from=executions&chip=64Q");
     expect(screen.queryByText("Agent")).toBeNull();
     expect(screen.queryByTestId("reported-origin-badge")).toBeNull();
+  });
+
+  it("hides the run workflow strip when a run has only one segment", async () => {
+    const overview = workflowOverviewFixture();
+    execution = step;
+    calibrationRun.answer = {
+      workflow_overview: { ...overview, segments: overview.segments.slice(0, 1) },
+    };
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    expect(screen.queryByRole("navigation", { name: "Workflow of this run" })).toBeNull();
   });
 
   it("keeps the recorded user and marks a reported agent tool origin as reported", async () => {
@@ -679,6 +736,98 @@ describe("ExecutionDetailClient duration", () => {
   });
 });
 
+describe("ExecutionDetailClient explorer state", () => {
+  const run = (task_id: string, task_name: string, qid: string): TaskFixture => ({
+    task_id,
+    task_name,
+    qid,
+    status: "completed",
+  });
+  const page = () => <ExecutionDetailClient chipId="64Q" executionId="exec-1" />;
+  const lastUrl = (updates: { searchStr: string; history: string }[]) =>
+    updates[updates.length - 1];
+
+  it("opens the tab named in the URL and writes the tab it is switched to, without a history entry", async () => {
+    execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
+    const { urlUpdates } = await render(page(), "tab=parameters");
+    expect(screen.getByRole("tab", { name: "Parameters" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.getByText("parameter changes body")).toBeTruthy();
+
+    await openTab("Details");
+    expect(lastUrl(urlUpdates)).toEqual({ searchStr: "?tab=details", history: "replace" });
+
+    // The first tab is the default, which the URL leaves out.
+    await openTab("Flow");
+    expect(lastUrl(urlUpdates)).toEqual({ searchStr: "", history: "replace" });
+  });
+
+  it("shares the call and target picked on the Flow tab with the Topology tab, and back", async () => {
+    execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
+    tasks = [
+      run("t1-q0", "CheckT1", "0"),
+      run("t1-q1", "CheckT1", "1"),
+      run("rabi", "CheckRabi", "1"),
+    ];
+    const rabiNode = nodeIdOf(tasks[2]);
+    const { urlUpdates } = await render(page());
+
+    act(() => lastDag().onSelectCall(rabiNode));
+    await waitFor(() => expect(lastDag().selectedNodeId).toBe(rabiNode));
+    act(() => lastDag().onSelectTarget("1"));
+    await waitFor(() => expect(lastDag().selectedTarget).toBe("1"));
+    expect(lastUrl(urlUpdates).history).toBe("replace");
+    expect(parseSearch(lastUrl(urlUpdates).searchStr)).toEqual({ call: rabiNode, target: "1" });
+
+    await openTab("Topology");
+    expect(screen.getByLabelText<HTMLInputElement>("Task Name").value).toBe("CheckRabi");
+    expect(await screen.findByTestId("topology-occurrence")).toHaveAttribute("data-target", "1");
+
+    // A qubit picked on the chip and another call come back to the graph.
+    fireEvent.click(screen.getByRole("button", { name: "Select Q3 on the chip" }));
+    await waitFor(() =>
+      expect(screen.getByTestId("topology-occurrence")).toHaveAttribute("data-target", "3"),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Show options" }));
+    fireEvent.click(screen.getByRole("option", { name: "CheckT1" }));
+    await waitFor(() =>
+      expect(parseSearch(lastUrl(urlUpdates).searchStr)).toEqual({
+        tab: "topology",
+        call: nodeIdOf(tasks[0]),
+        target: "3",
+      }),
+    );
+
+    await openTab("Flow");
+    expect(lastDag()).toMatchObject({ selectedNodeId: nodeIdOf(tasks[0]), selectedTarget: "3" });
+  });
+
+  it("opens the Topology tab on couplings when the shared target is a coupling", async () => {
+    execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
+    tasks = [run("t1-q0", "CheckT1", "0"), run("cr", "CheckCrossResonance", "0-1")];
+    await render(page(), "tab=topology&target=0-1");
+
+    expect(screen.getByRole("tab", { name: "Coupling" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByLabelText<HTMLInputElement>("Task Name").value).toBe("CheckCrossResonance");
+    expect(await screen.findByTestId("topology-occurrence")).toHaveAttribute("data-target", "0-1");
+  });
+
+  it("restores the matrix filter from the URL and writes what the graph filters on", async () => {
+    execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
+    tasks = [run("t1-q0", "CheckT1", "0"), run("t1-q1", "CheckT1", "1")];
+    const { urlUpdates } = await render(page(), "q=mux0&failed=1");
+    expect(lastDag()).toMatchObject({ matrixQuery: "mux0", failedOnly: true });
+
+    act(() => lastDag().onMatrixQueryChange("0-7"));
+    await waitFor(() => expect(lastDag().matrixQuery).toBe("0-7"));
+    act(() => lastDag().onFailedOnlyChange(false));
+    await waitFor(() => expect(lastDag().failedOnly).toBe(false));
+    expect(lastUrl(urlUpdates)).toEqual({ searchStr: "?q=0-7", history: "replace" });
+  });
+});
+
 describe("ExecutionDetailClient task topology filter", () => {
   const run = (
     task_id: string,
@@ -690,6 +839,7 @@ describe("ExecutionDetailClient task topology filter", () => {
   async function renderPage() {
     execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
     await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await openTab("Topology");
     return screen.findByTestId("topology-occurrence");
   }
 
@@ -750,6 +900,7 @@ describe("ExecutionDetailClient task topology filter", () => {
     execution = { name: "Daily run", status: "running", chip_id: "64Q", task: [] };
     scrollCard(false);
     await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    await openTab("Topology");
     expect(screen.getByRole("heading", { name: "Task Topology" })).toBeTruthy();
     expect(screen.queryByTestId("topology-occurrence")).toBeNull();
     expect(requests.lists).toEqual([]);

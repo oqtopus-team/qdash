@@ -9,20 +9,30 @@ import {
   ReactFlow,
   useReactFlow,
   type Edge,
+  type FitViewOptions,
   type Node,
 } from "@xyflow/react";
-import { LocateFixed, Lock, LockOpen } from "lucide-react";
+import { Lock, LockOpen } from "lucide-react";
 
 import "@xyflow/react/dist/style.css";
 
+import {
+  DagFocusRunningButton,
+  type DagNavigatorState,
+  DagTaskNavigator,
+} from "./ExecutionDagControls";
 import { EDGE_COLOR, nodeTypes } from "./ExecutionDagNodes";
 
-const FIT_VIEW_OPTIONS = { padding: 0.05, minZoom: 0.1, maxZoom: 1.5 };
+const FIT_VIEW_OPTIONS: FitViewOptions = {
+  padding: { top: "56px", bottom: "60px", left: "32px", right: "32px" },
+  minZoom: 0.1,
+  maxZoom: 1.5,
+};
 /** Matches the sidebar's slide and the canvas margin transition (Tailwind `duration-300`). */
 const PREVIEW_TRANSITION_MS = 300;
 
-/** Running nodes are centered at a readable scale rather than filling the canvas. */
-const FOCUS_VIEW_OPTIONS = { padding: 0.2, minZoom: 0.1, maxZoom: 1, duration: 300 };
+/** Focused nodes zoom in enough to reveal inline thumbnails on 64Q–144Q matrix cards. */
+const FOCUS_VIEW_OPTIONS = { padding: 0.14, minZoom: 0.1, maxZoom: 2.2, duration: 300 };
 
 /** Nodes to bring into view, or null for the whole graph. */
 export interface DagFitRequest {
@@ -47,6 +57,7 @@ export function ExecutionFlowCanvas({
   viewToggle,
   hint,
   legend,
+  navigator = null,
   fitRequest = null,
   openingNodeIds = null,
 }: {
@@ -63,6 +74,8 @@ export function ExecutionFlowCanvas({
   hint: ReactNode;
   /** What the edges mean, shown over the canvas. */
   legend?: ReactNode;
+  /** The bar that steps through the calls, drawn under the graph when there is no legend. */
+  navigator?: DagNavigatorState | null;
   /** A new object brings its nodes into view, once the nodes the user asked for are drawn. */
   fitRequest?: DagFitRequest | null;
   /** The nodes an unlocked canvas opens on; null for the whole graph. */
@@ -139,6 +152,11 @@ export function ExecutionFlowCanvas({
     return () => clearTimeout(timer);
   }, [isPreviewOpen, isLocked, fitView]);
 
+  const focusRunning = () =>
+    void fitView({ ...FOCUS_VIEW_OPTIONS, nodes: runningNodeIds.map((id) => ({ id })) });
+  // The navigator carries the running jump; without it the toolbar does.
+  const showNavigator = navigator !== null && !legend;
+
   return (
     <ReactFlow
       nodes={nodes}
@@ -147,7 +165,8 @@ export function ExecutionFlowCanvas({
       fitView
       className="bg-base-200"
       minZoom={0.1}
-      maxZoom={1.5}
+      // Deep enough to zoom into inline thumbnails even on an unfiltered 1024 qubit matrix card.
+      maxZoom={10}
       zoomOnScroll={!isLocked}
       panOnScroll={false}
       panOnDrag={!isLocked}
@@ -174,6 +193,7 @@ export function ExecutionFlowCanvas({
         showZoom={!isLocked}
         showFitView={!isLocked}
         fitViewOptions={FIT_VIEW_OPTIONS}
+        className="overflow-hidden rounded-field border border-base-300/70 bg-base-100/95 shadow-xs [&>button]:border-base-300/70 [&>button]:bg-transparent [&>button]:text-base-content [&>button]:hover:bg-base-200 [&>button>svg]:fill-current"
       >
         <ControlButton
           onClick={() => {
@@ -194,51 +214,28 @@ export function ExecutionFlowCanvas({
       </Controls>
       <Panel
         position="top-left"
-        className="bg-base-100 p-2 rounded flex flex-wrap items-center gap-2"
+        className="flex flex-wrap items-center gap-2 rounded-field border border-base-300/60 bg-base-100/95 px-2 py-1 shadow-xs backdrop-blur-xs"
       >
         {viewToggle}
-        <div className="text-sm">{hint}</div>
-        {runningNodeIds.length > 0 && (
-          <button
-            type="button"
-            // A locked canvas stays on the fitted view, which already shows every node.
-            disabled={isLocked}
-            onClick={() =>
-              void fitView({ ...FOCUS_VIEW_OPTIONS, nodes: runningNodeIds.map((id) => ({ id })) })
-            }
-            className="btn btn-xs"
-          >
-            <LocateFixed data-icon="inline-start" aria-hidden="true" />
-            Focus running
-          </button>
-        )}
-        {!isLocked && (
-          <button
-            type="button"
-            onClick={() => fitView({ ...FIT_VIEW_OPTIONS, duration: 300 })}
-            className="btn btn-sm btn-ghost"
-            title="Fit to view"
-          >
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              className="h-4 w-4"
-              fill="none"
-              viewBox="0 0 24 24"
-              stroke="currentColor"
-            >
-              <path
-                strokeLinecap="round"
-                strokeLinejoin="round"
-                strokeWidth={2}
-                d="M4 8V4m0 0h4M4 4l5 5m11-1V4m-4 0h4m0 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"
-              />
-            </svg>
-          </button>
+        {hint && <div className="px-1 text-xs text-base-content/70">{hint}</div>}
+        {runningNodeIds.length > 0 && !showNavigator && (
+          // A locked canvas stays on the fitted view, which already shows every node.
+          <DagFocusRunningButton onFocus={focusRunning} disabled={isLocked} />
         )}
       </Panel>
       {legend && (
         <Panel position="bottom-center" className="rounded bg-base-100 px-3 py-2">
           {legend}
+        </Panel>
+      )}
+      {showNavigator && (
+        <Panel position="bottom-center">
+          <DagTaskNavigator
+            {...navigator}
+            hasRunning={runningNodeIds.length > 0}
+            onFocusRunning={focusRunning}
+            isLocked={isLocked}
+          />
         </Panel>
       )}
     </ReactFlow>

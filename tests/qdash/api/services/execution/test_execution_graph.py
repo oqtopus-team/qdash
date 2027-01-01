@@ -203,7 +203,36 @@ def test_an_execution_of_one_task_per_call_is_not_aggregated() -> None:
         "aggregated": False,
         "nodes": [],
         "edges": [],
+        "tasks": [],
     }
+
+
+def test_include_tasks_returns_lightweight_per_task_entries() -> None:
+    rows = [
+        row("rabi-0", "CheckRabi", qid="0", start=0, end=5),
+        row(
+            "t1-0",
+            "CheckT1",
+            qid="0",
+            status="failed",
+            upstream_id="rabi-0",
+            warnings=1,
+            start=5,
+            end=12,
+        ),
+    ]
+
+    without_tasks = build_execution_graph("exec-1", rows)
+    assert without_tasks.tasks == []
+
+    with_tasks = build_execution_graph("exec-1", rows, include_tasks=True)
+    assert [
+        (t.task_id, t.node_id, t.qid, t.status, t.upstream_id, t.warning_count, t.elapsed_time)
+        for t in with_tasks.tasks
+    ] == [
+        ("rabi-0", RABI_ID, "0", "completed", None, 0, timedelta(seconds=5)),
+        ("t1-0", T1_ID, "0", "failed", "rabi-0", 1, timedelta(seconds=7)),
+    ]
 
 
 def _execution(execution_id: str, *, note: dict[str, Any] | None = None) -> None:
@@ -299,6 +328,12 @@ def test_the_service_reads_the_graph_rows_and_accepts_a_flow_run_alias() -> None
         (T1_ID, 3, 3),
     ]
     assert [(e.source, e.target, e.count) for e in graph.edges] == [(RABI_ID, T1_ID, 3)]
+    assert graph.tasks == []
+
+    with_tasks = _service().get_execution_graph(PROJECT_ID, "exec-1", include_tasks=True)
+    assert with_tasks is not None
+    assert len(with_tasks.tasks) == 6
+    assert {t.node_id for t in with_tasks.tasks} == {RABI_ID, T1_ID}
     assert _service().get_execution_graph(PROJECT_ID, "missing") is None
 
 

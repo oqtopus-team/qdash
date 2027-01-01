@@ -69,6 +69,23 @@ describe("readTargetPlans", () => {
     expect(plan).toMatchObject({ planner: null, orderingGroupCount: null, batchHints: null });
   });
 
+  it("sorts selected and excluded targets in numeric order", () => {
+    const [plan] = readTargetPlans({
+      target_plan: {
+        one: {
+          selected_targets: ["10", "2", "1", "100", "0"],
+          excluded: [
+            { target: "12", reason: "dropped" },
+            { target: "3", reason: "dropped" },
+          ],
+        },
+      },
+    });
+
+    expect(plan.selected).toEqual(["0", "1", "2", "10", "100"]);
+    expect(plan.excluded[0].targets).toEqual(["3", "12"]);
+  });
+
   it.each([
     ["no note", null],
     ["a V1 note", { flow_run_id: "run" }],

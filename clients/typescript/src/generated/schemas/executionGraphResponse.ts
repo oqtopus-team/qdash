@@ -7,6 +7,7 @@
  */
 import type { ExecutionGraphEdge } from './executionGraphEdge';
 import type { ExecutionGraphNode } from './executionGraphNode';
+import type { ExecutionGraphTask } from './executionGraphTask';
 
 /**
  * An execution's tasks aggregated into one node per planned call.
@@ -20,4 +21,6 @@ export interface ExecutionGraphResponse {
   aggregated: boolean;
   nodes: ExecutionGraphNode[];
   edges: ExecutionGraphEdge[];
+  /** Lightweight per-task entries when include_tasks is true; empty otherwise. */
+  tasks?: ExecutionGraphTask[];
 }

@@ -34,6 +34,8 @@ export interface CanvasFigureCache {
    * copy, kept until the figure is evicted or needs another size, or the image itself.
    */
   getScaledSource: (image: HTMLImageElement, width: number, height: number) => CanvasImageSource;
+  /** Maximum number of figures held in the cache at once. */
+  readonly maxEntries: number;
   /** Bumped once per animation frame in which figures finished loading. */
   revision: number;
 }
@@ -223,7 +225,7 @@ export function useCanvasFigureCache(maxEntries = DEFAULT_MAX_ENTRIES): CanvasFi
   );
 
   return useMemo(
-    () => ({ beginFrame, endFrame, getImage, getScaledSource, revision }),
-    [beginFrame, endFrame, getImage, getScaledSource, revision],
+    () => ({ beginFrame, endFrame, getImage, getScaledSource, maxEntries, revision }),
+    [beginFrame, endFrame, getImage, getScaledSource, maxEntries, revision],
   );
 }

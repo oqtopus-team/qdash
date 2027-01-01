@@ -171,13 +171,19 @@ class ExecutionService:
         )
 
     def get_execution_graph(
-        self, project_id: str, execution_id: str, *, include_qids: bool = True
+        self,
+        project_id: str,
+        execution_id: str,
+        *,
+        include_qids: bool = True,
+        include_tasks: bool = False,
     ) -> ExecutionGraphResponse | None:
         """The execution's tasks aggregated into one node per planned call, or None if not found.
 
         A Prefect flow-run ID is accepted as an alias, as in :meth:`get_execution`. Only the
         fields the graph aggregates are read, however many tasks the execution ran. Without
-        ``include_qids`` each node only counts and samples its targets.
+        ``include_qids`` each node only counts and samples its targets. With ``include_tasks``
+        each task's lightweight graph entry is included for per-target matrix rendering.
         """
         execution = self._find_execution(project_id, execution_id)
         if execution is None:
@@ -186,7 +192,12 @@ class ExecutionService:
         rows = self._task_results.list_graph_rows_by_execution(
             project_id=project_id, execution_id=execution.execution_id
         )
-        return build_execution_graph(execution.execution_id, rows, include_qids=include_qids)
+        return build_execution_graph(
+            execution.execution_id,
+            rows,
+            include_qids=include_qids,
+            include_tasks=include_tasks,
+        )
 
     def _find_execution(self, project_id: str, execution_id: str) -> ExecutionHistoryRecord | None:
         """The execution with ``execution_id``, or the one a flow run with that ID created."""

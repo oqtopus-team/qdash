@@ -690,11 +690,10 @@ describe("CalibrationSessionPageContent", () => {
       expect(heading.textContent).toBe(objective);
       expect(heading.className).toContain("line-clamp-3");
       expect(heading.className).toContain("wrap-anywhere");
-      const summary = screen.getByRole("region", { name: "Summary" });
-      expect(within(summary).getByText("Objective")).toBeTruthy();
-      expect(within(summary).getByText(/then check coherence/).className).toContain(
-        "whitespace-pre-wrap",
-      );
+      const fullObjective = screen
+        .getAllByText(/then check coherence/)
+        .find((el) => el.tagName === "P");
+      expect(fullObjective?.className).toContain("whitespace-pre-wrap");
     });
 
     it("anchors each run so an execution's breadcrumbs can point at it", async () => {
