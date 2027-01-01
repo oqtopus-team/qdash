@@ -1,3 +1,4 @@
+import { cellFigure } from "./cellFigure";
 import type { CanvasCoupling } from "./chipCanvasCouplings";
 import type { ChipCanvasFrame } from "./ChipCanvasViewport";
 import {
@@ -73,6 +74,24 @@ function drawCouplings(frame: ChipCanvasFrame, state: CouplingTaskDrawState): vo
   const width = cellPx * COUPLING_TASK_HALF_WIDTH * 2;
   const height = cellPx * COUPLING_TASK_HALF_HEIGHT * 2;
   const radius = height * 0.18;
+  let activeFigures = state.figures;
+  if (activeFigures?.maxEntries) {
+    let count = 0;
+    for (const coupling of state.couplings) {
+      const origin = cellOrigin(coupling.row, coupling.col);
+      const x = origin.x + cellPx / 2 - width / 2;
+      const y = origin.y + cellPx / 2 - height / 2;
+      if (x + width < 0 || y + height < 0 || x > viewport.width || y > viewport.height) continue;
+      const task = state.taskOf(coupling.id);
+      if (task && cellFigure(task) !== null) {
+        count += 1;
+        if (count > activeFigures.maxEntries) {
+          activeFigures = undefined;
+          break;
+        }
+      }
+    }
+  }
   for (const coupling of state.couplings) {
     const origin = cellOrigin(coupling.row, coupling.col);
     const x = origin.x + cellPx / 2 - width / 2;
@@ -85,7 +104,7 @@ function drawCouplings(frame: ChipCanvasFrame, state: CouplingTaskDrawState): vo
     const count = state.countOf?.(coupling.id) ?? 1;
     ctx.globalAlpha = unavailable ? 0.35 : 1;
 
-    const figure = loadedTaskFigure(ctx, task, width, height, state.figures);
+    const figure = loadedTaskFigure(ctx, task, width, height, activeFigures);
     if (figure) {
       // Overlays stop growing past readable sizes so a zoomed-in figure stays unobstructed.
       const inset = Math.min(height * 0.05, 4);

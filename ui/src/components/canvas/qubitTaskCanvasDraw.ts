@@ -1,3 +1,4 @@
+import { cellFigure } from "./cellFigure";
 import type { ChipCanvasFrame } from "./ChipCanvasViewport";
 import { canvasFont, drawMuxLabels, drawMuxOutlines, traceRoundedRect } from "./chipCanvasDraw";
 import type { ChipCanvasLayout } from "@/hooks/useChipCanvasLayout";
@@ -41,11 +42,36 @@ export function drawQubitTaskFrame(frame: ChipCanvasFrame, state: QubitTaskDrawS
   state.figures?.endFrame();
 }
 
+function fitsQubitFigureBudget(
+  visible: NonNullable<ChipCanvasFrame["visible"]>,
+  layout: ChipCanvasLayout,
+  taskOf: (qid: string) => ChipTaskRow | null,
+  figures: TaskFigureSource | undefined,
+): boolean {
+  if (!figures?.maxEntries) return true;
+  let count = 0;
+  for (let row = visible.rowStart; row <= visible.rowEnd; row++) {
+    for (let col = visible.colStart; col <= visible.colEnd; col++) {
+      const qid = layout.qidAt[row * layout.cols + col];
+      if (qid === undefined) continue;
+      const task = taskOf(qid);
+      if (task && cellFigure(task) !== null) {
+        count += 1;
+        if (count > figures.maxEntries) return false;
+      }
+    }
+  }
+  return true;
+}
+
 function drawQubits(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
   const { ctx, visible, lod, cellPx, colors, cellOrigin } = frame;
   const { layout, download } = state;
   if (!visible) return;
   const radius = cellPx * 0.14;
+  const activeFigures = fitsQubitFigureBudget(visible, layout, state.taskOf, state.figures)
+    ? state.figures
+    : undefined;
 
   for (let row = visible.rowStart; row <= visible.rowEnd; row++) {
     for (let col = visible.colStart; col <= visible.colEnd; col++) {
@@ -74,7 +100,7 @@ function drawQubits(frame: ChipCanvasFrame, state: QubitTaskDrawState): void {
       const count = qid !== undefined ? (state.countOf?.(qid) ?? 1) : 1;
       const status = taskStatusColors(task.status, colors);
       ctx.globalAlpha = unavailable ? 0.35 : 1;
-      const figure = loadedTaskFigure(ctx, task, cellPx, cellPx, state.figures);
+      const figure = loadedTaskFigure(ctx, task, cellPx, cellPx, activeFigures);
 
       if (figure && qid !== undefined) {
         // Overlays stop growing past readable sizes so a zoomed-in figure stays unobstructed.

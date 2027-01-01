@@ -329,6 +329,23 @@ function ExpandedMatrixDialog({
       if (visible) {
         const radius = cellPx >= 12 ? cellPx * 0.14 : 0;
         const dpr = deviceScale(ctx);
+        let drawFigures = figureScopeKey !== null && cellPx >= FIGURE_MIN_PX;
+        if (drawFigures) {
+          let visibleFigures = 0;
+          for (let row = visible.rowStart; row <= visible.rowEnd && drawFigures; row++) {
+            for (let col = visible.colStart; col <= visible.colEnd; col++) {
+              const slot = row * cols + col;
+              if (slot >= visibleIndices.length) continue;
+              if (cellFigureOf(cells[visibleIndices[slot]]) !== null) {
+                visibleFigures += 1;
+                if (visibleFigures > figures.maxEntries) {
+                  drawFigures = false;
+                  break;
+                }
+              }
+            }
+          }
+        }
         for (let row = visible.rowStart; row <= visible.rowEnd; row++) {
           for (let col = visible.colStart; col <= visible.colEnd; col++) {
             const slot = row * cols + col;
@@ -339,8 +356,7 @@ function ExpandedMatrixDialog({
             const { x, y } = cellOrigin(row, col);
             traceRoundedRect(ctx, x, y, cellPx, cellPx, radius);
 
-            const figure =
-              figureScopeKey !== null && cellPx >= FIGURE_MIN_PX ? cellFigureOf(entry) : null;
+            const figure = drawFigures ? cellFigureOf(entry) : null;
             const image = figure ? figures.getImage(figure, cellPx * dpr, cellPx * dpr) : null;
 
             if (image && entry) {

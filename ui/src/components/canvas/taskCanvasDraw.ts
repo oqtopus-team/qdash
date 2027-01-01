@@ -113,6 +113,12 @@ export interface TaskFigureSource {
    * copy close to that size, or the image itself when it needs none.
    */
   getScaledSource: (image: HTMLImageElement, width: number, height: number) => CanvasImageSource;
+  /**
+   * Maximum number of figures the cache can hold in a single frame. When more visible cells
+   * have figures than this limit, callers skip figure drawing for the whole frame so the view
+   * renders a uniform status heatmap instead of partially populated figures.
+   */
+  readonly maxEntries?: number;
 }
 
 /** Device pixels per unit of the context's coordinates; 1 when the context cannot tell. */
