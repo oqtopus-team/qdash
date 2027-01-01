@@ -89,11 +89,11 @@ export function RunTriagePanel({
   const ownChat = chatId !== null && username === triage?.triggered_by;
   return (
     <div
-      className="flex flex-col gap-2 rounded-box border border-base-300 p-2"
+      className="flex flex-col gap-1.5 border-t border-base-300/60 pt-2"
       data-testid="run-triage"
     >
       <div className="flex flex-wrap items-center gap-2 text-xs">
-        <span className="font-medium">Agent Triage</span>
+        <span className="font-medium text-base-content/75">Agent Triage</span>
         {triage ? (
           <>
             <span className={`badge badge-soft badge-sm ${style.badge}`}>{style.label}</span>
@@ -144,7 +144,7 @@ export function RunTriagePanel({
         </span>
       </div>
       {canStart && !agent.available ? (
-        <p id={reasonId} className="text-xs text-base-content/60">
+        <p id={reasonId} className="text-[11px] text-base-content/50">
           {agent.reason}
         </p>
       ) : null}

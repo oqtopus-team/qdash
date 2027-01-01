@@ -23,6 +23,7 @@ import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { PageFiltersBar } from "@/components/ui/PageFiltersBar";
 import { PageHeader } from "@/components/ui/PageHeader";
+import { ViewSwitch } from "@/components/ui/ViewSwitch";
 import { useCalibrationSessionListUrlState } from "@/hooks/url-state/useCalibrationSessionListUrlState";
 import {
   SESSION_ORIGIN_FILTERS as ORIGIN_FILTERS,
@@ -125,20 +126,13 @@ export function CalibrationSessionListPageContent() {
       <PageFiltersBar className="mb-4 sm:mb-6">
         <PageFiltersBar.Group className="sm:items-center">
           <PageFiltersBar.Item>
-            <div role="tablist" aria-label="Status" className="tabs tabs-box tabs-sm w-fit">
-              {STATUS_FILTERS.map((value) => (
-                <button
-                  key={value}
-                  type="button"
-                  role="tab"
-                  aria-selected={statusFilter === value}
-                  className={`tab ${statusFilter === value ? "tab-active" : ""}`}
-                  onClick={() => setStatus(value)}
-                >
-                  {STATUS_LABELS[value]}
-                </button>
-              ))}
-            </div>
+            <ViewSwitch
+              items={STATUS_FILTERS.map((value) => ({ value, label: STATUS_LABELS[value] }))}
+              value={statusFilter}
+              onValueChange={setStatus}
+              ariaLabel="Status"
+              size="sm"
+            />
           </PageFiltersBar.Item>
           <PageFiltersBar.Item className="sm:w-56">
             <select
@@ -218,7 +212,7 @@ export function CalibrationSessionListPageContent() {
             {items.map((session) => (
               <li
                 key={session.calibration_session_id}
-                className={`rounded-box border border-base-200 bg-base-100 p-3 shadow-sm sm:p-4 ${calibrationSessionBorderStyle(session.status)}`}
+                className={`rounded-box border border-base-300/70 bg-base-100 px-4 py-3 transition-colors hover:border-base-300 ${calibrationSessionBorderStyle(session.status)}`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <AppLink
@@ -231,7 +225,7 @@ export function CalibrationSessionListPageContent() {
                   >
                     {session.objective}
                   </AppLink>
-                  <span className="flex shrink-0 items-center gap-1">
+                  <span className="flex shrink-0 items-center gap-1.5">
                     {session.origin === "automatic" ? (
                       <span
                         className="badge badge-ghost badge-sm"
@@ -243,9 +237,15 @@ export function CalibrationSessionListPageContent() {
                     <CalibrationSessionStatusBadge status={session.status} />
                   </span>
                 </div>
-                <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-base-content/60 sm:mt-1">
-                  <span>{formatDateTime(session.created_at)}</span>
+                <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-base-content/60">
+                  <span className="tabular-nums">{formatDateTime(session.created_at)}</span>
+                  <span aria-hidden="true" className="text-base-content/25">
+                    ·
+                  </span>
                   <ExecutionActor actor={{ username: session.created_by }} />
+                  <span aria-hidden="true" className="text-base-content/25">
+                    ·
+                  </span>
                   <span>Chip {session.chip_id}</span>
                 </div>
               </li>

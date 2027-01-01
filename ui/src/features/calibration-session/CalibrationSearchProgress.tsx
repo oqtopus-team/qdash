@@ -149,9 +149,11 @@ function ConclusionPanel({ recommendation }: { recommendation: CalibrationDecisi
 function LatestRequestedRunPanel({
   latestRun,
   recommendation,
+  standalone = false,
 }: {
   latestRun: CalibrationLatestRequestedRun;
   recommendation: CalibrationDecisionResponse | null | undefined;
+  standalone?: boolean;
 }) {
   const outcome = RUN_OUTCOMES[latestRun.execution_outcome] ?? {
     label: latestRun.execution_outcome,
@@ -162,13 +164,20 @@ function LatestRequestedRunPanel({
     <div
       role="group"
       aria-labelledby="latest-run-heading"
-      className="flex flex-col gap-2 rounded-box border border-base-300 p-3"
+      className={
+        standalone
+          ? "flex flex-col gap-2"
+          : "flex flex-col gap-2 rounded-box border border-base-300/70 bg-base-200/30 p-3"
+      }
     >
       <div className="flex flex-wrap items-center gap-2">
         <h3 id="latest-run-heading" className="text-sm font-medium">
           Latest requested run
         </h3>
-        <span className={`badge badge-sm ${outcome.badge}`}>{outcome.label}</span>
+        <span className={`badge badge-soft badge-sm ${outcome.badge}`}>{outcome.label}</span>
+        <span className="ml-auto text-[11px] text-base-content/50">
+          Hardware state is not tracked
+        </span>
       </div>
       <dl className="grid gap-2 sm:grid-cols-3">
         <Meta label="Candidate">
@@ -181,18 +190,21 @@ function LatestRequestedRunPanel({
             </span>
           ) : null}
         </Meta>
-        <Meta label="Requested">{formatDateTime(latestRun.requested_at)}</Meta>
+        <Meta label="Requested">
+          <span className="tabular-nums">{formatDateTime(latestRun.requested_at)}</span>
+        </Meta>
         <Meta label="Finished">
-          {latestRun.finished_at
-            ? formatDateTime(latestRun.finished_at)
-            : latestRun.execution_outcome === "running"
-              ? "Not finished"
-              : latestRun.execution_outcome === "unknown"
-                ? "Unknown"
-                : "—"}
+          <span className="tabular-nums">
+            {latestRun.finished_at
+              ? formatDateTime(latestRun.finished_at)
+              : latestRun.execution_outcome === "running"
+                ? "Not finished"
+                : latestRun.execution_outcome === "unknown"
+                  ? "Unknown"
+                  : "—"}
+          </span>
         </Meta>
       </dl>
-      <p className="text-xs text-base-content/60">Hardware state is not tracked</p>
     </div>
   );
 }
@@ -218,13 +230,26 @@ export function CalibrationSearchProgress({
 }) {
   if (experiments.length === 0 && !recommendation && !latestRun) return null;
   const columns = measurementColumns(trackedParameters, experiments);
+  const onlyLatestRun =
+    experiments.length === 0 && !recommendation?.conclusion && Boolean(latestRun);
   return (
-    <section className="card card-border bg-base-100" aria-labelledby="experiments-heading">
-      <div className="card-body gap-3 p-4">
-        <h2 id="experiments-heading" className="text-sm font-medium">
-          Experiments
-        </h2>
-        {recommendation?.conclusion || latestRun ? (
+    <section
+      className="rounded-box border border-base-300/70 bg-base-100 p-4"
+      aria-labelledby={onlyLatestRun ? "latest-run-heading" : "experiments-heading"}
+    >
+      <div className="flex flex-col gap-3">
+        {!onlyLatestRun ? (
+          <h2 id="experiments-heading" className="text-sm font-medium">
+            Experiments
+          </h2>
+        ) : null}
+        {onlyLatestRun && latestRun ? (
+          <LatestRequestedRunPanel
+            latestRun={latestRun}
+            recommendation={recommendation}
+            standalone
+          />
+        ) : recommendation?.conclusion || latestRun ? (
           <div className="grid gap-3 lg:grid-cols-2">
             {recommendation?.conclusion ? (
               <ConclusionPanel recommendation={recommendation} />
