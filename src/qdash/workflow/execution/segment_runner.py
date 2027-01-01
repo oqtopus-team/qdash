@@ -2,34 +2,42 @@
 
 :func:`~qdash.workflow.planning.graph.lower_calibration_spec` turns a spec into
 :class:`CalibrationSegment` plans and :class:`BarrierSegment` steps. :func:`run_segments`
-runs them one after another: each calibration segment on the session, under its
-``max_concurrency`` and the caps of its steps (``step_caps``); each barrier on the caller's
-step runtime. A barrier that may have set
-the hardware up (``explicit``, ``hardware_mode``) makes the next batch recreate the
-backend's session; whatever a barrier wrote to the calibration database is read by the next
-segment's own sync before it plans anything.
+runs them one after another: each calibration segment, its filters and ``Barrier`` steps
+included, on the session, under its ``max_concurrency`` and the caps of its steps
+(``step_caps``); each barrier segment on the caller's step runtime. One that set the hardware
+up itself (``hardware_mode``) makes the next batch recreate the backend's session; a
+``Barrier`` step, which only orders ops, never does. Whatever a barrier segment wrote to the
+calibration database is read by the next segment's own sync before it plans anything.
+
+A filter may read steps of an earlier segment: their ops' outcomes are handed to the segment
+it runs in (``CalibrationPlan.external_reads``).
 
 :func:`run_spec` lowers and runs a spec whose steps' targets come from target planners. After
-each barrier (a filter that dropped qubits, a ConfigureAll) it plans every later step again on
-what the run knows now (``replan`` gives the new :class:`PlanningContext`), so a two-qubit
-step after a filter plans its couplings among the qubits that survived. The plan each step
-ran with is recorded in its execution's note under ``target_plan``.
+each barrier segment, and before a segment split off to be planned on what the one before it
+left (``boundary="planning"``), it plans every later step again on what the run knows now: the
+candidates its filters kept and what ``replan`` adds to the :class:`PlanningContext`. So a
+two-qubit step whose planner picks its couplings picks them among the qubits that survived.
+The plan each step ran with is recorded in its execution's note under ``target_plan``. Such a
+split changes only when targets are chosen: an op whose input a failed op of the segment
+before it should have written is skipped all the same.
 
 A calibration segment runs inside the Execution ``execution_factory`` opens for it, which
-closes as the segment ends: completed, or as an error ended it. How the segment ran is
-recorded there under ``runtime``, and any worker process never seen to end before the
-Execution closes.
+closes as the segment ends: completed, or as an error ended it. Once the segment ended, how it
+ran is recorded there under ``runtime`` and what its filters decided under
+``filter_results``, and any worker process never seen to end before the Execution closes.
 """
 
 from __future__ import annotations
 
 import contextlib
 import logging
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
 from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
+from qdash.datamodel.step_record import NOTE_FILTER_RESULTS
 from qdash.plugin_sdk import TargetPlan
+from qdash.workflow.core import OpOutcome
 from qdash.workflow.core.operation import check_limit
 from qdash.workflow.execution.freshness import UnconfirmedWorkerError
 from qdash.workflow.planning.graph import (
@@ -42,10 +50,13 @@ from qdash.workflow.planning.graph import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping, Sequence
+    from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
     from contextlib import AbstractContextManager
 
     from qdash.datamodel.calibration_spec import CalibrationSpec, LogicalWorkflowGraph
+    from qdash.datamodel.step_record import FilterRecord
+    from qdash.workflow.core import CalibrationPlan, GateDecision
+    from qdash.workflow.core.operation import ParamKey
     from qdash.workflow.execution.record.record import ExecutionRecord
     from qdash.workflow.execution.session import ExecutionSession, RunSummary
     from qdash.workflow.planning.graph import BarrierReason, ExecutionSegment, PlanningContext
@@ -76,9 +87,6 @@ _KEEP_RESERVATION: Final = (
 
 logger = logging.getLogger(__name__)
 
-# Barriers that may leave the hardware set up otherwise than the session holds it.
-_HARDWARE_BARRIERS: frozenset[str] = frozenset({"explicit", "hardware_mode"})
-
 
 @dataclass(frozen=True)
 class SegmentOutcome:
@@ -92,6 +100,18 @@ class SegmentOutcome:
     barrier_reason: BarrierReason | None = None
     barrier_result: Any = None
 
+    @property
+    def excluded_ops(self) -> Mapping[str, GateDecision]:
+        """The ops its filters left out (see :class:`RunSummary`)."""
+        nothing: dict[str, GateDecision] = {}
+        return nothing if self.summary is None else self.summary.excluded_ops
+
+    @property
+    def filter_results(self) -> Mapping[str, FilterRecord]:
+        """What each of its filters decided, by step key, in step order."""
+        nothing: dict[str, FilterRecord] = {}
+        return nothing if self.summary is None else self.summary.filter_results
+
 
 @dataclass(frozen=True)
 class SegmentRunResult:
@@ -101,7 +121,8 @@ class SegmentRunResult:
 
     @property
     def failed_segments(self) -> tuple[str, ...]:
-        """Calibration segments in which some op did not succeed or never ran."""
+        """Calibration segments in which some op no filter excluded did not succeed or
+        never ran."""
         return tuple(
             outcome.segment_id
             for outcome in self.outcomes
@@ -110,7 +131,7 @@ class SegmentRunResult:
 
     @property
     def ok(self) -> bool:
-        """Whether every op of every calibration segment succeeded."""
+        """Whether every op no filter excluded succeeded."""
         return not self.failed_segments
 
 
@@ -127,6 +148,7 @@ def run_segments(
     *,
     execution_factory: Callable[[CalibrationSegment], AbstractContextManager[ExecutionRecord]],
     barrier_runner: Callable[[BarrierSegment], Any] | None = None,
+    barrier_outcomes: Callable[[CalibrationPlan], Mapping[str, OpOutcome]] | None = None,
     on_segment_complete: Callable[[ExecutionSegment, SegmentOutcome], None] | None = None,
     plan_digest: str | None = None,
 ) -> SegmentRunResult:
@@ -136,8 +158,11 @@ def run_segments(
     ``execution_factory`` opens for it, which stays open until ``on_segment_complete``
     returned, at most ``max_concurrency`` ops at once and, for each
     step its ``step_caps`` name, at most that step's cap of its ops. A barrier runs
-    on ``barrier_runner``; after an ``explicit`` or ``hardware_mode`` one, even one that
-    raised, the session's next batch recreates the backend's session. Nothing runs, and no
+    on ``barrier_runner``; after a ``hardware_mode`` one, even one that
+    raised, the session's next batch recreates the backend's session. A filter that reads a
+    step of an earlier segment gets how its ops ended; for the steps a barrier segment ran,
+    ``barrier_outcomes(plan)`` says so, by op ID (an op in neither never ran on its target).
+    Nothing runs, and no
     barrier sets the hardware up, while workers of an interrupted run may still be
     measuring. A segment whose ops failed or never ran does not stop the next one (its
     outcome says so); an exception does, and no later segment runs. ``plan_digest`` is
@@ -157,7 +182,8 @@ def run_segments(
     for segment in segments:
         if isinstance(segment, CalibrationSegment):
             with _segment_execution(segment, session, execution_factory) as record:
-                outcome = _run_calibration(segment, session, record, plan_digest)
+                prior = _prior_outcomes(segment.plan, outcomes, barrier_outcomes)
+                outcome = _run_calibration(segment, session, record, plan_digest, prior)
                 _completed(outcomes, segment, outcome, on_segment_complete)
         else:
             outcome = _run_barrier(segment, session, barrier_runner)
@@ -197,14 +223,57 @@ def _segment_execution(
             raise
 
 
+def _prior_outcomes(
+    plan: CalibrationPlan,
+    outcomes: Iterable[SegmentOutcome],
+    barrier_outcomes: Callable[[CalibrationPlan], Mapping[str, OpOutcome]] | None,
+) -> dict[str, OpOutcome]:
+    """How the ops ``plan``'s filters read from earlier segments ended, and what they
+    measured: those of ``outcomes``, and of the steps barrier segments ran."""
+    reads = frozenset(plan.external_reads)
+    if not reads:
+        return {}
+    found = dict(barrier_outcomes(plan)) if barrier_outcomes is not None else {}
+    for outcome in outcomes:
+        for op in outcome.summary.op_results if outcome.summary is not None else ():
+            if op.op_id in reads:
+                succeeded = op.status == "succeeded"
+                found[op.op_id] = OpOutcome(
+                    "succeeded" if succeeded else "failed", outputs=op.output
+                )
+    return {op_id: outcome for op_id, outcome in found.items() if op_id in reads}
+
+
+def _failed_inputs(
+    plan: CalibrationPlan, summary: RunSummary, before: Iterable[ParamKey]
+) -> frozenset[ParamKey]:
+    """The parameters whose last writer, in ``plan`` or (``before``) ahead of it, did not
+    succeed, though its readers needed it to."""
+    status = {op.op_id: op.status for op in summary.op_results}
+    failed = set(before)
+    for op in plan.ops:
+        if op.is_barrier or op.op_id in summary.excluded_ops:
+            continue
+        ended = status[op.op_id]
+        if ended == "succeeded" or (
+            ended in ("failed", "ambiguous") and op.on_failure == "continue"
+        ):
+            failed -= op.writes
+        else:
+            failed |= op.writes
+    return frozenset(failed)
+
+
 def _run_calibration(
     segment: CalibrationSegment,
     session: ExecutionSession,
     record: ExecutionRecord,
     plan_digest: str | None,
+    prior_outcomes: Mapping[str, OpOutcome],
+    failed_inputs: Collection[ParamKey] = (),
 ) -> SegmentOutcome:
     """Run a calibration segment's plan on ``session``, in ``record``, under its
-    ``max_concurrency`` and step caps, and note how it ran.
+    ``max_concurrency`` and step caps, and note how it ran and what its filters decided.
 
     Raises:
         UnconfirmedWorkerError: A worker process was never seen to end; it names each
@@ -216,15 +285,23 @@ def _run_calibration(
         max_concurrency=segment.max_concurrency,
         plan_digest=plan_digest,
         step_caps=segment.step_caps,
+        prior_outcomes=prior_outcomes,
+        failed_inputs=failed_inputs,
     )
     held = session.unconfirmed_worker_details()
     if held:
         raise UnconfirmedWorkerError(held, action=_KEEP_RESERVATION)
-    try:
-        record.update_note(NOTE_RUNTIME_KEY, summary.runtime_note())
-    except Exception:
-        # The note only describes the run: failing to save it never fails the segment.
-        logger.exception("The runtime note of %s was not saved", record.execution_id)
+    notes: dict[str, Any] = {NOTE_RUNTIME_KEY: summary.runtime_note()}
+    if summary.filter_results:
+        notes[NOTE_FILTER_RESULTS] = {
+            key: result.model_dump(mode="json") for key, result in summary.filter_results.items()
+        }
+    for key, note in notes.items():
+        try:
+            record.update_note(key, note)
+        except Exception:
+            # The note only describes the run: failing to save it never fails the segment.
+            logger.exception("The %s note of %s was not saved", key, record.execution_id)
     steps = tuple(node.key for node in segment.steps)
     return SegmentOutcome(segment.segment_id, "calibration", steps, summary=summary)
 
@@ -264,7 +341,8 @@ def run_spec(
     execution_factory: Callable[[CalibrationSegment], AbstractContextManager[ExecutionRecord]],
     step_targets: Mapping[str, Sequence[str]] | None = None,
     barrier_runner: Callable[[BarrierSegment], Any] | None = None,
-    replan: Callable[[BarrierSegment, Any, PlanningContext], PlanningContext] | None = None,
+    barrier_outcomes: Callable[[CalibrationPlan], Mapping[str, OpOutcome]] | None = None,
+    replan: Callable[[PlanningContext], PlanningContext] | None = None,
     on_segment_complete: Callable[[ExecutionSegment, SegmentOutcome], None] | None = None,
     plan_digest: str | None = None,
     retarget: Callable[[BarrierSegment, Any], Mapping[str, Sequence[str] | TargetPlan]]
@@ -272,21 +350,24 @@ def run_spec(
     graph: LogicalWorkflowGraph | None = None,
 ) -> SpecRunResult:
     """Lower ``spec`` with its steps' target plans and run it on ``session``, planning again
-    after every barrier.
+    after every barrier segment and at every planning boundary.
 
     Each scheduled step runs the targets its planner selects for ``planning`` (see
     :func:`~qdash.workflow.planning.graph.plan_spec_targets`); ``step_targets`` are the
     targets a step is given, by step key. A calibration segment runs as
     :func:`run_segments` runs it; before it runs, the plan of each of its steps is written to
     its execution's note under :data:`TARGET_PLAN_NOTE_KEY`, and from then on the step keeps
-    that plan. After a barrier, ``replan(barrier, its result, planning)`` gives what the run
-    knows now (the candidates a filter kept, the calibration it read again; ``None``: the
-    same context), and every later step is planned and lowered again on it: a two-qubit step
-    plans couplings only among the qubits that survived, and one with ``targets_from`` runs
-    its source's committed plan less the couplings a filter dropped. A step not yet run whose
-    manual rounds name a qubit a filter dropped is refused before it measures.
-    ``plan_digest`` is recorded with each op's planned call on its task result. After a
-    barrier, ``retarget(barrier, its result)`` may give later steps new targets by step key;
+    that plan. The candidates are those the filters of the segments so far kept. After a
+    barrier segment, and before a segment split off to be planned on what the one before it
+    left, ``replan(planning)`` adds what else the run knows now (the calibration it read
+    again; ``None``: nothing), and every later step is planned and lowered again on it: a
+    two-qubit step plans couplings only among the qubits that survived, and one with
+    ``targets_from`` runs its source's committed plan less the couplings a filter dropped. A
+    step of such a segment whose manual rounds name a qubit a filter dropped is refused
+    before it measures; in the filter's own segment that qubit is left out instead.
+    ``plan_digest`` is recorded with each op's planned call on its task result, and
+    ``barrier_outcomes`` is as in :func:`run_segments`. After a
+    barrier segment, ``retarget(barrier, its result)`` may give later steps new targets by step key;
     a step it names takes them from then on. A :class:`~qdash.plugin_sdk.TargetPlan` in
     place of targets (a CR schedule's groups a barrier made, say) replaces the step's
     planner: its ordering groups run one after another, less the couplings on qubits a
@@ -333,13 +414,29 @@ def run_spec(
         return lowered, plans
 
     current = planning
+
+    def plan_again() -> tuple[tuple[ExecutionSegment, ...], dict[str, TargetPlan]]:
+        nonlocal current, resolved_graph
+        if replan is not None:
+            current = replan(current)
+        resolved_graph = resolve_logical_graph(spec, resolved_graph)
+        replanned, new_plans = lower(current, resolved_graph)
+        _check_same_segments(segments, replanned)
+        return replanned, new_plans
+
     segments, plans = lower(current, resolved_graph)
     _check_runnable(segments, barrier_runner)
     session.ensure_idle()
     outcomes: list[SegmentOutcome] = []
+    failed_inputs: frozenset[ParamKey] = frozenset()
     index = 0
     while index < len(segments):
         segment = segments[index]
+        if isinstance(segment, CalibrationSegment) and segment.boundary == "planning":
+            segments, plans = plan_again()
+            segment = segments[index]
+        else:
+            failed_inputs = frozenset()
         if isinstance(segment, CalibrationSegment):
             chosen = {node.key: plans[node.key] for node in segment.steps if node.key in plans}
             with _segment_execution(segment, session, execution_factory) as record:
@@ -349,8 +446,17 @@ def run_spec(
                         {key: target_plan_summary(plan) for key, plan in chosen.items()},
                     )
                 committed.update(chosen)
-                outcome = _run_calibration(segment, session, record, plan_digest)
+                prior = _prior_outcomes(segment.plan, outcomes, barrier_outcomes)
+                outcome = _run_calibration(
+                    segment, session, record, plan_digest, prior, failed_inputs
+                )
+                if outcome.summary is not None:
+                    failed_inputs = _failed_inputs(segment.plan, outcome.summary, failed_inputs)
                 ran.update(outcome.step_ids)
+                if outcome.filter_results:
+                    # Each filter decided on what the ones before it kept.
+                    last = list(outcome.filter_results.values())[-1]
+                    current = replace(current, candidate_qids=frozenset(last.eligible_qids))
                 _completed(outcomes, segment, outcome, on_segment_complete)
         else:
             outcome = _run_barrier(segment, session, barrier_runner)
@@ -365,14 +471,7 @@ def run_spec(
                     else:
                         given[key] = tuple(found)
                         assigned.pop(key, None)
-            if replan is not None:
-                current = replan(segment, outcome.barrier_result, current)
-                resolved_graph = spec.logical_graph()
-            else:
-                resolved_graph = resolve_logical_graph(spec, resolved_graph)
-            replanned, plans = lower(current, resolved_graph)
-            _check_same_segments(segments, replanned)
-            segments = replanned
+            segments, plans = plan_again()
             _completed(outcomes, segment, outcome, on_segment_complete)
         index += 1
     return SpecRunResult(tuple(outcomes), target_plans=dict(committed))
@@ -408,7 +507,7 @@ def _run_barrier(
     try:
         result = barrier_runner(segment)
     finally:
-        if segment.reason in _HARDWARE_BARRIERS:
+        if segment.reason == "hardware_mode":
             session.invalidate_hardware_session()
     key = segment.node.key
     return SegmentOutcome(

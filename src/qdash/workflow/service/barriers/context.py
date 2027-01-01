@@ -13,7 +13,7 @@ class StepContext:
     """Context shared between steps in a calibration run.
 
     This context is passed through all steps and accumulates typed results.
-    Filter steps modify `candidate_qids` to affect subsequent steps.
+    What a segment's filters decided narrows `candidate_qids` for the steps after it.
 
     Attributes:
         filters: List of filter results applied
@@ -36,7 +36,7 @@ class StepContext:
     step_results: dict[str, OneQubitResult | TwoQubitResult] = field(default_factory=dict)
 
     def get_latest_one_qubit_result(self) -> OneQubitResult | None:
-        """The result of the latest OneQubit or BringUp step; a filter without step reads it."""
+        """The result of the latest OneQubit or BringUp step, or None if none has run."""
         return next(
             (
                 result

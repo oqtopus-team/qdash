@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from "@testing-library/react"
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { FlowExecutionPlanState } from "@/hooks/useFlowExecutionPlan";
+import { expectNoA11yViolations } from "@/test/a11y";
 
 import { FlowExecutionPreview } from "../FlowExecutionPreview";
 
@@ -10,7 +11,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const state: FlowExecutionPlanState = {
+const state: Extract<FlowExecutionPlanState, { status: "ready" }> = {
   status: "ready",
   plan: {
     flow_name: "f",
@@ -65,6 +66,46 @@ describe("FlowExecutionPreview", () => {
     expect(screen.getByText(/Checked when the run starts instead/)).toBeInTheDocument();
     expect(screen.getByText(/does not promise\s+simultaneous measurements/)).toBeInTheDocument();
     expect(screen.queryByText(/Prefect/)).not.toBeInTheDocument();
+  });
+
+  it("marks where a planner waits for every target, and not where the pairs are known", async () => {
+    const [run] = state.plan.runs!;
+    const pairs = run.steps[1];
+    const planned = (fields: Partial<typeof pairs>) => {
+      const runs = [{ ...run, steps: [run.steps[0], { ...pairs, ...fields }] }];
+      return <FlowExecutionPreview state={{ status: "ready", plan: { ...state.plan, runs } }} />;
+    };
+    const { container, rerender } = render(planned({ scheduler: "identity", boundary: null }));
+    expect(screen.getByText("identity")).toBeInTheDocument();
+    expect(screen.queryByText("Planning boundary")).not.toBeInTheDocument();
+
+    rerender(planned({ scheduler: "qubex-cr", boundary: "planning" }));
+    expect(screen.getByText("qubex-cr")).toBeInTheDocument();
+    const boundary = screen.getByText("Planning boundary").closest("li")!;
+    expect(boundary).toHaveTextContent("while the pairs of two_qubit_calibration are chosen");
+    expect(boundary.nextElementSibling).toHaveTextContent("2. two_qubit_calibration");
+    await expectNoA11yViolations(container);
+  });
+
+  it("draws a Barrier as a line between steps, with what waits there", async () => {
+    const [run] = state.plan.runs!;
+    const barrier = {
+      index: 3,
+      type: "Barrier",
+      name: "barrier",
+      scope: "none",
+      schedule: "none",
+      tasks: null,
+      summary: "Every target finishes the steps above first.",
+    } as const;
+    const runs = [{ ...run, steps: [...run.steps, barrier] }];
+    const { container } = render(
+      <FlowExecutionPreview state={{ status: "ready", plan: { ...state.plan, runs } }} />,
+    );
+    const divider = screen.getByText("3. barrier").closest("li")!;
+    expect(divider.querySelector(".divider")).toBeTruthy();
+    expect(divider).toHaveTextContent("Every target finishes the steps above first.");
+    await expectNoA11yViolations(container);
   });
 
   it("plays the round order only on request and without durations", () => {

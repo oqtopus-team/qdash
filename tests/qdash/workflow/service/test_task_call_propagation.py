@@ -25,7 +25,6 @@ from qdash.workflow.execution.barriers import parallel_tasks
 from qdash.workflow.execution.runner import DistributedRun
 from qdash.workflow.service.barriers import (
     BringUp,
-    FilterByStatus,
     OneQubit,
     StepContext,
 )
@@ -641,7 +640,7 @@ def test_stage_runner_batch_carries_measurement_only_calls(
     assert parent.parameters["spec_measure"]["update_calibration_parameters"] is False
 
 
-def test_pipeline_filter_reads_the_custom_step_call(
+def test_each_call_of_a_hardware_step_keeps_its_own_successes(
     recorder: SimpleNamespace, monkeypatch: Any
 ) -> None:
     _schedule(monkeypatch)
@@ -655,12 +654,7 @@ def test_pipeline_filter_reads_the_custom_step_call(
         continue_on_failure=True,
     )
     ctx = step.execute(session, CalibrationSpecTargets(mux_ids=[0]), ctx)
-    ctx = FilterByStatus(step="ramsey", call_id="ramsey_fine").execute(
-        session, CalibrationSpecTargets(qids=["0", "1"]), ctx
-    )
-    assert ctx.candidate_qids == ["0"]
-    ctx.candidate_qids = ["0", "1"]
-    ctx = FilterByStatus(step="ramsey", call_id="ramsey_coarse").execute(
-        session, CalibrationSpecTargets(qids=["0", "1"]), ctx
-    )
-    assert ctx.candidate_qids == ["0", "1"]
+    result = ctx.get_step_result("ramsey")
+    assert isinstance(result, OneQubitResult)
+    assert result.call_succeeded_qids("ramsey_fine") == ["0", "4", "5"]
+    assert result.call_succeeded_qids("ramsey_coarse") == ["0", "1", "4", "5"]

@@ -263,7 +263,7 @@ def test_resolving_targets_never_builds_a_schedule(
 def _mux_spec(mux_ids: list[int]) -> CalibrationSpec:
     return CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"mux_ids": mux_ids},
             "steps": [{"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "CheckFreq"}]}],
         }

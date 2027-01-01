@@ -76,7 +76,7 @@ function session(
 }
 
 const spec = {
-  spec_version: 3,
+  spec_version: 4,
   targets: qubitTargets(["0"]),
   steps: [oneQubit({ tasks: [{ name: "CheckT1" }] })],
 };
@@ -776,7 +776,7 @@ describe("wire serialization", () => {
     });
     await qdash.calibrationRuns.validate(
       {
-        spec_version: 3,
+        spec_version: 4,
         targets: { mux_ids: [1], exclude_qids: ["5"] },
         steps: [step, { type: "FilterByStatus" }],
       },
@@ -785,7 +785,7 @@ describe("wire serialization", () => {
     expect(JSON.parse(seen[0]!.body)).toEqual({
       chip_id: "C",
       spec: {
-        spec_version: 3,
+        spec_version: 4,
         targets: { mux_ids: [1], exclude_qids: ["5"] },
         steps: [
           {

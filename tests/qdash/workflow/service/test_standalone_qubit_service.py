@@ -395,7 +395,7 @@ def test_pipeline_plan_reserves_the_chip_for_standalone_targets() -> None:
 
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": ["6"]},
             "steps": [{"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}],
         }

@@ -40,6 +40,7 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
+from qdash.datamodel.step_record import ExcludedTarget, FilterRecord
 from qdash.datamodel.task import CalibDataModel
 from qdash.plugin_sdk import BatchCapability, TaskResultProvider
 from qdash.workflow.calibtasks import backend_tasks
@@ -89,7 +90,7 @@ from qdash.workflow.execution.worker_pool import WorkerPool
 from qdash.workflow.planning import device_from_backend
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
     from concurrent.futures import Executor, Future
 
     from qdash.datamodel.execution import ExecutionModel
@@ -99,6 +100,7 @@ if TYPE_CHECKING:
         CalibrationPlan,
         CrosstalkRule,
         Device,
+        GateDecision,
         Policy,
         TaskRun,
     )
@@ -213,7 +215,9 @@ class SessionOpResult:
 class RunSummary:
     """What one :meth:`ExecutionSession.run` did. ``worker_runs`` lists, for a session
     with a ``batch_executor``, the worker process of each batch; ``op_results`` how each op
-    of the plan ended, in plan order."""
+    of the plan ended, in plan order. ``excluded_ops`` are the ops a filter left out, with its
+    decision: they are ``skipped``, but no failure (an op skipped after a failure is in
+    ``failed_ops``). ``filter_results`` is what each filter decided, by step key."""
 
     status_counts: Mapping[str, int]
     failed_ops: tuple[str, ...]
@@ -228,6 +232,8 @@ class RunSummary:
     """The most batches that executed at the same moment."""
     task_runs: int = 0
     """The batches run as a Prefect task run of their own (none outside a flow run)."""
+    excluded_ops: Mapping[str, GateDecision] = field(default_factory=dict)
+    filter_results: Mapping[str, FilterRecord] = field(default_factory=dict)
 
     @property
     def worker_ids(self) -> tuple[str, ...]:
@@ -253,14 +259,16 @@ class RunSummary:
             "worker_ids": list(self.worker_ids),
             "task_runs": self.task_runs,
             "status_counts": dict(self.status_counts),
+            "excluded_ops": len(self.excluded_ops),
             "quarantined_resources": list(self.quarantined_resources),
         }
 
     @property
     def ok(self) -> bool:
-        """Whether every op succeeded: none failed, and none was left unrun (an op whose
-        resources were quarantined, say, stays ready)."""
-        return not self.failed_ops and all(status == "succeeded" for status in self.status_counts)
+        """Whether every op no filter excluded succeeded: none failed, and none was left
+        unrun (an op whose resources were quarantined, say, stays ready)."""
+        others = sum(n for status, n in self.status_counts.items() if status != "succeeded")
+        return not self.failed_ops and others == len(self.excluded_ops)
 
 
 class ExecutionSession:
@@ -621,6 +629,8 @@ class ExecutionSession:
         max_concurrency: int | None = None,
         plan_digest: str | None = None,
         step_caps: Mapping[str, int] | None = None,
+        prior_outcomes: Mapping[str, OpOutcome] | None = None,
+        failed_inputs: Collection[ParamKey] = (),
     ) -> RunSummary:
         """Run ``plan`` and persist it on ``execution_record`` through V1's task runner.
 
@@ -630,6 +640,10 @@ class ExecutionSession:
         ``max_parallel_ops``), while the step shares the plan with the others. Each
         op's task result records the planned call it ran (its step, call, and
         ``plan_digest``, the version of the plan it belongs to), as V1's step runner does.
+        ``prior_outcomes`` are how the ops of earlier plans that ``plan``'s filters read ended
+        (see ``CalibrationPlan.external_reads``), and ``failed_inputs`` the parameters those
+        plans should have written but did not, whose readers are skipped. A plan may have no
+        op to run, only filters to decide.
 
         Raises:
             ValueError: The plan cannot run (see :func:`validate_plan`), or the execution is
@@ -681,17 +695,25 @@ class ExecutionSession:
 
         backend.bind_calibration_data_provider(provider)
         try:
-            scheduler.submit(plan.ops, self.now())
+            scheduler.submit(
+                plan.ops,
+                self.now(),
+                gates=plan.gates,
+                prior_outcomes=prior_outcomes,
+                failed_inputs=failed_inputs,
+            )
             driver.drive()
         finally:
             self.quarantined = set(scheduler.tracker.quarantined)
+            excluded = scheduler.excluded_ops
             for op_id in scheduler.drain_unsuccessful():
-                driver.errors.setdefault(op_id, scheduler.failure_reason(op_id))
+                if op_id not in excluded:
+                    driver.errors.setdefault(op_id, scheduler.failure_reason(op_id))
             # Before anything settles: a batch left running in a worker process is held
             # until it is seen to end, so a run leaving now never leaves it unguarded.
             driver.hold_interrupted_workers()
             self._restore_when_finished(driver.abandoned, driver.settle, restore)
-        return driver.summary()
+        return driver.summary(plan)
 
 
 # --- One run ---------------------------------------------------------------------
@@ -1555,7 +1577,10 @@ class _Driver:
                 message = result.message if result is not None and result.message else fallback
                 outcomes[op.op_id] = OpOutcome("failed", error=message)
                 continue
-            outcomes[op.op_id] = _published(op, result, session.last_units)
+            _, measured = done.outputs.get(op.sites[0], ("", {}))
+            outcomes[op.op_id] = replace(
+                _published(op, result, session.last_units), outputs=measured
+            )
         scheduler.complete_batch(batch.batch_id, outcomes, now)
         failed = False
         for op in batch.ops:
@@ -1716,12 +1741,15 @@ class _Driver:
             updated.note.get(QUARANTINE_NOTE_KEY)
         )
 
-    def summary(self) -> RunSummary:
+    def summary(self, plan: CalibrationPlan) -> RunSummary:
         scheduler = self.scheduler
+        excluded = scheduler.excluded_ops
         return RunSummary(
             status_counts=scheduler.counts(),
             failed_ops=tuple(
-                op.op_id for op in scheduler.ops() if scheduler.status(op.op_id) in UNSUCCESSFUL
+                op.op_id
+                for op in scheduler.ops()
+                if scheduler.status(op.op_id) in UNSUCCESSFUL and op.op_id not in excluded
             ),
             errors=dict(self.errors),
             quarantined_resources=tuple(sorted(scheduler.tracker.quarantined)),
@@ -1732,6 +1760,8 @@ class _Driver:
             op_results=tuple(self._op_result(op) for op in scheduler.ops() if not op.is_barrier),
             peak_active=self.observer.peak_active,
             task_runs=self.observer.task_runs,
+            excluded_ops=excluded,
+            filter_results=_filter_results(plan, scheduler.gate_decisions()),
         )
 
     def _op_result(self, op: TaskRun) -> SessionOpResult:
@@ -1751,6 +1781,35 @@ class _Driver:
             if succeeded
             else self.errors.get(op.op_id) or scheduler.failure_reason(op.op_id),
         )
+
+
+def _filter_results(
+    plan: CalibrationPlan, decisions: Mapping[str, GateDecision]
+) -> dict[str, FilterRecord]:
+    """What each filter of ``plan`` decided on the targets the filters before it kept."""
+    by_target = {(d.filter_id, d.target): d for d in decisions.values()}
+    records: dict[str, FilterRecord] = {}
+    kept: list[str] | None = None
+    for planned in plan.filters:
+        targets = list(planned.targets) if kept is None else kept
+        decided = [by_target[planned.filter_id, target] for target in targets]
+        kept = [d.target for d in decided if d.state == "eligible"]
+        records[planned.filter_id] = FilterRecord(
+            condition=planned.kind,
+            source_step=planned.source_step,
+            source_call_id=planned.source_call_id,
+            metric=planned.metric,
+            threshold=planned.threshold,
+            input_qids=targets,
+            eligible_qids=kept,
+            excluded=[
+                ExcludedTarget(target=d.target, reason=d.reason)
+                for d in decided
+                if d.state == "excluded"
+            ],
+            pending_qids=[d.target for d in decided if d.state == "pending"],
+        )
+    return records
 
 
 def _published(op: TaskRun, result: OpResult, units: Mapping[ParamKey, Any]) -> OpOutcome:

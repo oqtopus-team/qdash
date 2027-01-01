@@ -148,7 +148,7 @@ def _run_spec(targets: dict[str, Any], step: dict[str, Any]) -> Any:
     from qdash.datamodel.calibration_spec import CalibrationSpec
     from qdash.workflow.service.spec_runner import run_spec_steps
 
-    spec = CalibrationSpec.model_validate({"spec_version": 3, "targets": targets, "steps": [step]})
+    spec = CalibrationSpec.model_validate({"spec_version": 4, "targets": targets, "steps": [step]})
     return run_spec_steps(_session(), spec)
 
 

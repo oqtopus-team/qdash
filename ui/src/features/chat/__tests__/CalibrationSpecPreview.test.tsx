@@ -35,7 +35,7 @@ const CHECK_TASKS = [
 ];
 
 const SPEC = {
-  spec_version: 3,
+  spec_version: 4,
   name: "coarse-then-coherence",
   targets: { qids: ["0", "1"] },
   steps: [
@@ -74,7 +74,7 @@ const RESOLVED = {
       kind: "calibration",
       tasks: CHECK_TASKS,
     },
-    { index: 2, type: "FilterByStatus", name: "filter_by_status", kind: "transform", tasks: [] },
+    { index: 2, type: "FilterByStatus", name: "filter_by_status", kind: "filter", tasks: [] },
     {
       index: 3,
       type: "OneQubit",
@@ -103,7 +103,7 @@ const REPEATED = {
       index: 2,
       type: "FilterByMetric",
       name: "filter_by_t2_star",
-      kind: "transform",
+      kind: "filter",
       tasks: [],
       calls: [],
       reference: { step: "ramsey", call_id: "ramsey_fine" },
@@ -339,7 +339,7 @@ const STORED = {
         index: 2,
         type: "FilterByStatus",
         name: "filter_by_status",
-        kind: "transform",
+        kind: "filter",
         tasks: [],
         calls: [],
         reference: { step: "coherence", call_id: "t1_short" },
@@ -379,7 +379,7 @@ describe("ApprovalCard with a stored plan", () => {
 
   it("shows manual rounds, filter thresholds, and the full approved spec", () => {
     const spec = {
-      spec_version: 3,
+      spec_version: 4,
       name: "manual",
       targets: { qids: ["0", "1"] },
       steps: [
@@ -412,7 +412,7 @@ describe("ApprovalCard with a stored plan", () => {
             index: 2,
             type: "FilterByMetric",
             name: "filter_by_metric",
-            kind: "transform",
+            kind: "filter",
             tasks: [],
             calls: [],
             reference: { step: "check", call_id: null },

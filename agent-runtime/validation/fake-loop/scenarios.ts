@@ -195,7 +195,7 @@ export const CALIBRATION_RUN_TOOL_ORIGIN = {
 
 export function baselineCalibrationSpec({ qid }: ScenarioTarget): Record<string, unknown> {
   return {
-    spec_version: 3,
+    spec_version: 4,
     name: "agentval-baseline-t1",
     targets: { qids: [qid] },
     steps: [{ type: "OneQubit", step_id: "baseline_t1", tasks: [{ name: "CheckT1" }] }],

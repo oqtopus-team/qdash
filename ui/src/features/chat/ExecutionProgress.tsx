@@ -12,6 +12,7 @@ import { useGetExecution } from "@/client/execution/execution";
 import { FigureStrip } from "@/features/chat/ChatFigures";
 import { ChatLink } from "@/features/chat/ChatPreviewLink";
 import { chatLinkPagePath } from "@/lib/chatLinks";
+import { filterResultText } from "@/lib/filterResult";
 import { isTransformExecution, transformRecordOf, transformSummary } from "@/lib/transformStep";
 import type { RunProgress, RunStepProgress, Task } from "@/schemas";
 
@@ -287,7 +288,7 @@ function StepName({ step, chipId }: { step: RunStepProgress; chipId?: string }) 
   );
 }
 
-/** What a step reports on the right: task counts, a transform's decision, or why it has none. */
+/** What a step reports on the right: task counts, a filter's or transform's decision, or why it has none. */
 function StepDetail({ step }: { step: RunStepProgress }) {
   if (step.status === "not_recorded") {
     return <span className="ml-auto shrink-0 text-base-content/40">not recorded</span>;
@@ -304,6 +305,16 @@ function StepDetail({ step }: { step: RunStepProgress }) {
         {transformSummary(record)}
       </span>
     ) : null;
+  }
+  if (step.kind === "filter") {
+    return step.filter_result ? (
+      <span className="ml-auto min-w-0 truncate tabular-nums text-base-content/50">
+        {filterResultText(step.filter_result)}
+      </span>
+    ) : null;
+  }
+  if (step.kind === "barrier") {
+    return <span className="ml-auto shrink-0 text-base-content/50">every target waits</span>;
   }
   return (
     <span className="ml-auto shrink-0 tabular-nums text-base-content/50">

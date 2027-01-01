@@ -2,8 +2,9 @@
 
 export const WorkflowOverviewEdgeReason = {
     Order: "order",
-    TransformInput: "transform_input",
+    Conditional: "conditional",
     ExplicitBarrier: "explicit_barrier",
+    Planning: "planning",
     HardwareMode: "hardware_mode",
 } as const;
 export type WorkflowOverviewEdgeReason = (typeof WorkflowOverviewEdgeReason)[keyof typeof WorkflowOverviewEdgeReason];

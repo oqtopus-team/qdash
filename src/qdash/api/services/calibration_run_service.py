@@ -51,7 +51,6 @@ from qdash.common.mux_mapping import (
     resolve_topology_mux_mapping,
 )
 from qdash.datamodel.calibration_spec import (
-    SPEC_V3_CHANGES,
     SPEC_VERSION,
     STEP_CATALOG,
     CalibrationSpec,
@@ -62,6 +61,7 @@ from qdash.datamodel.calibration_spec import (
     calibration_spec_json_schema,
     calibration_spec_warnings,
     legacy_spec_problems,
+    spec_changes,
     step_calls,
     step_continue_on_failure,
     step_id,
@@ -279,7 +279,7 @@ class CalibrationRunService:
         legacy = legacy_spec_problems(spec)
         if legacy:
             version = spec.get("spec_version", 1)
-            return self._reject_legacy_spec(version, legacy, backend, problems)
+            return self._reject_legacy_spec(version, legacy, spec_changes(spec), backend, problems)
 
         try:
             parsed = CalibrationSpec.model_validate(spec)
@@ -449,16 +449,17 @@ class CalibrationRunService:
     def _reject_legacy_spec(
         version: Any,
         legacy: list[tuple[str, str]],
+        changes: str,
         backend: str,
         problems: list[CalibrationSpecProblem],
     ) -> ValidateCalibrationSpecResponse:
         """An older spec, or one with removed step types, is rejected without conversion.
 
         Each problem names the change one part of the spec needs; a last problem at
-        ``spec_version`` describes every change version 3 made.
+        ``spec_version`` describes every change made since the spec's version.
         """
         problems.extend(_problem(path, message) for path, message in legacy)
-        problems.append(_problem("spec_version", SPEC_V3_CHANGES))
+        problems.append(_problem("spec_version", changes))
         return ValidateCalibrationSpecResponse(
             valid=False,
             problems=problems,

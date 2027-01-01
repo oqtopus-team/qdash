@@ -705,7 +705,7 @@ test("a script that names qdash gets qdash.calibration; the model's call and eve
       plan.calls.map((call) => call.spec),
       [
         {
-          spec_version: 3,
+          spec_version: 4,
           targets: { qids: ["0"] },
           steps: [
             { type: "OneQubit", step_id: "check", tasks: [{ name: "CheckRabi" }] },
@@ -750,7 +750,7 @@ test("a script's use strict still applies in the sandbox when it gets qdash.cali
     assert.equal(strictRun.isError, true, resultText(strictRun));
     assert.match(resultText(strictRun), /undeclaredProbe/);
     assert.equal(sloppyRun.isError, false, resultText(sloppyRun));
-    assert.match(resultText(sloppyRun), /sloppy 3/);
+    assert.match(resultText(sloppyRun), /sloppy 4/);
   } finally {
     await chat.close();
   }

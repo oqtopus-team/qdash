@@ -31,14 +31,13 @@ from qdash.common.execution_resources import (
 from qdash.common.mux_mapping import MuxMappingError
 from qdash.datamodel.calibration_spec import (
     HARDWARE_BATCH_MODES,
+    SPEC_VERSION,
     STEP_CATALOG,
     BringUpStep,
     CalibrationSpec,
     CalibrationSpecStep,
     CalibrationSpecTargets,
     ConfigureAllStep,
-    FilterByMetricStep,
-    FilterByStatusStep,
     GenerateCRScheduleStep,
     OneQubitStep,
     step_calls,
@@ -54,8 +53,6 @@ from qdash.workflow.planning.wiring import resolve_mux_targets
 from qdash.workflow.service.barriers import (
     BringUp,
     ConfigureAll,
-    FilterByMetric,
-    FilterByStatus,
     GenerateCRSchedule,
     OneQubit,
     Step,
@@ -167,8 +164,9 @@ def build_barrier_step(step: CalibrationSpecStep) -> Step:
     through unchanged.
 
     Raises:
-        ValueError: The scheduler runs the step itself: a ``TwoQubit``, or a ``OneQubit``
-            outside the hardware modes (:data:`HARDWARE_BATCH_MODES`).
+        ValueError: The scheduler runs the step itself: a filter, a ``Barrier``, a
+            ``TwoQubit``, or a ``OneQubit`` outside the hardware modes
+            (:data:`HARDWARE_BATCH_MODES`).
     """
     if isinstance(step, ConfigureAllStep):
         return ConfigureAll(
@@ -191,15 +189,6 @@ def build_barrier_step(step: CalibrationSpecStep) -> Step:
             continue_on_failure=step.continue_on_failure,
             max_parallel_workers=step.max_parallel_workers,
             step_id=step.step_id,
-        )
-    if isinstance(step, FilterByStatusStep):
-        return FilterByStatus(step=step.step, call_id=step.call_id)
-    if isinstance(step, FilterByMetricStep):
-        return FilterByMetric(
-            metric=step.metric,
-            threshold=step.threshold,
-            step=step.step,
-            call_id=step.call_id,
         )
     if isinstance(step, GenerateCRScheduleStep):
         return GenerateCRSchedule(max_parallel_ops=step.max_parallel_ops, inverse=step.inverse)
@@ -250,7 +239,7 @@ def spec_of_steps(
     """
     return CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": SPEC_VERSION,
             "targets": spec_targets(targets),
             "steps": list(steps),
         }
@@ -277,15 +266,17 @@ def calibration_plan(
     """
     planned: list[PlannedStepDict] = []
     for index, step in enumerate(spec.steps, start=1):
+        kind = STEP_CATALOG[step.type].kind
         entry: PlannedStepDict = {
             "index": index,
             "name": step_name(step),
             "type": step.type,
-            "kind": STEP_CATALOG[step.type].kind,
+            "kind": kind,
         }
         own_id = step_id(step)
         if own_id is not None:
             entry["step_id"] = own_id
+        if kind == "calibration":
             entry["continue_on_failure"] = step_continue_on_failure(step)
             entry["calls"] = calls_json(step_calls(step))
         else:

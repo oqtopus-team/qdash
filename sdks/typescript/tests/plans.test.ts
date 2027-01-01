@@ -32,7 +32,7 @@ const session = (fetch: typeof globalThis.fetch) =>
     { fetch, sleep: async () => {} },
   );
 
-const spec = { spec_version: 3, targets: { qids: ["0"] }, steps: [] };
+const spec = { spec_version: 4, targets: { qids: ["0"] }, steps: [] };
 const DIGEST = `sha256:v1:${"a".repeat(64)}`;
 const plan = {
   plan_id: "cpp-1",

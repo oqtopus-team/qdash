@@ -154,7 +154,7 @@ def run_rabi(backend: QubexEmulatorBackend, tmp_path: Path, batch: bool | None) 
     if batch is not None:
         step["batch"] = batch
     spec = CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": {"qids": list(QIDS)}, "steps": [step]}
+        {"spec_version": 4, "targets": {"qids": list(QIDS)}, "steps": [step]}
     )
     planning = PlanningContext(
         chip_id=CHIP,

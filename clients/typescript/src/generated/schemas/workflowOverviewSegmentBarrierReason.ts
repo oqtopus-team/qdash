@@ -14,7 +14,7 @@ export type WorkflowOverviewSegmentBarrierReason = typeof WorkflowOverviewSegmen
 
 export const WorkflowOverviewSegmentBarrierReason = {
   explicit: 'explicit',
-  transform: 'transform',
+  planning: 'planning',
   hardware_mode: 'hardware_mode',
   none: 'none',
 } as const;

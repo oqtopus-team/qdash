@@ -75,10 +75,12 @@ input resolution and exploratory runs.
 ## Monitor a Run
 
 On **Execution**, open a run or task to inspect status, progress, parameters, and artifacts.
-Consecutive calibration steps form a segment that runs as one execution. Steps at which every
-target waits, such as filters and schedule generation, are barriers with their own execution. Open
-the calibration session and select **Planned workflow** on a run to see every segment, step, and
-barrier, including those not started. This also works for Python workflows and their schedules: a
+Consecutive calibration steps, inline filters, and explicit barriers share a segment that runs as
+one execution. Hardware-mode steps, schedule generation, and planning boundaries for dynamic
+two-qubit planners split into separate executions. Open
+the calibration session and select **Planned workflow** on a run to see every segment, step,
+filter, and barrier, including those not started. This also works for Python workflows and their
+schedules: a
 workflow that calls `session.run()` several times shows each call under its own label. Runs that
 recorded no calibration spec keep the list of recorded steps.
 

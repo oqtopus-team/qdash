@@ -2584,7 +2584,7 @@ def slot_planned_step(batch: bool | None, task: str = "CheckAmplitude") -> Calib
         **({"batch": batch} if batch is not None else {}),
     }
     spec = CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": {"qids": SIXTEEN}, "steps": [step]}
+        {"spec_version": 4, "targets": {"qids": SIXTEEN}, "steps": [step]}
     )
     planning = PlanningContext(
         chip_id=CHIP,

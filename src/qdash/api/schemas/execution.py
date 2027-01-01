@@ -9,7 +9,7 @@ from qdash.datamodel.agent_session import AgentSessionStatus
 from qdash.datamodel.calibration_session import CalibrationSessionStatus
 from qdash.datamodel.field_types import ElapsedTime
 from qdash.datamodel.launch_origin import ReportedLaunchOrigin
-from qdash.datamodel.step_record import TransformStepRecord
+from qdash.datamodel.step_record import ExcludedTarget, TransformStepRecord
 from qdash.datamodel.task import TaskResultInputParameter, TaskResultOutputParameter
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.plugin_sdk import TaskWarning
@@ -234,34 +234,59 @@ class StepTaskCounts(BaseModel):
     task_cancelled: int = 0
 
 
+class FilterResultSummary(BaseModel):
+    """How many qubits a filter decided on, and why it excluded the ones it did."""
+
+    input_count: int
+    eligible_count: int = Field(description="Qubits that passed and went on")
+    excluded_count: int
+    pending_count: int = Field(description="Qubits never decided on: the run ended first")
+    excluded: list[ExcludedTarget] = Field(
+        default_factory=list,
+        description=(
+            "Excluded qubits with their reasons: every one in run_progress, the first 8 in a "
+            "workflow overview"
+        ),
+    )
+
+
 class RunStepProgress(StepTaskCounts):
     """One planned step of a run and how far its execution got.
 
-    Every step the run reaches, calibration or transform, has its own execution.
+    A calibration or filter step shares its execution with the steps around it; a transform has
+    its own.
     """
 
     index: int = Field(description="1-based position in the calibration spec")
     name: str
     step_id: str | None = Field(
-        default=None, description="Plan-scoped step id; null for transforms and older runs"
+        default=None,
+        description="Plan-scoped step id of a calibration step; null for others and older runs",
     )
     key: str = Field(
         default="",
         description=(
             "Identifier of this step occurrence in the plan: the step_id of a calibration "
-            "step; a transform's name, suffixed with its index when the name repeats"
+            "step; another step's name, suffixed with its index when the name repeats"
         ),
     )
     type: str = ""
-    kind: str = Field(default="calibration", description='"calibration" or "transform"')
+    kind: str = Field(
+        default="calibration",
+        description=(
+            '"calibration" measures; "filter" decides which qubits go on; "barrier" makes every '
+            'target wait; "transform" plans later targets, and in older runs also filtered'
+        ),
+    )
     execution_id: str | None = Field(
-        default=None, description="The step's own execution, once it has started"
+        default=None, description="The execution that runs the step, once it has started"
     )
     status: str = Field(
         description=(
             'The step\'s own status, from its tasks: "pending" before the first one; "running" '
             '(or "cancelling") until the execution that runs it ends; then "failed" if any task '
-            'failed, "cancelled", "completed", or "skipped" when it ran no task. "not_recorded" '
+            'failed, "cancelled", "completed", or "skipped" when it ran no task. A filter or '
+            'barrier, which runs none, is "completed" once it was passed. "not_recorded" '
             "for a transform of a run recorded before transform steps had executions"
         )
     )
@@ -270,6 +295,12 @@ class RunStepProgress(StepTaskCounts):
         description=(
             "A transform step's recorded outcome: candidates kept and excluded with reasons, "
             "or the CR groups planned; null for calibration steps and unfinished transforms"
+        ),
+    )
+    filter_result: FilterResultSummary | None = Field(
+        default=None,
+        description=(
+            "What a filter step decided; null until its execution's steps ended and for other steps"
         ),
     )
     task_finished: int = Field(

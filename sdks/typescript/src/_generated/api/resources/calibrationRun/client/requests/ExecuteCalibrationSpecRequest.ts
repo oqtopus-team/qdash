@@ -11,7 +11,7 @@ import type * as QDashApi from "../../../../index.js";
  *                 "interval": 153600
  *             },
  *             "name": "coarse-then-two-pass-ramsey",
- *             "spec_version": 3,
+ *             "spec_version": 4,
  *             "steps": [
  *                 {
  *                     "execution_mode": "parallel_by_mux",

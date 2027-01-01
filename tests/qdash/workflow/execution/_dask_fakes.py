@@ -42,7 +42,7 @@ from ..core.fakes import CheckAmplitude, CheckFreq, FakeBackend
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
 
-    from qdash.plugin_sdk import BaseBackend, BaseTask, RunResult
+    from qdash.plugin_sdk import BaseBackend, BaseTask, PostProcessResult, RunResult
 
 
 class SharedCalibrationStateStore(InMemoryCalibrationStateStore):
@@ -300,9 +300,31 @@ class ChangesOutputs(CheckFreq):
         return super().run(backend, qid)
 
 
+class RejectsNegative(CheckFreq):
+    """A frequency check whose fit fails on a frequency below zero."""
+
+    name = "RejectsNegative"
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        if run_result.raw_result < 0:
+            return self.reject("no resonance found")
+        return super().postprocess(backend, qid, run_result)
+
+
 REGISTRY: dict[str, type[BaseTask]] = {
     task.name: task
-    for task in (CheckFreq, CheckAmplitude, Measured, MeasuredInCr, Crash, ChangesOutputs)
+    for task in (
+        CheckFreq,
+        CheckAmplitude,
+        Measured,
+        MeasuredInCr,
+        Crash,
+        ChangesOutputs,
+        RejectsNegative,
+    )
 }
 
 

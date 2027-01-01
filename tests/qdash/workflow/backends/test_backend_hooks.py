@@ -46,7 +46,7 @@ TOPOLOGY = "qdash.workflow.service.topology"
 SPEC_RUNNER = "qdash.workflow.service.spec_runner"
 RABI_SPEC = CalibrationSpec.model_validate(
     {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"qids": ["0"]},
         "steps": [{"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}],
     }

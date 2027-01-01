@@ -840,7 +840,7 @@ def test_a_custom_step_subclass_is_refused_before_a_run_starts() -> None:
 
 
 def _spec(targets: dict[str, Any], steps: list[dict[str, Any]]) -> CalibrationSpec:
-    return CalibrationSpec.model_validate({"spec_version": 3, "targets": targets, "steps": steps})
+    return CalibrationSpec.model_validate({"spec_version": 4, "targets": targets, "steps": steps})
 
 
 def _run_spec(

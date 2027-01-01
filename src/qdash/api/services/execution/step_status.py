@@ -11,12 +11,14 @@ from collections import Counter
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from qdash.api.schemas.execution import StepTaskCounts
+from qdash.api.schemas.execution import FilterResultSummary, StepTaskCounts
 from qdash.datamodel.execution import ExecutionStatusModel
+from qdash.datamodel.step_record import read_filter_records
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+    from qdash.datamodel.step_record import FilterRecord
     from qdash.repository.execution_history import ExecutionHistoryRecord
     from qdash.repository.task_result_history import TaskProgressRow
 
@@ -29,6 +31,12 @@ OPEN_STEP_STATUSES = frozenset(
 )
 FINISHED_TASK_STATUSES = frozenset({"completed", "failed", "cancelled", "skipped"})
 """Task statuses after which the task does nothing more."""
+
+# Statuses of a task that measured, or started to.
+_RAN_TASK_STATUSES = frozenset({"running", "completed", "failed"})
+
+# Statuses of a step that leave the one after it unreached.
+_NEVER_ENDED_STATUSES = frozenset({"pending", "skipped", ExecutionStatusModel.CANCELLED.value})
 
 # Note key of an Execution in which the workflow engine ran consecutive steps together.
 _SEGMENT_NOTE_KEY = "segment"
@@ -50,6 +58,18 @@ def segment_step_keys(doc: ExecutionHistoryRecord) -> list[str] | None:
         if isinstance(keys, list):
             return [key for key in keys if isinstance(key, str)]
     return None
+
+
+def ran_after(doc: ExecutionHistoryRecord, key: str, rows: Iterable[TaskProgressRow]) -> bool:
+    """Whether a step of segment Execution ``doc`` after ``key`` ran a task (one of ``rows``)
+    or, for a filter, decided on a target: then the run got past ``key``, whatever became of
+    the steps before it. A filter that left every target pending was never reached."""
+    keys = segment_step_keys(doc) or []
+    later = set(keys[keys.index(key) + 1 :]) if key in keys else set()
+    if any(row.step_id in later and row.status in _RAN_TASK_STATUSES for row in rows):
+        return True
+    decided = read_filter_records(doc.note)
+    return any(decided[k].eligible_qids or decided[k].excluded for k in later & decided.keys())
 
 
 def latest_attempts(rows: Iterable[TaskProgressRow]) -> list[TaskProgressRow]:
@@ -75,6 +95,17 @@ def task_counts(tasks: Sequence[TaskProgressRow]) -> StepTaskCounts:
         task_running=by_status["running"],
         task_skipped=by_status["skipped"],
         task_cancelled=by_status["cancelled"],
+    )
+
+
+def filter_result(record: FilterRecord, *, limit: int | None = None) -> FilterResultSummary:
+    """What a filter decided, naming at most ``limit`` of the qubits it excluded."""
+    return FilterResultSummary(
+        input_count=len(record.input_qids),
+        eligible_count=len(record.eligible_qids),
+        excluded_count=len(record.excluded),
+        pending_count=len(record.pending_qids),
+        excluded=record.excluded[:limit],
     )
 
 
@@ -112,6 +143,26 @@ def segment_step_status(execution_status: str, tasks: Sequence[TaskProgressRow])
             return execution_status
         return ExecutionStatusModel.RUNNING.value
     return _ended_step_status(execution_status, tasks)
+
+
+def taskless_step_status(
+    execution_status: str, previous: str | None, *, kind: str, recorded: bool, passed: bool
+) -> str:
+    """The status of a filter or a ``Barrier``, which run no task, in the Execution they share.
+
+    ``previous`` is the status of the step before it, ``recorded`` whether the Execution
+    holds the filter's decisions, and ``passed`` whether the run got past it
+    (:func:`ran_after`).
+    Like any step of an open segment, neither ends before it. A barrier waits for targets to
+    end, not to succeed, so a failed step before it still counts; so does one that had no
+    target to run, once the run got past the barrier.
+    """
+    if execution_status in OPEN_STEP_STATUSES:
+        if execution_status == ExecutionStatusModel.SCHEDULED.value:
+            return "pending"
+        return "pending" if previous == "pending" and not passed else execution_status
+    ended = recorded if kind == "filter" else passed or previous not in _NEVER_ENDED_STATUSES
+    return ExecutionStatusModel.COMPLETED.value if ended else "skipped"
 
 
 def lone_step_status(execution_status: str, tasks: Sequence[TaskProgressRow]) -> str:

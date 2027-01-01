@@ -102,7 +102,7 @@ DEFAULT_STEPS: list[dict[str, Any]] = [
 def _spec(steps: list[dict[str, Any]], **fields: Any) -> CalibrationSpec:
     return materialize_default_tasks(
         CalibrationSpec.model_validate(
-            {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": steps, **fields}
+            {"spec_version": 4, "targets": {"qids": ["0", "1"]}, "steps": steps, **fields}
         )
     )
 
@@ -134,6 +134,7 @@ MANUAL_STEPS: list[dict[str, Any]] = [
         "rounds": [["0"], ["1"]],
     },
     {"type": "FilterByStatus", "step": "manual_t1"},
+    {"type": "Barrier"},
     {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}], "execution_mode": "sequential"},
 ]
 
@@ -314,7 +315,7 @@ def test_the_flow_refuses_a_spec_that_is_not_the_approved_one(
 
 
 TRANSFORM_SPEC = CalibrationSpec.model_validate(
-    {"spec_version": 3, "targets": {"qids": ["0"]}, "steps": [{"type": "GenerateCRSchedule"}]}
+    {"spec_version": 4, "targets": {"qids": ["0"]}, "steps": [{"type": "GenerateCRSchedule"}]}
 )
 
 

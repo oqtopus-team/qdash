@@ -60,7 +60,7 @@ def _session() -> CalibrationRuntime:
 
 def _spec(steps: list[CalibrationSpecStep]) -> CalibrationSpec:
     return CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": {"qids": ["0"]}, "steps": steps}
+        {"spec_version": 4, "targets": {"qids": ["0"]}, "steps": steps}
     )
 
 

@@ -12,11 +12,16 @@ from pathlib import Path
 from typing import Any, cast
 
 import pytest
+from pydantic import ValidationError
 
 from qdash.calibration import (
+    SPEC_VERSION,
     STEP_TYPES,
+    Barrier,
     BringUp,
     CouplingTargets,
+    FilterByMetric,
+    FilterByStatus,
     MuxTargets,
     OneQubit,
     QubitTargets,
@@ -135,3 +140,38 @@ def test_every_step_type_has_a_valid_and_an_invalid_case() -> None:
 
     assert covered("valid") == set(STEP_TYPES)
     assert {case["type"] for case in CASES["invalid"] if case["kind"] == "step"} == set(STEP_TYPES)
+
+
+def test_a_barrier_takes_only_a_step_id() -> None:
+    assert Barrier().to_spec() == {"type": "Barrier"}
+    assert Barrier(step_id="sync").to_spec() == {"type": "Barrier", "step_id": "sync"}
+    with pytest.raises(ValidationError, match="step_id"):
+        Barrier(step_id="Not An Id")
+    # A barrier has one meaning: there is no scope, mode or wait option to set.
+    for option in ("scope", "wait_for_all", "streaming", "tasks"):
+        with pytest.raises(ValidationError, match="Extra inputs are not permitted"):
+            Barrier(**{option: "all"})
+
+
+def test_filters_have_no_scope_switch() -> None:
+    assert set(FilterByStatus.model_fields) == {"step", "call_id"}
+    assert set(FilterByMetric.model_fields) == {"step", "call_id", "metric", "threshold"}
+
+
+def test_the_sdk_writes_spec_version_4_with_barriers_where_they_were_put() -> None:
+    steps = [
+        OneQubit(tasks=[TaskCall(name="CheckRabi")]),
+        Barrier(),
+        FilterByStatus(),
+        Barrier(step_id="sync"),
+    ]
+
+    spec = calibration_spec(QubitTargets(["0"]), steps)
+
+    assert SPEC_VERSION == spec["spec_version"] == 4
+    assert [step["type"] for step in spec["steps"]] == [
+        "OneQubit",
+        "Barrier",
+        "FilterByStatus",
+        "Barrier",
+    ]

@@ -17,6 +17,7 @@ from qdash.datamodel.calibration_spec import (
     LogicalStepNode,
     OneQubitStep,
     StepChainItem,
+    StepCondition,
     build_logical_workflow_graph,
     check_step_chain,
     step_chain_error,
@@ -36,6 +37,7 @@ ONE_QUBIT = {
         {"name": "CheckRabi", "call_id": "fine"},
     ],
 }
+BARRIER = {"type": "Barrier"}
 TWO_QUBIT = {"type": "TwoQubit", "tasks": [{"name": "CheckCrossResonance"}]}
 PIPELINE: list[dict[str, Any]] = [
     {"type": "BringUp"},
@@ -49,7 +51,7 @@ PIPELINE: list[dict[str, Any]] = [
 
 def parse(steps: list[dict[str, Any]], **fields: Any) -> CalibrationSpec:
     return CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": steps, **fields}
+        {"spec_version": 4, "targets": {"qids": ["0", "1"]}, "steps": steps, **fields}
     )
 
 
@@ -60,12 +62,12 @@ def edges(spec: CalibrationSpec) -> list[tuple[str, str, str]]:
 def test_a_pipeline_becomes_nodes_with_their_barrier_modes_and_calls() -> None:
     graph = parse(PIPELINE, name="nightly").logical_graph()
 
-    assert (graph.name, graph.spec_version) == ("nightly", 3)
+    assert (graph.name, graph.spec_version) == ("nightly", 4)
     assert [(n.index, n.key, n.type, n.kind, n.barrier_mode) for n in graph.nodes] == [
         (1, "bringup", "BringUp", "calibration", "none"),
         (2, "rabi", "OneQubit", "calibration", "none"),
-        (3, "filter_by_status", "FilterByStatus", "transform", "transform"),
-        (4, "filter_by_qubit_frequency", "FilterByMetric", "transform", "transform"),
+        (3, "filter_by_status", "FilterByStatus", "filter", "none"),
+        (4, "filter_by_qubit_frequency", "FilterByMetric", "filter", "none"),
         (5, "two_qubit", "TwoQubit", "calibration", "none"),
         (6, "configure_all", "ConfigureAll", "calibration", "hardware_mode"),
     ]
@@ -92,9 +94,9 @@ def test_edges_order_every_step_and_link_each_filter_to_what_it_reads() -> None:
         ("bringup", "rabi", "order"),
         ("rabi", "filter_by_status", "order"),
         # Without step, a filter reads the latest earlier one-qubit step.
-        ("rabi", "filter_by_status", "transform_input"),
+        ("rabi", "filter_by_status", "conditional"),
         ("filter_by_status", "filter_by_qubit_frequency", "order"),
-        ("bringup", "filter_by_qubit_frequency", "transform_input"),
+        ("bringup", "filter_by_qubit_frequency", "conditional"),
         ("filter_by_qubit_frequency", "two_qubit", "order"),
         ("two_qubit", "configure_all", "order"),
     ]
@@ -106,10 +108,128 @@ def test_a_step_after_a_hardware_mode_barrier_is_ordered_by_it() -> None:
     assert edges(spec) == [
         ("configure_all", "rabi", "hardware_mode"),
         ("rabi", "filter_by_status", "order"),
-        ("rabi", "filter_by_status", "transform_input"),
+        ("rabi", "filter_by_status", "conditional"),
     ]
     graph = spec.logical_graph()
     assert len(set(graph.edges)) == len(graph.edges)
+
+
+def test_a_filter_node_carries_the_condition_it_checks_and_no_barrier() -> None:
+    call_filter = {
+        "type": "FilterByMetric",
+        "call_id": "fine",
+        "metric": "rabi_amplitude",
+        "threshold": 0.5,
+    }
+    nodes = parse([*PIPELINE[:4], call_filter, TWO_QUBIT]).logical_graph().nodes
+
+    assert [node.condition for node in nodes] == [
+        None,
+        None,
+        StepCondition(kind="status", source_key="rabi"),
+        StepCondition(kind="metric", source_key="bringup", metric="qubit_frequency", threshold=4.0),
+        StepCondition(
+            kind="metric",
+            source_key="rabi",
+            source_call_id="fine",
+            metric="rabi_amplitude",
+            threshold=0.5,
+        ),
+        None,
+    ]
+    assert {node.barrier_mode for node in nodes} == {"none"}
+
+
+def test_barrier_and_planning_steps_name_why_they_order_their_neighbors() -> None:
+    spec = parse(
+        [
+            BARRIER,
+            ONE_QUBIT,
+            {**BARRIER, "step_id": "sync"},
+            {"type": "FilterByStatus"},
+            BARRIER,
+            {"type": "GenerateCRSchedule"},
+            TWO_QUBIT,
+        ]
+    )
+    graph = spec.logical_graph()
+
+    assert [(n.key, n.step_id, n.kind, n.barrier_mode) for n in graph.nodes] == [
+        ("barrier_1", None, "barrier", "explicit"),
+        ("rabi", "rabi", "calibration", "none"),
+        ("sync", "sync", "barrier", "explicit"),
+        ("filter_by_status", None, "filter", "none"),
+        ("barrier_5", None, "barrier", "explicit"),
+        ("generate_cr_schedule", None, "transform", "planning"),
+        ("two_qubit", "two_qubit", "calibration", "none"),
+    ]
+    assert all(not node.call_ids for node in graph.nodes if node.kind != "calibration")
+    assert edges(spec) == [
+        ("barrier_1", "rabi", "explicit_barrier"),
+        ("rabi", "sync", "explicit_barrier"),
+        ("sync", "filter_by_status", "explicit_barrier"),
+        # A filter reads its step across a barrier.
+        ("rabi", "filter_by_status", "conditional"),
+        ("filter_by_status", "barrier_5", "explicit_barrier"),
+        ("barrier_5", "generate_cr_schedule", "explicit_barrier"),
+        ("generate_cr_schedule", "two_qubit", "planning"),
+    ]
+
+
+@pytest.mark.parametrize(
+    "steps",
+    [
+        [BARRIER],
+        [BARRIER, BARRIER],
+        [BARRIER, ONE_QUBIT],
+        [ONE_QUBIT, BARRIER],
+        [ONE_QUBIT, BARRIER, BARRIER, BARRIER, TWO_QUBIT],
+        [ONE_QUBIT, {"type": "FilterByStatus"}, BARRIER, {"type": "FilterByStatus"}],
+        [{"type": "ConfigureAll"}, BARRIER, {"type": "GenerateCRSchedule"}, BARRIER, TWO_QUBIT],
+    ],
+    ids=["only", "only two", "leading", "terminal", "consecutive", "around filters", "boundaries"],
+)
+def test_a_barrier_may_stand_anywhere(steps: list[dict[str, Any]]) -> None:
+    spec = parse(steps)
+
+    check = check_step_chain([step_chain_item(step) for step in spec.steps])
+
+    assert check.problems == ()
+    graph = spec.logical_graph()
+    assert len({node.key for node in graph.nodes}) == len(steps)
+    assert graph.digest == spec.plan_digest() == parse(steps).plan_digest()
+
+
+def test_a_barrier_never_hides_or_replaces_what_a_filter_reads() -> None:
+    steps = [{"type": "BringUp"}, ONE_QUBIT, BARRIER, {"type": "FilterByStatus"}]
+    models = [STEPS.validate_python(step) for step in steps]
+
+    assert check_step_chain([step_chain_item(model) for model in models]).sources == {4: "rabi"}
+    # A barrier measures nothing, so a filter cannot read it or be satisfied by it.
+    with pytest.raises(ValidationError, match="a Barrier without qubit results"):
+        parse(
+            [ONE_QUBIT, {**BARRIER, "step_id": "sync"}, {"type": "FilterByStatus", "step": "sync"}]
+        )
+    with pytest.raises(ValidationError, match="but none runs before it"):
+        parse([BARRIER, {"type": "FilterByStatus"}])
+
+
+def test_named_barriers_share_the_step_id_namespace() -> None:
+    with pytest.raises(ValidationError, match="reuses step_id 'rabi'"):
+        parse([ONE_QUBIT, {**BARRIER, "step_id": "rabi"}])
+    with pytest.raises(ValidationError, match="reuses step_id 'sync'"):
+        parse([{**BARRIER, "step_id": "sync"}, {**BARRIER, "step_id": "sync"}])
+
+
+def test_the_digest_covers_barriers() -> None:
+    plain, synced = parse([ONE_QUBIT, TWO_QUBIT]), parse([ONE_QUBIT, BARRIER, TWO_QUBIT])
+
+    assert plain.plan_digest() != synced.plan_digest()
+    assert synced.plan_digest() == parse([ONE_QUBIT, BARRIER, TWO_QUBIT]).plan_digest()
+    assert parse([ONE_QUBIT, {**BARRIER, "step_id": "sync"}]).plan_digest() != (
+        parse([ONE_QUBIT, BARRIER]).plan_digest()
+    )
+    assert [step["type"] for step in synced.plan()["steps"]] == ["OneQubit", "Barrier", "TwoQubit"]
 
 
 def test_node_keys_are_the_keys_api_and_worker_record() -> None:

@@ -284,7 +284,7 @@ CheckCR.
 
 ```json
 {
-  "spec_version": 3,
+  "spec_version": 4,
   "name": "zx90_q0_q1_c03",
   "targets": {"qids": ["0", "1"]},
   "steps": [

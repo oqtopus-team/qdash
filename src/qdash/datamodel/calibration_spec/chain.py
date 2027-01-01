@@ -52,9 +52,9 @@ class FilterReference:
 class StepChainItem:
     """One step as the chain check sees it.
 
-    ``step_id`` is set for a calibration step only. ``requires`` must all be provided by
+    ``step_id`` is set for a calibration step and a named barrier. ``requires`` must all be provided by
     earlier steps; a filter (``reference`` set) is checked by what it reads instead.
-    ``provides`` excludes the step's own ``step_id``, which every calibration step adds.
+    ``provides`` excludes the step's own ``step_id``, which the step adds itself.
     """
 
     type: str
@@ -77,7 +77,7 @@ class StepChainProblem:
     """One broken rule at step ``index`` (1-based) of the chain.
 
     ``source`` is the step a filter reads, once found; ``source_id`` the step id it
-    looked for. ``earlier`` lists the calibration step ids before the step, in order;
+    looked for. ``earlier`` lists the step ids before the step, in order;
     ``available`` the context keys it could use and ``missing`` those it lacks.
     ``first_index`` is the step that already uses a repeated ``step_id``.
     """

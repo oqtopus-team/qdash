@@ -30,8 +30,10 @@ import { ExecutionDAG } from "./ExecutionDAG";
 import { ExecutionParameterChanges } from "./ExecutionParameterChanges";
 import { ExecutionRunContext } from "./ExecutionRunContext";
 import { ExecutionRunSummary } from "./ExecutionRunSummary";
+import { ExecutionFilterResultsPanel } from "./ExecutionFilterResultsPanel";
 import { ExecutionRuntimeSummary } from "./ExecutionRuntimeSummary";
 import { ExecutionTargetPlanPanel } from "./ExecutionTargetPlanPanel";
+import { readFilterResults } from "./executionFilterResults";
 import { readTargetPlans } from "./executionTargetPlan";
 import { ExecutionTaskTopology } from "./ExecutionTaskTopology";
 import { PlannedStatusBadge } from "./PlannedStatusBadge";
@@ -251,6 +253,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
   });
 
   const targetPlans = useMemo(() => readTargetPlans(execution?.note), [execution?.note]);
+  const filterResults = useMemo(() => readFilterResults(execution?.note), [execution?.note]);
   const flowRunId = execution?.note?.flow_run_id as string | undefined;
 
   const isCancellable = !!flowRunId && isExecutionCancellable(execution?.status);
@@ -278,8 +281,10 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
   if (isDetailError) return <div>Error loading execution details.</div>;
   if (!executionDetailData || !execution) return <div>No data found.</div>;
 
-  // A filter or schedule step: no tasks, figures or published parameters to show.
+  // A schedule step: no tasks, figures or published parameters to show.
   const transformStep = isTransformExecution(execution.note);
+  // Filters with no calibration step beside them ran no task either.
+  const onlyFiltered = execution.note?.step_kind === "filter" && filterResults.length > 0;
   // The Executions list on this chip, with the day, grouping and page this page was opened
   // from; the session page it links to returns there too.
   const listContext = { chip: executionChip, ...listView };
@@ -429,12 +434,16 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
           )}
         </div>
 
-        {transformStep ? (
+        {transformStep || onlyFiltered ? (
           <div className="space-y-4">
-            <div className="card border border-base-300/60 bg-base-100 p-5">
-              <h2 className="mb-4 text-sm font-medium">Step outcome</h2>
-              <TransformStepOutcome note={execution.note} status={execution.status} />
-            </div>
+            {transformStep ? (
+              <div className="card border border-base-300/60 bg-base-100 p-5">
+                <h2 className="mb-4 text-sm font-medium">Step outcome</h2>
+                <TransformStepOutcome note={execution.note} status={execution.status} />
+              </div>
+            ) : (
+              <ExecutionFilterResultsPanel results={filterResults} />
+            )}
             <ExecutionCalibrationNotice
               link={execution.calibration_session}
               origin={execution.reported_origin}
@@ -520,6 +529,7 @@ export function ExecutionDetailClient({ chipId, executionId }: ExecutionDetailCl
                     executionStatus={execution.status}
                   />
                   <ExecutionRuntimeSummary status={execution.status} note={execution.note} />
+                  <ExecutionFilterResultsPanel results={filterResults} />
                   <ExecutionTargetPlanPanel plans={targetPlans} />
                   <ExecutionCalibrationNotice
                     link={execution.calibration_session}

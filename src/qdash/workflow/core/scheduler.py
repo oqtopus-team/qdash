@@ -14,13 +14,20 @@ they all pass its claims are taken in one step. An admitted op is ``running`` un
 executor reports its whole batch done with :meth:`Scheduler.complete_batch`, which releases the
 batch's claims and ends every op in it at once: ``succeeded`` (its published values reach
 the store), ``failed``, or ``ambiguous``. An op that cannot run because an upstream op did
-not succeed is ``skipped``. What ran is never replayed: only :meth:`Scheduler.cancel`, before
+not succeed is ``skipped``, and so is an op a gate excluded (see below). What ran is never replayed: only :meth:`Scheduler.cancel`, before
 anything touched the hardware, returns ops to ``ready``.
 
 A hardware failure whose effect is unknown (``ambiguous``) quarantines the physical
 resources it held: nothing is replayed on them until an operator releases them, because a
 measurement may have left the device in an unknown state. While anything is quarantined, an
 op that would run alone on the whole chip (an unmapped site or role) is not admitted either.
+
+An op with ``gate_ids`` also waits for those :class:`ConditionGate` conditions. Each gate is
+decided once, in the same step that ends the last op it reads, from the outcomes and
+outputs of this run alone. An eligible gate releases the ops waiting for it; one that
+excludes its target skips them at once, so they never become ready, hold a resource, or
+reach a backend. :attr:`Scheduler.excluded_ops` tells them from ops a failure skipped. A gate
+reads only ops submitted before the ops it gates, so gates never close a cycle.
 
 Resources are held by internal holder IDs (``#h<n>``), never by caller-visible batch IDs, so
 no batch ID a caller chooses can release or reuse another batch's claims.
@@ -39,6 +46,12 @@ from collections import deque
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from qdash.workflow.core.conditions import (
+    MISSING,
+    ConditionGate,
+    GateDecision,
+    evaluate_gate,
+)
 from qdash.workflow.core.crosstalk import ActiveSet, CrosstalkRule, NoCrosstalk
 from qdash.workflow.core.dependencies import DependencyTracker
 from qdash.workflow.core.operation import (
@@ -163,14 +176,20 @@ class OpOutcome:
     authority (the database), under the keys the op declares, with the ``revisions`` the
     authority gave them; nothing for a call that only measures. ``relabeled`` are the
     published keys whose unit changed: whatever their number and the op's tolerance, what
-    was computed from them is invalidated. A ``failed`` op carries its ``error``.
+    was computed from them is invalidated. A ``failed`` op carries its ``error``. ``delegated``
+    is for the prior outcomes of :meth:`Scheduler.submit` alone: the op ran on another target
+    on this one's behalf (see :data:`~qdash.workflow.core.conditions.DELEGATED`).
+
+    ``outputs`` are what the op measured, by output name, whether or not it published them
+    (``update_params=False`` publishes nothing): gates read them, and the store never does.
     """
 
-    status: Literal["succeeded", "failed"]
+    status: Literal["succeeded", "failed", "delegated"]
     published: Mapping[ParamKey, Any] = field(default_factory=dict)
     revisions: Mapping[ParamKey, int] = field(default_factory=dict)
     error: str = ""
     relabeled: frozenset[ParamKey] = frozenset()
+    outputs: Mapping[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,6 +292,18 @@ class _OpState:
     unstored: bool = False
     """It published values the store refused: whatever ``on_failure`` says, its dependents
     never run on what the store still holds instead."""
+    measured: Mapping[str, Any] = field(default_factory=dict)
+    """What it measured in this run, by output name, for the gates that read it."""
+
+
+@dataclass
+class _GateState:
+    gate: ConditionGate
+    decision: GateDecision
+    waiting: int = 0
+    """How many of the ops it reads have not ended."""
+    dependents: list[str] = field(default_factory=list)
+    """The ops submitted while it was pending, which wait for it."""
 
 
 @dataclass
@@ -428,10 +459,26 @@ class Scheduler:
         self._running: dict[str, _Running] = {}
         self._used_batch_ids: set[str] = set()
         self._unsuccessful: deque[str] = deque()
+        self._gates: dict[str, _GateState] = {}
+        self._gates_reading: dict[str, list[str]] = {}
+        """Per op not ended yet, the gates that read it: what its end may decide."""
+        self._decided_gates: deque[_GateState] = deque()
+        """Gates decided whose dependents have not been released or skipped yet."""
+        self._prior: dict[str, OpOutcome] = {}
+        self._excluded: dict[str, GateDecision] = {}
         self._batch_seq = 0
         self._holder_seq = 0
 
-    def submit(self, ops: Iterable[TaskRun], now: float = 0.0, *, refresh: bool = False) -> None:
+    def submit(
+        self,
+        ops: Iterable[TaskRun],
+        now: float = 0.0,
+        *,
+        refresh: bool = False,
+        gates: Iterable[ConditionGate] = (),
+        prior_outcomes: Mapping[str, OpOutcome] | None = None,
+        failed_inputs: Collection[ParamKey] = (),
+    ) -> None:
         """Append ops to the canonical order; dependencies follow from their reads/writes.
 
         Claims, batch key and costs are evaluated here, once, from the op as submitted; the
@@ -440,6 +487,20 @@ class Scheduler:
         ``refresh`` submits replacement producers for expired or invalidated keys: each is
         placed ahead of the readers of its keys that have not started yet (instead of
         waiting for them), and those readers wait for it, unless that would close a cycle.
+
+        ``gates`` are the conditions the ops' ``gate_ids`` name, with any no op waits for. A
+        gate may read ops that ran before this scheduler existed, in an earlier plan of the
+        run: ``prior_outcomes`` says how they ended, and an op in neither counts as never run
+        on its target. Without ``prior_outcomes`` such a gate is refused.
+
+        ``failed_inputs`` are the keys an earlier plan of the run should have produced but did
+        not: an op that reads one is skipped, as after a failure in its own plan, unless an op
+        before it writes the key.
+
+        Raises:
+            ValueError: An op or gate ID repeats, an op runs after or is gated by something
+                unknown, or a gate reads an unknown op or one submitted after an op it gates.
+                Nothing changed.
         """
         staged: list[tuple[TaskRun, _OpInfo]] = []
         seen: set[str] = set()
@@ -451,6 +512,11 @@ class Scheduler:
                 raise ValueError(f"op {op.op_id!r} runs after unknown ops {unknown}")
             seen.add(op.op_id)
             staged.append((op, self._info(op)))
+        conditions = tuple(gates)
+        self._check_gates([op for op, _ in staged], conditions, prior_outcomes)
+        self._prior.update(prior_outcomes or {})
+        self._add_gates(conditions, seen, now)
+        unproduced = set(failed_inputs)
         for op, info in staged:
             if refresh:
                 preds, moved = self._deps.add_refresh(op, _RefreshOrder(self))
@@ -460,7 +526,8 @@ class Scheduler:
             self._ops[op.op_id] = state
             self._by_index.append(state)
             self.events.append(now, "submit", (op.op_id,), detail=",".join(sorted(preds)))
-            blocked = False
+            blocked = not unproduced.isdisjoint(op.reads)
+            unproduced -= op.writes
             for pred_id in sorted(preds, key=lambda p: self._ops[p].index):
                 pred = self._ops[pred_id]
                 if pred.status in TERMINAL:
@@ -470,17 +537,153 @@ class Scheduler:
                 self._succ.setdefault(pred_id, []).append(op.op_id)
             for reader in moved:
                 self._order_after(state, self._ops[reader])
-            if blocked:
-                for barrier in self._block([op.op_id], now, cause="upstream"):
-                    self._finish(barrier, "succeeded", now, "barrier")
+            for gate_id in op.gate_ids:
+                gate = self._gates[gate_id]
+                if gate.decision.state == "pending":
+                    state.waiting += 1
+                    gate.dependents.append(op.op_id)
+            if blocked or self._exclusion(op) is not None:
+                self._advance(self._block([op.op_id], now, cause="upstream"), now)
             elif state.waiting == 0:
                 self._make_ready(state, now)
         self.revision += 1
 
+    def _check_gates(
+        self,
+        ops: Sequence[TaskRun],
+        gates: Sequence[ConditionGate],
+        prior_outcomes: Mapping[str, OpOutcome] | None,
+    ) -> None:
+        """Refuse gates and gated ops that could never be decided (see :meth:`submit`)."""
+        new = {gate.gate_id: gate for gate in gates}
+        repeated = sorted(set(new) & set(self._gates))
+        if repeated or len(new) != len(gates):
+            raise ValueError(f"gates were already submitted or repeat: {repeated or sorted(new)}")
+        staged = {op.op_id for op in ops}
+        clashing = sorted(
+            op_id for op_id in prior_outcomes or {} if op_id in staged or op_id in self._ops
+        )
+        if clashing:
+            raise ValueError(f"prior outcomes name ops of this run's plan: {clashing}")
+        if prior_outcomes is None:
+            unknown = sorted(
+                {
+                    op_id
+                    for gate in gates
+                    for op_id in gate.reads
+                    if op_id not in staged and op_id not in self._ops and op_id not in self._prior
+                }
+            )
+            if unknown:
+                raise ValueError(f"gates read ops {unknown}, which have no outcome to read")
+        later = set(staged)
+        for op in ops:
+            for gate_id in op.gate_ids:
+                gate = new.get(gate_id)
+                if gate is None:
+                    if gate_id not in self._gates:
+                        raise ValueError(f"op {op.op_id!r} needs unknown gate {gate_id!r}")
+                    continue
+                ahead = sorted(later.intersection(gate.reads))
+                if ahead:
+                    raise ValueError(
+                        f"op {op.op_id!r} needs gate {gate_id!r}, which reads {ahead}, not "
+                        "submitted before it"
+                    )
+            later.discard(op.op_id)
+
+    def _add_gates(
+        self, gates: Iterable[ConditionGate], staged: Collection[str], now: float
+    ) -> None:
+        """Keep ``gates``, each counting the ops it waits for (``staged`` ones, about to be
+        submitted, included), and decide those that wait for none."""
+        for gate in gates:
+            pending = GateDecision(gate.gate_id, gate.filter_id, gate.target, "pending")
+            state = self._gates[gate.gate_id] = _GateState(gate, pending)
+            for op_id in gate.reads:
+                found = self._ops.get(op_id)
+                if op_id in staged or (found is not None and found.status not in TERMINAL):
+                    state.waiting += 1
+                    self._gates_reading.setdefault(op_id, []).append(gate.gate_id)
+            if state.waiting == 0:
+                self._decide(state, now)
+
+    def _decide(self, state: _GateState, now: float) -> None:
+        """Decide a gate everything it reads ended for; its dependents follow in
+        :meth:`_advance`."""
+        statuses: dict[str, str] = {}
+        outputs: dict[str, Mapping[str, Any]] = {}
+        for op_id in state.gate.reads:
+            own, prior = self._ops.get(op_id), self._prior.get(op_id)
+            if own is not None:
+                statuses[op_id], outputs[op_id] = own.status, own.measured
+            elif prior is not None:
+                statuses[op_id], outputs[op_id] = prior.status, prior.outputs
+            else:
+                statuses[op_id] = MISSING
+        state.decision = decision = evaluate_gate(state.gate, statuses, outputs)
+        detail = f"{decision.gate_id}: {decision.state}"
+        if decision.reason:
+            detail = f"{detail} ({decision.reason})"
+        self.events.append(now, "gate", detail=detail)
+        self._decided_gates.append(state)
+
+    def _note_end(self, op_id: str, now: float) -> None:
+        """Decide every gate that was waiting for ``op_id`` alone, which just ended."""
+        for gate_id in self._gates_reading.pop(op_id, ()):
+            state = self._gates[gate_id]
+            state.waiting -= 1
+            if state.waiting == 0:
+                self._decide(state, now)
+
+    def _apply_gate(self, gate: _GateState, now: float) -> list[str]:
+        """Release the ops that waited for a decided ``gate``, or skip them if it excluded
+        its target; the barriers that end with them are returned, for the caller to finish.
+
+        An op a failure skipped while the gate was still waiting (for a barrier, say) is
+        recorded as excluded all the same: when the gate decides changes nothing it leaves out.
+        """
+        waiting = [op_id for op_id in gate.dependents if self._ops[op_id].status == "pending"]
+        skipped = [op_id for op_id in gate.dependents if self._ops[op_id].status == "skipped"]
+        gate.dependents.clear()
+        if gate.decision.state == "excluded":
+            for op_id in skipped:
+                if op_id not in self._excluded:
+                    self._exclude(self._ops[op_id], gate.decision, now)
+            return self._block(waiting, now, cause=gate.decision.gate_id)
+        for op_id in waiting:
+            state = self._ops[op_id]
+            state.waiting -= 1
+            if state.waiting == 0:
+                self._set(state, "ready")
+        return []
+
+    def _exclude(self, state: _OpState, decision: GateDecision, now: float) -> None:
+        """Record that ``decision``, not a failure, left a skipped op out."""
+        op_id = state.op.op_id
+        self._excluded[op_id] = decision
+        state.reason = f"excluded by {decision.gate_id}: {decision.reason}"
+        self.events.append(now, "excluded", (op_id,), detail=decision.gate_id)
+
+    def _exclusion(self, op: TaskRun) -> GateDecision | None:
+        """The decision of the first gate that excludes ``op``, if any."""
+        decisions = (self._gates[gate_id].decision for gate_id in op.gate_ids)
+        return next((decision for decision in decisions if decision.state == "excluded"), None)
+
+    def gate_decisions(self) -> dict[str, GateDecision]:
+        """What each gate decided so far, by gate ID, in submission order."""
+        return {gate_id: state.decision for gate_id, state in self._gates.items()}
+
+    @property
+    def excluded_ops(self) -> dict[str, GateDecision]:
+        """The ops skipped because a gate excluded their target, each with the decision, in
+        the order they were skipped. No other skipped op is here: those follow a failure."""
+        return dict(self._excluded)
+
     def _order_after(self, writer: _OpState, reader: _OpState) -> None:
         """Make an unstarted ``reader`` wait for refresh ``writer``, or, if the reader is
         already among the writer's ancestors, keep the writer waiting for the reader."""
-        if self._is_ancestor(reader.op.op_id, writer.preds):
+        if reader.op.op_id in self.ancestors(writer.op.op_id):
             writer.preds |= {reader.op.op_id}
             writer.waiting += 1
             self._succ.setdefault(reader.op.op_id, []).append(writer.op.op_id)
@@ -492,22 +695,31 @@ class Scheduler:
             self._set(reader, "pending")
 
     def ancestors(self, op_id: str) -> set[str]:
-        """Every unfinished op ``op_id`` transitively waits for."""
-        return self._unfinished_ancestors(self._ops[op_id].preds)
-
-    def _unfinished_ancestors(self, preds: Iterable[str]) -> set[str]:
-        stack = [p for p in preds if self._ops[p].status not in TERMINAL]
+        """Every unfinished op ``op_id`` transitively waits for, through its gates too."""
+        stack = self._unfinished_upstream(op_id)
         seen: set[str] = set()
         while stack:
             current = stack.pop()
             if current in seen:
                 continue
             seen.add(current)
-            stack.extend(p for p in self._ops[current].preds if self._ops[p].status not in TERMINAL)
+            stack.extend(self._unfinished_upstream(current))
         return seen
 
-    def _is_ancestor(self, target: str, preds: Iterable[str]) -> bool:
-        return target in self._unfinished_ancestors(preds)
+    def _unfinished_upstream(self, op_id: str) -> list[str]:
+        """The unfinished ops ``op_id`` waits for itself: its predecessors, and what its
+        undecided gates read."""
+        state = self._ops[op_id]
+        found = [p for p in state.preds if self._ops[p].status not in TERMINAL]
+        for gate_id in state.op.gate_ids:
+            gate = self._gates[gate_id]
+            if gate.decision.state == "pending":
+                found += [
+                    p
+                    for p in gate.gate.reads
+                    if p in self._ops and self._ops[p].status not in TERMINAL
+                ]
+        return found
 
     def _info(self, op: TaskRun) -> _OpInfo:
         device_claims = self.device.op_claims(op)
@@ -1210,6 +1422,7 @@ class Scheduler:
     def _settle(self, state: _OpState, outcome: OpOutcome, now: float) -> None:
         op = state.op
         op_id = op.op_id
+        state.measured = outcome.outputs
         if outcome.status != "succeeded":
             self._finish(op_id, "failed", now, outcome.error or "failed")
             return
@@ -1362,20 +1575,34 @@ class Scheduler:
 
     def drain_unsuccessful(self) -> list[str]:
         """Ops that ended failed, skipped, or ambiguous since the last drain, in the order
-        they ended: what a caller must report, without scanning every op."""
+        they ended: what a caller must report, without scanning every op. The skipped ones of
+        :attr:`excluded_ops` were left out on purpose, not by a failure."""
         drained = list(self._unsuccessful)
         self._unsuccessful.clear()
         return drained
 
     def _finish(self, op_id: str, status: OpStatus, now: float, detail: str = "") -> None:
-        work = [(op_id, status, detail)]
-        while work:
+        self._end([(op_id, status, detail)], now)
+
+    def _advance(self, barriers: Iterable[str], now: float) -> None:
+        """Finish ``barriers``, which no longer wait for anything, and what follows."""
+        self._end([(barrier, "succeeded", "barrier") for barrier in barriers], now)
+
+    def _end(self, work: list[tuple[str, OpStatus, str]], now: float) -> None:
+        """End the ops of ``work`` and carry on everything that follows from it: gates
+        decided, ops released or skipped, barriers done."""
+        while work or self._decided_gates:
+            if self._decided_gates:
+                barriers = self._apply_gate(self._decided_gates.popleft(), now)
+                work.extend((barrier, "succeeded", "barrier") for barrier in barriers)
+                continue
             current, outcome, note = work.pop()
             state = self._ops[current]
             self._close(state, outcome)
             if outcome != "succeeded":
                 state.reason = note or outcome
             self.events.append(now, outcome, (current,), state.batch_id, note)
+            self._note_end(current, now)
             for succ_id in self._succ.get(current, ()):
                 succ = self._ops[succ_id]
                 if succ.status != "pending":
@@ -1397,23 +1624,32 @@ class Scheduler:
         them: an ordering barrier (for a skipped op that is not a barrier) and an op ordered
         after them alone (see ``_OpState.order_only``) just stop waiting for them. Such an op
         that no longer waits at all becomes ready, to be dispatched and run; such a barrier
-        is returned, for the caller to finish."""
+        is returned, for the caller to finish.
+
+        An op one of its own gates excludes is recorded as excluded, whatever it was skipped
+        for: its target was left out on purpose."""
         released: list[str] = []
-        stack = list(op_ids)
+        stack = [(op_id, cause) for op_id in reversed(op_ids)]
         while stack:
-            op_id = stack.pop()
+            op_id, blocked_by = stack.pop()
             state = self._ops[op_id]
             if state.status in TERMINAL:
                 continue
             self._close(state, "skipped")
-            state.reason = f"skipped: {cause} did not succeed"
-            self.events.append(now, "skipped", (op_id,), detail=cause)
+            excluding = self._exclusion(state.op)
+            if excluding is None:
+                state.reason = f"skipped: {blocked_by} did not succeed"
+                self.events.append(now, "skipped", (op_id,), detail=blocked_by)
+            else:
+                self._exclude(state, excluding, now)
+                blocked_by = op_id
+            self._note_end(op_id, now)
             for succ_id in self._succ.get(op_id, ()):
                 succ = self._ops[succ_id]
                 if succ.status != "pending":
                     continue
                 if not self._satisfies(state, succ):
-                    stack.append(succ_id)
+                    stack.append((succ_id, blocked_by))
                     continue
                 succ.waiting -= 1
                 if succ.waiting == 0:

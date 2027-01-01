@@ -29,14 +29,15 @@ class _PlannedStepRequiredDict(TypedDict):
     index: int
     name: str
     type: str
-    kind: Literal["calibration", "transform"]
+    kind: Literal["calibration", "filter", "transform", "barrier"]
 
 
 class PlannedStepDict(_PlannedStepRequiredDict, total=False):
     """One step of the recorded calibration plan.
 
-    A calibration step carries ``step_id``, ``continue_on_failure`` and ``calls``; a
-    transform step carries ``reference`` when it names a step, call, metric or threshold.
+    A calibration step carries ``step_id``, ``continue_on_failure`` and ``calls``, a named
+    barrier its ``step_id``, and a filter ``reference``: the step, call, metric or threshold
+    it names.
     """
 
     step_id: str

@@ -31864,7 +31864,9 @@
             "type": "string",
             "enum": [
               "calibration",
-              "transform"
+              "filter",
+              "transform",
+              "barrier"
             ],
             "title": "Kind"
           },
@@ -33675,7 +33677,7 @@
                 "interval": 153600
               },
               "name": "coarse-then-two-pass-ramsey",
-              "spec_version": 3,
+              "spec_version": 4,
               "steps": [
                 {
                   "execution_mode": "parallel_by_mux",
@@ -37017,7 +37019,7 @@
                 "interval": 153600
               },
               "name": "coarse-then-two-pass-ramsey",
-              "spec_version": 3,
+              "spec_version": 4,
               "steps": [
                 {
                   "execution_mode": "parallel_by_mux",
@@ -38501,6 +38503,31 @@
             ],
             "title": "Execution Mode"
           },
+          "scheduler": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler",
+            "description": "Target planner a TwoQubit step names; null when it names none, and the backend's default picks the pairs"
+          },
+          "boundary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "planning"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boundary",
+            "description": "Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows"
+          },
           "schedule": {
             "type": "string",
             "enum": [
@@ -39829,35 +39856,44 @@
         "title": "FileTreeNode",
         "description": "File tree node model."
       },
-      "FilterDeltaSummary": {
+      "FilterResultSummary": {
         "properties": {
-          "before_count": {
+          "input_count": {
             "type": "integer",
-            "title": "Before Count"
+            "title": "Input Count"
           },
-          "after_count": {
+          "eligible_count": {
             "type": "integer",
-            "title": "After Count"
+            "title": "Eligible Count",
+            "description": "Qubits that passed and went on"
           },
-          "removed_count": {
+          "excluded_count": {
             "type": "integer",
-            "title": "Removed Count"
+            "title": "Excluded Count"
           },
-          "summary": {
-            "type": "string",
-            "title": "Summary",
-            "description": "The condition the filter applied, for display"
+          "pending_count": {
+            "type": "integer",
+            "title": "Pending Count",
+            "description": "Qubits never decided on: the run ended first"
+          },
+          "excluded": {
+            "items": {
+              "$ref": "#/components/schemas/ExcludedTarget"
+            },
+            "type": "array",
+            "title": "Excluded",
+            "description": "Excluded qubits with their reasons: every one in run_progress, the first 8 in a workflow overview"
           }
         },
         "type": "object",
         "required": [
-          "before_count",
-          "after_count",
-          "removed_count",
-          "summary"
+          "input_count",
+          "eligible_count",
+          "excluded_count",
+          "pending_count"
         ],
-        "title": "FilterDeltaSummary",
-        "description": "How a filter changed the candidate qubits."
+        "title": "FilterResultSummary",
+        "description": "How many qubits a filter decided on, and why it excluded the ones it did."
       },
       "FlowExecutionPlanResponse": {
         "properties": {
@@ -51180,10 +51216,12 @@
             "type": "string",
             "enum": [
               "calibration",
-              "transform"
+              "filter",
+              "transform",
+              "barrier"
             ],
             "title": "Kind",
-            "description": "\"calibration\" runs hardware; \"transform\" only filters."
+            "description": "\"calibration\" runs hardware; \"filter\" decides which qubits go on, each on its own; \"barrier\" makes every target wait; \"transform\" plans the targets of later steps."
           },
           "tasks": {
             "items": {
@@ -51191,7 +51229,7 @@
             },
             "type": "array",
             "title": "Tasks",
-            "description": "Task names in call order, with repeats; empty for transforms."
+            "description": "Task names in call order, with repeats; empty for other kinds."
           },
           "calls": {
             "items": {
@@ -51545,12 +51583,12 @@
               }
             ],
             "title": "Step Id",
-            "description": "Plan-scoped step id; null for transforms and older runs"
+            "description": "Plan-scoped step id of a calibration step; null for others and older runs"
           },
           "key": {
             "type": "string",
             "title": "Key",
-            "description": "Identifier of this step occurrence in the plan: the step_id of a calibration step; a transform's name, suffixed with its index when the name repeats",
+            "description": "Identifier of this step occurrence in the plan: the step_id of a calibration step; another step's name, suffixed with its index when the name repeats",
             "default": ""
           },
           "type": {
@@ -51561,7 +51599,7 @@
           "kind": {
             "type": "string",
             "title": "Kind",
-            "description": "\"calibration\" or \"transform\"",
+            "description": "\"calibration\" measures; \"filter\" decides which qubits go on; \"barrier\" makes every target wait; \"transform\" plans later targets, and in older runs also filtered",
             "default": "calibration"
           },
           "execution_id": {
@@ -51574,12 +51612,12 @@
               }
             ],
             "title": "Execution Id",
-            "description": "The step's own execution, once it has started"
+            "description": "The execution that runs the step, once it has started"
           },
           "status": {
             "type": "string",
             "title": "Status",
-            "description": "The step's own status, from its tasks: \"pending\" before the first one; \"running\" (or \"cancelling\") until the execution that runs it ends; then \"failed\" if any task failed, \"cancelled\", \"completed\", or \"skipped\" when it ran no task. \"not_recorded\" for a transform of a run recorded before transform steps had executions"
+            "description": "The step's own status, from its tasks: \"pending\" before the first one; \"running\" (or \"cancelling\") until the execution that runs it ends; then \"failed\" if any task failed, \"cancelled\", \"completed\", or \"skipped\" when it ran no task. A filter or barrier, which runs none, is \"completed\" once it was passed. \"not_recorded\" for a transform of a run recorded before transform steps had executions"
           },
           "transform": {
             "anyOf": [
@@ -51591,6 +51629,17 @@
               }
             ],
             "description": "A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms"
+          },
+          "filter_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterResultSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a filter step decided; null until its execution's steps ended and for other steps"
           },
           "task_finished": {
             "type": "integer",
@@ -51614,7 +51663,7 @@
           "status"
         ],
         "title": "RunStepProgress",
-        "description": "One planned step of a run and how far its execution got.\n\nEvery step the run reaches, calibration or transform, has its own execution."
+        "description": "One planned step of a run and how far its execution got.\n\nA calibration or filter step shares its execution with the steps around it; a transform has\nits own."
       },
       "RunTriageConfig": {
         "properties": {
@@ -52804,6 +52853,27 @@
         "title": "SettingsResponse",
         "description": "Settings for the QDash application."
       },
+      "SkippedRunsSummary": {
+        "properties": {
+          "excluded": {
+            "type": "integer",
+            "title": "Excluded",
+            "description": "A filter excluded their target, which is no failure"
+          },
+          "after_failure": {
+            "type": "integer",
+            "title": "After Failure",
+            "description": "A task run they depend on failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "excluded",
+          "after_failure"
+        ],
+        "title": "SkippedRunsSummary",
+        "description": "Task runs of a segment that never started, by why."
+      },
       "SourceFileResponse": {
         "properties": {
           "root": {
@@ -52969,6 +53039,63 @@
         ],
         "title": "SourceSearchMatch",
         "description": "One search hit; ``line`` and ``text`` are null for a path search."
+      },
+      "StepCondition": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "status",
+              "metric"
+            ],
+            "title": "Kind"
+          },
+          "source_key": {
+            "type": "string",
+            "title": "Source Key"
+          },
+          "source_call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Call Id"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "source_key"
+        ],
+        "title": "StepCondition",
+        "description": "What a filter asks of each qubit: that every call of step ``source_key``, or the call\n``source_call_id`` alone, succeeded and, with a ``metric``, measured at least ``threshold``."
       },
       "StopAgentSessionRequest": {
         "properties": {
@@ -57622,7 +57749,7 @@
                 "interval": 153600
               },
               "name": "coarse-then-two-pass-ramsey",
-              "spec_version": 3,
+              "spec_version": 4,
               "steps": [
                 {
                   "execution_mode": "parallel_by_mux",
@@ -57911,8 +58038,9 @@
             "type": "string",
             "enum": [
               "order",
-              "transform_input",
+              "conditional",
               "explicit_barrier",
+              "planning",
               "hardware_mode"
             ],
             "title": "Reason"
@@ -57920,7 +58048,7 @@
           "is_global_barrier": {
             "type": "boolean",
             "title": "Is Global Barrier",
-            "description": "True when every target waits: the steps are in different segments. False within a segment, where each target goes on as soon as its own earlier step ended"
+            "description": "True when every target waits: at a Barrier step, or between segments. False otherwise, where each target goes on as soon as its own earlier step ended"
           }
         },
         "type": "object",
@@ -57964,12 +58092,25 @@
             "type": "string",
             "enum": [
               "explicit",
-              "transform",
+              "planning",
               "hardware_mode",
               "none"
             ],
             "title": "Barrier Reason",
             "description": "none for a calibration segment"
+          },
+          "boundary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "planning"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boundary",
+            "description": "Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler"
           },
           "execution_id": {
             "anyOf": [
@@ -57995,16 +58136,16 @@
             "type": "array",
             "title": "Steps"
           },
-          "filter_delta": {
+          "skipped_runs": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/FilterDeltaSummary"
+                "$ref": "#/components/schemas/SkippedRunsSummary"
               },
               {
                 "type": "null"
               }
             ],
-            "description": "For a filter that has ended: the candidates it kept"
+            "description": "Null until the segment ended, and for a barrier"
           },
           "backend_change": {
             "anyOf": [
@@ -58027,7 +58168,7 @@
           "steps"
         ],
         "title": "WorkflowOverviewSegment",
-        "description": "Consecutive calibration steps scheduled together, or one barrier step.\n\nEvery earlier segment ends before a barrier starts, and every later one waits for it."
+        "description": "Consecutive steps scheduled together, or one barrier step.\n\nFilters and ``Barrier`` steps belong to the segment of the steps around them. Every earlier\nsegment ends before a later one starts."
       },
       "WorkflowOverviewStep": {
         "properties": {
@@ -58095,6 +58236,7 @@
             "type": "string",
             "enum": [
               "calibration",
+              "filter",
               "transform",
               "barrier"
             ],
@@ -58104,7 +58246,7 @@
             "type": "string",
             "enum": [
               "explicit",
-              "transform",
+              "planning",
               "hardware_mode",
               "none"
             ],
@@ -58114,7 +58256,7 @@
           "status": {
             "type": "string",
             "title": "Status",
-            "description": "The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any"
+            "description": "The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any. A filter or barrier, which runs none, is completed once it was passed"
           },
           "call_ids": {
             "items": {
@@ -58145,6 +58287,28 @@
               }
             ],
             "description": "Null until the step's segment starts, and for unplanned steps"
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepCondition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a filter: what it asks of each qubit, and of which step"
+          },
+          "filter_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterResultSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a filter: null until its segment ended"
           }
         },
         "type": "object",
@@ -58287,6 +58451,35 @@
         "title": "ProjectListResponse",
         "description": "Response schema for listing projects."
       },
+      "BarrierStep": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "Barrier",
+            "title": "Type"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,63}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id",
+            "description": "Optional name of this barrier in the plan, unique within the spec."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "BarrierStep",
+        "description": "Wait until every earlier step finished on every target, however it ended, before any\nlater step starts. Without one, a target goes on as soon as its own inputs are ready."
+      },
       "BringUpStep": {
         "properties": {
           "type": {
@@ -58419,7 +58612,7 @@
         "properties": {
           "spec_version": {
             "type": "integer",
-            "const": 3,
+            "const": 4,
             "title": "Spec Version",
             "description": "Spec format version. Older versions are rejected with a description of the changes; QDash does not convert them."
           },
@@ -58451,6 +58644,9 @@
                   "$ref": "#/components/schemas/FilterByMetricStep"
                 },
                 {
+                  "$ref": "#/components/schemas/BarrierStep"
+                },
+                {
                   "$ref": "#/components/schemas/GenerateCRScheduleStep"
                 },
                 {
@@ -58460,6 +58656,7 @@
               "discriminator": {
                 "propertyName": "type",
                 "mapping": {
+                  "Barrier": "#/components/schemas/BarrierStep",
                   "BringUp": "#/components/schemas/BringUpStep",
                   "ConfigureAll": "#/components/schemas/ConfigureAllStep",
                   "FilterByMetric": "#/components/schemas/FilterByMetricStep",
@@ -58686,7 +58883,7 @@
           "threshold"
         ],
         "title": "FilterByMetricStep",
-        "description": "Keep only the qubits whose metric from the referenced step or call meets the threshold."
+        "description": "Keep only the qubits whose metric from the referenced step or call meets the threshold.\n\nDecided qubit by qubit, as FilterByStatus is, on what this run measured."
       },
       "FilterByStatusStep": {
         "properties": {
@@ -58728,7 +58925,7 @@
           "type"
         ],
         "title": "FilterByStatusStep",
-        "description": "Keep only the qubits whose referenced step or call succeeded."
+        "description": "Keep only the qubits whose referenced step or call succeeded.\n\nEach qubit is decided as soon as its own result is there; put a Barrier before or after\nthe filter to wait for every qubit."
       },
       "GenerateCRScheduleStep": {
         "properties": {

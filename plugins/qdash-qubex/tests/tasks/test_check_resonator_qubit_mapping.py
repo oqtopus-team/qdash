@@ -992,7 +992,7 @@ def test_recorded_candidates_are_accepted_as_task_call_settings() -> None:
     )
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"mux_ids": [0]},
             "steps": [
                 {

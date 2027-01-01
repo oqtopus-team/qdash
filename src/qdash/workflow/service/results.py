@@ -29,6 +29,7 @@ from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
 from qdash.datamodel.calibration_spec import step_calls
 from qdash.datamodel.task_call import TaskCallResult
+from qdash.workflow.core.conditions import normalize_metric_value
 from qdash.workflow.execution.call_results import (
     STOPPED_AFTER_FAILURE,
     failed_entry,
@@ -56,27 +57,6 @@ if TYPE_CHECKING:
 # =============================================================================
 # Base Result Types
 # =============================================================================
-
-
-def normalize_metric_value(parameter: Any) -> float | None:
-    """Normalize a task output parameter into a numeric workflow metric.
-
-    Task outputs can cross a Prefect process boundary as serialized dictionaries,
-    while in-process execution returns ``ParameterModel``-like objects. Raw numeric
-    values are also accepted for backwards compatibility.
-    """
-    if parameter is None:
-        return None
-    if isinstance(parameter, dict):
-        parameter = parameter.get("value")
-    elif hasattr(parameter, "value"):
-        parameter = parameter.value
-    if parameter is None:
-        return None
-    try:
-        return float(parameter)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"Metric value must be numeric, got {parameter!r}") from exc
 
 
 class _CallAccess:

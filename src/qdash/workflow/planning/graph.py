@@ -3,13 +3,25 @@
 A spec runs its steps in order, but most of that order is not a real constraint: two
 calibration steps in a row only need each op to wait for the ops whose outputs it reads or
 overwrites. This module keeps the order only where the graph says it is needed. A run of
-consecutive calibration steps without barriers becomes one :class:`CalibrationSegment`, a
-single core plan whose dependencies the scheduler derives op by op, so a qubit finished with step 1
-starts step 2 while others still run step 1. A step that reconfigures the hardware or
-rewrites the targets (a ConfigureAll, a filter, CR scheduling), or runs its targets in a
-hardware mode the scheduler does not schedule, becomes a :class:`BarrierSegment` that every segment
-before it must finish and every one after it must wait for; it is run by the existing step
-runtime, not by the scheduler.
+consecutive calibration steps, filters and ``Barrier`` steps becomes one
+:class:`CalibrationSegment`, a single core plan whose dependencies the scheduler derives op by
+op, so a qubit finished with step 1 starts step 2 while others still run step 1:
+
+* A filter becomes one condition per qubit, which gates that qubit's later ops (on a
+  coupling, those of both its qubits) and is decided as soon as the qubit's own result is there.
+* A ``Barrier`` step becomes one barrier op, which waits for every op before it however it
+  ended; at the edge of a segment, which orders as much, it adds nothing.
+
+A step that reconfigures the hardware (a ConfigureAll), plans later targets (CR scheduling),
+or runs its targets in a hardware mode the scheduler does not schedule, becomes a
+:class:`BarrierSegment` that every segment before it must finish and every one after it must
+wait for; it is run by the existing step runtime, not by the scheduler.
+
+A two-qubit step whose planner picks its couplings from the surviving qubits and their
+calibration (any planner but ``identity``) cannot be planned while the steps before it still
+run, so it starts a segment of its own (``boundary="planning"``), planned once they ended. One
+whose couplings are known beforehand (the ``identity`` planner's, manual ``rounds``,
+``targets_from``, a CR schedule's) stays in the segment of the steps around it.
 
 A step that fixes the order of its targets (manual ``rounds``, ``sequential``) keeps it in
 its plan: round after round, isolated from the steps around it. A step that caps its
@@ -32,7 +44,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from typing_extensions import TypeIs
@@ -52,8 +64,15 @@ from qdash.datamodel.two_qubit_execution_mode import DEFAULT_MAX_PARALLEL_OPS
 from qdash.plugin_sdk import ExcludedTarget, TargetPlan, TargetPlanRequest
 from qdash.workflow.core import TargetId, TaskCall
 from qdash.workflow.core.plan import resolve_on_failure
-from qdash.workflow.planning.lowering import StepPlanInput, plan_from_steps
+from qdash.workflow.planning.lowering import (
+    BarrierPlanInput,
+    FilterPlanInput,
+    PlanInput,
+    StepPlanInput,
+    plan_from_steps,
+)
 from qdash.workflow.planning.pair_planning import chip_couplings
+from qdash.workflow.planning.step_metrics import STEP_METRIC_SOURCES
 from qdash.workflow.planning.task_parameters import (
     normalize_default_run_parameters,
     resolve_task_params,
@@ -97,7 +116,7 @@ __all__ = [
     "validate_target_plan",
 ]
 
-BarrierReason = Literal["hardware_mode", "transform", "explicit"]
+BarrierReason = Literal["hardware_mode", "planning"]
 
 # Step types whose targets are couplings, and those whose targets are qubits.
 _TWO_QUBIT_TYPES = frozenset({"TwoQubit"})
@@ -106,7 +125,13 @@ _ONE_QUBIT_TYPES = frozenset({"OneQubit", "BringUp"})
 
 @dataclass(frozen=True)
 class CalibrationSegment:
-    """Consecutive calibration steps run as one core plan, ordered only by their data.
+    """Consecutive steps run as one core plan, ordered only by their data and barriers.
+
+    ``steps`` are its calibration steps, filters and barriers, in order. The plan's ``gates``
+    and ``filters`` are those of its filters, which may read steps of earlier segments (see
+    ``CalibrationPlan.external_reads``); a segment of filters alone has no ops to run, only
+    gates to decide. ``boundary`` is ``"planning"`` when the segment was split from the
+    calibration segment right before it, whose outcome its first step's targets are planned on.
 
     ``step_caps`` are the most ops of each capped step its runner may run at once, by step
     key (the step's ``max_parallel_ops``): a capped step shares the plan, and so its
@@ -120,6 +145,7 @@ class CalibrationSegment:
     plan: CalibrationPlan
     max_concurrency: int | None = None
     step_caps: Mapping[str, int] = field(default_factory=dict)
+    boundary: Literal["planning"] | None = None
 
 
 @dataclass(frozen=True)
@@ -142,6 +168,9 @@ class StepExecution:
     be batchable), ``None`` each call the backend's ``BatchCapability`` batches unasked;
     always within the task's and the backend's bounds (see
     :class:`~qdash.workflow.core.StepPlanInput`).
+
+    ``plan_after_earlier_steps`` marks a step whose targets are chosen from what every
+    earlier step left: it never shares a segment with a calibration step or filter before it.
     """
 
     rounds: tuple[tuple[str, ...], ...] | None = None
@@ -149,6 +178,7 @@ class StepExecution:
     hardware_mode: bool = False
     target_plan: TargetPlan | None = None
     batch: bool | None = None
+    plan_after_earlier_steps: bool = False
 
     def __post_init__(self) -> None:
         if self.target_plan is None:
@@ -181,8 +211,9 @@ ExecutionSegment = CalibrationSegment | BarrierSegment
 
 
 def _barrier_reason(node: LogicalStepNode) -> BarrierReason | None:
+    """Why ``node`` runs as a segment of its own, if it does; a ``Barrier`` step does not."""
     mode = node.barrier_mode
-    if mode == "hardware_mode" or mode == "transform" or mode == "explicit":
+    if mode == "hardware_mode" or mode == "planning":
         return mode
     return None
 
@@ -209,13 +240,17 @@ def lower_logical_graph(
     backend: BaseBackend | None = None,
     step_two_qubit: Mapping[str, bool] | None = None,
     step_execution: Mapping[str, StepExecution] | None = None,
+    candidate_qids: Collection[str] | None = None,
 ) -> tuple[ExecutionSegment, ...]:
     """Lower ``graph`` into execution segments, in step order.
 
     ``step_targets`` and ``step_calls`` give each calibration step's targets and calls, by
-    the step's node key. Consecutive calibration steps without a barrier form one
-    :class:`CalibrationSegment` (``segment-1``, ``segment-2``, ...); a hardware-mode,
-    transform, or explicit barrier step forms a :class:`BarrierSegment`. A step runs on
+    the step's node key. Consecutive calibration steps, filters and ``Barrier`` steps form one
+    :class:`CalibrationSegment` (``segment-1``, ``segment-2``, ...), split where a step is
+    planned after the ones before it (``StepExecution.plan_after_earlier_steps``); a
+    hardware-mode or planning step forms a :class:`BarrierSegment`. ``Barrier`` steps alone
+    between two boundaries form no segment. Each filter decides on the qubits of its
+    segment's steps and on ``candidate_qids``. A step runs on
     couplings when ``step_two_qubit`` says so, else when it is a TwoQubit step, else when
     its targets are couplings. ``step_execution`` fixes how a step runs its targets (see
     :class:`StepExecution`); a capped step shares its segment, which carries its cap.
@@ -278,8 +313,36 @@ def lower_logical_graph(
 
     segments: list[ExecutionSegment] = []
     open_steps: list[LogicalStepNode] = []
+    boundary: Literal["planning"] | None = None
+    nodes = {node.key: node for node in graph.nodes}
+    candidates = tuple(sorted(candidate_qids or (), key=lambda qid: (len(qid), qid)))
 
-    def plan_input(node: LogicalStepNode) -> StepPlanInput:
+    def plan_input(node: LogicalStepNode) -> PlanInput:
+        if node.kind == "barrier":
+            return BarrierPlanInput(node.key)
+        if node.condition is not None:
+            condition = node.condition
+            source = nodes[condition.source_key]
+            # Only a filter on the whole step needs telling which call measures the metric.
+            measured = (
+                STEP_METRIC_SOURCES.get(source.type, {}).get(condition.metric or "")
+                if condition.source_call_id is None
+                else None
+            )
+            return FilterPlanInput(
+                step_id=node.key,
+                kind=condition.kind,
+                source_step=condition.source_key,
+                source_calls=source.call_ids,
+                call_id=condition.source_call_id,
+                metric=condition.metric,
+                threshold=condition.threshold,
+                metric_call=(
+                    measured.call_of(source.task_names, source.call_ids) if measured else None
+                ),
+                metric_outputs=measured.outputs if measured else (),
+                targets=candidates,
+            )
         execution = executions.get(node.key, _FREE)
         rounds, plan = execution.planned_rounds, execution.target_plan
         targets = targets_of(node)
@@ -296,8 +359,15 @@ def lower_logical_graph(
             batch=execution.batch,
         )
 
+    def unfinished() -> bool:
+        """Whether the open steps do anything a boundary would have to wait for."""
+        return any(node.kind != "barrier" for node in open_steps)
+
     def flush() -> None:
-        if not open_steps:
+        nonlocal boundary
+        if not unfinished():
+            # The boundary on either side orders as much as the barriers would.
+            open_steps.clear()
             return
         segment_id = f"segment-{sum(isinstance(s, CalibrationSegment) for s in segments) + 1}"
         inputs = [plan_input(node) for node in open_steps]
@@ -307,17 +377,25 @@ def lower_logical_graph(
             for node in open_steps
             if (cap := executions.get(node.key, _FREE).max_concurrency) is not None
         }
-        segments.append(CalibrationSegment(segment_id, tuple(open_steps), plan, step_caps=caps))
+        segments.append(
+            CalibrationSegment(
+                segment_id, tuple(open_steps), plan, step_caps=caps, boundary=boundary
+            )
+        )
         open_steps.clear()
+        boundary = None
 
     for node in graph.nodes:
         reason = reason_of(node)
         if reason is not None:
             flush()
             segments.append(BarrierSegment(node, reason))
-        elif node.kind != "calibration":
-            raise ValueError(f"step {node.key!r} is a {node.kind} step without a barrier mode")
+        elif node.kind == "transform" or (node.kind == "filter" and node.condition is None):
+            raise ValueError(f"step {node.key!r} is a {node.kind} step nothing here can run")
         else:
+            if executions.get(node.key, _FREE).plan_after_earlier_steps and unfinished():
+                flush()
+                boundary = "planning"
             open_steps.append(node)
     flush()
     return tuple(segments)
@@ -850,7 +928,8 @@ def preview_spec_target_plans(
 ) -> dict[str, TargetPlan]:
     """The target plan each scheduled step would run with, by step key, before anything
     runs: what :func:`plan_spec_targets` makes, with no side effect. A step after a filter
-    is previewed on the candidates of ``planning``; the run plans it again once the filter
+    is previewed on the candidates of ``planning``: in the filter's segment its gates leave
+    out the targets the filter drops, and a later segment is planned again once the filter
     ran (see :func:`~qdash.workflow.execution.segment_runner.run_spec`)."""
     return plan_spec_targets(
         spec, planning=planning, step_targets=step_targets, task_registry=task_registry
@@ -942,6 +1021,26 @@ def _check_rounds_on_candidates(
         )
 
 
+def _plans_after_earlier_steps(
+    step: CalibrationSpecStep, planning: PlanningContext | None, *, cr_scheduled: bool
+) -> bool:
+    """Whether ``step``'s couplings are only known once every step before it ended.
+
+    So it is for a two-qubit step a planner other than ``identity`` plans: it picks among the
+    surviving qubits by their calibration. Couplings are known beforehand for manual rounds,
+    for ``targets_from`` (the source step's) and, when a ``GenerateCRSchedule`` ran before
+    (``cr_scheduled``), for a step that names no planner (the schedule's groups). It depends on
+    the spec and its planners alone, never on results, so planning a run again splits it alike.
+    """
+    if planning is None or not isinstance(step, TwoQubitStep):
+        return False
+    if step.execution_mode == "manual" or step.targets_from is not None:
+        return False
+    if cr_scheduled and step.scheduler is None:
+        return False
+    return _planner(step, planning).name != "identity"
+
+
 def lower_calibration_spec(
     spec: CalibrationSpec,
     *,
@@ -966,7 +1065,8 @@ def lower_calibration_spec(
     key, used as they are. Without it, a step that names a ``scheduler`` or reuses
     ``targets_from`` is refused: it has nothing to plan with. Manual rounds are never
     planned, so with candidate qubits in ``planning`` a step's rounds may name only
-    candidates; the steps of ``ran`` (a run's, already run) are not checked again.
+    candidates; the steps of ``ran`` (a run's, already run) are not checked again. Filters
+    decide on the candidate qubits of ``planning``.
 
     Raises:
         ValueError: As :func:`lower_logical_graph` raises, a step needs planning without a
@@ -985,7 +1085,9 @@ def lower_calibration_spec(
     planned = plans or {}
     calls: dict[str, list[TaskCall]] = {}
     executions: dict[str, StepExecution] = {}
+    cr_scheduled = False
     for node, step in zip(resolved_graph.nodes, spec.steps, strict=True):
+        cr_scheduled = cr_scheduled or node.kind == "transform"
         if node.kind != "calibration" or _barrier_reason(node) is not None:
             continue
         needs_planning = isinstance(step, BringUpStep | OneQubitStep | TwoQubitStep) and (
@@ -1000,6 +1102,8 @@ def lower_calibration_spec(
         execution = _step_execution(
             step, step_targets.get(node.key, ()), task_registry, planned.get(node.key)
         )
+        if _plans_after_earlier_steps(step, planning, cr_scheduled=cr_scheduled):
+            execution = replace(execution, plan_after_earlier_steps=True)
         executions[node.key] = execution
         if execution.hardware_mode:
             continue
@@ -1015,4 +1119,5 @@ def lower_calibration_spec(
         task_registry=task_registry,
         backend=backend,
         step_execution=executions,
+        candidate_qids=planning.candidate_qids if planning is not None else None,
     )

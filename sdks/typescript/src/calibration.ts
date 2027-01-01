@@ -1,5 +1,5 @@
 /**
- * Calibration definitions: pure builders for the calibration spec (version 3), the TypeScript
+ * Calibration definitions: pure builders for the calibration spec (version 4), the TypeScript
  * counterpart of the Python `qdash.calibration` module.
  *
  * Every builder takes the spec's own snake_case fields, the same names the Python classes take
@@ -25,7 +25,7 @@ import type {
 } from "./types.js";
 
 /** Spec format version the builders write. */
-export type SpecVersion = 3;
+export type SpecVersion = 4;
 
 /** Every built-in step type, by its spec `type`. */
 export type CalibrationStepType =
@@ -34,6 +34,7 @@ export type CalibrationStepType =
   | "OneQubit"
   | "FilterByStatus"
   | "FilterByMetric"
+  | "Barrier"
   | "GenerateCRSchedule"
   | "TwoQubit";
 
@@ -77,6 +78,7 @@ export type BringUpFields = QDashApi.BringUpStep;
 export type OneQubitFields = QDashApi.OneQubitStep;
 export type FilterByStatusFields = QDashApi.FilterByStatusStep;
 export type FilterByMetricFields = QDashApi.FilterByMetricStep;
+export type BarrierFields = QDashApi.BarrierStep;
 export type GenerateCRScheduleFields = QDashApi.GenerateCrScheduleStep;
 export type TwoQubitFields = QDashApi.TwoQubitStep;
 
@@ -87,6 +89,7 @@ export interface CalibrationStepFields {
   OneQubit: OneQubitFields;
   FilterByStatus: FilterByStatusFields;
   FilterByMetric: FilterByMetricFields;
+  Barrier: BarrierFields;
   GenerateCRSchedule: GenerateCRScheduleFields;
   TwoQubit: TwoQubitFields;
 }
@@ -141,6 +144,8 @@ export interface CalibrationDefinitions {
   oneQubit(fields: OneQubitFields): CalibrationStep<"OneQubit">;
   filterByStatus(fields?: FilterByStatusFields): CalibrationStep<"FilterByStatus">;
   filterByMetric(fields: FilterByMetricFields): CalibrationStep<"FilterByMetric">;
+  /** Every target finishes the earlier steps before any target starts the later ones. */
+  barrier(fields?: BarrierFields): CalibrationStep<"Barrier">;
   generateCRSchedule(fields?: GenerateCRScheduleFields): CalibrationStep<"GenerateCRSchedule">;
   /** Task calls on every candidate coupling, automatically grouped or in manual rounds. */
   twoQubit(fields: TwoQubitFields): CalibrationStep<"TwoQubit">;
@@ -149,7 +154,7 @@ export interface CalibrationDefinitions {
     type: T,
     fields?: CalibrationStepFields[T],
   ): CalibrationStep<T>;
-  /** The spec version 3 object for `targets` and `steps`, with only the options given. */
+  /** The spec version 4 object for `targets` and `steps`, with only the options given. */
   calibrationSpec(
     targets: CalibrationSpecTargets,
     steps: readonly CalibrationSpecStepsItem[],
@@ -575,6 +580,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
       metric: { check: string(undefined, 1), required: true },
       threshold: { check: finite, required: true },
     }),
+    Barrier: { rules: { step_id: stepId } },
     GenerateCRSchedule: {
       rules: { max_parallel_ops: { check: integer(1, 100) }, inverse: flag },
     },
@@ -681,7 +687,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     if (given.name !== undefined && typeof given.name !== "string")
       fail("calibrationSpec", "name must be a string", "type");
     return {
-      spec_version: 3,
+      spec_version: 4,
       ...(given.name !== undefined ? { name: given.name as string } : {}),
       targets: targets as CalibrationSpecTargets,
       steps: [...(steps as CalibrationSpecStepsItem[])],
@@ -764,7 +770,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   });
 
   return Object.freeze<CalibrationDefinitions>({
-    SPEC_VERSION: 3,
+    SPEC_VERSION: 4,
     STEP_TYPES: Object.freeze([...STEP_TYPES]),
     sweep,
     taskCall,
@@ -776,6 +782,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     oneQubit: stepBuilder("OneQubit"),
     filterByStatus: stepBuilder("FilterByStatus"),
     filterByMetric: stepBuilder("FilterByMetric"),
+    barrier: stepBuilder("Barrier"),
     generateCRSchedule: stepBuilder("GenerateCRSchedule"),
     twoQubit: stepBuilder("TwoQubit"),
     calibrationStep,
@@ -798,6 +805,7 @@ export const bringUp: CalibrationDefinitions["bringUp"] = definitions.bringUp;
 export const oneQubit: CalibrationDefinitions["oneQubit"] = definitions.oneQubit;
 export const filterByStatus: CalibrationDefinitions["filterByStatus"] = definitions.filterByStatus;
 export const filterByMetric: CalibrationDefinitions["filterByMetric"] = definitions.filterByMetric;
+export const barrier: CalibrationDefinitions["barrier"] = definitions.barrier;
 export const generateCRSchedule: CalibrationDefinitions["generateCRSchedule"] =
   definitions.generateCRSchedule;
 export const twoQubit: CalibrationDefinitions["twoQubit"] = definitions.twoQubit;

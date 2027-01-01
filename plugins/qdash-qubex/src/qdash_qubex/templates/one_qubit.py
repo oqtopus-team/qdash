@@ -1,7 +1,8 @@
 """1-Qubit calibration using step-based pipeline.
 
-This template combines coarse_one and fine_one, advancing successful qubits
-from the coarse stage to the fine stage. Each stage has its own Execution.
+This template combines coarse_one and fine_one, advancing each successful qubit
+from the coarse stage to the fine stage without waiting for the others. Both stages
+run in one Execution.
 
 ``batch=True`` (experimental) runs every call of both stages natively batched:
 one hardware call measures a call over the qubits it groups
@@ -261,9 +262,8 @@ def one_qubit(
             # ),
         ]
 
-        # Run coarse -> filter successful qubits -> fine, with one Execution per stage.
         steps += [
-            FilterByStatus(),  # Only proceed with successful qubits
+            FilterByStatus(),  # Each qubit that passed the coarse stage goes on by itself
             OneQubit(
                 step_id="one_qubit_fine_tune",
                 batch=batched,

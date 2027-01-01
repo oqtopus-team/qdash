@@ -248,7 +248,7 @@ SELECT_LAYOUT = {
     "call": {"name": "ConfigureAll", "run": {"configuration_mode": NEW}},
 }
 SWITCHED: dict[str, Any] = {
-    "spec_version": 3,
+    "spec_version": 4,
     "targets": {"qids": runs.QUBITS},
     "steps": [
         one_qubit("before", AMPLITUDE, batch=True),
@@ -375,13 +375,8 @@ def test_a_layout_switch_keeps_what_ran_before_it(
 
 
 @pytest.mark.parametrize(
-    ("threshold", "kept", "sessions"),
-    [
-        (0.1, runs.QUBITS, 1),
-        # A session is set up for its targets: fewer of them need a new one, on the same
-        # backend.
-        (0.505, ["1", "2", "3"], 2),
-    ],
+    ("threshold", "kept"),
+    [(0.1, runs.QUBITS), (0.505, ["1", "2", "3"])],
     ids=["keeps-every-qubit", "drops-one"],
 )
 def test_filters_load_no_wiring_and_replace_no_backend(
@@ -390,7 +385,6 @@ def test_filters_load_no_wiring_and_replace_no_backend(
     layouts: type[LayoutBackend],
     threshold: float,
     kept: list[str],
-    sessions: int,
 ) -> None:
     raw = {
         **SWITCHED,
@@ -411,17 +405,15 @@ def test_filters_load_no_wiring_and_replace_no_backend(
     run = run_watched(lab, watched, raw)
 
     assert run.results["candidate_qids"] == kept
-    # Planned again after each filter, on what was loaded when the run started: once for
-    # the session's device and once for the planners.
-    assert len(watched.lowered) == 3
-    assert {id(backend) for backend, _planning, _ran in watched.lowered} == {id(lab.backend)}
-    assert len({id(planning.wiring) for _backend, planning, _ran in watched.lowered}) == 1
-    assert watched.lowered[-1][1].candidate_qids == frozenset(kept)
+    # Planned once, on what was loaded when the run started: once for the session's device
+    # and once for the planners. The filters decide while the steps run.
+    [(backend, _planning, _ran)] = watched.lowered
+    assert backend is lab.backend
     assert watched.wirings == [lab.backend] * 2
     assert watched.replaced == []
     assert len({id(device) for _backend, device, _profile in watched.segments}) == 1
     assert {backend for _event, backend, _mode in runs.SESSIONS} == {id(lab.backend)}
-    assert [event for event, _backend, _mode in runs.SESSIONS].count("connect") == sessions
+    assert [event for event, _backend, _mode in runs.SESSIONS].count("connect") == 1
 
 
 class UnreadableNewWiring(InstanceWired):

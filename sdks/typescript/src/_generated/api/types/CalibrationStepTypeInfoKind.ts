@@ -2,7 +2,9 @@
 
 export const CalibrationStepTypeInfoKind = {
     Calibration: "calibration",
+    Filter: "filter",
     Transform: "transform",
+    Barrier: "barrier",
 } as const;
 export type CalibrationStepTypeInfoKind =
     (typeof CalibrationStepTypeInfoKind)[keyof typeof CalibrationStepTypeInfoKind];

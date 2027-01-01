@@ -72,9 +72,10 @@ class CalibrationSession:
     """The calibration session of the running launch, for one validated context.
 
     Create it with :meth:`from_context`. It records nothing by itself and holds no
-    hardware: each :meth:`run` reserves the hardware its targets and steps need, records every
-    step it reaches in its own Execution (filters and schedules too, without hardware) and
-    closes each one however the run ends.
+    hardware: each :meth:`run` reserves the hardware its targets and steps need, records the
+    steps it reaches in Executions (one for the steps, filters and barriers the scheduler
+    runs together; one for each hardware step and schedule) and closes each one however the
+    run ends.
     """
 
     def __init__(self, context: CalibContext, *, _token: object = None) -> None:
@@ -207,10 +208,10 @@ class CalibrationSession:
             note: Extra JSON-serializable data recorded in every Execution's note.
 
         Returns:
-            The completed run: its session and run IDs, the Execution of every step it
-            reached in order, final candidates, the typed result of every calibration step by
-            ``step_id``, and each transform step's recorded outcome under
-            ``details["transforms"]``.
+            The completed run: its session and run IDs, its Executions in order, final
+            candidates, the typed result of every calibration step by ``step_id``, what each
+            filter kept under ``details["filters"]``, and each schedule's recorded outcome
+            under ``details["transforms"]``.
 
         The steps run on the scheduler (see
         :mod:`qdash.workflow.service.spec_runner`), which accepts

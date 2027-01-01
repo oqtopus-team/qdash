@@ -404,13 +404,20 @@ class _FilterReference(_StepBase):
 
 
 class FilterByStatusStep(_FilterReference):
-    """Keep only the qubits whose referenced step or call succeeded."""
+    """Keep only the qubits whose referenced step or call succeeded.
+
+    Each qubit is decided as soon as its own result is there; put a Barrier before or after
+    the filter to wait for every qubit.
+    """
 
     type: Literal["FilterByStatus"]
 
 
 class FilterByMetricStep(_FilterReference):
-    """Keep only the qubits whose metric from the referenced step or call meets the threshold."""
+    """Keep only the qubits whose metric from the referenced step or call meets the threshold.
+
+    Decided qubit by qubit, as FilterByStatus is, on what this run measured.
+    """
 
     type: Literal["FilterByMetric"]
     metric: str = Field(
@@ -422,6 +429,18 @@ class FilterByMetricStep(_FilterReference):
         ),
     )
     threshold: float = Field(description="Qubits with metric >= threshold are kept.")
+
+
+class BarrierStep(_StepBase):
+    """Wait until every earlier step finished on every target, however it ended, before any
+    later step starts. Without one, a target goes on as soon as its own inputs are ready."""
+
+    type: Literal["Barrier"]
+    step_id: str | None = Field(
+        default=None,
+        pattern=STEP_ID_PATTERN,
+        description="Optional name of this barrier in the plan, unique within the spec.",
+    )
 
 
 class GenerateCRScheduleStep(_StepBase):
@@ -510,6 +529,7 @@ CalibrationSpecStep = Annotated[
     | OneQubitStep
     | FilterByStatusStep
     | FilterByMetricStep
+    | BarrierStep
     | GenerateCRScheduleStep
     | TwoQubitStep,
     Field(discriminator="type"),

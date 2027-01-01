@@ -1,4 +1,4 @@
-"""Filters in a saved workflow are recorded as Executions, end to end on the Qubex emulator backend.
+"""Filters in a saved workflow are recorded in their Execution, end to end on the emulator.
 
 A ``@calibration_flow`` saved and launched through the API runs two calibrations in one flow
 run: a bring-up step followed by two filters, then a Rabi check. The worker runs the saved
@@ -156,7 +156,7 @@ def saved(
 
 
 @pytest.mark.usefixtures("saved")
-def test_filters_are_recorded_executions_of_the_run(
+def test_filters_are_recorded_in_the_execution_they_decide_in(
     test_client: TestClient,
     coordinator: _RecordingCoordinator,  # noqa: F811
     monkeypatch: pytest.MonkeyPatch,
@@ -170,38 +170,35 @@ def test_filters_are_recorded_executions_of_the_run(
 
     first, second = _run_as_worker(coordinator.runs[0], monkeypatch, flow_run_id=flow_run_id)
 
-    # The first call recorded its calibration step and both filters, in order.
-    assert len(first.execution_ids) == 3
+    # The first call is one Execution: its filters decide in the step's own segment.
+    [bringup_id] = first.execution_ids
+    [rabi_id] = second.execution_ids
     executions = {
         doc.execution_id: doc
         for doc in ExecutionHistoryDocument.find(
             {"project_id": PROJECT_ID, "note.flow_run_id": flow_run_id}
         ).run()
     }
-    bringup, *filters = (executions[execution_id] for execution_id in first.execution_ids)
-    assert [doc.note["step_index"] for doc in (bringup, *filters)] == [1, 2, 3]
-    assert [doc.note["step_key"] for doc in (bringup, *filters)] == [
-        "bringup",
-        "filter_by_status_2",
-        "filter_by_status_3",
-    ]
+    assert set(executions) == {bringup_id, rabi_id}
     assert all(doc.status == "completed" for doc in executions.values())
-    assert all(doc.start_at is not None and doc.end_at is not None for doc in filters)
-    for doc in filters:
-        assert doc.note["step_kind"] == "transform"
-        assert doc.note["calibration_run_id"] == launch["calibration_run_id"]
-        assert doc.note["transform_result"]["output_qids"] == list(first.candidate_qids)
-        # A filter runs no task.
-        assert TaskResultHistoryDocument.find({"execution_id": doc.execution_id}).count() == 0
-    assert TaskResultHistoryDocument.find({"execution_id": bringup.execution_id}).count() > 0
+    bringup = executions[bringup_id]
+    assert bringup.note["step_key"] == "bringup"
+    assert bringup.note["step_kind"] == "calibration"
+    assert bringup.note["calibration_run_id"] == launch["calibration_run_id"]
+    assert TaskResultHistoryDocument.find({"execution_id": bringup_id}).count() > 0
+    # Each filter's decision is recorded once, under its own key.
+    decided = bringup.note["filter_results"]
+    assert list(decided) == ["filter_by_status_2", "filter_by_status_3"]
+    for record in decided.values():
+        assert record["source_step"] == "bringup"
+        assert record["eligible_qids"] == list(first.candidate_qids) == ["0"]
+        assert record["counts"] == {"input": 1, "eligible": 1, "excluded": 0, "pending": 0}
     assert set(first.steps) == {"bringup"}
-    assert list(first["transforms"]) == ["filter_by_status_2", "filter_by_status_3"]
+    assert [kept.output_qids for kept in first.details["filters"]] == [["0"], ["0"]]
     # The second call of the same flow run is its own step in the same run.
-    [rabi_id] = second.execution_ids
     assert executions[rabi_id].note["step_kind"] == "calibration"
     assert second.run_id == first.run_id == launch["calibration_run_id"]
 
-    # The run lists every step execution; a filter's detail carries its decision and no task.
     state = test_client.get(
         f"/calibration-sessions/{launch['calibration_session_id']}/runs/"
         f"{launch['calibration_run_id']}",
@@ -209,10 +206,4 @@ def test_filters_are_recorded_executions_of_the_run(
     )
     assert state.status_code == 200, state.text
     listed = [summary["execution_id"] for summary in state.json()["executions"]]
-    assert set(listed) == set(first.execution_ids) | {rabi_id}
-    detail = test_client.get(f"/executions/{filters[0].execution_id}", headers=HEADERS)
-    assert detail.status_code == 200, detail.text
-    body = detail.json()
-    assert body["task"] == []
-    assert body["note"]["transform_result"]["kind"] == "filter"
-    assert body["note"]["transform_result"]["source_step"] == "bringup"
+    assert set(listed) == {bringup_id, rabi_id}

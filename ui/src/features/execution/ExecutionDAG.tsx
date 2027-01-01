@@ -249,8 +249,9 @@ interface ExecutionDAGProps {
 
 /**
  * Whether the Planned workflow toggle adds information beyond the Actual graph: true when the run
- * spans multiple segments (barriers, filters, backend switches, other executions), references a
- * different execution, or has not recorded its first task yet.
+ * spans multiple segments (barriers, backend switches, other executions), has a filter or barrier
+ * that no recorded task shows, references a different execution, or has not recorded its first
+ * task yet.
  */
 function hasMeaningfulPlan(
   planned: PlannedWorkflow | null,
@@ -261,7 +262,8 @@ function hasMeaningfulPlan(
   const { segments } = planned.overview;
   if (segments.length === 0) return false;
   if (segments.length > 1 || !hasRecordedNodes) return true;
-  return segments[0].execution_id !== executionId;
+  const [{ execution_id, steps }] = segments;
+  return execution_id !== executionId || steps.some(({ kind }) => kind !== "calibration");
 }
 
 /**

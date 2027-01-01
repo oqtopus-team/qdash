@@ -5,7 +5,8 @@ import type * as QDashApi from "../index.js";
 /**
  * One planned step of a run and how far its execution got.
  *
- * Every step the run reaches, calibration or transform, has its own execution.
+ * A calibration or filter step shares its execution with the steps around it; a transform has
+ * its own.
  */
 export interface RunStepProgress {
     /** Tasks recorded so far, one per call and target */
@@ -18,19 +19,21 @@ export interface RunStepProgress {
     /** 1-based position in the calibration spec */
     index: number;
     name: string;
-    /** Plan-scoped step id; null for transforms and older runs */
+    /** Plan-scoped step id of a calibration step; null for others and older runs */
     step_id?: (string | null) | undefined;
-    /** Identifier of this step occurrence in the plan: the step_id of a calibration step; a transform's name, suffixed with its index when the name repeats */
+    /** Identifier of this step occurrence in the plan: the step_id of a calibration step; another step's name, suffixed with its index when the name repeats */
     key?: string | undefined;
     type?: string | undefined;
-    /** "calibration" or "transform" */
+    /** "calibration" measures; "filter" decides which qubits go on; "barrier" makes every target wait; "transform" plans later targets, and in older runs also filtered */
     kind?: string | undefined;
-    /** The step's own execution, once it has started */
+    /** The execution that runs the step, once it has started */
     execution_id?: (string | null) | undefined;
-    /** The step's own status, from its tasks: "pending" before the first one; "running" (or "cancelling") until the execution that runs it ends; then "failed" if any task failed, "cancelled", "completed", or "skipped" when it ran no task. "not_recorded" for a transform of a run recorded before transform steps had executions */
+    /** The step's own status, from its tasks: "pending" before the first one; "running" (or "cancelling") until the execution that runs it ends; then "failed" if any task failed, "cancelled", "completed", or "skipped" when it ran no task. A filter or barrier, which runs none, is "completed" once it was passed. "not_recorded" for a transform of a run recorded before transform steps had executions */
     status: string;
     /** A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms */
     transform?: (QDashApi.TransformStepRecord | null) | undefined;
+    /** What a filter step decided; null until its execution's steps ended and for other steps */
+    filter_result?: (QDashApi.FilterResultSummary | null) | undefined;
     /** Tasks that completed, failed, were cancelled, or were skipped */
     task_finished?: number | undefined;
     /** Figures of the step's completed and failed tasks, in task order; empty when the request leaves figures out */

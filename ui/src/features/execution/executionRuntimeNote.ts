@@ -12,13 +12,29 @@ export interface ExecutionRuntime {
   processCount: number | null;
   /** Batches that ran as a Prefect task run of their own. */
   taskRuns: number | null;
-  /** Planned calls by how they ended. */
+  /** Planned calls by how they ended; those a filter left out are apart from other skipped ones. */
   statusCounts: [status: string, count: number][];
   quarantinedResources: string[];
 }
 
 export function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+const EXCLUDED_STATUS = "left out by a filter";
+
+function readStatusCounts(counts: unknown, excluded: number): [status: string, count: number][] {
+  if (!isRecord(counts)) return [];
+  return Object.entries(counts).flatMap(([status, value]) => {
+    const count = readCount(value) ?? 0;
+    const others = status === "skipped" ? Math.max(count - excluded, 0) : count;
+    return [
+      ...(others > 0 ? [[status, others] as [string, number]] : []),
+      ...(status === "skipped" && excluded > 0
+        ? [[EXCLUDED_STATUS, excluded] as [string, number]]
+        : []),
+    ];
+  });
 }
 
 function readCount(value: unknown): number | null {
@@ -46,12 +62,7 @@ export function readExecutionRuntime(note: unknown): ExecutionRuntime | null {
     workerCount: readWorkers(runtime.worker_ids, batchesExecuted),
     processCount: readWorkers(runtime.worker_pids, batchesExecuted),
     taskRuns: readCount(runtime.task_runs),
-    statusCounts: isRecord(runtime.status_counts)
-      ? Object.entries(runtime.status_counts).flatMap(([status, value]) => {
-          const count = readCount(value);
-          return count ? [[status, count] as [string, number]] : [];
-        })
-      : [],
+    statusCounts: readStatusCounts(runtime.status_counts, readCount(runtime.excluded_ops) ?? 0),
     quarantinedResources: Array.isArray(runtime.quarantined_resources)
       ? runtime.quarantined_resources.filter(
           (resource): resource is string => typeof resource === "string",

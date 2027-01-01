@@ -65,6 +65,12 @@ function specCall(task: SpecTaskCall | string): CallChip {
   return { name, callId: typeof task.call_id === "string" ? task.call_id : name };
 }
 
+function kindOfType(type: string): ResolvedCalibrationStep["kind"] {
+  if (type.startsWith("Filter")) return "filter";
+  if (type === "GenerateCRSchedule") return "transform";
+  return type === "Barrier" ? "barrier" : "calibration";
+}
+
 /** Steps as the spec describes them, before QDash validates and resolves them. */
 function stepsFromSpec(
   spec: CalibrationSpecLike,
@@ -75,10 +81,7 @@ function stepsFromSpec(
       index: i + 1,
       type: step.type,
       name: step.step_id ?? step.type,
-      kind:
-        step.type.startsWith("Filter") || step.type === "GenerateCRSchedule"
-          ? "transform"
-          : "calibration",
+      kind: kindOfType(step.type),
       tasks: chips.map((chip) => chip.name),
       chips,
     };
@@ -90,6 +93,25 @@ function referenceLabel(step: ResolvedCalibrationStep): string | null {
   const reference = step.reference;
   if (!reference) return null;
   return reference.call_id ? `${reference.step}.${reference.call_id}` : reference.step;
+}
+
+const TASKLESS_KIND_LABELS: Partial<Record<ResolvedCalibrationStep["kind"], string>> = {
+  filter: "filter",
+  transform: "schedule",
+  barrier: "every target waits here",
+};
+
+/** What a step without tasks does, and for a filter the step it reads. */
+function StepKindLabel({ step }: { step: ResolvedCalibrationStep }) {
+  const label = TASKLESS_KIND_LABELS[step.kind];
+  const reference = referenceLabel(step);
+  if (!label) return null;
+  return (
+    <span className="text-base-content/45">
+      · {label}
+      {reference && <> · reads {reference}</>}
+    </span>
+  );
 }
 
 function resolvedChips(step: ResolvedCalibrationStep): CallChip[] {
@@ -241,12 +263,7 @@ export function CalibrationSpecPreview({
                   {step.name !== step.type && (
                     <span className="text-base-content/45">{step.type}</span>
                   )}
-                  {step.kind === "transform" && (
-                    <span className="text-base-content/45">
-                      · {step.type === "GenerateCRSchedule" ? "schedule" : "filter"}
-                      {referenceLabel(step) && <> · reads {referenceLabel(step)}</>}
-                    </span>
-                  )}
+                  <StepKindLabel step={step} />
                 </div>
                 {step.chips.length > 0 ? (
                   <div className="mt-1">
@@ -386,12 +403,7 @@ export function StoredPlanPreview({ preview }: { preview: CalibrationPlanApprova
                   {step.name !== step.type && (
                     <span className="text-base-content/45">{step.type}</span>
                   )}
-                  {step.kind === "transform" && (
-                    <span className="text-base-content/45">
-                      · {step.type === "GenerateCRSchedule" ? "schedule" : "filter"}
-                      {referenceLabel(step) && <> · reads {referenceLabel(step)}</>}
-                    </span>
-                  )}
+                  <StepKindLabel step={step} />
                 </div>
                 {Object.keys(stepSpecSettings(plan.spec, step.index)).length > 0 && (
                   <div

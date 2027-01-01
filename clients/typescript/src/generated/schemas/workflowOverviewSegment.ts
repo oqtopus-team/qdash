@@ -7,16 +7,18 @@
  */
 import type { WorkflowOverviewSegmentBackendChange } from './workflowOverviewSegmentBackendChange';
 import type { WorkflowOverviewSegmentBarrierReason } from './workflowOverviewSegmentBarrierReason';
+import type { WorkflowOverviewSegmentBoundary } from './workflowOverviewSegmentBoundary';
 import type { WorkflowOverviewSegmentCallIndex } from './workflowOverviewSegmentCallIndex';
 import type { WorkflowOverviewSegmentExecutionId } from './workflowOverviewSegmentExecutionId';
-import type { WorkflowOverviewSegmentFilterDelta } from './workflowOverviewSegmentFilterDelta';
 import type { WorkflowOverviewSegmentKind } from './workflowOverviewSegmentKind';
+import type { WorkflowOverviewSegmentSkippedRuns } from './workflowOverviewSegmentSkippedRuns';
 import type { WorkflowOverviewStep } from './workflowOverviewStep';
 
 /**
- * Consecutive calibration steps scheduled together, or one barrier step.
+ * Consecutive steps scheduled together, or one barrier step.
  *
- * Every earlier segment ends before a barrier starts, and every later one waits for it.
+ * Filters and ``Barrier`` steps belong to the segment of the steps around them. Every earlier
+ * segment ends before a later one starts.
  */
 export interface WorkflowOverviewSegment {
   /** Prefixed with "call-<n>:" when the run made several session.run() calls */
@@ -26,13 +28,15 @@ export interface WorkflowOverviewSegment {
   kind: WorkflowOverviewSegmentKind;
   /** none for a calibration segment */
   barrier_reason: WorkflowOverviewSegmentBarrierReason;
+  /** Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler */
+  boundary?: WorkflowOverviewSegmentBoundary;
   /** The segment's own execution, once it has started */
   execution_id?: WorkflowOverviewSegmentExecutionId;
   /** The execution's status; pending before the segment starts, and skipped when the run ended without reaching it */
   status: string;
   steps: WorkflowOverviewStep[];
-  /** For a filter that has ended: the candidates it kept */
-  filter_delta?: WorkflowOverviewSegmentFilterDelta;
+  /** Null until the segment ended, and for a barrier */
+  skipped_runs?: WorkflowOverviewSegmentSkippedRuns;
   /** For a hardware-mode barrier */
   backend_change?: WorkflowOverviewSegmentBackendChange;
 }

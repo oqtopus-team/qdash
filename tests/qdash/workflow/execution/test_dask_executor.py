@@ -56,7 +56,7 @@ from qdash.workflow.execution.session import (
     SessionFingerprint,
 )
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
-from qdash.workflow.planning import StepPlanInput, plan_from_steps
+from qdash.workflow.planning import FilterPlanInput, StepPlanInput, plan_from_steps
 
 from ..core.fakes import FREQ, FakeBackend, FakeModes, MisdeclaredAmplitude, TunedAmplitude
 from ._dask_fakes import (
@@ -143,10 +143,10 @@ class Lab:
         """When the measurement of ``qid`` lasting ``delay`` logged ``kind``."""
         return next(e[1] for e in self.log(kind) if e[3] == qid and e[4] == delay)
 
-    def write(self, qid: str, name: str, value: float) -> None:
+    def write(self, qid: str, name: str, value: float, unit: str = "GHz") -> None:
         options = CalibrationWriteOptions(username="bob", source="workflow")
         target = CalibrationTarget(PROJECT, CHIP, qid, "qubit")
-        self.store.apply_parameters(target, {name: {"value": value, "unit": "GHz"}}, options)
+        self.store.apply_parameters(target, {name: {"value": value, "unit": unit}}, options)
 
     def revision(self, qid: str, name: str) -> int:
         read = self.store.read_parameters_with_revisions(
@@ -171,7 +171,7 @@ def execute(
     return executor.outcome(request, future)
 
 
-def session(lab: Lab, remote: DaskBatchExecutor, **kwargs: Any) -> ExecutionSession:
+def session(lab: Lab, remote: DaskBatchExecutor | None, **kwargs: Any) -> ExecutionSession:
     kwargs.setdefault("max_workers", 2)
     kwargs.setdefault("session_reuse", "safe")
     return ExecutionSession(
@@ -234,6 +234,63 @@ def test_a_finished_batch_releases_what_follows_it_without_waiting_for_others(
     assert summary.ok
     # Qubit 0's second measurement ran to its end while qubit 2 still measured.
     assert lab.at("end", "0", 0.0) < lab.at("end", "2", 1.5)
+
+
+def test_filters_decide_alike_in_this_process_and_on_dask_workers(
+    tmp_path: Path, two_workers: Any, fences: str
+) -> None:
+    """Nothing is published, so only what each op sent back can decide.
+    Qubits 0 and 2 are at 5.0, qubit 1 is at 4.5 and the fit of qubit 3 fails."""
+
+    def step(step_id: str, task: str) -> StepPlanInput:
+        call = TaskCall(task, update_params=False)
+        return StepPlanInput(step_id, ("0", "1", "2", "3"), (call,))
+
+    def run(name: str, remote: bool) -> tuple[Any, ...]:
+        (tmp_path / name).mkdir()
+        lab = Lab(tmp_path / name)
+        lab.write("1", FREQ, 4.5, unit="")
+        lab.write("3", FREQ, -1.0, unit="")
+        executor = DaskBatchExecutor(two_workers, lab.factory, fences) if remote else None
+        steps = plan_from_steps(
+            [
+                step("freq", "RejectsNegative"),
+                FilterPlanInput("ok", "status", "freq", ("RejectsNegative",)),
+                FilterPlanInput(
+                    "high",
+                    "metric",
+                    "freq",
+                    ("RejectsNegative",),
+                    call_id="RejectsNegative",
+                    metric=FREQ,
+                    threshold=5.0,
+                ),
+                step("after", "CheckFreq"),
+            ],
+            REGISTRY,
+            backend=FakeBackend(),
+        )
+        summary = session(lab, executor).run(steps, execution_record=execution())
+        assert bool(summary.worker_pids) is remote
+        return (
+            {
+                op.op_id: (op.status, {name: o["value"] for name, o in op.output.items()})
+                for op in summary.op_results
+            },
+            dict(summary.excluded_ops),
+            {key: record.model_dump() for key, record in summary.filter_results.items()},
+            dict(summary.status_counts),
+            sorted(summary.failed_ops),
+        )
+
+    local, remote = run("local", remote=False), run("dask", remote=True)
+
+    assert local == remote
+    _, excluded, filters, _, failed = local
+    assert set(excluded) == {"after:CheckFreq@1", "after:CheckFreq@3"}
+    assert filters["ok"]["eligible_qids"] == ["0", "1", "2"]
+    assert filters["high"]["eligible_qids"] == ["0", "2"]
+    assert failed == ["freq:RejectsNegative@3"]
 
 
 def test_a_worker_reuses_its_session_while_the_fingerprint_holds(

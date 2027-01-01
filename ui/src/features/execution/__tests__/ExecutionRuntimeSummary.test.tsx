@@ -45,6 +45,15 @@ describe("ExecutionRuntimeSummary", () => {
     await expectNoA11yViolations(container);
   });
 
+  it("tells calls a filter left out from those skipped after a failure", () => {
+    const counts = { succeeded: 90, failed: 1, skipped: 9 };
+    const note = { runtime: { ...runtime, status_counts: counts, excluded_ops: 6 } };
+    render(<ExecutionRuntimeSummary status="completed" note={note} />);
+    expect(fact("Planned calls")).toBe(
+      "90 succeeded · 1 failed · 3 skipped · 6 left out by a filter",
+    );
+  });
+
   it("warns about quarantined resources", () => {
     const note = { runtime: { ...runtime, quarantined_resources: ["qubit:3", "mux:1"] } };
     render(<ExecutionRuntimeSummary status="failed" note={note} />);

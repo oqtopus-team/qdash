@@ -49,11 +49,11 @@ if TYPE_CHECKING:
     from tests.qdash.workflow.test_two_qubit_pairs_emulator_e2e import _RecordingCoordinator
 
 FLOW_NAME = "two_step_fake"
-STEP_NAMES = ["bringup", "filter_by_status", "second"]
+STEP_NAMES = ["bringup", "generate_cr_schedule", "second"]
 FLOW_SOURCE = """
 from prefect import flow
 
-from qdash.calibration import FilterByStatus, OneQubit, QubitTargets, TaskCall
+from qdash.calibration import GenerateCRSchedule, OneQubit, QubitTargets, TaskCall
 from qdash.workflow import CalibrationSession, resolve_calib_context
 
 
@@ -78,7 +78,7 @@ def two_step_fake(
                 tasks=[TaskCall(name="QubexEmulatorBringUp")],
                 execution_mode="sequential",
             ),
-            FilterByStatus(step="bringup"),
+            GenerateCRSchedule(),
             OneQubit(
                 step_id="second",
                 tasks=[TaskCall(name=second_task)],

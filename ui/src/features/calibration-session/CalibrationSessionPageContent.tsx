@@ -40,6 +40,7 @@ import {
   runIdFromHash,
 } from "@/lib/executionArea";
 import { useSessionReturn } from "@/hooks/url-state/useSessionReturnUrlState";
+import { filterResultText } from "@/lib/filterResult";
 import { transformSummary } from "@/lib/transformStep";
 import { getApiErrorMessage } from "@/lib/utils/apiError";
 import { formatDateTime } from "@/lib/utils/datetime";
@@ -163,8 +164,14 @@ function RecordedSteps({
           <span className="min-w-0 truncate">
             {step.index}. {step.name}
             {step.transform ? (
-              // A filter or schedule runs no task; its recorded decision is its result.
+              // A schedule runs no task; its recorded decision is its result.
               <span className="text-base-content/60"> · {transformSummary(step.transform)}</span>
+            ) : null}
+            {step.filter_result ? (
+              <span className="text-base-content/60">
+                {" "}
+                · {filterResultText(step.filter_result)}
+              </span>
             ) : null}
           </span>
           <span className="flex shrink-0 items-center gap-2">

@@ -243,6 +243,42 @@ describe("ExecutionProgress for a calibration run", () => {
     expect(screen.getByText("not recorded")).toBeTruthy();
   });
 
+  it("shows what a filter decided and where every target waits, not task counts", () => {
+    const shared = { execution_id: "exec-1", status: "completed" };
+    const steps = [
+      { ...shared, index: 1, name: "check", kind: "calibration", task_total: 2, task_finished: 2 },
+      {
+        ...shared,
+        index: 2,
+        name: "filter_by_status",
+        kind: "filter",
+        filter_result: { input_count: 2, eligible_count: 1, excluded_count: 1, pending_count: 0 },
+      },
+      { ...shared, index: 3, name: "barrier", kind: "barrier" },
+    ];
+    const run_progress = {
+      name: "p",
+      flow_run_id: "run-1",
+      root_execution_id: "exec-1",
+      status: "completed",
+      steps,
+    };
+    const data = {
+      name: "p",
+      status: "completed",
+      chip_id: "64Q",
+      note: {},
+      task: [],
+      run_progress,
+    };
+    useGetExecution.mockReturnValue({ data: { data } });
+    wrap(<ExecutionProgress executionId="exec-1" />);
+
+    expect(screen.getByText("1 of 2 qubits passed · 1 excluded")).toBeTruthy();
+    expect(screen.getByText("every target waits")).toBeTruthy();
+    expect(screen.queryByText("0/0")).toBeNull();
+  });
+
   it("shows each transform step's own execution and decision, not task counts", () => {
     useGetExecution.mockReturnValue({
       data: {

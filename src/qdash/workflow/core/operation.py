@@ -304,7 +304,9 @@ class TaskRun:
     be empty), and its results are reported without being stored.
 
     Every op except a barrier needs at least one site and one role, so that the device model
-    can tell what it touches. A barrier with ``on_failure="continue"`` only orders: it is
+    can tell what it touches. ``gate_ids`` name the conditions (see
+    :mod:`~qdash.workflow.core.conditions`) that must all let the op run; one that excludes its
+    target skips it. A barrier with ``on_failure="continue"`` only orders: it is
     done once everything before it ended, however it ended, so an earlier failure skips only
     the later ops that depend on it. A stopping barrier before it that was skipped skips it
     too, and a stopping barrier after it still sees the failures before it.
@@ -358,6 +360,8 @@ class TaskRun:
     disjoint_resources: bool = field(default=False, kw_only=True)
     """Whether the ops of a batch holding this op must claim no exclusive device resource in
     common (no two qubits of one MUX, say)."""
+    gate_ids: tuple[str, ...] = field(default=(), kw_only=True)
+    """The ``ConditionGate.gate_id`` of every gate that must be eligible for the op to run."""
     qubits: tuple[str, ...] = field(init=False, repr=False, hash=False, compare=False)
     """Distinct qubits of every site, in order (derived from ``sites``)."""
     run_key: str = field(init=False, repr=False)
@@ -368,6 +372,10 @@ class TaskRun:
     def __post_init__(self) -> None:
         if not self.is_barrier and not (self.sites and self.roles):
             raise ValueError(f"op {self.op_id!r} needs at least one site and one role")
+        if self.is_barrier and self.gate_ids:
+            raise ValueError(
+                f"barrier {self.op_id!r} orders every target, so no gate applies to it"
+            )
         check_ttl(self.validity_ttl_s, f"op {self.op_id!r}")
         if isinstance(self.priority, bool) or not isinstance(self.priority, int):
             raise TypeError(f"op {self.op_id!r}: priority must be an int, got {self.priority!r}")
@@ -457,6 +465,7 @@ class TaskRun:
             **({"batch_hint": self.batch_hint} if self.batch_hint is not None else {}),
             **({"max_batch_size": self.max_batch_size} if self.max_batch_size is not None else {}),
             **({"disjoint_resources": True} if self.disjoint_resources else {}),
+            **({"gate_ids": list(self.gate_ids)} if self.gate_ids else {}),
         }
 
 

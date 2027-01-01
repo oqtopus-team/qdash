@@ -9,6 +9,8 @@ from ..core.pydantic_utilities import UniversalBaseModel
 class FilterByMetricStep(UniversalBaseModel):
     """
     Keep only the qubits whose metric from the referenced step or call meets the threshold.
+
+    Decided qubit by qubit, as FilterByStatus is, on what this run measured.
     """
 
     step: typing.Optional[str] = pydantic.Field(default=None)

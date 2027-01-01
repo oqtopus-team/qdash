@@ -445,7 +445,7 @@ def test_calib_session_pipeline_rejects_qubex_before_reserving(
 
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": ["0"]},
             "steps": [{"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}],
         }

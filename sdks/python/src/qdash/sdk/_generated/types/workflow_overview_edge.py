@@ -17,7 +17,7 @@ class WorkflowOverviewEdge(UniversalBaseModel):
     reason: WorkflowOverviewEdgeReason
     is_global_barrier: bool = pydantic.Field()
     """
-    True when every target waits: the steps are in different segments. False within a segment, where each target goes on as soon as its own earlier step ended
+    True when every target waits: at a Barrier step, or between segments. False otherwise, where each target goes on as soon as its own earlier step ended
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

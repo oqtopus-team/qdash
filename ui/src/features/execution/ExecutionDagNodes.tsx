@@ -1,7 +1,7 @@
 import { createContext, useContext } from "react";
 
 import { Handle, Position, type Node, type NodeProps, type NodeTypes } from "@xyflow/react";
-import { ChevronsUpDown, Layers, Maximize2, Milestone, TriangleAlert } from "lucide-react";
+import { ChevronsUpDown, Layers, Maximize2, TriangleAlert } from "lucide-react";
 
 import type {
   ExecutionGraphNode,
@@ -12,6 +12,7 @@ import type {
 
 import { AppLink } from "@/components/ui/AppLink";
 import { TaskWarningsBadge, taskWarningsLabel } from "@/components/ui/TaskWarnings";
+import { filterResultText } from "@/lib/filterResult";
 import { formatDateTime } from "@/lib/utils/datetime";
 
 import { ExecutionMatrixCanvas, type MatrixCellHit } from "./ExecutionMatrixCanvas";
@@ -21,18 +22,22 @@ import {
   backendChangeText,
   barrierReasonLabel,
   callLabel,
-  filterDeltaText,
+  conditionSourceText,
+  conditionText,
   isBarrier,
   plannedStatusLabel,
   segmentTitle,
+  skippedRunsText,
   stepCallsText,
   stepTasksText,
   targetPlanDetail,
   targetPlanText,
 } from "./workflowOverview";
+import { WorkflowStepIcon } from "./WorkflowStepIcon";
 
 export const TASK_NODE_SIZE = { width: 180, height: 60 };
 export const GROUP_NODE_SIZE = { width: 224, height: 84 };
+export const PLANNED_STEP_NODE_SIZE = { width: 260, height: 112 };
 /** A call's node once the execution's tasks are known: its header over a matrix of its targets. */
 export const MATRIX_NODE_SIZE = { width: 216, height: 252 };
 export const TERMINAL_NODE_SIZE = { width: 56, height: 20 };
@@ -426,33 +431,48 @@ export interface PlannedStepNodeData extends Record<string, unknown> {
   segment: WorkflowOverviewSegment;
   /** Whether the execution on this page runs the step. */
   isCurrent: boolean;
-  /** The step whose results a filter reads, as its call names it. */
-  inputKey: string | null;
   /** The page of the execution that runs the step; null for this one, or before it started. */
   href: string | null;
 }
 
-/** One step of the run's spec, whether or not it has started; a barrier is drawn as a divider. */
+/** What a planned step does, in one line. */
+function plannedStepText(step: WorkflowOverviewStep, segment: WorkflowOverviewSegment): string {
+  if (isBarrier(segment)) return `${barrierReasonLabel(segment)} barrier`;
+  if (step.kind === "barrier") return "Explicit barrier";
+  if (step.condition) {
+    const { condition } = step;
+    return `${conditionText(condition)}, reads ${conditionSourceText(condition, segment)}`;
+  }
+  return stepCallsText(step);
+}
+
+/**
+ * One step of the run's spec, whether or not it has started. A barrier is drawn as a divider, and
+ * a filter as a pill that each target passes, or not, on its own.
+ */
 const PlannedStepNode = ({ data }: NodeProps<Node<PlannedStepNodeData>>) => {
-  const { step, segment, isCurrent, inputKey, href } = data;
-  const barrier = isBarrier(segment);
+  const { step, segment, isCurrent, href } = data;
+  const barrier = isBarrier(segment) || step.kind === "barrier";
+  const filter = step.kind === "filter";
   const started = segment.execution_id != null;
-  const kind = barrier
-    ? `${barrierReasonLabel(segment)} barrier${inputKey ? `, reads ${inputKey}` : ""}`
-    : stepCallsText(step);
+  const kind = plannedStepText(step, segment);
   const tasks = stepTasksText(step);
-  const outcome = filterDeltaText(segment) ?? backendChangeText(segment);
+  const outcome = step.filter_result
+    ? filterResultText(step.filter_result)
+    : backendChangeText(segment);
   return (
     <div
       className={`relative flex h-[112px] w-[260px] flex-col justify-center px-4 py-2 shadow-xs ${
-        barrier ? "border-x-8 border-double" : "rounded-[var(--radius-field)] border-2"
+        barrier
+          ? "border-x-8 border-double"
+          : `border-2 ${filter ? "rounded-[2.5rem] px-6" : "rounded-[var(--radius-field)]"}`
       } ${started ? "" : "border-dashed"} ${getStatusClasses(step.status)} ${
         isCurrent ? "ring-2 ring-primary ring-offset-2 ring-offset-base-200" : ""
       }`}
     >
       <Handle type="target" position={Position.Left} />
       <span className="flex items-center gap-1.5 font-medium">
-        {barrier && <Milestone className="h-4 w-4 shrink-0" aria-hidden="true" />}
+        {(barrier || filter) && <WorkflowStepIcon kind={filter ? "filter" : step.barrier_mode} />}
         <span className="truncate" title={step.name}>
           {step.index}. {step.name}
         </span>
@@ -460,8 +480,10 @@ const PlannedStepNode = ({ data }: NodeProps<Node<PlannedStepNodeData>>) => {
       <span className="truncate text-xs" title={kind}>
         {kind}
       </span>
-      {barrier && outcome ? (
-        <span className="truncate text-xs tabular-nums">{outcome}</span>
+      {outcome ? (
+        <span className="truncate text-xs tabular-nums" title={outcome}>
+          {outcome}
+        </span>
       ) : (
         step.target_plan && (
           <span
@@ -495,11 +517,22 @@ export interface SegmentFrameNodeData extends Record<string, unknown> {
   segment: WorkflowOverviewSegment;
 }
 
-/** The outline around the steps one segment schedules together. */
-const SegmentFrameNode = ({ data }: NodeProps<Node<SegmentFrameNodeData>>) => (
-  <div className="h-full w-full rounded-box border border-base-content/20 bg-base-100/60 px-3 py-1.5 text-xs font-medium text-base-content/60">
-    {[callLabel(data.segment), segmentTitle(data.segment)].filter(Boolean).join(" · ")} ·{" "}
-    {plannedStatusLabel(data.segment.status)}
+/** The outline around the steps one segment schedules together, and what it waited for. */
+const SegmentFrameNode = ({ data: { segment } }: NodeProps<Node<SegmentFrameNodeData>>) => (
+  <div
+    className={`h-full w-full truncate rounded-box border border-base-content/20 bg-base-100/60 px-3 py-1.5 text-xs font-medium text-base-content/60 ${
+      segment.boundary ? "border-l-8 border-double" : ""
+    }`}
+  >
+    {[
+      callLabel(segment),
+      segmentTitle(segment),
+      plannedStatusLabel(segment.status),
+      segment.boundary && "planned from every earlier result",
+      skippedRunsText(segment),
+    ]
+      .filter(Boolean)
+      .join(" · ")}
   </div>
 );
 

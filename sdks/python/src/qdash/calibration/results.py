@@ -23,18 +23,18 @@ class CalibrationResult:
     or what the SDK read for a run that did not complete (attached to
     :class:`CalibrationRunError`). ``calibration_session_id`` and ``run_id`` name the
     persisted session and run the run was recorded in, or None when there is none (a workflow
-    run outside a flow run). ``execution_ids`` lists the run's step executions, oldest first.
+    run outside a flow run). ``execution_ids`` lists the run's executions, oldest first.
 
-    Every step the run reached, calibration or transform, is recorded in its own Execution,
-    so ``execution_ids`` lists the filters and schedules too.
+    Calibration steps that run together, with the filters and ``Barrier`` steps among them,
+    share one Execution; a hardware step or a schedule has its own.
 
     ``steps`` maps steps to their data: in a workflow, each calibration step's ``step_id`` to
     its typed result (``OneQubitResult`` or ``TwoQubitResult`` from
-    ``qdash.workflow.service.results``), with each transform step's recorded outcome under
-    ``details["transforms"]`` by its step key; from the SDK, every planned step's key (a
-    calibration step's ``step_id``, a transform's name, suffixed with its position when
-    repeated) to its progress as the server reported it, including a transform's recorded
-    outcome. ``details`` is the full source: the workflow's result dictionary, or the SDK's
+    ``qdash.workflow.service.results``), with what each filter kept under ``details["filters"]``
+    and each schedule's recorded outcome under ``details["transforms"]`` by its step key; from
+    the SDK, every planned step's key (a calibration step's ``step_id``, another step's name,
+    suffixed with its position when repeated) to its progress as the server reported it,
+    including what a filter decided (``filter_result``) or a schedule planned (``transform``). ``details`` is the full source: the workflow's result dictionary, or the SDK's
     run state response.
     """
 

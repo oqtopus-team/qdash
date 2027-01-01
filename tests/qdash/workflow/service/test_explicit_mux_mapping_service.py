@@ -96,7 +96,7 @@ def test_qubit_targets_outside_the_topology_fail() -> None:
 
 def _spec(*steps: dict[str, Any]) -> CalibrationSpec:
     return CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": {"qids": ["17"]}, "steps": list(steps)}
+        {"spec_version": 4, "targets": {"qids": ["17"]}, "steps": list(steps)}
     )
 
 
@@ -136,7 +136,7 @@ def test_pipeline_plan_reserves_the_chip_for_unresolvable_targets() -> None:
 
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"mux_ids": [0]},
             "steps": [{"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}],
         }

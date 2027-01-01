@@ -3,8 +3,11 @@
 The plan comes only from the spec the run ran and the logical graph built from it, never from
 a flow template, which may have changed since. A run launched through the API stores its spec;
 one a Python flow started records the spec of each of its ``session.run()`` calls on that
-call's first Execution. What happened comes from the run's own executions and their tasks. The segments follow the workflow engine's lowering: consecutive calibration
-steps form one segment, and a transform or hardware-mode step is a barrier of its own.
+call's first Execution. What happened comes from the run's own executions and their tasks.
+
+The segments follow the workflow engine's lowering. Consecutive calibration, filter and
+``Barrier`` steps form one segment, split before a two-qubit step that picks its couplings from
+every earlier result; a transform or hardware-mode step is a barrier of its own.
 """
 
 from __future__ import annotations
@@ -12,12 +15,12 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from qdash.api.schemas.workflow_overview import (
     MAX_OVERVIEW_SAMPLES,
     BackendChangeSummary,
-    FilterDeltaSummary,
+    SkippedRunsSummary,
     TargetPlanSummaryView,
     WorkflowOverviewEdge,
     WorkflowOverviewSegment,
@@ -26,11 +29,14 @@ from qdash.api.schemas.workflow_overview import (
 )
 from qdash.api.services.execution.step_status import (
     OPEN_STEP_STATUSES,
+    filter_result,
     latest_attempts,
     lone_step_status,
+    ran_after,
     segment_step_keys,
     segment_step_status,
     task_counts,
+    taskless_step_status,
 )
 from qdash.datamodel.calibration_spec import (
     HARDWARE_BATCH_MODES,
@@ -38,6 +44,7 @@ from qdash.datamodel.calibration_spec import (
     CalibrationSpec,
     ConfigureAllStep,
     OneQubitStep,
+    TwoQubitStep,
     step_calls,
 )
 from qdash.datamodel.calibration_spec.graph import build_logical_workflow_graph
@@ -45,17 +52,25 @@ from qdash.datamodel.step_record import (
     NOTE_STEP_KEY,
     NOTE_WORKFLOW_CALL_ID,
     NOTE_WORKFLOW_SPEC,
-    read_transform_record,
+    read_filter_records,
 )
 
 if TYPE_CHECKING:
     from qdash.datamodel.calibration_spec import CalibrationSpecStep
-    from qdash.datamodel.calibration_spec.graph import BarrierMode, LogicalStepNode
+    from qdash.datamodel.calibration_spec.graph import (
+        BarrierMode,
+        ControlEdge,
+        ControlEdgeReason,
+        LogicalStepNode,
+    )
     from qdash.repository.execution_history import ExecutionHistoryRecord
     from qdash.repository.task_result_history import TaskProgressRow
 
-# Execution note key of each step's target plan, by step key.
+# Execution note keys of each step's target plan, by step key, and of the engine's own account.
 _TARGET_PLAN_NOTE_KEY = "target_plan"
+_RUNTIME_NOTE_KEY = "runtime"
+# The planner that runs the couplings it is given, whatever earlier steps measured.
+_IDENTITY_PLANNER = "identity"
 
 
 @dataclass(frozen=True)
@@ -64,6 +79,24 @@ class _PlannedStep:
     step: CalibrationSpecStep
     barrier: BarrierMode
     execution: ExecutionHistoryRecord | None
+    planned_late: bool
+
+
+@dataclass
+class _Group:
+    segment_id: str
+    entries: list[_PlannedStep]
+    boundary: Literal["planning"] | None = None
+
+    @property
+    def barrier(self) -> BarrierMode:
+        """Why the group is a barrier; ``explicit`` when only ``Barrier`` steps are in it."""
+        modes = {entry.barrier for entry in self.entries}
+        return self.entries[0].barrier if len(modes) == 1 else "none"
+
+    @property
+    def execution(self) -> ExecutionHistoryRecord | None:
+        return next((e.execution for e in self.entries if e.execution is not None), None)
 
 
 def build_workflow_overview(
@@ -162,9 +195,7 @@ def _combined(overviews: Sequence[WorkflowRunOverview]) -> WorkflowRunOverview:
                 update={
                     "segment_id": prefix + segment.segment_id,
                     "call_index": call,
-                    "steps": [
-                        step.model_copy(update={"key": prefix + step.key}) for step in segment.steps
-                    ],
+                    "steps": [_prefixed(step, prefix) for step in segment.steps],
                 }
             )
             for segment in overview.segments
@@ -176,6 +207,14 @@ def _combined(overviews: Sequence[WorkflowRunOverview]) -> WorkflowRunOverview:
             for edge in overview.edges
         ]
     return WorkflowRunOverview(segments=segments, edges=edges)
+
+
+def _prefixed(step: WorkflowOverviewStep, prefix: str) -> WorkflowOverviewStep:
+    update: dict[str, Any] = {"key": prefix + step.key}
+    if step.condition is not None:
+        source_key = prefix + step.condition.source_key
+        update["condition"] = step.condition.model_copy(update={"source_key": source_key})
+    return step.model_copy(update=update)
 
 
 def _call_overview(
@@ -212,14 +251,21 @@ def _call_overview(
         barrier = _barrier_mode(node, step, execution)
         if barrier == "none" and _ran_alone(execution):
             return None
-        planned.append(_PlannedStep(node, step, barrier, execution))
+        planned.append(_PlannedStep(node, step, barrier, execution, _planned_late(step)))
 
+    groups = _grouped(planned)
     unreached = "skipped" if ended else "pending"
-    segments = [
-        _segment(steps, segment_id, backend_name, task_rows, unreached)
-        for segment_id, steps in _grouped(planned)
-    ]
-    segment_of = {step.key: segment.segment_id for segment in segments for step in segment.steps}
+    segments: list[WorkflowOverviewSegment] = []
+    for position, group in enumerate(groups):
+        # No Execution names a barrier between two steps that separate the run anyway.
+        passed = group.barrier == "explicit" and (
+            any(later.execution is not None for later in groups[position + 1 :])
+            or (position > 0 and segments[-1].status == "completed")
+        )
+        segments.append(
+            _segment(group, backend_name, task_rows, "completed" if passed else unreached)
+        )
+    segment_of = {step.key: segment for segment in segments for step in segment.steps}
     barrier_of = {entry.node.key: entry.barrier for entry in planned}
     return WorkflowRunOverview(
         spec_digest=graph.digest,
@@ -228,16 +274,31 @@ def _call_overview(
             WorkflowOverviewEdge(
                 from_key=edge.from_key,
                 to_key=edge.to_key,
-                reason=(
-                    "hardware_mode"
-                    if edge.reason == "order" and barrier_of[edge.from_key] == "hardware_mode"
-                    else edge.reason
+                reason=_edge_reason(edge, barrier_of, segment_of),
+                is_global_barrier=(
+                    edge.reason == "explicit_barrier"
+                    or segment_of[edge.from_key] is not segment_of[edge.to_key]
                 ),
-                is_global_barrier=segment_of[edge.from_key] != segment_of[edge.to_key],
             )
             for edge in graph.edges
         ],
     )
+
+
+def _edge_reason(
+    edge: ControlEdge,
+    barrier_of: Mapping[str, BarrierMode],
+    segment_of: Mapping[str, WorkflowOverviewSegment],
+) -> ControlEdgeReason:
+    """Why ``edge`` orders its steps, with what only the run's engine and backend add."""
+    if edge.reason != "order":
+        return edge.reason
+    if barrier_of[edge.from_key] == "hardware_mode":
+        return "hardware_mode"
+    later = segment_of[edge.to_key]
+    if later is not segment_of[edge.from_key] and later.boundary is not None:
+        return later.boundary
+    return "order"
 
 
 def _step_keys_of(execution: ExecutionHistoryRecord) -> list[str]:
@@ -276,44 +337,81 @@ def _barrier_mode(
     return "none"
 
 
-def _grouped(planned: Sequence[_PlannedStep]) -> list[tuple[str, list[_PlannedStep]]]:
-    """The steps of each segment with its ID, as the engine names it."""
-    groups: list[tuple[str, list[_PlannedStep]]] = []
-    calibrations = 0
-    previous: BarrierMode | None = None
+def _planned_late(step: CalibrationSpecStep) -> bool:
+    """Whether the spec alone says that ``step`` picks its couplings from every earlier result.
+
+    A step that names no scheduler uses the backend's, which only the worker knows: its
+    Execution shows the split once it started. Steps with manual rounds or ``targets_from``
+    name none either.
+    """
+    return isinstance(step, TwoQubitStep) and step.scheduler not in (None, _IDENTITY_PLANNER)
+
+
+def _splits(group: _Group, entry: _PlannedStep) -> bool:
+    """Whether ``entry`` starts a segment of its own after the steps of ``group``."""
+    if group.execution is not None and segment_step_keys(group.execution) is not None:
+        # The Execution names every step planned with it.
+        return entry.execution is not group.execution
+    return entry.planned_late and any(e.node.kind != "barrier" for e in group.entries)
+
+
+def _grouped(planned: Sequence[_PlannedStep]) -> list[_Group]:
+    """The steps of each segment, as the engine groups and names them."""
+    groups: list[_Group] = []
     for entry in planned:
-        if entry.barrier != "none":
-            groups.append((entry.node.key, [entry]))
-        elif previous == "none":
-            groups[-1][1].append(entry)
+        previous = groups[-1] if groups else None
+        if entry.barrier not in ("none", "explicit"):
+            groups.append(_Group(entry.node.key, [entry]))
+        elif previous is None or previous.barrier not in ("none", "explicit"):
+            groups.append(_Group("", [entry]))
+        elif _splits(previous, entry):
+            groups.append(_Group("", [entry], boundary="planning"))
         else:
+            previous.entries.append(entry)
+    calibrations = 0
+    for group in groups:
+        if group.barrier == "none":
             calibrations += 1
-            groups.append((f"segment-{calibrations}", [entry]))
-        previous = entry.barrier
+            group.segment_id = f"segment-{calibrations}"
+        elif group.barrier == "explicit":
+            group.segment_id = group.entries[0].node.key
     return groups
 
 
 def _segment(
-    entries: Sequence[_PlannedStep],
-    segment_id: str,
+    group: _Group,
     backend_name: str,
     task_rows: Mapping[str, Sequence[TaskProgressRow]],
     unreached: str,
 ) -> WorkflowOverviewSegment:
-    first = entries[0]
-    execution = next((e.execution for e in entries if e.execution is not None), None)
+    first, barrier, execution = group.entries[0], group.barrier, group.execution
     status = execution.status if execution is not None else unreached
     note = (execution.note if execution is not None else None) or {}
     plans = note.get(_TARGET_PLAN_NOTE_KEY)
     plans = plans if isinstance(plans, Mapping) else {}
-    step_status = segment_step_status if first.barrier == "none" else lone_step_status
+    decisions = read_filter_records(note)
     rows = task_rows.get(execution.execution_id, ()) if execution is not None else ()
     steps: list[WorkflowOverviewStep] = []
-    for entry in entries:
+    for entry in group.entries:
         # A segment runs several steps, so a step reads only the tasks that name it.
         tasks = latest_attempts(
-            row for row in rows if first.barrier != "none" or row.step_id == entry.node.key
+            row for row in rows if barrier != "none" or row.step_id == entry.node.key
         )
+        decided = decisions.get(entry.node.key)
+        if execution is None:
+            step_status = unreached
+        elif entry.node.kind in ("filter", "barrier"):
+            step_status = taskless_step_status(
+                status,
+                steps[-1].status if steps else None,
+                kind=entry.node.kind,
+                recorded=decided is not None,
+                passed=ran_after(execution, entry.node.key, rows),
+            )
+        elif barrier == "none":
+            step_status = segment_step_status(status, tasks)
+        else:
+            step_status = lone_step_status(status, tasks)
         steps.append(
             WorkflowOverviewStep(
                 index=entry.node.index,
@@ -323,24 +421,29 @@ def _segment(
                 step_type=entry.node.type,
                 kind=entry.node.kind,
                 barrier_mode=entry.barrier,
-                status=step_status(status, tasks) if execution is not None else unreached,
+                status=step_status,
                 call_ids=list(entry.node.call_ids),
                 task_names=list(entry.node.task_names),
                 continue_on_failure=entry.node.continue_on_failure,
                 target_plan=_target_plan(plans.get(entry.node.key)),
+                condition=entry.node.condition,
+                filter_result=(
+                    filter_result(decided, limit=MAX_OVERVIEW_SAMPLES) if decided else None
+                ),
                 **task_counts(tasks).model_dump(),
             )
         )
     return WorkflowOverviewSegment(
-        segment_id=segment_id,
-        kind="calibration" if first.barrier == "none" else "barrier",
-        barrier_reason=first.barrier,
+        segment_id=group.segment_id,
+        kind="calibration" if barrier == "none" else "barrier",
+        barrier_reason=barrier,
+        boundary=group.boundary,
         execution_id=execution.execution_id if execution is not None else None,
         status=status,
         steps=steps,
-        filter_delta=_filter_delta(note) if first.barrier == "transform" else None,
+        skipped_runs=_skipped_runs(note) if barrier == "none" else None,
         backend_change=(
-            _backend_change(first.step, backend_name) if first.barrier == "hardware_mode" else None
+            _backend_change(first.step, backend_name) if barrier == "hardware_mode" else None
         ),
     )
 
@@ -379,18 +482,16 @@ def _target_plan(raw: object) -> TargetPlanSummaryView | None:
     )
 
 
-def _filter_delta(note: dict[str, Any]) -> FilterDeltaSummary | None:
-    """What a filter kept; None before it ended and for a transform that filters nothing."""
-    record = read_transform_record(note)
-    if record is None or record.kind != "filter":
+def _skipped_runs(note: Mapping[str, Any]) -> SkippedRunsSummary | None:
+    """The task runs the engine skipped, or None while it has recorded no account of them."""
+    runtime = note.get(_RUNTIME_NOTE_KEY)
+    counts = runtime.get("status_counts") if isinstance(runtime, Mapping) else None
+    if not isinstance(runtime, Mapping) or not isinstance(counts, Mapping):
         return None
-    before, after = len(record.input_qids), len(record.output_qids)
-    summary = record.criteria or record.message or ""
-    if record.source_found is False:
-        summary = record.message or "No result to filter by; every candidate kept"
-    return FilterDeltaSummary(
-        before_count=before, after_count=after, removed_count=before - after, summary=summary
-    )
+    skipped, excluded = counts.get("skipped", 0), runtime.get("excluded_ops", 0)
+    if not isinstance(skipped, int) or not isinstance(excluded, int):
+        return None
+    return SkippedRunsSummary(excluded=excluded, after_failure=max(skipped - excluded, 0))
 
 
 def _backend_change(step: CalibrationSpecStep, backend_name: str) -> BackendChangeSummary:

@@ -27,7 +27,7 @@ import { sdkOver } from "./helpers/sdk-session.mjs";
 const DIGEST = `sha256:v1:${"a".repeat(64)}`;
 const OTHER_DIGEST = `sha256:v1:${"b".repeat(64)}`;
 const SPEC = {
-  spec_version: 3,
+  spec_version: 4,
   name: "nightly",
   targets: { mux_ids: [0] },
   steps: [{ type: "OneQubit", step_id: "one_qubit_check", tasks: [{ name: "CheckRabi" }] }],
@@ -213,7 +213,7 @@ test("the preview refuses an expired plan and one for another chip or backend", 
 
 test("the review shows every setting the digest binds: manual rounds and filter thresholds", async () => {
   const spec = {
-    spec_version: 3,
+    spec_version: 4,
     name: "manual",
     targets: { qids: ["0", "1"] },
     steps: [
@@ -225,6 +225,7 @@ test("the review shows every setting the digest binds: manual rounds and filter 
         tasks: [{ name: "CheckRabi", call_id: "CheckRabi" }],
       },
       { type: "FilterByMetric", step: "check", metric: "t1", threshold: 12.5, inverse: true },
+      { type: "Barrier" },
     ],
     tags: ["nightly"],
   };
@@ -237,11 +238,12 @@ test("the review shows every setting the digest binds: manual rounds and filter 
         index: 2,
         type: "FilterByMetric",
         name: "filter_by_metric",
-        kind: "transform",
+        kind: "filter",
         tasks: [],
         calls: [],
         reference: { step: "check", call_id: null },
       },
+      { index: 3, type: "Barrier", name: "barrier", kind: "barrier", tasks: [], calls: [], reference: null },
     ],
   };
   const preview = await previewOf(plan);
@@ -250,6 +252,9 @@ test("the review shows every setting the digest binds: manual rounds and filter 
   const text = formatPlanApprovalPreview(preview);
   assert.match(text, /settings \{"step_id":"check","execution_mode":"manual","rounds":\[\["0"\],\["1"\]\]\}/);
   assert.match(text, /settings \{"step":"check","metric":"t1","threshold":12\.5,"inverse":true\}/);
+  assert.match(text, /1\. one_qubit_check \(OneQubit\)$/m);
+  assert.match(text, /2\. filter_by_metric \(FilterByMetric\) \[filter\]\n {3}reads check/);
+  assert.match(text, /3\. barrier \(Barrier\) \[barrier\]/);
   // The full normalized spec follows, so nothing the digest covers is left out.
   const disclosed = text.slice(text.indexOf("Approved spec (normalized, as stored):"));
   assert.deepEqual(

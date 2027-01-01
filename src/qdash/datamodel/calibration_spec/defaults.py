@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from qdash.datamodel.task_call import TaskCall
 
-SPEC_VERSION = 3
+SPEC_VERSION = 4
 STEP_ID_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 
 # BringUp runs these calls unless its spec lists others; a OneQubit or TwoQubit

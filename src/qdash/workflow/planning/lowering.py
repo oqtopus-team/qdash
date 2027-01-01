@@ -41,8 +41,12 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from qdash.plugin_sdk import BaseBackend
+    from qdash.workflow.core.conditions import ConditionKind
 
 __all__ = [
+    "BarrierPlanInput",
+    "FilterPlanInput",
+    "PlanInput",
     "StepPlanInput",
     "device_from_backend",
     "output_refs",
@@ -325,6 +329,40 @@ class StepPlanInput:
     batch: bool | None = None
 
 
+@dataclass(frozen=True)
+class FilterPlanInput:
+    """A filter of a multi-step plan: each qubit's later ops run only if the qubit passes.
+
+    It reads what ``source_step`` did on the qubit, in this plan or earlier in the run:
+    ``call_id`` alone, or every one of ``source_calls`` (the step's call IDs, in order); see
+    :meth:`~qdash.workflow.core.plan.PlanBuilder.add_filter`, also for ``metric_call`` and
+    ``metric_outputs``, which a metric filter on the whole step reads. ``targets`` are qubits
+    to decide on besides those the plan's steps run on.
+    """
+
+    step_id: str
+    kind: ConditionKind
+    source_step: str
+    source_calls: tuple[str, ...]
+    call_id: str | None = None
+    metric: str | None = None
+    threshold: float | None = None
+    metric_call: str | None = None
+    metric_outputs: tuple[str, ...] = ()
+    targets: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class BarrierPlanInput:
+    """A barrier of a multi-step plan: everything after it waits until everything before it
+    ended, however it ended."""
+
+    step_id: str
+
+
+PlanInput = StepPlanInput | FilterPlanInput | BarrierPlanInput
+
+
 def _step_specs(
     step: StepPlanInput,
     task_registry: Mapping[str, type[BaseTask]],
@@ -406,7 +444,7 @@ def _auto_batches(
 
 
 def plan_from_steps(
-    steps: Sequence[StepPlanInput],
+    steps: Sequence[PlanInput],
     task_registry: Mapping[str, type[BaseTask]],
     *,
     name: str = "workflow",
@@ -418,9 +456,15 @@ def plan_from_steps(
     for the earlier ops whose outputs it reads or overwrites (its target's, or for a
     coupling its control's and target's): a qubit that finished step 1 starts step 2 while
     slower qubits still run step 1. A step's ``barrier_before`` or ``barrier_after`` adds
-    one barrier there, and ``rounds`` an ordering one before and after the step; adjacent
-    requests share one, and requests at the start or end of the plan add none; a step without targets or calls runs nothing and neither separates steps nor
-    places a barrier. Targets and calls are used as :func:`plan_from_calls` uses them.
+    one barrier there, and ``rounds`` an ordering one before and after the step, as a
+    :class:`BarrierPlanInput` does; adjacent requests share one, and requests at the start or
+    end of the plan add none; a step without targets or calls runs nothing and neither
+    separates steps nor places a barrier. Targets and calls are used as
+    :func:`plan_from_calls` uses them.
+
+    A :class:`FilterPlanInput` orders nothing: it gates the later ops of each target, which
+    wait for what the filter reads on that target alone. After a barrier it decides once the
+    barrier is done.
 
     Raises:
         ValueError: Two steps share a ``step_id``, a target does not match its step's
@@ -433,16 +477,42 @@ def plan_from_steps(
         raise ValueError(f"steps repeat a step_id: {repeated}")
     builder = PlanBuilder(name)
     specs: dict[str, TaskSpec] = {}
-    has_ops = False
+    # The barrier no op runs after yet: another one there would order nothing more. Before the
+    # first op nothing needs ordering at all.
+    settled: OnFailure | None = "stop"
     pending: OnFailure | None = None
+    explicit = False
     for step in steps:
+        if isinstance(step, BarrierPlanInput):
+            pending, explicit = _barrier(pending, "continue"), True
+            continue
+        if isinstance(step, FilterPlanInput):
+            if explicit and pending is not None and settled not in ("stop", pending):
+                # Placed before the filter, which then decides after it.
+                builder.barrier(on_failure=pending)
+                settled, pending, explicit = pending, None, False
+            builder.add_filter(
+                step.step_id,
+                kind=step.kind,
+                source_step=step.source_step,
+                source_calls=step.source_calls,
+                call_id=step.call_id,
+                metric=step.metric,
+                threshold=step.threshold,
+                metric_call=step.metric_call,
+                metric_outputs=step.metric_outputs,
+                targets=step.targets,
+            )
+            continue
         calls, step_specs = _step_specs(step, task_registry, backend)
         specs |= step_specs
         if not (step.targets and calls):
+            # Named all the same: a filter that reads it finds no result for any target.
+            builder.add_sites(step.step_id, (), calls)
             continue
         isolated: OnFailure | None = "continue" if step.rounds is not None else None
         before = _barrier(pending, "stop" if step.barrier_before else None, isolated)
-        if has_ops and before is not None:
+        if before is not None and settled not in ("stop", before):
             builder.barrier(on_failure=before)
         ranks, hints = step.priorities, step.batch_hints
         if any(call.fusable and specs[call.name].fusable for call in calls):
@@ -462,7 +532,7 @@ def plan_from_steps(
             builder.add_rounds(
                 step.step_id, step.rounds, calls, priorities=ranks, batch_hints=hints
             )
-        has_ops = True
+        settled, explicit = None, False
         pending = _barrier("stop" if step.barrier_after else None, isolated)
     return builder.build(specs)
 

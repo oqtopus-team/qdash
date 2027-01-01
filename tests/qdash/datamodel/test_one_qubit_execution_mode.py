@@ -72,7 +72,7 @@ def test_max_parallel_workers_must_be_a_positive_integer(value: object) -> None:
 
 
 def _spec(*steps: dict[str, Any]) -> dict[str, Any]:
-    return {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": list(steps)}
+    return {"spec_version": 4, "targets": {"qids": ["0", "1"]}, "steps": list(steps)}
 
 
 def _one_qubit(**fields: Any) -> dict[str, Any]:

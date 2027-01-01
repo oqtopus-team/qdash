@@ -2,17 +2,17 @@
 
 A spec lists its steps in order; the graph states why that order matters. Each step is a
 :class:`LogicalStepNode` identified by the same key its Execution records
-(:func:`qdash.datamodel.step_record.step_keys`), with its calls and its barrier mode: a
-step that reconfigures the hardware (ConfigureAll) is a hardware-mode barrier, a step
-that only rewrites the candidate targets (filters, CR scheduling) is a transform barrier,
-and a calibration step is no barrier. A :class:`ControlEdge` links consecutive steps, as
-``hardware_mode`` after a hardware-mode barrier and ``order`` otherwise, and links the
-step a filter reads to that filter as ``transform_input``.
+(:func:`qdash.datamodel.step_record.step_keys`), with its calls and its barrier mode. Only
+three kinds of step separate all the work before them from all the work after them: a step
+that reconfigures the hardware (ConfigureAll, ``hardware_mode``), one that plans later
+targets from the complete set of candidates (CR scheduling, ``planning``), and a Barrier
+(``explicit``). Calibration steps and filters do not: a filter is a condition on each qubit
+(:class:`StepCondition`), decided from that qubit's own result.
 
-The graph is built from a validated spec alone, so the API and the worker derive the same
-graph. ``StepKind`` ``"barrier"`` and the ``"explicit"`` barrier mode, with
-``"explicit_barrier"`` edges, are reserved for an explicit barrier step, which no spec
-step type is yet.
+A :class:`ControlEdge` links consecutive steps, with the barrier mode that separates them as
+its reason or ``order`` without one, and links the step a filter reads to that filter as
+``conditional``. The graph is built from a validated spec alone, so the API and the worker
+derive the same graph.
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from qdash.datamodel.calibration_spec.catalog import (
     STEP_CATALOG,
+    CalibrationSpecStepKind,
     step_calls,
     step_continue_on_failure,
     step_id,
@@ -31,27 +32,49 @@ from qdash.datamodel.calibration_spec.catalog import (
 )
 from qdash.datamodel.calibration_spec.chain import check_step_chain
 from qdash.datamodel.calibration_spec.spec import step_chain_error, step_chain_item
+from qdash.datamodel.calibration_spec.steps import FilterByMetricStep, FilterByStatusStep
 from qdash.datamodel.step_record import step_keys
 
 if TYPE_CHECKING:
     from qdash.datamodel.calibration_spec.spec import CalibrationSpec
     from qdash.datamodel.calibration_spec.steps import CalibrationSpecStep
 
-BarrierMode = Literal["explicit", "transform", "hardware_mode", "none"]
+BarrierMode = Literal["explicit", "planning", "hardware_mode", "none"]
 """How a step separates the steps before it from those after it."""
 
-StepKind = Literal["calibration", "transform", "barrier"]
-"""Whether a step runs hardware, only rewrites its targets, or only separates steps."""
+StepKind = CalibrationSpecStepKind
+"""What a step does (see :data:`~qdash.datamodel.calibration_spec.CalibrationSpecStepKind`)."""
 
-ControlEdgeReason = Literal["order", "transform_input", "explicit_barrier", "hardware_mode"]
-"""Why one step must run before another."""
+ControlEdgeReason = Literal["order", "conditional", "explicit_barrier", "planning", "hardware_mode"]
+"""Why one step comes before another: ``conditional`` from the step a filter reads, ``order``
+for the spec's order alone, which makes only the ops that share data wait."""
 
 # Steps that leave the hardware in a new configuration, which every later step runs on.
 _HARDWARE_MODE_STEP_TYPES = frozenset({"ConfigureAll"})
+_BARRIER_MODES: dict[StepKind, BarrierMode] = {
+    "calibration": "none",
+    "filter": "none",
+    "transform": "planning",
+    "barrier": "explicit",
+}
+
+
+class StepCondition(BaseModel):
+    """What a filter asks of each qubit: that every call of step ``source_key``, or the call
+    ``source_call_id`` alone, succeeded and, with a ``metric``, measured at least ``threshold``."""
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    kind: Literal["status", "metric"]
+    source_key: str
+    source_call_id: str | None = None
+    metric: str | None = None
+    threshold: float | None = None
 
 
 class LogicalStepNode(BaseModel):
-    """One step of the spec: its 1-based ``index``, its Execution ``key``, and its calls."""
+    """One step of the spec: its 1-based ``index``, its Execution ``key``, and its calls, or,
+    for a filter, its ``condition``."""
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -65,6 +88,7 @@ class LogicalStepNode(BaseModel):
     call_ids: tuple[str, ...]
     task_names: tuple[str, ...]
     continue_on_failure: bool = False
+    condition: StepCondition | None = None
 
 
 class ControlEdge(BaseModel):
@@ -105,22 +129,27 @@ def build_logical_workflow_graph(spec: CalibrationSpec) -> LogicalWorkflowGraph:
     if check.problems:
         raise ValueError("; ".join(step_chain_error(problem) for problem in check.problems))
     keys = step_keys([(step_name(step), step_id(step)) for step in steps])
+    key_of = {
+        own: key
+        for step, key in zip(steps, keys, strict=True)
+        if (own := step_id(step)) is not None
+    }
+    sources = {index: key_of[source] for index, source in check.sources.items()}
     nodes = tuple(
-        _node(index, key, step)
+        _node(index, key, step, sources.get(index))
         for index, (key, step) in enumerate(zip(keys, steps, strict=True), 1)
     )
-    key_of = {node.step_id: node.key for node in nodes if node.step_id is not None}
-    sources = check.sources
     edges: list[ControlEdge] = []
     for previous, node in pairwise(nodes):
-        reason = "hardware_mode" if previous.barrier_mode == "hardware_mode" else "order"
-        edges.append(ControlEdge(from_key=previous.key, to_key=node.key, reason=reason))
-        if node.index in sources:
-            edge = ControlEdge(
-                from_key=key_of[sources[node.index]], to_key=node.key, reason="transform_input"
+        edges.append(
+            ControlEdge(
+                from_key=previous.key, to_key=node.key, reason=_order_reason(previous, node)
             )
-            if edge not in edges:
-                edges.append(edge)
+        )
+        if node.index in sources:
+            edges.append(
+                ControlEdge(from_key=sources[node.index], to_key=node.key, reason="conditional")
+            )
     return LogicalWorkflowGraph(
         name=spec.name,
         spec_version=spec.spec_version,
@@ -130,15 +159,37 @@ def build_logical_workflow_graph(spec: CalibrationSpec) -> LogicalWorkflowGraph:
     )
 
 
-def _node(index: int, key: str, step: CalibrationSpecStep) -> LogicalStepNode:
+def _order_reason(previous: LogicalStepNode, node: LogicalStepNode) -> ControlEdgeReason:
+    """Why ``node`` follows ``previous``, the step right before it."""
+    modes = {previous.barrier_mode, node.barrier_mode}
+    if previous.barrier_mode == "hardware_mode":
+        return "hardware_mode"
+    if "explicit" in modes:
+        return "explicit_barrier"
+    return "planning" if "planning" in modes else "order"
+
+
+def _condition(step: CalibrationSpecStep, source_key: str | None) -> StepCondition | None:
+    """What ``step`` asks of each qubit, if it is a filter, reading the step ``source_key``."""
+    if source_key is None or not isinstance(step, FilterByStatusStep | FilterByMetricStep):
+        return None
+    if isinstance(step, FilterByStatusStep):
+        return StepCondition(kind="status", source_key=source_key, source_call_id=step.call_id)
+    return StepCondition(
+        kind="metric",
+        source_key=source_key,
+        source_call_id=step.call_id,
+        metric=step.metric,
+        threshold=step.threshold,
+    )
+
+
+def _node(
+    index: int, key: str, step: CalibrationSpecStep, source_key: str | None
+) -> LogicalStepNode:
     entry = STEP_CATALOG[step.type]
     calls = step_calls(step)
-    if step.type in _HARDWARE_MODE_STEP_TYPES:
-        barrier: BarrierMode = "hardware_mode"
-    elif entry.kind == "transform":
-        barrier = "transform"
-    else:
-        barrier = "none"
+    hardware = step.type in _HARDWARE_MODE_STEP_TYPES
     return LogicalStepNode(
         index=index,
         key=key,
@@ -146,8 +197,9 @@ def _node(index: int, key: str, step: CalibrationSpecStep) -> LogicalStepNode:
         name=step_name(step),
         type=step.type,
         kind=entry.kind,
-        barrier_mode=barrier,
+        barrier_mode="hardware_mode" if hardware else _BARRIER_MODES[entry.kind],
         call_ids=tuple(call.resolved_call_id for call in calls),
         task_names=tuple(call.name for call in calls),
         continue_on_failure=step_continue_on_failure(step),
+        condition=_condition(step, source_key),
     )

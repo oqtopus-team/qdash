@@ -108,7 +108,7 @@ class CalibrationRunClient:
             spec={
                 "default_run_parameters": {"interval": 153600},
                 "name": "coarse-then-two-pass-ramsey",
-                "spec_version": 3,
+                "spec_version": 4,
                 "steps": [
                     {
                         "execution_mode": "parallel_by_mux",
@@ -230,7 +230,7 @@ class CalibrationRunClient:
             spec={
                 "default_run_parameters": {"interval": 153600},
                 "name": "coarse-then-two-pass-ramsey",
-                "spec_version": 3,
+                "spec_version": 4,
                 "steps": [
                     {
                         "execution_mode": "parallel_by_mux",
@@ -353,7 +353,7 @@ class CalibrationRunClient:
             spec={
                 "default_run_parameters": {"interval": 153600},
                 "name": "coarse-then-two-pass-ramsey",
-                "spec_version": 3,
+                "spec_version": 4,
                 "steps": [
                     {
                         "execution_mode": "parallel_by_mux",
@@ -643,7 +643,7 @@ class AsyncCalibrationRunClient:
                 spec={
                     "default_run_parameters": {"interval": 153600},
                     "name": "coarse-then-two-pass-ramsey",
-                    "spec_version": 3,
+                    "spec_version": 4,
                     "steps": [
                         {
                             "execution_mode": "parallel_by_mux",
@@ -773,7 +773,7 @@ class AsyncCalibrationRunClient:
                 spec={
                     "default_run_parameters": {"interval": 153600},
                     "name": "coarse-then-two-pass-ramsey",
-                    "spec_version": 3,
+                    "spec_version": 4,
                     "steps": [
                         {
                             "execution_mode": "parallel_by_mux",
@@ -904,7 +904,7 @@ class AsyncCalibrationRunClient:
                 spec={
                     "default_run_parameters": {"interval": 153600},
                     "name": "coarse-then-two-pass-ramsey",
-                    "spec_version": 3,
+                    "spec_version": 4,
                     "steps": [
                         {
                             "execution_mode": "parallel_by_mux",

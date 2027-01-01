@@ -9,22 +9,26 @@ from qdash.api.services.execution.reconciliation import reconcile_with_prefect
 from qdash.api.services.execution.step_status import (
     FINISHED_TASK_STATUSES,
     OPEN_STEP_STATUSES,
+    filter_result,
     latest_attempts,
     lone_step_status,
+    ran_after,
     segment_step_keys,
     segment_step_status,
     task_counts,
+    taskless_step_status,
 )
 from qdash.datamodel.execution import ExecutionStatusModel
 from qdash.datamodel.step_record import (
     PLAN_RECORDS_TRANSFORMS,
+    read_filter_records,
     read_transform_record,
     step_keys,
 )
 from qdash.repository.run_ledger import NOTE_RUN_KEY
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable, Mapping, Sequence
 
     from qdash.api.services.orchestration import FlowRunController
     from qdash.repository.execution_history import (
@@ -46,6 +50,23 @@ def by_index_ids(by_index: dict[int, ExecutionHistoryRecord]) -> set[str]:
 def _step_id(entry: dict[str, Any]) -> str | None:
     step_id = entry.get("step_id")
     return step_id if isinstance(step_id, str) else None
+
+
+def _kind(entry: dict[str, Any]) -> str:
+    return str(entry.get("kind") or "calibration")
+
+
+def _passed_alone(
+    index: int, earlier: Sequence[RunStepProgress], by_index: dict[int, ExecutionHistoryRecord]
+) -> bool:
+    """Whether the run went past a ``Barrier`` that no Execution names.
+
+    One between two steps that already separate the run (two ConfigureAll, say) adds nothing
+    to wait for, so the engine starts no Execution for it.
+    """
+    return any(started > index for started in by_index) or (
+        bool(earlier) and earlier[-1].status == ExecutionStatusModel.COMPLETED.value
+    )
 
 
 def _scoped_siblings(
@@ -138,7 +159,7 @@ class RunProgressReader:
                     dict.fromkeys(
                         by_index[index].execution_id
                         for entry in entries
-                        if str(entry.get("kind") or "calibration") != "transform"
+                        if _kind(entry) == "calibration"
                         and (index := int(entry.get("index", 0))) in by_index
                     )
                 ),
@@ -151,7 +172,7 @@ class RunProgressReader:
         counted: set[str] = set()
         for entry, key in zip(entries, keys, strict=True):
             index = int(entry.get("index", 0))
-            kind = str(entry.get("kind") or "calibration")
+            kind = _kind(entry)
             started = by_index.get(index)
             base = RunStepProgress(
                 index=index,
@@ -165,6 +186,8 @@ class RunProgressReader:
             if started is None:
                 if kind == "transform" and not records_transforms:
                     base.status = "not_recorded"
+                elif kind == "barrier" and _passed_alone(index, steps, by_index):
+                    base.status = ExecutionStatusModel.COMPLETED.value
                 steps.append(base)
                 continue
             if started.status in OPEN_STEP_STATUSES:
@@ -180,6 +203,26 @@ class RunProgressReader:
                             "execution_id": started.execution_id,
                             "status": started.status,
                             "transform": read_transform_record(started.note),
+                        }
+                    )
+                )
+                continue
+            if kind != "calibration":
+                record = read_filter_records(started.note).get(key) if kind == "filter" else None
+                steps.append(
+                    base.model_copy(
+                        update={
+                            "execution_id": started.execution_id,
+                            "status": taskless_step_status(
+                                started.status,
+                                steps[-1].status if steps else None,
+                                kind=kind,
+                                recorded=record is not None,
+                                passed=ran_after(
+                                    started, key, task_rows.get(started.execution_id, ())
+                                ),
+                            ),
+                            "filter_result": filter_result(record) if record else None,
                         }
                     )
                 )

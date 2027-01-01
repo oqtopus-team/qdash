@@ -20,6 +20,25 @@ class AbsolutePeriod(BaseModel):
     end: Annotated[AwareDatetime, Field(title='End')]
 
 
+class BarrierStep(BaseModel):
+    """
+    Wait until every earlier step finished on every target, however it ended, before any
+    later step starts. Without one, a target goes on as soon as its own inputs are ready.
+    """
+
+    model_config = ConfigDict(
+        extra='forbid',
+    )
+    type: Annotated[Literal['Barrier'], Field(title='Type')]
+    step_id: Annotated[
+        Annotated[str, StringConstraints(pattern=r'^[a-z][a-z0-9_]{0,63}$')] | None,
+        Field(title='Step Id'),
+    ] = None
+    """
+    Optional name of this barrier in the plan, unique within the spec.
+    """
+
+
 class BringUpStepExecutionMode(StrEnum):
     """
     How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_mux). Bring-up has no manual rounds.
@@ -120,6 +139,8 @@ Reject with 409 unless the dashboard is still at this version; omit to update wh
 class FilterByMetricStep(BaseModel):
     """
     Keep only the qubits whose metric from the referenced step or call meets the threshold.
+
+    Decided qubit by qubit, as FilterByStatus is, on what this run measured.
     """
 
     model_config = ConfigDict(
@@ -154,6 +175,9 @@ class FilterByMetricStep(BaseModel):
 class FilterByStatusStep(BaseModel):
     """
     Keep only the qubits whose referenced step or call succeeded.
+
+    Each qubit is decided as soon as its own result is there; put a Barrier before or after
+    the filter to wait for every qubit.
     """
 
     model_config = ConfigDict(
@@ -848,7 +872,7 @@ class CalibrationSpec(BaseModel):
     model_config = ConfigDict(
         extra='forbid',
     )
-    spec_version: Annotated[Literal[3], Field(title='Spec Version')]
+    spec_version: Annotated[Literal[4], Field(title='Spec Version')]
     """
     Spec format version. Older versions are rejected with a description of the changes; QDash does not convert them.
     """
@@ -867,6 +891,7 @@ class CalibrationSpec(BaseModel):
                 | OneQubitStep
                 | FilterByStatusStep
                 | FilterByMetricStep
+                | BarrierStep
                 | GenerateCRScheduleStep
                 | TwoQubitStep,
                 Field(discriminator='type'),

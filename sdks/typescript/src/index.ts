@@ -110,6 +110,7 @@ export type {
 export { Run, runStatus } from "./runs.js";
 export type { RunResult, WaitOptions } from "./runs.js";
 export {
+  barrier,
   bringUp,
   calibrationDefinitionsSource,
   calibrationSpec,
@@ -129,6 +130,7 @@ export {
   twoQubit,
 } from "./calibration.js";
 export type {
+  BarrierFields,
   BringUpFields,
   CalibrationDefinitions,
   CalibrationOptions,

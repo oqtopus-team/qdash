@@ -33,6 +33,8 @@ FORBIDDEN_IMPORTS = (
     "distributed",
     "pymongo",
     "bunnet",
+    "qdash.calibration",
+    "qdash.datamodel",
     "qdash.dbmodel",
     "qdash.repository",
     "qdash.workflow.execution",
@@ -45,6 +47,7 @@ FORBIDDEN_IMPORTS = (
 )
 CORE_MODULES = {
     "__init__.py",
+    "conditions.py",
     "crosstalk.py",
     "dependencies.py",
     "operation.py",

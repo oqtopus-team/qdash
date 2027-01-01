@@ -2,6 +2,7 @@
 
 export const WorkflowOverviewStepKind = {
     Calibration: "calibration",
+    Filter: "filter",
     Transform: "transform",
     Barrier: "barrier",
 } as const;

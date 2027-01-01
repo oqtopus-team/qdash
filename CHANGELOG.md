@@ -36,8 +36,22 @@ untouched.
   runtime-only `OneQubit`/`TwoQubit` step objects and internal `qdash.workflow.service.targets`,
   `qdash.workflow.service.tasks`, and `qdash.workflow.service.steps` modules) have been removed.
   `CalibrationSession.run()` and `CalibrationSession.validate()` now accept only
-  `qdash.calibration` target and step definitions or version 3 spec mappings; import
+  `qdash.calibration` target and step definitions or version 4 spec mappings; import
   `BRINGUP_TASKS` from `qdash.datamodel.calibration_spec`.
+- **Composable per-target filtering and explicit `Barrier()` (`spec_version: 4`)**:
+  `FilterByStatus` and `FilterByMetric` now evaluate incrementally per target via pure core
+  `ConditionGate` nodes (`qdash.workflow.core.conditions`) using current-run `OpOutcome.outputs`
+  (even when `update_calibration_parameters=False`, without falling back to `ParamStore`), rather
+  than acting as global transform barriers. Add explicit `Barrier(step_id=None)` (`barrier()` in
+  TypeScript SDK) wherever global ordering synchronization is required without resetting backend
+  sessions or propagating single-target failures. Dynamic two-qubit planners (`qubex-cr`) and
+  `GenerateCRSchedule` automatically insert a planning boundary before scheduling pairs from
+  surviving candidates. `SPEC_VERSION` is bumped to `4` (older version 1–3 specs are rejected with
+  migration guidance); obsolete `service/barriers/filters.py` has been removed, filter outcomes
+  and structured exclusion reasons are persisted once per segment in `note["filter_results"]`, and
+  the UI (`FlowExecutionPreview`, `CalibrationRunOverview`, `ExecutionDAG`, `ExecutionClient`)
+  distinguishes incremental filters, explicit barriers, planning boundaries, and hardware-mode
+  barriers.
 - **Qubex templates and target planners**: The separate `one_qubit_batch` template has been
   folded into `one_qubit(batch=True)`. Two-qubit CR pair selection and orientation now run
   through the `TargetPlanner` plugin contract (`qubex-cr` in `qdash-qubex`, `identity` in core),

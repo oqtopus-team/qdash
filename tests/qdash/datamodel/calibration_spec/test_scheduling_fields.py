@@ -21,7 +21,7 @@ from qdash.datamodel.task_call import plan_digest
 
 def spec(*steps: dict[str, Any], targets: dict[str, Any] | None = None) -> CalibrationSpec:
     return CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": targets or {"qids": ["0", "1"]}, "steps": list(steps)}
+        {"spec_version": 4, "targets": targets or {"qids": ["0", "1"]}, "steps": list(steps)}
     )
 
 

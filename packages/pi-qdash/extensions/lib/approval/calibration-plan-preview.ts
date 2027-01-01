@@ -164,8 +164,9 @@ function specStepAt(spec: unknown, index: number | undefined): unknown {
 
 function stepLine(step: PreviewStep, spec: unknown): string[] {
   const label = step.name && step.name !== step.type ? `${step.name} (${step.type})` : String(step.type ?? "?");
-  const lines = [`${step.index ?? "?"}. ${label}${step.kind === "transform" ? " [transform]" : ""}`];
-  if (step.kind === "transform" && step.reference?.step) {
+  const kind = step.kind && step.kind !== "calibration" ? ` [${step.kind}]` : "";
+  const lines = [`${step.index ?? "?"}. ${label}${kind}`];
+  if (step.reference?.step) {
     lines.push(`   reads ${step.reference.step}${step.reference.call_id ? `.${step.reference.call_id}` : ""}`);
   }
   const settings = stepSpecSettings(specStepAt(spec, step.index));

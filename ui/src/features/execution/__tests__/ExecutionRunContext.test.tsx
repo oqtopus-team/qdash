@@ -25,25 +25,26 @@ const renderStrip = (executionId: string, overview = workflowOverviewFixture()) 
 
 describe("ExecutionRunContext", () => {
   it("marks the segment shown and links to the others that have started", async () => {
-    const { container } = renderStrip("exec-3");
+    const { container } = renderStrip("exec-2");
     const strip = screen.getByRole("navigation", { name: "Workflow of this run" });
-    expect(strip).toHaveTextContent("Run cpr-1 · 4 of 5");
+    expect(strip).toHaveTextContent("Run cpr-1 · 3 of 4");
     const items = within(strip).getAllByRole("listitem");
-    const current = items[3].querySelector("[aria-current=step]");
+    const current = items[2].querySelector("[aria-current=step]");
     expect(current).toHaveTextContent("Segment 2");
+    expect(items[2]).toHaveTextContent("PlanningSegment 2");
     expect(strip.querySelectorAll("[aria-current=step]")).toHaveLength(1);
     expect(
       within(strip)
         .getAllByRole("link")
         .map((link) => link.getAttribute("href")),
-    ).toEqual(["/execution/64Q/exec-0", "/execution/64Q/exec-1", "/execution/64Q/exec-2"]);
-    expect(items[4]).toHaveTextContent("Barrier: cr_schedule");
-    expect(items[4]).toHaveTextContent("not started");
+    ).toEqual(["/execution/64Q/exec-0", "/execution/64Q/exec-1"]);
+    expect(items[3]).toHaveTextContent("Barrier: park");
+    expect(items[3]).toHaveTextContent("not started");
     await expectNoA11yViolations(container);
   });
 
   it("shows a barrier's own outcome, not that of the execution that completed around it", () => {
-    renderStrip("exec-3", failedBarrierOverviewFixture());
+    renderStrip("exec-2", failedBarrierOverviewFixture());
     const [configure, segment] = screen.getAllByRole("listitem");
     expect(configure).toHaveTextContent("Barrier: configure_allfailed");
     expect(segment).toHaveTextContent("Segment 1completed");
@@ -54,9 +55,9 @@ describe("ExecutionRunContext", () => {
     const items = screen.getAllByRole("listitem").map((item) => item.textContent);
     expect(items).toEqual([
       "Call 1Segment 1failed",
-      "Barrier: filter_by_t1not reached",
+      "Barrier: parknot reached",
       "Call 2Segment 1running",
-      "Barrier: filter_by_t1not started",
+      "Barrier: parknot started",
     ]);
     await expectNoA11yViolations(container);
   });
@@ -64,7 +65,7 @@ describe("ExecutionRunContext", () => {
   it("claims no position for an execution the workflow does not list", () => {
     renderStrip("exec-other");
     const strip = screen.getByRole("navigation", { name: "Workflow of this run" });
-    expect(strip).not.toHaveTextContent("of 5");
-    expect(within(strip).getAllByRole("link")).toHaveLength(4);
+    expect(strip).not.toHaveTextContent("of 4");
+    expect(within(strip).getAllByRole("link")).toHaveLength(3);
   });
 });

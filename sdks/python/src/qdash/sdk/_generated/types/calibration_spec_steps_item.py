@@ -13,6 +13,13 @@ from .task_call import TaskCall
 from .two_qubit_step_execution_mode import TwoQubitStepExecutionMode
 
 
+class CalibrationSpecStepsItem_Barrier(UniversalBaseModel):
+    type: typing.Literal["Barrier"] = "Barrier"
+    step_id: typing.Optional[str] = None
+
+    model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)
+
+
 class CalibrationSpecStepsItem_BringUp(UniversalBaseModel):
     type: typing.Literal["BringUp"] = "BringUp"
     step_id: typing.Optional[str] = None
@@ -97,6 +104,7 @@ class CalibrationSpecStepsItem_TwoQubit(UniversalBaseModel):
 
 CalibrationSpecStepsItem = typing_extensions.Annotated[
     typing.Union[
+        CalibrationSpecStepsItem_Barrier,
         CalibrationSpecStepsItem_BringUp,
         CalibrationSpecStepsItem_ConfigureAll,
         CalibrationSpecStepsItem_FilterByMetric,

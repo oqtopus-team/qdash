@@ -23,11 +23,15 @@ export interface WorkflowOverviewStep {
     kind: QDashApi.WorkflowOverviewStepKind;
     /** How the engine runs the step: none within a segment, else its barrier */
     barrier_mode: QDashApi.WorkflowOverviewStepBarrierMode;
-    /** The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any */
+    /** The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any. A filter or barrier, which runs none, is completed once it was passed */
     status: string;
     call_ids: string[];
     task_names: string[];
     continue_on_failure?: boolean | undefined;
     /** Null until the step's segment starts, and for unplanned steps */
     target_plan?: (QDashApi.TargetPlanSummaryView | null) | undefined;
+    /** For a filter: what it asks of each qubit, and of which step */
+    condition?: (QDashApi.StepCondition | null) | undefined;
+    /** For a filter: null until its segment ended */
+    filter_result?: (QDashApi.FilterResultSummary | null) | undefined;
 }
