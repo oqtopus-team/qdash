@@ -89,6 +89,14 @@ untouched.
   allowing each backend to declare its 1Q/2Q batch limits and auto-batch modes while enforcing
   bounds at planning, session, and execution time (including clamping explicit profiles when a
   backend declares no `BatchCapability`).
+- **Inputs that do not void a task's outputs**: `InputParameterSpec.invalidates_outputs`
+  (`qdash-plugin-sdk` 1.5.0, default `True`) declares whether a later change of an input voids the
+  outputs measured with it. The Qubex Rabi, pulse, coarse readout, and Ramsey tasks set it to
+  `False` for the inputs that a later refinement may move, and a task that recalibrates its own
+  voided input now runs, so the Qubex templates no longer leave operations unfinished. The
+  `characterization` template records the `CheckCKP` result without updating calibration
+  parameters. A run also stops with an error, instead of continuing to the next segment, when a
+  segment leaves operations unfinished.
 - **Parallel batch visibility in Prefect and QDash UI**: Inside a Prefect flow run, each executed
   batch runs under one driver-side Prefect `@task` (`prefect_observer.BatchObserver`) so parallel
   batch execution appears directly in the Prefect timeline without double-scheduling. Compact

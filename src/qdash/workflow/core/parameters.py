@@ -3,8 +3,8 @@
 The :class:`ParamStore` keeps the current value of each ``(site, param)`` key with its
 version, the authority's revision of it, its runtime validity window, and the versions of
 the inputs it was computed from. Overwriting a value by more than its tolerance invalidates
-everything computed from the old one, transitively. :class:`RefreshOrder` is what a writer
-that refreshes a value needs to know of the submitted ops (see
+everything whose validity depends on the old one, transitively. :class:`RefreshOrder` is
+what a writer that refreshes a value needs to know of the submitted ops (see
 :mod:`~qdash.workflow.core.dependencies`).
 """
 
@@ -49,6 +49,15 @@ class ParamValue:
     ``expires_at`` is the runtime calibration TTL the scheduler enforces (``None`` never
     expires). It is not QDash provenance's ``valid_until``, which records a publication
     window.
+
+    ``dependency_versions`` is the provenance: every input the value was computed from, except
+    the keys the same atomic commit replaced (see :meth:`ParamStore.commit_many`).
+    ``validity_dependencies`` are the ones among them whose change voids it; ``None``: all.
+
+    ``unverified`` marks an invalidated value that was never established as a measurement: a
+    write that did not succeed stored it, or the stored value cannot be read. Unlike one
+    voided by a later change, not even the op that calibrates it again may start from it. Its
+    ``value`` is ``None`` when the key had no record before.
     """
 
     key: ParamKey
@@ -61,6 +70,15 @@ class ParamValue:
     invalidated_by: str | None = None
     revision: int | None = None
     calibrated_at: float | None = None
+    validity_dependencies: frozenset[ParamKey] | None = None
+    unverified: bool = False
+
+    @property
+    def voided_by(self) -> Collection[ParamKey]:
+        """The inputs whose change invalidates this value."""
+        if self.validity_dependencies is None:
+            return self.dependency_versions.keys()
+        return self.validity_dependencies
 
     def is_valid(self, at_time: float) -> bool:
         if self.invalidated_by is not None or at_time < self.valid_from:
@@ -173,6 +191,7 @@ class ParamStore:
         revisions: Mapping[ParamKey, int] | None = None,
         calibrated_at: float | None = None,
         relabeled: Collection[ParamKey] = (),
+        validity_dependencies: Collection[ParamKey] | None = None,
     ) -> tuple[dict[ParamKey, ParamValue], tuple[ParamKey, ...]]:
         """Write several values produced together by one op, as one atomic step.
 
@@ -186,7 +205,8 @@ class ParamStore:
         versions this very commit replaces. Invalidation runs only after every record is
         in place and never reaches the commit's own records, even through a chain (a new
         frequency invalidates the Rabi fit it was refined from, which the new frequency
-        depends on).
+        depends on). Only a change of one of ``validity_dependencies`` (``None``: of any
+        dependency) invalidates the new records later; the others are provenance alone.
 
         Tolerance is judged per key. A key replaced *within* ``tolerance`` is confirmed
         unchanged, so its dependents stay valid, even when an ancestor of its old version is
@@ -204,6 +224,7 @@ class ParamStore:
         deps = MappingProxyType(
             {k: v for k, v in (dependency_versions or {}).items() if k not in frozen}
         )
+        validity = None if validity_dependencies is None else deps.keys() & validity_dependencies
         found = revisions or {}
         previous = {key: self.current(key) for key in frozen}
         changed = {
@@ -225,16 +246,17 @@ class ParamStore:
                 source_op_id=source_op_id,
                 revision=found.get(key),
                 calibrated_at=calibrated_at,
+                validity_dependencies=None if validity is None else frozenset(validity),
             )
             for (key, value), before in zip(frozen.items(), previous.values(), strict=True)
         }
         for key, record in records.items():
             before = previous[key]
             if before is not None:
-                for dep in before.dependency_versions:
+                for dep in before.voided_by:
                     self._dependents.get(dep, set()).discard(key)
             self._current[key] = record
-            for dep in record.dependency_versions:
+            for dep in record.voided_by:
                 self._dependents.setdefault(dep, set()).add(key)
         protected = frozenset(records)
         invalidated: list[ParamKey] = []
@@ -245,12 +267,35 @@ class ParamStore:
                 )
         return records, tuple(dict.fromkeys(invalidated))
 
-    def invalidate(self, key: ParamKey, by: str) -> tuple[ParamKey, ...]:
-        """Invalidate ``key`` and everything computed from it; returns the keys hit."""
+    def invalidate(
+        self, key: ParamKey, by: str, *, unverified: bool = False
+    ) -> tuple[ParamKey, ...]:
+        """Invalidate ``key`` and everything whose validity depends on it; returns the keys
+        hit. ``unverified`` says that the value of ``key`` itself cannot be trusted (see
+        :class:`ParamValue`), which also holds for one already invalidated, and for one never
+        recorded: a key without a record would pass for one that has no stored value. Its
+        dependents are only out of date."""
         record = self.current(key)
-        if record is None or record.invalidated_by is not None:
+        if record is None:
+            if not unverified:
+                return ()
+            self._current[key] = ParamValue(
+                key=key,
+                value=None,
+                version=1,
+                valid_from=float("-inf"),
+                expires_at=None,
+                dependency_versions=MappingProxyType({}),
+                source_op_id=by,
+                invalidated_by=by,
+                unverified=True,
+            )
+            return (key, *self._invalidate_dependents(key, 1, by))
+        if record.invalidated_by is not None:
+            if unverified and not record.unverified:
+                self._current[key] = replace(record, invalidated_by=by, unverified=True)
             return ()
-        self._current[key] = replace(record, invalidated_by=by)
+        self._current[key] = replace(record, invalidated_by=by, unverified=unverified)
         return (key, *self._invalidate_dependents(key, record.version + 1, by))
 
     def _invalidate_dependents(

@@ -573,7 +573,7 @@ class ExecutionSession:
         except (TypeError, ValueError) as err:
             # A legacy value the scheduler cannot hold (a bool, NaN): what was computed from it is void.
             logger.warning("Not loading %s from the database: %s", key, err)
-            self.store.invalidate(key, by="unreadable database value")
+            self.store.invalidate(key, by="unreadable database value", unverified=True)
 
     def suspect(self, keys: Mapping[ParamKey, str | None], *, by: str) -> None:
         """Note that an unacknowledged write that did not succeed may have reached ``keys``
@@ -586,11 +586,11 @@ class ExecutionSession:
 
     def hold_unverified(self, key: ParamKey, item: Any, revision: int, *, by: str) -> None:
         """Hold what a write that did not succeed stored for ``key`` at ``revision``, as
-        invalid: a reader never takes it for verified, and a later read of the same
+        invalid: no op reads it, not even to calibrate it again, and a later read of the same
         revision never turns it valid again. A new revision is read as any other."""
         value, unit, _ = stored_parts(item)
         self._commit_stored(key, value, revision)
-        self.store.invalidate(key, by=by)
+        self.store.invalidate(key, by=by, unverified=True)
         self.last_revisions[key] = (True, revision)
         self.last_units[key] = unit
 

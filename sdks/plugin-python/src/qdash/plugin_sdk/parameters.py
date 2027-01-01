@@ -232,7 +232,13 @@ class RunParameterSpec(ParameterSpec):
 
 
 class InputParameterSpec(ParameterSpec):
-    """Declaration describing how a task calibration input is resolved."""
+    """Declaration describing how a task calibration input is resolved.
+
+    ``invalidates_outputs`` is whether the task's stored outputs become invalid once this
+    input is calibrated to another value. Set it to ``False`` only for an input the outputs
+    remain usable without measuring again, such as the amplitude of a probe drive: the input
+    is then recorded as provenance alone. It must be valid all the same when the task runs.
+    """
 
     resolution: Literal[
         "database_required",
@@ -250,6 +256,7 @@ class InputParameterSpec(ParameterSpec):
     less_than: float | None = None
     greater_than_or_equal: float | None = None
     less_than_or_equal: float | None = None
+    invalidates_outputs: bool = True
 
     @classmethod
     def required_database(

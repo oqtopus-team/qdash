@@ -362,6 +362,10 @@ class TaskRun:
     common (no two qubits of one MUX, say)."""
     gate_ids: tuple[str, ...] = field(default=(), kw_only=True)
     """The ``ConditionGate.gate_id`` of every gate that must be eligible for the op to run."""
+    validity_inputs: tuple[tuple[ParamKey, ...], ...] | None = field(default=None, kw_only=True)
+    """The inputs whose later change invalidates what the op wrote, each as the reads it is
+    looked up by, in order (as in ``alternatives``; a plain read is a group of its own). The
+    other inputs are recorded as its provenance alone. ``None``: every input."""
     qubits: tuple[str, ...] = field(init=False, repr=False, hash=False, compare=False)
     """Distinct qubits of every site, in order (derived from ``sites``)."""
     run_key: str = field(init=False, repr=False)
@@ -396,6 +400,8 @@ class TaskRun:
             raise ValueError(f"op {self.op_id!r}: optional writes must be declared writes")
         if not {key for group in self.alternatives for key in group} <= self.reads:
             raise ValueError(f"op {self.op_id!r}: alternatives must be declared reads")
+        if not {key for group in self.validity_inputs or () for key in group} <= self.reads:
+            raise ValueError(f"op {self.op_id!r}: validity inputs must be declared reads")
         run, _ = _freeze_params(self.run_params)
         inputs, _ = _freeze_params(self.input_params)
         # A plain fallback means its value, as in a workflow's default_run_parameters.
@@ -466,6 +472,11 @@ class TaskRun:
             **({"max_batch_size": self.max_batch_size} if self.max_batch_size is not None else {}),
             **({"disjoint_resources": True} if self.disjoint_resources else {}),
             **({"gate_ids": list(self.gate_ids)} if self.gate_ids else {}),
+            **(
+                {"validity_inputs": [list(group) for group in self.validity_inputs]}
+                if self.validity_inputs is not None
+                else {}
+            ),
         }
 
 

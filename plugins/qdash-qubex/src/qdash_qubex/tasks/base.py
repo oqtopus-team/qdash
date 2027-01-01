@@ -93,6 +93,7 @@ def required_rabi_normalization_inputs(
     *,
     prefix: str = "",
     qid_role: Literal["self", "control", "target", "coupling"] = "self",
+    invalidates_outputs: bool = True,
 ) -> dict[str, InputParameterSpec]:
     """Declare the persisted Rabi parameters required for signal normalization."""
     return {
@@ -102,6 +103,7 @@ def required_rabi_normalization_inputs(
             unit=parameter.unit,
             ui_group=RABI_NORMALIZATION_UI_GROUP,
             ui_group_collapsed=True,
+            invalidates_outputs=invalidates_outputs,
         )
         for parameter in RABI_CONTEXT_PARAMETERS
     }

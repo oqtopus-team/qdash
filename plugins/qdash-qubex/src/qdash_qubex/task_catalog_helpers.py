@@ -2,8 +2,8 @@
 
 Qubex tasks declare shared parameters through two helpers of ``qdash_qubex.tasks.base``:
 ``"readout_duration": readout_duration_run_parameter()`` and
-``**required_rabi_normalization_inputs(prefix=..., qid_role=...)``. The QDash task catalog
-reads task sources without importing them, so it cannot call the helpers;
+``**required_rabi_normalization_inputs(prefix=..., qid_role=..., invalidates_outputs=...)``.
+The QDash task catalog reads task sources without importing them, so it cannot call the helpers;
 :data:`TASK_CATALOG_PARAMETER_HELPERS` describes their result instead, as the plain metadata
 the catalog publishes for a parameter spec. Both the helpers and this description build on
 the definitions here, so they declare the same parameters.
@@ -95,14 +95,18 @@ class QubexTaskCatalogParameterHelpers(BackendCapability):
     ) -> dict[str, dict[str, object]] | None:
         """Return the inputs ``**required_rabi_normalization_inputs(**options)`` declares.
 
-        ``options`` may set a string ``prefix`` and a ``qid_role`` the helper accepts;
-        anything else, like another helper, returns ``None``.
+        ``options`` may set a string ``prefix``, a ``qid_role`` the helper accepts, and a bool
+        ``invalidates_outputs``; anything else, like another helper, returns ``None``.
         """
-        if helper != RABI_NORMALIZATION_HELPER or not options.keys() <= {"prefix", "qid_role"}:
+        known = {"prefix", "qid_role", "invalidates_outputs"}
+        if helper != RABI_NORMALIZATION_HELPER or not options.keys() <= known:
             return None
         prefix = options.get("prefix", "")
         qid_role = options.get("qid_role", "self")
         if not isinstance(prefix, str) or qid_role not in RABI_NORMALIZATION_QID_ROLES:
+            return None
+        invalidates_outputs = options.get("invalidates_outputs", True)
+        if not isinstance(invalidates_outputs, bool):
             return None
         return {
             f"{prefix}{parameter.name}": {
@@ -114,6 +118,7 @@ class QubexTaskCatalogParameterHelpers(BackendCapability):
                 "unit": _unit_label(parameter.unit),
                 "ui_group": RABI_NORMALIZATION_UI_GROUP,
                 "ui_group_collapsed": True,
+                **({} if invalidates_outputs else {"invalidates_outputs": False}),
             }
             for parameter in RABI_NORMALIZATION_INPUTS
         }

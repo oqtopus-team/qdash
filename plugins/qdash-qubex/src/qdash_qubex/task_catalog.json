@@ -516,6 +516,7 @@
         "input_parameters": {
           "control_amplitude": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "control_amplitude",
             "qid_role": "self",
             "resolution": "database_required",
@@ -537,6 +538,7 @@
           "hpi_amplitude": {
             "default_value": null,
             "description": "HPI pulse amplitude",
+            "invalidates_outputs": false,
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
@@ -544,12 +546,14 @@
           "hpi_duration": {
             "default_value": null,
             "description": "HPI pulse duration",
+            "invalidates_outputs": false,
             "resolution": "database_required",
             "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "maximum_rabi_frequency",
             "qid_role": "self",
             "resolution": "database_required",
@@ -560,6 +564,7 @@
           },
           "rabi_amplitude": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_amplitude",
             "qid_role": "self",
             "resolution": "database_required",
@@ -570,6 +575,7 @@
           },
           "rabi_angle": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_angle",
             "qid_role": "self",
             "resolution": "database_required",
@@ -580,6 +586,7 @@
           },
           "rabi_distance": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_distance",
             "qid_role": "self",
             "resolution": "database_required",
@@ -590,6 +597,7 @@
           },
           "rabi_noise": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_noise",
             "qid_role": "self",
             "resolution": "database_required",
@@ -600,6 +608,7 @@
           },
           "rabi_offset": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_offset",
             "qid_role": "self",
             "resolution": "database_required",
@@ -610,6 +619,7 @@
           },
           "rabi_phase": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_phase",
             "qid_role": "self",
             "resolution": "database_required",
@@ -620,6 +630,7 @@
           },
           "rabi_r2": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_r2",
             "qid_role": "self",
             "resolution": "database_required",
@@ -630,6 +641,7 @@
           },
           "rabi_reference_phase": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_reference_phase",
             "qid_role": "self",
             "resolution": "database_required",
@@ -641,6 +653,7 @@
           "readout_amplitude": {
             "default_value": null,
             "description": "Readout pulse amplitude",
+            "invalidates_outputs": false,
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
@@ -1865,6 +1878,7 @@
             "default_value": null,
             "description": "Control pulse amplitude for the Rabi sweep",
             "greater_than": 0,
+            "invalidates_outputs": false,
             "less_than": 1,
             "resolution": "database_required",
             "unit": "a.u.",
@@ -1877,6 +1891,7 @@
               "qubit_frequency"
             ],
             "greater_than": 0,
+            "invalidates_outputs": false,
             "resolution": "database_required",
             "unit": "GHz",
             "user_override": "allowed"
@@ -5210,6 +5225,7 @@
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
+            "invalidates_outputs": false,
             "resolution": "database_required",
             "unit": "GHz",
             "user_override": "allowed"
@@ -5295,6 +5311,7 @@
         "input_parameters": {
           "control_amplitude": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "control_amplitude",
             "qid_role": "self",
             "resolution": "database_required",
@@ -5316,6 +5333,7 @@
           "hpi_amplitude": {
             "default_value": null,
             "description": "HPI pulse amplitude",
+            "invalidates_outputs": false,
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
@@ -5323,12 +5341,14 @@
           "hpi_duration": {
             "default_value": null,
             "description": "HPI pulse duration",
+            "invalidates_outputs": false,
             "resolution": "database_required",
             "unit": "ns",
             "user_override": "allowed"
           },
           "maximum_rabi_frequency": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "maximum_rabi_frequency",
             "qid_role": "self",
             "resolution": "database_required",
@@ -5339,6 +5359,7 @@
           },
           "rabi_amplitude": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_amplitude",
             "qid_role": "self",
             "resolution": "database_required",
@@ -5349,6 +5370,7 @@
           },
           "rabi_angle": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_angle",
             "qid_role": "self",
             "resolution": "database_required",
@@ -5359,6 +5381,7 @@
           },
           "rabi_distance": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_distance",
             "qid_role": "self",
             "resolution": "database_required",
@@ -5369,6 +5392,7 @@
           },
           "rabi_noise": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_noise",
             "qid_role": "self",
             "resolution": "database_required",
@@ -5379,6 +5403,7 @@
           },
           "rabi_offset": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_offset",
             "qid_role": "self",
             "resolution": "database_required",
@@ -5389,6 +5414,7 @@
           },
           "rabi_phase": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_phase",
             "qid_role": "self",
             "resolution": "database_required",
@@ -5399,6 +5425,7 @@
           },
           "rabi_r2": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_r2",
             "qid_role": "self",
             "resolution": "database_required",
@@ -5409,6 +5436,7 @@
           },
           "rabi_reference_phase": {
             "default_value": null,
+            "invalidates_outputs": false,
             "parameter_name": "rabi_reference_phase",
             "qid_role": "self",
             "resolution": "database_required",
@@ -5420,6 +5448,7 @@
           "readout_amplitude": {
             "default_value": null,
             "description": "Readout pulse amplitude",
+            "invalidates_outputs": false,
             "resolution": "database_required",
             "unit": "a.u.",
             "user_override": "allowed"
@@ -5430,6 +5459,7 @@
             "fallback_parameter_names": [
               "resonator_frequency"
             ],
+            "invalidates_outputs": false,
             "resolution": "database_required",
             "unit": "GHz",
             "user_override": "allowed"
@@ -8423,6 +8453,7 @@
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
+            "invalidates_outputs": false,
             "resolution": "database_required",
             "unit": "GHz",
             "user_override": "allowed"
@@ -8598,6 +8629,7 @@
             "fallback_parameter_names": [
               "qubit_frequency"
             ],
+            "invalidates_outputs": false,
             "resolution": "database_required",
             "unit": "GHz",
             "user_override": "allowed"

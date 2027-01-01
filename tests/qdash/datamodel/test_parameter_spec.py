@@ -131,3 +131,12 @@ def test_output_definitions_keep_their_own_name() -> None:
 def test_input_role_is_validated_by_the_spec() -> None:
     with pytest.raises(ValueError, match="qid_role"):
         inputs(frequency.role("neighbor"))
+
+
+def test_an_input_voids_the_outputs_unless_declared_otherwise() -> None:
+    specs = inputs(frequency.required(invalidates_outputs=False), duration)
+
+    assert specs["qubit_frequency"] == InputParameterSpec.required_database(
+        unit=Unit.GHz, description="Qubit frequency", invalidates_outputs=False
+    )
+    assert specs["hpi_duration"].invalidates_outputs is True

@@ -796,6 +796,92 @@ def test_a_write_whose_acknowledgment_was_lost_is_held_invalid(tmp_path: Path):
     assert fresh is not None and fresh.invalidated_by is None and fresh.value == 6.5
 
 
+def test_a_calibration_never_refines_a_write_that_was_not_verified(tmp_path: Path) -> None:
+    backend, store = Recording(), calibration(into=LosesTheAck(), q0=5.0)
+    running, _ = session(store, tmp_path, backend=backend)
+    refine = {"detuning": 1.0}
+    plan = plan_of(
+        ("f", ["0"], [TaskCall("CheckFreq", run=refine, on_failure="continue")]),
+        ("g", ["0"], [TaskCall("CheckFreq", run=refine)]),
+    )
+    summary = running.run(plan, execution_record=execution())
+    again = running.run(
+        plan_of(("h", ["0"], [TaskCall("CheckFreq", run=refine)])),
+        execution_record=execution("2"),
+    )
+
+    # Neither the next op of the run nor the next run refines the 6.0 nobody verified.
+    reason = "input parameter invalidated: qubit_frequency@0 (by f:CheckFreq@0: written but not verified)"
+    assert summary.status_counts == {"failed": 1, "ready": 1}
+    assert summary.errors["g:CheckFreq@0"] == reason
+    assert again.status_counts == {"ready": 1} and again.errors["h:CheckFreq@0"] == reason
+    assert len(runs(backend)) == 1 and stored(store, "0")[FREQ]["value"] == 6.0
+    held = running.store.current(("0", FREQ))
+    assert held is not None and held.unverified
+
+
+def test_a_stored_value_that_cannot_be_read_never_starts_a_calibration(tmp_path: Path) -> None:
+    backend, store = Recording(), calibration(q0=5.0)
+    target = CalibrationTarget(PROJECT, CHIP, "0", "qubit")
+    store.apply_parameters(
+        target,
+        {FREQ: {"value": 5.5, "unit": ""}},
+        CalibrationWriteOptions(username="bob", source="workflow"),
+    )
+    running, _ = session(store, tmp_path, backend=backend)
+    running.sync(PROJECT, ["0"])
+    # A legacy document: no write accepts a bool today.
+    store.remove(target)
+    store.seed(target, {FREQ: {"value": True, "unit": ""}})
+
+    summary = running.run(
+        plan_of(("f", ["0"], [TaskCall("CheckFreq")])), execution_record=execution()
+    )
+
+    assert summary.status_counts == {"ready": 1} and runs(backend) == []
+    held = running.store.current(("0", FREQ))
+    assert held is not None and held.value == 5.5 and held.unverified
+    assert held.invalidated_by == "unreadable database value"
+
+
+@pytest.mark.parametrize("task", ["CheckAmplitude", "CheckFreq"], ids=["batch", "self-refining"])
+def test_an_unreadable_value_first_seen_by_a_fresh_session_is_never_measured_with(
+    tmp_path: Path, task: str
+) -> None:
+    backend, store = Recording(), calibration(q1=5.0)
+    target = CalibrationTarget(PROJECT, CHIP, "0", "qubit")
+    store.remove(target)
+    store.seed(target, {FREQ: {"value": True, "unit": ""}})
+    running, _ = session(
+        store, tmp_path, backend=backend, profile=HardwareProfile("fake", max_batch_size=8),
+        policy=BatchPolicy(), device=disjoint_device(),
+    )  # fmt: skip
+
+    summary = running.run(
+        plan_of(("s", ["0", "1"], [TaskCall(task)])), execution_record=execution()
+    )
+
+    # Qubit 1 is measured without the qubit it would have shared a batch with.
+    assert summary.status_counts == {"ready": 1, "succeeded": 1}
+    assert summary.errors[f"s:{task}@0"] == (
+        "input parameter invalidated: qubit_frequency@0 (by unreadable database value)"
+    )
+    assert summary.batches_executed == 1 and len(runs(backend)) == 1
+    assert stored(store, "0") == {FREQ: {"value": True, "unit": ""}}
+
+    store.apply_parameters(
+        target,
+        {FREQ: {"value": 5.0, "unit": ""}},
+        CalibrationWriteOptions(username="bob", source="workflow"),
+    )
+    again = running.run(
+        plan_of(("t", ["0", "1"], [TaskCall(task)])), execution_record=execution("2")
+    )
+    assert again.status_counts == {"succeeded": 2}, again.errors
+    if task == "CheckAmplitude":
+        assert again.batches_executed == 1
+
+
 class SwapsOutputs(CheckAmplitude):
     """Publishes output ``a`` as ``left`` and ``b`` as ``right``, measuring many targets."""
 

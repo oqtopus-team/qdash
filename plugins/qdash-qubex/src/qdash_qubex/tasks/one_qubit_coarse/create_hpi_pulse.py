@@ -57,7 +57,10 @@ class CreateHPIPulse(QubexTask):
         ),
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
-        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
+        # A Ramsey refines it by far less than the pulse bandwidth: the amplitudes stay good.
+        params.control_frequency.required(
+            fallback_parameter_names=("qubit_frequency",), invalidates_outputs=False
+        ),
         params.readout_amplitude,
         params.readout_frequency.required(fallback_parameter_names=("resonator_frequency",)),
         # RabiParam calibrates the pulse and normalizes IQ; validate its readout context.

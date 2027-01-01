@@ -7,7 +7,9 @@ included, on the session, under its ``max_concurrency`` and the caps of its step
 (``step_caps``); each barrier segment on the caller's step runtime. One that set the hardware
 up itself (``hardware_mode``) makes the next batch recreate the backend's session; a
 ``Barrier`` step, which only orders ops, never does. Whatever a barrier segment wrote to the
-calibration database is read by the next segment's own sync before it plans anything.
+calibration database is read by the next segment's own sync before it plans anything. After a
+segment that left an op unrun or a qubit undecided, no later segment runs, calibration or
+barrier: what that op or filter would have said is unknown, not a failure.
 
 A filter may read steps of an earlier segment: their ops' outcomes are handed to the segment
 it runs in (``CalibrationPlan.external_reads``).
@@ -17,11 +19,10 @@ each barrier segment, and before a segment split off to be planned on what the o
 left (``boundary="planning"``), it plans every later step again on what the run knows now: the
 candidates its filters kept and what ``replan`` adds to the :class:`PlanningContext`. So a
 two-qubit step whose planner picks its couplings picks them among the qubits that survived.
-After a segment that left an op unrun or a qubit undecided, nothing is planned again and no
-later segment runs: what that op or filter would have said is unknown, not a failure.
-The plan each step ran with is recorded in its execution's note under ``target_plan``. Such a
-split changes only when targets are chosen: an op whose input a failed op of the segment
-before it should have written is skipped all the same.
+Nothing is planned again on what an unfinished segment left. The plan each step ran with is
+recorded in its execution's note under ``target_plan``. Such a split changes only when targets
+are chosen: an op whose input a failed op of the segment before it should have written is
+skipped all the same.
 
 A calibration segment runs inside the Execution ``execution_factory`` opens for it, which
 closes as the segment ends: completed, or as an error ended it. Once the segment ended, how it
@@ -167,22 +168,25 @@ def run_segments(
     ``barrier_outcomes(plan)`` says so, by op ID (an op in neither never ran on its target).
     Nothing runs, and no
     barrier sets the hardware up, while workers of an interrupted run may still be
-    measuring. A segment whose ops failed or never ran does not stop the next one (its
-    outcome says so); an exception does, and no later segment runs. ``plan_digest`` is
-    recorded with each op's planned call on its task result.
+    measuring. A segment whose ops only failed does not stop the next one (its outcome says
+    so). One that did not finish (see ``RunSummary.finished``) does, and so does an
+    exception: no later segment runs. When nothing comes after it, its outcome is returned
+    with what it left open. ``plan_digest`` is recorded with each op's planned call on its
+    task result.
 
     Raises:
         UnconfirmedWorkerError: A worker process of a segment was never seen to end.
         ValueError: Before anything runs: some segment is a barrier and there is no
             ``barrier_runner``, or a calibration segment's ``max_concurrency`` or a step
             cap is not ``None`` or an int of at least 1.
-        RuntimeError: Workers of an interrupted run are still finishing, before anything
-            runs or before a barrier.
+        RuntimeError: A segment with more after it did not finish, or workers of an
+            interrupted run are still finishing, before anything runs or before a barrier.
     """
     _check_runnable(segments, barrier_runner)
     session.ensure_idle()
     outcomes: list[SegmentOutcome] = []
     for segment in segments:
+        _check_finished(outcomes, segment)
         if isinstance(segment, CalibrationSegment):
             with _segment_execution(segment, session, execution_factory) as record:
                 prior = _prior_outcomes(segment.plan, outcomes, barrier_outcomes)
@@ -437,8 +441,7 @@ def run_spec(
     index = 0
     while index < len(segments):
         segment = segments[index]
-        if outcomes:
-            _check_finished(outcomes[-1], segment)
+        _check_finished(outcomes, segment)
         if isinstance(segment, CalibrationSegment) and segment.boundary == "planning":
             segments, plans = plan_again()
             segment = segments[index]
@@ -484,9 +487,12 @@ def run_spec(
     return SpecRunResult(tuple(outcomes), target_plans=dict(committed))
 
 
-def _check_finished(before: SegmentOutcome, segment: ExecutionSegment) -> None:
-    """Refuse to go on to ``segment`` from a segment that left ops or filters open. Ops that
-    failed are no reason to."""
+def _check_finished(outcomes: Sequence[SegmentOutcome], segment: ExecutionSegment) -> None:
+    """Refuse to go on to ``segment`` when the one before it, the last of ``outcomes``, left
+    ops or filters open. Ops that failed are no reason to."""
+    if not outcomes:
+        return
+    before = outcomes[-1]
     if before.summary is None or before.summary.finished:
         return
     nodes = (segment.node,) if isinstance(segment, BarrierSegment) else segment.steps

@@ -183,6 +183,8 @@ def task_spec_from_base_task(
     ``BatchSpec.max_targets`` targets, and at most ``batch_capability``'s bound for its kind
     when one is given (a backend that declares none is lowered with ``BatchCapability()``,
     one target per call); its ``disjoint_resources`` and ``mode`` come with it.
+    An input declared with ``invalidates_outputs=False`` is read, checked, and recorded like
+    any other, but its later change leaves the outputs valid (``TaskSpec.validity_inputs``).
     Outputs are optional: a task may accept only some of its declared outputs, and the ones
     it leaves out are not stored. Each output writes every name it publishes (see
     :func:`output_refs`).
@@ -208,6 +210,14 @@ def task_spec_from_base_task(
     if repeated:
         raise ValueError(f"{task_cls.name}: outputs resolve to the same parameter {repeated}")
     batch = task_batch_spec(task_cls)
+    validity_inputs: tuple[tuple[str, ...], ...] | None = None
+    if not all(spec.invalidates_outputs for spec in task_cls.input_spec.values()):
+        # By input, not by name: another input's fallback may share the name of one of these.
+        validity_inputs = tuple(
+            refs
+            for name, spec in task_cls.input_spec.items()
+            if spec.invalidates_outputs and (refs := input_refs(task_cls, name))
+        )
     bound: int | None = None
     if batch is not None:
         kind = _BATCH_KINDS[task_cls.task_type]
@@ -235,6 +245,7 @@ def task_spec_from_base_task(
         max_batch_size=bound,
         disjoint_resources=batch is not None and batch.disjoint_resources,
         batch_mode=None if batch is None else batch.mode,
+        validity_inputs=validity_inputs,
     )
 
 

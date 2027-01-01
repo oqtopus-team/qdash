@@ -64,6 +64,9 @@ def test_characterization_builds_full_pipeline_in_dependency_order() -> None:
     assert names(steps[3].tasks) == names(characterization_module.GE_CHARACTERIZATION_TASKS)
     assert steps[3].continue_on_failure is True
     assert all(call.on_failure is None for call in steps[3].tasks)
+    # A new readout frequency would void the pulses the later measurements use.
+    [ckp] = [call for call in steps[3].tasks if call.name == "CheckCKP"]
+    assert ckp.update_calibration_parameters is False
     assert names(steps[4].tasks) == names(characterization_module.EF_CALIBRATION_TASKS)
     assert names(steps[6].tasks) == names(characterization_module.EF_CHARACTERIZATION_TASKS)
     assert steps[6].tasks[0].name == "CheckGEFRelaxation"

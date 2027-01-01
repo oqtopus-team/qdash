@@ -51,6 +51,33 @@ output_spec = outputs(
 - Duplicate keys raise `ValueError`; an output-only modifier on an input, or the reverse,
   raises `TypeError`.
 
+### Inputs that do not void the outputs
+
+Within a run, a new value of an input voids the outputs measured with its old value: a later
+task that reads a voided output does not run until the output is calibrated again. Set
+`invalidates_outputs=False` on an input whose later change leaves the outputs usable:
+
+```python
+input_spec = inputs(
+    params.control_frequency.required(invalidates_outputs=False),
+    params.readout_frequency,
+)
+```
+
+`CreateHPIPulse` declares this for `control_frequency`, because `CheckRamsey` refines that
+frequency after the pulse is calibrated and `CheckT2Echo` then measures with the pulse. The
+setting changes only what voids the outputs: the input is still resolved, checked for concurrent
+changes, and recorded in the provenance of the outputs. It applies to a change of any size, so use
+it only when later refinements stay within a range that keeps the outputs usable, not when the
+input can shift arbitrarily. A stored name that another input falls back to still voids the outputs
+when that other input read it.
+
+A task that publishes one of its own inputs, such as a pulse calibrated again from its stored
+value, runs even if that input is voided. All its other inputs must still be valid, and the voided
+value must not have expired or come from a write that QDash could not verify. With
+`update_calibration_parameters` set to false the task publishes nothing, so a voided input blocks it
+as it blocks any other task.
+
 The task catalog reads these declarations and the registry module statically, without
 importing workflow code. Keep every definition a module-level `name = ParameterDef(...)`
 call with literal arguments and `unit=Unit.<MEMBER>`, and reference it as

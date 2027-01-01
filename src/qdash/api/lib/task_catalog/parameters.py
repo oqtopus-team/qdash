@@ -121,6 +121,7 @@ METADATA_KEYS: Final = frozenset(
         "less_than_or_equal",
         "ui_group",
         "ui_group_collapsed",
+        "invalidates_outputs",
     }
 )
 

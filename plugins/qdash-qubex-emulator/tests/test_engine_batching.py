@@ -6,6 +6,8 @@ tests read it from real ``QubexBackend`` and ``QubexEmulatorBackend`` instances,
 ``CheckRabi`` step on the in-process simulator through the engine as a run does: the backend's
 capability, ``lower_calibration_spec``, the engine's batches, and V1's task runner. Qubits
 sit on four different MUXes, as Qubex's runners measure at most one qubit per MUX per call.
+
+A last test runs a Ramsey between a pulse calibration and a measurement with that pulse.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from typing_extensions import override
 
 from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.plugin_sdk import BatchCapability, ChipSetupRequest, TaskTypes
@@ -22,7 +25,11 @@ from qdash.repository.inmemory.execution import InMemoryExecutionRepository
 from qdash.repository.inmemory.task_result_history import InMemoryTaskResultHistoryRepository
 from qdash.workflow.calibtasks import backend_tasks
 from qdash.workflow.execution.record.record import ExecutionRecord
-from qdash.workflow.execution.session import ExecutionSession, RunSummary
+from qdash.workflow.execution.session import (
+    ExecutionSession,
+    HistoryTaskResultProvider,
+    RunSummary,
+)
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.planning.graph import (
     CalibrationSegment,
@@ -45,6 +52,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from qdash.datamodel.execution import ExecutionModel
+    from qdash.datamodel.task import BaseTaskResultModel
     from qdash.plugin_sdk import BaseBackend
 
 CHIP, PROJECT, USER = "emu-16q", "project", "alice"
@@ -56,7 +65,23 @@ QUBEX_BATCHES = BatchCapability(
 
 
 class History(InMemoryTaskResultHistoryRepository):
-    """The in-memory task history, with the source lookup the engine never uses."""
+    """The in-memory task history, with the source lookup the engine never uses.
+
+    It also serves the saved results by task ID: a pulse calibration checks the readout
+    duration of the Rabi result it normalizes with.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.saved: dict[str, BaseTaskResultModel] = {}
+
+    @override
+    def save(self, task: BaseTaskResultModel, execution_model: ExecutionModel) -> None:
+        super().save(task, execution_model)
+        self.saved[task.task_id] = task
+
+    def find_by_task_id(self, *, project_id: str, task_id: str) -> Any:
+        return self.saved.get(task_id)
 
     def set_source_task_id(
         self, *, project_id: str | None, task_id: str, source_task_id: str
@@ -148,9 +173,21 @@ def emulator(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[QubexE
 
 def run_rabi(backend: QubexEmulatorBackend, tmp_path: Path, batch: bool | None) -> RunSummary:
     """Run a CheckRabi step on ``QIDS`` through the engine, ``batch`` as the step sets it."""
+    summary, _ = run_tasks(backend, tmp_path, ["CheckRabi"], batch)
+    return summary
+
+
+def run_tasks(
+    backend: QubexEmulatorBackend, tmp_path: Path, tasks: list[str], batch: bool | None = None
+) -> tuple[RunSummary, ExecutionSession]:
+    """Run a step of ``tasks`` on ``QIDS`` through the engine, on a session of its own."""
     registry = dict(backend_tasks("qubex_emulator"))
     qid_to_mux = {qid: int(qid) // 4 for qid in QIDS}
-    step: dict[str, Any] = {"type": "OneQubit", "step_id": "rabi", "tasks": [{"name": "CheckRabi"}]}
+    step: dict[str, Any] = {
+        "type": "OneQubit",
+        "step_id": "step",
+        "tasks": [{"name": name} for name in tasks],
+    }
     if batch is not None:
         step["batch"] = batch
     spec = CalibrationSpec.model_validate(
@@ -177,17 +214,20 @@ def run_rabi(backend: QubexEmulatorBackend, tmp_path: Path, batch: bool | None) 
             {
                 "control_frequency": {"value": frequency, "unit": "GHz"},
                 "readout_frequency": {"value": readout, "unit": "GHz"},
+                "readout_amplitude": {"value": 0.1, "unit": "a.u."},
             },
         )
+    history = History()
     session = ExecutionSession(
         backend,
         state_store=store,
-        history=TaskHistoryRecorder(History(), InMemoryChipHistoryRepository(), None),
+        history=TaskHistoryRecorder(history, InMemoryChipHistoryRepository(), None),
         username=USER,
         chip_id=CHIP,
         calib_dir=str(tmp_path),
         task_registry=registry,
         qid_to_mux=qid_to_mux,
+        task_result_provider=HistoryTaskResultProvider(history, PROJECT),
     )
     # The session sizes its batches by the backend instance's own capability.
     assert session.profile.max_one_qubit_batch == 16
@@ -201,7 +241,7 @@ def run_rabi(backend: QubexEmulatorBackend, tmp_path: Path, batch: bool | None) 
         repository=InMemoryExecutionRepository(),
     )
     record.save()
-    return session.run(segment.plan, execution_record=record)
+    return session.run(segment.plan, execution_record=record), session
 
 
 @pytest.mark.parametrize(
@@ -218,3 +258,22 @@ def test_the_emulator_batches_a_step_only_when_it_asks(
     # batch=true: the four qubits, on four MUXes, share one call; otherwise one call each
     # (Qubex batches nothing unasked).
     assert summary.batches_executed == calls
+
+
+def test_an_echo_runs_after_the_ramsey_that_refined_the_frequency_of_its_pulse(
+    emulator: QubexEmulatorBackend, tmp_path: Path
+) -> None:
+    tasks = ["CheckRabi", "CreatePIPulse", "CreateHPIPulse", "CheckRamsey", "CheckT2Echo"]
+
+    summary, session = run_tasks(emulator, tmp_path, tasks)
+
+    assert summary.ok, summary.errors
+    assert summary.status_counts == {"succeeded": len(tasks) * len(QIDS)}
+    for qid in QIDS:
+        pulse = session.store.current((qid, "hpi_amplitude"))
+        frequency = session.store.current((qid, "control_frequency"))
+        assert pulse is not None and frequency is not None
+        # The Ramsey moved the frequency on; the pulse still records the one it was made at.
+        assert frequency.source_op_id == f"step:CheckRamsey@{qid}"
+        assert pulse.dependency_versions[qid, "control_frequency"] == frequency.version - 1
+        assert pulse.invalidated_by is None
