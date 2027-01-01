@@ -418,6 +418,44 @@ script rewrote `.env`, restore the backup file it printed (`.env.bak` or a times
 
 ### Deployment and runtime highlights
 
+- The execution page stays responsive for runs of thousands of tasks. Its flow graph draws one node
+  per planned call with status counts, keeps its layout, zoom, and selection while the run
+  progresses, and can center on the running calls. Select a node to page through its task results,
+  or its failed count to list only the failures. Individual tasks remain available for runs of up to
+  300 tasks.
+- `GET /executions/{execution_id}` accepts `include_tasks=false` to omit the task results, and
+  `GET /executions/{execution_id}/graph` accepts `include_qids=false` to return empty `qids` lists
+  while still reporting `skipped`, `qid_count`, and `sample_qids`. Both default to `true`.
+  `GET /task-results` accepts an exact `graph_node_id` filter to match a graph node without mixing
+  legacy tasks and planned calls. The API adds an index on the task results of a planned call at
+  startup.
+- `GET /executions/{execution_id}` also accepts `include_run_progress=false`, and
+  `GET /calibration-sessions/{calibration_session_id}/runs/{run_id}` accepts
+  `include_figures=false`, to leave out what a caller does not show. Both default to `true`.
+  `GET /calibration-sessions/{calibration_session_id}` no longer lists `figure_paths` for the steps
+  of its runs; read the run itself for them.
+- A calibration session page shows the planned workflow of each run: its segments, steps, and
+  barriers, including those not started, with per-step task counts, target-plan counts, and filter
+  candidate count changes. It covers runs launched with a calibration spec and Python workflows,
+  whose `session.run()` calls now record the spec they ran and are shown apart. An execution page
+  shows where the execution stands in its run and links to the other segments. Its flow graph can
+  switch between the recorded tasks (**Actual task dependencies**) and the run's plan
+  (**Planned workflow**), and can collapse the calls of a step into one node. Runs that recorded no
+  spec, including Python workflows run before this release, keep the list of recorded steps.
+- `GET /calibration-sessions/{calibration_session_id}/runs/{run_id}` returns this plan as
+  `workflow_overview`; it is `null` for a run that recorded no spec.
+- Each step in `run_progress` and `workflow_overview` takes its status from its own tasks and adds
+  `task_completed`, `task_running`, `task_skipped`, and `task_cancelled`. A task retried on a target
+  counts once. A step with a failed or never finished task is now `failed` even when its execution
+  completed, a step that ran no task is `skipped`, and `task_finished` includes cancelled and
+  skipped tasks. The status of the whole run is unchanged.
+- An execution page counts active tasks apart from workers. It says that batch and worker telemetry
+  is unavailable while the execution runs, and shows the recorded batches, peaks, workers, and
+  quarantined resources in **Segment Summary** once the segment has ended.
+- An execution page shows the recorded **Target Plan** of each step: the planner and its settings,
+  the selected targets, and the excluded ones grouped by reason. **Task Topology** marks the plan on
+  the chip, so excluded targets, failures, and selected targets without a result can be told apart.
+  Executions without a recorded plan show neither.
 - Task results now persist durable native parameter export state in `native_export`
   (`NativeExportRecord` / `NativeExportStatus`), separating authoritative calibration database
   publication (`database_updated`) from backend-native file synchronization without claiming an

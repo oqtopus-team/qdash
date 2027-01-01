@@ -128,7 +128,9 @@ function TaskResultCard({ taskId }: { taskId: string }) {
 }
 
 function ExecutionCard({ executionId, chipId }: { executionId: string; chipId: string | null }) {
-  const query = useGetExecution(executionId, { query: { staleTime: EXECUTION_STALE_MS } });
+  const query = useGetExecution(executionId, undefined, {
+    query: { staleTime: EXECUTION_STALE_MS },
+  });
   const execution = query.data?.data;
   if (query.isError) return <CardError kind="Execution" what="this execution" />;
   if (!execution) return <CardLoading kind="Execution" what="execution" />;

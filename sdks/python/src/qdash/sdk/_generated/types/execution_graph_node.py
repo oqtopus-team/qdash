@@ -33,6 +33,7 @@ class ExecutionGraphNode(UniversalBaseModel):
     scheduled: int
     failed: int
     cancelled: int
+    skipped: typing.Optional[int] = None
     warning_count: int = pydantic.Field()
     """
     Warnings reported across the node's tasks.
@@ -40,7 +41,17 @@ class ExecutionGraphNode(UniversalBaseModel):
 
     qids: typing.List[str] = pydantic.Field()
     """
-    Distinct targets of the node's tasks, sorted.
+    Distinct targets of the node's tasks, sorted; empty when include_qids is false
+    """
+
+    qid_count: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Number of distinct targets.
+    """
+
+    sample_qids: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
+    """
+    Up to 8 of the distinct targets, the first ones in sorted order.
     """
 
     sample_task_ids: typing.List[str] = pydantic.Field()

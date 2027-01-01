@@ -136,6 +136,7 @@ export function TargetTaskHistoryModal({
   const selectedExecutionId = selectedHistoryTask?.execution_id ?? null;
   const { data: executionDetailData, isLoading: isExecutionLoading } = useGetExecution(
     selectedExecutionId || "",
+    undefined,
     {
       query: {
         enabled: !!selectedExecutionId,

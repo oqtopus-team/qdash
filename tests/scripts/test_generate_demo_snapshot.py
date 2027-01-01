@@ -464,6 +464,24 @@ def test_task_results_record_the_figures_an_execution_lists_without_their_detail
     ]
 
 
+def test_executions_record_their_details_and_graphs(script: Any, writer: Any) -> None:
+    def answer(request: httpx.Request) -> httpx.Response:
+        path = request.url.path.removeprefix("/api")
+        if path == "/executions":
+            listed = [{"execution_id": "e1"}, {"execution_id": "e2"}]
+            return httpx.Response(200, json={"executions": listed, "total": 2})
+        return httpx.Response(200, json={"path": path})
+
+    client = httpx.Client(base_url="http://test/api", transport=httpx.MockTransport(answer))
+    details = script.record_executions(script.Recorder(client, writer), "64Q", [])
+
+    assert details == [{"path": "/executions/e1"}, {"path": "/executions/e2"}]
+    for execution_id in ("e1", "e2"):
+        # The UI asks for these with parameters that the demo ignores.
+        assert f"/executions/{execution_id}/graph" in writer.entries
+    assert {"include_qids", "include_tasks"} <= set(script.IGNORED_PARAMS["*"])
+
+
 def test_recorder_joins_the_pages_of_a_list_the_ui_filters(recorder: Any, writer: Any) -> None:
     recorder.all_items("/task-results", {"chip_id": "c"}, 1)
 

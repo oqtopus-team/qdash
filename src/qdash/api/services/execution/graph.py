@@ -8,10 +8,9 @@ targets and times up into one node. Edges keep the upstream relation between gro
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING
 
 from qdash.api.schemas.execution import (
     ExecutionGraphEdge,
@@ -19,6 +18,7 @@ from qdash.api.schemas.execution import (
     ExecutionGraphResponse,
 )
 from qdash.common.utils.datetime import MAX_ELAPSED_TIME_SECONDS
+from qdash.datamodel.graph_node_id import GraphNodeKey, format_graph_node_id
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -33,29 +33,22 @@ _OPEN_STATUSES = frozenset({"running", "scheduled", "pending"})
 # Task IDs a node carries to open one of its results, problems first.
 MAX_SAMPLE_TASK_IDS = 20
 _SAMPLE_FIRST = ("failed", "running")
-
-_GroupKey = tuple[Literal["call", "task"], str | None, str]
-"""A planned call ``("call", step_id, call_id)``, or ``("task", None, name)`` for results
-recorded before task calls existed. The two never share a group."""
+# Targets a node names even when the full list is left out.
+MAX_SAMPLE_QIDS = 8
 
 
 @dataclass
 class _Group:
-    key: _GroupKey
+    key: GraphNodeKey
     task_name: str
     rows: list[TaskGraphRow] = field(default_factory=list)
 
 
-def _group_key(row: TaskGraphRow) -> _GroupKey:
+def _group_key(row: TaskGraphRow) -> GraphNodeKey:
     """The planned call that ran ``row``, or its task name without an invocation."""
     if row.invocation is not None:
-        return ("call", row.invocation.step_id, row.invocation.call_id)
-    return ("task", None, row.name)
-
-
-def _node_id(key: _GroupKey) -> str:
-    """``key`` as a string no other key maps to, whatever its names contain."""
-    return json.dumps(list(key), separators=(",", ":"))
+        return GraphNodeKey("call", row.invocation.step_id, row.invocation.call_id)
+    return GraphNodeKey("task", None, row.name)
 
 
 def _utc(moment: datetime) -> datetime:
@@ -79,8 +72,9 @@ def _sample_task_ids(rows: Sequence[TaskGraphRow]) -> list[str]:
     return [row.task_id for row in ordered[:MAX_SAMPLE_TASK_IDS]]
 
 
-def _node(group: _Group) -> ExecutionGraphNode:
+def _node(group: _Group, *, include_qids: bool) -> ExecutionGraphNode:
     rows = group.rows
+    qids = sorted({row.qid for row in rows if row.qid})
     statuses = [row.status for row in rows]
     starts = [_utc(row.start_at) for row in rows if row.start_at is not None]
     ends = [_utc(row.end_at) for row in rows if row.end_at is not None]
@@ -101,7 +95,7 @@ def _node(group: _Group) -> ExecutionGraphNode:
     if call_id is not None and call_id != group.task_name:
         label = f"{group.task_name} ({call_id})"
     return ExecutionGraphNode(
-        node_id=_node_id(group.key),
+        node_id=format_graph_node_id(group.key),
         label=label,
         task_name=group.task_name,
         call_id=call_id,
@@ -113,8 +107,11 @@ def _node(group: _Group) -> ExecutionGraphNode:
         scheduled=statuses.count("scheduled"),
         failed=statuses.count("failed"),
         cancelled=statuses.count("cancelled"),
+        skipped=statuses.count("skipped"),
         warning_count=sum(len(row.warnings) for row in rows),
-        qids=sorted({row.qid for row in rows if row.qid}),
+        qids=qids if include_qids else [],
+        qid_count=len(qids),
+        sample_qids=qids[:MAX_SAMPLE_QIDS],
         sample_task_ids=_sample_task_ids(rows),
         start_at=start_at,
         end_at=end_at,
@@ -123,19 +120,22 @@ def _node(group: _Group) -> ExecutionGraphNode:
 
 
 def build_execution_graph(
-    execution_id: str, rows: Sequence[TaskGraphRow]
+    execution_id: str, rows: Sequence[TaskGraphRow], *, include_qids: bool = True
 ) -> ExecutionGraphResponse:
     """Aggregate ``rows``, an execution's task results, into one node per planned call.
 
     Tasks are grouped by the ``step_id`` and ``call_id`` of their invocation, or by task
     name without one, in the order groups first appear. An edge links two groups when a
-    task of the second ran on the output (``upstream_id``) of a task of the first; its
+    task of the second records a task of the first as its upstream (``upstream_id``); its
     ``count`` is the number of such tasks. Links inside a group, and empty task or
     upstream IDs, link nothing.
+
+    Without ``include_qids`` the nodes leave ``qids`` empty and keep only ``qid_count`` and
+    ``sample_qids``, so the size of the graph does not depend on the number of targets.
     """
-    groups: dict[_GroupKey, _Group] = {}
-    keyed: list[tuple[TaskGraphRow, _GroupKey]] = []
-    group_of_task: dict[str, _GroupKey] = {}
+    groups: dict[GraphNodeKey, _Group] = {}
+    keyed: list[tuple[TaskGraphRow, GraphNodeKey]] = []
+    group_of_task: dict[str, GraphNodeKey] = {}
     for row in rows:
         key = _group_key(row)
         group = groups.get(key)
@@ -146,7 +146,7 @@ def build_execution_graph(
         if row.task_id:
             group_of_task[row.task_id] = key
 
-    counts: dict[tuple[_GroupKey, _GroupKey], int] = {}
+    counts: dict[tuple[GraphNodeKey, GraphNodeKey], int] = {}
     for row, target in keyed:
         # A task without an ID, or with no upstream task, links nothing.
         if not row.task_id or row.upstream_id in (None, ""):
@@ -155,14 +155,18 @@ def build_execution_graph(
         if source is not None and source != target:
             counts[source, target] = counts.get((source, target), 0) + 1
 
-    nodes = [_node(group) for group in groups.values()]
+    nodes = [_node(group, include_qids=include_qids) for group in groups.values()]
     return ExecutionGraphResponse(
         execution_id=execution_id,
         total_tasks=len(rows),
         aggregated=len(nodes) < len(rows),
         nodes=nodes,
         edges=[
-            ExecutionGraphEdge(source=_node_id(source), target=_node_id(target), count=count)
+            ExecutionGraphEdge(
+                source=format_graph_node_id(source),
+                target=format_graph_node_id(target),
+                count=count,
+            )
             for (source, target), count in counts.items()
         ],
     )

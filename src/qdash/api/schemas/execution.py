@@ -219,7 +219,22 @@ class ExecutionResponseSummary(BaseModel):
     )
 
 
-class RunStepProgress(BaseModel):
+class StepTaskCounts(BaseModel):
+    """How many tasks of a step are in each status.
+
+    A call retried on a target counts once, with its latest outcome. Tasks in no counted
+    status, such as scheduled ones, are only in ``task_total``.
+    """
+
+    task_total: int = Field(default=0, description="Tasks recorded so far, one per call and target")
+    task_completed: int = 0
+    task_failed: int = 0
+    task_running: int = 0
+    task_skipped: int = 0
+    task_cancelled: int = 0
+
+
+class RunStepProgress(StepTaskCounts):
     """One planned step of a run and how far its execution got.
 
     Every step the run reaches, calibration or transform, has its own execution.
@@ -244,9 +259,10 @@ class RunStepProgress(BaseModel):
     )
     status: str = Field(
         description=(
-            'The execution status; "pending" before the step starts while the run may still '
-            'reach it; "skipped" when the run ended without reaching it; "not_recorded" for a '
-            "transform of a run recorded before transform steps had executions"
+            'The step\'s own status, from its tasks: "pending" before the first one; "running" '
+            '(or "cancelling") until the execution that runs it ends; then "failed" if any task '
+            'failed, "cancelled", "completed", or "skipped" when it ran no task. "not_recorded" '
+            "for a transform of a run recorded before transform steps had executions"
         )
     )
     transform: TransformStepRecord | None = Field(
@@ -256,11 +272,15 @@ class RunStepProgress(BaseModel):
             "or the CR groups planned; null for calibration steps and unfinished transforms"
         ),
     )
-    task_total: int = 0
-    task_finished: int = 0
-    task_failed: int = 0
+    task_finished: int = Field(
+        default=0, description="Tasks that completed, failed, were cancelled, or were skipped"
+    )
     figure_paths: list[str] = Field(
-        default_factory=list, description="Figures of the step's finished tasks, in task order"
+        default_factory=list,
+        description=(
+            "Figures of the step's completed and failed tasks, in task order; empty when the "
+            "request leaves figures out"
+        ),
     )
 
 
@@ -308,7 +328,9 @@ class ExecutionResponseDetail(BaseModel):
     start_at: datetime | None = None
     end_at: datetime | None = None
     elapsed_time: ElapsedTime = None
-    task: list[Task]
+    task: list[Task] = Field(
+        description="Tasks of the execution, oldest first; empty when include_tasks is false"
+    )
     note: dict[str, Any]
     tags: list[str] = []
     chip_id: str = ""
@@ -357,8 +379,18 @@ class ExecutionGraphNode(BaseModel):
     scheduled: int
     failed: int
     cancelled: int
+    skipped: int = 0
     warning_count: int = Field(description="Warnings reported across the node's tasks.")
-    qids: list[str] = Field(description="Distinct targets of the node's tasks, sorted.")
+    qids: list[str] = Field(
+        description=(
+            "Distinct targets of the node's tasks, sorted; empty when include_qids is false"
+        )
+    )
+    qid_count: int = Field(default=0, description="Number of distinct targets.")
+    sample_qids: list[str] = Field(
+        default_factory=list,
+        description="Up to 8 of the distinct targets, the first ones in sorted order.",
+    )
     sample_task_ids: list[str] = Field(
         description="Up to 20 task IDs, failed and running tasks first, to open a result."
     )
@@ -368,7 +400,11 @@ class ExecutionGraphNode(BaseModel):
 
 
 class ExecutionGraphEdge(BaseModel):
-    """``count`` tasks of node ``target`` ran on the output of tasks of node ``source``."""
+    """``count`` tasks of node ``target`` record a task of node ``source`` as their upstream.
+
+    ``upstream_id`` is the task recorded as the one before, normally on the same target. It does
+    not say which parameter values a task used.
+    """
 
     source: str
     target: str

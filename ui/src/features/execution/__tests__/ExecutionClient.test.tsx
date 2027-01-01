@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
@@ -9,22 +9,65 @@ import {
   executionDetailSearchSchema,
 } from "@/hooks/url-state/useExecutionDetailUrlState";
 import { setActiveProjectId } from "@/lib/auth/session";
+import type { ListTaskResultsParams } from "@/schemas";
 import { fakeMutate } from "@/test/mutation";
 import { renderAtRoute } from "@/test/router";
+import { stubVisibility } from "@/test/visibility";
 
 import { ExecutionDetailClient } from "../ExecutionClient";
 
+import type { PlannedWorkflow } from "../usePlannedWorkflow";
+
+import { type TaskFixture, graphOf, nodeIdOf } from "./executionGraphFixture";
+import { workflowOverviewFixture } from "./workflowOverviewFixture";
+
 const investigate = vi.fn();
+const scrollCard = stubVisibility();
 const cancel = vi.hoisted(() => vi.fn());
 let execution: Record<string, unknown> = {};
+/** Every task result of the execution; its graph and its result lists are derived from these. */
+let tasks: TaskFixture[] = [];
+const requests = vi.hoisted(() => ({
+  execution: [] as { params: unknown; refetchInterval: unknown }[],
+  graph: [] as { params: unknown; refetchInterval: unknown }[],
+  lists: [] as ListTaskResultsParams[],
+}));
+
+type QueryOptions = { query: { refetchInterval?: unknown } };
 
 vi.mock("@/client/execution/execution", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/client/execution/execution")>()),
-  useGetExecution: () => ({ data: { data: execution }, isLoading: false, isError: false }),
+  useGetExecution: (_id: string, params: unknown, options: QueryOptions) => {
+    requests.execution.push({ params, refetchInterval: options.query.refetchInterval });
+    return { data: { data: execution }, isLoading: false, isError: false };
+  },
+  useGetExecutionGraph: (_id: string, params: unknown, options: QueryOptions) => {
+    requests.graph.push({ params, refetchInterval: options.query.refetchInterval });
+    return { data: { data: graphOf(tasks) }, isLoading: false, isError: false };
+  },
   useCancelExecution: (options?: object) => ({
     mutate: fakeMutate(cancel, options),
     isPending: false,
   }),
+}));
+const calibrationRun = vi.hoisted(() => ({
+  /** The run the API answers with, or null while it loads. */
+  answer: null as Record<string, unknown> | null,
+  requests: [] as unknown[][],
+}));
+vi.mock("@/client/calibration-session/calibration-session", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/client/calibration-session/calibration-session")>()),
+  useGetCalibrationSessionRun: (
+    sessionId: string,
+    runId: string,
+    params: unknown,
+    options: { query: { enabled: boolean } },
+  ) => {
+    if (!options.query.enabled) return { data: undefined, isLoading: false, isError: false };
+    calibrationRun.requests.push([sessionId, runId, params]);
+    const { answer } = calibrationRun;
+    return { data: answer ? { data: answer } : undefined, isLoading: !answer, isError: false };
+  },
 }));
 vi.mock("@/contexts/ProjectContext", () => ({
   useProject: () => ({ projectId: "lab-a" }),
@@ -36,10 +79,24 @@ vi.mock("@/contexts/ChatDockContext", () => ({
 vi.mock("@/components/ui/Toast", () => ({
   useToast: () => ({ success: vi.fn(), error: vi.fn() }),
 }));
-const dagTasks = vi.hoisted(() => [] as unknown[][]);
+vi.mock("@/client/task-result/task-result", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/client/task-result/task-result")>()),
+  getListTaskResultsQueryOptions: (params: ListTaskResultsParams) => ({
+    queryKey: ["/task-results", params],
+    queryFn: () => {
+      requests.lists.push(params);
+      const items = tasks
+        .filter((task) => nodeIdOf(task) === params.graph_node_id)
+        .slice(params.skip, (params.skip ?? 0) + (params.limit ?? 50));
+      return Promise.resolve({ data: { items } });
+    },
+  }),
+}));
+type DagProps = { graph: unknown; pollInterval: unknown; planned?: PlannedWorkflow | null };
+const dagProps = vi.hoisted(() => [] as DagProps[]);
 vi.mock("../ExecutionDAG", () => ({
-  ExecutionDAG: ({ tasks }: { tasks: unknown[] }) => {
-    dagTasks.push(tasks);
+  ExecutionDAG: (props: DagProps) => {
+    dagProps.push(props);
     return null;
   },
 }));
@@ -52,8 +109,18 @@ vi.mock("../ExecutionParameterChanges", () => ({
   ExecutionParameterChanges: () => <div>parameter changes body</div>,
 }));
 vi.mock("@/features/execution/ExecutionTopologyView", () => ({
-  ExecutionTopologyView: ({ occurrenceKey }: { occurrenceKey: string }) => (
-    <output data-testid="topology-occurrence">{occurrenceKey}</output>
+  ExecutionTopologyView: (props: {
+    occurrenceKey: string;
+    tasks: { task_id: string }[];
+    plan?: { selected: ReadonlySet<string> } | null;
+  }) => (
+    <output
+      data-testid="topology-occurrence"
+      data-tasks={props.tasks.length}
+      data-plan={props.plan ? [...props.plan.selected].join() : undefined}
+    >
+      {props.occurrenceKey}
+    </output>
   ),
 }));
 
@@ -61,6 +128,13 @@ afterEach(() => {
   cleanup();
   setActiveProjectId(null);
   investigate.mockClear();
+  tasks = [];
+  requests.execution = [];
+  requests.graph = [];
+  requests.lists = [];
+  dagProps.length = 0;
+  calibrationRun.answer = null;
+  calibrationRun.requests = [];
   vi.useRealTimers();
 });
 
@@ -122,6 +196,7 @@ describe("ExecutionDetailClient cancellation", () => {
       ["browse", "lab-a", "/executions/exec-1"],
       ["/executions/groups", { chip_id: "64Q" }, "lab-a"],
       ["/executions/exec-1"],
+      ["browse", "lab-a", "/executions/exec-1/graph", { include_qids: false }],
     ];
     const others = [
       ["browse", "lab-b", "/executions/exec-1"],
@@ -136,33 +211,145 @@ describe("ExecutionDetailClient cancellation", () => {
     );
 
     expect(cancel).toHaveBeenCalledTimes(1);
-    expect(own.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(Array(4).fill(true));
+    expect(own.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual(Array(5).fill(true));
     expect(others.map((key) => client.getQueryState(key)?.isInvalidated)).toEqual([false, false]);
   });
 });
 
 describe("ExecutionDetailClient task graph", () => {
-  it("hands the graph each run's call and target-free name, so runs of a call group together", async () => {
-    dagTasks.length = 0;
-    const invocation = { step_id: "coarse", call_id: "CheckRabi" };
+  const rabi = (qid: string, status = "completed"): TaskFixture => ({
+    task_id: `rabi-${qid}`,
+    qid,
+    task_name: "CheckRabi",
+    status,
+    invocation: { step_id: "coarse", call_id: "CheckRabi" },
+  });
+
+  it("reads the execution without its tasks and draws the aggregated graph", async () => {
+    execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
+    tasks = [rabi("0"), rabi("1")];
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+
+    expect(new Set(requests.execution.map(({ params }) => JSON.stringify(params)))).toEqual(
+      new Set(['{"include_tasks":false,"include_run_progress":false}']),
+    );
+    expect(requests.graph[0]).toEqual({ params: { include_qids: false }, refetchInterval: false });
+    expect(dagProps[dagProps.length - 1]).toEqual({
+      graph: graphOf(tasks),
+      pollInterval: false,
+      planned: null,
+    });
+  });
+
+  it("polls the graph while the execution runs and sums it up from the graph", async () => {
+    execution = { name: "Daily run", status: "running", chip_id: "64Q", task: [] };
+    tasks = [rabi("0"), rabi("1", "running")];
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+
+    expect(requests.graph[0].refetchInterval).toBe(5000);
+    expect(dagProps[dagProps.length - 1].pollInterval).toBe(5000);
+    const summary = screen.getByText("Running").closest("[role=status]")!;
+    expect(summary).toHaveTextContent("1 task done");
+    expect(summary).toHaveTextContent("now CheckRabi");
+  });
+
+  it("reloads the graph and the results once the execution ends", async () => {
+    execution = { name: "Daily run", status: "running", chip_id: "64Q", task: [] };
+    const client = new QueryClient();
+    const keys = [
+      ["browse", "lab-a", "/executions/exec-1/graph", { include_qids: false }],
+      ["browse", "lab-a", "/task-results", { execution_id: "exec-1" }],
+      ["browse", "lab-a", "/calibration-sessions/cs-1/runs/cpr-1"],
+    ];
+    for (const key of keys) client.setQueryData(key, "cached");
+    const invalidated = () => keys.map((key) => client.getQueryState(key)?.isInvalidated);
+    const page = () => <ExecutionDetailClient chipId="64Q" executionId="exec-1" />;
+    const { rerender } = await render(page(), "", client);
+    expect(invalidated()).toEqual([false, false, false]);
+
+    execution = { ...execution, status: "completed" };
+    rerender(<QueryClientProvider client={client}>{page()}</QueryClientProvider>);
+    expect(invalidated()).toEqual([true, true, true]);
+  });
+
+  it("reloads nothing for an execution that had already ended", async () => {
+    execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
+    const client = new QueryClient();
+    const key = ["browse", "lab-a", "/task-results", { execution_id: "exec-1" }];
+    client.setQueryData(key, "cached");
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />, "", client);
+
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+  });
+});
+
+describe("ExecutionDetailClient target plan", () => {
+  const t1 = (step_id: string): TaskFixture => ({
+    task_id: `t1-${step_id}`,
+    qid: "0",
+    task_name: "CheckT1",
+    status: "completed",
+    invocation: { step_id, call_id: "CheckT1" },
+  });
+
+  it("gives the topology the plan of the shown call's step", async () => {
     execution = {
       name: "Daily run",
       status: "completed",
       chip_id: "64Q",
-      task: ["0", "1"].map((qid) => ({
-        task_id: `rabi-${qid}`,
-        qid,
-        name: "CheckRabi",
-        status: "completed",
-        invocation,
-      })),
+      task: [],
+      note: {
+        target_plan: {
+          other: { selected_targets: ["7"] },
+          coarse: { selected_targets: ["0", "1"], excluded: [{ target: "2", reason: "dropped" }] },
+        },
+      },
     };
+    tasks = [t1("coarse")];
     await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
 
-    expect(dagTasks[dagTasks.length - 1]).toEqual([
-      expect.objectContaining({ name: "0-CheckRabi", group_name: "CheckRabi", invocation }),
-      expect.objectContaining({ name: "1-CheckRabi", group_name: "CheckRabi", invocation }),
-    ]);
+    expect(screen.getByRole("heading", { name: "Target Plan" })).toBeInTheDocument();
+    expect(await screen.findByTestId("topology-occurrence")).toHaveAttribute("data-plan", "0,1");
+  });
+
+  it("shows neither for an execution without a recorded plan", async () => {
+    execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [], note: {} };
+    tasks = [t1("coarse")];
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+
+    expect(screen.queryByRole("heading", { name: "Target Plan" })).toBeNull();
+    expect(await screen.findByTestId("topology-occurrence")).not.toHaveAttribute("data-plan");
+  });
+});
+
+describe("ExecutionDetailClient runtime telemetry", () => {
+  it("does not take active tasks for workers while the execution runs", async () => {
+    execution = { name: "Daily run", status: "running", chip_id: "64Q", task: [], note: {} };
+    tasks = Array.from({ length: 16 }, (_, qid) => ({
+      task_id: `t1-${qid}`,
+      task_name: "CheckT1",
+      qid: String(qid),
+      status: "running",
+    }));
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    expect(screen.getByText("· 16 active tasks", { selector: ".sr-only" })).toBeTruthy();
+    expect(screen.getByTestId("runtime-unavailable")).toHaveTextContent(
+      "Live batch and worker telemetry is unavailable while this execution runs",
+    );
+    expect(document.body.textContent).not.toMatch(/16 (workers|batches)/);
+  });
+
+  it("sums the segment up once it has ended", async () => {
+    execution = {
+      name: "Daily run",
+      status: "completed",
+      chip_id: "64Q",
+      task: [],
+      note: { runtime: { batches_executed: 8, worker_ids: ["w-0"] } },
+    };
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    expect(screen.getByRole("region", { name: "Segment Summary (completed)" })).toBeTruthy();
+    expect(screen.queryByTestId("runtime-unavailable")).toBeNull();
   });
 });
 
@@ -333,6 +520,47 @@ describe("ExecutionDetailClient calibration session", () => {
     ]);
   });
 
+  const step = {
+    name: "Calibration step",
+    status: "running",
+    chip_id: "64Q",
+    task: [],
+    calibration_session: member,
+  };
+
+  it("shows where the execution stands in its run and links to the other segments", async () => {
+    execution = step;
+    calibrationRun.answer = { workflow_overview: workflowOverviewFixture() };
+    await render(
+      <ExecutionDetailClient chipId="64Q" executionId="exec-1" />,
+      "project=lab-a&date=20261120",
+    );
+    expect(calibrationRun.requests[0]).toEqual(["cs-1", "cpr-1", { include_figures: false }]);
+    const strip = screen.getByRole("navigation", { name: "Workflow of this run" });
+    expect(strip).toHaveTextContent("Run cpr-1 · 2 of 5");
+    expect(within(strip).getByRole("link", { name: /Segment 2/ })).toHaveAttribute(
+      "href",
+      "/execution/64Q/exec-3?project=lab-a&date=20261120",
+    );
+    expect(dagProps[dagProps.length - 1].planned?.overview).toEqual(workflowOverviewFixture());
+    await expectNoA11yViolations();
+  });
+
+  it("shows the page without the run's workflow when none is stored", async () => {
+    execution = step;
+    calibrationRun.answer = { workflow_overview: null };
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    expect(screen.queryByRole("navigation", { name: "Workflow of this run" })).toBeNull();
+    expect(dagProps[dagProps.length - 1].planned).toBeNull();
+    expect(crumbs()).toHaveLength(3);
+  });
+
+  it("asks for no run of an agent session's execution", async () => {
+    execution = { ...step, calibration_session: { ...member, via: "agent_session" } };
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    expect(calibrationRun.requests).toEqual([]);
+  });
+
   it("ignores an invalid view in its URL", async () => {
     execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
     await render(
@@ -452,74 +680,140 @@ describe("ExecutionDetailClient duration", () => {
 });
 
 describe("ExecutionDetailClient task topology filter", () => {
-  const run = (taskId: string, name: string, qid: string, invocation?: object) => ({
-    task_id: taskId,
-    name,
-    qid,
-    status: "completed",
-    invocation,
-  });
+  const run = (
+    task_id: string,
+    task_name: string,
+    qid: string,
+    invocation?: TaskFixture["invocation"],
+  ): TaskFixture => ({ task_id, task_name, qid, status: "completed", invocation });
 
-  function openTaskOptions() {
-    fireEvent.click(screen.getByRole("button", { name: "Show options" }));
+  async function renderPage() {
+    execution = { name: "Daily run", status: "completed", chip_id: "64Q", task: [] };
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    return screen.findByTestId("topology-occurrence");
+  }
+
+  function openOptions(label: string) {
+    const field = screen
+      .getByLabelText<HTMLInputElement>(label)
+      .closest<HTMLElement>(".form-control")!;
+    fireEvent.click(within(field).getByRole("button", { name: "Show options" }));
     return screen.getAllByRole("option").map((option) => option.textContent);
   }
 
-  it("lists a repeated task once per occurrence and shows only the selected one", async () => {
-    execution = {
-      name: "Daily run",
-      status: "completed",
-      chip_id: "64Q",
-      task: [
-        run("t1-q0", "CheckT1", "0"),
-        run("t1-q1", "CheckT1", "1"),
-        run("rabi-q0", "CheckRabi", "0"),
-        run("t1-q0-again", "CheckT1", "0"),
-        run("cr", "CheckCrossResonance", "0-1"),
-      ],
-    };
-    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+  it("lists the graph's calls and reads only the results of the selected one", async () => {
+    tasks = [
+      run("t1-q0", "CheckT1", "0"),
+      run("t1-q1", "CheckT1", "1"),
+      run("rabi-q0", "CheckRabi", "0"),
+      run("cr", "CheckCrossResonance", "0-1"),
+    ];
+    await renderPage();
 
-    expect(screen.getByLabelText<HTMLInputElement>("Task Name").value).toBe("CheckT1 (#1)");
-    await expectNoA11yViolations();
+    expect(screen.getByLabelText<HTMLInputElement>("Task Name").value).toBe("CheckT1");
     expect(screen.getByText(/one-qubit tasks shown/).textContent).toContain("2 one-qubit tasks");
-    expect(screen.getByTestId("topology-occurrence").textContent).toBe(
-      JSON.stringify(["CheckT1", null, null, 1]),
+    expect(screen.queryByLabelText("Run")).toBeNull();
+    expect(requests.lists).toEqual([
+      {
+        execution_id: "exec-1",
+        graph_node_id: '["task",null,"CheckT1"]',
+        sort_order: "asc",
+        skip: 0,
+        limit: 500,
+        include_counts: false,
+      },
+    ]);
+    await expectNoA11yViolations();
+
+    expect(openOptions("Task Name")).toEqual(["CheckT1", "CheckRabi"]);
+    fireEvent.click(screen.getByRole("option", { name: "CheckRabi" }));
+
+    await waitFor(() =>
+      expect(screen.getByText(/one-qubit tasks shown/).textContent).toContain("1 one-qubit tasks"),
     );
+    expect(requests.lists.map(({ graph_node_id }) => graph_node_id)).toEqual([
+      '["task",null,"CheckT1"]',
+      '["task",null,"CheckRabi"]',
+    ]);
+  });
 
-    expect(openTaskOptions()).toEqual(["CheckT1 (#1)", "CheckRabi", "CheckT1 (#2)"]);
-    fireEvent.click(screen.getByRole("option", { name: "CheckT1 (#2)" }));
+  it("reads every page of a call with more results than one request returns", async () => {
+    tasks = Array.from({ length: 1024 }, (_, qid) => run(`t1-${qid}`, "CheckT1", String(qid)));
+    const view = await renderPage();
 
-    expect(screen.getByText(/one-qubit tasks shown/).textContent).toContain("1 one-qubit tasks");
+    expect(requests.lists.map(({ skip }) => skip)).toEqual([0, 500, 1000]);
+    expect(view.dataset.tasks).toBe("1024");
+  });
+
+  it("reads no results until the card is on screen, and keeps them once it is not", async () => {
+    tasks = [run("t1-q0", "CheckT1", "0")];
+    execution = { name: "Daily run", status: "running", chip_id: "64Q", task: [] };
+    scrollCard(false);
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    expect(screen.getByRole("heading", { name: "Task Topology" })).toBeTruthy();
+    expect(screen.queryByTestId("topology-occurrence")).toBeNull();
+    expect(requests.lists).toEqual([]);
+
+    scrollCard(true);
+    expect((await screen.findByTestId("topology-occurrence")).dataset.tasks).toBe("1");
+    expect(requests.lists).toHaveLength(1);
+
+    vi.useFakeTimers();
+    scrollCard(false);
+    await act(() => vi.advanceTimersByTimeAsync(20_000));
+    expect(requests.lists).toHaveLength(1);
+    expect(screen.getByTestId("topology-occurrence").dataset.tasks).toBe("1");
+
+    scrollCard(true);
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(requests.lists.length).toBeGreaterThan(1);
+    vi.useRealTimers();
+  });
+
+  it("draws one run at a time of a call that repeated on a target", async () => {
+    tasks = [
+      run("t1-q0", "CheckT1", "0"),
+      run("t1-q1", "CheckT1", "1"),
+      run("t1-q0-again", "CheckT1", "0"),
+    ];
+    const view = await renderPage();
+    expect(view.textContent).toBe(JSON.stringify(["CheckT1", null, null, 1]));
+    expect(screen.getByText(/one-qubit tasks shown/).textContent).toContain("2 one-qubit tasks");
+
+    await expectNoA11yViolations();
+
+    expect(openOptions("Run")).toEqual(["Run 1", "Run 2"]);
+    fireEvent.click(screen.getByRole("option", { name: "Run 2" }));
+
     expect(screen.getByTestId("topology-occurrence").textContent).toBe(
       JSON.stringify(["CheckT1", null, null, 2]),
     );
+    expect(screen.getByText(/one-qubit tasks shown/).textContent).toContain("1 one-qubit tasks");
   });
 
-  it("names planned calls and resets to the first coupling occurrence on switching", async () => {
-    execution = {
-      name: "Daily run",
-      status: "completed",
-      chip_id: "64Q",
-      task: [
-        run("pre", "CheckT1", "0", { step_id: "pre_check", call_id: "CheckT1" }),
-        run("post", "CheckT1", "0", { step_id: "post_check", call_id: "CheckT1" }),
-        run("cr-01", "CheckCrossResonance", "0-1"),
-        run("cr-10", "CheckCrossResonance", "1-0"),
-      ],
-    };
-    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+  it("names planned calls and resets to the first coupling call on switching", async () => {
+    tasks = [
+      run("pre", "CheckT1", "0", { step_id: "pre_check", call_id: "CheckT1" }),
+      run("post", "CheckT1", "0", { step_id: "post_check", call_id: "CheckT1" }),
+      run("cr-01", "CheckCrossResonance", "0-1"),
+      run("cr-10", "CheckCrossResonance", "1-0"),
+    ];
+    await renderPage();
 
-    expect(openTaskOptions()).toEqual(["CheckT1 (pre_check)", "CheckT1 (post_check)"]);
+    expect(openOptions("Task Name")).toEqual(["CheckT1 (pre_check)", "CheckT1 (post_check)"]);
     fireEvent.click(screen.getByRole("option", { name: "CheckT1 (post_check)" }));
-    expect(screen.getByTestId("topology-occurrence").textContent).toBe(
-      JSON.stringify(["CheckT1", "post_check", "CheckT1", 1]),
+    await waitFor(() =>
+      expect(screen.getByTestId("topology-occurrence").textContent).toBe(
+        JSON.stringify(["CheckT1", "post_check", "CheckT1", 1]),
+      ),
     );
 
     fireEvent.click(screen.getByRole("tab", { name: "Coupling" }));
 
     expect(screen.getByLabelText<HTMLInputElement>("Task Name").value).toBe("CheckCrossResonance");
     // Both directions of the coupling ran in the same pass, so they are one occurrence.
-    expect(screen.getByText(/coupling tasks shown/).textContent).toContain("2 coupling tasks");
+    await waitFor(() =>
+      expect(screen.getByText(/coupling tasks shown/).textContent).toContain("2 coupling tasks"),
+    );
   });
 });

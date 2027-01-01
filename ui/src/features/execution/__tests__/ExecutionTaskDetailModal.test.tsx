@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { Task } from "@/schemas";
+import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
 
 import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
@@ -10,6 +11,12 @@ import { renderWithRouter } from "@/test/router";
 import { ExecutionTaskDetailModal } from "../ExecutionTaskDetailModal";
 
 const investigate = vi.fn();
+const taskResult = vi.hoisted(() => vi.fn());
+
+vi.mock("@/hooks/useBrowseQueries", () => ({
+  useBrowseTaskResult: (taskId: string, { enabled }: { enabled: boolean }) =>
+    enabled ? taskResult(taskId) : { data: undefined, isLoading: false, isError: false },
+}));
 
 vi.mock("@/contexts/ChatDockContext", () => ({
   useChatDock: () => ({ openMiniChat: vi.fn() }),
@@ -48,9 +55,10 @@ vi.mock("@/features/forum/TaskResultThreads", () => ({ TaskResultThreads: () => 
 afterEach(() => {
   cleanup();
   investigate.mockClear();
+  taskResult.mockReset();
 });
 
-function renderModal(tasks: Task[], executionStatus = "completed") {
+function renderModal(tasks: (Task | ChipTaskRow)[], executionStatus = "completed") {
   renderWithRouter(
     <ExecutionTaskDetailModal
       isOpen
@@ -252,5 +260,37 @@ describe("ExecutionTaskDetailModal quality warnings", () => {
 
     expect(screen.queryByRole("img", { name: /quality warning/ })).toBeNull();
     expect(screen.queryByRole("region", { name: "Quality warnings" })).toBeNull();
+  });
+});
+
+describe("ExecutionTaskDetailModal summary rows", () => {
+  const rows: ChipTaskRow[] = ["t1", "t2"].map((task_id) => ({
+    task_id,
+    name: "CheckT1",
+    status: "completed",
+    figure_count: 0,
+  }));
+
+  it("reads the parameters of the selected task only", () => {
+    taskResult.mockImplementation((taskId: string) => ({
+      data: { data: { status: "completed", output_parameters: { [`${taskId}_value`]: 1 } } },
+      isLoading: false,
+      isError: false,
+    }));
+    renderModal(rows);
+
+    expect(screen.getByText("t1_value")).toBeInTheDocument();
+    expect(taskResult).not.toHaveBeenCalledWith("t2");
+
+    fireEvent.click(screen.getByRole("button", { name: /#2/ }));
+    expect(screen.getByText("t2_value")).toBeInTheDocument();
+    expect(screen.queryByText("t1_value")).toBeNull();
+  });
+
+  it("says when the parameters could not be read", () => {
+    taskResult.mockReturnValue({ data: undefined, isLoading: false, isError: true });
+    renderModal(rows);
+
+    expect(screen.getByRole("alert")).toHaveTextContent("could not be loaded");
   });
 });

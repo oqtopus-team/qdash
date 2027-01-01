@@ -124,7 +124,8 @@ def list_task_results(
     """List task results for cross-task investigation.
 
     ``step_id`` and ``call_id`` return the results of one planned call, so two
-    calls of the same task in one step can be read separately.
+    calls of the same task in one step can be read separately. ``graph_node_id``
+    returns exactly the results one node of the execution's graph stands for.
     """
     return service.list_task_results(
         project_id=ctx.project_id,
@@ -139,6 +140,7 @@ def list_task_results(
         message_contains=filters.message_contains,
         step_id=filters.step_id,
         call_id=filters.call_id,
+        graph_node_id=filters.graph_node_id,
         skip=page.skip,
         limit=page.limit,
         include_counts=page.include_counts,

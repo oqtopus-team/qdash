@@ -23,6 +23,7 @@ import {
 } from "@/lib/browse/invalidation";
 import {
   scopedExecutionDetailQueryOptions,
+  scopedExecutionGraphQueryOptions,
   scopedExecutionsListQueryOptions,
   scopedTaskResultDetailQueryOptions,
   scopedTaskResultsListQueryOptions,
@@ -64,6 +65,11 @@ const resources = (projectId: string) => [
   scopedTaskResultDetailQueryOptions(projectId, "task-1"),
   scopedExecutionsListQueryOptions(projectId, { chip_id: "64Q" }),
   scopedExecutionDetailQueryOptions(projectId, "exec-1"),
+  scopedExecutionDetailQueryOptions(projectId, "exec-1", {
+    include_tasks: false,
+    include_run_progress: false,
+  }),
+  scopedExecutionGraphQueryOptions(projectId, "exec-1", { include_qids: false }),
 ];
 
 const resourceKeys = (projectId: string): QueryKey[] =>
@@ -137,7 +143,7 @@ describe("browse scope", () => {
 
   it("keeps records with the same IDs in two projects apart", () => {
     fillBothProjects();
-    expect(client.getQueryCache().getAll()).toHaveLength(8);
+    expect(client.getQueryCache().getAll()).toHaveLength(12);
     for (const projectId of ["proj-a", "proj-b"]) {
       for (const queryKey of resourceKeys(projectId)) {
         expect(client.getQueryData(queryKey)).toBe(projectId);
@@ -150,12 +156,14 @@ describe("browse scope", () => {
     for (const { queryKey, queryFn } of resources("proj-a")) {
       void client.prefetchQuery({ queryKey, queryFn } as FetchQueryOptions);
     }
-    await vi.waitFor(() => expect(requests).toHaveLength(4));
+    await vi.waitFor(() => expect(requests).toHaveLength(6));
     expect(requests.map(({ url, project }) => [url, project])).toEqual([
       ["/task-results", "proj-a"],
       ["/tasks/task-1/result", "proj-a"],
       ["/executions", "proj-a"],
       ["/executions/exec-1", "proj-a"],
+      ["/executions/exec-1", "proj-a"],
+      ["/executions/exec-1/graph", "proj-a"],
     ]);
   });
 
@@ -266,7 +274,7 @@ describe("browse disposal", () => {
     disposeBrowseProject(client, "proj-a");
 
     expect(requests.every(({ signal }) => signal.aborted)).toBe(true);
-    expect(cachedProjects()).toEqual(Array(4).fill("proj-b"));
+    expect(cachedProjects()).toEqual(Array(6).fill("proj-b"));
     expect(figurePreviewCache.scope).toBeNull();
     requests[0].answer({ execution_id: "exec-2" });
     await Promise.resolve();
@@ -283,7 +291,7 @@ describe("browse disposal", () => {
     disposeBrowseProjectsNotIn(client, new Set(["proj-b"]));
 
     expect(requests.every(({ signal }) => signal.aborted)).toBe(true);
-    expect(cachedProjects()).toEqual([...Array(4).fill("proj-b"), null]);
+    expect(cachedProjects()).toEqual([...Array(6).fill("proj-b"), null]);
     expect(figurePreviewCache.scope).toBeNull();
   });
 

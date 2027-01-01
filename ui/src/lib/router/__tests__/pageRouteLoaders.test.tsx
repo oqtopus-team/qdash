@@ -15,6 +15,7 @@ import {
 import { getListCooldownsQueryKey } from "@/client/cooldown/cooldown";
 import {
   getGetExecutionActivityQueryKey,
+  getGetExecutionGraphQueryKey,
   getGetExecutionQueryKey,
   getListExecutionsQueryKey,
   useGetExecutionActivity,
@@ -27,6 +28,10 @@ import {
   getListTaskInfoQueryKey,
 } from "@/client/task-file/task-file";
 import { getListTaskResultsQueryKey, useListTaskResults } from "@/client/task-result/task-result";
+import {
+  EXECUTION_GRAPH_PARAMS,
+  EXECUTION_METADATA_PARAMS,
+} from "@/features/execution/executionDetailPrefetch";
 import {
   DEFAULT_ACTIVITY_WINDOW,
   executionActivityParams,
@@ -60,7 +65,11 @@ import {
   flowSchedulesQueryOptions,
 } from "@/features/workflow/workflowQueries";
 import { EXECUTION_SEARCH_DEFAULTS } from "@/hooks/url-state";
-import { useBrowseExecution, useBrowseTaskResult } from "@/hooks/useBrowseQueries";
+import {
+  useBrowseExecution,
+  useBrowseExecutionGraph,
+  useBrowseTaskResult,
+} from "@/hooks/useBrowseQueries";
 import { AXIOS_INSTANCE } from "@/lib/api/custom-instance";
 import { scopedTaskResultsListQueryOptions } from "@/lib/browse/queryOptions";
 import { scopedQueryKey } from "@/lib/browse/scope";
@@ -228,9 +237,19 @@ describe("page route loaders", () => {
     await router.navigate({ href: "/execution/64Q/exec-1" });
     await settled(queryClient);
 
-    expectCached(queryClient, [scopedQueryKey("project-a", getGetExecutionQueryKey("exec-1"))]);
+    expectCached(queryClient, [
+      scopedQueryKey(
+        "project-a",
+        getGetExecutionQueryKey("exec-1", {
+          include_tasks: false,
+          include_run_progress: false,
+        }),
+      ),
+      scopedQueryKey("project-a", getGetExecutionGraphQueryKey("exec-1", { include_qids: false })),
+    ]);
     expect(requests).toEqual([
       expect.objectContaining({ url: "/executions/exec-1", project: "project-a" }),
+      expect.objectContaining({ url: "/executions/exec-1/graph", project: "project-a" }),
     ]);
   });
 
@@ -640,7 +659,11 @@ describe("detail and analysis route loaders", () => {
 
     // Rendered before the provider has chosen a project, as on a page load.
     const { result } = renderHook(
-      () => [useBrowseExecution("exec-1"), useBrowseTaskResult("task-1")],
+      () => [
+        useBrowseExecution("exec-1", EXECUTION_METADATA_PARAMS),
+        useBrowseExecutionGraph("exec-1", EXECUTION_GRAPH_PARAMS),
+        useBrowseTaskResult("task-1"),
+      ],
       { wrapper: wrapperFor(queryClient) },
     );
 

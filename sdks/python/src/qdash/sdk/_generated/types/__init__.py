@@ -114,6 +114,7 @@ from .archive_flow_response import ArchiveFlowResponse
 from .artifact_metadata_response import ArtifactMetadataResponse
 from .artifact_preview_response import ArtifactPreviewResponse
 from .artifact_preview_response_rows_item_value import ArtifactPreviewResponseRowsItemValue
+from .backend_change_summary import BackendChangeSummary
 from .backend_config_response import BackendConfigResponse
 from .backend_definition_response import BackendDefinitionResponse
 from .backend_response_model import BackendResponseModel
@@ -314,6 +315,7 @@ from .file_content_response import FileContentResponse
 from .file_tree_node import FileTreeNode
 from .filter_by_metric_step import FilterByMetricStep
 from .filter_by_status_step import FilterByStatusStep
+from .filter_delta_summary import FilterDeltaSummary
 from .flow_execution_plan_response import FlowExecutionPlanResponse
 from .flow_execution_plan_response_status import FlowExecutionPlanResponseStatus
 from .flow_schedule_summary import FlowScheduleSummary
@@ -615,6 +617,7 @@ from .stop_agent_session_response_outcome import StopAgentSessionResponseOutcome
 from .success_response import SuccessResponse
 from .system_role import SystemRole
 from .tag import Tag
+from .target_plan_summary_view import TargetPlanSummaryView
 from .task import Task
 from .task_call import TaskCall
 from .task_call_on_failure import TaskCallOnFailure
@@ -713,6 +716,15 @@ from .validate_file_response import ValidateFileResponse
 from .validation_error import ValidationError
 from .validation_error_loc_item import ValidationErrorLocItem
 from .visualization_config import VisualizationConfig
+from .workflow_overview_edge import WorkflowOverviewEdge
+from .workflow_overview_edge_reason import WorkflowOverviewEdgeReason
+from .workflow_overview_segment import WorkflowOverviewSegment
+from .workflow_overview_segment_barrier_reason import WorkflowOverviewSegmentBarrierReason
+from .workflow_overview_segment_kind import WorkflowOverviewSegmentKind
+from .workflow_overview_step import WorkflowOverviewStep
+from .workflow_overview_step_barrier_mode import WorkflowOverviewStepBarrierMode
+from .workflow_overview_step_kind import WorkflowOverviewStepKind
+from .workflow_run_overview import WorkflowRunOverview
 
 __all__ = [
     "AbsolutePeriod",
@@ -827,6 +839,7 @@ __all__ = [
     "ArtifactMetadataResponse",
     "ArtifactPreviewResponse",
     "ArtifactPreviewResponseRowsItemValue",
+    "BackendChangeSummary",
     "BackendConfigResponse",
     "BackendDefinitionResponse",
     "BackendResponseModel",
@@ -1025,6 +1038,7 @@ __all__ = [
     "FileTreeNode",
     "FilterByMetricStep",
     "FilterByStatusStep",
+    "FilterDeltaSummary",
     "FlowExecutionPlanResponse",
     "FlowExecutionPlanResponseStatus",
     "FlowScheduleSummary",
@@ -1312,6 +1326,7 @@ __all__ = [
     "SuccessResponse",
     "SystemRole",
     "Tag",
+    "TargetPlanSummaryView",
     "Task",
     "TaskCall",
     "TaskCallOnFailure",
@@ -1396,4 +1411,13 @@ __all__ = [
     "ValidationError",
     "ValidationErrorLocItem",
     "VisualizationConfig",
+    "WorkflowOverviewEdge",
+    "WorkflowOverviewEdgeReason",
+    "WorkflowOverviewSegment",
+    "WorkflowOverviewSegmentBarrierReason",
+    "WorkflowOverviewSegmentKind",
+    "WorkflowOverviewStep",
+    "WorkflowOverviewStepBarrierMode",
+    "WorkflowOverviewStepKind",
+    "WorkflowRunOverview",
 ]

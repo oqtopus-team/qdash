@@ -8,7 +8,10 @@ from ..core.pydantic_utilities import UniversalBaseModel
 
 class ExecutionGraphEdge(UniversalBaseModel):
     """
-    ``count`` tasks of node ``target`` ran on the output of tasks of node ``source``.
+    ``count`` tasks of node ``target`` record a task of node ``source`` as their upstream.
+
+    ``upstream_id`` is the task recorded as the one before, normally on the same target. It does
+    not say which parameter values a task used.
     """
 
     source: str

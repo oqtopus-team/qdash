@@ -208,6 +208,36 @@ describe("demo adapter reads", () => {
     expect(ids("sort_order=asc")).toEqual(["undated", "b", "a"]);
   });
 
+  it("selects the Task Results of one execution graph node by its exact ID", () => {
+    const result = (task_id: string, task_name: string, invocation?: { step_id?: string }) => ({
+      task_id,
+      task_name,
+      qid: "0",
+      chip_id: "64Q",
+      status: "completed",
+      execution_id: "exec-1",
+      invocation: invocation && { ...invocation, call_id: task_name },
+    });
+    const items = [
+      result("legacy", "Rabi"),
+      result("no-step", "Rabi", {}),
+      result("coarse", "Rabi", { step_id: "coarse" }),
+      result("accented", "Rabi", { step_id: "é" }),
+    ];
+    const recorded = { items, total: 4, skip: 0, limit: 50, status_counts: {} };
+    const ids = (graph_node_id: string) =>
+      filterTaskResults(recorded, new URLSearchParams({ graph_node_id })).items.map(
+        ({ task_id }) => task_id,
+      );
+
+    expect(ids('["task",null,"Rabi"]')).toEqual(["legacy"]);
+    expect(ids('["call",null,"Rabi"]')).toEqual(["no-step"]);
+    expect(ids('["call","coarse","Rabi"]')).toEqual(["coarse"]);
+    // The API writes the ID in ASCII.
+    expect(ids('["call","\\u00e9","Rabi"]')).toEqual(["accented"]);
+    expect(ids("Rabi")).toEqual([]);
+  });
+
   it("counts every status of the other Task Results filters", async () => {
     const { data } = await client().get("/task-results?status=running&task_name=CheckT1");
 

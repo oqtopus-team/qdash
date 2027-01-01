@@ -40,7 +40,11 @@ class ExecutionResponseDetail(UniversalBaseModel):
     start_at: typing.Optional[dt.datetime] = None
     end_at: typing.Optional[dt.datetime] = None
     elapsed_time: typing.Optional[str] = None
-    task: typing.List[Task]
+    task: typing.List[Task] = pydantic.Field()
+    """
+    Tasks of the execution, oldest first; empty when include_tasks is false
+    """
+
     note: typing.Dict[str, typing.Any]
     tags: typing.Optional[typing.List[str]] = None
     chip_id: typing.Optional[str] = None

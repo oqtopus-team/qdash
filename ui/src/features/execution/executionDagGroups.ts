@@ -1,140 +1,58 @@
-import type { TaskWarning } from "@/schemas";
+import type { ExecutionGraphNode, ListTaskResultsParams } from "@/schemas";
 
-/** One task run drawn in the execution graph. */
-export interface ExecutionDagTask {
-  task_id: string;
-  name: string;
-  status: string;
-  upstream_id?: string;
-  start_at?: string;
-  elapsed_time?: string;
-  figure_path?: string[];
-  input_parameters?: Record<string, unknown>;
-  output_parameters?: Record<string, unknown>;
-  warnings?: TaskWarning[];
-  /** Planned step and call this run executed; runs of one call share a group. */
-  invocation?: { step_id?: string | null; call_id: string } | null;
-  /**
-   * The run's task (and call) name without its target, shared by every run of the call.
-   * Labels its group, and groups older runs without an invocation; `name` when absent.
-   */
-  group_name?: string;
-}
+/** Status order for listing and filtering a node's tasks, the most urgent first. */
+const NODE_STATUS_ORDER = [
+  "running",
+  "failed",
+  "scheduled",
+  "cancelled",
+  "completed",
+  "skipped",
+] as const;
 
-/** Every run of one planned call (or, for older results, of one task name). */
-export interface ExecutionTaskGroup<T extends ExecutionDagTask = ExecutionDagTask> {
-  key: string;
-  label: string;
-  stepId: string | null;
-  tasks: T[];
-  /** Rolled-up status of the whole group. */
-  status: string;
-  statusCounts: ReadonlyMap<string, number>;
-  completed: number;
-  failed: number;
-  /** Runs that reported at least one quality warning. */
-  withWarnings: number;
-}
+type CountedStatus = (typeof NODE_STATUS_ORDER)[number];
 
-interface ExecutionTaskGroupEdge {
-  id: string;
-  source: string;
-  target: string;
-}
-
-interface ExecutionTaskGrouping<T extends ExecutionDagTask = ExecutionDagTask> {
-  /** Groups in the order their first run appears. */
-  groups: ExecutionTaskGroup<T>[];
-  /** Upstream relations between distinct groups, one edge per group pair. */
-  edges: ExecutionTaskGroupEdge[];
-  /** Whether any group holds more than one run, so grouping changes the graph. */
-  hasRepeatedGroups: boolean;
-}
-
-// The status a group shows is the most urgent one among its runs.
-const ROLL_UP_PRECEDENCE = ["running", "failed", "scheduled", "cancelled", "completed"] as const;
-
-/** Status order for listing and filtering a group's runs. */
-export const GROUP_STATUS_ORDER: readonly string[] = [...ROLL_UP_PRECEDENCE, "pending"];
+const isCountedStatus = (status: string): status is CountedStatus =>
+  (NODE_STATUS_ORDER as readonly string[]).includes(status);
 
 /**
- * The status a group shows, as the execution graph API rolls it up: the first of
- * `GROUP_STATUS_ORDER` any run has, else the first other status in sorted order (an
- * all-skipped group is skipped), else pending.
+ * How many of a node's tasks have `status`, or null for one the graph does not count, such as
+ * `pending`.
  */
-export function rollUpGroupStatus(statusCounts: ReadonlyMap<string, number>): string {
-  for (const status of GROUP_STATUS_ORDER) {
-    if (statusCounts.get(status)) return status;
-  }
-  const others = [...statusCounts.keys()].filter((status) => statusCounts.get(status)).sort();
-  return others[0] ?? "pending";
+export function nodeStatusCount(node: ExecutionGraphNode, status: string): number | null {
+  return isCountedStatus(status) ? (node[status] ?? 0) : null;
 }
 
-function taskGroupKey(task: ExecutionDagTask): string {
-  const invocation = task.invocation;
-  if (invocation) {
-    return `call:${JSON.stringify([invocation.step_id ?? null, invocation.call_id])}`;
-  }
-  return `name:${task.group_name ?? task.name}`;
+/** A node's tasks by status as the graph counts them, without the statuses no task has. */
+export function nodeStatusCounts(node: ExecutionGraphNode): Record<string, number> {
+  return Object.fromEntries(
+    NODE_STATUS_ORDER.map((status) => [status, node[status] ?? 0] as const).filter(
+      ([, count]) => count > 0,
+    ),
+  );
+}
+
+/** The statuses some task has, the most urgent first and any the graph does not count last. */
+export function orderedStatuses(statusCounts: Readonly<Record<string, number>>): string[] {
+  const present = Object.keys(statusCounts).filter((status) => statusCounts[status] > 0);
+  return [
+    ...NODE_STATUS_ORDER.filter((status) => present.includes(status)),
+    ...present.filter((status) => !isCountedStatus(status)).sort(),
+  ];
 }
 
 /**
- * Groups task runs by planned call, keeping first-seen order, and collapses the upstream
- * relations between runs into one edge per pair of distinct groups.
+ * The task results of one graph node, oldest first. `executionId` is the graph's own ID. Only the
+ * node's ID selects them exactly: a call without a step, the same call of a step and results
+ * recorded without a call can share every name.
  */
-export function groupExecutionTasks<T extends ExecutionDagTask>(
-  tasks: readonly T[],
-): ExecutionTaskGrouping<T> {
-  const byKey = new Map<string, { label: string; stepId: string | null; tasks: T[] }>();
-  const groupKeyByTaskId = new Map<string, string>();
-
-  for (const task of tasks) {
-    const key = taskGroupKey(task);
-    groupKeyByTaskId.set(task.task_id, key);
-    const existing = byKey.get(key);
-    if (existing) {
-      existing.tasks.push(task);
-    } else {
-      byKey.set(key, {
-        label: task.group_name ?? task.invocation?.call_id ?? task.name,
-        stepId: task.invocation?.step_id ?? null,
-        tasks: [task],
-      });
-    }
-  }
-
-  const groups: ExecutionTaskGroup<T>[] = [];
-  let hasRepeatedGroups = false;
-  for (const [key, entry] of byKey) {
-    const statusCounts = new Map<string, number>();
-    let withWarnings = 0;
-    for (const task of entry.tasks) {
-      statusCounts.set(task.status, (statusCounts.get(task.status) ?? 0) + 1);
-      if (task.warnings?.length) withWarnings += 1;
-    }
-    if (entry.tasks.length > 1) hasRepeatedGroups = true;
-    groups.push({
-      key,
-      label: entry.label,
-      stepId: entry.stepId,
-      tasks: entry.tasks,
-      status: rollUpGroupStatus(statusCounts),
-      statusCounts,
-      completed: statusCounts.get("completed") ?? 0,
-      failed: statusCounts.get("failed") ?? 0,
-      withWarnings,
-    });
-  }
-
-  const edges = new Map<string, ExecutionTaskGroupEdge>();
-  for (const task of tasks) {
-    if (!task.upstream_id) continue;
-    const source = groupKeyByTaskId.get(task.upstream_id);
-    const target = groupKeyByTaskId.get(task.task_id);
-    if (source === undefined || target === undefined || source === target) continue;
-    const id = `${source}->${target}`;
-    if (!edges.has(id)) edges.set(id, { id, source, target });
-  }
-
-  return { groups, edges: [...edges.values()], hasRepeatedGroups };
+export function nodeTaskResultsParams(
+  executionId: string,
+  { node_id }: Pick<ExecutionGraphNode, "node_id">,
+) {
+  return {
+    execution_id: executionId,
+    graph_node_id: node_id,
+    sort_order: "asc",
+  } as const satisfies ListTaskResultsParams;
 }

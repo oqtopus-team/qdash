@@ -100,6 +100,9 @@ vi.mock("@/features/provenance/ParameterLineageDialog", () => ({
     <button type="button">{children}</button>
   ),
 }));
+vi.mock("@/features/execution/useTaskRowDetail", () => ({
+  useTaskRowDetail: () => ({ detail: {}, isLoading: false, isError: false }),
+}));
 // A direct Ask Agent entry in a modal would render this probe.
 vi.mock("@/features/evaluations/AskAiButton", () => ({
   AskAiButton: () => {

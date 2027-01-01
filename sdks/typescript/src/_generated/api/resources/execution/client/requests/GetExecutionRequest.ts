@@ -8,4 +8,8 @@
  */
 export interface GetExecutionRequest {
     execution_id: string;
+    /** Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged. */
+    include_tasks?: boolean;
+    /** Include the progress of the whole run the execution is a step of. When false, the task results of the run's steps are not read and run_progress is null. */
+    include_run_progress?: boolean;
 }

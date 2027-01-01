@@ -140,7 +140,7 @@ export function TaskWorkbench({ task, backend, sourceTask }: TaskWorkbenchProps)
     data: executionResponse,
     error: executionQueryError,
     isError: executionError,
-  } = useGetExecution(executionId, {
+  } = useGetExecution(executionId, undefined, {
     query: {
       enabled: executionId.length > 0,
       refetchInterval: (query) => {

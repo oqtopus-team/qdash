@@ -78,6 +78,7 @@ from qdash.api.services.calibration_session.reservations import (
     reservation_is_stale,
     reserve_calibration_child,
 )
+from qdash.api.services.calibration_session.workflow_overview import build_workflow_overview
 from qdash.api.services.execution import execution_summary
 from qdash.api.services.run_ledger.dispatch_state import DISPATCH_STALE_AFTER, dispatch_status
 from qdash.api.services.run_ledger.hashing import run_request_hash, spec_request_hash
@@ -92,6 +93,7 @@ from qdash.datamodel.calibration_session import (
     CalibrationSessionOrigin,
     CalibrationSessionStatus,
 )
+from qdash.datamodel.run import RunFlowStatus
 from qdash.datamodel.run_triage import RunTriageListItem
 from qdash.repository import calibration_session_children as session_children
 from qdash.repository.calibration_session import (
@@ -104,11 +106,16 @@ from qdash.repository.chip import MongoChipRepository
 from qdash.repository.execution_history import MongoExecutionHistoryRepository
 from qdash.repository.run_ledger import NOTE_RUN_KEY
 from qdash.repository.run_triage import find_session_run
+from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 from qdash.repository.types import SortDirection
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.api.services.execution import ExecutionService
+    from qdash.repository.execution_history import ExecutionHistoryRecord
     from qdash.repository.run_dispatch import RunRecord
+    from qdash.repository.task_result_history import TaskProgressRow
 
 # Run hashing and dispatch reads live with the run ledger; re-exported for their callers.
 __all__ = [
@@ -237,14 +244,19 @@ class CalibrationSessionService:
         return self._detail(doc, self._blockers(doc))
 
     def get_run(
-        self, *, project_id: str, calibration_session_id: str, run_id: str
+        self,
+        *,
+        project_id: str,
+        calibration_session_id: str,
+        run_id: str,
+        include_figures: bool = True,
     ) -> CalibrationRunStateResponse:
         """One run of the session, whatever its age, with its whole flow run's state now.
 
         Found by its ID in the session and project, never through the page a detail response
         lists. Prefect is read for a launched run in this request (``calibration_run_state``).
         Read-only: the session is not checked or closed, whatever its origin, and nothing is
-        recorded on the run.
+        recorded on the run. Without ``include_figures`` no step lists its figure paths.
         """
         self._load(project_id, calibration_session_id)
         run = find_session_run(project_id, calibration_session_id, run_id)
@@ -254,7 +266,11 @@ class CalibrationSessionService:
                 detail=f"Run '{run_id}' not found in calibration session '{calibration_session_id}'",
             )
         observation = observe_run_flow(run)
-        listed = self._run_response(run).model_dump()
+        executions = self._executions_of(run)
+        # Read once: progress and the planned workflow count the same tasks.
+        task_rows = _task_rows(run, executions, include_figures=include_figures)
+        response = self._run_response(run, executions, task_rows)
+        listed = response.model_dump()
         listed["flow_end_state"] = observation.end_state
         listed["triage"] = run.triage
         return CalibrationRunStateResponse(
@@ -263,6 +279,14 @@ class CalibrationSessionService:
             prefect_state=observation.prefect_state,
             flow_status_reason=observation.reason,
             observed_at=observation.observed_at,
+            workflow_overview=build_workflow_overview(
+                run.spec,
+                executions,
+                task_rows,
+                first_execution_id=run.execution_id,
+                backend_name=run.backend_name,
+                ended=_run_ended(observation.status, response),
+            ),
         )
 
     def close(
@@ -477,7 +501,7 @@ class CalibrationSessionService:
             decision_total=search.decision_total,
             recommendation=search.recommendation,
             latest_requested_run=search.latest_requested_run,
-            runs=[self._run_response(run) for run in self._recent_runs(doc)],
+            runs=[self._listed_run(run) for run in self._recent_runs(doc)],
             run_total=session_children.count_listed_runs(
                 doc.project_id, doc.calibration_session_id
             ),
@@ -523,7 +547,7 @@ class CalibrationSessionService:
         for run in session_children.list_unrejected_runs(
             doc.project_id, doc.calibration_session_id
         ):
-            blocker, unknown = _run_blocker(self._run_response(run))
+            blocker, unknown = _run_blocker(self._run_response(run, self._executions_of(run), {}))
             if blocker is not None:
                 found.blockers.append(blocker)
             if unknown is not None and unknown != "":
@@ -558,19 +582,37 @@ class CalibrationSessionService:
         )
         return list(reversed(runs))
 
-    def _run_response(self, run: RunRecord) -> CalibrationRunResponse:
-        # Every step of the run on its chip: those stamped with the run, or, for a run recorded
-        # before the stamp existed, those of its flow run.
-        executions = MongoExecutionHistoryRepository().find(
+    @staticmethod
+    def _executions_of(run: RunRecord) -> list[ExecutionHistoryRecord]:
+        """Every step of the run on its chip: those stamped with the run, or, for a run recorded
+        before the stamp existed, those of its flow run."""
+        return MongoExecutionHistoryRepository().find(
             execution_scope_of_run(run),
             sort=[
                 ("start_at", SortDirection.ASCENDING),
                 ("execution_id", SortDirection.ASCENDING),
             ],
         )
+
+    def _listed_run(self, run: RunRecord) -> CalibrationRunResponse:
+        """A run as the session lists it, without the figure paths of its steps."""
+        executions = self._executions_of(run)
+        # Only the steps of run_progress count tasks here, and a run without a recorded pipeline,
+        # such as a Python flow's, has none.
+        has_progress = any((execution.note or {}).get("pipeline") for execution in executions)
+        task_rows = _task_rows(run, executions, include_figures=False) if has_progress else {}
+        return self._run_response(run, executions, task_rows)
+
+    def _run_response(
+        self,
+        run: RunRecord,
+        executions: list[ExecutionHistoryRecord],
+        task_rows: Mapping[str, list[TaskProgressRow]],
+    ) -> CalibrationRunResponse:
+        """``run`` with its progress. Its status needs no ``task_rows``; its steps' do."""
         run_progress = None
         if executions and self._executions is not None:
-            run_progress = self._executions.run_progress_of(run.project_id, executions)
+            run_progress = self._executions.run_progress_of(run.project_id, executions, task_rows)
         return CalibrationRunResponse(
             run_id=run.run_id,
             # Only runs of a session are listed here, so every one has it.
@@ -685,6 +727,39 @@ def _reject_unadmitted_agent(
             reject_calibration_child(agent, actor=actor)
     except Exception:
         logger.exception("Failed to reject agent session %s", reservation.child_id)
+
+
+# Flow run states after which no further step of the run starts.
+_ENDED_FLOW_STATUSES = frozenset(
+    {
+        RunFlowStatus.NOT_LAUNCHED,
+        RunFlowStatus.COMPLETED,
+        RunFlowStatus.FAILED,
+        RunFlowStatus.CANCELLED,
+        RunFlowStatus.CRASHED,
+    }
+)
+
+
+def _task_rows(
+    run: RunRecord, executions: list[ExecutionHistoryRecord], *, include_figures: bool
+) -> dict[str, list[TaskProgressRow]]:
+    """The task results of the run's ``executions``, by execution ID, in one query."""
+    return MongoTaskResultHistoryRepository().list_progress_by_executions(
+        project_id=run.project_id,
+        execution_ids=[execution.execution_id for execution in executions],
+        include_figures=include_figures,
+    )
+
+
+def _run_ended(flow_status: RunFlowStatus, run: CalibrationRunResponse) -> bool:
+    """Whether no further step of the run starts: as its flow run says, or, when Prefect does
+    not, as the run or its step executions recorded."""
+    if flow_status in (RunFlowStatus.UNKNOWN, RunFlowStatus.UNAVAILABLE):
+        return run.flow_end_state is not None or (
+            run.run_progress is not None and run.run_progress.status not in OPEN_EXECUTION_STATUSES
+        )
+    return flow_status in _ENDED_FLOW_STATUSES
 
 
 def _run_blocker(run: CalibrationRunResponse) -> tuple[str | None, str | None]:

@@ -42,6 +42,8 @@ import type {
   ExecutionTriagesResponse,
   GetArtifactMetadataParams,
   GetExecutionActivityParams,
+  GetExecutionGraphParams,
+  GetExecutionParams,
   GetFigureByPathParams,
   HTTPValidationError,
   ListExecutionGroupsParams,
@@ -1166,6 +1168,10 @@ export function useGetExecutionActivity<TData = Awaited<ReturnType<typeof getExe
  *     Project context with user and project information
  * execution_service : ExecutionService
  *     Service for execution operations
+ * include_tasks : bool
+ *     Whether to read and return the execution's task results
+ * include_run_progress : bool
+ *     Whether to read and return the progress of the execution's run
  *
  * Returns
  * -------
@@ -1175,12 +1181,14 @@ export function useGetExecutionActivity<TData = Awaited<ReturnType<typeof getExe
  */
 export const getExecution = (
     executionId: string,
+    params?: GetExecutionParams,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
       return customInstance<ExecutionResponseDetail>(
-      {url: `/executions/${executionId}`, method: 'GET', signal
+      {url: `/executions/${executionId}`, method: 'GET',
+        params, signal
     },
       options);
     }
@@ -1188,23 +1196,25 @@ export const getExecution = (
 
 
 
-export const getGetExecutionQueryKey = (executionId: string,) => {
+export const getGetExecutionQueryKey = (executionId: string,
+    params?: GetExecutionParams,) => {
     return [
-    `/executions/${executionId}`
+    `/executions/${executionId}`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetExecutionQueryOptions = <TData = Awaited<ReturnType<typeof getExecution>>, TError = HTTPValidationError>(executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecution>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getGetExecutionQueryOptions = <TData = Awaited<ReturnType<typeof getExecution>>, TError = HTTPValidationError>(executionId: string,
+    params?: GetExecutionParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecution>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetExecutionQueryKey(executionId);
+  const queryKey =  queryOptions?.queryKey ?? getGetExecutionQueryKey(executionId,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getExecution>>> = ({ signal }) => getExecution(executionId, requestOptions, signal);
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getExecution>>> = ({ signal }) => getExecution(executionId,params, requestOptions, signal);
 
 
 
@@ -1218,7 +1228,8 @@ export type GetExecutionQueryError = HTTPValidationError
 
 
 export function useGetExecution<TData = Awaited<ReturnType<typeof getExecution>>, TError = HTTPValidationError>(
- executionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecution>>, TError, TData>> & Pick<
+ executionId: string,
+    params: undefined |  GetExecutionParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecution>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getExecution>>,
           TError,
@@ -1228,7 +1239,8 @@ export function useGetExecution<TData = Awaited<ReturnType<typeof getExecution>>
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetExecution<TData = Awaited<ReturnType<typeof getExecution>>, TError = HTTPValidationError>(
- executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecution>>, TError, TData>> & Pick<
+ executionId: string,
+    params?: GetExecutionParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecution>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getExecution>>,
           TError,
@@ -1238,7 +1250,8 @@ export function useGetExecution<TData = Awaited<ReturnType<typeof getExecution>>
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetExecution<TData = Awaited<ReturnType<typeof getExecution>>, TError = HTTPValidationError>(
- executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecution>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ executionId: string,
+    params?: GetExecutionParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecution>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1246,11 +1259,12 @@ export function useGetExecution<TData = Awaited<ReturnType<typeof getExecution>>
  */
 
 export function useGetExecution<TData = Awaited<ReturnType<typeof getExecution>>, TError = HTTPValidationError>(
- executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecution>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ executionId: string,
+    params?: GetExecutionParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecution>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetExecutionQueryOptions(executionId,options)
+  const queryOptions = getGetExecutionQueryOptions(executionId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 
@@ -1272,12 +1286,14 @@ export function useGetExecution<TData = Awaited<ReturnType<typeof getExecution>>
  */
 export const getExecutionGraph = (
     executionId: string,
+    params?: GetExecutionGraphParams,
  options?: SecondParameter<typeof customInstance>,signal?: AbortSignal
 ) => {
 
 
       return customInstance<ExecutionGraphResponse>(
-      {url: `/executions/${executionId}/graph`, method: 'GET', signal
+      {url: `/executions/${executionId}/graph`, method: 'GET',
+        params, signal
     },
       options);
     }
@@ -1285,23 +1301,25 @@ export const getExecutionGraph = (
 
 
 
-export const getGetExecutionGraphQueryKey = (executionId: string,) => {
+export const getGetExecutionGraphQueryKey = (executionId: string,
+    params?: GetExecutionGraphParams,) => {
     return [
-    `/executions/${executionId}/graph`
+    `/executions/${executionId}/graph`, ...(params ? [params] : [])
     ] as const;
     }
 
 
-export const getGetExecutionGraphQueryOptions = <TData = Awaited<ReturnType<typeof getExecutionGraph>>, TError = Detail | HTTPValidationError>(executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+export const getGetExecutionGraphQueryOptions = <TData = Awaited<ReturnType<typeof getExecutionGraph>>, TError = Detail | HTTPValidationError>(executionId: string,
+    params?: GetExecutionGraphParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
 ) => {
 
 const {query: queryOptions, request: requestOptions} = options ?? {};
 
-  const queryKey =  queryOptions?.queryKey ?? getGetExecutionGraphQueryKey(executionId);
+  const queryKey =  queryOptions?.queryKey ?? getGetExecutionGraphQueryKey(executionId,params);
 
 
 
-    const queryFn: QueryFunction<Awaited<ReturnType<typeof getExecutionGraph>>> = ({ signal }) => getExecutionGraph(executionId, requestOptions, signal);
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getExecutionGraph>>> = ({ signal }) => getExecutionGraph(executionId,params, requestOptions, signal);
 
 
 
@@ -1315,7 +1333,8 @@ export type GetExecutionGraphQueryError = Detail | HTTPValidationError
 
 
 export function useGetExecutionGraph<TData = Awaited<ReturnType<typeof getExecutionGraph>>, TError = Detail | HTTPValidationError>(
- executionId: string, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>> & Pick<
+ executionId: string,
+    params: undefined |  GetExecutionGraphParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>> & Pick<
         DefinedInitialDataOptions<
           Awaited<ReturnType<typeof getExecutionGraph>>,
           TError,
@@ -1325,7 +1344,8 @@ export function useGetExecutionGraph<TData = Awaited<ReturnType<typeof getExecut
  , queryClient?: QueryClient
   ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetExecutionGraph<TData = Awaited<ReturnType<typeof getExecutionGraph>>, TError = Detail | HTTPValidationError>(
- executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>> & Pick<
+ executionId: string,
+    params?: GetExecutionGraphParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>> & Pick<
         UndefinedInitialDataOptions<
           Awaited<ReturnType<typeof getExecutionGraph>>,
           TError,
@@ -1335,7 +1355,8 @@ export function useGetExecutionGraph<TData = Awaited<ReturnType<typeof getExecut
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 export function useGetExecutionGraph<TData = Awaited<ReturnType<typeof getExecutionGraph>>, TError = Detail | HTTPValidationError>(
- executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ executionId: string,
+    params?: GetExecutionGraphParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
   ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
 /**
@@ -1343,11 +1364,12 @@ export function useGetExecutionGraph<TData = Awaited<ReturnType<typeof getExecut
  */
 
 export function useGetExecutionGraph<TData = Awaited<ReturnType<typeof getExecutionGraph>>, TError = Detail | HTTPValidationError>(
- executionId: string, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
+ executionId: string,
+    params?: GetExecutionGraphParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getExecutionGraph>>, TError, TData>>, request?: SecondParameter<typeof customInstance>}
  , queryClient?: QueryClient
  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
 
-  const queryOptions = getGetExecutionGraphQueryOptions(executionId,options)
+  const queryOptions = getGetExecutionGraphQueryOptions(executionId,params,options)
 
   const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
 

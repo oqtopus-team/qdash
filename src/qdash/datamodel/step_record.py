@@ -11,6 +11,11 @@ the run identity and plan the run writes on every step:
 - ``step_id``: a calibration step's plan-scoped ``step_id`` (filters reference it); transforms
   have none.
 
+One flow may run several specs, each a call of its own:
+
+- ``workflow_call_id``: the same on every Execution of one call, different for each call.
+- ``workflow_spec``: the normalized spec the call ran, on its first Execution only.
+
 A transform step also records its outcome under ``transform_result``
 (:class:`TransformStepRecord`). Executions recorded before transforms had their own
 Execution carry none of the ``step_kind``, ``step_key`` or ``transform_result`` keys; nothing
@@ -32,6 +37,8 @@ __all__ = [
     "NOTE_STEP_KIND",
     "NOTE_STEP_TYPE",
     "NOTE_TRANSFORM_RESULT",
+    "NOTE_WORKFLOW_CALL_ID",
+    "NOTE_WORKFLOW_SPEC",
     "PLAN_RECORDS_TRANSFORMS",
     "ExcludedTarget",
     "TransformStepRecord",
@@ -43,6 +50,8 @@ NOTE_STEP_KEY = "step_key"
 NOTE_STEP_KIND = "step_kind"
 NOTE_STEP_TYPE = "step_type"
 NOTE_TRANSFORM_RESULT = "transform_result"
+NOTE_WORKFLOW_CALL_ID = "workflow_call_id"
+NOTE_WORKFLOW_SPEC = "workflow_spec"
 PLAN_RECORDS_TRANSFORMS = "records_transform_steps"
 """Key of ``note.pipeline`` set by workers that record every transform in an Execution.
 

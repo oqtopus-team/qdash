@@ -47,12 +47,15 @@ from qdash.common.utils.datetime import parse_elapsed_time
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from qdash.api.services.orchestration import FlowRunController
     from qdash.repository.execution_history import (
         ExecutionHistoryRecord,
         MongoExecutionHistoryRepository,
     )
     from qdash.repository.execution_lock import MongoExecutionLockRepository
+    from qdash.repository.task_result_history import TaskProgressRow
 
 
 class ExecutionService:
@@ -168,12 +171,13 @@ class ExecutionService:
         )
 
     def get_execution_graph(
-        self, project_id: str, execution_id: str
+        self, project_id: str, execution_id: str, *, include_qids: bool = True
     ) -> ExecutionGraphResponse | None:
         """The execution's tasks aggregated into one node per planned call, or None if not found.
 
         A Prefect flow-run ID is accepted as an alias, as in :meth:`get_execution`. Only the
-        fields the graph aggregates are read, however many tasks the execution ran.
+        fields the graph aggregates are read, however many tasks the execution ran. Without
+        ``include_qids`` each node only counts and samples its targets.
         """
         execution = self._find_execution(project_id, execution_id)
         if execution is None:
@@ -182,7 +186,7 @@ class ExecutionService:
         rows = self._task_results.list_graph_rows_by_execution(
             project_id=project_id, execution_id=execution.execution_id
         )
-        return build_execution_graph(execution.execution_id, rows)
+        return build_execution_graph(execution.execution_id, rows, include_qids=include_qids)
 
     def _find_execution(self, project_id: str, execution_id: str) -> ExecutionHistoryRecord | None:
         """The execution with ``execution_id``, or the one a flow run with that ID created."""
@@ -198,10 +202,16 @@ class ExecutionService:
         self,
         project_id: str,
         execution_id: str,
+        *,
+        include_tasks: bool = True,
+        include_run_progress: bool = True,
     ) -> ExecutionResponseDetail | None:
         """Get execution detail by ID, or None if not found.
 
-        A Prefect flow-run ID is accepted as an alias of the execution it created.
+        A Prefect flow-run ID is accepted as an alias of the execution it created. Without
+        ``include_tasks`` the task results are not read and ``task`` is empty; without
+        ``include_run_progress`` neither are those of the run's other steps, and
+        ``run_progress`` is null.
         """
         execution = self._find_execution(project_id, execution_id)
         if execution is None:
@@ -209,7 +219,11 @@ class ExecutionService:
 
         self._reconcile_with_prefect([execution])
 
-        tasks = fetch_execution_tasks(self._task_results, project_id, execution.execution_id)
+        tasks = (
+            fetch_execution_tasks(self._task_results, project_id, execution.execution_id)
+            if include_tasks
+            else []
+        )
 
         agent_session = link_for_execution(project_id, execution)
         relations = resolve_execution_relations(
@@ -229,22 +243,31 @@ class ExecutionService:
             note=execution.note,
             tags=execution.tags,
             chip_id=execution.chip_id,
-            run_progress=self._run_progress.progress(project_id, execution),
+            run_progress=(
+                self._run_progress.progress(project_id, execution) if include_run_progress else None
+            ),
             agent_session=agent_session,
             calibration_session=relations.calibration_session,
             reported_origin=relations.reported_origin,
         )
 
     def run_progress_of(
-        self, project_id: str, executions: list[ExecutionHistoryRecord]
+        self,
+        project_id: str,
+        executions: list[ExecutionHistoryRecord],
+        task_rows: Mapping[str, list[TaskProgressRow]],
     ) -> RunProgress | None:
-        """The run these executions of one flow run are steps of, or None.
+        """The run whose executions these are, oldest first, or None. No other one is read.
 
         The first execution that carries the plan (``note.pipeline``) is read; the scheduled
-        row QDash pre-creates carries none until the flow adopts it.
+        row QDash pre-creates carries none until the flow adopts it. ``task_rows`` are the
+        executions' task results, as ``list_progress_by_executions`` reads them; the run's own
+        status needs none of them.
         """
         for execution in executions:
-            progress = self._run_progress.progress(project_id, execution)
+            progress = self._run_progress.progress(
+                project_id, execution, executions, task_rows=task_rows
+            )
             if progress is not None:
                 return progress
         return None

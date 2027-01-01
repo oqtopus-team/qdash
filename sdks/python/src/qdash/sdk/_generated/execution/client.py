@@ -548,7 +548,12 @@ class ExecutionClient:
         return _response.data
 
     def get_execution(
-        self, execution_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        execution_id: str,
+        *,
+        include_tasks: typing.Optional[bool] = None,
+        include_run_progress: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> ExecutionResponseDetail:
         """
         Return the execution detail by its ID.
@@ -561,6 +566,10 @@ class ExecutionClient:
             Project context with user and project information
         execution_service : ExecutionService
             Service for execution operations
+        include_tasks : bool
+            Whether to read and return the execution's task results
+        include_run_progress : bool
+            Whether to read and return the progress of the execution's run
 
         Returns
         -------
@@ -570,6 +579,12 @@ class ExecutionClient:
         Parameters
         ----------
         execution_id : str
+
+        include_tasks : typing.Optional[bool]
+            Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged.
+
+        include_run_progress : typing.Optional[bool]
+            Include the progress of the whole run the execution is a step of. When false, the task results of the run's steps are not read and run_progress is null.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -592,11 +607,20 @@ class ExecutionClient:
             execution_id="execution_id",
         )
         """
-        _response = self._raw_client.get_execution(execution_id, request_options=request_options)
+        _response = self._raw_client.get_execution(
+            execution_id,
+            include_tasks=include_tasks,
+            include_run_progress=include_run_progress,
+            request_options=request_options,
+        )
         return _response.data
 
     def get_execution_graph(
-        self, execution_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        execution_id: str,
+        *,
+        include_qids: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> ExecutionGraphResponse:
         """
         Return the execution's tasks as one node per planned call, with their status counts.
@@ -608,6 +632,9 @@ class ExecutionClient:
         Parameters
         ----------
         execution_id : str
+
+        include_qids : typing.Optional[bool]
+            Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -630,7 +657,9 @@ class ExecutionClient:
             execution_id="execution_id",
         )
         """
-        _response = self._raw_client.get_execution_graph(execution_id, request_options=request_options)
+        _response = self._raw_client.get_execution_graph(
+            execution_id, include_qids=include_qids, request_options=request_options
+        )
         return _response.data
 
     def get_execution_triage(
@@ -1389,7 +1418,12 @@ class AsyncExecutionClient:
         return _response.data
 
     async def get_execution(
-        self, execution_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        execution_id: str,
+        *,
+        include_tasks: typing.Optional[bool] = None,
+        include_run_progress: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> ExecutionResponseDetail:
         """
         Return the execution detail by its ID.
@@ -1402,6 +1436,10 @@ class AsyncExecutionClient:
             Project context with user and project information
         execution_service : ExecutionService
             Service for execution operations
+        include_tasks : bool
+            Whether to read and return the execution's task results
+        include_run_progress : bool
+            Whether to read and return the progress of the execution's run
 
         Returns
         -------
@@ -1411,6 +1449,12 @@ class AsyncExecutionClient:
         Parameters
         ----------
         execution_id : str
+
+        include_tasks : typing.Optional[bool]
+            Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged.
+
+        include_run_progress : typing.Optional[bool]
+            Include the progress of the whole run the execution is a step of. When false, the task results of the run's steps are not read and run_progress is null.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1441,11 +1485,20 @@ class AsyncExecutionClient:
 
         asyncio.run(main())
         """
-        _response = await self._raw_client.get_execution(execution_id, request_options=request_options)
+        _response = await self._raw_client.get_execution(
+            execution_id,
+            include_tasks=include_tasks,
+            include_run_progress=include_run_progress,
+            request_options=request_options,
+        )
         return _response.data
 
     async def get_execution_graph(
-        self, execution_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        execution_id: str,
+        *,
+        include_qids: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> ExecutionGraphResponse:
         """
         Return the execution's tasks as one node per planned call, with their status counts.
@@ -1457,6 +1510,9 @@ class AsyncExecutionClient:
         Parameters
         ----------
         execution_id : str
+
+        include_qids : typing.Optional[bool]
+            Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -1487,7 +1543,9 @@ class AsyncExecutionClient:
 
         asyncio.run(main())
         """
-        _response = await self._raw_client.get_execution_graph(execution_id, request_options=request_options)
+        _response = await self._raw_client.get_execution_graph(
+            execution_id, include_qids=include_qids, request_options=request_options
+        )
         return _response.data
 
     async def get_execution_triage(

@@ -223,7 +223,9 @@ details expose the whole `run_progress`, with `key` identifying each step occurr
 carrying a transform's recorded outcome. Measurements retain task counts and figures. Use the
 aggregate rather than treating completion of the first step as completion of the run.
 
-`pending` means the run may still reach the step; `skipped` means it ended without reaching it.
+`pending` means the run may still reach the step; `skipped` means it ended without reaching it, or
+that the step ran no task. A step that shares its execution with others takes its status from its own
+tasks: it stays `running` until that execution ends, then is `failed` if any of its tasks failed.
 `not_recorded` identifies transforms in old runs that did not record them. It does not imply
 success or failure. Transform execution status comes from its own record, not from an empty
 task list. Existing history is not backfilled.

@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
-import { Info } from "lucide-react";
+import { ChevronRight, Info } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 
 import { useGetAgentConfig } from "@/client/agent/agent";
@@ -19,6 +19,7 @@ import { ExecutionActor } from "@/features/execution/ExecutionAttribution";
 import { CalibrationSessionStatusBadge } from "@/features/execution/CalibrationSessionStatus";
 import { ReportedOriginBadge } from "@/features/execution/ExecutionCalibrationContext";
 import { getStatusBadgeClass } from "@/features/execution/ExecutionListCard";
+import { useCalibrationRun } from "@/features/execution/useCalibrationRun";
 import { EmptyState } from "@/components/ui/EmptyState";
 import { PageContainer } from "@/components/ui/PageContainer";
 import { CopyLinkButton } from "@/components/ui/CopyLinkButton";
@@ -48,6 +49,7 @@ import type {
   ExecutionResponseSummary,
 } from "@/schemas";
 
+import { CalibrationRunOverview } from "./CalibrationRunOverview";
 import { CalibrationSearchProgress } from "./CalibrationSearchProgress";
 import { CalibrationSessionAuditTimeline } from "./CalibrationSessionAuditTimeline";
 import { CloseCalibrationSessionButton } from "./CloseCalibrationSessionButton";
@@ -142,22 +144,152 @@ interface TriageContext {
   onChanged: () => void;
 }
 
+/** The run's recorded steps, or its executions when no step was recorded. */
+function RecordedSteps({
+  run,
+  executionLink,
+}: {
+  run: CalibrationRunResponse;
+  executionLink: ExecutionLink;
+}) {
+  const steps = run.run_progress?.steps ?? [];
+  if (steps.length === 0) {
+    return (
+      <ExecutionLinks
+        chipId={run.chip_id}
+        executions={run.executions ?? []}
+        executionLink={executionLink}
+      />
+    );
+  }
+  return (
+    <ol className="flex flex-col gap-1">
+      {steps.map((step) => (
+        <li
+          key={step.key || step.index}
+          className="flex items-center justify-between gap-2 text-xs"
+        >
+          <span className="min-w-0 truncate">
+            {step.index}. {step.name}
+            {step.transform ? (
+              // A filter or schedule runs no task; its recorded decision is its result.
+              <span className="text-base-content/60"> · {transformSummary(step.transform)}</span>
+            ) : null}
+          </span>
+          <span className="flex shrink-0 items-center gap-2">
+            {step.execution_id ? (
+              <AppLink
+                href={executionLink(run.chip_id, step.execution_id)}
+                className="link link-hover font-mono"
+              >
+                {step.execution_id}
+              </AppLink>
+            ) : null}
+            <StatusBadge status={step.status} />
+          </span>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Whether the run may have a stored spec to draw its workflow from: a task or a refused run has none. */
+function mayHaveWorkflow(run: CalibrationRunResponse): boolean {
+  return (
+    run.run_kind !== "task" && run.run_kind !== "agent_action" && run.dispatch_status !== "rejected"
+  );
+}
+
+/**
+ * What the run did: its recorded steps, and once opened its whole planned workflow, which is read
+ * for this run alone. A run without a stored workflow keeps its recorded steps.
+ */
+function RunWorkflow({
+  run,
+  projectId,
+  executionLink,
+  defaultOpen,
+}: {
+  run: CalibrationRunResponse;
+  projectId: string | null;
+  executionLink: ExecutionLink;
+  defaultOpen: boolean;
+}) {
+  const panelId = useId();
+  const [openChoice, setOpenChoice] = useState<boolean | null>(null);
+  const available = mayHaveWorkflow(run);
+  const isOpen = available && (openChoice ?? defaultOpen);
+  const {
+    run: detail,
+    isLoading,
+    isError,
+  } = useCalibrationRun(
+    isOpen ? { sessionId: run.calibration_session_id, runId: run.run_id } : null,
+    projectId,
+  );
+  const overview = isOpen ? detail?.workflow_overview : null;
+  const hasNone = isOpen && detail !== undefined && !overview;
+  return (
+    <>
+      {available && !hasNone ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            className="btn btn-ghost btn-xs -ml-2"
+            aria-expanded={isOpen}
+            aria-controls={panelId}
+            onClick={() => setOpenChoice(!isOpen)}
+          >
+            <ChevronRight
+              data-icon="inline-start"
+              className={`transition-transform ${isOpen ? "rotate-90" : ""}`}
+              aria-hidden="true"
+            />
+            Planned workflow
+          </button>
+          {isLoading ? (
+            <span role="status" className="text-xs text-base-content/60">
+              Loading workflow…
+            </span>
+          ) : null}
+          {isError && !overview ? (
+            <span role="alert" className="text-xs">
+              The workflow could not be loaded
+            </span>
+          ) : null}
+        </div>
+      ) : null}
+      <div id={panelId}>
+        {overview ? (
+          <CalibrationRunOverview
+            overview={overview}
+            executionHref={(executionId) => executionLink(run.chip_id, executionId)}
+          />
+        ) : (
+          <RecordedSteps run={run} executionLink={executionLink} />
+        )}
+      </div>
+    </>
+  );
+}
+
 /** One run: its launch, then each planned step and the execution it ran in. */
 function CalibrationRunItem({
   run,
   executionLink,
   targeted,
+  defaultOpen,
   triage,
 }: {
   run: CalibrationRunResponse;
   executionLink: ExecutionLink;
+  /** Whether its workflow is open until the user chooses. */
+  defaultOpen: boolean;
   /** Whether the link that opened the page pointed at this run. */
   targeted: boolean;
   triage: TriageContext;
 }) {
   const dispatch = dispatchStatusStyle(run.dispatch_status);
-  const steps = run.run_progress?.steps ?? [];
-  const executions = run.executions ?? [];
   const trigger = runTriggerLabel(run.trigger);
   return (
     <li
@@ -188,44 +320,12 @@ function CalibrationRunItem({
       {run.dispatch_status === "rejected" && run.error ? (
         <p className="text-xs text-base-content/60">Not started: {run.error}</p>
       ) : null}
-      {steps.length > 0 ? (
-        <ol className="flex flex-col gap-1">
-          {steps.map((step) => (
-            <li
-              key={step.key || step.index}
-              className="flex items-center justify-between gap-2 text-xs"
-            >
-              <span className="min-w-0 truncate">
-                {step.index}. {step.name}
-                {step.transform ? (
-                  // A filter or schedule runs no task; its recorded decision is its result.
-                  <span className="text-base-content/60">
-                    {" "}
-                    · {transformSummary(step.transform)}
-                  </span>
-                ) : null}
-              </span>
-              <span className="flex shrink-0 items-center gap-2">
-                {step.execution_id ? (
-                  <AppLink
-                    href={executionLink(run.chip_id, step.execution_id)}
-                    className="link link-hover font-mono"
-                  >
-                    {step.execution_id}
-                  </AppLink>
-                ) : null}
-                <StatusBadge status={step.status} />
-              </span>
-            </li>
-          ))}
-        </ol>
-      ) : (
-        <ExecutionLinks
-          chipId={run.chip_id}
-          executions={executions}
-          executionLink={executionLink}
-        />
-      )}
+      <RunWorkflow
+        run={run}
+        projectId={triage.projectId}
+        executionLink={executionLink}
+        defaultOpen={defaultOpen}
+      />
       <RunTriagePanel run={run} {...triage} />
     </li>
   );
@@ -377,6 +477,8 @@ export function CalibrationSessionPageContent({
   }
 
   const runs = data.runs ?? [];
+  // The linked run's workflow opens with the page, else the latest run's.
+  const openRunId = targetRunShown ? targetRunId : runs[runs.length - 1]?.run_id;
   const agents = data.agent_sessions ?? [];
   const runTotal = data.run_total ?? runs.length;
   const agentTotal = data.agent_session_total ?? agents.length;
@@ -508,6 +610,7 @@ export function CalibrationSessionPageContent({
                     run={run}
                     executionLink={executionLink}
                     targeted={run.run_id === targetRunId}
+                    defaultOpen={run.run_id === openRunId}
                     triage={{
                       projectId,
                       username,

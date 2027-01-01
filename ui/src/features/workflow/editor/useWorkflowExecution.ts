@@ -49,7 +49,7 @@ export function useWorkflowExecution({ onRunStopped }: { onRunStopped: () => voi
     },
   });
 
-  const { data: executionResponse } = useGetExecution(lastExecutionId ?? "", {
+  const { data: executionResponse } = useGetExecution(lastExecutionId ?? "", undefined, {
     query: {
       enabled: Boolean(lastExecutionId),
       refetchInterval: (query) => {

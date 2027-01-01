@@ -29,6 +29,7 @@ export interface ExecutionResponseDetail {
     start_at?: (string | null) | undefined;
     end_at?: (string | null) | undefined;
     elapsed_time?: (string | null) | undefined;
+    /** Tasks of the execution, oldest first; empty when include_tasks is false */
     task: QDashApi.Task[];
     note: Record<string, unknown>;
     tags?: string[] | undefined;

@@ -158,12 +158,15 @@ import type {
   GetArtifactMetadataParams,
   GetCalibrationCatalogParams,
   GetCalibrationSessionAuditParams,
+  GetCalibrationSessionRunParams,
   GetChipMetricsParams,
   GetCouplingMetricHistoryParams,
   GetCouplingMetricSeriesParams,
   GetCouplingTaskHistoryParams,
   GetDegradationTrendsParams,
   GetExecutionActivityParams,
+  GetExecutionGraphParams,
+  GetExecutionParams,
   GetFigureByPathParams,
   GetFileContentParams,
   GetFileImageParams,
@@ -1295,6 +1298,10 @@ const getExecutionActivity = (
  *     Project context with user and project information
  * execution_service : ExecutionService
  *     Service for execution operations
+ * include_tasks : bool
+ *     Whether to read and return the execution's task results
+ * include_run_progress : bool
+ *     Whether to read and return the progress of the execution's run
  *
  * Returns
  * -------
@@ -1304,9 +1311,11 @@ const getExecutionActivity = (
  */
 const getExecution = (
     executionId: string,
+    params?: GetExecutionParams,
  options?: SecondParameter<typeof qdashRequest<ExecutionResponseDetail>>,) => {
       return qdashRequest<ExecutionResponseDetail>(
-      {url: `/executions/${executionId}`, method: 'GET'
+      {url: `/executions/${executionId}`, method: 'GET',
+        params
     },
       options);
     }
@@ -1321,9 +1330,11 @@ const getExecution = (
  */
 const getExecutionGraph = (
     executionId: string,
+    params?: GetExecutionGraphParams,
  options?: SecondParameter<typeof qdashRequest<ExecutionGraphResponse>>,) => {
       return qdashRequest<ExecutionGraphResponse>(
-      {url: `/executions/${executionId}/graph`, method: 'GET'
+      {url: `/executions/${executionId}/graph`, method: 'GET',
+        params
     },
       options);
     }
@@ -2207,9 +2218,11 @@ const getCalibrationSession = (
 const getCalibrationSessionRun = (
     calibrationSessionId: string,
     runId: string,
+    params?: GetCalibrationSessionRunParams,
  options?: SecondParameter<typeof qdashRequest<CalibrationRunStateResponse>>,) => {
       return qdashRequest<CalibrationRunStateResponse>(
-      {url: `/calibration-sessions/${calibrationSessionId}/runs/${runId}`, method: 'GET'
+      {url: `/calibration-sessions/${calibrationSessionId}/runs/${runId}`, method: 'GET',
+        params
     },
       options);
     }
@@ -3568,7 +3581,8 @@ const listTaskInfo = (
  * List task results for cross-task investigation.
  *
  * ``step_id`` and ``call_id`` return the results of one planned call, so two
- * calls of the same task in one step can be read separately.
+ * calls of the same task in one step can be read separately. ``graph_node_id``
+ * returns exactly the results one node of the execution's graph stands for.
  * @summary List task results
  */
 const listTaskResults = (

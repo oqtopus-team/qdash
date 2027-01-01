@@ -64,6 +64,7 @@ import { TaskFigure } from "@/components/charts/TaskFigure";
 import { InvestigateWithAiButton } from "@/features/chat/InvestigateWithAiButton";
 import { CancelExecutionModal } from "@/features/execution/CancelExecutionModal";
 import { ExecutionRunSummary } from "@/features/execution/ExecutionRunSummary";
+import { taskRunActivity } from "@/features/execution/executionRunActivity";
 import { ExecutionTaskProgress } from "@/features/execution/ExecutionTaskProgress";
 import { TransformStepOutcome } from "@/features/execution/TransformStepOutcome";
 import { isTransformExecution } from "@/lib/transformStep";
@@ -257,7 +258,7 @@ export function ExecutionPageContent() {
     data: executionDetailData,
     isLoading: isDetailLoading,
     isError: isDetailError,
-  } = useBrowseExecution(selectedExecutionId || "", {
+  } = useBrowseExecution(selectedExecutionId || "", undefined, {
     refetchInterval: (query) => executionDetailPollInterval(query.state.data?.data.status),
     // Only enable polling when an execution is selected
     enabled: !!selectedExecutionId,
@@ -655,7 +656,7 @@ export function ExecutionPageContent() {
               {executionDetailData?.data && (
                 <ExecutionRunSummary
                   status={executionDetailData.data.status}
-                  tasks={executionDetailData.data.task ?? []}
+                  activity={taskRunActivity(executionDetailData.data.task ?? [])}
                   startAt={executionDetailData.data.start_at}
                   elapsedTime={executionDetailData.data.elapsed_time}
                   className="mt-3"

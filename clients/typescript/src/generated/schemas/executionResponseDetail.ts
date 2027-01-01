@@ -43,6 +43,7 @@ export interface ExecutionResponseDetail {
   start_at?: ExecutionResponseDetailStartAt;
   end_at?: ExecutionResponseDetailEndAt;
   elapsed_time?: ExecutionResponseDetailElapsedTime;
+  /** Tasks of the execution, oldest first; empty when include_tasks is false */
   task: Task[];
   note: ExecutionResponseDetailNote;
   tags?: string[];

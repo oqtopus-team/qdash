@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from unittest.mock import patch
 
 import pytest
@@ -12,8 +12,12 @@ from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_session import CalibrationSessionStatus
 from qdash.datamodel.run import RunDispatchStatus, RunFlowEndState, RunKind
 from qdash.datamodel.run_triage import RunTriageConfig, RunTriageState, RunTriageStatus
+from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
 from qdash.dbmodel.calibration.run import RunDocument
+from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
+from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
+from qdash.repository.run_ledger import NOTE_RUN_KEY
 from tests.qdash.api.routers.test_calibration_sessions import (
     CHIP,
     _create_session,
@@ -74,6 +78,45 @@ def _session_status(session_id: str) -> CalibrationSessionStatus:
     doc = CalibrationSessionDocument.find_one({"calibration_session_id": session_id}).run()
     assert doc is not None
     return doc.status
+
+
+def _run_step_execution(
+    run: RunDocument, execution_id: str, index: int, key: str, status: str, *, start: int
+) -> None:
+    """The execution of one step of ``run``, stamped with it as the worker does."""
+    ExecutionHistoryDocument.get_collection().delete_many({"execution_id": execution_id})
+    ExecutionHistoryDocument(
+        project_id=run.project_id,
+        username="owner",
+        name="coarse-then-coherence",
+        execution_id=execution_id,
+        calib_data_path="/tmp",
+        note={
+            NOTE_RUN_KEY: run.run_id,
+            "flow_run_id": run.flow_run_id,
+            "step_index": index,
+            "step_key": key,
+            **(
+                {}
+                if key == "FilterByStatus"
+                else {"segment": {"segment_id": key, "step_keys": [key]}}
+            ),
+            "pipeline": {
+                "name": "coarse-then-coherence",
+                "steps": [
+                    {"index": 1, "name": "one_qubit_check", "step_id": "one_qubit_check"},
+                    {"index": 2, "name": "FilterByStatus", "kind": "transform"},
+                    {"index": 3, "name": "coherence", "step_id": "coherence"},
+                ],
+            },
+        },
+        status=status,
+        tags=[],
+        chip_id=run.chip_id,
+        start_at=now() + timedelta(seconds=start),
+        message="",
+        system_info=SystemInfoModel(),
+    ).insert()
 
 
 class TestFlowStatus:
@@ -250,6 +293,201 @@ class TestLookup:
             403,
         }
         assert flows.calls == [["fr-scoped"]]
+
+
+class TestWorkflowOverview:
+    def test_only_the_run_itself_carries_its_planned_workflow(self, test_client, flows):
+        session_id = _create_session(test_client)
+        run = _launch(test_client, session_id, "m-plan", "fr-plan")
+        flows.states["fr-plan"] = "RUNNING"
+
+        one = _get(test_client, session_id, run.run_id).json()
+        detail = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers()).json()
+
+        overview = one["workflow_overview"]
+        steps = [step for segment in overview["segments"] for step in segment["steps"]]
+        assert run.spec is not None
+        assert [step["index"] for step in steps] == list(range(1, len(run.spec["steps"]) + 1))
+        # The row QDash created at dispatch is the first segment's.
+        assert overview["segments"][0]["execution_id"] == run.execution_id
+        assert overview["segments"][0]["status"] == "scheduled"
+        assert {s["status"] for s in overview["segments"][1:]} <= {"pending"}
+        assert "workflow_overview" not in detail["runs"][0]
+
+        flows.states["fr-plan"] = "CANCELLED"
+        ended = _get(test_client, session_id, run.run_id).json()["workflow_overview"]
+        assert {s["status"] for s in ended["segments"][1:]} <= {"skipped"}
+
+    def test_a_run_shows_nothing_of_another_run_of_its_flow_run(self, test_client, flows):
+        session_id = _create_session(test_client)
+        run = _launch(test_client, session_id, "m-shared", "fr-shared")
+        flows.states["fr-shared"] = "RUNNING"
+        other = RunDocument(
+            **{
+                **run.model_dump(exclude={"id"}),
+                "run_id": "cpr-other",
+                "idempotency_key": "m-other",
+                "idempotency_scope": "m-other",
+                "chip_id": "chip-other",
+                "execution_id": "other-1",
+            }
+        )
+        other.insert()
+        # The other run is older and further on.
+        for index, (key, status) in enumerate(
+            [
+                ("one_qubit_check", "completed"),
+                ("FilterByStatus", "completed"),
+                ("coherence", "failed"),
+            ],
+            start=1,
+        ):
+            _run_step_execution(other, f"other-{index}", index, key, status, start=index)
+        _run_step_execution(run, str(run.execution_id), 1, "one_qubit_check", "running", start=10)
+
+        body = _get(test_client, session_id, run.run_id).json()
+        others = _get(test_client, session_id, "cpr-other").json()
+
+        def states(answer: dict[str, Any]) -> list[tuple[str, str]]:
+            segments = answer["workflow_overview"]["segments"]
+            return [(s["key"], s["status"]) for segment in segments for s in segment["steps"]]
+
+        first, rest = states(body)[0], states(body)[1:]
+        assert first == ("one_qubit_check", "pending")
+        assert {status for _, status in rest} == {"pending"}
+        progress = body["run_progress"]
+        assert progress["status"] == "running"
+        assert [s.get("execution_id") for s in progress["steps"]] == [run.execution_id, None, None]
+        assert [s.get("execution_id") for s in others["run_progress"]["steps"]] == [
+            "other-1",
+            "other-2",
+            "other-3",
+        ]
+        # Its segments ended without a task recorded for any of their steps.
+        assert states(others)[0] == ("one_qubit_check", "skipped")
+        steps = others["run_progress"]["steps"]
+        assert (steps[0]["status"], steps[2]["status"]) == ("skipped", "skipped")
+
+    def test_a_run_without_a_stored_spec_has_none(self, test_client, flows):
+        session_id = _create_session(test_client)
+        run = _launch(test_client, session_id, "m-old", "fr-old-spec")
+        RunDocument.get_collection().update_one({"run_id": run.run_id}, {"$set": {"spec": None}})
+
+        response = _get(test_client, session_id, run.run_id)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["workflow_overview"] is None
+
+    def test_a_python_flows_run_shows_the_specs_its_calls_recorded(self, test_client, flows):
+        session_id = _create_session(test_client)
+        run = _launch(test_client, session_id, "m-python", "fr-python")
+        spec = run.spec
+        RunDocument.get_collection().update_one({"run_id": run.run_id}, {"$set": {"spec": None}})
+        flows.states["fr-python"] = "RUNNING"
+        executions = ExecutionHistoryDocument.get_collection()
+        for call, execution_id in enumerate((str(run.execution_id), "python-2"), start=1):
+            _run_step_execution(
+                run, execution_id, 1, "one_qubit_check", "completed", start=call * 10
+            )
+            # A Python flow writes no pipeline plan of its own.
+            executions.update_one(
+                {"execution_id": execution_id},
+                {
+                    "$set": {"note.workflow_call_id": f"call-{call}", "note.workflow_spec": spec},
+                    "$unset": {"note.pipeline": ""},
+                },
+            )
+
+        body = _get(test_client, session_id, run.run_id).json()
+
+        assert body["run_progress"] is None
+        segments = body["workflow_overview"]["segments"]
+        assert {s["call_index"] for s in segments} == {1, 2}
+        assert [s["execution_id"] for s in segments if s.get("execution_id")] == [
+            run.execution_id,
+            "python-2",
+        ]
+
+
+class TestFigures:
+    def test_figure_paths_are_read_for_one_run_only_and_on_request(self, test_client, flows):
+        session_id = _create_session(test_client)
+        run = _launch(test_client, session_id, "m-figures", "fr-figures")
+        flows.states["fr-figures"] = "RUNNING"
+        _run_step_execution(run, str(run.execution_id), 1, "one_qubit_check", "running", start=1)
+        TaskResultHistoryDocument(
+            project_id=run.project_id,
+            username="owner",
+            task_id="t-1",
+            name="CheckRabi",
+            qid="0",
+            upstream_id="",
+            status="completed",
+            message="",
+            input_parameters={},
+            output_parameters={},
+            output_parameter_names=[],
+            note={},
+            figure_path=["rabi.png"],
+            start_at=now(),
+            end_at=now(),
+            elapsed_time=None,
+            task_type="qubit",
+            system_info=SystemInfoModel(),
+            execution_id=str(run.execution_id),
+            tags=[],
+            chip_id=run.chip_id,
+            invocation={"step_id": "one_qubit_check", "call_id": "CheckRabi"},
+        ).insert()
+
+        def first_step(answer: dict[str, Any]) -> tuple[Any, Any]:
+            step = answer["run_progress"]["steps"][0]
+            return step["figure_paths"], step["task_completed"]
+
+        path = f"/calibration-sessions/{session_id}/runs/{run.run_id}"
+        without = test_client.get(f"{path}?include_figures=false", headers=_headers()).json()
+        detail = test_client.get(f"/calibration-sessions/{session_id}", headers=_headers()).json()
+
+        assert first_step(_get(test_client, session_id, run.run_id).json()) == (["rabi.png"], 1)
+        assert first_step(without) == ([], 1)
+        assert first_step(detail["runs"][0]) == ([], 1)
+
+
+class TestSessionListing:
+    def test_only_a_run_with_progress_to_show_has_its_task_results_read(
+        self, test_client, flows, monkeypatch
+    ):
+        session_id = _create_session(test_client)
+        run = _launch(test_client, session_id, "m-listed", "fr-listed")
+        flows.states["fr-listed"] = "RUNNING"
+        _run_step_execution(run, str(run.execution_id), 1, "one_qubit_check", "running", start=1)
+        queries: list[Any] = []
+        find = TaskResultHistoryDocument.find
+
+        def counting_find(*args: Any, **kwargs: Any) -> Any:
+            queries.append(args[0])
+            return find(*args, **kwargs)
+
+        monkeypatch.setattr(TaskResultHistoryDocument, "find", counting_find)
+
+        def listed() -> dict[str, Any]:
+            path = f"/calibration-sessions/{session_id}"
+            [answer] = test_client.get(path, headers=_headers()).json()["runs"]
+            return answer
+
+        assert listed()["run_progress"] is not None
+        assert len(queries) == 1
+
+        # A Python flow records no pipeline, so there are no steps to count tasks for.
+        ExecutionHistoryDocument.get_collection().update_one(
+            {"execution_id": run.execution_id}, {"$unset": {"note.pipeline": ""}}
+        )
+        queries.clear()
+        answer = listed()
+
+        assert queries == []
+        assert answer["run_progress"] is None
+        assert [e["execution_id"] for e in answer["executions"]] == [run.execution_id]
 
 
 class TestTriageReport:

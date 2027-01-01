@@ -14,6 +14,16 @@ class RunStepProgress(UniversalBaseModel):
     Every step the run reaches, calibration or transform, has its own execution.
     """
 
+    task_total: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Tasks recorded so far, one per call and target
+    """
+
+    task_completed: typing.Optional[int] = None
+    task_failed: typing.Optional[int] = None
+    task_running: typing.Optional[int] = None
+    task_skipped: typing.Optional[int] = None
+    task_cancelled: typing.Optional[int] = None
     index: int = pydantic.Field()
     """
     1-based position in the calibration spec
@@ -43,7 +53,7 @@ class RunStepProgress(UniversalBaseModel):
 
     status: str = pydantic.Field()
     """
-    The execution status; "pending" before the step starts while the run may still reach it; "skipped" when the run ended without reaching it; "not_recorded" for a transform of a run recorded before transform steps had executions
+    The step's own status, from its tasks: "pending" before the first one; "running" (or "cancelling") until the execution that runs it ends; then "failed" if any task failed, "cancelled", "completed", or "skipped" when it ran no task. "not_recorded" for a transform of a run recorded before transform steps had executions
     """
 
     transform: typing.Optional[TransformStepRecord] = pydantic.Field(default=None)
@@ -51,12 +61,14 @@ class RunStepProgress(UniversalBaseModel):
     A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms
     """
 
-    task_total: typing.Optional[int] = None
-    task_finished: typing.Optional[int] = None
-    task_failed: typing.Optional[int] = None
+    task_finished: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Tasks that completed, failed, were cancelled, or were skipped
+    """
+
     figure_paths: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
     """
-    Figures of the step's finished tasks, in task order
+    Figures of the step's completed and failed tasks, in task order; empty when the request leaves figures out
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

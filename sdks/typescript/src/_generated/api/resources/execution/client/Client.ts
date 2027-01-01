@@ -953,6 +953,10 @@ export class ExecutionClient {
      *     Project context with user and project information
      * execution_service : ExecutionService
      *     Service for execution operations
+     * include_tasks : bool
+     *     Whether to read and return the execution's task results
+     * include_run_progress : bool
+     *     Whether to read and return the progress of the execution's run
      *
      * Returns
      * -------
@@ -982,7 +986,15 @@ export class ExecutionClient {
         request: QDashApi.GetExecutionRequest,
         requestOptions?: ExecutionClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ExecutionResponseDetail>> {
-        const { execution_id: executionId } = request;
+        const {
+            execution_id: executionId,
+            include_tasks: includeTasks,
+            include_run_progress: includeRunProgress,
+        } = request;
+        const _queryParams: Record<string, unknown> = {
+            include_tasks: includeTasks,
+            include_run_progress: includeRunProgress,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -998,7 +1010,11 @@ export class ExecutionClient {
             ),
             method: "GET",
             headers: _headers,
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,
@@ -1056,7 +1072,10 @@ export class ExecutionClient {
         request: QDashApi.GetExecutionGraphRequest,
         requestOptions?: ExecutionClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ExecutionGraphResponse>> {
-        const { execution_id: executionId } = request;
+        const { execution_id: executionId, include_qids: includeQids } = request;
+        const _queryParams: Record<string, unknown> = {
+            include_qids: includeQids,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -1072,7 +1091,11 @@ export class ExecutionClient {
             ),
             method: "GET",
             headers: _headers,
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,
