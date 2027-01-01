@@ -149,6 +149,32 @@ function usageScope({ projectId, since, until }: AdminWindow) {
   return { project_id: projectId === "all" ? undefined : projectId, since, until };
 }
 
+interface ComparisonParams {
+  baselineVersion?: string;
+  mcpVersion?: string;
+  tool?: string;
+  source?: string;
+}
+
+/** The versions to compare, or `undefined` when no baseline is given. */
+function comparedVersions({ baselineVersion: baseline, mcpVersion: current, tool, source }: ComparisonParams) {
+  if (baseline === undefined) return undefined;
+  if (
+    !baseline.trim() ||
+    !current?.trim() ||
+    baseline.trim() === current.trim() ||
+    baseline !== baseline.trim() ||
+    current !== current.trim() ||
+    !tool?.trim() ||
+    tool !== tool.trim() ||
+    (source !== "mcp" && source !== "code_mode")
+  )
+    throw new Error(
+      "Compare two distinct versions with mcpVersion, baselineVersion, tool and source (mcp or code_mode).",
+    );
+  return { baseline, current };
+}
+
 async function adminRead<T>(read: () => Promise<T>): Promise<T> {
   try {
     return await read();
@@ -161,29 +187,105 @@ async function adminRead<T>(read: () => Promise<T>): Promise<T> {
 const adminGuidance =
   "For system administrators only (403 otherwise). Choose a project ID or explicitly request all projects combined. Client calls (mcp) include the outer call of code_mode scripts. Count them separately when measuring round trips.";
 
+function compareTotals(before: QDashApi.McpUsageTotals, after: QDashApi.McpUsageTotals) {
+  const rateChange = (x: number, y: number, n = before.call_count, m = after.call_count) =>
+    n && m ? 100 * (y / m - x / n) : null;
+  const percentChange = (x: number | null, y: number | null) => (x && y !== null ? 100 * ((y - x) / x) : null);
+  return {
+    errorsPp: rateChange(before.error_count, after.error_count),
+    truncatedPp: rateChange(
+      before.truncated_count,
+      after.truncated_count,
+      before.truncation_known_count,
+      after.truncation_known_count,
+    ),
+    oversizedPp: rateChange(before.oversized_count, after.oversized_count),
+    retriesPp: rateChange(before.retry_count, after.retry_count),
+    meanBytesPercent: percentChange(before.avg_response_bytes, after.avg_response_bytes),
+    meanMsPercent: percentChange(before.avg_duration_ms, after.avg_duration_ms),
+  };
+}
+
 function registerAdminUsageTools(pi: Pick<ExtensionAPI, "registerTool">): void {
   pi.registerTool({
     name: ADMIN_SUMMARY,
     label: "QDash Admin MCP Usage Summary",
     description:
-      "Rank MCP tools by errors, truncation, oversized responses, calls or response size. An explicit since overrides days. " +
+      "Rank MCP tools by errors, truncation, oversized responses, calls or response size. An explicit since overrides days. Compare mcpVersion against baselineVersion for one tool and source. " +
       adminGuidance,
     annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false },
-    parameters: Type.Object({ ...connectionParams, ...summaryFilters, ...adminWindow }),
+    parameters: Type.Object({
+      ...connectionParams,
+      ...summaryFilters,
+      ...adminWindow,
+      baselineVersion: Type.Optional(
+        Type.String({
+          minLength: 1,
+          maxLength: 64,
+          description:
+            "Compare totals against this earlier version. Requires a distinct mcpVersion, tool and source (mcp or code_mode). Both versions use the same window, ending at the last complete UTC hour by default.",
+        }),
+      ),
+    }),
     async execute(_id, params) {
       const scope = usageScope(params);
+      const comparison = comparedVersions(params);
       const client = await makeClient(params);
-      const summary = await adminRead(() =>
-        client.getAdminMcpUsageSummary({
-          ...scope,
-          days: params.days,
-          source: params.source,
-          tool: params.tool,
-          mcp_version: params.mcpVersion,
-          sort_by: params.sortBy,
-          limit: params.limit,
-        }),
-      );
+      const request = {
+        ...scope,
+        days: params.days,
+        source: params.source,
+        tool: params.tool,
+        mcp_version: params.mcpVersion,
+        sort_by: params.sortBy,
+        limit: params.limit,
+      };
+      if (comparison) {
+        const { baseline, current } = comparison;
+        // The API rounds the end up to an hour and clips it to server time. An open
+        // hour would have different end times on the two reads.
+        const hour = new Date();
+        hour.setUTCMinutes(0, 0, 0);
+        const until = params.until ?? hour.toISOString();
+        const read = (version: string) =>
+          adminRead(() =>
+            client.getAdminMcpUsageSummary({
+              ...request,
+              until,
+              mcp_version: version,
+              limit: 1,
+            }),
+          );
+        const before = await read(baseline);
+        const after = await read(current);
+        if (
+          before.window_start !== after.window_start ||
+          before.window_end !== after.window_end ||
+          before.oversized_threshold_bytes !== after.oversized_threshold_bytes
+        )
+          throw new Error(
+            "Cannot compare different usage windows or response size thresholds. Use completed UTC hours.",
+          );
+        const delta = compareTotals(before.totals, after.totals);
+        const change = (value: number | null, unit = " pp") =>
+          value === null ? "n/a" : `${value > 0 ? "+" : ""}${value.toFixed(2)}${unit}`;
+        const lines = [
+          `Project: ${scope.project_id ?? "all projects combined"} | Source: ${params.source} | Tool: ${params.tool}`,
+          `MCP usage from ${before.window_start} to ${before.window_end}`,
+          `Baseline ${baseline}: ${before.totals.call_count} calls`,
+          ...countLines(before.totals, before.oversized_threshold_bytes),
+          `Current ${current}: ${after.totals.call_count} calls`,
+          ...countLines(after.totals, after.oversized_threshold_bytes),
+          `Current minus baseline: errors ${change(delta.errorsPp)}, truncated ${change(delta.truncatedPp)}, oversized ${change(delta.oversizedPp)}, retries ${change(delta.retriesPp)}`,
+          `Relative change: mean bytes ${change(delta.meanBytesPercent, "%")}, mean ms ${change(delta.meanMsPercent, "%")}`,
+        ];
+        return toTextToolResult(
+          lines.join("\n"),
+          { baselineVersion: baseline, mcpVersion: current, before, after, delta },
+          { tool: ADMIN_SUMMARY },
+        );
+      }
+      const summary = await adminRead(() => client.getAdminMcpUsageSummary(request));
       const title = `Project: ${scope.project_id ?? "all projects combined"} | Source: ${params.source ?? "all"}`;
       return toTextToolResult([title, ...mcpUsageLines(summary, params.sortBy)].join("\n"), summary, {
         tool: ADMIN_SUMMARY,

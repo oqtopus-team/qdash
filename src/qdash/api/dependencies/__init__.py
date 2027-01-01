@@ -67,6 +67,7 @@ from qdash.api.dependencies.metrics import (
     get_metric_script_service,
     get_metrics_service,
 )
+from qdash.api.dependencies.plugin_hooks import get_plugin_hook_service
 from qdash.api.dependencies.project import (
     get_project_import_service,
     get_project_service,
@@ -171,6 +172,7 @@ __all__ = [
     "get_metrics_service",
     "get_notification_service",
     "get_parameter_version_repository",
+    "get_plugin_hook_service",
     "get_project_import_service",
     "get_project_repository",
     "get_project_service",

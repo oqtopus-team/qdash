@@ -391,6 +391,7 @@ from .list_metric_scripts_response import ListMetricScriptsResponse
 from .list_mux_response import ListMuxResponse
 from .list_notifications_response import ListNotificationsResponse
 from .list_plugin_agent_tools_response import ListPluginAgentToolsResponse
+from .list_plugin_hooks_response import ListPluginHooksResponse
 from .list_plugins_response import ListPluginsResponse
 from .list_qubits_response import ListQubitsResponse
 from .list_source_roots_response import ListSourceRootsResponse
@@ -514,6 +515,7 @@ from .parameter_version_response import ParameterVersionResponse
 from .parameter_version_response_value import ParameterVersionResponseValue
 from .password_reset_response import PasswordResetResponse
 from .plugin_agent_tool_info import PluginAgentToolInfo
+from .plugin_hook_setting import PluginHookSetting
 from .plugin_info import PluginInfo
 from .plugin_info_compatibility_status import PluginInfoCompatibilityStatus
 from .plugin_info_status import PluginInfoStatus
@@ -1115,6 +1117,7 @@ __all__ = [
     "ListMuxResponse",
     "ListNotificationsResponse",
     "ListPluginAgentToolsResponse",
+    "ListPluginHooksResponse",
     "ListPluginsResponse",
     "ListQubitsResponse",
     "ListSourceRootsResponse",
@@ -1226,6 +1229,7 @@ __all__ = [
     "ParameterVersionResponseValue",
     "PasswordResetResponse",
     "PluginAgentToolInfo",
+    "PluginHookSetting",
     "PluginInfo",
     "PluginInfoCompatibilityStatus",
     "PluginInfoStatus",

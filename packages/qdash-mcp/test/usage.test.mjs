@@ -1,3 +1,4 @@
+import { QDASH_MCP_VERSION } from "../src/version.ts";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -182,7 +183,7 @@ test("a session's calls are reported together as its caller, when the server clo
     assert.equal(report.authorization, `Bearer ${TOKEN}`);
     assert.equal(report.project, "p-a");
     const { events, ...source } = report.body;
-    assert.deepEqual(source, { mcp_version: "dev", client_name: "remote-client" });
+    assert.deepEqual(source, { mcp_version: QDASH_MCP_VERSION, client_name: "remote-client" });
     for (const event of events) {
       assert.ok(Number.isInteger(event.duration_ms) && Number.isInteger(event.response_bytes));
     }

@@ -1,3 +1,4 @@
+import { QDASH_MCP_VERSION } from "../src/version.ts";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { once } from "node:events";
@@ -130,7 +131,7 @@ test("parseServeArgs refuses bad options and addresses without repeating a value
 test("--version and version print the version alone; serve without QDASH_BASE_URL exits 2", () => {
   for (const argument of ["--version", "version"]) {
     const result = runCli([argument]);
-    assert.deepEqual([result.status, result.stdout], [0, "dev\n"]);
+    assert.deepEqual([result.status, result.stdout], [0, `${QDASH_MCP_VERSION}\n`]);
   }
   const refused = runCli(["serve"]);
   assert.equal(refused.status, 2);
@@ -256,4 +257,10 @@ test("a port in use ends the process with status 1", async () => {
   } finally {
     taken.close();
   }
+});
+
+test("source images use the build revision and ignore malformed overrides", () => {
+  const version = (revision) => runCli(["--version"], { QDASH_BUILD_REVISION: revision }).stdout;
+  assert.equal(version("a1234567".repeat(5)), "0.0.0+ga1234567\n");
+  assert.equal(version("release-candidate"), "dev\n");
 });

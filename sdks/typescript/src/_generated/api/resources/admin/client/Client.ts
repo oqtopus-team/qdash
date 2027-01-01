@@ -1365,4 +1365,243 @@ export class AdminClient {
 
         return handleNonStatusCodeError(_response.error, _response.rawResponse, "GET", "/admin/mcp-usage/timeseries");
     }
+
+    /**
+     * List the event hooks of the enabled plugins with their runtime delivery settings.
+     *
+     * @param {AdminClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.ForbiddenError}
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.admin.listAdminPluginHooks()
+     */
+    public listAdminPluginHooks(
+        requestOptions?: AdminClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ListPluginHooksResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__listAdminPluginHooks(requestOptions));
+    }
+
+    private async __listAdminPluginHooks(
+        requestOptions?: AdminClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ListPluginHooksResponse>> {
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                "admin/plugins/hooks",
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.ListPluginHooksResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 403:
+                    throw new QDashApi.ForbiddenError(_response.error.body as QDashApi.Detail, _response.rawResponse);
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(_response.error, _response.rawResponse, "GET", "/admin/plugins/hooks");
+    }
+
+    /**
+     * Replace the hook's runtime delivery settings; an omitted optional field is cleared.
+     *
+     * This API process applies them at once, and other processes within a few seconds. They only
+     * narrow what the hook receives: credentials and the plugin's own event filter stay in its
+     * deployment configuration.
+     *
+     * @param {QDashApi.UpdatePluginHookRequest} request
+     * @param {AdminClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.BadRequestError}
+     * @throws {@link QDashApi.ForbiddenError}
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.admin.updateAdminPluginHook({
+     *         plugin_id: "plugin_id",
+     *         hook_name: "hook_name",
+     *         enabled: true
+     *     })
+     */
+    public updateAdminPluginHook(
+        request: QDashApi.UpdatePluginHookRequest,
+        requestOptions?: AdminClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.PluginHookSetting> {
+        return core.HttpResponsePromise.fromPromise(this.__updateAdminPluginHook(request, requestOptions));
+    }
+
+    private async __updateAdminPluginHook(
+        request: QDashApi.UpdatePluginHookRequest,
+        requestOptions?: AdminClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.PluginHookSetting>> {
+        const { plugin_id: pluginId, hook_name: hookName, ..._body } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `admin/plugins/${core.url.encodePathParam(pluginId, errors.ApiError)}/hooks/${core.url.encodePathParam(hookName, errors.ApiError)}`,
+            ),
+            method: "PUT",
+            headers: _headers,
+            contentType: "application/json",
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            requestType: "json",
+            body: mergeAdditionalBodyParameters(_body, requestOptions?.additionalBodyParameters),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.PluginHookSetting, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 400:
+                    throw new QDashApi.BadRequestError(_response.error.body as unknown, _response.rawResponse);
+                case 403:
+                    throw new QDashApi.ForbiddenError(_response.error.body as QDashApi.Detail, _response.rawResponse);
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "PUT",
+            "/admin/plugins/{plugin_id}/hooks/{hook_name}",
+        );
+    }
+
+    /**
+     * Remove the hook's runtime override, if any, and return its default settings.
+     *
+     * @param {QDashApi.ResetAdminPluginHookRequest} request
+     * @param {AdminClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.ForbiddenError}
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.admin.resetAdminPluginHook({
+     *         plugin_id: "plugin_id",
+     *         hook_name: "hook_name"
+     *     })
+     */
+    public resetAdminPluginHook(
+        request: QDashApi.ResetAdminPluginHookRequest,
+        requestOptions?: AdminClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.PluginHookSetting> {
+        return core.HttpResponsePromise.fromPromise(this.__resetAdminPluginHook(request, requestOptions));
+    }
+
+    private async __resetAdminPluginHook(
+        request: QDashApi.ResetAdminPluginHookRequest,
+        requestOptions?: AdminClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.PluginHookSetting>> {
+        const { plugin_id: pluginId, hook_name: hookName } = request;
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `admin/plugins/${core.url.encodePathParam(pluginId, errors.ApiError)}/hooks/${core.url.encodePathParam(hookName, errors.ApiError)}`,
+            ),
+            method: "DELETE",
+            headers: _headers,
+            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.PluginHookSetting, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 403:
+                    throw new QDashApi.ForbiddenError(_response.error.body as QDashApi.Detail, _response.rawResponse);
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "DELETE",
+            "/admin/plugins/{plugin_id}/hooks/{hook_name}",
+        );
+    }
 }

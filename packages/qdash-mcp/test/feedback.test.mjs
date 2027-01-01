@@ -1,3 +1,4 @@
+import { QDASH_MCP_VERSION } from "../src/version.ts";
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { after, before, beforeEach, test } from "node:test";
@@ -205,7 +206,7 @@ for (const enableWrites of [true, false]) {
         {
           ...REPORT,
           client_name: "test-client/1.2",
-          mcp_version: "dev",
+          mcp_version: QDASH_MCP_VERSION,
           environment: "qdash-mcp",
           approved_by_user: false,
         },

@@ -66,6 +66,7 @@ from qdash.dbmodel.workspace.forum import (
 from qdash.dbmodel.workspace.mcp_usage import McpToolUsageBucketDocument
 from qdash.dbmodel.workspace.metric_script import MetricScriptDocument
 from qdash.dbmodel.workspace.notification import NotificationDocument
+from qdash.dbmodel.workspace.plugin_hook_setting import PluginHookSettingDocument
 from qdash.dbmodel.workspace.tag import TagDocument
 
 
@@ -118,6 +119,7 @@ def document_models() -> list[Any]:
         EvaluationDocument,
         EvaluationAssetDocument,
         NotificationDocument,
+        PluginHookSettingDocument,
         CryostatDocument,
         DashboardDocument,
         MetricScriptDocument,

@@ -1638,6 +1638,218 @@
         }
       }
     },
+    "/admin/plugins/hooks": {
+      "get": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "List plugin hook delivery settings",
+        "description": "List the event hooks of the enabled plugins with their runtime delivery settings.",
+        "operationId": "listAdminPluginHooks",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ListPluginHooksResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found"
+          },
+          "403": {
+            "description": "The user is not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/admin/plugins/{plugin_id}/hooks/{hook_name}": {
+      "put": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Set the delivery settings of a plugin hook",
+        "description": "Replace the hook's runtime delivery settings; an omitted optional field is cleared.\n\nThis API process applies them at once, and other processes within a few seconds. They only\nnarrow what the hook receives: credentials and the plugin's own event filter stay in its\ndeployment configuration.",
+        "operationId": "updateAdminPluginHook",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "plugin_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Plugin Id"
+            }
+          },
+          {
+            "name": "hook_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Hook Name"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePluginHookRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginHookSetting"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No enabled plugin declares the hook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "events names an event the hook does not receive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The user is not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin"
+        ],
+        "summary": "Reset the delivery settings of a plugin hook",
+        "description": "Remove the hook's runtime override, if any, and return its default settings.",
+        "operationId": "resetAdminPluginHook",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "plugin_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Plugin Id"
+            }
+          },
+          {
+            "name": "hook_name",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Hook Name"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginHookSetting"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No enabled plugin declares the hook",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "The user is not an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/projects": {
       "get": {
         "tags": [
@@ -42948,6 +43160,23 @@
         "title": "ListPluginAgentToolsResponse",
         "description": "The agent tools of the enabled plugins, in plugin ID order."
       },
+      "ListPluginHooksResponse": {
+        "properties": {
+          "hooks": {
+            "items": {
+              "$ref": "#/components/schemas/PluginHookSetting"
+            },
+            "type": "array",
+            "title": "Hooks"
+          }
+        },
+        "type": "object",
+        "required": [
+          "hooks"
+        ],
+        "title": "ListPluginHooksResponse",
+        "description": "The event hooks of the enabled plugins, in plugin ID and hook name order."
+      },
       "ListPluginsResponse": {
         "properties": {
           "installed_sdk_api_version": {
@@ -47676,6 +47905,122 @@
         ],
         "title": "PluginAgentToolInfo",
         "description": "An agent tool an enabled plugin contributes."
+      },
+      "PluginHookSetting": {
+        "properties": {
+          "plugin_id": {
+            "type": "string",
+            "title": "Plugin Id",
+            "description": "ID of the plugin that declares the hook"
+          },
+          "plugin_name": {
+            "type": "string",
+            "title": "Plugin Name"
+          },
+          "hook_name": {
+            "type": "string",
+            "title": "Hook Name",
+            "description": "Hook name, unique within the plugin"
+          },
+          "subscribed_events": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Subscribed Events",
+            "description": "Event types the hook declares; every event type QDash emits when it subscribes to all"
+          },
+          "subscribes_to_all": {
+            "type": "boolean",
+            "title": "Subscribes To All",
+            "description": "Whether the hook receives every event type"
+          },
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "Whether events are delivered at all; true by default"
+          },
+          "muted_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muted Until",
+            "description": "When a temporary mute ends, possibly in the past; null when none was set"
+          },
+          "is_muted": {
+            "type": "boolean",
+            "title": "Is Muted",
+            "description": "Whether muted_until is still in the future"
+          },
+          "events": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Events",
+            "description": "Only event types delivered; null leaves the choice to the plugin"
+          },
+          "is_overridden": {
+            "type": "boolean",
+            "title": "Is Overridden",
+            "description": "Whether a runtime override is stored"
+          },
+          "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated At",
+            "description": "When the override last changed"
+          },
+          "updated_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Updated By",
+            "description": "Username of who last changed the override"
+          }
+        },
+        "type": "object",
+        "required": [
+          "plugin_id",
+          "plugin_name",
+          "hook_name",
+          "subscribed_events",
+          "subscribes_to_all",
+          "enabled",
+          "muted_until",
+          "is_muted",
+          "events",
+          "is_overridden",
+          "updated_at",
+          "updated_by"
+        ],
+        "title": "PluginHookSetting",
+        "description": "An event hook of an enabled plugin and the runtime settings that filter its events."
       },
       "PluginInfo": {
         "properties": {
@@ -56456,6 +56801,49 @@
         "type": "object",
         "title": "UpdateChipRequest",
         "description": "Body for updating chip metadata. All fields optional; an unknown field is rejected."
+      },
+      "UpdatePluginHookRequest": {
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "title": "Enabled",
+            "description": "False stops every delivery to the hook"
+          },
+          "muted_until": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Muted Until",
+            "description": "Deliver nothing before this time, given with a UTC offset; null unmutes"
+          },
+          "events": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Events",
+            "description": "Deliver only these event types, which the hook must subscribe to; an empty list delivers none, and null leaves the choice to the plugin"
+          }
+        },
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "title": "UpdatePluginHookRequest",
+        "description": "The complete new settings of a hook; an omitted optional field is cleared."
       },
       "UpdateScheduleRequest": {
         "properties": {

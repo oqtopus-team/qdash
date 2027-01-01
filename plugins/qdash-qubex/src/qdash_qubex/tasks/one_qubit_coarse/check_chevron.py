@@ -261,14 +261,12 @@ class CheckChevron(QubexTask):
         )
 
         resonator_label = self.get_resonator_label(backend, qid)
-        with (
-            self.session_overrides(backend, readout_amplitude={label: readout_amplitude}),
-            self._modified_qubit_readout_frequencies(
-                exp,
-                qubit_label=label,
-                resonator_label=resonator_label,
-                frequency_overrides={label: control_frequency, resonator_label: readout_frequency},
-            ),
+        # Override only the logical frequencies: reconfiguring the readout port's LO/CNCO
+        # would change the readout phase of every qubit in the same MUX.
+        with self.session_overrides(
+            backend,
+            readout_amplitude={label: readout_amplitude},
+            frequencies={label: control_frequency, resonator_label: readout_frequency},
         ):
             result = estimate_qubit_frequency_from_chevron(
                 exp=exp,
