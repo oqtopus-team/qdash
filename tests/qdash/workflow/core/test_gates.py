@@ -31,6 +31,9 @@ SPECS = {
     "Free": TaskSpec("Free", writes=("free",)),
     "Amp": TaskSpec("Amp", reads=("freq",), writes=("amp",)),
     "CR": TaskSpec("CR", writes=("cr",)),
+    # Refines the frequency the amplitude was measured at, so the amplitude is out of date.
+    "Refine": TaskSpec("Refine", reads=("amp", "freq"), writes=("freq",)),
+    "Echo": TaskSpec("Echo", reads=("amp",), writes=("t2",)),
 }
 QUBITS = ("0", "1", "2", "3")
 
@@ -678,3 +681,45 @@ def test_deciding_gates_takes_work_in_proportion_to_what_they_read() -> None:
     assert engine.counts()["succeeded"] == 2 * n
     # One decision each: no gate was looked at again when another qubit ended.
     assert len(engine.events.of_kind("gate")) == n
+
+
+def test_an_unfinished_op_says_what_holds_it() -> None:
+    builder = PlanBuilder("held")
+    step(builder, "amp", "Amp", ["0", "1"])
+    step(builder, "refine", "Refine", ["0"])
+    step(builder, "echo", "Echo", ["0"])
+    step(builder, "last", "Echo", ["1"])
+    step(builder, "free", "Free", ["2"])
+    status_filter(builder, "good", "echo", "Echo")
+    step(builder, "after", "T1", ["0"])
+    run = Run(builder.build(SPECS))
+    engine = run.engine
+    engine.tracker.quarantined.add("drive:1")
+
+    assert run.start() == {"amp:Amp@0", "free:Free@2"}
+    assert engine.unfinished_reason("free:Free@2") == "left running when execution stopped"
+    assert engine.unfinished_reason("echo:Echo@0") == "waiting for unfinished: amp:Amp@0"
+    run.end("free:Free@2")
+    run.end("amp:Amp@0")
+    run.start()
+    run.end("refine:Refine@0")
+
+    # Nothing is on the hardware and nothing can start: the run is over, but not done.
+    assert run.start() == set() and not engine.is_done
+    assert engine.unfinished_reason("echo:Echo@0") == (
+        "input parameter invalidated: amp@0 (by refine:Refine@0)"
+    )
+    assert engine.unfinished_reason("after:T1@0") == "filter undecided: good@0"
+    assert engine.unfinished_reason("amp:Amp@1") == "resource quarantined: drive:1"
+    assert engine.unfinished_reason("last:Echo@1") == (
+        "resource quarantined: drive:1; waiting for unfinished: amp:Amp@1"
+    )
+    assert engine.unfinished_reason("free:Free@2") == ""
+
+
+def test_an_op_held_by_nothing_it_names_says_how_it_was_left() -> None:
+    builder = PlanBuilder("idle")
+    step(builder, "free", "Free", ["0"])
+    run = Run(builder.build(SPECS))
+
+    assert run.engine.unfinished_reason("free:Free@0") == "left ready when execution stopped"

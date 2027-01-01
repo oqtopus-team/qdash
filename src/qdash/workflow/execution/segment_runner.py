@@ -17,6 +17,8 @@ each barrier segment, and before a segment split off to be planned on what the o
 left (``boundary="planning"``), it plans every later step again on what the run knows now: the
 candidates its filters kept and what ``replan`` adds to the :class:`PlanningContext`. So a
 two-qubit step whose planner picks its couplings picks them among the qubits that survived.
+After a segment that left an op unrun or a qubit undecided, nothing is planned again and no
+later segment runs: what that op or filter would have said is unknown, not a failure.
 The plan each step ran with is recorded in its execution's note under ``target_plan``. Such a
 split changes only when targets are chosen: an op whose input a failed op of the segment
 before it should have written is skipped all the same.
@@ -39,6 +41,7 @@ from qdash.datamodel.step_record import NOTE_FILTER_RESULTS
 from qdash.plugin_sdk import TargetPlan
 from qdash.workflow.core import OpOutcome
 from qdash.workflow.core.operation import check_limit
+from qdash.workflow.core.scheduler import TERMINAL
 from qdash.workflow.execution.freshness import UnconfirmedWorkerError
 from qdash.workflow.planning.graph import (
     BarrierSegment,
@@ -229,14 +232,15 @@ def _prior_outcomes(
     barrier_outcomes: Callable[[CalibrationPlan], Mapping[str, OpOutcome]] | None,
 ) -> dict[str, OpOutcome]:
     """How the ops ``plan``'s filters read from earlier segments ended, and what they
-    measured: those of ``outcomes``, and of the steps barrier segments ran."""
+    measured: those of ``outcomes``, and of the steps barrier segments ran. An op that never
+    ended has no outcome: it did not fail."""
     reads = frozenset(plan.external_reads)
     if not reads:
         return {}
     found = dict(barrier_outcomes(plan)) if barrier_outcomes is not None else {}
     for outcome in outcomes:
         for op in outcome.summary.op_results if outcome.summary is not None else ():
-            if op.op_id in reads:
+            if op.op_id in reads and op.status in TERMINAL:
                 succeeded = op.status == "succeeded"
                 found[op.op_id] = OpOutcome(
                     "succeeded" if succeeded else "failed", outputs=op.output
@@ -377,8 +381,9 @@ def run_spec(
         UnconfirmedWorkerError: As :func:`run_segments` raises it.
         ValueError: Before anything runs, as :func:`run_segments` refuses its segments or
             as lowering and planning refuse the spec; or later, when planning again is.
-        RuntimeError: Planning again changed which segments the spec runs, or workers of
-            an interrupted run are still finishing.
+        RuntimeError: Planning again changed which segments the spec runs, a segment with
+            more after it did not finish (see ``RunSummary.finished``), or workers of an
+            interrupted run are still finishing.
     """
     given = dict(step_targets or {})
     assigned: dict[str, TargetPlan] = {}
@@ -432,6 +437,8 @@ def run_spec(
     index = 0
     while index < len(segments):
         segment = segments[index]
+        if outcomes:
+            _check_finished(outcomes[-1], segment)
         if isinstance(segment, CalibrationSegment) and segment.boundary == "planning":
             segments, plans = plan_again()
             segment = segments[index]
@@ -450,13 +457,13 @@ def run_spec(
                 outcome = _run_calibration(
                     segment, session, record, plan_digest, prior, failed_inputs
                 )
-                if outcome.summary is not None:
-                    failed_inputs = _failed_inputs(segment.plan, outcome.summary, failed_inputs)
                 ran.update(outcome.step_ids)
-                if outcome.filter_results:
-                    # Each filter decided on what the ones before it kept.
-                    last = list(outcome.filter_results.values())[-1]
-                    current = replace(current, candidate_qids=frozenset(last.eligible_qids))
+                if (summary := outcome.summary) is not None:
+                    failed_inputs = _failed_inputs(segment.plan, summary, failed_inputs)
+                    if summary.filter_results and summary.finished:
+                        # Each filter decided on what the ones before it kept.
+                        last = list(summary.filter_results.values())[-1]
+                        current = replace(current, candidate_qids=frozenset(last.eligible_qids))
                 _completed(outcomes, segment, outcome, on_segment_complete)
         else:
             outcome = _run_barrier(segment, session, barrier_runner)
@@ -475,6 +482,19 @@ def run_spec(
             _completed(outcomes, segment, outcome, on_segment_complete)
         index += 1
     return SpecRunResult(tuple(outcomes), target_plans=dict(committed))
+
+
+def _check_finished(before: SegmentOutcome, segment: ExecutionSegment) -> None:
+    """Refuse to go on to ``segment`` from a segment that left ops or filters open. Ops that
+    failed are no reason to."""
+    if before.summary is None or before.summary.finished:
+        return
+    nodes = (segment.node,) if isinstance(segment, BarrierSegment) else segment.steps
+    steps = ", ".join(repr(node.key) for node in nodes)
+    raise RuntimeError(
+        f"{before.segment_id} did not finish, so step {steps} cannot run: "
+        f"{before.summary.left_open()}"
+    )
 
 
 def _check_same_segments(

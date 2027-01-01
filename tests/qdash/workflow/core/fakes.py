@@ -289,6 +289,44 @@ class CheckCR(FakeTask):
         return self.accept(outputs={"cr_amplitude": run_result.raw_result, "control_shift": 0.5})
 
 
+class RefineFreq(CheckFreq):
+    """Reads the amplitude, then moves the frequency it was calibrated at on ``QUBITS``: the
+    amplitude stored there is out of date from then on, as a Ramsey does to a half-pi pulse.
+    On any other qubit it publishes nothing."""
+
+    name = "RefineFreq"
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {
+        **CheckFreq.input_spec,
+        "amplitude": InputParameterSpec.database_or_default(default=0.5),
+    }
+    QUBITS: ClassVar[set[str]] = set()
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        if qid not in self.QUBITS:
+            return self.accept(outputs={})
+        return self.accept(outputs={FREQ: run_result.raw_result + 0.25})
+
+
+class Echo(CheckFreq):
+    """Reads the amplitude; its fit fails on ``FAILS``."""
+
+    name = "Echo"
+    input_spec = RefineFreq.input_spec
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {"t2_echo": OutputParameterSpec()}
+    FAILS: ClassVar[set[str]] = set()
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        if qid in self.FAILS:
+            return self.reject(f"no echo on {qid}")
+        return self.accept(outputs={"t2_echo": 1.0})
+
+
 CW = "qubit_frequency_cw"
 
 

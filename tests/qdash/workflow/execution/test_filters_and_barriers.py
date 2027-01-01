@@ -8,6 +8,7 @@ measurements shows what waited for what, with no clock involved.
 from __future__ import annotations
 
 from concurrent.futures import Executor, Future
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
@@ -15,11 +16,11 @@ from typing_extensions import override
 
 from qdash.datamodel.step_record import NOTE_FILTER_RESULTS
 from qdash.repository.calibration_state import CalibrationTarget, CalibrationWriteOptions
-from qdash.workflow.core import HardwareProfile
+from qdash.workflow.core import HardwareProfile, PlanBuilder
 from qdash.workflow.execution import run_spec, worker_pool
-from qdash.workflow.execution.segment_runner import NOTE_RUNTIME_KEY
+from qdash.workflow.execution.segment_runner import NOTE_RUNTIME_KEY, _prior_outcomes
 
-from ..core.fakes import FREQ, CheckFreq
+from ..core.fakes import FREQ, CheckFreq, Echo, RefineFreq
 from ..core.helpers import line_device
 from .test_segment_runner import FREQ_STEP, Drops, Executions, line_planning, parse
 from .test_session import (
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk import BaseBackend, RunResult
     from qdash.repository.calibration_state import InMemoryCalibrationStateStore
     from qdash.workflow.execution import SegmentOutcome, SpecRunResult
+    from qdash.workflow.planning.graph import PlanningContext
 
 QUBITS = ["0", "1", "2", "3"]
 BARRIER = {"type": "Barrier"}
@@ -95,7 +97,7 @@ class Loses(Measure):
         return super().run(backend, qid)
 
 
-TASKS.update({"Measure": Measure, "Loses": Loses})
+TASKS.update({"Measure": Measure, "Loses": Loses, "RefineFreq": RefineFreq, "Echo": Echo})
 
 
 class Lab:
@@ -107,6 +109,7 @@ class Lab:
         )
         self.backend = Recording()
         self.executions = Executions()
+        self.replanned_on: list[frozenset[str] | None] = []
         executor = NewestFirst()
         monkeypatch.setattr(worker_pool, "wait", executor.wait)
         self.session, self.history = session(
@@ -120,6 +123,7 @@ class Lab:
             executor=executor,
         )
         Drops.QUBITS, Loses.QUBITS, Loses.ERROR = set(), set(), DeviceLost
+        RefineFreq.QUBITS, Echo.FAILS = set(), set()
 
     def run(
         self, *steps: dict[str, Any], dropped: Collection[str] = (), **targets: list[str]
@@ -131,10 +135,15 @@ class Lab:
             spec,
             self.session,
             planning=line_planning(candidate_qids=frozenset(QUBITS)),
+            replan=self.replan,
             execution_factory=self.executions,
             step_targets={**by_step, **targets},
             barrier_runner=lambda segment: self.backend.events.append(("box", segment.node.key)),
         )
+
+    def replan(self, planning: PlanningContext) -> PlanningContext:
+        self.replanned_on.append(planning.candidate_qids)
+        return planning
 
     def store_frequency(self, qid: str, value: float) -> None:
         target = CalibrationTarget(PROJECT, CHIP, qid, "qubit")
@@ -362,3 +371,164 @@ def test_the_hardware_steps_around_a_filter_still_set_a_session_up(lab: Lab) -> 
     box = events.index("box")
     assert "disconnect" not in events[:box]
     assert events[box:].count("disconnect") == 1 and events[box:].count("connect") == 1
+
+
+def calls(step_id: str, *names: str) -> dict[str, Any]:
+    return {"type": "OneQubit", "step_id": step_id, "tasks": [{"name": name} for name in names]}
+
+
+REFINED = [calls("pulse", "CheckAmplitude"), calls("refine", "RefineFreq"), calls("echo", "Echo")]
+"""``refine`` moves the frequency ``pulse`` measured at, and ``echo`` needs that pulse."""
+ECHOED = {"type": "FilterByStatus", "step": "echo"}
+HELD = "input parameter invalidated: amplitude@{qid} (by refine:RefineFreq@{qid})"
+
+
+def test_an_op_whose_input_was_invalidated_is_unfinished_and_says_so(lab: Lab) -> None:
+    RefineFreq.QUBITS = {"1"}
+
+    result = lab.run(*REFINED)
+
+    summary = only(result).summary
+    assert summary is not None
+    assert summary.status_counts == {"succeeded": 11, "ready": 1}
+    assert summary.failed_ops == () and summary.unfinished_ops == ("echo:Echo@1",)
+    assert dict(summary.errors) == {"echo:Echo@1": HELD.format(qid="1")}
+    assert not summary.ok and not result.ok and result.failed_segments == ("segment-1",)
+    note = lab.executions.notes["segment-1"][NOTE_RUNTIME_KEY]
+    assert note["unfinished_ops"] == ["echo:Echo@1"]
+
+
+def test_an_undecided_qubit_is_neither_kept_nor_excluded(lab: Lab) -> None:
+    """Qubit 1 never echoes, as its pulse went stale; qubit 2 echoes and fails."""
+    RefineFreq.QUBITS, Echo.FAILS = {"1"}, {"2"}
+
+    outcome = only(lab.run(*REFINED, ECHOED, after()))
+
+    summary, [decided] = outcome.summary, outcome.filter_results.values()
+    assert summary is not None and not summary.ok
+    assert decided.eligible_qids == ["0", "3"] and decided.pending_qids == ["1"]
+    assert [entry.target for entry in decided.excluded] == ["2"]
+    assert summary.undecided_filters == {"filter_by_status": ["1"]}
+    assert set(outcome.excluded_ops) == {"after:Measure@2"}
+    assert summary.unfinished_ops == ("echo:Echo@1", "after:Measure@1")
+    assert summary.errors["after:Measure@1"] == "filter undecided: filter_by_status@1"
+
+
+def test_a_filter_on_a_quarantined_qubit_stays_undecided(lab: Lab) -> None:
+    lab.session.quarantined.add("drive:0")
+
+    summary = only(lab.run(FREQ_STEP, PASSED, after())).summary
+
+    assert summary is not None and not summary.ok and summary.failed_ops == ()
+    assert summary.undecided_filters == {"filter_by_status": ["0"]}
+    assert dict(summary.errors) == {
+        "freq:Drops@0": "resource quarantined: drive:0",
+        "after:Measure@0": ("resource quarantined: drive:0; filter undecided: filter_by_status@0"),
+    }
+
+
+def test_an_undecided_filter_alone_makes_a_run_not_ok(lab: Lab) -> None:
+    """Whatever the ops did: here every one of them succeeded."""
+    summary = only(lab.run(FREQ_STEP, PASSED)).summary
+    assert summary is not None and summary.ok
+    [decided] = summary.filter_results.values()
+    undecided = decided.model_copy(update={"pending_qids": ["0"]})
+
+    assert not replace(summary, filter_results={"filter_by_status": undecided}).ok
+
+
+@pytest.mark.parametrize(
+    ("between", "refused"),
+    [
+        ([], "'cr'"),
+        ([{"type": "GenerateCRSchedule"}], "'generate_cr_schedule'"),
+        ([{"type": "ConfigureAll"}], "'configure_all'"),
+        # The last filter has nothing left undecided: what the first one left still counts.
+        ([{"type": "FilterByStatus", "step": "pulse"}], "'cr'"),
+    ],
+    ids=["planned-step", "cr-schedule", "configure-all", "later-filter"],
+)
+def test_nothing_is_planned_on_candidates_a_filter_left_undecided(
+    lab: Lab, between: list[dict[str, Any]], refused: str
+) -> None:
+    """Qubits 0 and 3 passed, 2 failed, 1 is undecided: the pairs to plan are unknown."""
+    RefineFreq.QUBITS, Echo.FAILS = {"1"}, {"2"}
+
+    with pytest.raises(RuntimeError, match="undecided") as stopped:
+        lab.run(*REFINED, ECHOED, *between, pair(scheduler="qubex-cr"))
+
+    assert f"segment-1 did not finish, so step {refused} cannot run" in str(stopped.value)
+    assert "left qubits ['1'] undecided" in str(stopped.value)
+    assert lab.replanned_on == []
+    assert not {event[0] for event in lab.backend.events} & {"box", "start"}
+    assert [key for key, event in lab.executions.log if event == "opened"] == ["segment-1"]
+
+
+def test_a_decided_filter_still_lets_the_next_pairs_be_planned(lab: Lab) -> None:
+    Echo.FAILS = {"2"}
+
+    result = lab.run(*REFINED, ECHOED, pair(scheduler="qubex-cr"))
+
+    assert lab.replanned_on == [frozenset({"0", "1", "3"})]
+    assert "cr" in result.target_plans
+    assert result.outcomes[-1].summary is not None and result.outcomes[-1].summary.ok
+
+
+def test_an_unfinished_op_is_no_failure_to_a_filter_after_a_hardware_step(lab: Lab) -> None:
+    """Qubit 3 never echoes and qubit 2 fails to, in a segment whose filter comes after the
+    hardware step: the run stops before that step, not with qubit 3 excluded."""
+    RefineFreq.QUBITS, Echo.FAILS = {"3"}, {"2"}
+    setup = {"type": "ConfigureAll"}
+
+    with pytest.raises(RuntimeError, match="segment-1 did not finish") as stopped:
+        lab.run(*REFINED, setup, ECHOED, pair(scheduler="qubex-cr"))
+
+    assert "1 unfinished: echo:Echo@3" in str(stopped.value)
+    engine = lab.session.scheduler
+    assert engine is not None
+    assert [engine.status(f"echo:Echo@{qid}") for qid in ("2", "3")] == ["failed", "ready"]
+    assert lab.replanned_on == []
+    assert not {event[0] for event in lab.backend.events} & {"box", "start"}
+    assert [key for key, event in lab.executions.log if event == "opened"] == ["segment-1"]
+    assert NOTE_FILTER_RESULTS not in lab.executions.notes["segment-1"]
+
+
+def test_ops_that_only_failed_let_the_hardware_step_and_its_filter_go_on(lab: Lab) -> None:
+    Echo.FAILS = {"2"}
+
+    result = lab.run(*REFINED, {"type": "ConfigureAll"}, ECHOED, after())
+
+    assert ("box", "configure_all") in lab.backend.events
+    [decided] = result.outcomes[-1].filter_results.values()
+    assert decided.eligible_qids == ["0", "1", "3"] and decided.pending_qids == []
+
+
+@pytest.mark.parametrize(
+    ("status", "handed"),
+    [
+        ("succeeded", "succeeded"),
+        ("failed", "failed"),
+        ("skipped", "failed"),
+        ("ambiguous", "failed"),
+        ("pending", None),
+        ("ready", None),
+        ("running", None),
+    ],
+)
+def test_only_an_op_that_ended_has_an_outcome_for_a_later_segment(
+    lab: Lab, status: str, handed: str | None
+) -> None:
+    first = only(lab.run(FREQ_STEP))
+    assert first.summary is not None
+    [ended] = [op for op in first.summary.op_results if op.site == "0"]
+    summary = replace(first.summary, op_results=(replace(ended, status=status),))
+    builder = PlanBuilder("later")
+    builder.add_filter(
+        "passed", kind="status", source_step="freq", source_calls=("Drops",), targets=("0",)
+    )
+
+    found = _prior_outcomes(builder.build(()), [replace(first, summary=summary)], None)
+
+    assert {op_id: outcome.status for op_id, outcome in found.items()} == (
+        {} if handed is None else {"freq:Drops@0": handed}
+    )

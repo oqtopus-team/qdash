@@ -46,7 +46,7 @@ from qdash.plugin_sdk import BatchCapability, TaskResultProvider
 from qdash.workflow.calibtasks import backend_tasks
 from qdash.workflow.core import BatchPolicy, HardwareProfile, ParamStore, Scheduler, TargetId
 from qdash.workflow.core.operation import check_limit, content_key
-from qdash.workflow.core.scheduler import UNSUCCESSFUL, OpOutcome
+from qdash.workflow.core.scheduler import TERMINAL, UNSUCCESSFUL, OpOutcome
 from qdash.workflow.execution.batch_runner import (
     BatchProgress,
     HistoryTaskResultProvider,
@@ -211,13 +211,19 @@ class SessionOpResult:
     error: str = ""
 
 
+_NAMED_OPS: Final = 10
+"""How many unfinished ops an error names; the ``runtime`` note lists them all."""
+
+
 @dataclass(frozen=True)
 class RunSummary:
     """What one :meth:`ExecutionSession.run` did. ``worker_runs`` lists, for a session
     with a ``batch_executor``, the worker process of each batch; ``op_results`` how each op
     of the plan ended, in plan order. ``excluded_ops`` are the ops a filter left out, with its
     decision: they are ``skipped``, but no failure (an op skipped after a failure is in
-    ``failed_ops``). ``filter_results`` is what each filter decided, by step key."""
+    ``failed_ops``). ``filter_results`` is what each filter decided, by step key.
+    ``unfinished_ops`` are the ops that never ended, as something held them until nothing
+    was left to run; ``errors`` says what."""
 
     status_counts: Mapping[str, int]
     failed_ops: tuple[str, ...]
@@ -234,6 +240,38 @@ class RunSummary:
     """The batches run as a Prefect task run of their own (none outside a flow run)."""
     excluded_ops: Mapping[str, GateDecision] = field(default_factory=dict)
     filter_results: Mapping[str, FilterRecord] = field(default_factory=dict)
+    unfinished_ops: tuple[str, ...] = ()
+
+    @property
+    def finished(self) -> bool:
+        """Whether the run left nothing open: every op ended, however it ended, and every
+        filter decided on every qubit. Nothing may go on from a run that did not finish."""
+        return not self.unfinished_ops and not self.undecided_filters
+
+    def left_open(self) -> str:
+        """What a run that is not :attr:`finished` left: each op with what held it, the first
+        ones in plan order, and each filter with the qubits it never decided on."""
+        parts = []
+        if self.unfinished_ops:
+            shown = self.unfinished_ops[:_NAMED_OPS]
+            named = [f"{op_id} ({self.errors[op_id]})" for op_id in shown]
+            if len(self.unfinished_ops) > len(shown):
+                named.append(f"and {len(self.unfinished_ops) - len(shown)} more")
+            parts.append(f"{len(self.unfinished_ops)} unfinished: {', '.join(named)}")
+        parts += [
+            f"filter {key!r} left qubits {qids} undecided"
+            for key, qids in self.undecided_filters.items()
+        ]
+        return "; ".join(parts)
+
+    @property
+    def undecided_filters(self) -> dict[str, list[str]]:
+        """The qubits each filter never decided on, by step key; only filters with some."""
+        return {
+            key: list(decided.pending_qids)
+            for key, decided in self.filter_results.items()
+            if decided.pending_qids
+        }
 
     @property
     def worker_ids(self) -> tuple[str, ...]:
@@ -261,14 +299,14 @@ class RunSummary:
             "status_counts": dict(self.status_counts),
             "excluded_ops": len(self.excluded_ops),
             "quarantined_resources": list(self.quarantined_resources),
+            **({"unfinished_ops": list(self.unfinished_ops)} if self.unfinished_ops else {}),
         }
 
     @property
     def ok(self) -> bool:
-        """Whether every op no filter excluded succeeded: none failed, and none was left
-        unrun (an op whose resources were quarantined, say, stays ready)."""
+        """Whether the run :attr:`finished` and every op no filter excluded succeeded."""
         others = sum(n for status, n in self.status_counts.items() if status != "succeeded")
-        return not self.failed_ops and others == len(self.excluded_ops)
+        return self.finished and not self.failed_ops and others == len(self.excluded_ops)
 
 
 class ExecutionSession:
@@ -709,11 +747,18 @@ class ExecutionSession:
             for op_id in scheduler.drain_unsuccessful():
                 if op_id not in excluded:
                     driver.errors.setdefault(op_id, scheduler.failure_reason(op_id))
+            unfinished = tuple(
+                op.op_id
+                for op in scheduler.ops()
+                if not op.is_barrier and scheduler.status(op.op_id) not in TERMINAL
+            )
+            for op_id in unfinished:
+                driver.errors.setdefault(op_id, scheduler.unfinished_reason(op_id))
             # Before anything settles: a batch left running in a worker process is held
             # until it is seen to end, so a run leaving now never leaves it unguarded.
             driver.hold_interrupted_workers()
             self._restore_when_finished(driver.abandoned, driver.settle, restore)
-        return driver.summary(plan)
+        return driver.summary(plan, unfinished)
 
 
 # --- One run ---------------------------------------------------------------------
@@ -1741,7 +1786,7 @@ class _Driver:
             updated.note.get(QUARANTINE_NOTE_KEY)
         )
 
-    def summary(self, plan: CalibrationPlan) -> RunSummary:
+    def summary(self, plan: CalibrationPlan, unfinished: tuple[str, ...]) -> RunSummary:
         scheduler = self.scheduler
         excluded = scheduler.excluded_ops
         return RunSummary(
@@ -1762,6 +1807,7 @@ class _Driver:
             task_runs=self.observer.task_runs,
             excluded_ops=excluded,
             filter_results=_filter_results(plan, scheduler.gate_decisions()),
+            unfinished_ops=unfinished,
         )
 
     def _op_result(self, op: TaskRun) -> SessionOpResult:

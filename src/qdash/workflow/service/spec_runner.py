@@ -21,6 +21,8 @@ It then lowers the spec and runs it with :func:`~qdash.workflow.execution.segmen
   its own.
 - After a barrier segment, and before a two-qubit step whose planner picks its couplings,
   every later step is planned again on the candidates left and the calibration stored now.
+- A segment that stops with ops never run, or with a filter that never decided on some
+  qubit, fails its Execution and the run; ops that failed do not.
 
 Each step's result is built from its ops as the step runtime records it (the calls in
 order, a call skipped after a failure), so the returned ``StepResultsDict`` and a
@@ -110,7 +112,7 @@ from qdash.workflow.service.spec_conversion import (
 from qdash.workflow.service.worker_factory import RuntimeWorkerFactory
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping, Sequence
+    from collections.abc import Collection, Generator, Mapping, Sequence
 
     from qdash.datamodel.calibration_spec import (
         CalibrationSpec,
@@ -684,7 +686,12 @@ class _SpecRun:
         per-target results as the step's stage result in the segment's open Execution; then
         keep what its filters decided and the candidates they left.
 
-        A target a filter excluded from a step has no result there: it did not fail."""
+        A target a filter excluded from a step has no result there: it did not fail.
+
+        Raises:
+            RuntimeError: Some op never ended, or a filter never decided on some qubit. All
+                that did end is recorded by then, and the segment's Execution fails.
+        """
         summary = outcome.summary
         if not isinstance(segment, CalibrationSegment) or summary is None:
             return
@@ -710,12 +717,17 @@ class _SpecRun:
             self.ctx.record_step_result(node.key, result)
             if results:
                 self.runtime.record_stage_result(step_name(step), dict(results))
+        undecided: set[str] = set()
         for decided in summary.filter_results.values():
-            self._apply_filter(decided)
+            undecided.update(decided.pending_qids)
+            self._apply_filter(decided, undecided)
+        if not summary.finished:
+            raise RuntimeError(f"{segment.segment_id} did not finish: {summary.left_open()}")
 
-    def _apply_filter(self, decided: FilterRecord) -> None:
-        """Keep a filter's result, and as candidates only the qubits it let through."""
-        ctx, kept = self.ctx, set(decided.eligible_qids)
+    def _apply_filter(self, decided: FilterRecord, undecided: Collection[str]) -> None:
+        """Keep a filter's result, and as candidates only the qubits it let through and
+        those it, or a filter before it, has ``undecided``: these were not excluded."""
+        ctx, kept = self.ctx, {*decided.eligible_qids, *undecided}
         source = ".".join(filter(None, (decided.source_step, decided.source_call_id)))
         condition = (
             "status == success"
@@ -727,10 +739,8 @@ class _SpecRun:
                 input_qids=list(decided.input_qids),
                 output_qids=list(decided.eligible_qids),
                 filter_criteria=f"{source}: {condition}",
-                excluded_reasons={
-                    **{entry.target: entry.reason for entry in decided.excluded},
-                    **dict.fromkeys(decided.pending_qids, "not decided before the run ended"),
-                },
+                excluded_reasons={entry.target: entry.reason for entry in decided.excluded},
+                pending_qids=list(decided.pending_qids),
             )
         )
         ctx.candidate_qids = [qid for qid in ctx.candidate_qids if qid in kept]

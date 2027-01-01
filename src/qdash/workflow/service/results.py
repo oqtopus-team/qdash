@@ -282,17 +282,19 @@ class FilterResult:
         output_qids: Qubit IDs after filtering
         filter_criteria: Description of filter applied
         excluded_reasons: Why each removed qubit did not pass, read from the source result
+        pending_qids: Qubit IDs the run ended without deciding on: neither kept nor removed
     """
 
     input_qids: list[str] = field(default_factory=list)
     output_qids: list[str] = field(default_factory=list)
     filter_criteria: str = ""
     excluded_reasons: dict[str, str] = field(default_factory=dict)
+    pending_qids: list[str] = field(default_factory=list)
 
     @property
     def filtered_out(self) -> list[str]:
         """Qubits that were filtered out."""
-        return sorted(set(self.input_qids) - set(self.output_qids))
+        return sorted(set(self.input_qids) - set(self.output_qids) - set(self.pending_qids))
 
     @property
     def pass_rate(self) -> float:

@@ -73,7 +73,15 @@ from qdash.workflow.service.spec_runner import (
 from qdash.workflow.service.worker_factory import RuntimeWorkerFactory
 
 from ..context_helpers import grant_all_contexts
-from ..core.fakes import FREQ, CheckAmplitude, CheckFreq, FakeBackend, FakeTask
+from ..core.fakes import (
+    FREQ,
+    CheckAmplitude,
+    CheckFreq,
+    Echo,
+    FakeBackend,
+    FakeTask,
+    RefineFreq,
+)
 from ..execution.test_session import CHIP, PROJECT, TASKS, USER, History
 from ..planning.test_graph import TimedCR
 from ._spec_runner_fakes import RejectsThree, configuration_mode
@@ -197,6 +205,8 @@ PARITY_TASKS = {
     "CheckAmplitude": CheckAmplitude,
     "AmpRejectsThree": AmpRejectsThree,
     "TriggerFailsThree": TriggerFailsThree,
+    "RefineFreq": RefineFreq,
+    "Echo": Echo,
 }
 
 
@@ -2472,3 +2482,93 @@ def test_a_filter_with_nothing_after_it_to_measure_has_an_execution_of_its_own(l
     ]
     # It reserved no hardware session: nothing was measured.
     assert (decided.execution_id, True) not in lab.connections
+
+
+ECHO_STEPS = [
+    {"type": "OneQubit", "step_id": step_id, "tasks": [{"name": task}]}
+    for step_id, task in (("pulse", "CheckAmplitude"), ("refine", "RefineFreq"), ("echo", "Echo"))
+]
+"""``refine`` moves the frequency ``pulse`` measured at, and ``echo`` needs that pulse."""
+ECHOED = {"type": "FilterByStatus", "step": "echo"}
+PLANNED_CR = {"type": "TwoQubit", "step_id": "cr", "scheduler": "qubex-cr", "tasks": [CR_CALL]}
+
+
+def echo_spec(*after: dict[str, Any]) -> dict[str, Any]:
+    return {"spec_version": 4, "targets": {"qids": QUBITS}, "steps": [*ECHO_STEPS, *after]}
+
+
+@pytest.fixture
+def published(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What the lifecycle does once an Execution completed, in order."""
+    done: list[str] = []
+    for name in ("publish_chip_history", "push_to_github_if_configured"):
+        monkeypatch.setattr(f"{LIFECYCLE}.{name}", lambda *_a, _name=name, **_k: done.append(_name))
+    return done
+
+
+def test_a_segment_that_leaves_an_op_unrun_fails_its_execution_and_the_run(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, published: list[str]
+) -> None:
+    monkeypatch.setattr(RefineFreq, "QUBITS", {"1"})
+    messages: list[str] = []
+    logger = SimpleNamespace(
+        **{level: lambda m, *a: messages.append(m % a) for level in ("info", "warning", "error")}
+    )
+    monkeypatch.setattr(spec_runner, "get_run_logger", lambda: logger)
+
+    with pytest.raises(RuntimeError, match="segment-1 did not finish") as stopped:
+        run_pipeline(lab, echo_spec({"type": "ConfigureAll"}, amplitude("after")))
+
+    held = "input parameter invalidated: amplitude@1 (by refine:RefineFreq@1)"
+    assert f"1 unfinished: echo:Echo@1 ({held})" in str(stopped.value)
+    # Neither the hardware step nor the segment after it was reached.
+    [execution_id] = lab.execution_ids()
+    execution = lab.execution(execution_id)
+    assert execution.status == "failed" and lab.configured == []
+    assert execution.note[NOTE_RUNTIME_KEY]["unfinished_ops"] == ["echo:Echo@1"]
+    assert published == [] and lab.lock.locked is False
+    assert not any("completed successfully" in message for message in messages)
+
+
+def test_an_undecided_qubit_is_recorded_apart_and_stops_the_run(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, published: list[str]
+) -> None:
+    """Qubits 0 and 3 echo, 2 fails to, and 1 never could: no pair is planned on that."""
+    monkeypatch.setattr(RefineFreq, "QUBITS", {"1"})
+    monkeypatch.setattr(Echo, "FAILS", {"2"})
+    contexts: list[StepContext] = []
+    made = spec_runner.StepContext
+    monkeypatch.setattr(spec_runner, "StepContext", lambda: contexts.append(made()) or contexts[-1])
+
+    with pytest.raises(
+        RuntimeError, match=r"filter 'filter_by_status_4' left qubits \['1'\] undecided"
+    ):
+        run_pipeline(
+            lab, echo_spec(ECHOED, {"type": "FilterByStatus", "step": "pulse"}, PLANNED_CR)
+        )
+
+    [ctx] = contexts
+    first, second = ctx.filters
+    assert (first.output_qids, first.pending_qids) == (["0", "3"], ["1"])
+    assert set(first.excluded_reasons) == {"2"} and first.filtered_out == ["2"]
+    assert (second.input_qids, second.pending_qids) == (["0", "3"], [])
+    # Left out on purpose: qubit 2 alone.
+    assert ctx.candidate_qids == ["0", "1", "3"]
+    [execution_id] = lab.execution_ids()
+    execution = lab.execution(execution_id)
+    assert execution.status == "failed" and published == []
+    assert execution.note[NOTE_FILTER_RESULTS]["filter_by_status_4"]["pending_qids"] == ["1"]
+
+
+def test_a_run_whose_ops_all_ended_completes_whatever_failed(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, published: list[str]
+) -> None:
+    monkeypatch.setattr(RefineFreq, "QUBITS", set[str]())
+    monkeypatch.setattr(Echo, "FAILS", set(QUBITS))
+
+    results = run_pipeline(lab, echo_spec(ECHOED, amplitude("after"), PLANNED_CR)).results
+
+    assert results["candidate_qids"] == [] and results["filters"][0].filtered_out == QUBITS
+    statuses = [lab.execution(eid).status for eid in lab.execution_ids()]
+    assert statuses == ["completed"] * len(statuses)
+    assert published.count("publish_chip_history") == len(statuses)

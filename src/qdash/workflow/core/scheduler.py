@@ -1474,6 +1474,36 @@ class Scheduler:
         """Why ``op_id`` failed, was skipped, or became ambiguous; empty otherwise."""
         return self._ops[op_id].reason
 
+    def unfinished_reason(self, op_id: str) -> str:
+        """What keeps ``op_id`` from ending, should the run stop now; empty once it ended.
+
+        Everything that holds an op not yet started is named: an input parameter that was
+        invalidated, a quarantined resource, an undecided gate, an unfinished predecessor.
+        """
+        state = self._ops[op_id]
+        if state.status in TERMINAL:
+            return ""
+        found: list[str] = []
+        if state.status not in IN_FLIGHT:
+            stale = [
+                f"{name}@{site} (by {record.invalidated_by})"
+                for site, name in self.relevant_reads(state.op, self._present)
+                if (record := self.store.current((site, name))) is not None
+                and record.invalidated_by is not None
+            ]
+            if stale:
+                found.append(f"input parameter invalidated: {', '.join(stale)}")
+            quarantined = self.tracker.quarantined_by(state.info.claims)
+            if quarantined:
+                found.append(f"resource quarantined: {', '.join(quarantined)}")
+            gates = [g for g in state.op.gate_ids if self._gates[g].decision.state == "pending"]
+            if gates:
+                found.append(f"filter undecided: {', '.join(gates)}")
+            waiting = sorted(p for p in state.preds if self._ops[p].status not in TERMINAL)
+            if waiting:
+                found.append(f"waiting for unfinished: {', '.join(waiting)}")
+        return "; ".join(found) or f"left {state.status} when execution stopped"
+
     def cancel(self, batch_id: str, now: float, *, spend_attempt: bool = False) -> None:
         """Withdraw an admitted batch before anything touched the hardware.
 
