@@ -6,6 +6,7 @@ import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .execution_graph_edge import ExecutionGraphEdge
 from .execution_graph_node import ExecutionGraphNode
+from .execution_graph_task import ExecutionGraphTask
 
 
 class ExecutionGraphResponse(UniversalBaseModel):
@@ -21,5 +22,9 @@ class ExecutionGraphResponse(UniversalBaseModel):
     aggregated: bool
     nodes: typing.List[ExecutionGraphNode]
     edges: typing.List[ExecutionGraphEdge]
+    tasks: typing.Optional[typing.List[ExecutionGraphTask]] = pydantic.Field(default=None)
+    """
+    Lightweight per-task entries when include_tasks is true; empty otherwise.
+    """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

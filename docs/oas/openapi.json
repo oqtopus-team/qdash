@@ -3152,6 +3152,18 @@
             "description": "Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set."
           },
           {
+            "name": "include_tasks",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include lightweight per-task entries for per-target matrix rendering in the DAG.",
+              "default": false,
+              "title": "Include Tasks"
+            },
+            "description": "Include lightweight per-task entries for per-target matrix rendering in the DAG."
+          },
+          {
             "name": "X-Project-Id",
             "in": "header",
             "required": false,
@@ -37866,6 +37878,14 @@
             },
             "type": "array",
             "title": "Edges"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionGraphTask"
+            },
+            "type": "array",
+            "title": "Tasks",
+            "description": "Lightweight per-task entries when include_tasks is true; empty otherwise."
           }
         },
         "type": "object",
@@ -37878,6 +37898,68 @@
         ],
         "title": "ExecutionGraphResponse",
         "description": "An execution's tasks aggregated into one node per planned call.\n\nThe size of the graph follows the plan, not the number of targets: 1,024 qubits running\nfour calls give four nodes. ``aggregated`` is true when a node stands for several tasks."
+      },
+      "ExecutionGraphTask": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "qid": {
+            "type": "string",
+            "title": "Qid",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "upstream_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstream Id"
+          },
+          "warning_count": {
+            "type": "integer",
+            "title": "Warning Count",
+            "default": 0
+          },
+          "elapsed_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "duration"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "node_id",
+          "name",
+          "status"
+        ],
+        "title": "ExecutionGraphTask",
+        "description": "Lightweight per-task entry for per-target matrix rendering in the DAG."
       },
       "ExecutionGroupItem": {
         "properties": {

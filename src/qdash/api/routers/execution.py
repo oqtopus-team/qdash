@@ -526,6 +526,14 @@ def get_execution_graph(
             )
         ),
     ] = True,
+    include_tasks: Annotated[
+        bool,
+        Query(
+            description=(
+                "Include lightweight per-task entries for per-target matrix rendering in the DAG."
+            )
+        ),
+    ] = False,
 ) -> ExecutionGraphResponse:
     """Return the execution's tasks as one node per planned call, with their status counts.
 
@@ -534,7 +542,10 @@ def get_execution_graph(
     of the execution it created.
     """
     graph = execution_service.get_execution_graph(
-        ctx.project_id, execution_id, include_qids=include_qids
+        ctx.project_id,
+        execution_id,
+        include_qids=include_qids,
+        include_tasks=include_tasks,
     )
     if graph is None:
         raise HTTPException(status_code=404, detail=f"Execution {execution_id} not found")

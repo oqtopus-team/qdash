@@ -1072,9 +1072,10 @@ export class ExecutionClient {
         request: QDashApi.GetExecutionGraphRequest,
         requestOptions?: ExecutionClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ExecutionGraphResponse>> {
-        const { execution_id: executionId, include_qids: includeQids } = request;
+        const { execution_id: executionId, include_qids: includeQids, include_tasks: includeTasks } = request;
         const _queryParams: Record<string, unknown> = {
             include_qids: includeQids,
+            include_tasks: includeTasks,
         };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(

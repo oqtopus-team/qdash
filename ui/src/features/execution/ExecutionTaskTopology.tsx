@@ -1,6 +1,6 @@
 import { useMemo, useState } from "react";
 
-import type { ExecutionGraphResponse, ListTaskResultsParams } from "@/schemas";
+import type { ExecutionGraphNode, ExecutionGraphResponse, ListTaskResultsParams } from "@/schemas";
 
 import { Combobox } from "@/components/ui/Combobox";
 import { ViewSwitch } from "@/components/ui/ViewSwitch";
@@ -30,6 +30,34 @@ interface ExecutionTaskTopologyProps {
   targetPlans: readonly StepTargetPlan[];
   /** How often to reload the shown tasks while the execution runs; false once it has ended. */
   pollInterval: number | false;
+  /**
+   * The call selected on the page, shared with the Flow tab. Given, it is shown when it ran on
+   * the chosen kind of target, and the page is told of every change; absent, the card keeps its
+   * own pick.
+   */
+  selectedNodeId?: string | null;
+  onSelectNode?: (nodeId: string | null) => void;
+  /** The qubit or coupling selected on the page, shared with the Flow tab. */
+  selectedTarget?: string | null;
+  onSelectTarget?: (target: string | null) => void;
+}
+
+/**
+ * The kind of target the card opens on: couplings when the page's selection is a coupling or a
+ * call that only ran on couplings, else qubits.
+ */
+function openingMode(
+  nodes: readonly ExecutionGraphNode[],
+  selectedNodeId: string | null | undefined,
+  selectedTarget: string | null | undefined,
+): TopologyMode {
+  const hasCouplingCalls = nodeOccurrenceOptions(nodes, "2q").length > 0;
+  if (!hasCouplingCalls) return "1q";
+  if (selectedTarget?.includes("-")) return "2q";
+  if (!selectedNodeId) return "1q";
+  const runsOn = (mode: TopologyMode) =>
+    nodeOccurrenceOptions(nodes, mode).some(({ key }) => key === selectedNodeId);
+  return !runsOn("1q") && runsOn("2q") ? "2q" : "1q";
 }
 
 /**
@@ -44,8 +72,14 @@ export function ExecutionTaskTopology({
   graph,
   targetPlans,
   pollInterval,
+  selectedNodeId,
+  onSelectNode,
+  selectedTarget,
+  onSelectTarget,
 }: ExecutionTaskTopologyProps) {
-  const [mode, setMode] = useState<TopologyMode>("1q");
+  const [mode, setMode] = useState<TopologyMode>(() =>
+    openingMode(graph.nodes, selectedNodeId, selectedTarget),
+  );
   const { ref, isVisible, hasBeenVisible } = useElementVisibility<HTMLDivElement>();
   // The call and run picked in the filters; empty or stale picks fall back to the first one.
   const [pickedNodeId, setPickedNodeId] = useState("");
@@ -53,9 +87,23 @@ export function ExecutionTaskTopology({
   const [planShown, setPlanShown] = useState(true);
 
   const nodeOptions = useMemo(() => nodeOccurrenceOptions(graph.nodes, mode), [graph.nodes, mode]);
-  const activeNodeId = (nodeOptions.find((option) => option.key === pickedNodeId) ?? nodeOptions[0])
-    ?.key;
+  const requestedNodeId = selectedNodeId || pickedNodeId;
+  const activeNodeId = (
+    nodeOptions.find((option) => option.key === requestedNodeId) ?? nodeOptions[0]
+  )?.key;
   const activeNode = graph.nodes.find((node) => node.node_id === activeNodeId);
+
+  const pickNode = (nodeId: string | null) => {
+    setPickedNodeId(nodeId ?? "");
+    setPickedRunKey("");
+    onSelectNode?.(nodeId);
+  };
+  const changeMode = (nextMode: TopologyMode) => {
+    setMode(nextMode);
+    // The other kind of target has its own calls; the page follows the first of them.
+    pickNode(nodeOccurrenceOptions(graph.nodes, nextMode)[0]?.key ?? null);
+    onSelectTarget?.(null);
+  };
 
   const plan = useMemo(() => {
     const stepPlan = targetPlanOfStep(targetPlans, activeNode?.step_id);
@@ -97,11 +145,7 @@ export function ExecutionTaskTopology({
           ariaLabel="Topology target"
           size="sm"
           value={mode}
-          onValueChange={(nextMode) => {
-            setMode(nextMode);
-            setPickedNodeId("");
-            setPickedRunKey("");
-          }}
+          onValueChange={changeMode}
           items={[
             { value: "1q", label: "Qubit" },
             { value: "2q", label: "Coupling" },
@@ -118,10 +162,7 @@ export function ExecutionTaskTopology({
             id="execution-task-filter"
             options={nodeOptions.map(({ key, label }) => ({ value: key, label }))}
             value={activeNodeId ?? null}
-            onValueChange={(nodeId) => {
-              setPickedNodeId(nodeId ?? "");
-              setPickedRunKey("");
-            }}
+            onValueChange={pickNode}
             placeholder="Select task"
           />
         </div>
@@ -170,6 +211,8 @@ export function ExecutionTaskTopology({
           plan={plan}
           planShown={planShown}
           onPlanShownChange={setPlanShown}
+          selectedTarget={selectedTarget}
+          onSelectTarget={onSelectTarget}
         />
       )}
     </div>

@@ -63,6 +63,11 @@ vi.mock("@xyflow/react", async () => {
     Panel: ({ children }: { children: ReactNode }) => <div>{children}</div>,
     MarkerType: { ArrowClosed: "arrowclosed" },
     useReactFlow: () => ({ fitView: mocks.fitView }),
+    // The viewport bridge reads the flow's unzoomed, unpanned transform.
+    useStoreApi: () => ({
+      getState: () => ({ transform: [0, 0, 1] }),
+      subscribe: () => () => {},
+    }),
   };
 });
 vi.mock("@/features/task-results/TaskResultPreviewSidebar", () => ({
@@ -74,7 +79,10 @@ vi.mock("@/features/execution/ExecutionDAGGroupPanel", () => ({
   ),
 }));
 vi.mock("@/hooks/useBrowseQueries", () => ({
+  useBrowseProject: () => ({ projectId: null, isPending: false }),
   useBrowseExecution: () => ({ data: undefined, isError: false }),
+  useBrowseExecutionGraph: () => ({ data: undefined, isLoading: false, isError: false }),
+  useBrowseTaskResultList: () => ({ data: undefined, isLoading: false, isError: false }),
 }));
 
 const task = (
@@ -112,7 +120,9 @@ const dag = (fixtures: readonly TaskFixture[], workflow: PlannedWorkflow | null 
   />
 );
 
-const nodes = () => mocks.props?.nodes as FlowNode[];
+/** The drawn calls, steps and planned steps, without the Start and End dots around them. */
+const nodes = () =>
+  ((mocks.props?.nodes ?? []) as FlowNode[]).filter(({ type }) => type !== "terminal");
 const edges = () => mocks.props?.edges as FlowEdge[];
 const ids = () => nodes().map(({ id }) => id);
 const callId = (step: string, call: string) => JSON.stringify(["call", step, call]);
@@ -156,13 +166,15 @@ describe("ExecutionDAG steps", () => {
         .sort(),
     ).toEqual(
       [
+        `terminal:start->${stepId("coarse")}`,
         `${stepId("coarse")}->${callId("fine", "Ramsey")}`,
         `${callId("fine", "Ramsey")}->${callId("fine", "Echo")}`,
+        `${callId("fine", "Echo")}->terminal:end`,
       ].sort(),
     );
     const view = renderNode(nodes()[2]);
-    expect(view).toHaveTextContent("Step · 2 calls");
-    expect(view).toHaveTextContent("1/2 completed");
+    expect(view).toHaveTextContent("2 calls");
+    expect(view).toHaveTextContent("1/2");
     expect(view).toHaveTextContent("1 failed");
   });
 
@@ -248,7 +260,7 @@ describe("ExecutionDAG planned workflow", () => {
   const show = (source: "Actual" | "Planned") =>
     fireEvent.click(
       within(screen.getByRole("group", { name: "Graph source" })).getByRole("button", {
-        name: source === "Actual" ? "Actual task dependencies" : "Planned workflow",
+        name: source,
       }),
     );
   const plannedSteps = () => nodes().filter(({ type }) => type === "plannedStep");
@@ -264,12 +276,9 @@ describe("ExecutionDAG planned workflow", () => {
     expect(nodes().every(({ type }) => type === "taskGroup")).toBe(true);
     expect(screen.queryByRole("list", { name: "Legend" })).toBeNull();
 
-    // A line here is an execution dependency, not a parameter's history.
-    expect(screen.getByText(/recorded upstream task dependencies/)).toHaveTextContent("Lineage");
-
     show("Planned");
 
-    expect(screen.queryByText(/recorded upstream task dependencies/)).toBeNull();
+    expect(screen.getByRole("list", { name: "Legend" })).toBeTruthy();
     expect(plannedSteps().map(({ id }) => id)).toEqual([
       "configure_all",
       "coarse",
@@ -392,9 +401,22 @@ describe("ExecutionDAG planned workflow", () => {
     expect(plannedSteps()[5].data.step).toMatchObject({ status: "running" });
   });
 
+  it("hides the Planned toggle for a single-segment execution once tasks are recorded", () => {
+    const workflow = planned();
+    const [segment] = workflow.overview.segments.filter(
+      ({ execution_id }) => execution_id === "exec-3",
+    );
+    workflow.overview.segments = [segment];
+    workflow.overview.edges = [];
+    renderWithRouter(dag(twoSteps(), workflow));
+
+    expect(screen.queryByRole("button", { name: "Planned" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Actual" })).toBeNull();
+  });
+
   it("draws steps named after a property of every object, planned and recorded", () => {
     const workflow = planned();
-    const [segment] = workflow.overview.segments.filter(({ steps }) => steps.length > 1);
+    const [segment, ...rest] = workflow.overview.segments.filter(({ steps }) => steps.length > 1);
     const [first, second] = segment.steps;
     workflow.overview.segments = [
       {
@@ -404,6 +426,7 @@ describe("ExecutionDAG planned workflow", () => {
           { ...second, key: "b", name: "b" },
         ],
       },
+      ...rest,
     ];
     workflow.overview.edges = [
       { ...workflow.overview.edges[0], from_key: "constructor", to_key: "b" },

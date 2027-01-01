@@ -3615,19 +3615,19 @@ class ExecutionGraphNode(BaseModel):
     elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
 
 
-class ExecutionGraphResponse(BaseModel):
+class ExecutionGraphTask(BaseModel):
     """
-    An execution's tasks aggregated into one node per planned call.
-
-    The size of the graph follows the plan, not the number of targets: 1,024 qubits running
-    four calls give four nodes. ``aggregated`` is true when a node stands for several tasks.
+    Lightweight per-task entry for per-target matrix rendering in the DAG.
     """
 
-    execution_id: Annotated[str, Field(title="Execution Id")]
-    total_tasks: Annotated[int, Field(title="Total Tasks")]
-    aggregated: Annotated[bool, Field(title="Aggregated")]
-    nodes: Annotated[list[ExecutionGraphNode], Field(title="Nodes")]
-    edges: Annotated[list[ExecutionGraphEdge], Field(title="Edges")]
+    task_id: Annotated[str, Field(title="Task Id")]
+    node_id: Annotated[str, Field(title="Node Id")]
+    name: Annotated[str, Field(title="Name")]
+    qid: Annotated[str, Field(title="Qid")] = ""
+    status: Annotated[str, Field(title="Status")]
+    upstream_id: Annotated[str | None, Field(title="Upstream Id")] = None
+    warning_count: Annotated[int, Field(title="Warning Count")] = 0
+    elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
 
 
 class Kind4(StrEnum):
@@ -11862,6 +11862,25 @@ class ExecutionComparisonResponse(BaseModel):
     removed_parameters: Annotated[list[ParameterDiffResponse], Field(title="Removed Parameters")]
     changed_parameters: Annotated[list[ParameterDiffResponse], Field(title="Changed Parameters")]
     unchanged_count: Annotated[int, Field(title="Unchanged Count")]
+
+
+class ExecutionGraphResponse(BaseModel):
+    """
+    An execution's tasks aggregated into one node per planned call.
+
+    The size of the graph follows the plan, not the number of targets: 1,024 qubits running
+    four calls give four nodes. ``aggregated`` is true when a node stands for several tasks.
+    """
+
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    total_tasks: Annotated[int, Field(title="Total Tasks")]
+    aggregated: Annotated[bool, Field(title="Aggregated")]
+    nodes: Annotated[list[ExecutionGraphNode], Field(title="Nodes")]
+    edges: Annotated[list[ExecutionGraphEdge], Field(title="Edges")]
+    tasks: Annotated[list[ExecutionGraphTask] | None, Field(title="Tasks")] = None
+    """
+    Lightweight per-task entries when include_tasks is true; empty otherwise.
+    """
 
 
 class ExecutionPlanRun(BaseModel):

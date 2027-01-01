@@ -277,6 +277,7 @@ export * from "./ExecutionDiagnosisBundleResponse.js";
 export * from "./ExecutionGraphEdge.js";
 export * from "./ExecutionGraphNode.js";
 export * from "./ExecutionGraphResponse.js";
+export * from "./ExecutionGraphTask.js";
 export * from "./ExecutionGroupItem.js";
 export * from "./ExecutionGroupItemKind.js";
 export * from "./ExecutionIdResponse.js";

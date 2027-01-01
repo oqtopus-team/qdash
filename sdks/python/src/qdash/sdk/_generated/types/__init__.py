@@ -290,6 +290,7 @@ from .execution_diagnosis_bundle_response import ExecutionDiagnosisBundleRespons
 from .execution_graph_edge import ExecutionGraphEdge
 from .execution_graph_node import ExecutionGraphNode
 from .execution_graph_response import ExecutionGraphResponse
+from .execution_graph_task import ExecutionGraphTask
 from .execution_group_item import ExecutionGroupItem
 from .execution_group_item_kind import ExecutionGroupItemKind
 from .execution_id_response import ExecutionIdResponse
@@ -1013,6 +1014,7 @@ __all__ = [
     "ExecutionGraphEdge",
     "ExecutionGraphNode",
     "ExecutionGraphResponse",
+    "ExecutionGraphTask",
     "ExecutionGroupItem",
     "ExecutionGroupItemKind",
     "ExecutionIdResponse",

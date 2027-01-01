@@ -367,6 +367,14 @@ describe("ExecutionTopologyView couplings", () => {
     expect(within(dialog).getAllByText("3 / 3").length).toBeGreaterThan(0);
     expect(within(dialog).getByText("cr-0-1-second")).toBeInTheDocument();
   });
+
+  it("opens the canonical coupling inspector when a reversed coupling target is passed", () => {
+    renderView(couplingRuns, "2q", "CheckCR (#1)", {
+      selectedTarget: "1-0",
+      onSelectTarget: vi.fn(),
+    });
+    expect(inspector()).toHaveAccessibleName("Coupling 0-1 inspector");
+  });
 });
 
 describe("ExecutionTopologyView task details", () => {

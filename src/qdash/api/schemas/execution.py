@@ -411,6 +411,19 @@ class ExecutionGraphEdge(BaseModel):
     count: int = 1
 
 
+class ExecutionGraphTask(BaseModel):
+    """Lightweight per-task entry for per-target matrix rendering in the DAG."""
+
+    task_id: str
+    node_id: str
+    name: str
+    qid: str = ""
+    status: str
+    upstream_id: str | None = None
+    warning_count: int = 0
+    elapsed_time: ElapsedTime = None
+
+
 class ExecutionGraphResponse(BaseModel):
     """An execution's tasks aggregated into one node per planned call.
 
@@ -423,6 +436,10 @@ class ExecutionGraphResponse(BaseModel):
     aggregated: bool
     nodes: list[ExecutionGraphNode]
     edges: list[ExecutionGraphEdge]
+    tasks: list[ExecutionGraphTask] = Field(
+        default_factory=list,
+        description="Lightweight per-task entries when include_tasks is true; empty otherwise.",
+    )
 
 
 class CancelExecutionResponse(BaseModel):

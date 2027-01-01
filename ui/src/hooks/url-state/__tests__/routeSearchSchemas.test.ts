@@ -68,9 +68,19 @@ const CASES: SchemaCase[] = [
     name: "execution page",
     schema: executionDetailSearchSchema,
     defaults: EXECUTION_DETAIL_SEARCH_DEFAULTS,
-    url: "?date=20261120&flat=true&page=2",
-    read: { date: "20261120", flat: true, page: 2 },
-    invalidUrl: "?date=tomorrow&flat=no&page=abc",
+    url: "?date=20261120&flat=true&page=2&tab=topology&call=%5B%22task%22%2Cnull%2C%22CheckT1%22%5D&target=0-1&q=mux0&failed=true",
+    read: {
+      date: "20261120",
+      flat: true,
+      page: 2,
+      tab: "topology",
+      call: '["task",null,"CheckT1"]',
+      target: "0-1",
+      q: "mux0",
+      failed: true,
+    },
+    invalidUrl:
+      "?date=tomorrow&flat=no&page=abc&tab=graph&call=a&call=b&target=a&target=b&q=a&q=b&failed=maybe",
   },
   {
     name: "dashboards",
@@ -153,5 +163,16 @@ describe.each(CASES)("the $name search schema", ({ schema, defaults, url, read, 
       const field = schema.shape[key] as z.ZodCatch<z.ZodType>;
       expect(field.unwrap().safeParse(value).success).toBe(true);
     }
+  });
+});
+
+describe("the execution page search schema's failed flag", () => {
+  it.each([
+    ["1", true],
+    ["true", true],
+    ["0", false],
+    ["yes", false],
+  ])("reads failed=%s as %s", (value, failed) => {
+    expect(executionDetailSearchSchema.parse(parseSearch(`?failed=${value}`)).failed).toBe(failed);
   });
 });

@@ -14,4 +14,6 @@ export interface ExecutionGraphResponse {
     aggregated: boolean;
     nodes: QDashApi.ExecutionGraphNode[];
     edges: QDashApi.ExecutionGraphEdge[];
+    /** Lightweight per-task entries when include_tasks is true; empty otherwise. */
+    tasks?: QDashApi.ExecutionGraphTask[] | undefined;
 }

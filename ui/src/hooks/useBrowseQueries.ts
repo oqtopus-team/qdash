@@ -121,7 +121,7 @@ export function useBrowseExecutionGraph(
 type TaskResultList = Awaited<ReturnType<typeof listTaskResults>>;
 type TaskResultListOptions = Pick<
   UseQueryOptions<TaskResultList, Detail | HTTPValidationError>,
-  "refetchInterval" | "placeholderData"
+  "enabled" | "refetchInterval" | "placeholderData"
 >;
 
 /** One page of a task result list, cached per project. */
