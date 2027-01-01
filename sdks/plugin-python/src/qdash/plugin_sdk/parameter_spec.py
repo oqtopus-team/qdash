@@ -68,7 +68,6 @@ class InputOverrides(TypedDict, total=False):
     less_than_or_equal: float
     ui_group: str
     ui_group_collapsed: bool
-    invalidates_outputs: bool
 
 
 class _Modifiers(Generic[_T_co]):

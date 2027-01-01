@@ -98,9 +98,6 @@ GE_CHARACTERIZATION_TASKS: list[TaskCall] = [
             "interval": STANDARD_INTERVAL,
             "target_min_qubit_detuning": -0.02,
         },
-        # Record only: a new readout frequency would void the Rabi normalization and the
-        # calibrated GE pulses that every later measurement uses.
-        update_calibration_parameters=False,
     ),
     TaskCall(
         name="CheckQuantumEfficiency",

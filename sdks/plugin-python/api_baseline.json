@@ -2009,9 +2009,6 @@
         "greater_than_or_equal": {
           "required": false
         },
-        "invalidates_outputs": {
-          "required": false
-        },
         "less_than": {
           "required": false
         },
@@ -2134,10 +2131,6 @@
           "required": false
         },
         "greater_than_or_equal": {
-          "alias": null,
-          "required": false
-        },
-        "invalidates_outputs": {
           "alias": null,
           "required": false
         },

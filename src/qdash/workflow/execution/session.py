@@ -14,8 +14,9 @@ export records, and calibration notes all come from V1, unchanged.
 
 The scheduler's store is a cache of the calibration database: before each run, and after
 each batch, the session compares every parameter's ``data_revisions`` entry with the one it
-last saw and reloads any a V1 run, a manual edit, or another workflow changed or deleted, so
-dependent values are invalidated.
+last saw and reloads any a V1 run, a manual edit, or another workflow changed or deleted. A
+stored value that cannot be read, or that a write left unverified, is held invalid, and so is
+everything computed from it: no op runs with them.
 
 The session and its driver loop live here; what they build on lives beside them:
 
@@ -392,9 +393,6 @@ class ExecutionSession:
         self.unverified_writes = UnverifiedWrites()
         """Per parameter, the writes that did not succeed, or whose outcome was lost, and
         may land all the same: whatever of theirs a read finds is held invalid."""
-        self.last_units: dict[ParamKey, Any] = {}
-        """Each parameter's unit as last read or written: the store holds bare values, so a
-        unit change (5 GHz to 5 MHz) is a change even when the number is the same."""
         self.quarantined: set[str] = set()
         self.scheduler: Scheduler | None = None
         self.last_task_ids: dict[str, str] = {}
@@ -481,8 +479,8 @@ class ExecutionSession:
 
         A parameter whose presence or revision differs from the one last seen (a legacy
         revision-0 one included) is committed again with its stored value and revision, or
-        as missing. Only a changed value or unit invalidates what the scheduler computed from it; the
-        same value in the same unit is only a new revision.
+        as missing. What the scheduler computed from the old value stays valid; an op bound to
+        it that has not started measuring is bound again.
         """
         self.sync_sites(project_id, dict.fromkeys(targets, frozenset(names) or None))
 
@@ -516,11 +514,9 @@ class ExecutionSession:
                     continue
                 if self.last_revisions.get(key) == state:
                     continue
-                value, unit, _ = stored_parts(data.get(name))
-                relabeled = key in self.last_units and self.last_units[key] != unit
-                self._commit_stored(key, value, state[1] if state[0] else None, relabeled=relabeled)
+                value, _, _ = stored_parts(data.get(name))
+                self._commit_stored(key, value, state[1] if state[0] else None)
                 self.last_revisions[key] = state
-                self.last_units[key] = unit
             self._tracked.add(site)
 
     def _restore_when_finished(
@@ -553,12 +549,10 @@ class ExecutionSession:
         for future in pending:
             future.add_done_callback(finished)
 
-    def _commit_stored(
-        self, key: ParamKey, value: Any, revision: int | None, *, relabeled: bool = False
-    ) -> None:
+    def _commit_stored(self, key: ParamKey, value: Any, revision: int | None) -> None:
         """Hold what the database stores for ``key`` (``None``: nothing) at ``revision``,
-        as learned now (``calibrated_at`` stays unknown). Only a different value, or one in
-        another unit (``relabeled``), invalidates what was computed from the old one."""
+        as learned now (``calibrated_at`` stays unknown); a value the scheduler cannot hold
+        makes the key invalid."""
         if value is None and self.store.current(key) is None:
             return
         try:
@@ -567,13 +561,13 @@ class ExecutionSession:
                 value,
                 at=self.now(),
                 source_op_id="database",
-                tolerance=None if relabeled else 0.0,
                 revision=revision,
             )
         except (TypeError, ValueError) as err:
-            # A legacy value the scheduler cannot hold (a bool, NaN): what was computed from it is void.
+            # A legacy value (a bool, NaN): a key never seen before must not pass for one
+            # without a stored value.
             logger.warning("Not loading %s from the database: %s", key, err)
-            self.store.invalidate(key, by="unreadable database value", unverified=True)
+            self.store.invalidate(key, by="unreadable database value", create_if_missing=True)
 
     def suspect(self, keys: Mapping[ParamKey, str | None], *, by: str) -> None:
         """Note that an unacknowledged write that did not succeed may have reached ``keys``
@@ -586,13 +580,12 @@ class ExecutionSession:
 
     def hold_unverified(self, key: ParamKey, item: Any, revision: int, *, by: str) -> None:
         """Hold what a write that did not succeed stored for ``key`` at ``revision``, as
-        invalid: no op reads it, not even to calibrate it again, and a later read of the same
+        invalid: a reader never takes it for verified, and a later read of the same
         revision never turns it valid again. A new revision is read as any other."""
-        value, unit, _ = stored_parts(item)
+        value, _, _ = stored_parts(item)
         self._commit_stored(key, value, revision)
-        self.store.invalidate(key, by=by, unverified=True)
+        self.store.invalidate(key, by=by, create_if_missing=True)
         self.last_revisions[key] = (True, revision)
-        self.last_units[key] = unit
 
     def _check(
         self,
@@ -1238,24 +1231,15 @@ class _Driver:
         return False
 
     def _upstream(self, keys: Iterable[ParamKey]) -> set[ParamKey]:
-        """``keys`` and, transitively, everything their stored values were computed from."""
-        reachable: set[ParamKey] = set()
-        pending = list(keys)
-        while pending:
-            key = pending.pop()
-            if key in reachable:
-                continue
-            reachable.add(key)
-            record = self.session.store.current(key)
-            if record is not None:
-                pending.extend(record.dependency_versions)
-        return reachable
+        """``keys`` and everything their stored values were computed from, directly or not."""
+        wanted = set(keys)
+        return wanted.union(*(self.session.store.ancestry(key) for key in wanted))
 
     def _sync_inputs(self, batch: Batch, *, every_target: bool = False) -> None:
         """Read from the database the batch's inputs, everything they were computed from,
         and the hardware settings of its own targets (of every target when
-        ``every_target``), so a change anywhere upstream invalidates what the batch would
-        read, and a changed setting the session."""
+        ``every_target``), so a stored value anywhere upstream that cannot be trusted keeps
+        the batch from running, and a changed setting recreates the session."""
         session = self.session
         project_id = session.project_id
         if project_id is None:
@@ -1623,9 +1607,7 @@ class _Driver:
                 outcomes[op.op_id] = OpOutcome("failed", error=message)
                 continue
             _, measured = done.outputs.get(op.sites[0], ("", {}))
-            outcomes[op.op_id] = replace(
-                _published(op, result, session.last_units), outputs=measured
-            )
+            outcomes[op.op_id] = replace(_published(op, result), outputs=measured)
         scheduler.complete_batch(batch.batch_id, outcomes, now)
         failed = False
         for op in batch.ops:
@@ -1636,14 +1618,10 @@ class _Driver:
                 self._restore_record(job, op)
                 continue
             # The store now holds what the database stored, at these revisions.
-            result = done.results[op.sites[0]]
-            written = result.calibration_write
             for key, revision in outcomes[op.op_id].revisions.items():
                 session.last_revisions[key] = (True, revision)
                 # Calibrated again and verified: a lost write before no longer matters.
                 session.unverified_writes.verified(key)
-                if written is not None:
-                    session.last_units[key] = stored_parts(written.updated_values.get(key[1]))[1]
         if error is not None and not failed:
             # Raised after every target completed (the execution record, say): nothing to
             # fail, but the run did not end cleanly.
@@ -1858,13 +1836,12 @@ def _filter_results(
     return records
 
 
-def _published(op: TaskRun, result: OpResult, units: Mapping[ParamKey, Any]) -> OpOutcome:
+def _published(op: TaskRun, result: OpResult) -> OpOutcome:
     """The outcome of ``op``, whose V1 run succeeded: every parameter its write stored, with
     its revision (nothing for a run that published nothing).
 
     Every name written is reported, planned or not, so the scheduler fails an op that wrote an
-    undeclared parameter. A name stored in another unit than ``units`` last saw is
-    ``relabeled``: a change, whatever the number.
+    undeclared parameter.
     """
     write = result.calibration_write
     if not result.published or write is None:
@@ -1872,16 +1849,11 @@ def _published(op: TaskRun, result: OpResult, units: Mapping[ParamKey, Any]) -> 
     site = op.sites[0]
     published: dict[ParamKey, Any] = {}
     revisions: dict[ParamKey, int] = {}
-    relabeled: set[ParamKey] = set()
     for name in sorted(write.updated_values):
         key = (site, name)
-        published[key], unit, _ = stored_parts(write.updated_values[name])
+        published[key], _, _ = stored_parts(write.updated_values[name])
         revisions[key] = write.revisions.get(name, 0)
-        if key in units and units[key] != unit:
-            relabeled.add(key)
-    return OpOutcome(
-        "succeeded", published=published, revisions=revisions, relabeled=frozenset(relabeled)
-    )
+    return OpOutcome("succeeded", published=published, revisions=revisions)
 
 
 def _calib_section(record: ExecutionRecord, site: str) -> dict[str, dict[str, Any]]:

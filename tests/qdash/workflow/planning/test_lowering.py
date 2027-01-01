@@ -8,7 +8,7 @@ import pytest
 
 from qdash.calibration import TaskCall as SdkTaskCall
 from qdash.datamodel.task_call import TaskCall as WorkerTaskCall
-from qdash.plugin_sdk import InputParameterSpec, OutputParameterSpec
+from qdash.plugin_sdk import OutputParameterSpec
 from qdash.workflow.core import TaskCall
 from qdash.workflow.core.resources import CHIP_SCOPE, Claim
 from qdash.workflow.planning import device_from_backend, plan_from_calls, task_spec_from_base_task
@@ -63,31 +63,6 @@ def test_task_spec_reflects_plugin_declarations():
 
     with pytest.raises(ValueError, match="MUX-level"):
         task_spec_from_base_task(MuxLevel)
-
-
-def test_inputs_that_void_no_output_are_read_but_left_out_of_validity_inputs():
-    class Probe(CheckCR):
-        name = "Probe"
-        input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {
-            "drive": InputParameterSpec.required_database(
-                qid_role="control",
-                fallback_parameter_names=("bare_drive",),
-                invalidates_outputs=False,
-            ),
-            "readout": InputParameterSpec.required_database(
-                parameter_aliases=("old_readout",),
-                # A name the provenance-only input also reads stays with this one's lookup.
-                fallback_parameter_names=("drive",),
-                qid_role="control",
-            ),
-        }
-
-    spec = task_spec_from_base_task(Probe)
-    lookup = ("control.readout", "control.old_readout", "control.drive")
-    assert spec.reads == ("control.drive", "control.bare_drive", *lookup[:2])
-    assert spec.validity_inputs == (lookup,)
-    # Without such an input nothing is declared: every read counts.
-    assert task_spec_from_base_task(CheckCR).validity_inputs is None
 
 
 def test_device_from_backend_uses_wiring_or_stays_unmapped():

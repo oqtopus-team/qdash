@@ -89,7 +89,6 @@ class TaskSpec:
     writes: tuple[str, ...] = ()
     roles: tuple[str, ...] = ("drive", "readout")
     default_ttl_s: float | None = None
-    tolerance: float | None = None
     _: KW_ONLY
     mode: str = "default"
     fusable: bool = True
@@ -102,9 +101,6 @@ class TaskSpec:
     max_batch_size: int | None = None
     disjoint_resources: bool = False
     batch_mode: str | None = None
-    validity_inputs: tuple[tuple[str, ...], ...] | None = None
-    """The inputs whose later change invalidates the outputs, each as the ``reads`` it is
-    looked up by, in order (``None``: every input); see ``TaskRun.validity_inputs``."""
 
     def __post_init__(self) -> None:
         check_ttl(self.default_ttl_s, f"task {self.name!r}")
@@ -514,13 +510,6 @@ def _lower_filter(
     return planned, gates
 
 
-def _lookup_groups(site: str, refs: tuple[str, ...]) -> tuple[tuple[ParamKey, ...], ...]:
-    """The keys one input of ``site`` is looked up by; a single reference to several keys
-    (``qubits.name``) names as many inputs, not alternatives."""
-    keys = tuple(dict.fromkeys(k for ref in refs for k in resolve_param(site, ref)))
-    return tuple((key,) for key in keys) if len(refs) == 1 else (keys,)
-
-
 def _lower(
     step_id: str,
     site: str,
@@ -555,7 +544,6 @@ def _lower(
         intentional_couplings=frozenset(call.intentional_couplings),
         on_failure=call.on_failure,
         validity_ttl_s=call.ttl_s if call.ttl_s is not None else spec.default_ttl_s,
-        tolerance=spec.tolerance,
         mode=spec.mode,
         run_params=MappingProxyType(dict(call.run or {})),
         input_params=MappingProxyType(dict(call.input or {})),
@@ -580,11 +568,4 @@ def _lower(
         max_batch_size=spec.max_batch_size,
         disjoint_resources=spec.disjoint_resources,
         gate_ids=gate_ids,
-        validity_inputs=(
-            None
-            if spec.validity_inputs is None
-            else tuple(
-                keys for group in spec.validity_inputs for keys in _lookup_groups(site, group)
-            )
-        ),
     )

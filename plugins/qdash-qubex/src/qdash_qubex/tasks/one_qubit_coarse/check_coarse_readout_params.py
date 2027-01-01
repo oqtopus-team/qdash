@@ -113,13 +113,12 @@ class CheckCoarseReadoutParams(QubexTask):
     )
     r2_threshold: float = DEFAULT_RABI_R2_THRESHOLD
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
-        # Both only drive the Rabi probe: the readout point found stays good when they change.
         params.control_frequency.required(
-            fallback_parameter_names=("qubit_frequency",), greater_than=0, invalidates_outputs=False
+            fallback_parameter_names=("qubit_frequency",), greater_than=0
         ).with_description("Qubit drive frequency for the Rabi sweep"),
-        params.control_amplitude.required(
-            greater_than=0, less_than=1, invalidates_outputs=False
-        ).with_description("Control pulse amplitude for the Rabi sweep"),
+        params.control_amplitude.required(greater_than=0, less_than=1).with_description(
+            "Control pulse amplitude for the Rabi sweep"
+        ),
         params.readout_frequency.required(
             fallback_parameter_names=("resonator_frequency",), greater_than=0
         ).with_description("Center frequency of the readout sweep"),

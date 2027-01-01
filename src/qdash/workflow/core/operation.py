@@ -288,13 +288,12 @@ class TaskRun:
     either way). ``intentional_couplings`` lists qubit pairs the op deliberately engages, such
     as a crosstalk measurement, so crosstalk rules do not forbid them. ``mode`` is the
     shared-setting value the op needs on ``mode`` resources (an LO band, a layout).
-    ``tolerance`` is the largest change of a written value that keeps dependents valid;
-    ``None`` invalidates them on every overwrite. ``run_params`` are frozen deeply (see
-    :func:`freeze_value`) and are part of the op's identity and of its batch compatibility:
-    two calls with different settings never share a call. ``input_params`` are explicit
-    calibration-input overrides, frozen and compared the same way. ``run_defaults`` are shared
-    run fallbacks (a workflow's ``default_run_parameters``): below ``run_params``, applied only
-    to run parameters the task declares, and frozen and compared the same way.
+    ``run_params`` are frozen deeply (see :func:`freeze_value`) and are part of the op's
+    identity and of its batch compatibility: two calls with different settings never share a
+    call. ``input_params`` are explicit calibration-input overrides, frozen and compared the
+    same way. ``run_defaults`` are shared run fallbacks (a workflow's
+    ``default_run_parameters``): below ``run_params``, applied only to run parameters the task
+    declares, and frozen and compared the same way.
 
     ``after`` names ops that must finish first even without a data dependency (the earlier
     calls on the same target within a step), so ``on_failure="stop"`` skips them in order.
@@ -324,7 +323,6 @@ class TaskRun:
     intentional_couplings: frozenset[tuple[str, str]] = frozenset()
     on_failure: Literal["stop", "continue"] = "stop"
     validity_ttl_s: float | None = None
-    tolerance: float | None = None
     mode: str = "default"
     run_params: Mapping[str, Any] = field(
         default_factory=lambda: MappingProxyType({}), hash=False, compare=False
@@ -362,10 +360,6 @@ class TaskRun:
     common (no two qubits of one MUX, say)."""
     gate_ids: tuple[str, ...] = field(default=(), kw_only=True)
     """The ``ConditionGate.gate_id`` of every gate that must be eligible for the op to run."""
-    validity_inputs: tuple[tuple[ParamKey, ...], ...] | None = field(default=None, kw_only=True)
-    """The inputs whose later change invalidates what the op wrote, each as the reads it is
-    looked up by, in order (as in ``alternatives``; a plain read is a group of its own). The
-    other inputs are recorded as its provenance alone. ``None``: every input."""
     qubits: tuple[str, ...] = field(init=False, repr=False, hash=False, compare=False)
     """Distinct qubits of every site, in order (derived from ``sites``)."""
     run_key: str = field(init=False, repr=False)
@@ -388,8 +382,6 @@ class TaskRun:
         ):
             raise ValueError(f"op {self.op_id!r}: a batch hint must be a non-empty string")
         check_limit(f"op {self.op_id!r}: max_batch_size", self.max_batch_size)
-        if self.tolerance is not None and (math.isnan(self.tolerance) or self.tolerance < 0):
-            raise ValueError(f"op {self.op_id!r}: tolerance must be >= 0")
         qubits = tuple(dict.fromkeys(q for site in self.sites for q in TargetId(site).qubits))
         object.__setattr__(self, "qubits", qubits)
         if not self.update_params and (self.writes or self.output_writes):
@@ -400,8 +392,6 @@ class TaskRun:
             raise ValueError(f"op {self.op_id!r}: optional writes must be declared writes")
         if not {key for group in self.alternatives for key in group} <= self.reads:
             raise ValueError(f"op {self.op_id!r}: alternatives must be declared reads")
-        if not {key for group in self.validity_inputs or () for key in group} <= self.reads:
-            raise ValueError(f"op {self.op_id!r}: validity inputs must be declared reads")
         run, _ = _freeze_params(self.run_params)
         inputs, _ = _freeze_params(self.input_params)
         # A plain fallback means its value, as in a workflow's default_run_parameters.
@@ -455,7 +445,6 @@ class TaskRun:
             "intentional_couplings": sorted(self.intentional_couplings),
             "on_failure": self.on_failure,
             "validity_ttl_s": self.validity_ttl_s,
-            "tolerance": self.tolerance,
             "mode": self.mode,
             "run_params": canonical_json(self.run_params),
             "input_params": canonical_json(self.input_params),
@@ -472,11 +461,6 @@ class TaskRun:
             **({"max_batch_size": self.max_batch_size} if self.max_batch_size is not None else {}),
             **({"disjoint_resources": True} if self.disjoint_resources else {}),
             **({"gate_ids": list(self.gate_ids)} if self.gate_ids else {}),
-            **(
-                {"validity_inputs": [list(group) for group in self.validity_inputs]}
-                if self.validity_inputs is not None
-                else {}
-            ),
         }
 
 

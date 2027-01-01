@@ -330,13 +330,11 @@ class RejectsNegative(CheckFreq):
 
 
 class TunePulse(CheckFreq):
-    """Calibrates the pulse again from the stored one. A new readout point voids it; a
-    refined frequency does not."""
+    """Calibrates the pulse again from the stored one, at the stored frequency."""
 
     name = "TunePulse"
     input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {
-        FREQ: InputParameterSpec.database_or_default(default=5.0, invalidates_outputs=False),
-        "readout": InputParameterSpec.database_or_default(default=1.0),
+        FREQ: InputParameterSpec.database_or_default(default=5.0),
         "pulse": InputParameterSpec.database_or_default(default=0.5),
     }
     output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {"pulse": OutputParameterSpec()}
@@ -346,19 +344,6 @@ class TunePulse(CheckFreq):
         self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         return self.accept(outputs={"pulse": (self.input_float("pulse") or 0.0) + 0.1})
-
-
-class TuneReadout(CheckFreq):
-    """Moves the readout point."""
-
-    name = "TuneReadout"
-    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {"readout": OutputParameterSpec()}
-
-    @override
-    def postprocess(
-        self, backend: BaseBackend, qid: str, run_result: RunResult
-    ) -> PostProcessResult:
-        return self.accept(outputs={"readout": run_result.raw_result})
 
 
 class UsePulse(CheckFreq):
@@ -389,7 +374,6 @@ REGISTRY: dict[str, type[BaseTask]] = {
         ChangesOutputs,
         RejectsNegative,
         TunePulse,
-        TuneReadout,
         UsePulse,
     )
 }

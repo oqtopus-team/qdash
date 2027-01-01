@@ -184,16 +184,8 @@ def test_b3_ops_need_a_site_and_a_role(sites, roles):
         TaskRun("x", "s", "c", "T", sites, roles=roles)
 
 
-def _invalidate_via_tolerance(store: ParamStore) -> None:
-    store.commit(("0", "x"), 9.0, at=0.5, source_op_id="w", tolerance=0.1)
-
-
-def _invalidate_explicitly(store: ParamStore) -> None:
-    store.invalidate(("0", "y"), by="operator")
-
-
-@pytest.mark.parametrize("invalidate", [_invalidate_via_tolerance, _invalidate_explicitly])
-def test_b4_an_input_invalidated_while_running_never_replays_the_reader(invalidate):
+@pytest.mark.parametrize("invalidated", ["x", "y"], ids=["upstream", "input"])
+def test_b4_an_input_invalidated_while_running_never_replays_the_reader(invalidated):
     x, y, z = ("0", "x"), ("0", "y"), ("1", "z")
     store = ParamStore()
     store.commit(x, 1.0, at=0.0, source_op_id="w0")
@@ -202,7 +194,7 @@ def test_b4_an_input_invalidated_while_running_never_replays_the_reader(invalida
     engine = engine_for([reader], store=store)
     batch = Batch("b", (reader,))
     engine.admit(batch, 0.0)
-    invalidate(store)
+    store.invalidate(("0", invalidated), by="operator")
     assert store.version(y) == 1
     finish(engine, batch, 1.0, {z: 3.0})
     # Measured and persisted: it stands, and the change is noted, not replayed.
@@ -212,22 +204,21 @@ def test_b4_an_input_invalidated_while_running_never_replays_the_reader(invalida
     assert [e.op_ids for e in engine.events.of_kind("admit")] == [("r",)]
 
 
-def test_b4_a_concurrent_writer_never_replays_a_running_reader():
+def test_b4_a_concurrent_writer_upstream_leaves_a_running_reader_alone():
     x, y, z = ("0", "x"), ("0", "y"), ("1", "z")
     store = ParamStore()
     store.commit(x, 1.0, at=0.0, source_op_id="w0")
     store.commit(y, 2.0, at=0.0, source_op_id="d", dependency_versions={x: 1})
-    writer = op("w", ["2"], writes=[x], tolerance=0.1)
+    writer = op("w", ["2"], writes=[x])
     reader = op("r", ["1"], reads=[y], writes=[z])
     engine = engine_for([writer, reader], store=store)
     engine.admit(Batch("bw", (writer,)), 0.0)
     engine.admit(Batch("br", (reader,)), 0.0)
     finish(engine, Batch("bw", (writer,)), 1.0, {x: 5.0})
-    invalidated = store.current(y)
-    assert invalidated is not None and invalidated.invalidated_by == "w"
+    assert store.is_valid(y, 1.0)
     finish(engine, Batch("br", (reader,)), 2.0, {z: 3.0})
     assert engine.status("r") == "succeeded"
-    assert engine.events.of_kind("stale_inputs")[0].op_ids == ("r",)
+    assert not engine.events.of_kind("stale_inputs")
 
 
 @pytest.mark.parametrize("amount", [-1.0, math.nan, math.inf])
@@ -423,7 +414,6 @@ def _differential_ops(seed: int) -> list[TaskRun]:
                 writes=writes,
                 task=f"T{int(rng.integers(2))}",
                 mode=("default", "cr")[int(rng.integers(2))],
-                tolerance=0.05,
                 validity_ttl_s=None if rng.random() < 0.5 else 40.0,
             )
         )
@@ -738,10 +728,6 @@ def test_r6_numpy_store_values_are_read_only():
     assert record.value["raw"] == b"ab"
     with pytest.raises(ValueError, match="read-only"):
         record.value["trace"][0] = 3
-    _, hit = store.commit(
-        key, {"trace": np.array([1]), "raw": b"ab"}, at=2.0, source_op_id="w2", tolerance=0.0
-    )
-    assert hit == ()
 
 
 def test_r5_refresh_defers_a_whole_chain_of_rewriters():

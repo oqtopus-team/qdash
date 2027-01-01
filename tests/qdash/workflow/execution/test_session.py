@@ -11,7 +11,7 @@ import threading
 import time
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from dataclasses import dataclass, field, replace
-from types import MappingProxyType, SimpleNamespace
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
@@ -82,6 +82,7 @@ from ..core.fakes import (
     FakeBackend,
     FakeModes,
     FakeTask,
+    store_unreadable,
 )
 
 if TYPE_CHECKING:
@@ -495,7 +496,7 @@ def test_v1_readers_see_committed_values_only(tmp_path: Path):
     assert stored(store, "2")[FREQ]["value"] == 5.0
 
 
-def test_an_external_update_between_runs_refreshes_and_invalidates(tmp_path: Path):
+def test_an_external_update_between_runs_is_read_and_invalidates_nothing(tmp_path: Path):
     store = calibration(q0=5.0)
     running, history = session(store, tmp_path)
     plan = plan_of(
@@ -512,8 +513,9 @@ def test_an_external_update_between_runs_refreshes_and_invalidates(tmp_path: Pat
     assert running.run(probe, execution_record=execution("2")).status_counts == {"succeeded": 1}
     freq = running.store.current(("0", FREQ))
     assert freq is not None and freq.value == 9.0 and freq.source_op_id == "database"
-    stale = running.store.current(("0", "amplitude"))
-    assert stale is not None and stale.invalidated_by is not None
+    kept = running.store.current(("0", "amplitude"))
+    assert kept is not None and kept.invalidated_by is None
+    assert kept.dependency_versions[("0", FREQ)] == freq.version - 1
     assert history.final("CheckFreq", "0").input_parameters[FREQ].value == 9.0
 
 
@@ -703,45 +705,6 @@ def test_a_target_whose_history_was_not_recorded_fails_and_spoils_the_session(
     )
 
 
-class PublishesMHz(CheckFreq):
-    """Publishes 5.0 as the frequency, in MHz, reading nothing."""
-
-    name = "PublishesMHz"
-    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = MappingProxyType({})
-    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {
-        FREQ: OutputParameterSpec(unit="MHz")
-    }
-
-    @override
-    def run(self, backend: BaseBackend, qid: str) -> RunResult:
-        return RunResult(raw_result=5.0)
-
-
-def test_a_published_unit_change_invalidates_whatever_the_tolerance(tmp_path: Path):
-    TASKS["PublishesMHz"] = PublishesMHz
-    store = InMemoryCalibrationStateStore()
-    store.seed(
-        CalibrationTarget(PROJECT, CHIP, "0", "qubit"), {FREQ: {"value": 5.0, "unit": "GHz"}}
-    )
-    running, _ = session(store, tmp_path)
-    running.sync(PROJECT, ["0"])
-    assert running.last_units[("0", FREQ)] == "GHz"
-    derived = ("0", "amplitude")
-    running.store.commit(
-        derived, 0.5, at=0.0, source_op_id="amp", dependency_versions={("0", FREQ): 1}
-    )
-    builder = PlanBuilder("v2")
-    builder.add_1q("mhz", ["0"], [TaskCall("PublishesMHz")])
-    # The same number within a tolerance of 0 would keep what was derived from it.
-    exact = replace(task_spec_from_base_task(PublishesMHz, mode="qubit"), tolerance=0.0)
-    summary = running.run(builder.build({"PublishesMHz": exact}), execution_record=execution())
-    assert summary.status_counts == {"succeeded": 1}, summary.errors
-    assert (stored(store, "0")[FREQ]["value"], stored(store, "0")[FREQ]["unit"]) == (5.0, "MHz")
-    assert running.last_units[("0", FREQ)] == "MHz"
-    record = running.store.current(derived)
-    assert record is not None and record.invalidated_by == "mhz:PublishesMHz@0"
-
-
 class LosesTheAck(InMemoryCalibrationStateStore):
     """Applies the first frequency write to qubit 0, then loses the acknowledgment."""
 
@@ -817,7 +780,7 @@ def test_a_calibration_never_refines_a_write_that_was_not_verified(tmp_path: Pat
     assert again.status_counts == {"ready": 1} and again.errors["h:CheckFreq@0"] == reason
     assert len(runs(backend)) == 1 and stored(store, "0")[FREQ]["value"] == 6.0
     held = running.store.current(("0", FREQ))
-    assert held is not None and held.unverified
+    assert held is not None and held.invalidated_by is not None
 
 
 def test_a_stored_value_that_cannot_be_read_never_starts_a_calibration(tmp_path: Path) -> None:
@@ -830,9 +793,7 @@ def test_a_stored_value_that_cannot_be_read_never_starts_a_calibration(tmp_path:
     )
     running, _ = session(store, tmp_path, backend=backend)
     running.sync(PROJECT, ["0"])
-    # A legacy document: no write accepts a bool today.
-    store.remove(target)
-    store.seed(target, {FREQ: {"value": True, "unit": ""}})
+    store_unreadable(store, target, FREQ)
 
     summary = running.run(
         plan_of(("f", ["0"], [TaskCall("CheckFreq")])), execution_record=execution()
@@ -840,7 +801,7 @@ def test_a_stored_value_that_cannot_be_read_never_starts_a_calibration(tmp_path:
 
     assert summary.status_counts == {"ready": 1} and runs(backend) == []
     held = running.store.current(("0", FREQ))
-    assert held is not None and held.value == 5.5 and held.unverified
+    assert held is not None and held.value == 5.5
     assert held.invalidated_by == "unreadable database value"
 
 
@@ -850,8 +811,7 @@ def test_an_unreadable_value_first_seen_by_a_fresh_session_is_never_measured_wit
 ) -> None:
     backend, store = Recording(), calibration(q1=5.0)
     target = CalibrationTarget(PROJECT, CHIP, "0", "qubit")
-    store.remove(target)
-    store.seed(target, {FREQ: {"value": True, "unit": ""}})
+    store_unreadable(store, target, FREQ)
     running, _ = session(
         store, tmp_path, backend=backend, profile=HardwareProfile("fake", max_batch_size=8),
         policy=BatchPolicy(), device=disjoint_device(),
@@ -1437,7 +1397,7 @@ def test_b4_an_input_that_expired_while_waiting_never_reaches_the_hardware(tmp_p
     assert [e.op_ids for e in running.scheduler.events if e.kind == "cancel"] == [("late:late@2",)]
 
 
-def test_b5_a_deleted_legacy_parameter_is_seen_and_invalidates(tmp_path: Path):
+def test_b5_a_deleted_legacy_parameter_is_seen(tmp_path: Path):
     store = calibration(q0=5.0)
     running, _ = session(store, tmp_path)
     plan = plan_of(
@@ -1450,9 +1410,9 @@ def test_b5_a_deleted_legacy_parameter_is_seen_and_invalidates(tmp_path: Path):
     store.delete_parameter(CalibrationTarget(PROJECT, CHIP, "0", "qubit"), FREQ, options)
     running.sync(PROJECT, ["0"])
     gone = running.store.current(("0", FREQ))
-    assert gone is not None and gone.value is None
+    assert gone is not None and gone.value is None and gone.invalidated_by is None
     amplitude = running.store.current(("0", "amplitude"))
-    assert amplitude is not None and amplitude.invalidated_by is not None
+    assert amplitude is not None and amplitude.invalidated_by is None
 
 
 def test_b5_an_update_made_during_a_run_is_read_before_the_next_batch(tmp_path: Path):
@@ -1656,7 +1616,10 @@ class UsesAmplitude(CheckFreq):
         return RunResult(raw_result=self.input_float("amplitude"))
 
 
-def test_r2_b4_an_upstream_change_invalidates_what_a_batch_would_read(tmp_path: Path):
+@pytest.mark.parametrize("trusted", [True, False])
+def test_r2_b4_only_an_untrusted_upstream_value_keeps_a_batch_from_running(
+    tmp_path: Path, trusted: bool
+):
     store, backend = calibration(q0=5.0, q2=5.0), Recording()
     target = CalibrationTarget(PROJECT, CHIP, "0", "qubit")
 
@@ -1665,6 +1628,8 @@ def test_r2_b4_an_upstream_change_invalidates_what_a_batch_would_read(tmp_path: 
 
         @override
         def run(self, backend: BaseBackend, qid: str) -> RunResult:
+            if not trusted:
+                running.suspect({("0", FREQ): None}, by="a lost write")
             options = CalibrationWriteOptions(username="bob", source="workflow")
             store.apply_parameters(target, {FREQ: {"value": 9.0, "unit": ""}}, options)
             return super().run(backend, qid)
@@ -1680,10 +1645,179 @@ def test_r2_b4_an_upstream_change_invalidates_what_a_batch_would_read(tmp_path: 
         ("use", ["0"], [TaskCall("UsesAmplitude", update_params=False)]),
     )
     summary = running.run(plan, execution_record=execution("2"))
-    assert summary.status_counts == {"succeeded": 1, "ready": 1}
-    assert ("run", "UsesAmplitude", "0") not in backend.events
+    ended = {"succeeded": 2} if trusted else {"succeeded": 1, "ready": 1}
+    assert summary.status_counts == ended, summary.errors
+    assert (("run", "UsesAmplitude", "0") in backend.events) is trusted
     amplitude = running.store.current(("0", "amplitude"))
-    assert amplitude is not None and amplitude.invalidated_by is not None
+    assert amplitude is not None
+    assert amplitude.invalidated_by == (None if trusted else "a lost write")
+
+
+@pytest.mark.parametrize("cause", ["operator", "lost write"])
+def test_an_input_invalidated_while_it_is_measured_with_voids_the_result(
+    tmp_path: Path, cause: str
+) -> None:
+    store, backend = calibration(q0=5.0), Recording()
+    target = CalibrationTarget(PROJECT, CHIP, "0", "qubit")
+
+    class LosesItsInput(CheckAmplitude):
+        name = "LosesItsInput"
+        batch_runner = None
+
+        @override
+        def run(self, backend: BaseBackend, qid: str) -> RunResult:
+            measured = super().run(backend, qid)
+            if cause == "operator":
+                running.store.invalidate(("0", FREQ), by=cause)
+            else:
+                # Another batch reads the value a write never acknowledged left behind.
+                running.suspect({("0", FREQ): None}, by=cause)
+                options = CalibrationWriteOptions(username="bob", source="workflow")
+                store.apply_parameters(target, {FREQ: {"value": 9.0, "unit": ""}}, options)
+                running.sync(PROJECT, ["0"])
+            return measured
+
+    TASKS.update({"UsesAmplitude": UsesAmplitude, "LosesItsInput": LosesItsInput})
+    running, _ = session(store, tmp_path, backend=backend, policy=BatchPolicy())
+    summary = running.run(
+        plan_of(
+            ("amp", ["0"], [TaskCall("LosesItsInput")]),
+            ("use", ["0"], [TaskCall("UsesAmplitude", update_params=False)]),
+        ),
+        execution_record=execution(),
+    )
+
+    # Measured and published once, never replayed, and read by nobody.
+    assert summary.status_counts == {"succeeded": 1, "ready": 1}, summary.errors
+    assert summary.errors["use:UsesAmplitude@0"] == (
+        f"input parameter invalidated: amplitude@0 (by {cause})"
+    )
+    assert [event[1] for event in runs(backend)] == ["LosesItsInput"]
+    assert stored(store, "0")["amplitude"]["value"] == 0.5
+    amplitude = running.store.current(("0", "amplitude"))
+    assert amplitude is not None and amplitude.value == 0.5
+    assert dict(amplitude.dependency_versions) == {("0", FREQ): 1}
+    assert amplitude.invalidated_by == cause
+
+
+@pytest.mark.parametrize("names", [(FREQ,), (FREQ, "amplitude")], ids=["itself", "and another"])
+def test_a_refined_input_held_unverified_while_it_is_measured_with_voids_the_result(
+    tmp_path: Path, names: tuple[str, ...]
+) -> None:
+    store, backend = calibration(q0=5.0), Recording()
+    key, target = ("0", FREQ), CalibrationTarget(PROJECT, CHIP, "0", "qubit")
+
+    class RefinesMeanwhile(CheckFreq):
+        name = "RefinesMeanwhile"
+        output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {
+            name: OutputParameterSpec() for name in names
+        }
+
+        @override
+        def run(self, backend: BaseBackend, qid: str) -> RunResult:
+            measured = super().run(backend, qid)
+            options = CalibrationWriteOptions(username="bob", source="workflow")
+            item = {"value": 9.0, "unit": ""}
+            write = store.apply_parameters(target, {FREQ: item}, options)
+            running.hold_unverified(key, item, write.revisions[FREQ], by="a lost write")
+            return measured
+
+        @override
+        def postprocess(
+            self, backend: BaseBackend, qid: str, run_result: RunResult
+        ) -> PostProcessResult:
+            return self.accept(outputs=dict.fromkeys(names, run_result.raw_result))
+
+    TASKS.update({"UsesAmplitude": UsesAmplitude, "RefinesMeanwhile": RefinesMeanwhile})
+    running, _ = session(store, tmp_path, backend=backend, policy=BatchPolicy())
+    users = {FREQ: "CheckAmplitude", "amplitude": "UsesAmplitude"}
+    summary = running.run(
+        plan_of(
+            ("refine", ["0"], [TaskCall("RefinesMeanwhile", run={"detuning": 1.0})]),
+            *((f"use{n}", ["0"], [TaskCall(users[n], update_params=False)]) for n in names),
+        ),
+        execution_record=execution(),
+    )
+
+    assert summary.status_counts == {"succeeded": 1, "ready": len(names)}, summary.errors
+    assert [event[1] for event in runs(backend)] == ["RefinesMeanwhile"]
+    for name in names:
+        assert stored(store, "0")[name]["value"] == 6.0
+        record = running.store.current(("0", name))
+        assert record is not None
+        assert (record.value, record.invalidated_by) == (6.0, "a lost write")
+        assert summary.errors[f"use{name}:{users[name]}@0"] == (
+            f"input parameter invalidated: {name}@0 (by a lost write)"
+        )
+
+    # A value stored anew is trusted again.
+    options = CalibrationWriteOptions(username="bob", source="workflow")
+    store.apply_parameters(target, {FREQ: {"value": 5.5, "unit": ""}}, options)
+    running.sync(PROJECT, ["0"])
+    fresh = running.store.current(key)
+    assert fresh is not None and (fresh.value, fresh.invalidated_by) == (5.5, None)
+
+
+class FitsAmplitude(FakeTask):
+    """Turns the amplitude into a fit."""
+
+    name = "FitsAmplitude"
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {
+        "amplitude": InputParameterSpec.database_or_default(default=0.0)
+    }
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {"fit": OutputParameterSpec()}
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return RunResult(raw_result=self.input_float("amplitude"))
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        return self.accept(outputs={"fit": run_result.raw_result})
+
+
+class UsesFit(CheckFreq):
+    name = "UsesFit"
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {
+        "fit": InputParameterSpec.database_or_default(default=0.0)
+    }
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        assert isinstance(backend, FakeBackend)
+        backend.events.append(("run", self.name, qid))
+        return RunResult(raw_result=self.input_float("fit"))
+
+
+def test_an_untrusted_value_blocks_a_result_whose_link_to_it_was_replaced(tmp_path: Path) -> None:
+    store, backend = calibration(q0=5.0), Recording()
+    target = CalibrationTarget(PROJECT, CHIP, "0", "qubit")
+    options = CalibrationWriteOptions(username="bob", source="workflow")
+    TASKS.update({"FitsAmplitude": FitsAmplitude, "UsesFit": UsesFit})
+    running, _ = session(store, tmp_path, backend=backend)
+    setup = plan_of(
+        ("amp", ["0"], [TaskCall("CheckAmplitude")]), ("fit", ["0"], [TaskCall("FitsAmplitude")])
+    )
+    assert running.run(setup, execution_record=execution()).status_counts == {"succeeded": 2}
+    store.apply_parameters(target, {"amplitude": {"value": 0.7, "unit": ""}}, options)
+    running.sync(PROJECT, ["0"])
+    running.suspect({("0", FREQ): None}, by="a lost write")
+    store.apply_parameters(target, {FREQ: {"value": 9.0, "unit": ""}}, options)
+
+    summary = running.run(
+        plan_of(("use", ["0"], [TaskCall("UsesFit", update_params=False)])),
+        execution_record=execution("2"),
+    )
+
+    assert summary.status_counts == {"ready": 1}, summary.errors
+    assert summary.errors["use:UsesFit@0"] == (
+        "input parameter invalidated: fit@0 (by a lost write)"
+    )
+    assert ("run", "UsesFit", "0") not in backend.events
+    amplitude = running.store.current(("0", "amplitude"))
+    assert amplitude is not None and amplitude.value == 0.7 and amplitude.invalidated_by is None
 
 
 def test_r2_i2_a_task_that_cannot_be_built_is_refused_before_any_hardware(tmp_path: Path):

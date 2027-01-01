@@ -76,7 +76,6 @@ from qdash.workflow.core.resources import (
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence
 
-    from qdash.workflow.core.parameters import ParamValue
     from qdash.workflow.core.policy import Policy
 
 __all__ = [
@@ -175,11 +174,10 @@ class OpOutcome:
 
     A ``succeeded`` op carries what it ``published``: the values its run stored at the
     authority (the database), under the keys the op declares, with the ``revisions`` the
-    authority gave them; nothing for a call that only measures. ``relabeled`` are the
-    published keys whose unit changed: whatever their number and the op's tolerance, what
-    was computed from them is invalidated. A ``failed`` op carries its ``error``. ``delegated``
-    is for the prior outcomes of :meth:`Scheduler.submit` alone: the op ran on another target
-    on this one's behalf (see :data:`~qdash.workflow.core.conditions.DELEGATED`).
+    authority gave them; nothing for a call that only measures. A ``failed`` op carries its
+    ``error``. ``delegated`` is for the prior outcomes of :meth:`Scheduler.submit` alone: the
+    op ran on another target on this one's behalf (see
+    :data:`~qdash.workflow.core.conditions.DELEGATED`).
 
     ``outputs`` are what the op measured, by output name, whether or not it published them
     (``update_params=False`` publishes nothing): gates read them, and the store never does.
@@ -189,7 +187,6 @@ class OpOutcome:
     published: Mapping[ParamKey, Any] = field(default_factory=dict)
     revisions: Mapping[ParamKey, int] = field(default_factory=dict)
     error: str = ""
-    relabeled: frozenset[ParamKey] = frozenset()
     outputs: Mapping[str, Any] = field(default_factory=dict)
 
 
@@ -289,9 +286,8 @@ class _OpState:
     """Why the op ended unsuccessfully (failed, skipped, ambiguous), when known."""
     bound: dict[ParamKey, int] = field(default_factory=dict)
     bound_values: dict[ParamKey, Any] = field(default_factory=dict)
-    bound_invalid: Mapping[ParamKey, str] = field(default_factory=dict)
-    """The inputs already invalidated when it was bound, and by what: only ones it writes again
-    itself (see ``Scheduler._recalibrates``)."""
+    bound_ancestry: dict[ParamKey, Mapping[ParamKey, int]] = field(default_factory=dict)
+    """What each bound input was computed from: the store forgets it once one is replaced."""
     outputs: dict[ParamKey, Any] = field(default_factory=dict)
     unstored: bool = False
     """It published values the store refused: whatever ``on_failure`` says, its dependents
@@ -915,22 +911,13 @@ class Scheduler:
         including the first present one. Lower-priority alternatives are shadowed, as the
         SDK's input lookup ignores them."""
         grouped = {key for group in op.alternatives for key in group}
-        plain = {key for key in op.reads if key not in grouped}
-        return sorted(plain | self._looked_up(op.alternatives, present))
-
-    @staticmethod
-    def _looked_up(
-        groups: Iterable[tuple[ParamKey, ...]], present: Callable[[ParamKey], bool]
-    ) -> set[ParamKey]:
-        """The keys that decide the inputs looked up by ``groups``: in each, those up to and
-        including the first present one."""
-        found: set[ParamKey] = set()
-        for group in groups:
+        relevant = {key for key in op.reads if key not in grouped}
+        for group in op.alternatives:
             for key in group:
-                found.add(key)
+                relevant.add(key)
                 if present(key):
                     break
-        return found
+        return sorted(relevant)
 
     def _present(self, key: ParamKey) -> bool:
         return self.store.value(key) is not None
@@ -938,37 +925,26 @@ class Scheduler:
     def input_window(self, op: TaskRun) -> tuple[float, float]:
         """``(latest valid_from, earliest expires_at)`` of the op's recorded inputs.
 
-        An invalidated input makes the window end at ``-inf``, unless the op writes it again
-        itself (see :meth:`_recalibrates`); a missing input (never written) is an external
-        value and does not narrow it; a shadowed lower-priority alternative does not count.
+        An invalidated input makes the window end at ``-inf``; a missing input (never
+        written) is an external value and does not narrow it; a shadowed lower-priority
+        alternative does not count.
         """
         start, until = float("-inf"), float("inf")
         for key in self.relevant_reads(op, self._present):
             record = self.store.current(key)
             if record is None:
                 continue
-            if record.invalidated_by is not None and not self._recalibrates(op, record):
+            if record.invalidated_by is not None:
                 return start, float("-inf")
             start = max(start, record.valid_from)
             if record.expires_at is not None:
                 until = min(until, record.expires_at)
         return start, until
 
-    @staticmethod
-    def _recalibrates(op: TaskRun, record: ParamValue) -> bool:
-        """Whether ``op`` measures ``record``'s key anew and may start from its value: a value
-        voided by a later change must not keep away the op that replaces it, while an
-        unverified one was never a calibration to start from."""
-        return op.update_params and record.key in op.writes and not record.unverified
-
     def _bound_relevant(self, state: _OpState) -> list[ParamKey]:
         """The reads that decided ``state``'s inputs when it was bound at admission."""
-        return self.relevant_reads(state.op, self._present_when_bound(state))
-
-    @staticmethod
-    def _present_when_bound(state: _OpState) -> Callable[[ParamKey], bool]:
         bound = state.bound_values
-        return lambda key: bound.get(key) is not None
+        return self.relevant_reads(state.op, lambda key: bound.get(key) is not None)
 
     def batch_inputs_changed(self, batch_id: str) -> bool:
         """Whether an input a running batch was bound to has a newer version or was
@@ -1208,13 +1184,6 @@ class Scheduler:
             op.op_id: (
                 {key: self.store.version(key) for key in sorted(op.reads)},
                 {key: self.store.value(key) for key in sorted(op.reads)},
-                {
-                    key: record.invalidated_by
-                    for key in sorted(op.reads & op.writes)
-                    if (record := self.store.current(key)) is not None
-                    and record.invalidated_by is not None
-                    and self._recalibrates(op, record)
-                },
             )
             for op in batch.ops
         }
@@ -1232,7 +1201,8 @@ class Scheduler:
             self._set(state, "running")
             state.batch_id = batch.batch_id
             state.attempts += 1
-            state.bound, state.bound_values, state.bound_invalid = bindings[op.op_id]
+            state.bound, state.bound_values = bindings[op.op_id]
+            state.bound_ancestry = {key: self.store.ancestry(key) for key in state.bound}
         self.events.append(now, "admit", batch.op_ids, batch.batch_id, f"{estimate:.6f}")
         self.revision += 1
         return estimate
@@ -1410,7 +1380,8 @@ class Scheduler:
 
         Completion never returns an op to ``ready``: what was measured and persisted
         stands, even when an input it was bound to changed during the measurement (a
-        ``stale_inputs`` event notes it). Only :meth:`cancel`, before anything touched the
+        ``stale_inputs`` event notes it). When one was invalidated, the published values are
+        recorded as invalid too, so no op reads them. Only :meth:`cancel`, before anything touched the
         hardware, re-queues ops.
 
         Raises:
@@ -1467,60 +1438,35 @@ class Scheduler:
         stale = self._stale_inputs(state)
         if stale:
             self.events.append(now, "stale_inputs", (op_id,), state.batch_id, repr(sorted(stale)))
-        invalidated: tuple[ParamKey, ...] = ()
         if published:
-            # Only the inputs that decided the result: a shadowed alias it never read must
-            # not invalidate it later.
+            # Only the inputs that decided the result: a shadowed alias it never read is not
+            # part of its provenance.
             dependencies = {key: state.bound.get(key, 0) for key in self._bound_relevant(state)}
-            validity = (
-                None
-                if op.validity_inputs is None
-                else self._looked_up(op.validity_inputs, self._present_when_bound(state))
-            )
             try:
-                records, invalidated = self.store.commit_many(
+                records = self.store.commit_many(
                     published,
                     at=now,
                     source_op_id=op_id,
                     ttl_s=op.validity_ttl_s,
                     dependency_versions=dependencies,
-                    tolerance=op.tolerance,
                     revisions=outcome.revisions,
                     calibrated_at=now,
-                    relabeled=outcome.relabeled,
-                    validity_dependencies=validity,
+                    input_ancestry=state.bound_ancestry,
                 )
             except (TypeError, ValueError) as err:
                 state.unstored = True
                 self._finish(op_id, "ambiguous", now, f"published but not stored: {err}")
                 return
             state.outputs = {key: record.value for key, record in records.items()}
-            invalidated += self._void_unreplaced(state, records)
-        self._finish(op_id, "succeeded", now, repr(sorted(invalidated)) if invalidated else "")
-
-    def _void_unreplaced(
-        self, state: _OpState, records: Mapping[ParamKey, ParamValue]
-    ) -> tuple[ParamKey, ...]:
-        """Invalidate the ``records`` computed from an invalidated input their op was let run
-        to replace, but left out of its results: they are no better than that input, even if
-        another op replaced it meanwhile."""
-        voided: list[ParamKey] = []
-        for source in sorted(state.bound_invalid.keys() - records.keys()):
-            for key, record in records.items():
-                if source in record.voided_by:
-                    voided.extend(self.store.invalidate(key, by=state.bound_invalid[source]))
-        return tuple(voided)
+        self._finish(op_id, "succeeded", now)
 
     def _stale_inputs(self, state: _OpState) -> list[ParamKey]:
-        """The inputs that have a newer version, or were invalidated, since ``state`` was bound."""
         stale: list[ParamKey] = []
         for key in self._bound_relevant(state):
             version = state.bound.get(key, 0)
             record = self.store.current(key)
             current = record.version if record is not None else 0
-            revoked = record is not None and record.invalidated_by is not None
-            known = key in state.bound_invalid and record is not None and not record.unverified
-            if current != version or (revoked and not known):
+            if current != version or (record is not None and record.invalidated_by is not None):
                 stale.append(key)
         return stale
 
@@ -1544,7 +1490,6 @@ class Scheduler:
                 for site, name in self.relevant_reads(state.op, self._present)
                 if (record := self.store.current((site, name))) is not None
                 and record.invalidated_by is not None
-                and not self._recalibrates(state.op, record)
             ]
             if stale:
                 found.append(f"input parameter invalidated: {', '.join(stale)}")

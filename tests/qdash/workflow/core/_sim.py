@@ -254,7 +254,7 @@ def sim_task_specs(ttl_s: float | None = None) -> tuple[TaskSpec, ...]:
             writes=("cr_amplitude",),
         ),
     )
-    return tuple(replace(s, default_ttl_s=ttl_s, tolerance=0.05) for s in specs)
+    return tuple(replace(s, default_ttl_s=ttl_s) for s in specs)
 
 
 def homogeneous_workload(device: Device, ttl_s: float | None = None) -> CalibrationPlan:
@@ -297,6 +297,8 @@ class SimConfig:
     failure_prob: float = 0.0
     ambiguous_fault_prob: float = 0.0
     drift_invalidate_prob: float = 0.0
+    """How often a re-measured value drifted so far that what was computed from the old one is
+    invalidated."""
     max_attempts: int = 3
     max_refresh_rounds: int = 3
     horizon_s: float = 30 * 24 * 3600.0
@@ -395,9 +397,7 @@ class Simulator:
     ) -> Any:
         if previous is None:
             return round(float(rng.random()), 9)
-        tolerance = op.tolerance or 0.0
-        beyond = rng.random() < self.config.drift_invalidate_prob
-        return round(float(previous) + (tolerance * 10 + 1e-3 if beyond else tolerance * 0.1), 9)
+        return round(float(previous) + 0.005, 9)
 
     def _noise(self) -> float:
         return max(0.2, 1.0 + self.config.duration_noise * float(self._rng.standard_normal()))
@@ -442,8 +442,19 @@ class Simulator:
             }
             outcomes[op.op_id] = OpOutcome("succeeded", published=published)
         engine.complete_batch(batch_id, outcomes, now)
+        for key in sorted(key for outcome in outcomes.values() for key in outcome.published):
+            if engine.store.version(key) > 1 and self._rng.random() < cfg.drift_invalidate_prob:
+                self._invalidate_computed_from(key)
         if any(engine.status(op.op_id) == "succeeded" for op in batch.ops):
             self._last_commit = now
+
+    def _invalidate_computed_from(self, key: ParamKey) -> None:
+        store = self.scheduler.store
+        current = store.version(key)
+        for dependent in store.values():
+            record = store.current(dependent)
+            if record is not None and record.dependency_versions.get(key, current) < current:
+                store.invalidate(dependent, by="drift")
 
     def _producer(self, key: ParamKey) -> TaskRun | None:
         """The succeeded op whose output is the key's current value, to re-measure it.

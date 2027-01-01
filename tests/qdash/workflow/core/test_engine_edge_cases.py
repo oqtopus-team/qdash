@@ -304,12 +304,11 @@ def test_b2_invalid_values_leave_the_store_untouched(bad):
             {("0", "a"): 1.0, ("0", "x"): bad},
             at=1.0,
             source_op_id="op",
-            tolerance=0.1,
         )
     assert {key: store.current(key) for key in store.values()} == before
     assert store.is_valid(("0", "z"), 2.0)
     assert store.current(("0", "a")) is None
-    record, _ = store.commit(("0", "a"), 1.0, at=1.0, source_op_id="next")
+    record = store.commit(("0", "a"), 1.0, at=1.0, source_op_id="next")
     assert record.version == 1
 
 

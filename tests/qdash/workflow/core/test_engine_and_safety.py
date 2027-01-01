@@ -3,7 +3,6 @@ stalls, and randomized conflict-serializability against a serial run."""
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -264,7 +263,7 @@ def test_inputs_must_stay_valid_through_acquisition():
     store.commit(k, 1.0, at=0.0, source_op_id="w", ttl_s=1.5)
     engine = engine_for([reader], store=store)
     assert engine.can_admit(Batch("b", (reader,)), 0.0).reason == "r: stale_input"
-    store.commit(k, 1.0, at=0.0, source_op_id="w", ttl_s=10.0, tolerance=1.0)
+    store.commit(k, 1.0, at=0.0, source_op_id="w", ttl_s=10.0)
     assert engine.can_admit(Batch("b", (reader,)), 0.0)
 
 
@@ -317,7 +316,7 @@ def random_plan(rng: np.random.Generator, count: int) -> list[TaskRun]:
         reads = {keys[j] for j in rng.choice(len(keys), size=int(rng.integers(0, 3)))}
         writes = {keys[j] for j in rng.choice(len(keys), size=int(rng.integers(1, 3)))}
         task = f"T{int(rng.integers(0, 2))}"
-        ops.append(op(f"op{i}", [site], reads=reads, writes=writes, task=task, tolerance=math.inf))
+        ops.append(op(f"op{i}", [site], reads=reads, writes=writes, task=task))
     return ops
 
 

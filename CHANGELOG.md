@@ -89,14 +89,16 @@ untouched.
   allowing each backend to declare its 1Q/2Q batch limits and auto-batch modes while enforcing
   bounds at planning, session, and execution time (including clamping explicit profiles when a
   backend declares no `BatchCapability`).
-- **Inputs that do not void a task's outputs**: `InputParameterSpec.invalidates_outputs`
-  (`qdash-plugin-sdk` 1.5.0, default `True`) declares whether a later change of an input voids the
-  outputs measured with it. The Qubex Rabi, pulse, coarse readout, and Ramsey tasks set it to
-  `False` for the inputs that a later refinement may move, and a task that recalibrates its own
-  voided input now runs, so the Qubex templates no longer leave operations unfinished. The
-  `characterization` template records the `CheckCKP` result without updating calibration
-  parameters. A run also stops with an error, instead of continuing to the next segment, when a
-  segment leaves operations unfinished.
+- **Calibration writes no longer block later tasks of a run**: A calibration result records, as
+  provenance, the versions of the inputs it was computed from, except those the same write replaces.
+  Overwriting an input later does not invalidate that result inside the run. An expired or explicitly
+  invalidated input keeps a task from running. Explicit invalidation covers a write that did not
+  succeed or was never acknowledged and a stored value that cannot be read, and it extends to every
+  result computed from that value, including one still being measured. When an input changes before
+  the measurement starts, the task is admitted again.
+- **Every segment must finish before the next one starts**: `run_segments()` now makes the same check
+  as `run_spec()` and stops with an error, instead of starting the next calibration or barrier
+  segment, when a segment leaves operations unfinished or a filter undecided.
 - **Parallel batch visibility in Prefect and QDash UI**: Inside a Prefect flow run, each executed
   batch runs under one driver-side Prefect `@task` (`prefect_observer.BatchObserver`) so parallel
   batch execution appears directly in the Prefect timeline without double-scheduling. Compact

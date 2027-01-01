@@ -178,10 +178,7 @@ class CheckRabi(QubexTask):
     )
     r2_threshold: float = DEFAULT_RABI_R2_THRESHOLD
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
-        # A Ramsey refines it by far less than the pulse bandwidth: the amplitudes stay good.
-        params.control_frequency.required(
-            fallback_parameter_names=("qubit_frequency",), invalidates_outputs=False
-        ),
+        params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
         params.control_amplitude.or_default(
             DEFAULT_CONTROL_AMPLITUDE,
             greater_than=CONTROL_AMPLITUDE_MIN,

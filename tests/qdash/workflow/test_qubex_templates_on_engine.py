@@ -228,14 +228,6 @@ def test_a_ramsey_keeps_the_pulse_calibrated_at_the_frequency_it_refines() -> No
     assert _run_declared([plan], store) == {}
     pulse, frequency = store.current(("0", "hpi_amplitude")), ("0", "control_frequency")
     assert pulse is not None and pulse.source_op_id == "s:CreateHPIPulse@0"
+    assert pulse.invalidated_by is None
     # The Ramsey moved it on since; the pulse still says what it was measured at.
     assert (pulse.dependency_versions[frequency], store.version(frequency)) == (1, 2)
-
-
-def test_a_new_readout_point_still_voids_the_pulse_measured_at_the_old_one() -> None:
-    plan = _declared_plan("CreateHPIPulse", "CheckOptimalReadoutAmplitude", "CheckHPIPulse")
-
-    held = _run_declared([plan], _stored([plan]))
-
-    assert list(held) == ["s:CheckHPIPulse@0"]
-    assert "hpi_amplitude@0 (by s:CheckOptimalReadoutAmplitude@0)" in held["s:CheckHPIPulse@0"]

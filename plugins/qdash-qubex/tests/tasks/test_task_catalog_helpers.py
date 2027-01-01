@@ -89,21 +89,10 @@ def test_rabi_normalization_expansion_matches_the_runtime_helper(
         "**required_rabi_normalization_inputs(prefix=1)",
         '**required_rabi_normalization_inputs(suffix="_x")',
         '**required_rabi_normalization_inputs("control_")',
-        "**required_rabi_normalization_inputs(invalidates_outputs=0)",
     ],
 )
 def test_rabi_normalization_calls_the_runtime_helper_rejects_are_not_expanded(source: str) -> None:
     assert extract_parameter_metadata(_expr(f"{{{source}}}"), helpers=HELPERS) == {}
-
-
-def test_rabi_normalization_expansion_publishes_inputs_that_void_no_output() -> None:
-    source = "{**required_rabi_normalization_inputs(invalidates_outputs=False)}"
-    published = extract_parameter_metadata(_expr(source), helpers=HELPERS)
-    runtime = required_rabi_normalization_inputs(invalidates_outputs=False)
-
-    assert published.keys() == runtime.keys()
-    for name, metadata in published.items():
-        assert metadata["invalidates_outputs"] is runtime[name].invalidates_outputs is False
 
 
 def test_readout_duration_matches_the_runtime_helper() -> None:

@@ -293,20 +293,15 @@ def test_filters_decide_alike_in_this_process_and_on_dask_workers(
     assert failed == ["freq:RejectsNegative@3"]
 
 
-def test_validity_holds_alike_in_this_process_and_on_dask_workers(
+def test_provenance_is_recorded_alike_in_this_process_and_on_dask_workers(
     tmp_path: Path, two_workers: Any, fences: str
 ) -> None:
-    """The pulse outlives a refined frequency, not a new readout point; calibrated again from
-    the voided value, it is usable, and void again after the last readout point."""
+    """A refined frequency leaves the pulse measured at the old one usable and on record."""
     calls = [
         TaskCall("TunePulse"),
         TaskCall("CheckFreq", run={"detuning": 0.5}),
-        TaskCall("UsePulse", call_id="refined"),
-        TaskCall("TuneReadout"),
+        TaskCall("UsePulse"),
         TaskCall("TunePulse", call_id="again"),
-        TaskCall("UsePulse", call_id="recalibrated"),
-        TaskCall("TuneReadout", call_id="moved", run={"detuning": 1.0}),
-        TaskCall("UsePulse", call_id="void"),
     ]
 
     def run(name: str, remote: bool) -> tuple[Any, ...]:
@@ -316,29 +311,23 @@ def test_validity_holds_alike_in_this_process_and_on_dask_workers(
         running = session(lab, executor)
         summary = running.run(plan(("s", ["0", "2"], calls)), execution_record=execution())
         assert bool(summary.worker_pids) is remote
+        assert summary.status_counts == {"succeeded": 8}, summary.errors
         records = map(running.store.current, running.store.keys())
-        return (
-            {op.op_id: op.status for op in summary.op_results},
-            dict(summary.errors),
-            {
-                r.key: (r.value, r.version, dict(r.dependency_versions), r.invalidated_by)
-                for r in records
-                if r is not None
-            },
+        return tuple(
+            (r.key, r.value, r.version, dict(r.dependency_versions), r.invalidated_by)
+            for r in records
+            if r is not None
         )
 
-    local, remote = run("local", remote=False), run("dask", remote=True)
+    local, remote = (
+        {key: record for key, *record in run(name, remote=name == "dask")}
+        for name in ("local", "dask")
+    )
 
     assert local == remote
-    statuses, errors, records = local
-    assert {op for op, status in statuses.items() if status != "succeeded"} == {
-        "s:void@0",
-        "s:void@2",
-    }
-    assert errors["s:void@0"] == "input parameter invalidated: pulse@0 (by s:moved@0)"
-    value, version, provenance, voided_by = records["0", "pulse"]
-    assert (value, version, voided_by) == (pytest.approx(0.7), 2, "s:moved@0")
-    assert set(provenance) == {("0", FREQ), ("0", "readout")}
+    freq, pulse = ("0", FREQ), ("0", "pulse")
+    assert local["0", "echo"] == [pytest.approx(0.6), 1, {freq: 2, pulse: 1}, None]
+    assert local[pulse] == [pytest.approx(0.7), 2, {freq: 2}, None]
 
 
 def test_a_worker_reuses_its_session_while_the_fingerprint_holds(

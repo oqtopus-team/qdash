@@ -154,12 +154,10 @@ class CheckAdaptiveRamsey(QubexTask):
     )
     input_spec: ClassVar[dict[str, InputParameterSpec]] = inputs(
         params.control_frequency.required(fallback_parameter_names=("qubit_frequency",)),
-        # The frequency is read off the fringe period. Pulse, readout point, and normalization
-        # only set the fringe contrast, so calibrating them again leaves it good.
-        params.hpi_amplitude.required(invalidates_outputs=False),
-        params.hpi_duration.required(invalidates_outputs=False),
-        params.readout_amplitude.required(invalidates_outputs=False),
-        **required_rabi_normalization_inputs(invalidates_outputs=False),
+        params.hpi_amplitude,
+        params.hpi_duration,
+        params.readout_amplitude,
+        **required_rabi_normalization_inputs(),
     )
     run_spec: ClassVar[dict[str, RunParameterSpec]] = {
         "readout_duration": readout_duration_run_parameter(),
