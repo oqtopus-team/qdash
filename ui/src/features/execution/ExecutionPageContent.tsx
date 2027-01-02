@@ -2,16 +2,7 @@ import { useState, useEffect, useMemo, useRef, useCallback, useTransition } from
 
 import { useHotkey } from "@tanstack/react-hotkeys";
 import { useRouter } from "@tanstack/react-router";
-import {
-  AlertCircle,
-  ArrowUpRight,
-  ChevronLeft,
-  ChevronRight,
-  ExternalLink,
-  StopCircle,
-  UserRound,
-  X,
-} from "lucide-react";
+import { AlertCircle, ChevronLeft, ChevronRight, ExternalLink, StopCircle, X } from "lucide-react";
 import { AppLink } from "@/components/ui/AppLink";
 
 import {
@@ -27,7 +18,6 @@ import {
   type SessionReturnContext,
   executionDetailHref,
 } from "@/lib/executionArea";
-import { formatDateTime } from "@/lib/utils/datetime";
 import { hasOpenModal } from "@/lib/utils/keyboard";
 
 import { AgentSessionGroupRow } from "./AgentSessionGroupRow";
@@ -41,12 +31,7 @@ import { ExecutionActivityChart } from "./ExecutionActivityChart";
 import { ExecutionAgentSessionNotice } from "./ExecutionAgentSessionNotice";
 import { ExecutionViewSwitch } from "./ExecutionAreaNav";
 import { ExecutionCalibrationNotice } from "./ExecutionCalibrationContext";
-import {
-  ExecutionListCard,
-  formatActorLabel,
-  getStatusBorderStyle,
-  getStatusIcon,
-} from "./ExecutionListCard";
+import { ExecutionListCard } from "./ExecutionListCard";
 import {
   type ActivityWindow,
   DEFAULT_ACTIVITY_WINDOW,
@@ -60,13 +45,18 @@ import type { ExecutionResponseSummary } from "@/schemas";
 
 import { useListChips } from "@/client/chip/chip";
 import { useListExecutions, useListExecutionGroups } from "@/client/execution/execution";
-import { TaskFigure } from "@/components/charts/TaskFigure";
 import { InvestigateWithAiButton } from "@/features/chat/InvestigateWithAiButton";
 import { CancelExecutionModal } from "@/features/execution/CancelExecutionModal";
 import { ExecutionRunSummary } from "@/features/execution/ExecutionRunSummary";
-import { taskRunActivity } from "@/features/execution/executionRunActivity";
-import { ExecutionTaskProgress } from "@/features/execution/ExecutionTaskProgress";
+import { NodeTaskLoadError } from "@/features/execution/NodeTaskControls";
+import { graphRunActivity } from "@/features/execution/executionRunActivity";
+import { ExecutionSidebarTaskList } from "@/features/execution/ExecutionSidebarTaskList";
+import {
+  EXECUTION_GRAPH_PARAMS,
+  EXECUTION_METADATA_PARAMS,
+} from "@/features/execution/executionDetailPrefetch";
 import { TransformStepOutcome } from "@/features/execution/TransformStepOutcome";
+import { useReloadOnceEnded } from "@/features/execution/useReloadOnceEnded";
 import { isTransformExecution } from "@/lib/transformStep";
 import { ChipSelector } from "@/components/selectors/ChipSelector";
 import { DateSelector } from "@/components/selectors/DateSelector";
@@ -77,26 +67,14 @@ import { ExecutionPageSkeleton } from "@/components/ui/Skeleton/PageSkeletons";
 import { TaskMessagePanel } from "@/components/ui/TaskMessagePanel";
 import { useToast } from "@/components/ui/Toast";
 import { useProject } from "@/contexts/ProjectContext";
-import { useBrowseExecution, useBrowseProject } from "@/hooks/useBrowseQueries";
+import {
+  useBrowseExecution,
+  useBrowseExecutionGraph,
+  useBrowseProject,
+} from "@/hooks/useBrowseQueries";
 import { useExecutionCancellation } from "@/hooks/useExecutionCancellation";
 import { useDateNavigation } from "@/hooks/useDateNavigation";
 import { useExecutionUrlState } from "@/hooks/url-state";
-
-// Task rows keep their established mapping: any status outside the known set reads as failed.
-function getTaskStatusDisplay(status?: string | null) {
-  switch (status) {
-    case "running":
-      return { label: "Running", textClass: "text-info", Icon: getStatusIcon("running") };
-    case "completed":
-      return { label: "Completed", textClass: "text-success", Icon: getStatusIcon("completed") };
-    case "scheduled":
-      return { label: "Scheduled", textClass: "text-warning", Icon: getStatusIcon("scheduled") };
-    case "cancelled":
-      return { label: "Cancelled", textClass: "text-neutral", Icon: getStatusIcon("cancelled") };
-    default:
-      return { label: "Failed", textClass: "text-error", Icon: getStatusIcon("failed") };
-  }
-}
 
 function PaginationControls({
   currentPage,
@@ -167,7 +145,6 @@ export function ExecutionPageContent() {
   const [expandedSessions, setExpandedSessions] = useState<ReadonlySet<string>>(new Set());
   const [selectedExecutionId, setSelectedExecutionId] = useState<string | null>(null);
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  const [expandedTaskIndex, setExpandedTaskIndex] = useState<number | null>(null);
   const [showCancelConfirm, setShowCancelConfirm] = useState(false);
   const [activityDays, setActivityDays] = useState<ActivityWindow>(DEFAULT_ACTIVITY_WINDOW);
   const sidebarRef = useRef<HTMLElement>(null);
@@ -253,16 +230,36 @@ export function ExecutionPageContent() {
   const cancelMutation = useExecutionCancellation(selectedExecutionId);
   const toast = useToast();
 
-  // Fetch task list for the selected execution_id
+  // The panel reads the execution without its tasks, which can be thousands of documents: the
+  // graph counts them per planned call, and an opened call reads its own.
   const {
     data: executionDetailData,
     isLoading: isDetailLoading,
     isError: isDetailError,
-  } = useBrowseExecution(selectedExecutionId || "", undefined, {
+  } = useBrowseExecution(selectedExecutionId || "", EXECUTION_METADATA_PARAMS, {
     refetchInterval: (query) => executionDetailPollInterval(query.state.data?.data.status),
     // Only enable polling when an execution is selected
     enabled: !!selectedExecutionId,
   });
+  const detailStatus = executionDetailData?.data.status;
+  const detailPollInterval = executionDetailData
+    ? executionDetailPollInterval(detailStatus)
+    : false;
+  // A transform step only selects or plans, so it has no tasks to show. Only the metadata tells,
+  // so the graph waits for it.
+  const isTransform = isTransformExecution(executionDetailData?.data.note);
+  const {
+    data: graphData,
+    isLoading: isGraphLoading,
+    isError: isGraphError,
+    refetch: refetchGraph,
+  } = useBrowseExecutionGraph(selectedExecutionId || "", EXECUTION_GRAPH_PARAMS, {
+    refetchInterval: detailPollInterval,
+    enabled: !!selectedExecutionId && !!executionDetailData && !isTransform,
+  });
+  const graph = graphData?.data;
+  const runActivity = useMemo(() => graphRunActivity(graph?.nodes ?? []), [graph?.nodes]);
+  useReloadOnceEnded(selectedExecutionId || "", projectId, detailStatus);
 
   // The executions on screen, in list order: the panel browses these.
   const cardData = useMemo<ExecutionResponseSummary[]>(() => {
@@ -291,7 +288,6 @@ export function ExecutionPageContent() {
     if (sidebarRef.current) sidebarRef.current.scrollTop = 0;
     setIsSidebarOpen(false);
     setSelectedExecutionId(null);
-    setExpandedTaskIndex(null);
   }, [selectedExecutionId]);
 
   // A list change applies its URL after the handler returns, so focus waits for the new list
@@ -334,7 +330,6 @@ export function ExecutionPageContent() {
     pendingFocusRestore.current = null;
     setIsSidebarOpen(false);
     setSelectedExecutionId(null);
-    setExpandedTaskIndex(null);
     setExpandedSessions(new Set());
     // Switching project clears the chip from the URL; the old chip's day and page go with it
     // when the new project's default chip is picked. The first project to load, and Back to an
@@ -408,7 +403,6 @@ export function ExecutionPageContent() {
   const handleCardClick = (execution: ExecutionResponseSummary) => {
     setSelectedExecutionId(execution.execution_id);
     setIsSidebarOpen(true);
-    setExpandedTaskIndex(null);
   };
 
   const handleCancel = () => {
@@ -427,11 +421,6 @@ export function ExecutionPageContent() {
         },
       },
     );
-  };
-
-  // Toggle task expansion on click
-  const handleTaskClick = (index: number) => {
-    setExpandedTaskIndex(expandedTaskIndex === index ? null : index);
   };
 
   // A session or execution page opened from this list links back to this same view.
@@ -656,7 +645,7 @@ export function ExecutionPageContent() {
               {executionDetailData?.data && (
                 <ExecutionRunSummary
                   status={executionDetailData.data.status}
-                  activity={taskRunActivity(executionDetailData.data.task ?? [])}
+                  activity={runActivity}
                   startAt={executionDetailData.data.start_at}
                   elapsedTime={executionDetailData.data.elapsed_time}
                   className="mt-3"
@@ -732,103 +721,37 @@ export function ExecutionPageContent() {
                   }
                 />
               )}
-              {executionDetailData && isTransformExecution(executionDetailData.data.note) && (
+              {executionDetailData && isTransform && (
                 <TransformStepOutcome
                   note={executionDetailData.data.note}
                   status={executionDetailData.data.status}
                 />
               )}
-              {executionDetailData &&
-                executionDetailData.data.task &&
-                executionDetailData.data.task.map((detailTask, idx) => {
-                  const taskBorderStyle = getStatusBorderStyle(detailTask.status ?? "unknown");
-                  const taskStatus = getTaskStatusDisplay(detailTask.status);
-                  const isTaskExpanded = expandedTaskIndex === idx;
-
-                  return (
-                    <div
-                      key={idx}
-                      className={`mb-2 sm:mb-3 p-2 sm:p-3 rounded-box border cursor-pointer transition-colors ${
-                        isTaskExpanded
-                          ? "border-primary/40 bg-primary/5"
-                          : "border-base-content/10 bg-base-100 hover:bg-base-200/50"
-                      } ${taskBorderStyle}`}
-                      onClick={() => handleTaskClick(idx)}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <h4 className="text-sm font-medium text-left truncate flex-1">
-                          {detailTask.task_id ? (
-                            <AppLink
-                              href={`/task-results/${detailTask.task_id}`}
-                              className="hover:text-primary inline-flex items-center gap-1"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              {detailTask.qid
-                                ? `${detailTask.qid}-${detailTask.name}`
-                                : detailTask.name}
-                              <ArrowUpRight className="w-3 h-3 sm:w-4 sm:h-4 flex-shrink-0 opacity-50" />
-                            </AppLink>
-                          ) : detailTask.qid ? (
-                            `${detailTask.qid}-${detailTask.name}`
-                          ) : (
-                            detailTask.name
-                          )}
-                        </h4>
-                        <span
-                          className={`inline-flex items-center gap-1 text-sm font-medium flex-shrink-0 ${taskStatus.textClass}`}
-                        >
-                          <taskStatus.Icon className="h-4 w-4" aria-hidden="true" />
-                          {taskStatus.label}
-                        </span>
-                      </div>
-                      <div className="text-sm text-base-content/60 mt-1">
-                        <span>
-                          {detailTask.start_at ? formatDateTime(detailTask.start_at) : "N/A"}
-                        </span>
-                        {detailTask.elapsed_time && (
-                          <span className="ml-2 sm:ml-3">{detailTask.elapsed_time}</span>
-                        )}
-                        <span className="ml-2 sm:ml-3 inline-flex items-center gap-1">
-                          <UserRound className="h-3 w-3" />
-                          {formatActorLabel(detailTask)}
-                        </span>
-                      </div>
-                      <ExecutionTaskProgress status={detailTask.status} note={detailTask.note} />
-                      {isTaskExpanded && (
-                        <div className="mt-2 sm:mt-3 space-y-2 sm:space-y-3">
-                          {Array.isArray(detailTask.figure_path) &&
-                          detailTask.figure_path.length > 0 ? (
-                            detailTask.figure_path.map((path, i) => (
-                              <div key={i}>
-                                <h5 className="text-sm font-medium mb-1 text-left">
-                                  Figure {i + 1}
-                                </h5>
-                                <TaskFigure
-                                  path={path}
-                                  qid={detailTask.qid || ""}
-                                  className="w-full h-auto max-h-[50vh] sm:max-h-[60vh] object-contain rounded border"
-                                />
-                              </div>
-                            ))
-                          ) : detailTask.figure_path ? (
-                            <div>
-                              <h5 className="text-sm font-medium mb-1 text-left">Figure</h5>
-                              <TaskFigure
-                                path={detailTask.figure_path}
-                                qid={detailTask.qid || ""}
-                                className="w-full h-auto max-h-[50vh] sm:max-h-[60vh] object-contain rounded border"
-                              />
-                            </div>
-                          ) : (
-                            <p className="text-sm text-base-content/50 italic">
-                              No figure available
-                            </p>
-                          )}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
+              {/* A failed reload keeps the graph read before, which polling may no longer correct. */}
+              {!isTransform && isGraphError && !isDetailError && (
+                <NodeTaskLoadError
+                  message={
+                    graph
+                      ? "Could not refresh the tasks. They may be out of date."
+                      : "Could not load the tasks."
+                  }
+                  onRetry={() => void refetchGraph()}
+                  className="mb-2 rounded-field"
+                />
+              )}
+              {!isTransform && graph && (
+                <ExecutionSidebarTaskList
+                  key={selectedExecutionId}
+                  graph={graph}
+                  pollInterval={detailPollInterval}
+                />
+              )}
+              {!isTransform && isGraphLoading && !isDetailLoading && (
+                <p role="status" className="flex items-center gap-2 text-sm text-base-content/60">
+                  <span className="loading loading-spinner loading-sm" aria-hidden="true" />
+                  Loading tasks
+                </p>
+              )}
             </div>
           </div>
         )}

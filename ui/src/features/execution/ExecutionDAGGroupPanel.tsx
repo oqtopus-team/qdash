@@ -1,35 +1,21 @@
 import { useId } from "react";
 
-import { keepPreviousData } from "@tanstack/react-query";
-import { ChevronLeft, ChevronRight, RotateCw, TriangleAlert, X } from "lucide-react";
+import { TriangleAlert, X } from "lucide-react";
 
 import type { ExecutionGraphNode } from "@/schemas";
 
 import { taskWarningsLabel } from "@/components/ui/TaskWarnings";
 import { statusBadgeClass } from "@/features/task-results/TaskResultPreviewSidebar";
-import { useBrowseTaskResultList } from "@/hooks/useBrowseQueries";
 
-import {
-  nodeStatusCount,
-  nodeStatusCounts,
-  nodeTaskResultsParams,
-  orderedStatuses,
-} from "./executionDagGroups";
-
-const GROUP_PANEL_PAGE_SIZE = 50;
-
-/** What the panel lists: one page of the tasks with `status`, or of every task when null. */
-export interface GroupPanelView {
-  status: string | null;
-  page: number;
-}
+import { NodeTaskLoadError, NodeTaskPager, NodeTaskStatusFilter } from "./NodeTaskControls";
+import { type NodeTaskView, useNodeTaskPage } from "./useNodeTaskPage";
 
 interface ExecutionDAGGroupPanelProps {
   /** The execution the graph names, not a flow-run alias of it. */
   executionId: string;
   node: ExecutionGraphNode;
-  view: GroupPanelView;
-  onViewChange: (view: GroupPanelView) => void;
+  view: NodeTaskView;
+  onViewChange: (view: NodeTaskView) => void;
   selectedTaskId: string | null;
   onSelectTask: (taskId: string) => void;
   onClose: () => void;
@@ -53,32 +39,8 @@ export function ExecutionDAGGroupPanel({
   pollInterval,
 }: ExecutionDAGGroupPanelProps) {
   const headingId = useId();
-  const filterName = useId();
-  // A status no task has any longer, after the graph refreshed, shows every task again.
-  const activeFilter =
-    view.status !== null && nodeStatusCount(node, view.status) !== 0 ? view.status : null;
-
-  const requestedPage = view.status === activeFilter ? view.page : 0;
-  const graphTotal = activeFilter === null ? node.total : nodeStatusCount(node, activeFilter);
-  const lastPage = (total: number) => Math.max(0, Math.ceil(total / GROUP_PANEL_PAGE_SIZE) - 1);
-  const page = graphTotal === null ? requestedPage : Math.min(requestedPage, lastPage(graphTotal));
-  const openPage = (nextPage: number) => onViewChange({ status: activeFilter, page: nextPage });
-  const filterBy = (status: string | null) => onViewChange({ status, page: 0 });
-
-  const { data, isError, isPlaceholderData, refetch } = useBrowseTaskResultList(
-    {
-      ...nodeTaskResultsParams(executionId, node),
-      status: activeFilter ?? undefined,
-      skip: page * GROUP_PANEL_PAGE_SIZE,
-      limit: GROUP_PANEL_PAGE_SIZE,
-    },
-    // The previous page stays until the next one arrives.
-    { refetchInterval: pollInterval, placeholderData: keepPreviousData },
-  );
-  const list = data?.data;
-  const statusCounts = list?.status_counts ?? nodeStatusCounts(node);
-  const statuses = orderedStatuses(statusCounts);
-  if (activeFilter !== null && !statuses.includes(activeFilter)) statuses.push(activeFilter);
+  const { list, isError, isPlaceholderData, refetch, status, page, lastPage, ...filter } =
+    useNodeTaskPage(executionId, node, view, pollInterval);
 
   return (
     <section
@@ -106,45 +68,16 @@ export function ExecutionDAGGroupPanel({
         </button>
       </div>
 
-      <div
-        role="radiogroup"
-        aria-label="Filter by status"
-        className="filter border-b border-base-300 p-3"
-      >
-        <input
-          type="radio"
-          name={filterName}
-          // `.btn` would print the whole label in this square, over DaisyUI's own "×".
-          className="btn btn-xs btn-square filter-reset after:content-['×']"
-          aria-label="All statuses"
-          // DaisyUI shows the reset only while a status is picked, so it is never checked itself.
-          checked={false}
-          onChange={() => filterBy(null)}
-        />
-        {statuses.map((status) => (
-          <input
-            key={status}
-            type="radio"
-            name={filterName}
-            className="btn btn-xs"
-            aria-label={`${status} (${statusCounts[status] ?? 0})`}
-            checked={activeFilter === status}
-            onChange={() => filterBy(status)}
-          />
-        ))}
-      </div>
+      <NodeTaskStatusFilter
+        statuses={filter.statuses}
+        statusCounts={filter.statusCounts}
+        selected={status}
+        onSelect={(next) => onViewChange({ status: next, page: 0 })}
+        className="border-b border-base-300 p-3"
+      />
 
       {isError && (
-        <div
-          role="alert"
-          className="flex items-center justify-between gap-2 border-b border-base-300 bg-error/10 p-3 text-xs"
-        >
-          <span>Could not load the tasks.</span>
-          <button type="button" className="btn btn-xs" onClick={() => void refetch()}>
-            <RotateCw data-icon="inline-start" aria-hidden="true" />
-            Retry
-          </button>
-        </div>
+        <NodeTaskLoadError onRetry={() => void refetch()} className="border-b border-base-300" />
       )}
 
       <ul
@@ -192,34 +125,13 @@ export function ExecutionDAGGroupPanel({
         <p className="p-3 text-xs text-base-content/60">No tasks with this status</p>
       )}
 
-      <div className="flex items-center justify-between gap-2 border-t border-base-300 p-3">
-        <span className="text-xs text-base-content/60" aria-live="polite">
-          {list &&
-            (list.items.length === 0
-              ? "0 tasks"
-              : `${list.skip + 1}–${list.skip + list.items.length} of ${list.total}`)}
-        </span>
-        <div className="join">
-          <button
-            type="button"
-            className="btn btn-xs btn-square join-item"
-            aria-label="Previous page"
-            disabled={page === 0}
-            onClick={() => openPage(page - 1)}
-          >
-            <ChevronLeft className="h-4 w-4" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            className="btn btn-xs btn-square join-item"
-            aria-label="Next page"
-            disabled={page >= lastPage(graphTotal ?? list?.total ?? 0)}
-            onClick={() => openPage(page + 1)}
-          >
-            <ChevronRight className="h-4 w-4" aria-hidden="true" />
-          </button>
-        </div>
-      </div>
+      <NodeTaskPager
+        list={list}
+        page={page}
+        lastPage={lastPage}
+        onPageChange={(next) => onViewChange({ status, page: next })}
+        className="border-t border-base-300 p-3"
+      />
     </section>
   );
 }

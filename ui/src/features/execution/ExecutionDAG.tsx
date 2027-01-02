@@ -28,7 +28,8 @@ import {
 } from "@/hooks/useBrowseQueries";
 import { useEscapeLayer, useFullscreenPanel } from "@/hooks/useFullscreenPanel";
 
-import { ExecutionDAGGroupPanel, type GroupPanelView } from "./ExecutionDAGGroupPanel";
+import { ExecutionDAGGroupPanel } from "./ExecutionDAGGroupPanel";
+import type { NodeTaskView } from "./useNodeTaskPage";
 import {
   DagMatrixFilter,
   type DagNavigatorState,
@@ -301,7 +302,7 @@ export function ExecutionDAG({
   const [viewModeChoice, setViewModeChoice] = useState<DagViewMode>("grouped");
   const [focusedQid, setFocusedQid] = useState<string | null>(null);
   const [openNodeId, setOpenNodeId] = useState<string | null>(null);
-  const [panelView, setPanelView] = useState<GroupPanelView>({ status: null, page: 0 });
+  const [panelView, setPanelView] = useState<NodeTaskView>({ status: null, page: 0 });
   const [isLocked, setIsLocked] = useState(false);
   const [sourceChoice, setSourceChoice] = useState<DagSource>("actual");
   const [collapsedChoice, setCollapsedChoice] = useState(NO_STEPS);

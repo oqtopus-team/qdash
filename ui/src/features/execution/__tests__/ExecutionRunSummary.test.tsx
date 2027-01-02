@@ -2,7 +2,7 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ExecutionRunSummary } from "@/features/execution/ExecutionRunSummary";
-import { graphRunActivity, taskRunActivity } from "@/features/execution/executionRunActivity";
+import { graphRunActivity } from "@/features/execution/executionRunActivity";
 import { expectNoA11yViolations } from "@/test/a11y";
 
 import { graphNode } from "./executionGraphFixture";
@@ -11,6 +11,14 @@ afterEach(() => {
   cleanup();
   vi.useRealTimers();
 });
+
+/** The activity of a run whose every task is a call of its own. */
+const activityOf = (tasks: readonly { name: string; qid: string; status: string }[]) =>
+  graphRunActivity(
+    tasks.map(({ name, qid, status }) =>
+      graphNode({ task_name: name, status, total: 1, [status]: 1, sample_qids: [qid] }),
+    ),
+  );
 
 const tasks = [
   { name: "CheckRabi", qid: "0", status: "completed" },
@@ -21,7 +29,7 @@ const tasks = [
 
 describe("ExecutionRunSummary", () => {
   it("counts finished tasks and names the one being measured, without a total", () => {
-    render(<ExecutionRunSummary status="running" activity={taskRunActivity(tasks)} />);
+    render(<ExecutionRunSummary status="running" activity={activityOf(tasks)} />);
 
     const summary = screen.getByRole("status");
     expect(summary).toHaveTextContent("Running");
@@ -32,7 +40,7 @@ describe("ExecutionRunSummary", () => {
   });
 
   it("says nothing of parallel work while one task runs", () => {
-    render(<ExecutionRunSummary status="running" activity={taskRunActivity(tasks)} />);
+    render(<ExecutionRunSummary status="running" activity={activityOf(tasks)} />);
 
     expect(screen.getByRole("status")).not.toHaveTextContent("active");
     expect(screen.getByText("0", { selector: "span.font-mono" })).toBeInTheDocument();
@@ -47,7 +55,7 @@ describe("ExecutionRunSummary", () => {
       { name: "CheckEcho", qid: "2", status: "running" },
     ];
     const { container } = render(
-      <ExecutionRunSummary status="running" activity={taskRunActivity(parallel)} />,
+      <ExecutionRunSummary status="running" activity={activityOf(parallel)} />,
     );
 
     const summary = screen.getByRole("status");
@@ -63,21 +71,21 @@ describe("ExecutionRunSummary", () => {
 
   it("drops the parallel count once the run is being cancelled", () => {
     const parallel = ["0", "1"].map((qid) => ({ name: "CheckT1", qid, status: "running" }));
-    render(<ExecutionRunSummary status="cancelling" activity={taskRunActivity(parallel)} />);
+    render(<ExecutionRunSummary status="cancelling" activity={activityOf(parallel)} />);
 
     expect(screen.getByRole("status")).not.toHaveTextContent("active");
   });
 
   it("announces the updated finished-task count as one phrase", () => {
     const { rerender } = render(
-      <ExecutionRunSummary status="running" activity={taskRunActivity(tasks)} />,
+      <ExecutionRunSummary status="running" activity={activityOf(tasks)} />,
     );
     expect(screen.getByText("· 2 tasks done", { selector: ".sr-only" })).toBeInTheDocument();
 
     rerender(
       <ExecutionRunSummary
         status="running"
-        activity={taskRunActivity([
+        activity={activityOf([
           ...tasks.slice(0, 2),
           { ...tasks[2], status: "completed" },
           tasks[3],
@@ -89,12 +97,12 @@ describe("ExecutionRunSummary", () => {
   });
 
   it("says when the run is waiting or being cancelled", () => {
-    render(<ExecutionRunSummary status="scheduled" activity={taskRunActivity(tasks.slice(3))} />);
+    render(<ExecutionRunSummary status="scheduled" activity={activityOf(tasks.slice(3))} />);
     expect(screen.getByRole("status")).toHaveTextContent("Waiting to start");
     expect(screen.getByRole("status")).not.toHaveTextContent("done");
     cleanup();
 
-    render(<ExecutionRunSummary status="cancelling" activity={taskRunActivity(tasks)} />);
+    render(<ExecutionRunSummary status="cancelling" activity={activityOf(tasks)} />);
     const summary = screen.getByRole("status");
     expect(summary).toHaveTextContent("Cancelling");
     expect(summary).toHaveTextContent("2 tasks done");
@@ -103,7 +111,7 @@ describe("ExecutionRunSummary", () => {
 
   it("renders nothing once the execution has finished", () => {
     const { container } = render(
-      <ExecutionRunSummary status="completed" activity={taskRunActivity(tasks)} />,
+      <ExecutionRunSummary status="completed" activity={activityOf(tasks)} />,
     );
     expect(container).toBeEmptyDOMElement();
   });
@@ -116,7 +124,7 @@ describe("ExecutionRunSummary", () => {
       const { container } = render(
         <ExecutionRunSummary
           status={status}
-          activity={taskRunActivity(tasks)}
+          activity={activityOf(tasks)}
           startAt="2026-12-06T00:00:00Z"
         />,
       );
@@ -139,7 +147,7 @@ describe("ExecutionRunSummary", () => {
     render(
       <ExecutionRunSummary
         status={status}
-        activity={taskRunActivity(tasks)}
+        activity={activityOf(tasks)}
         startAt="2026-12-06T00:00:00Z"
       />,
     );
@@ -154,7 +162,7 @@ describe("ExecutionRunSummary", () => {
     render(
       <ExecutionRunSummary
         status="running"
-        activity={taskRunActivity(tasks)}
+        activity={activityOf(tasks)}
         startAt="2026-12-06T00:00:00Z"
         elapsedTime="0:01:00"
       />,

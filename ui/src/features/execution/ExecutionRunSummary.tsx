@@ -9,7 +9,7 @@ import { useLiveElapsedTime } from "./useLiveElapsedTime";
 
 interface ExecutionRunSummaryProps {
   status?: string | null;
-  /** What the run has done and measures now, from `taskRunActivity` or `graphRunActivity`. */
+  /** What the run has done and measures now, from `graphRunActivity`. */
   activity: ExecutionRunActivity;
   /** When the run started; while it runs, the time since then counts up. */
   startAt?: string | null;
