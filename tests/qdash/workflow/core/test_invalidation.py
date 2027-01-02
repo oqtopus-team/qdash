@@ -7,7 +7,7 @@ value, an operator) makes a value unusable, for every op alike.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -30,7 +30,7 @@ FREQ, PULSE, ECHO = (("0", name) for name in ("frequency", "pulse", "echo"))
 def stored(*keys: ParamKey) -> ParamStore:
     store = ParamStore()
     for key in keys:
-        store.commit(key, 1.0, at=0.0, source_op_id="database")
+        store.commit(key, 1.0, at=0.0)
     return store
 
 
@@ -76,9 +76,10 @@ def test_a_refined_input_leaves_what_was_measured_from_the_old_one_usable() -> N
 
     measured, derived = store.current(PULSE), store.current(ECHO)
     assert measured is not None and measured.invalidated_by is None
-    # The provenance still tells which frequency each was measured at.
-    assert dict(measured.dependency_versions) == {FREQ: 1}
-    assert derived is not None and dict(derived.dependency_versions) == {FREQ: 2, PULSE: 1}
+    assert derived is not None and derived.invalidated_by is None
+    # The echo read the refined frequency, but its pulse was measured at the old one.
+    assert store.ancestry(PULSE) == {FREQ: 1}
+    assert store.ancestry(ECHO) == {FREQ: 1, PULSE: 1}
 
 
 @pytest.mark.parametrize("measuring", [echo(), refine()], ids=["reader", "self-refining"])
@@ -94,14 +95,14 @@ def test_an_invalidated_input_blocks_every_op_until_it_is_stored_again(measuring
         "input parameter invalidated: frequency@0 (by a lost write)"
     )
 
-    store.commit(FREQ, 2.0, at=2.0, source_op_id="database")
+    store.commit(FREQ, 2.0, at=2.0)
     assert drain(engine, now=2.0) == [measuring.op_id]
 
 
 def test_an_invalidated_input_blocks_what_reads_anything_computed_from_it() -> None:
     store = stored(FREQ)
     assert drain(engine_for([pulse()], store)) == ["pulse"]
-    store.commit(FREQ, 2.0, at=2.0, source_op_id="database")
+    store.commit(FREQ, 2.0, at=2.0)
     # Whichever version of the frequency the pulse was computed from.
     assert store.invalidate(FREQ, by="operator") == (FREQ, PULSE)
     use = op("use", ["0"], reads=[PULSE])
@@ -114,7 +115,7 @@ def test_an_invalidated_input_blocks_what_reads_anything_computed_from_it() -> N
 def test_a_key_never_recorded_is_held_invalid_only_when_asked() -> None:
     store = ParamStore()
     # Computed while the frequency had no stored value.
-    store.commit(PULSE, 0.1, at=1.0, source_op_id="p", dependency_versions={FREQ: 0})
+    store.commit(PULSE, 0.1, at=1.0, dependency_versions={FREQ: 0})
     assert store.invalidate(FREQ, by="operator") == () and store.current(FREQ) is None
 
     assert store.invalidate(FREQ, by="unreadable", create_if_missing=True) == (FREQ, PULSE)
@@ -126,7 +127,7 @@ def test_a_key_never_recorded_is_held_invalid_only_when_asked() -> None:
     assert store.validate_snapshot([FREQ], 1.0).invalidated == (FREQ,)
     # Any record committed later replaces it, that of a deleted value too.
     for version, value in enumerate((None, 5.0), start=2):
-        fresh = store.commit(FREQ, value, at=2.0, source_op_id="database")
+        fresh = store.commit(FREQ, value, at=2.0)
         assert fresh.version == version and fresh.is_valid(2.0)
 
 
@@ -142,7 +143,7 @@ def test_an_input_found_unreadable_after_binding_withdraws_the_op(measuring: Tas
 
     engine.cancel("b", 1.0)
     assert drain(engine, now=1.0) == []
-    store.commit(FREQ, 2.0, at=2.0, source_op_id="database")
+    store.commit(FREQ, 2.0, at=2.0)
     assert drain(engine, now=2.0) == [measuring.op_id]
 
 
@@ -154,7 +155,7 @@ def test_an_input_changed_after_binding_is_detected(change: str) -> None:
     engine.admit(batch, 0.0)
     assert engine.batch_bound_inputs_valid("b", 0.0)
     if change == "overwritten":
-        store.commit(FREQ, 1.0, at=0.5, source_op_id="someone")
+        store.commit(FREQ, 1.0, at=0.5)
     else:
         store.invalidate(FREQ, by="someone")
 
@@ -180,8 +181,8 @@ A, B, C, D = (("0", name) for name in "abcd")
 def chain() -> ParamStore:
     """A@1 -> B@1 -> C@1, and D@1 apart."""
     store = stored(A, D)
-    store.commit(B, 2.0, at=1.0, source_op_id="b", dependency_versions={A: 1})
-    store.commit(C, 3.0, at=2.0, source_op_id="c", dependency_versions={B: 1})
+    store.commit(B, 2.0, at=1.0, dependency_versions={A: 1})
+    store.commit(C, 3.0, at=2.0, dependency_versions={B: 1})
     return store
 
 
@@ -191,9 +192,8 @@ def invalid(store: ParamStore) -> set[ParamKey]:
 
 def test_a_replaced_value_in_between_still_links_a_result_to_what_it_came_from() -> None:
     store = chain()
-    store.commit(B, 2.5, at=3.0, source_op_id="someone")
-    record = store.current(C)
-    assert record is not None and dict(record.dependency_versions) == {B: 1}
+    store.commit(B, 2.5, at=3.0)
+    assert store.ancestry(C) == {A: 1, B: 1}
 
     store.invalidate(A, by="operator")
 
@@ -206,7 +206,7 @@ def test_a_replaced_value_in_between_still_links_a_result_to_what_it_came_from()
 
 def test_a_result_is_not_linked_to_what_only_the_replacement_came_from() -> None:
     store = chain()
-    store.commit(B, 2.5, at=3.0, source_op_id="b2", dependency_versions={D: 1})
+    store.commit(B, 2.5, at=3.0, dependency_versions={D: 1})
 
     store.invalidate(D, by="operator")
 
@@ -216,14 +216,14 @@ def test_a_result_is_not_linked_to_what_only_the_replacement_came_from() -> None
 
 def test_a_recalibrated_result_is_no_longer_linked_to_its_old_ancestors() -> None:
     store = chain()
-    store.commit(C, 3.5, at=3.0, source_op_id="c2", dependency_versions={D: 1})
+    store.commit(C, 3.5, at=3.0, dependency_versions={D: 1})
     store.invalidate(A, by="operator")
     assert invalid(store) == {A, B}
 
 
-def measure(store: ParamStore) -> tuple[Scheduler, Batch]:
+def measure(store: ParamStore, on_failure: str = "stop") -> tuple[Scheduler, Batch]:
     """``measure`` reads B and is under way; ``use`` waits for the C it publishes."""
-    measuring = op("measure", ["0"], reads=[B], writes=[C])
+    measuring = op("measure", ["0"], reads=[B], writes=[C], on_failure=on_failure)
     engine = engine_for([measuring, op("use", ["0"], reads=[C])], store)
     batch = Batch("m", (measuring,))
     engine.admit(batch, 3.0)
@@ -231,16 +231,17 @@ def measure(store: ParamStore) -> tuple[Scheduler, Batch]:
 
 
 def replace_b(store: ParamStore) -> None:
-    store.commit(B, 9.0, at=3.5, source_op_id="database")
+    store.commit(B, 9.0, at=3.5)
 
 
 @pytest.mark.parametrize("source", [A, B], ids=["ancestor", "input"])
 @pytest.mark.parametrize("replaced", ["never", "before", "after"])
+@pytest.mark.parametrize("on_failure", ["stop", "continue"])
 def test_an_input_invalidated_during_a_measurement_voids_what_it_publishes(
-    source: ParamKey, replaced: str
+    source: ParamKey, replaced: str, on_failure: str
 ) -> None:
     store = chain()
-    engine, batch = measure(store)
+    engine, batch = measure(store, on_failure)
     if replaced == "before":
         # As a write never acknowledged lands: read as a new version, then held invalid.
         replace_b(store)
@@ -249,15 +250,21 @@ def test_an_input_invalidated_during_a_measurement_voids_what_it_publishes(
         replace_b(store)
     complete(engine, batch, 4.0, {"measure": {C: 7.0}})
 
-    assert engine.status("measure") == "succeeded"
+    assert engine.status("measure") == "failed" and engine.revoked("measure")
+    assert engine.failure_reason("measure") == (
+        "input parameter invalidated during measurement (by a lost write)"
+    )
     record = store.current(C)
     assert record is not None and (record.value, record.version) == (7.0, 2)
-    assert dict(record.dependency_versions) == {B: 1}
+    assert store.ancestry(C) == {A: 1, B: 1}
     assert record.invalidated_by == "a lost write"
+    # Never measured again, and what it published is read by nobody, whatever follows it.
     assert drain(engine, now=5.0) == []
+    if on_failure == "stop":
+        assert engine.status("use") == "skipped"
+        return
     assert engine.unfinished_reason("use") == "input parameter invalidated: c@0 (by a lost write)"
-
-    store.commit(C, 8.0, at=6.0, source_op_id="database")
+    store.commit(C, 8.0, at=6.0)
     assert drain(engine, now=6.0) == ["use"]
 
 
@@ -285,7 +292,7 @@ def test_an_input_first_found_unreadable_during_a_measurement_voids_what_it_publ
 def test_a_measurement_of_a_new_version_is_not_voided_by_an_old_invalidation() -> None:
     store = chain()
     store.invalidate(B, by="operator")
-    store.commit(B, 9.0, at=2.5, source_op_id="database")
+    store.commit(B, 9.0, at=2.5)
     engine, batch = measure(store)
     complete(engine, batch, 4.0)
     assert invalid(store) == set()
@@ -294,7 +301,7 @@ def test_a_measurement_of_a_new_version_is_not_voided_by_an_old_invalidation() -
 def test_invalidating_a_value_published_as_invalid_reaches_its_older_dependents() -> None:
     store = chain()
     store.invalidate(D, by="drift")
-    store.commit(B, 2.5, at=3.0, source_op_id="b2", dependency_versions={D: 1})
+    store.commit(B, 2.5, at=3.0, dependency_versions={D: 1})
     assert invalid(store) == {D, B}
     assert store.invalidate(B, by="operator") == (C,)
 
@@ -315,18 +322,19 @@ def test_a_replaced_input_invalidated_during_its_measurement_voids_every_output(
     store.invalidate(source, by="a lost write")
     complete(engine, batch, 4.0, {"refine": dict.fromkeys(writes, 7.0)})
 
-    assert engine.status("refine") == "succeeded"
+    assert engine.status("refine") == "failed" and engine.revoked("refine")
     for key in writes:
         record = store.current(key)
         assert record is not None
         assert (record.value, record.invalidated_by) == (7.0, "a lost write")
-        # The version it replaced is no provenance of it.
-        assert dict(record.dependency_versions) == {}
+        assert not store.ancestry(key).keys() & set(writes)
     assert drain(engine, now=5.0) == []
+    assert {engine.status(user.op_id) for user in users} == {"skipped"}
 
     for key in writes:
-        store.commit(key, 8.0, at=6.0, source_op_id="database")
-    assert sorted(drain(engine, now=6.0)) == sorted(user.op_id for user in users)
+        store.commit(key, 8.0, at=6.0)
+    again = engine_for(users, store)
+    assert sorted(drain(again, now=6.0)) == sorted(user.op_id for user in users)
 
 
 def test_a_replacement_measured_without_the_invalidated_value_is_valid() -> None:
@@ -338,3 +346,49 @@ def test_a_replacement_measured_without_the_invalidated_value_is_valid() -> None
     complete(engine, batch, 4.0)
     assert store.is_valid(B, 5.0)
     assert invalid(store) == {C}
+
+
+def test_a_measurement_that_publishes_nothing_fails_on_an_invalidated_input_too() -> None:
+    store = chain()
+    checking = op("check", ["0"], reads=[B])
+    engine, batch = engine_for([checking], store), Batch("k", (checking,))
+    engine.admit(batch, 3.0)
+    store.invalidate(A, by="operator")
+    complete(engine, batch, 4.0)
+    assert (engine.status("check"), engine.revoked("check")) == ("failed", True)
+
+
+def test_a_refined_value_stays_linked_to_what_the_one_it_replaces_came_from() -> None:
+    store = chain()
+    assert drain(engine_for([op("refine", ["0"], reads=[B], writes=[B])], store), now=3.0)
+    assert store.ancestry(B) == {A: 1}
+    store.invalidate(A, by="operator")
+    assert invalid(store) == {A, B, C}
+
+
+def test_an_op_that_ended_keeps_no_ancestry() -> None:
+    engine, batch = measure(chain())
+    state = engine.state("measure")
+    assert state is not None and state.bound_ancestry == {B: {A: 1}}
+    complete(engine, batch, 4.0)
+    assert state.bound_ancestry == {}
+
+
+@pytest.mark.parametrize("revoked", [True, False])
+def test_a_publishing_op_computes_its_ancestry_once(
+    monkeypatch: pytest.MonkeyPatch, revoked: bool
+) -> None:
+    store = chain()
+    engine, batch = measure(store)
+    store.invalidate(B if revoked else D, by="operator")
+    computed_from, computed = ParamStore._computed_from, []
+
+    def counting(self: ParamStore, *args: Any) -> dict[ParamKey, int]:
+        computed.append(args)
+        return computed_from(self, *args)
+
+    monkeypatch.setattr(ParamStore, "_computed_from", counting)
+    complete(engine, batch, 4.0)
+
+    assert engine.revoked("measure") is revoked
+    assert len(computed) == 1

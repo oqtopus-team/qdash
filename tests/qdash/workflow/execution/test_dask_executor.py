@@ -293,7 +293,7 @@ def test_filters_decide_alike_in_this_process_and_on_dask_workers(
     assert failed == ["freq:RejectsNegative@3"]
 
 
-def test_provenance_is_recorded_alike_in_this_process_and_on_dask_workers(
+def test_the_store_ends_alike_in_this_process_and_on_dask_workers(
     tmp_path: Path, two_workers: Any, fences: str
 ) -> None:
     """A refined frequency leaves the pulse measured at the old one usable and on record."""
@@ -312,11 +312,11 @@ def test_provenance_is_recorded_alike_in_this_process_and_on_dask_workers(
         summary = running.run(plan(("s", ["0", "2"], calls)), execution_record=execution())
         assert bool(summary.worker_pids) is remote
         assert summary.status_counts == {"succeeded": 8}, summary.errors
-        records = map(running.store.current, running.store.keys())
+        store = running.store
         return tuple(
-            (r.key, r.value, r.version, dict(r.dependency_versions), r.invalidated_by)
-            for r in records
-            if r is not None
+            (key, r.value, r.version, dict(store.ancestry(key)), r.invalidated_by)
+            for key in store.values()
+            if (r := store.current(key)) is not None
         )
 
     local, remote = (
@@ -326,8 +326,9 @@ def test_provenance_is_recorded_alike_in_this_process_and_on_dask_workers(
 
     assert local == remote
     freq, pulse = ("0", FREQ), ("0", "pulse")
-    assert local["0", "echo"] == [pytest.approx(0.6), 1, {freq: 2, pulse: 1}, None]
-    assert local[pulse] == [pytest.approx(0.7), 2, {freq: 2}, None]
+    assert local["0", "echo"] == [pytest.approx(0.6), 1, {freq: 1, pulse: 1}, None]
+    # Tuned again from the pulse measured at the old frequency.
+    assert local[pulse] == [pytest.approx(0.7), 2, {freq: 1}, None]
 
 
 def test_a_worker_reuses_its_session_while_the_fingerprint_holds(

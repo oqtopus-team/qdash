@@ -163,7 +163,7 @@ def _stored(plans: Iterable[CalibrationPlan]) -> ParamStore:
     """A store holding a value from the database for every input of ``plans``."""
     store = ParamStore()
     for key in {key for plan in plans for op in plan.ops for key in op.reads}:
-        store.commit(key, 1.0, at=0.0, source_op_id="database")
+        store.commit(key, 1.0, at=0.0)
     return store
 
 
@@ -227,7 +227,7 @@ def test_a_ramsey_keeps_the_pulse_calibrated_at_the_frequency_it_refines() -> No
 
     assert _run_declared([plan], store) == {}
     pulse, frequency = store.current(("0", "hpi_amplitude")), ("0", "control_frequency")
-    assert pulse is not None and pulse.source_op_id == "s:CreateHPIPulse@0"
-    assert pulse.invalidated_by is None
-    # The Ramsey moved it on since; the pulse still says what it was measured at.
-    assert (pulse.dependency_versions[frequency], store.version(frequency)) == (1, 2)
+    assert pulse is not None
+    assert (pulse.version, pulse.invalidated_by) == (2, None)
+    # The Ramsey moved it on since; the pulse is still linked to what it was measured at.
+    assert (store.ancestry(("0", "hpi_amplitude"))[frequency], store.version(frequency)) == (1, 2)

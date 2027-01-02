@@ -44,6 +44,11 @@ from typing import TYPE_CHECKING, Any, Final, Protocol
 from qdash.datamodel.step_record import ExcludedTarget, FilterRecord
 from qdash.datamodel.task import CalibDataModel
 from qdash.plugin_sdk import BatchCapability, TaskResultProvider
+from qdash.repository.calibration_state import (
+    CalibrationTarget,
+    CalibrationWriteOptions,
+    StoredParameter,
+)
 from qdash.workflow.calibtasks import backend_tasks
 from qdash.workflow.core import BatchPolicy, HardwareProfile, ParamStore, Scheduler, TargetId
 from qdash.workflow.core.operation import check_limit, content_key
@@ -96,7 +101,10 @@ if TYPE_CHECKING:
 
     from qdash.datamodel.execution import ExecutionModel
     from qdash.plugin_sdk import BaseBackend, BaseTask
-    from qdash.repository.calibration_state import RevisionedCalibrationStateStore
+    from qdash.repository.calibration_state import (
+        CalibrationWriteResult,
+        RevisionedCalibrationStateStore,
+    )
     from qdash.workflow.core import (
         CalibrationPlan,
         CrosstalkRule,
@@ -515,7 +523,7 @@ class ExecutionSession:
                 if self.last_revisions.get(key) == state:
                     continue
                 value, _, _ = stored_parts(data.get(name))
-                self._commit_stored(key, value, state[1] if state[0] else None)
+                self._commit_stored(key, value)
                 self.last_revisions[key] = state
             self._tracked.add(site)
 
@@ -549,20 +557,15 @@ class ExecutionSession:
         for future in pending:
             future.add_done_callback(finished)
 
-    def _commit_stored(self, key: ParamKey, value: Any, revision: int | None) -> None:
-        """Hold what the database stores for ``key`` (``None``: nothing) at ``revision``,
-        as learned now (``calibrated_at`` stays unknown); a value the scheduler cannot hold
-        makes the key invalid."""
-        if value is None and self.store.current(key) is None:
+    def _commit_stored(self, key: ParamKey, value: Any) -> None:
+        """Hold what the database stores for ``key`` (``None``: nothing), as learned now; a
+        value the scheduler cannot hold makes the key invalid. Only a value makes an invalid
+        key valid again: one that was removed leaves it invalid."""
+        current = self.store.current(key)
+        if value is None and (current is None or current.invalidated_by is not None):
             return
         try:
-            self.store.commit(
-                key,
-                value,
-                at=self.now(),
-                source_op_id="database",
-                revision=revision,
-            )
+            self.store.commit(key, value, at=self.now())
         except (TypeError, ValueError) as err:
             # A legacy value (a bool, NaN): a key never seen before must not pass for one
             # without a stored value.
@@ -583,7 +586,7 @@ class ExecutionSession:
         invalid: a reader never takes it for verified, and a later read of the same
         revision never turns it valid again. A new revision is read as any other."""
         value, _, _ = stored_parts(item)
-        self._commit_stored(key, value, revision)
+        self._commit_stored(key, value)
         self.store.invalidate(key, by=by, create_if_missing=True)
         self.last_revisions[key] = (True, revision)
 
@@ -1572,8 +1575,9 @@ class _Driver:
 
     def _complete(self, done: _Done) -> None:
         """Report a finished batch to the scheduler: one that never measured is withdrawn;
-        otherwise each op ends as its V1 result says, publishing the values and revisions
-        its write stored, with no further read."""
+        otherwise each op ends as its V1 result says, publishing the values its write
+        stored, with no further read. An op whose input was invalidated meanwhile fails, and
+        what it stored is removed again."""
         scheduler, session, job = self.scheduler, self.session, done.job
         batch, now, error = job.batch, session.now(), done.error
         if done.expired or done.withheld:
@@ -1614,12 +1618,19 @@ class _Driver:
             if scheduler.status(op.op_id) != "succeeded":
                 failed = True
                 self.errors[op.op_id] = scheduler.failure_reason(op.op_id)
-                self._hold_unverified(job, op)
+                if scheduler.revoked(op.op_id):
+                    self._retract(op, done.results[op.sites[0]])
+                else:
+                    self._hold_unverified(job, op)
                 self._restore_record(job, op)
                 continue
             # The store now holds what the database stored, at these revisions.
-            for key, revision in outcomes[op.op_id].revisions.items():
-                session.last_revisions[key] = (True, revision)
+            written = _written(done.results[op.sites[0]])
+            if written is None:
+                continue
+            for name in written.updated_values:
+                key = (op.sites[0], name)
+                session.last_revisions[key] = (True, written.revisions.get(name, 0))
                 # Calibrated again and verified: a lost write before no longer matters.
                 session.unverified_writes.verified(key)
         if error is not None and not failed:
@@ -1643,6 +1654,43 @@ class _Driver:
                 self.session.last_task_ids[site] = task_id
             if result is not None and result.success:
                 self.outputs[op.op_id] = dict(outputs)
+
+    def _retract(self, op: TaskRun, result: OpResult) -> None:
+        """Remove from the database what ``op`` published from an input invalidated
+        meanwhile, so that no other session takes it for calibrated. This session holds it
+        invalid already, and keeps doing so until a new value is stored.
+
+        Each parameter is removed only while it is what ``op`` stored, at that revision: a
+        newer write is never touched, be it of the same value, and the next read takes it as
+        any other. Until then, another session may still read what ``op`` stored: its write and
+        this removal are not one transaction."""
+        written, session, site = _written(result), self.session, op.sites[0]
+        if written is None:
+            return
+        kind = "coupling" if TargetId(site).kind == "coupling" else "qubit"
+        target = CalibrationTarget(session.project_id, session.chip_id, site, kind)
+        left: list[str] = []
+        for name, value in sorted(written.updated_values.items()):
+            revision = written.revisions.get(name)
+            session.last_revisions[site, name] = (True, revision or 0)
+            options = CalibrationWriteOptions(
+                username=session.username,
+                source="workflow",
+                # A missing history snapshot must not bring the value back.
+                rollback_on_history_failure=False,
+                expected_parameters={name: StoredParameter(True, value)},
+                expected_revisions=None if revision is None else {name: revision},
+            )
+            try:
+                removed = session.state_store.delete_parameter(target, name, options)
+            except Exception:
+                logger.exception("The void %s of %s was not removed", name, op.op_id)
+                left.append(name)
+            else:
+                if removed.applied:
+                    session.last_revisions[site, name] = (False, 0)
+        if left:
+            self.errors[op.op_id] += f"; may still be stored in the database: {', '.join(left)}"
 
     def _hold_unverified(self, job: _Job, op: TaskRun) -> None:
         """Hold what ``op``'s write stored, as invalid, since the op did not succeed: an
@@ -1836,24 +1884,28 @@ def _filter_results(
     return records
 
 
+def _written(result: OpResult) -> CalibrationWriteResult | None:
+    """What the successful run ``result`` published to the database, if anything."""
+    return result.calibration_write if result.published else None
+
+
 def _published(op: TaskRun, result: OpResult) -> OpOutcome:
-    """The outcome of ``op``, whose V1 run succeeded: every parameter its write stored, with
-    its revision (nothing for a run that published nothing).
+    """The outcome of ``op``, whose V1 run succeeded: every parameter its write stored
+    (nothing for a run that published nothing).
 
     Every name written is reported, planned or not, so the scheduler fails an op that wrote an
     undeclared parameter.
     """
-    write = result.calibration_write
-    if not result.published or write is None:
+    written = _written(result)
+    if written is None:
         return OpOutcome("succeeded")
-    site = op.sites[0]
-    published: dict[ParamKey, Any] = {}
-    revisions: dict[ParamKey, int] = {}
-    for name in sorted(write.updated_values):
-        key = (site, name)
-        published[key], _, _ = stored_parts(write.updated_values[name])
-        revisions[key] = write.revisions.get(name, 0)
-    return OpOutcome("succeeded", published=published, revisions=revisions)
+    return OpOutcome(
+        "succeeded",
+        published={
+            (op.sites[0], name): stored_parts(value)[0]
+            for name, value in written.updated_values.items()
+        },
+    )
 
 
 def _calib_section(record: ExecutionRecord, site: str) -> dict[str, dict[str, Any]]:

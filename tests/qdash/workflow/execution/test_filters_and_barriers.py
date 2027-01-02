@@ -154,6 +154,9 @@ class Lab:
     def spoil_amplitude(self, qid: str) -> None:
         store_unreadable(self.store, CalibrationTarget(PROJECT, CHIP, qid, "qubit"), "amplitude")
 
+    def invalidate_frequency(self, qid: str) -> None:
+        self.session.store.invalidate((qid, FREQ), by="operator")
+
     def measured(self) -> list[str]:
         """``task@target`` of every measurement, in the order they were made."""
         names = {"Drops": "a", "Loses": "a", "Measure": "b", "TimedCR": "cr"}
@@ -404,6 +407,31 @@ def test_an_op_whose_input_was_invalidated_is_unfinished_and_says_so(lab: Lab) -
     assert not summary.ok and not result.ok and result.failed_segments == ("segment-1",)
     note = lab.executions.notes["segment-1"][NOTE_RUNTIME_KEY]
     assert note["unfinished_ops"] == ["echo:Echo@1"]
+
+
+@pytest.mark.parametrize("publishes", [True, False])
+@pytest.mark.parametrize("kind", ["FilterByStatus", "FilterByMetric"])
+def test_a_measurement_whose_input_was_invalidated_meanwhile_passes_no_filter(
+    lab: Lab, kind: str, publishes: bool
+) -> None:
+    RefineFreq.QUBITS = {"1"}
+    RefineFreq.MEANWHILE = lab.invalidate_frequency
+    call = {"name": "RefineFreq", "update_calibration_parameters": publishes}
+    passed: dict[str, Any] = {"type": kind, "step": "refine"}
+    if kind == "FilterByMetric":
+        passed |= {"call_id": "RefineFreq", "metric": FREQ, "threshold": 1.0}
+
+    result = lab.run({"type": "OneQubit", "step_id": "refine", "tasks": [call]}, passed, after())
+
+    outcome = only(result)
+    summary, [decided] = outcome.summary, outcome.filter_results.values()
+    assert summary is not None and not summary.ok and not result.ok
+    assert set(summary.failed_ops) == {"refine:RefineFreq@1"}
+    assert decided.eligible_qids == ["0", "2", "3"] and decided.pending_qids == []
+    assert [(e.target, e.reason) for e in decided.excluded] == [("1", "refine:RefineFreq@1 failed")]
+    # The other qubits went on; qubit 1 was measured once.
+    assert summary.status_counts == {"succeeded": 6, "failed": 1, "skipped": 1}
+    assert (FREQ in stored(lab.store, "1")) is not publishes
 
 
 def test_an_undecided_qubit_is_neither_kept_nor_excluded(lab: Lab) -> None:

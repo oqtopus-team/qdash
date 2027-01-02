@@ -173,10 +173,9 @@ class OpOutcome:
     """How one op of a finished batch ended, as the executor that ran it reports it.
 
     A ``succeeded`` op carries what it ``published``: the values its run stored at the
-    authority (the database), under the keys the op declares, with the ``revisions`` the
-    authority gave them; nothing for a call that only measures. A ``failed`` op carries its
-    ``error``. ``delegated`` is for the prior outcomes of :meth:`Scheduler.submit` alone: the
-    op ran on another target on this one's behalf (see
+    authority (the database), under the keys the op declares; nothing for a call that only
+    measures. A ``failed`` op carries its ``error``. ``delegated`` is for the prior outcomes
+    of :meth:`Scheduler.submit` alone: the op ran on another target on this one's behalf (see
     :data:`~qdash.workflow.core.conditions.DELEGATED`).
 
     ``outputs`` are what the op measured, by output name, whether or not it published them
@@ -185,7 +184,6 @@ class OpOutcome:
 
     status: Literal["succeeded", "failed", "delegated"]
     published: Mapping[ParamKey, Any] = field(default_factory=dict)
-    revisions: Mapping[ParamKey, int] = field(default_factory=dict)
     error: str = ""
     outputs: Mapping[str, Any] = field(default_factory=dict)
 
@@ -292,6 +290,8 @@ class _OpState:
     unstored: bool = False
     """It published values the store refused: whatever ``on_failure`` says, its dependents
     never run on what the store still holds instead."""
+    revoked: bool = False
+    """An input was invalidated while it was measured with, so what it published is void."""
     measured: Mapping[str, Any] = field(default_factory=dict)
     """What it measured in this run, by output name, for the gates that read it."""
 
@@ -1372,17 +1372,18 @@ class Scheduler:
 
         A ``succeeded`` op must publish its declared writes (``optional_writes`` may be
         left out) and nothing else: an op that only measures publishes nothing. One that
-        does not ends ``failed``. Its published values are committed to the store with
-        their revisions, from the inputs it was bound to; values the store refuses leave
-        it ``ambiguous`` (a value it cannot freeze too), with its dependents skipped whatever
+        does not ends ``failed``. Its published values are committed to the store as
+        computed from the inputs it was bound to; values the store refuses leave it
+        ``ambiguous`` (a value it cannot freeze too), with its dependents skipped whatever
         its ``on_failure``; the other ops of the batch settle all the same. Nothing
         but a succeeded op's published values ever reaches the store.
 
         Completion never returns an op to ``ready``: what was measured and persisted
         stands, even when an input it was bound to changed during the measurement (a
-        ``stale_inputs`` event notes it). When one was invalidated, the published values are
-        recorded as invalid too, so no op reads them. Only :meth:`cancel`, before anything touched the
-        hardware, re-queues ops.
+        ``stale_inputs`` event notes it). When one was invalidated, the op ends ``failed``
+        (see :meth:`revoked`): its values are committed as invalid, so no op reads them, and
+        no gate passes on them. Only :meth:`cancel`, before anything touched the hardware,
+        re-queues ops.
 
         Raises:
             ValueError: ``batch_id`` is not running, or an outcome names an op outside it.
@@ -1438,19 +1439,15 @@ class Scheduler:
         stale = self._stale_inputs(state)
         if stale:
             self.events.append(now, "stale_inputs", (op_id,), state.batch_id, repr(sorted(stale)))
+        # Only the inputs that decided the result: it never read a shadowed alias.
+        dependencies = {key: state.bound.get(key, 0) for key in self._bound_relevant(state)}
         if published:
-            # Only the inputs that decided the result: a shadowed alias it never read is not
-            # part of its provenance.
-            dependencies = {key: state.bound.get(key, 0) for key in self._bound_relevant(state)}
             try:
                 records = self.store.commit_many(
                     published,
                     at=now,
-                    source_op_id=op_id,
                     ttl_s=op.validity_ttl_s,
                     dependency_versions=dependencies,
-                    revisions=outcome.revisions,
-                    calibrated_at=now,
                     input_ancestry=state.bound_ancestry,
                 )
             except (TypeError, ValueError) as err:
@@ -1458,6 +1455,15 @@ class Scheduler:
                 self._finish(op_id, "ambiguous", now, f"published but not stored: {err}")
                 return
             state.outputs = {key: record.value for key, record in records.items()}
+            # One commit, one ancestry: its records are all valid or all invalid.
+            revoked_by = next(iter(records.values())).invalidated_by
+        else:
+            revoked_by = self.store.revoked_by(dependencies, state.bound_ancestry)
+        if revoked_by is not None:
+            state.revoked = True
+            note = f"input parameter invalidated during measurement (by {revoked_by})"
+            self._finish(op_id, "failed", now, note)
+            return
         self._finish(op_id, "succeeded", now)
 
     def _stale_inputs(self, state: _OpState) -> list[ParamKey]:
@@ -1469,6 +1475,11 @@ class Scheduler:
             if current != version or (record is not None and record.invalidated_by is not None):
                 stale.append(key)
         return stale
+
+    def revoked(self, op_id: str) -> bool:
+        """Whether ``op_id`` failed only because an input was invalidated while it was
+        measured with: whatever it published is void."""
+        return self._ops[op_id].revoked
 
     def failure_reason(self, op_id: str) -> str:
         """Why ``op_id`` failed, was skipped, or became ambiguous; empty otherwise."""
@@ -1600,6 +1611,7 @@ class Scheduler:
 
     def _close(self, state: _OpState, status: OpStatus) -> None:
         self._set(state, status)
+        state.bound_ancestry = {}
         if status in UNSUCCESSFUL:
             self._unsuccessful.append(state.op.op_id)
 

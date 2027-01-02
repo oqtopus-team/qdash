@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import itertools
 import math
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -463,6 +464,85 @@ def test_delete_removes_one_parameter_and_records_history(harness: Harness) -> N
             "a",
             CalibrationWriteOptions(username="bob", source="manual"),
         )
+
+
+def test_a_guarded_delete_removes_only_exactly_what_was_written(harness: Harness) -> None:
+    written_at = dt.datetime(2026, 11, 24, 1, 2, 3, 456789, tzinfo=dt.UTC)
+    value = {"value": 1.0, "task_id": "t1", "calibrated_at": written_at}
+    harness.seed(QUBIT, {"b": {"value": 2.0}})
+    written = harness.store.apply_parameters(QUBIT, {"a": value}, WORKFLOW).updated_values
+    mine = replace(WORKFLOW, expected_parameters={"a": StoredParameter(True, written["a"])})
+
+    # The same number from another task is another write.
+    harness.store.apply_parameters(QUBIT, {"a": {"value": 1.0, "task_id": "t2"}}, WORKFLOW)
+    assert harness.store.delete_parameter(QUBIT, "a", mine).applied is False
+    kept = harness.data(QUBIT)
+    assert kept is not None and kept["a"]["task_id"] == "t2"
+
+    harness.store.apply_parameters(QUBIT, {"a": value}, WORKFLOW)
+    assert harness.store.delete_parameter(QUBIT, "a", mine).applied is True
+    assert harness.data(QUBIT) == {"b": {"value": 2.0}}
+
+
+@pytest.mark.parametrize("between", [[], [{"value": 9.0}]], ids=["rewritten", "round-trip"])
+def test_a_revision_guard_tells_a_later_write_of_the_same_value_apart(
+    harness: Harness, between: list[dict[str, Any]]
+) -> None:
+    value = {"value": 1.0, "task_id": "t1"}
+    harness.seed(QUBIT, {})
+    first = harness.store.apply_parameters(QUBIT, {"a": value}, WORKFLOW)
+    for other in (*between, value):
+        last = harness.store.apply_parameters(QUBIT, {"a": other}, WORKFLOW)
+    assert last.updated_values == first.updated_values and last.revisions != first.revisions
+
+    def guarded(revisions: Mapping[str, int]) -> CalibrationWriteOptions:
+        stored = {"a": StoredParameter(True, first.updated_values["a"])}
+        return replace(WORKFLOW, expected_parameters=stored, expected_revisions=revisions)
+
+    stale, current = guarded(first.revisions), guarded(last.revisions)
+    assert harness.store.delete_parameter(QUBIT, "a", stale).applied is False
+    assert harness.store.apply_parameters(QUBIT, {"a": 2.0}, stale).applied is False
+    # The guard may name a parameter the write does not touch.
+    assert harness.store.apply_parameters(QUBIT, {"b": 2.0}, stale).applied is False
+    assert harness.data(QUBIT) == {"a": value}
+    assert harness.store.apply_parameters(QUBIT, {"b": 2.0}, current).applied is True
+    assert harness.store.delete_parameter(QUBIT, "a", current).applied is True
+    assert harness.data(QUBIT) == {"b": 2.0}
+
+
+def test_a_revision_guard_holds_against_a_write_during_the_delete(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    value = {"value": 1.0}
+    harness.seed(QUBIT, {})
+    written = harness.store.apply_parameters(QUBIT, {"a": value}, WORKFLOW)
+    update, raced = harness.store._update, []
+
+    def race(*args: Any, **kwargs: Any) -> Any:
+        """Writes the same value again between the delete's read and its update."""
+        if not raced:
+            raced.append(True)
+            harness.store.apply_parameters(QUBIT, {"a": value}, WORKFLOW)
+        return update(*args, **kwargs)
+
+    monkeypatch.setattr(harness.store, "_update", race)
+    options = replace(WORKFLOW, expected_revisions=written.revisions)
+    assert harness.store.delete_parameter(QUBIT, "a", options).applied is False
+    assert raced and harness.data(QUBIT) == {"a": value}
+
+
+@pytest.mark.parametrize(
+    "guard",
+    [{"expected_parameters": {"a": StoredParameter(True, 1.0)}}, {"expected_revisions": {"a": 1}}],
+)
+def test_a_guarded_delete_of_what_is_absent_applies_nothing(
+    harness: Harness, guard: dict[str, Any]
+) -> None:
+    options = replace(WORKFLOW, **guard)
+    assert harness.store.delete_parameter(QUBIT, "a", options).applied is False
+    harness.seed(QUBIT, {"b": 2.0})
+    assert harness.store.delete_parameter(QUBIT, "a", options).applied is False
+    assert harness.data(QUBIT) == {"b": 2.0} and harness.history(QUBIT) == []
 
 
 def test_a_failed_history_snapshot_restores_a_deleted_parameter(

@@ -188,8 +188,8 @@ def test_b3_ops_need_a_site_and_a_role(sites, roles):
 def test_b4_an_input_invalidated_while_running_never_replays_the_reader(invalidated):
     x, y, z = ("0", "x"), ("0", "y"), ("1", "z")
     store = ParamStore()
-    store.commit(x, 1.0, at=0.0, source_op_id="w0")
-    store.commit(y, 2.0, at=0.0, source_op_id="d", dependency_versions={x: 1})
+    store.commit(x, 1.0, at=0.0)
+    store.commit(y, 2.0, at=0.0, dependency_versions={x: 1})
     reader = op("r", ["1"], reads=[y], writes=[z])
     engine = engine_for([reader], store=store)
     batch = Batch("b", (reader,))
@@ -197,9 +197,10 @@ def test_b4_an_input_invalidated_while_running_never_replays_the_reader(invalida
     store.invalidate(("0", invalidated), by="operator")
     assert store.version(y) == 1
     finish(engine, batch, 1.0, {z: 3.0})
-    # Measured and persisted: it stands, and the change is noted, not replayed.
-    assert engine.status("r") == "succeeded"
-    assert store.value(z) == 3.0
+    # Measured once, never replayed; what it stored is kept as invalid.
+    assert engine.status("r") == "failed"
+    record = store.current(z)
+    assert record is not None and (record.value, record.invalidated_by) == (3.0, "operator")
     assert [e.op_ids for e in engine.events.of_kind("stale_inputs")] == [("r",)]
     assert [e.op_ids for e in engine.events.of_kind("admit")] == [("r",)]
 
@@ -207,8 +208,8 @@ def test_b4_an_input_invalidated_while_running_never_replays_the_reader(invalida
 def test_b4_a_concurrent_writer_upstream_leaves_a_running_reader_alone():
     x, y, z = ("0", "x"), ("0", "y"), ("1", "z")
     store = ParamStore()
-    store.commit(x, 1.0, at=0.0, source_op_id="w0")
-    store.commit(y, 2.0, at=0.0, source_op_id="d", dependency_versions={x: 1})
+    store.commit(x, 1.0, at=0.0)
+    store.commit(y, 2.0, at=0.0, dependency_versions={x: 1})
     writer = op("w", ["2"], writes=[x])
     reader = op("r", ["1"], reads=[y], writes=[z])
     engine = engine_for([writer, reader], store=store)
@@ -377,7 +378,7 @@ def test_i5_only_the_submitted_op_is_admitted():
 def test_i6_inputs_must_already_be_valid():
     k = ("0", "x")
     store = ParamStore()
-    store.commit(k, 1.0, at=5.0, source_op_id="w")
+    store.commit(k, 1.0, at=5.0)
     reader = op("r", ["1"], reads=[k])
     engine = engine_for([reader], store=store)
     assert engine.can_admit(Batch("b", (reader,)), 0.0).reason == "r: future_input"
@@ -566,7 +567,7 @@ def test_r6_store_values_cannot_be_mutated_in_place():
     key = ("0", "iq")
     payload: dict[str, Any] = {"points": [1, 2], "meta": {"unit": "GHz"}}
     store = ParamStore()
-    store.commit(key, payload, at=0.0, source_op_id="w")
+    store.commit(key, payload, at=0.0)
     payload["points"].append(3)
     record = store.view(1.0).valid_record(key)
     assert record is not None
@@ -626,7 +627,7 @@ def test_r8_ttls_must_be_finite_and_positive(ttl):
     with pytest.raises(ValueError, match="TTL"):
         op("a", ["0"], validity_ttl_s=ttl)
     with pytest.raises(ValueError, match="TTL"):
-        ParamStore().commit(("0", "x"), 1.0, at=0.0, source_op_id="w", ttl_s=ttl)
+        ParamStore().commit(("0", "x"), 1.0, at=0.0, ttl_s=ttl)
 
 
 @pytest.mark.parametrize("policy", [WavefrontPolicy, BatchPolicy, StepPolicy])
@@ -713,14 +714,14 @@ def test_r4_r6_mutable_objects_are_refused(value):
     with pytest.raises(TypeError):
         op("a", ["0"], run_params={"v": value})
     with pytest.raises(TypeError):
-        ParamStore().commit(("0", "x"), value, at=0.0, source_op_id="w")
+        ParamStore().commit(("0", "x"), value, at=0.0)
 
 
 def test_r6_numpy_store_values_are_read_only():
     key = ("0", "trace")
     source = np.array([1])
     store = ParamStore()
-    store.commit(key, {"trace": source, "raw": bytearray(b"ab")}, at=0.0, source_op_id="w")
+    store.commit(key, {"trace": source, "raw": bytearray(b"ab")}, at=0.0)
     source[0] = 7
     record = store.view(1.0).valid_record(key)
     assert record is not None
@@ -802,7 +803,7 @@ def test_r4_frozen_arrays_cannot_be_made_writable():
     with pytest.raises(ValueError, match="WRITEABLE"):
         frozen.setflags(write=True)
     store = ParamStore()
-    store.commit(("0", "x"), np.array([1.0]), at=0.0, source_op_id="w")
+    store.commit(("0", "x"), np.array([1.0]), at=0.0)
     with pytest.raises(ValueError, match="WRITEABLE"):
         store.value(("0", "x")).setflags(write=True)
 
@@ -812,6 +813,6 @@ def test_r4_structured_arrays_with_objects_are_refused():
     with pytest.raises(TypeError, match="Python objects"):
         op("a", ["0"], run_params={"v": value})
     with pytest.raises(TypeError, match="Python objects"):
-        ParamStore().commit(("0", "x"), value, at=0.0, source_op_id="w")
+        ParamStore().commit(("0", "x"), value, at=0.0)
     plain = np.array([(1, 2.0)], dtype=[("n", "i4"), ("f", "f8")])
     assert op("b", ["0"], run_params={"v": plain}).run_params["v"].tolist() == [(1, 2.0)]

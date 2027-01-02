@@ -20,10 +20,10 @@ KEY = ("0", FREQ)
 def test_the_store_keeps_only_the_current_record_of_a_key():
     store = ParamStore()
     for i in range(5):
-        store.commit(KEY, float(i), at=float(i), source_op_id=f"w{i}", revision=10 + i)
+        store.commit(KEY, float(i), at=float(i))
     record = store.current(KEY)
     assert record is not None
-    assert (record.version, record.value, record.revision) == (5, 4.0, 14)
+    assert (record.version, record.value) == (5, 4.0)
     assert store.keys() == (KEY,)
 
 
@@ -33,7 +33,6 @@ def test_multi_output_array_commits_replace_every_output_together():
         store.commit_many(
             {("0", "trace"): np.array([at, 1.0]), ("0", "other"): np.array([2.0, at])},
             at=at,
-            source_op_id="w",
         )
     assert store.version(("0", "trace")) == store.version(("0", "other")) == 3
     assert np.array_equal(store.value(("0", "trace")), [2.0, 1.0])

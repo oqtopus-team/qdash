@@ -89,13 +89,16 @@ untouched.
   allowing each backend to declare its 1Q/2Q batch limits and auto-batch modes while enforcing
   bounds at planning, session, and execution time (including clamping explicit profiles when a
   backend declares no `BatchCapability`).
-- **Calibration writes no longer block later tasks of a run**: A calibration result records, as
-  provenance, the versions of the inputs it was computed from, except those the same write replaces.
-  Overwriting an input later does not invalidate that result inside the run. An expired or explicitly
-  invalidated input keeps a task from running. Explicit invalidation covers a write that did not
-  succeed or was never acknowledged and a stored value that cannot be read, and it extends to every
-  result computed from that value, including one still being measured. When an input changes before
-  the measurement starts, the task is admitted again.
+- **Calibration writes no longer block later tasks of a run**: Overwriting a parameter no longer
+  invalidates the results computed from its old value. An expired or explicitly invalidated input
+  still keeps a task from running. Explicit invalidation covers a write that did not succeed or was
+  never acknowledged and a stored value that cannot be read, and it extends to every result computed
+  from that value. When an input changes before the measurement starts, the task is admitted again.
+- **A result measured with an invalidated input fails and is withdrawn**: When an input is invalidated
+  while a task measures with it, the task ends as failed, so no filter passes its target and no later
+  task reads the result. QDash removes the values the task published from the database, unless a newer
+  value replaced them, so other runs do not use them either. The previous values are not restored:
+  calibrate the removed parameters again.
 - **Every segment must finish before the next one starts**: `run_segments()` now makes the same check
   as `run_spec()` and stops with an error, instead of starting the next calibration or barrier
   segment, when a segment leaves operations unfinished or a filter undecided.

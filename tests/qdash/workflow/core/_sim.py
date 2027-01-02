@@ -386,6 +386,7 @@ class Simulator:
         self._seq = itertools.count()
         self._batches: dict[str, Batch] = {}
         self._last_commit: float | None = None
+        self._producers: dict[ParamKey, str] = {}
 
     def _drift_value(
         self,
@@ -442,6 +443,8 @@ class Simulator:
             }
             outcomes[op.op_id] = OpOutcome("succeeded", published=published)
         engine.complete_batch(batch_id, outcomes, now)
+        for op_id, outcome in outcomes.items():
+            self._producers.update(dict.fromkeys(outcome.published, op_id))
         for key in sorted(key for outcome in outcomes.values() for key in outcome.published):
             if engine.store.version(key) > 1 and self._rng.random() < cfg.drift_invalidate_prob:
                 self._invalidate_computed_from(key)
@@ -452,19 +455,17 @@ class Simulator:
         store = self.scheduler.store
         current = store.version(key)
         for dependent in store.values():
-            record = store.current(dependent)
-            if record is not None and record.dependency_versions.get(key, current) < current:
+            if store.ancestry(dependent).get(key, current) < current:
                 store.invalidate(dependent, by="drift")
 
     def _producer(self, key: ParamKey) -> TaskRun | None:
         """The succeeded op whose output is the key's current value, to re-measure it.
 
         The latest submitted writer may be a waiting read-modify-write op that cannot run
-        until the key is fresh again, so the store's record names the producer instead.
+        until the key is fresh again, so the op that published it last is asked first.
         """
         engine = self.scheduler
-        record = engine.store.current(key)
-        candidates = [record.source_op_id] if record is not None else []
+        candidates = [self._producers[key]] if key in self._producers else []
         latest = engine.writer_op(key)
         if latest is not None:
             candidates.append(latest.op_id)

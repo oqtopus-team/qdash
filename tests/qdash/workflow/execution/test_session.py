@@ -419,9 +419,7 @@ def test_a_plan_runs_and_persists_through_the_v1_stack(tmp_path: Path):
     assert stored(store, "0")[FREQ]["task_id"] == final.task_id
     held = running.store.current(("0", FREQ))
     assert held is not None and held.value == 6.0
-    # The scheduler holds the revision the write reported, with the time it was measured.
-    assert held.revision == revision(store, "0", FREQ) and held.calibrated_at is not None
-    assert running.last_revisions[("0", FREQ)] == (True, held.revision)
+    assert running.last_revisions[("0", FREQ)] == (True, revision(store, "0", FREQ))
     assert running.last_task_ids["0"] == final.task_id
     assert (FREQ, "0", final.task_id) in {
         (v["parameter_name"], v["qid"], v["task_id"]) for v in provenance.versions
@@ -512,10 +510,10 @@ def test_an_external_update_between_runs_is_read_and_invalidates_nothing(tmp_pat
     probe = plan_of(("probe", ["0"], [TaskCall("CheckFreq", call_id="p", update_params=False)]))
     assert running.run(probe, execution_record=execution("2")).status_counts == {"succeeded": 1}
     freq = running.store.current(("0", FREQ))
-    assert freq is not None and freq.value == 9.0 and freq.source_op_id == "database"
+    assert freq is not None and freq.value == 9.0
     kept = running.store.current(("0", "amplitude"))
     assert kept is not None and kept.invalidated_by is None
-    assert kept.dependency_versions[("0", FREQ)] == freq.version - 1
+    assert running.store.ancestry(("0", "amplitude"))["0", FREQ] == freq.version - 1
     assert history.final("CheckFreq", "0").input_parameters[FREQ].value == 9.0
 
 
@@ -587,9 +585,8 @@ def test_a_target_persisted_before_a_batch_persistence_failure_stands(tmp_path: 
     # Target 0 was measured and persisted before target 1 failed: V2 holds its write.
     key = ("0", "amplitude")
     record = running.store.current(key)
-    assert record is not None and record.value == 0.5 and record.calibrated_at is not None
-    assert record.revision == revision(store, "0", "amplitude")
-    assert running.last_revisions[key] == (True, record.revision)
+    assert record is not None and record.value == 0.5 and record.invalidated_by is None
+    assert running.last_revisions[key] == (True, revision(store, "0", "amplitude"))
     assert running.last_task_ids["0"] == history.final("CheckAmplitude", "0").task_id
     assert running.store.current(("1", "amplitude")) is None
 
@@ -638,9 +635,8 @@ def test_a_write_its_op_did_not_verify_is_never_read_as_valid(
     assert stored(store, "0")[FREQ]["value"] == 6.0
     held = running.store.current(("0", FREQ))
     assert held is not None and held.value == 6.0
-    assert held.revision == revision(store, "0", FREQ)
     assert held.invalidated_by == "f:CheckFreq@0: written but not verified"
-    assert running.last_revisions[("0", FREQ)] == (True, held.revision)
+    assert running.last_revisions[("0", FREQ)] == (True, revision(store, "0", FREQ))
     # Neither the reader that continues after it, nor a later run, measures with it.
     again = running.run(
         plan_of(("a", ["0"], [TaskCall("CheckAmplitude", call_id="again")])),
@@ -693,8 +689,8 @@ def test_a_target_whose_history_was_not_recorded_fails_and_spoils_the_session(
     assert running.freshness.spoiled
     # Target 0 completed before: its write stands.
     done = running.store.current(("0", "amplitude"))
-    assert done is not None and done.invalidated_by is None and done.calibrated_at is not None
-    assert done.revision == revision(store, "0", "amplitude")
+    assert done is not None and done.invalidated_by is None
+    assert running.last_revisions["0", "amplitude"] == (True, revision(store, "0", "amplitude"))
     assert running.last_task_ids["0"] == history.final("CheckAmplitude", "0").task_id
     # Target 1's write reached the database, unrecorded: held, invalid.
     held = running.store.current(("1", "amplitude"))
@@ -738,9 +734,8 @@ def test_a_write_whose_acknowledgment_was_lost_is_held_invalid(tmp_path: Path):
     assert stored(store, "0")[FREQ]["value"] == 6.0
     held = running.store.current(("0", FREQ))
     assert held is not None and held.value == 6.0
-    assert held.revision == revision(store, "0", FREQ)
     assert held.invalidated_by == "f:CheckFreq@0: written but not verified"
-    assert running.last_revisions[("0", FREQ)] == (True, held.revision)
+    assert running.last_revisions[("0", FREQ)] == (True, revision(store, "0", FREQ))
     # Long past the TTL, a later run still never measures with it.
     clock.t += 1000.0
     again = running.run(
@@ -1293,7 +1288,7 @@ def test_the_real_qubex_emulator_chain_runs_through_v1(tmp_path: Path, monkeypat
             assert math.isfinite(data[name]["value"]), (qid, name)
             held = running.store.current((qid, name))
             assert held is not None and held.value == data[name]["value"]
-            assert running.last_revisions[(qid, name)] == (True, held.revision)
+            assert running.last_revisions[(qid, name)] == (True, revision(store, qid, name, "16Q"))
 
 
 def stored_in(store: InMemoryCalibrationStateStore, qid: str) -> dict[str, Any]:
@@ -1436,7 +1431,7 @@ def test_b5_an_update_made_during_a_run_is_read_before_the_next_batch(tmp_path: 
     )
     assert running.run(plan, execution_record=execution()).status_counts == {"succeeded": 2}
     freq = running.store.current(("2", FREQ))
-    assert freq is not None and freq.value == 9.0 and freq.source_op_id == "database"
+    assert freq is not None and freq.value == 9.0
 
 
 def test_b6_a_coupling_task_publishes_every_output_on_the_coupling(tmp_path: Path):
@@ -1598,7 +1593,10 @@ def test_r2_b3_a_database_change_made_while_recreating_is_read_first(tmp_path: P
     assert running.scheduler is not None
     assert [e.op_ids for e in running.scheduler.events if e.kind == "cancel"] == [("probe:p@0",)]
     freq = running.store.current(("0", FREQ))
-    assert freq is not None and freq.value == 9.0 and freq.source_op_id == "database"
+    assert freq is not None and freq.value == 9.0
+
+
+EDITOR = CalibrationWriteOptions(username="bob", source="workflow")
 
 
 class UsesAmplitude(CheckFreq):
@@ -1688,16 +1686,145 @@ def test_an_input_invalidated_while_it_is_measured_with_voids_the_result(
     )
 
     # Measured and published once, never replayed, and read by nobody.
-    assert summary.status_counts == {"succeeded": 1, "ready": 1}, summary.errors
-    assert summary.errors["use:UsesAmplitude@0"] == (
-        f"input parameter invalidated: amplitude@0 (by {cause})"
+    assert summary.status_counts == {"failed": 1, "skipped": 1} and not summary.ok
+    assert summary.errors["amp:LosesItsInput@0"] == (
+        f"input parameter invalidated during measurement (by {cause})"
     )
     assert [event[1] for event in runs(backend)] == ["LosesItsInput"]
-    assert stored(store, "0")["amplitude"]["value"] == 0.5
+    assert running.store.ancestry(("0", "amplitude")) == {("0", FREQ): 1}
+
+    # Removed from the database, which another session calibrates from; held invalid here.
+    assert "amplitude" not in stored(store, "0")
+    other, _ = session(store, tmp_path)
+    for reader in (running, other):
+        reader.sync(PROJECT, ["0"])
+    assert other.store.current(("0", "amplitude")) is None
     amplitude = running.store.current(("0", "amplitude"))
-    assert amplitude is not None and amplitude.value == 0.5
-    assert dict(amplitude.dependency_versions) == {("0", FREQ): 1}
-    assert amplitude.invalidated_by == cause
+    assert amplitude is not None
+    assert (amplitude.value, amplitude.invalidated_by) == (0.5, cause)
+
+    # A frequency stored anew and a normal calibration recover both.
+    store.apply_parameters(target, {FREQ: {"value": 7.0, "unit": ""}}, EDITOR)
+    again = running.run(
+        plan_of(
+            ("amp", ["0"], [TaskCall("CheckAmplitude")]),
+            ("use", ["0"], [TaskCall("UsesAmplitude", update_params=False)]),
+        ),
+        execution_record=execution("2"),
+    )
+    assert again.status_counts == {"succeeded": 2}, again.errors
+    other.sync(PROJECT, ["0"])
+    for reader in (running, other):
+        fresh = reader.store.current(("0", "amplitude"))
+        assert fresh is not None and (fresh.value, fresh.invalidated_by) == (0.7, None)
+
+
+class RemovalMeets(InMemoryCalibrationStateStore):
+    """Something happens to the amplitude just before the session removes it."""
+
+    def __init__(self, meanwhile: str) -> None:
+        super().__init__()
+        self.meanwhile = meanwhile
+
+    @override
+    def delete_parameter(
+        self, target: CalibrationTarget, name: str, options: CalibrationWriteOptions
+    ) -> CalibrationWriteResult:
+        if self.meanwhile == "a newer value":
+            self.apply_parameters(target, {name: {"value": 0.9, "unit": ""}}, EDITOR)
+        elif self.meanwhile in {"the same value again", "a round trip"}:
+            written = (self.read_parameters(target) or {})[name]
+            if self.meanwhile == "a round trip":
+                self.apply_parameters(target, {name: {"value": 0.9}}, EDITOR)
+            self.apply_parameters(target, {name: written}, EDITOR)
+            assert (self.read_parameters(target) or {})[name] == written
+        elif self.meanwhile == "a bad response":
+            raise ValueError("cannot decode response")
+        elif self.meanwhile == "another removal":
+            super().delete_parameter(target, name, EDITOR)
+        elif self.meanwhile == "an outage":
+            raise OSError("connection reset")
+        return super().delete_parameter(target, name, options)
+
+    @override
+    def _record_history(self, *args: Any, **kwargs: Any) -> None:
+        if self.meanwhile == "a full history" and "amplitude" not in args[2]:
+            raise OSError("history disk full")
+        super()._record_history(*args, **kwargs)
+
+
+@pytest.mark.parametrize(
+    "meanwhile",
+    [
+        "a newer value",
+        "the same value again",
+        "a round trip",
+        "another removal",
+        "an outage",
+        "a bad response",
+        "a full history",
+    ],
+)
+def test_removing_a_void_result_never_touches_what_someone_else_stored(
+    tmp_path: Path, meanwhile: str
+) -> None:
+    store = calibration(into=RemovalMeets(meanwhile), q0=5.0)
+    key = ("0", "amplitude")
+
+    class Revoked(CheckAmplitude):
+        name = "Revoked"
+        batch_runner = None
+
+        @override
+        def run(self, backend: BaseBackend, qid: str) -> RunResult:
+            running.store.invalidate(("0", FREQ), by="operator")
+            return super().run(backend, qid)
+
+    TASKS["Revoked"] = Revoked
+    running, _ = session(store, tmp_path)
+    summary = running.run(
+        plan_of(("amp", ["0"], [TaskCall("Revoked")])), execution_record=execution()
+    )
+
+    assert summary.status_counts == {"failed": 1}
+    reported = "may still be stored in the database" in summary.errors["amp:Revoked@0"]
+    assert reported is (meanwhile in {"an outage", "a bad response", "a full history"})
+    left = {"a newer value": 0.9, "another removal": None, "a full history": None}.get(
+        meanwhile, 0.5
+    )
+    assert stored(store, "0").get("amplitude", {}).get("value") == left
+
+    running.sync(PROJECT, ["0"])
+    held = running.store.current(key)
+    assert held is not None
+    if meanwhile in {"a newer value", "the same value again", "a round trip"}:
+        assert (held.value, held.invalidated_by) == (left, None)
+    else:
+        assert (held.value, held.invalidated_by) == (0.5, "operator")
+
+
+@pytest.mark.parametrize("provenance", ["off", "failing"])
+def test_a_run_needs_no_provenance_to_order_or_invalidate(tmp_path: Path, provenance: str) -> None:
+    class Unavailable(Provenance):
+        @override
+        def create_activity(self, **kwargs: Any) -> Any:
+            super().create_activity(**kwargs)
+            raise OSError("provenance is down")
+
+    recorded = Unavailable() if provenance == "failing" else None
+    running, _ = session(calibration(q0=5.0), tmp_path, provenance=recorded)
+    steps = plan_of(
+        ("amp", ["0"], [TaskCall("CheckAmplitude")]), ("f", ["0"], [TaskCall("CheckFreq")])
+    )
+    summary = running.run(steps, execution_record=execution())
+    assert summary.ok and summary.status_counts == {"succeeded": 2}, summary.errors
+    assert recorded is None or len(recorded.activities) == 2
+    assert running.store.is_valid(("0", "amplitude"), running.now())
+
+    assert running.store.invalidate(("0", FREQ), by="operator") == (
+        ("0", FREQ),
+        ("0", "amplitude"),
+    )
 
 
 @pytest.mark.parametrize("names", [(FREQ,), (FREQ, "amplitude")], ids=["itself", "and another"])
@@ -1739,23 +1866,25 @@ def test_a_refined_input_held_unverified_while_it_is_measured_with_voids_the_res
         execution_record=execution(),
     )
 
-    assert summary.status_counts == {"succeeded": 1, "ready": len(names)}, summary.errors
+    assert summary.status_counts == {"failed": 1, "skipped": len(names)} and not summary.ok
     assert [event[1] for event in runs(backend)] == ["RefinesMeanwhile"]
+    # Neither the value it stored nor the lost write it replaced is left for anyone.
+    assert stored(store, "0") == {}
+    other, _ = session(store, tmp_path)
+    for reader in (running, other):
+        reader.sync(PROJECT, ["0"])
     for name in names:
-        assert stored(store, "0")[name]["value"] == 6.0
         record = running.store.current(("0", name))
         assert record is not None
         assert (record.value, record.invalidated_by) == (6.0, "a lost write")
-        assert summary.errors[f"use{name}:{users[name]}@0"] == (
-            f"input parameter invalidated: {name}@0 (by a lost write)"
-        )
+        assert other.store.current(("0", name)) is None
 
-    # A value stored anew is trusted again.
-    options = CalibrationWriteOptions(username="bob", source="workflow")
-    store.apply_parameters(target, {FREQ: {"value": 5.5, "unit": ""}}, options)
-    running.sync(PROJECT, ["0"])
-    fresh = running.store.current(key)
-    assert fresh is not None and (fresh.value, fresh.invalidated_by) == (5.5, None)
+    # A value stored anew is trusted again, by both.
+    store.apply_parameters(target, {FREQ: {"value": 5.5, "unit": ""}}, EDITOR)
+    for reader in (running, other):
+        reader.sync(PROJECT, ["0"])
+        fresh = reader.store.current(key)
+        assert fresh is not None and (fresh.value, fresh.invalidated_by) == (5.5, None)
 
 
 class FitsAmplitude(FakeTask):
@@ -1916,7 +2045,7 @@ def test_r3_b1_a_worker_writing_when_another_is_interrupted_finishes_consistentl
     assert running.run(probe, execution_record=execution("3")).status_counts == {"succeeded": 1}
     freq = running.store.current(("0", FREQ))
     assert freq is not None and freq.value == 6.0
-    assert freq.revision == revision(store, "0", FREQ)
+    assert running.last_revisions["0", FREQ] == (True, revision(store, "0", FREQ))
 
 
 @pytest.mark.parametrize("workers", [1, 2])
@@ -2006,7 +2135,7 @@ def test_r3_b3_an_expired_alias_shadowed_by_its_primary_never_withdraws(tmp_path
     TASKS["ReadsAlias"] = ReadsAlias
     clock, backend = Clock(), Recording()
     running, _ = session(calibration(q0=5.0), tmp_path, backend=backend, clock=clock)
-    running.store.commit(("0", "old_frequency"), 4.0, at=clock.t - 10, source_op_id="w", ttl_s=1.0)
+    running.store.commit(("0", "old_frequency"), 4.0, at=clock.t - 10, ttl_s=1.0)
     plan = plan_of(("a", ["0"], [TaskCall("ReadsAlias", update_params=False)]))
     summary = running.run(plan, execution_record=execution())
     assert summary.status_counts == {"succeeded": 1} and summary.batches_executed == 1
@@ -2199,7 +2328,9 @@ def test_r4_b2_an_absent_input_written_while_queued_withdraws(tmp_path: Path):
     assert cancels(running) == [("a:CheckAmplitude@2",)] and len(runs(backend)) == 1
     amplitude = running.store.current(("2", "amplitude"))
     assert amplitude is not None
-    assert amplitude.dependency_versions[("2", FREQ)] == running.store.version(("2", FREQ))
+    assert running.store.ancestry(("2", "amplitude"))["2", FREQ] == running.store.version(
+        ("2", FREQ)
+    )
     assert running.scheduler is not None
     assert running.scheduler.bound_inputs("a:CheckAmplitude@2") == {("2", FREQ): 6.0}
 
@@ -2699,8 +2830,9 @@ def test_drag_on_another_worker_reads_the_rabi_fit_rabi_persisted(tmp_path: Path
     beta = running.store.current(("0", "drag_beta"))
     amplitude = running.store.current(("0", "rabi_amplitude"))
     assert beta is not None and amplitude is not None
-    assert amplitude.revision == revision(store, "0", "rabi_amplitude")
-    assert beta.dependency_versions[("0", "rabi_amplitude")] == amplitude.version
+    written = (True, revision(store, "0", "rabi_amplitude"))
+    assert running.last_revisions["0", "rabi_amplitude"] == written
+    assert running.store.ancestry(("0", "drag_beta"))["0", "rabi_amplitude"] == amplitude.version
 
 
 # --- Native batching with the default profile --------------------------------------

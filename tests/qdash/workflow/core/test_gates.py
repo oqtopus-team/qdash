@@ -447,7 +447,7 @@ def test_a_missing_metric_never_falls_back_to_the_stored_value() -> None:
     t1_filter(builder)
     step(builder, "s2", "Free", ("0",))
     run = Run(builder.build(SPECS))
-    run.engine.store.commit(("0", "t1"), 500.0, at=0.0, source_op_id="database")
+    run.engine.store.commit(("0", "t1"), 500.0, at=0.0)
     run.start()
 
     # It published a value too, but reported no output by that name.

@@ -333,7 +333,7 @@ def test_a_whole_spec_runs_segment_after_segment(tmp_path: Path) -> None:
     # session's store holds for a parameter no op writes.
     assert history.final("Timed", "0").input_parameters[FREQ].value == 6.5
     bias = running.store.current(("2", "bias"))
-    assert bias is not None and bias.value == 0.25 and bias.source_op_id == "database"
+    assert bias is not None and bias.value == 0.25
     # ConfigureAll set the hardware up: the first segment recreated the session.
     assert first.summary.sessions_recreated == 1
     assert stored(store, "0")[FREQ]["value"] == 6.5

@@ -273,7 +273,7 @@ def test_an_echo_runs_after_the_ramsey_that_refined_the_frequency_of_its_pulse(
         pulse = session.store.current((qid, "hpi_amplitude"))
         frequency = session.store.current((qid, "control_frequency"))
         assert pulse is not None and frequency is not None
-        # The Ramsey moved the frequency on; the pulse still records the one it was made at.
-        assert frequency.source_op_id == f"step:CheckRamsey@{qid}"
-        assert pulse.dependency_versions[qid, "control_frequency"] == frequency.version - 1
+        # The Ramsey moved the frequency on; the pulse is still linked to the one it was made at.
+        made_at = session.store.ancestry((qid, "hpi_amplitude"))[qid, "control_frequency"]
+        assert made_at == frequency.version - 1
         assert pulse.invalidated_by is None
