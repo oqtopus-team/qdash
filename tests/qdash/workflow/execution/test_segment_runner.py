@@ -26,7 +26,7 @@ from qdash.workflow.core.scheduler import OpOutcome
 from qdash.workflow.execution import run_segments, run_spec
 from qdash.workflow.execution.segment_runner import NOTE_RUNTIME_KEY, TARGET_PLAN_NOTE_KEY
 from qdash.workflow.execution.session import UnconfirmedWorkerError
-from qdash.workflow.planning import plan_from_steps
+from qdash.workflow.planning import plan_from_steps, registry
 from qdash.workflow.planning.graph import (
     BarrierSegment,
     CalibrationSegment,
@@ -36,7 +36,7 @@ from qdash.workflow.planning.graph import (
 from qdash.workflow.planning.pair_planning import calibration_state_from_store
 
 from ..core.fakes import FREQ, AmplitudeRunner, CheckAmplitude, CheckFreq, FakeBackend
-from ..core.helpers import line_device, op
+from ..core.helpers import LastTargetFirst, line_device, op
 from ..planning.test_graph import FailsOnZero, TimedCR
 from .test_session import (
     CHIP,
@@ -142,12 +142,15 @@ def parse(*steps: dict[str, Any]) -> CalibrationSpec:
 
 
 def one_qubit(step_id: str, task: str, **fields: Any) -> dict[str, Any]:
-    return {"type": "OneQubit", "step_id": step_id, "tasks": [{"name": task}], **fields}
+    """A step on the scheduling policy of the two-qubit steps, so they may share a segment."""
+    step = {"type": "OneQubit", "step_id": step_id, "execution_mode": "auto"}
+    return {**step, "tasks": [{"name": task}], **fields}
 
 
 def timed(step_id: str, step: int, **fields: Any) -> dict[str, Any]:
     call = {"name": "Timed", "call_id": step_id, "run": {"step": step}}
-    return {"type": "OneQubit", "step_id": step_id, "tasks": [call], **fields}
+    one = {"type": "OneQubit", "step_id": step_id, "execution_mode": "auto"}
+    return {**one, "tasks": [call], **fields}
 
 
 def two_qubit(step_id: str, **fields: Any) -> dict[str, Any]:
@@ -240,7 +243,7 @@ def test_an_invalid_cap_is_refused_before_the_hardware(tmp_path: Path, cap: Any)
 PIPELINE = parse(
     {"type": "ConfigureAll"},
     timed("sched", 1),
-    timed("seq", 2, execution_mode="sequential"),
+    timed("seq", 2, execution_mode="sequential", scheduling_policy="wavefront"),
     timed("man", 3, execution_mode="manual", rounds=[["0", "2", "4"], ["1", "3", "5"]]),
     {"type": "FilterByStatus", "step": "sched"},
     two_qubit("cr_auto", max_parallel_ops=2),
@@ -772,6 +775,53 @@ def test_a_two_qubit_step_after_a_filter_plans_its_couplings_among_the_survivors
     assert {"target": "1-2", "reason": "qubits ['2'] are not candidate qubits"} in noted["excluded"]
 
 
+@pytest.mark.parametrize("policy", ["wavefront", "serial", "mux_first", "round", "lab-order"])
+def test_couplings_planned_on_a_filter_s_survivors_are_the_same_under_every_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, policy: str
+) -> None:
+    monkeypatch.setitem(registry._registered_policies, "lab-order", LastTargetFirst)
+    named = {"scheduling_policy": policy}
+    spec = parse(
+        {**FREQ_STEP, **named}, FILTER, cr_step("cr", scheduler="qubex-cr", **named),
+        one_qubit("after", "Slow", **named),
+    )  # fmt: skip
+
+    run = run_filtered(tmp_path, spec, dropped={"2"})
+
+    assert [outcome.step_ids for outcome in run.result.outcomes] == [
+        ("freq", "filter_by_status"),
+        ("cr", "after"),
+    ]
+    assert run.result.outcomes[0].filter_results["filter_by_status"].counts["eligible"] == 5
+    assert sorted(run.couplings()) == ["0-1", "3-4", "4-5"]
+    # Each Execution says which policy ordered it.
+    assert [note[NOTE_RUNTIME_KEY]["scheduling_policy"] for note in run.notes.values()] == [
+        policy,
+        policy,
+    ]
+    last = run.result.outcomes[-1].summary
+    assert last is not None and last.ok
+    if policy == "serial":
+        assert last.runtime_note()["peak_concurrency"] == 1
+
+
+def test_steps_of_different_policies_plan_again_on_what_the_ones_before_left(
+    tmp_path: Path,
+) -> None:
+    """``freq`` runs in rounds and ``after`` in the wavefront: nothing of ``after`` is planned
+    on the qubit the filter between them dropped."""
+    run = run_filtered(tmp_path, parse(FREQ_STEP, FILTER, one_qubit("after", "Slow")), {"2"})
+
+    assert [note[NOTE_RUNTIME_KEY]["scheduling_policy"] for note in run.notes.values()] == [
+        "round",
+        "wavefront",
+    ]
+    assert run.replanned_on == [frozenset(QUBITS) - {"2"}]
+    last = run.result.outcomes[-1].summary
+    assert last is not None
+    assert sorted(op.site for op in last.op_results) == ["0", "1", "3", "4", "5"]
+
+
 def test_after_a_filter_that_drops_every_qubit_nothing_more_is_measured(tmp_path: Path) -> None:
     spec = parse(
         FREQ_STEP,
@@ -798,19 +848,22 @@ def test_after_a_filter_that_drops_every_qubit_nothing_more_is_measured(tmp_path
     assert last.summary is not None and last.summary.ok and last.summary.op_results == ()
 
 
-def test_manual_rounds_after_a_filter_leave_out_what_it_excluded(tmp_path: Path) -> None:
+@pytest.mark.parametrize("mode", ["auto", "parallel_by_round"])
+def test_manual_rounds_after_a_filter_leave_out_what_it_excluded(tmp_path: Path, mode: str) -> None:
+    """In the filter's segment, or in the next one when the steps' policies differ."""
     late = cr_step("late", rounds=[[["0", "1"]], [["2", "3"]], [["4", "5"]]])
 
     run = run_filtered(
         tmp_path,
-        parse(FREQ_STEP, FILTER, late),
+        parse({**FREQ_STEP, "execution_mode": mode}, FILTER, late),
         dropped={"2"},
         targets={"late": ["0-1", "2-3", "4-5"]},
     )
 
     assert run.couplings() == ["0-1", "4-5"]
-    [outcome] = run.result.outcomes
-    assert set(outcome.excluded_ops) == {"late:late@2-3"}
+    excluded = [set(outcome.excluded_ops) for outcome in run.result.outcomes]
+    # A segment of its own has no op at all on the qubit the filter dropped.
+    assert excluded == ([{"late:late@2-3"}] if mode == "auto" else [set(), set()])
 
 
 def test_manual_rounds_in_a_later_segment_name_only_the_qubits_left(tmp_path: Path) -> None:
@@ -927,7 +980,7 @@ def test_what_the_store_refused_holds_back_its_readers_in_any_segment(
     monkeypatch.setattr(running.store, "commit_many", refuse)
     freq = {"name": "CheckFreq", "run": {"detuning": 0.25}, "on_failure": "continue"}
     spec = parse(
-        {"type": "OneQubit", "step_id": "freq", "tasks": [freq]},
+        {"type": "OneQubit", "step_id": "freq", "execution_mode": "auto", "tasks": [freq]},
         *between,
         {"type": "TwoQubit", "step_id": "cr", "tasks": [{"name": "CheckCR"}]},
     )
@@ -971,7 +1024,8 @@ def test_a_failed_frequency_holds_back_the_automatic_two_qubit_step_that_reads_i
     cr: dict[str, Any] = {"type": "TwoQubit", "step_id": "cr", "tasks": [{"name": "CheckCR"}]}
     if cap is not None:
         cr["max_parallel_ops"] = cap
-    spec = parse({"type": "OneQubit", "step_id": "freq", "tasks": [freq]}, cr)
+    one = {"type": "OneQubit", "step_id": "freq", "execution_mode": "auto", "tasks": [freq]}
+    spec = parse(one, cr)
     segments: list[CalibrationSegment] = []
 
     def execution_factory(segment: CalibrationSegment) -> Any:

@@ -16,7 +16,6 @@ task's outputs are stored on the coupling, whatever ``qid_role`` they declare.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -39,7 +38,7 @@ from qdash.workflow.core.plan import (
 from qdash.workflow.planning.wiring import load_wiring
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
 
     from qdash.plugin_sdk import BaseBackend
     from qdash.workflow.core.conditions import ConditionKind
@@ -50,6 +49,7 @@ __all__ = [
     "PlanInput",
     "StepPlanInput",
     "device_from_backend",
+    "measures_together",
     "output_refs",
     "plan_from_calls",
     "plan_from_steps",
@@ -149,13 +149,13 @@ _BATCH_KINDS: Final[dict[str, Literal["one_qubit", "two_qubit"]]] = {
 }
 _STEP_BATCH_HINT: Final = "batch:"
 """Batch hint prefix that keeps a batching step's ops in batches of their own step."""
-_MULTIPLEX_QUBITS: Final = "multiplex_qubits"
-"""Run parameter of a task that measures several qubits of one MUX together."""
 
 
-def task_batch_spec(task_cls: type[BaseTask]) -> BatchSpec | None:
-    """The ``BatchSpec`` of ``task_cls``'s batch runner, read from a task built without
-    parameters; ``None`` for a task without one.
+def task_batch_spec(
+    task_cls: type[BaseTask], params: dict[str, Any] | None = None
+) -> BatchSpec | None:
+    """The ``BatchSpec`` of ``task_cls``'s batch runner, read from a task built with
+    ``params`` (by default none); ``None`` for a task without one.
 
     Raises:
         ValueError: The task or its runner cannot be built to read it.
@@ -163,10 +163,11 @@ def task_batch_spec(task_cls: type[BaseTask]) -> BatchSpec | None:
     if not task_cls.supports_batch_run():
         return None
     try:
-        runner = task_cls().batch_runner
+        runner = (task_cls() if params is None else task_cls(params)).batch_runner
+        spec = None if runner is None else runner.batch_spec
     except Exception as err:
         raise ValueError(f"{task_cls.name}: its batch runner cannot be read: {err}") from err
-    return None if runner is None else runner.batch_spec
+    return spec
 
 
 def task_spec_from_base_task(
@@ -257,7 +258,8 @@ def device_from_backend(
     frozen = {q: frozenset(n) for q, n in adjacency.items()}
     wiring_ir = load_wiring(backend, chip_id) if chip_id is not None else None
     if wiring_ir is None:
-        return Device(f"{backend.name}-unmapped", {}, {}, frozen)
+        muxes = {qid: TargetId.mux(mux_id).id for qid, mux_id in qid_to_mux.items()}
+        return Device(f"{backend.name}-unmapped", {}, {}, frozen, muxes=muxes)
     return Device.from_wiring_ir(wiring_ir, qid_to_mux, adjacency=frozen, name=backend.name)
 
 
@@ -314,10 +316,9 @@ class StepPlanInput:
     unasked (``BatchCapability.auto_batch_modes``), both bounds exceed one, and it overrides
     no input. A batching step's ops share calls only with their own step's.
 
-    A call that sets its task's ``multiplex_qubits`` run parameter to true asks for the
-    qubits of a MUX together, so it also batches with ``batch`` unset, MUX by MUX, when
-    ``representatives`` name the MUXes. With the parameter off such a task measures a batch
-    one qubit after another, which gains nothing, so it never batches.
+    A runner says with ``BatchSpec.grouping`` which targets gain from a shared call, for the
+    run parameters of each call: ``"mux"`` batches the qubits of each MUX together with
+    ``batch`` unset too, when ``representatives`` name the MUXes, and ``"none"`` never batches.
     """
 
     step_id: str
@@ -418,6 +419,9 @@ def _step_specs(
         specs[call.name] = task_spec_from_base_task(
             task_cls, mode=_mode(backend, call.name), batch_capability=capability
         )
+    groupings = {
+        call.resolved_call_id: _grouping(task_registry[call.name], call) for call in plan_calls
+    }
     if step.batch is False:
         plan_calls = [replace(call, fusable=False) for call in plan_calls]
     elif step.batch is None:
@@ -427,7 +431,7 @@ def _step_specs(
                 call,
                 fusable=call.fusable
                 and (
-                    _multiplexes(step, call)
+                    _batches_by_mux(step, call, groupings[call.resolved_call_id])
                     or _auto_batches(specs[call.name], call, capability, kind)
                 ),
             )
@@ -445,37 +449,65 @@ def _step_specs(
                     "overrides inputs, which run per target"
                 )
     plan_calls = [
-        replace(call, fusable=False)
-        if _MULTIPLEX_QUBITS in task_registry[call.name].run_spec
-        and not _requests_multiplexing(call)
-        else call
+        replace(call, fusable=False) if groupings[call.resolved_call_id] == "none" else call
         for call in plan_calls
     ]
     return plan_calls, specs
 
 
-def _requests_multiplexing(call: TaskCall) -> bool:
-    """Whether the call's own run settings set ``multiplex_qubits`` to true."""
-    entry = (call.run or {}).get(_MULTIPLEX_QUBITS)
-    return (entry.get("value") if isinstance(entry, Mapping) else entry) is True
+def _grouping(task_cls: type[BaseTask], call: TaskCall) -> str:
+    """The ``BatchSpec.grouping`` of ``call``'s runner, under the call's run parameters."""
+    # One the task does not declare is for the run of the op itself to refuse.
+    run = {name: value for name, value in (call.run or {}).items() if name in task_cls.run_spec}
+    params: dict[str, Any] = {"run": run}
+    if call.run_defaults is not None:
+        params["run_parameters"] = dict(call.run_defaults)
+    spec = task_batch_spec(task_cls, params)
+    return "none" if spec is None else spec.grouping
 
 
-def _multiplexes(step: StepPlanInput, call: TaskCall) -> bool:
+def _batches_by_mux(step: StepPlanInput, call: TaskCall, grouping: str) -> bool:
     """Whether ``call`` measures the qubits of each of ``step``'s MUXes together unasked."""
-    return bool(step.representatives) and not bool(call.input) and _requests_multiplexing(call)
+    return grouping == "mux" and bool(step.representatives) and len(call.input or {}) == 0
 
 
-def _by_mux_hints(step: StepPlanInput, calls: Sequence[TaskCall]) -> dict[str, str]:
+def _mux_hints(
+    step: StepPlanInput, calls: Sequence[TaskCall], task_registry: Mapping[str, type[BaseTask]]
+) -> dict[str, str]:
     """``step``'s batch hints, narrowed to one MUX each when it batches only because a call
-    multiplexes the qubits of a MUX."""
+    gains from measuring the qubits of a MUX together."""
     hints: dict[str, str] = dict(step.batch_hints or {})
-    if step.batch is not None or not any(_multiplexes(step, call) for call in calls):
+    if step.batch is not None or not any(
+        _batches_by_mux(step, call, _grouping(task_registry[call.name], call)) for call in calls
+    ):
         return hints
     for target, representative in (step.representatives or {}).items():
         if target in step.targets:
             mux = f"mux:{representative}"
             hints[target] = f"{mux}/{hints[target]}" if target in hints else mux
     return hints
+
+
+def measures_together(
+    step: StepPlanInput,
+    task_registry: Mapping[str, type[BaseTask]],
+    *,
+    backend: BaseBackend | None = None,
+) -> bool:
+    """Whether some call of ``step`` measures several of its targets in one hardware call: a
+    MUX-level task, or one that may batch.
+
+    Raises:
+        ValueError: As :func:`plan_from_steps` refuses the step.
+    """
+    calls, specs = _step_specs(step, task_registry, backend)
+    return any(
+        specs[call.name].once_per_group
+        or (
+            call.fusable and specs[call.name].fusable and (specs[call.name].max_batch_size or 1) > 1
+        )
+        for call in calls
+    )
 
 
 def _auto_batches(
@@ -571,7 +603,7 @@ def plan_from_steps(
             # One hint keeps the step's batches its own; a planner's own hint (a slot, say)
             # narrows it to that group, so both hold: groups never mix, each one batches.
             native = f"{_STEP_BATCH_HINT}{step.step_id}"
-            given = _by_mux_hints(step, calls)
+            given = _mux_hints(step, calls, task_registry)
             hints = {
                 target: f"{native}/{given[target]}" if target in given else native
                 for target in step.targets

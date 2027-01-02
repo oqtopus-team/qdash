@@ -8,6 +8,7 @@ import {
   callLabel,
   conditionSourceText,
   conditionText,
+  boundaryText,
   isBarrier,
   segmentStatus,
   segmentTitle,
@@ -129,6 +130,7 @@ function SegmentItem({
   const tasks = barrier && step ? stepTasksText(step) : null;
   const skipped = skippedRunsText(segment);
   const backendChange = backendChangeText(segment);
+  const boundary = boundaryText(segment);
   return (
     <li
       data-testid={barrier ? "workflow-barrier" : "workflow-segment"}
@@ -136,7 +138,7 @@ function SegmentItem({
         barrier
           ? "flex flex-col gap-2 border-y-4 border-double border-base-content/30 bg-base-200/60 px-3 py-2"
           : `rounded-box border border-base-300/70 bg-base-200/15 ${
-              segment.boundary ? "border-t-4 border-double border-t-base-content/30" : ""
+              boundary ? "border-t-4 border-double border-t-base-content/30" : ""
             }`
       }`}
     >
@@ -155,13 +157,15 @@ function SegmentItem({
             {barrierReasonLabel(segment)} barrier
           </span>
         )}
-        {segment.boundary && (
-          <span
-            className="badge badge-outline badge-xs gap-1"
-            title="Every target waits here while the next targets are chosen"
-          >
-            <WorkflowStepIcon kind={segment.boundary} className="h-3 w-3" />
-            Planning boundary
+        {boundary && (
+          <span className="badge badge-outline badge-xs gap-1" title={boundary.wait}>
+            <WorkflowStepIcon kind={boundary.kind} className="h-3 w-3" />
+            {boundary.label} boundary
+          </span>
+        )}
+        {segment.scheduling_policy && (
+          <span className="badge badge-ghost badge-xs" title="Orders the steps' ready work">
+            Policy: <span className="font-mono">{segment.scheduling_policy}</span>
           </span>
         )}
         {skipped && (

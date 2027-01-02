@@ -5,6 +5,7 @@ export const WorkflowOverviewEdgeReason = {
     Conditional: "conditional",
     ExplicitBarrier: "explicit_barrier",
     Planning: "planning",
+    Policy: "policy",
     HardwareMode: "hardware_mode",
 } as const;
 export type WorkflowOverviewEdgeReason = (typeof WorkflowOverviewEdgeReason)[keyof typeof WorkflowOverviewEdgeReason];

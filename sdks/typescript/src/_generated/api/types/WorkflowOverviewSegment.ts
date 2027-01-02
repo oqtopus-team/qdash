@@ -16,8 +16,10 @@ export interface WorkflowOverviewSegment {
     kind: QDashApi.WorkflowOverviewSegmentKind;
     /** none for a calibration segment */
     barrier_reason: QDashApi.WorkflowOverviewSegmentBarrierReason;
-    /** Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler */
+    /** Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result, which is known before the segment starts only when the step names its scheduler; policy when its scheduling policy differs */
     boundary?: (QDashApi.WorkflowOverviewSegmentBoundary | null) | undefined;
+    /** Policy that orders the segment's ready work on the scheduler. Null for a barrier, and for an execution that recorded none */
+    scheduling_policy?: (string | null) | undefined;
     /** The segment's own execution, once it has started */
     execution_id?: (string | null) | undefined;
     /** The execution's status; pending before the segment starts, and skipped when the run ended without reaching it */

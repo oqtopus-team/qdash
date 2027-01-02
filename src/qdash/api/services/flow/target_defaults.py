@@ -38,8 +38,8 @@ def supported_target_modes(code: str, function_name: str) -> list[TargetMode]:
     replace those targets, and the automatic two-qubit steps group exactly
     them. Only the entrypoint is inspected; anything the check cannot follow
     statically keeps the MUX and qubit overrides instead (see
-    ``_runs_target_pairs``). A source that writes ``execution_mode="manual"``
-    on a step accepts no override. User code never executes.
+    ``_runs_target_pairs``). A source with manual rounds on a step accepts no
+    override. User code never executes.
     """
     from qdash.api.services.flow.execution_plan import uses_manual_rounds
 

@@ -138,8 +138,9 @@ tasks a chip supports.
 
 `OneQubit` uses `parallel_by_round` by default, or `parallel_by_mux`, `sequential`,
 `simultaneous_spectroscopy`, `parallel_batch`, `auto`, or `manual`. `BringUp` uses `parallel_by_mux` by
-default and has no `manual` mode. `parallel_by_round`, `parallel_by_mux`, and `auto` leave the order
-to the workflow scheduler. `simultaneous_spectroscopy` and `parallel_batch` run as barrier steps in
+default and has no `manual` mode. Each mode that runs on the workflow scheduler picks a
+[scheduling policy](/developer-guide/workflow/engine-architecture/#scheduling-policies), which a
+step's `scheduling_policy` replaces. `simultaneous_spectroscopy` and `parallel_batch` run as barrier steps in
 an Execution of their own. `parallel_batch` runs only tasks with batch support,
 in [box-atomic chunks](/developer-guide/architecture/one-qubit-scheduler/#schedule-forms);
 `BringUp` and `OneQubit` cap their worker processes with `max_parallel_workers`, which other modes
@@ -241,11 +242,11 @@ that replaced custom steps. A former `OneQubitCheck` always ran on the spec targ
 ## Following a run
 
 Consecutive calibration steps, inline filters, and explicit barriers share one Execution per
-segment; hardware-mode barriers, schedule generation, and planning boundaries open separate
-Executions. Execution details expose the whole `run_progress`, with `key` identifying each step
-occurrence, filter outcomes in segment `note.filter_results`, and `transform` carrying a
-transform's recorded outcome. Measurements retain task counts and figures. Use the aggregate
-rather than treating completion of the first step as completion of the run.
+segment; hardware-mode barriers, schedule generation, planning boundaries, and a change of
+scheduling policy open separate Executions. Execution details expose the whole `run_progress`, with
+`key` identifying each step occurrence, filter outcomes in segment `note.filter_results`, and
+`transform` carrying a transform's recorded outcome. Measurements retain task counts and figures.
+Use the aggregate rather than treating completion of the first step as completion of the run.
 
 `pending` means the run may still reach the step; `skipped` means it ended without reaching it, or
 that the step ran no task. A step that shares its execution with others takes its status from its own

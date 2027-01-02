@@ -11,6 +11,7 @@ import type { WorkflowOverviewSegmentBoundary } from './workflowOverviewSegmentB
 import type { WorkflowOverviewSegmentCallIndex } from './workflowOverviewSegmentCallIndex';
 import type { WorkflowOverviewSegmentExecutionId } from './workflowOverviewSegmentExecutionId';
 import type { WorkflowOverviewSegmentKind } from './workflowOverviewSegmentKind';
+import type { WorkflowOverviewSegmentSchedulingPolicy } from './workflowOverviewSegmentSchedulingPolicy';
 import type { WorkflowOverviewSegmentSkippedRuns } from './workflowOverviewSegmentSkippedRuns';
 import type { WorkflowOverviewStep } from './workflowOverviewStep';
 
@@ -28,8 +29,10 @@ export interface WorkflowOverviewSegment {
   kind: WorkflowOverviewSegmentKind;
   /** none for a calibration segment */
   barrier_reason: WorkflowOverviewSegmentBarrierReason;
-  /** Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler */
+  /** Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result, which is known before the segment starts only when the step names its scheduler; policy when its scheduling policy differs */
   boundary?: WorkflowOverviewSegmentBoundary;
+  /** Policy that orders the segment's ready work on the scheduler. Null for a barrier, and for an execution that recorded none */
+  scheduling_policy?: WorkflowOverviewSegmentSchedulingPolicy;
   /** The segment's own execution, once it has started */
   execution_id?: WorkflowOverviewSegmentExecutionId;
   /** The execution's status; pending before the segment starts, and skipped when the run ended without reaching it */

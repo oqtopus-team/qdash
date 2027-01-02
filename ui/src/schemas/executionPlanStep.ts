@@ -11,6 +11,7 @@ import type { ExecutionPlanStepBoundary } from './executionPlanStepBoundary';
 import type { ExecutionPlanStepExecutionMode } from './executionPlanStepExecutionMode';
 import type { ExecutionPlanStepSchedule } from './executionPlanStepSchedule';
 import type { ExecutionPlanStepScheduler } from './executionPlanStepScheduler';
+import type { ExecutionPlanStepSchedulingPolicy } from './executionPlanStepSchedulingPolicy';
 import type { ExecutionPlanStepScope } from './executionPlanStepScope';
 import type { ExecutionPlanStepTasks } from './executionPlanStepTasks';
 
@@ -29,7 +30,9 @@ export interface ExecutionPlanStep {
   execution_mode?: ExecutionPlanStepExecutionMode;
   /** Target planner a TwoQubit step names; null when it names none, and the backend's default picks the pairs */
   scheduler?: ExecutionPlanStepScheduler;
-  /** Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows */
+  /** Policy that orders the step's ready work on the scheduler: the one the step names, else its execution mode's. Null for a step the scheduler does not run */
+  scheduling_policy?: ExecutionPlanStepSchedulingPolicy;
+  /** Why every target waits before this step: planning when its planner picks the pairs from every earlier result, policy when its scheduling policy differs from the one of the steps before it. A step that names no planner may wait for the planning of the backend's default one too, which only the worker knows */
   boundary?: ExecutionPlanStepBoundary;
   /** manual: the exact rounds of the source, checked before execution. automatic: groups are formed by the scheduler at run time. none: the step does not schedule targets. */
   schedule: ExecutionPlanStepSchedule;

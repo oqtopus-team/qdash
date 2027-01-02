@@ -45,9 +45,12 @@ BarrierMode = Literal["explicit", "planning", "hardware_mode", "none"]
 StepKind = CalibrationSpecStepKind
 """What a step does (see :data:`~qdash.datamodel.calibration_spec.CalibrationSpecStepKind`)."""
 
-ControlEdgeReason = Literal["order", "conditional", "explicit_barrier", "planning", "hardware_mode"]
+ControlEdgeReason = Literal[
+    "order", "conditional", "explicit_barrier", "planning", "policy", "hardware_mode"
+]
 """Why one step comes before another: ``conditional`` from the step a filter reads, ``order``
-for the spec's order alone, which makes only the ops that share data wait."""
+for the spec's order alone, which makes only the ops that share data wait. ``policy``, the
+scheduling policies of the two differ, is never in the graph: only a run's segments show it."""
 
 # Steps that leave the hardware in a new configuration, which every later step runs on.
 _HARDWARE_MODE_STEP_TYPES = frozenset({"ConfigureAll"})

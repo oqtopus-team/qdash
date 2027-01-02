@@ -3,23 +3,46 @@
 A policy only *proposes*. It sees a read-only :class:`Context` and returns batches; the
 scheduler admits each as far as it can start now (every op re-checked against the real
 resource, validity and crosstalk checks), so a buggy policy can be slow but never unsafe.
+
+There is one scheduler and there are several policies:
+
+* :class:`BatchPolicy` (``wavefront``): every target goes on as soon as it can, batched as it is.
+* :class:`SerialPolicy` (``serial``): one op at a time, in plan order.
+* :class:`MuxFirstPolicy` (``mux_first``): the MUXes already started are finished first.
+* :class:`RoundPolicy` (``round``): one call at a time across every target.
+* :class:`PluginPolicy` runs any other, a plugin's ``SchedulingPolicy``.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from itertools import islice
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Protocol
 
+from qdash.plugin_sdk.scheduling_policy import SchedulingOp
 from qdash.workflow.core.operation import Batch, TaskRun
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Iterator, Sequence
+    from collections.abc import Iterable, Iterator, Mapping, Sequence
 
+    from qdash.plugin_sdk.scheduling_policy import SchedulingPolicy, SchedulingProposal
     from qdash.workflow.core.operation import HardwareProfile
     from qdash.workflow.core.parameters import ParamStoreView
     from qdash.workflow.core.scheduler import Admission, Scheduler
 
-__all__ = ["BatchPolicy", "Context", "Policy", "SerialPolicy"]
+__all__ = [
+    "BatchPolicy",
+    "Context",
+    "MuxFirstPolicy",
+    "PluginPolicy",
+    "Policy",
+    "RoundPolicy",
+    "SerialPolicy",
+]
+
+_COUNTED = ("count", "budget")
+"""The kinds of resource that several ops claim a share of."""
 
 
 class Context:
@@ -242,14 +265,262 @@ def _ranked_groups(view: Context, ops: Sequence[TaskRun]) -> Iterator[Batch]:
         yield batch
 
 
+def _proposed(view: Context, ops: Sequence[TaskRun]) -> Iterable[Batch]:
+    """``ops``, in the order given, as batches made one at a time, each of the ops that share
+    a hardware call with the first one that can start."""
+    if view.profile.max_batch_size <= 1 or not any(op.fusable for op in ops):
+        return (view.batch((op,)) for op in ops if view.may_start(op))
+    return _ranked_groups(view, ops)
+
+
 class SerialPolicy:
-    """One op at a time, alone, in plan order, each after the last finished: the reference."""
+    """One op at a time, alone, in plan order, each after the last finished: the reference.
+
+    An op that cannot start yet (its resource is quarantined, say) is passed over.
+    """
 
     def select(self, view: Context) -> Sequence[Batch]:
         if view.in_flight:
             return ()
-        for op in view.ready:
+        scheduler = view.scheduler
+        # Every mode's ops, whichever is on offer: a later one of this mode waits its turn.
+        for op in scheduler.iter_startable():
             batch = view.batch((op,))
-            if view.can_admit(batch):
-                return (batch,)
+            if scheduler.can_admit(batch, view.now):
+                return (batch,) if view.modes is None or op.mode in view.modes else ()
         return ()
+
+
+class MuxFirstPolicy:
+    """Finish the MUXes already started before starting new ones, deepest call first.
+
+    Independent MUXes still run at once, as long as workers are free: a cold MUX starts when
+    nothing of a started one can. With fewer workers than MUXes, a MUX thus ends early, with
+    its results, instead of every MUX ending late; the price is that calls of the same kind
+    meet less often, so fewer of them share a hardware call. A target in no MUX counts as a
+    MUX of its own. Among cold MUXes, the one of highest ``priority`` starts first.
+    """
+
+    def select(self, view: Context) -> Iterable[Batch]:
+        scheduler = view.scheduler
+
+        def rank(op: TaskRun) -> tuple[bool, int, int]:
+            return (not scheduler.started(op.op_id), -scheduler.wave(op.op_id), -op.priority)
+
+        # Sorting is stable, so ties keep their plan order.
+        return _proposed(view, sorted(view.startable, key=rank))
+
+
+class RoundPolicy:
+    """One wave of calls at a time: a call starts once the calls before it ended on every target.
+
+    The wave of an op is its depth in the plan (``Scheduler.wave``). Holding the targets that
+    are ahead back lets a whole wave meet, so it shares as few hardware calls as its batch
+    bounds allow, which pays when a call costs much to set up and durations differ. It costs
+    the time the fastest targets wait for the slowest. A wave whose ops cannot start at all
+    (a quarantined resource) never holds back the next one.
+    """
+
+    def select(self, view: Context) -> Iterable[Batch]:
+        scheduler, now = view.scheduler, view.now
+        running = scheduler.running_wave()
+        waves: dict[int, list[TaskRun]] = {}
+        # Every mode's ops, whichever is on offer: a deeper call never runs first to keep a mode.
+        for op in scheduler.startable_ops():
+            waves.setdefault(scheduler.wave(op.op_id), []).append(op)
+        for wave in sorted(waves):
+            if running is not None and wave > running:
+                return ()
+            ops = waves[wave]
+            if any(
+                view.may_start(op) and scheduler.can_admit(view.batch((op,)), now) for op in ops
+            ):
+                offered = [op for op in ops if view.modes is None or op.mode in view.modes]
+                return _proposed(view, by_priority(offered))
+        return ()
+
+
+@dataclass(frozen=True, slots=True)
+class _CallFacts:
+    """What decides whether an op that may start fits one call with others: constants of it."""
+
+    key: str
+    fusable: bool
+    limit: int
+    qubits: tuple[str, ...]
+    exclusive: frozenset[str]
+    disjoint: bool
+    amounts: tuple[tuple[str, float], ...]
+    """``(resource, amount)`` of its claims on count and budget resources."""
+    modes: tuple[tuple[str, str], ...]
+    """``(resource, mode)`` of its claims on mode resources."""
+
+
+@dataclass(frozen=True, slots=True)
+class _PluginContext:
+    """The ``SchedulingContext`` a plugin's policy sees: one decision's state, copied.
+
+    It holds plain immutable values and nothing of the scheduler, so no policy reaches a live
+    op, claim or crosstalk rule through it. What the scheduler starts while the policy still
+    proposes does not show in it; admission counts that.
+    """
+
+    now: float
+    in_flight: int
+    max_batches: int | None
+    max_batch_size: int
+    running_modes: frozenset[str]
+    last_mode: str | None
+    may_start_ids: frozenset[str]
+    """The offered ops that could each start alone."""
+    _calls: Mapping[str, _CallFacts]
+    """Of each op in :attr:`may_start_ids`."""
+    _room: Mapping[str, float]
+    """What is left of each count and budget resource those ops claim."""
+    _op_room: int | None
+    """How many more ops may run at once; ``None`` is no limit."""
+
+    def may_start(self, op_id: str) -> bool:
+        return op_id in self.may_start_ids
+
+    def can_admit(self, op_ids: Sequence[str]) -> bool:
+        ids = tuple(op_ids)
+        if not ids or len(set(ids)) < len(ids) or not self.may_start_ids.issuperset(ids):
+            return False
+        # Each may start alone, so only what they ask for together is left to check.
+        return len(ids) == 1 or self._fit_together([self._calls[op_id] for op_id in ids])
+
+    def _fit_together(self, calls: Sequence[_CallFacts]) -> bool:
+        if len(calls) > min(self.max_batch_size, *(call.limit for call in calls)):
+            return False
+        if self._op_room is not None and len(calls) > self._op_room:
+            return False
+        if not all(call.fusable and call.key == calls[0].key for call in calls):
+            return False
+        qubits = [qid for call in calls for qid in call.qubits]
+        if len(set(qubits)) < len(qubits):
+            return False
+        lines = [name for call in calls for name in call.exclusive]
+        if len(set(lines)) < len(lines) and any(call.disjoint for call in calls):
+            return False
+        modes: dict[str, str] = {}
+        if any(modes.setdefault(name, mode) != mode for call in calls for name, mode in call.modes):
+            return False
+        wanted: dict[str, float] = {}
+        for call in calls:
+            for name, amount in call.amounts:
+                wanted[name] = wanted.get(name, 0.0) + amount
+        return all(amount <= self._room[name] for name, amount in wanted.items())
+
+
+class PluginPolicy:
+    """A plugin's ``SchedulingPolicy`` as a :class:`Policy` of the scheduler.
+
+    The plugin sees :class:`~qdash.plugin_sdk.SchedulingOp` projections, never the scheduler,
+    and its proposals become batches the scheduler checks like any other policy's. A proposed
+    op that is no longer ready is dropped; one the plan does not have, or a proposal that
+    names no op at all, is an error of the plugin.
+    """
+
+    def __init__(self, policy: SchedulingPolicy) -> None:
+        self.policy = policy
+        self._seen: dict[str, tuple[TaskRun, SchedulingOp, _CallFacts]] = {}
+
+    def select(self, view: Context) -> Iterator[Batch]:
+        ops = view.ready
+        if not ops:
+            # A policy is only asked to choose among something.
+            return
+        ready = tuple(self._project(view, op)[0] for op in ops)
+        for proposal in self.policy.select(ready, self._context(view, ops)):
+            by_mode: dict[str, list[TaskRun]] = {}
+            for op in self._ops(view, proposal):
+                by_mode.setdefault(op.mode, []).append(op)
+            for ops in by_mode.values():
+                yield view.batch(ops)
+
+    def _context(self, view: Context, ops: Sequence[TaskRun]) -> _PluginContext:
+        """The state of this decision on ``ops``, detached from the scheduler. Each op is
+        checked as the scheduler would admit it alone; one it refuses fits no batch either."""
+        scheduler = view.scheduler
+        calls = {
+            op.op_id: self._project(view, op)[1]
+            for op in ops
+            if view.may_start(op) and view.can_admit(view.batch((op,)))
+        }
+        claimed = {name for call in calls.values() for name, _ in call.amounts}
+        cap = scheduler.max_in_flight_ops
+        return _PluginContext(
+            now=view.now,
+            in_flight=view.in_flight,
+            max_batches=view.max_batches,
+            max_batch_size=view.profile.max_batch_size,
+            running_modes=scheduler.running_modes(),
+            last_mode=scheduler.last_mode,
+            may_start_ids=frozenset(calls),
+            _calls=MappingProxyType(calls),
+            _room=MappingProxyType({name: scheduler.tracker.room(name) for name in claimed}),
+            _op_room=None if cap is None else cap - view.in_flight,
+        )
+
+    def _project(self, view: Context, op: TaskRun) -> tuple[SchedulingOp, _CallFacts]:
+        """``op`` as the plugin sees it and as its context judges it, made once: nothing in
+        either changes during a run."""
+        known = self._seen.get(op.op_id)
+        if known is not None and known[0] is op:
+            return known[1], known[2]
+        scheduler = view.scheduler
+        claims, exclusive = scheduler.claims_of(op.op_id)
+        found = SchedulingOp(
+            op_id=op.op_id,
+            step_id=op.step_id,
+            call_id=op.call_id,
+            task=op.task_name,
+            target=op.sites[0],
+            sites=op.sites,
+            mode=op.mode,
+            priority=op.priority,
+            fusable=op.fusable,
+            batch_hint=op.batch_hint,
+            measured_by=op.measured_by,
+            max_batch_size=scheduler.batch_limit(op.op_id),
+            group_key=scheduler.batch_key(op),
+            mux=scheduler.device.mux_of(op),
+        )
+        kinds = [(claim, scheduler.tracker.spec(claim.resource).kind) for claim in claims]
+        facts = _CallFacts(
+            key=found.group_key,
+            fusable=op.fusable,
+            limit=scheduler.batch_limit(op.op_id),
+            qubits=scheduler.group_qubits(op),
+            exclusive=exclusive,
+            disjoint=op.disjoint_resources,
+            amounts=tuple((c.resource, c.amount) for c, kind in kinds if kind in _COUNTED),
+            modes=tuple((c.resource, c.mode or "") for c, kind in kinds if kind == "mode"),
+        )
+        self._seen[op.op_id] = (op, found, facts)
+        return found, facts
+
+    def _ops(self, view: Context, proposal: SchedulingProposal) -> list[TaskRun]:
+        """The ready ops ``proposal`` names, each once.
+
+        Raises:
+            TypeError: It is not an op, an op ID, or a sequence of them.
+            ValueError: It names an op the plan does not have.
+        """
+        members = (proposal,) if isinstance(proposal, SchedulingOp | str) else proposal
+        found: dict[str, TaskRun] = {}
+        for member in members:
+            op_id = member.op_id if isinstance(member, SchedulingOp) else member
+            if not isinstance(op_id, str):
+                raise TypeError(f"{self._label} proposed {member!r}, not an op or an op ID")
+            state = view.scheduler.state(op_id)
+            if state is None:
+                raise ValueError(f"{self._label} proposed {op_id!r}, which is not in the plan")
+            if state.status == "ready":
+                found[op_id] = state.op
+        return list(found.values())
+
+    @property
+    def _label(self) -> str:
+        return f"scheduling policy {self.policy.name!r}"

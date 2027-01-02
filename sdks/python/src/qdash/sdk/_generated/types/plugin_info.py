@@ -54,7 +54,16 @@ class PluginInfo(UniversalBaseModel):
     Backends it adds calibration tasks to
     """
 
-    schedulers: typing.List[str]
+    schedulers: typing.List[str] = pydantic.Field()
+    """
+    Target planners, which choose a step's targets
+    """
+
+    scheduling_policies: typing.List[str] = pydantic.Field()
+    """
+    Policies that order a step's ready work on the scheduler
+    """
+
     hooks: typing.List[str]
     before_hooks: typing.List[str]
     routes: typing.List[str]

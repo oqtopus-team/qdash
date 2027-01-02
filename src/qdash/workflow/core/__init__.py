@@ -43,7 +43,15 @@ from qdash.workflow.core.crosstalk import CrosstalkRule, NoCrosstalk
 from qdash.workflow.core.operation import Batch, Device, HardwareProfile, TargetId, TaskRun
 from qdash.workflow.core.parameters import ParamStore, ParamStoreView, ParamValue
 from qdash.workflow.core.plan import CalibrationPlan, PlanBuilder, TaskCall, TaskSpec
-from qdash.workflow.core.policy import BatchPolicy, Context, Policy, SerialPolicy
+from qdash.workflow.core.policy import (
+    BatchPolicy,
+    Context,
+    MuxFirstPolicy,
+    PluginPolicy,
+    Policy,
+    RoundPolicy,
+    SerialPolicy,
+)
 from qdash.workflow.core.resources import AdmissionError, Claim, ResourceSpec
 from qdash.workflow.core.scheduler import (
     Admission,
@@ -69,6 +77,7 @@ __all__ = [
     "EventLog",
     "GateDecision",
     "HardwareProfile",
+    "MuxFirstPolicy",
     "NoCrosstalk",
     "OpOutcome",
     "ParamStore",
@@ -76,9 +85,11 @@ __all__ = [
     "ParamValue",
     "PlanBuilder",
     "PlannedFilter",
+    "PluginPolicy",
     "Policy",
     "PolicyStallError",
     "ResourceSpec",
+    "RoundPolicy",
     "Scheduler",
     "SerialPolicy",
     "TargetId",

@@ -14,7 +14,7 @@ from qdash.repository.calibration_state import (
 )
 from qdash.workflow.core import HardwareProfile, TaskCall
 from qdash.workflow.execution.session import QUARANTINE_NOTE_KEY
-from qdash.workflow.planning import StepPlanInput, plan_from_steps
+from qdash.workflow.planning import FilterPlanInput, StepPlanInput, plan_from_steps
 
 from ..core.fakes import FREQ, READOUT, MuxScan, ReadsReadout
 from ..core.helpers import line_device
@@ -79,6 +79,7 @@ class Lab:
         *,
         qids: Sequence[str] = QUBITS,
         batch: bool | None = None,
+        filters: Sequence[FilterPlanInput] = (),
     ) -> RunSummary:
         step = StepPlanInput(
             "bringup",
@@ -87,7 +88,7 @@ class Lab:
             batch=batch,
             representatives=self.muxes.representatives_of(qids),
         )
-        plan = plan_from_steps([step], TASKS, backend=self.backend)
+        plan = plan_from_steps([step, *filters], TASKS, backend=self.backend)
         return self.running.run(plan, execution_record=self.record)
 
     def scans(self) -> list[tuple[Any, ...]]:
@@ -169,8 +170,8 @@ def test_a_qubit_whose_own_fit_fails_stops_alone(
     assert lab.readout(rejected) is None
     assert lab.history.final("MuxScan", rejected).status == TaskStatusModel.FAILED
     assert f"no resonance on {rejected}" in error(summary, SCAN, rejected)
-    # Under a continuing policy a member's failed share is its representative's to report.
-    assert ended(summary, SCAN)[rejected] == ("failed", goes_on and rejected == "1")
+    # Its own failure to report, whether or not the qubit goes on past it.
+    assert ended(summary, SCAN)[rejected] == ("failed", False)
     assert ended(summary, NEXT)[rejected][0] == ("succeeded" if goes_on else "skipped")
     for qid in set(QUBITS) - {rejected}:
         assert ended(summary, SCAN)[qid][0] == "succeeded"
@@ -191,7 +192,7 @@ def test_a_scan_that_raises_fails_every_qubit_of_its_mux_alone(tmp_path: Path, p
     summary = lab.run([continuing(call) for call in CALLS] if goes_on else CALLS)
 
     assert ended(summary, SCAN) == {
-        "0": ("failed", False), "1": ("failed", goes_on), "2": OWN, "3": SHARED,
+        "0": ("failed", False), "1": ("failed", False), "2": OWN, "3": SHARED,
     }  # fmt: skip
     assert "no trigger" in error(summary, SCAN, "0")
     assert "no trigger" in error(summary, SCAN, "1")
@@ -266,6 +267,62 @@ def test_a_value_is_taken_back_when_an_input_of_the_scan_is_voided(
     for qid in QUBITS:
         assert lab.readout(qid) == (6.5 if qid in lost else 7.0 + int(qid) / 10)
         assert ended(summary, NEXT)[qid][0] == ("skipped" if qid in lost else "succeeded")
+
+
+CALL_IDS = (SCAN, NEXT)
+ON_THE_SCAN = (
+    FilterPlanInput("status", "status", "bringup", CALL_IDS, call_id=SCAN),
+    FilterPlanInput(
+        "metric", "metric", "bringup", CALL_IDS, call_id=SCAN, metric=READOUT, threshold=7.05
+    ),
+)
+"""Filters on the shared scan alone, each in a run of its own: 7.0 on qubit 0 is too low."""
+
+
+@pytest.mark.parametrize("read", ON_THE_SCAN, ids=["status", "metric"])
+@pytest.mark.parametrize("policy", ["stop", "continue"])
+@pytest.mark.parametrize(
+    ("qids", "rejects", "error", "excluded"),
+    [
+        (QUBITS, (), None, {}),
+        # Nothing scans a MUX without its representative.
+        (("1", "3"), (), None, {"1": "no result for target", "3": "no result for target"}),
+        (QUBITS, ("1",), None, {"1": "failed"}),
+        (QUBITS, (), ValueError, dict.fromkeys(QUBITS, "failed")),
+        (QUBITS, (), DeviceLost, dict.fromkeys(QUBITS, "ambiguous")),
+    ],
+    ids=["own-result", "no-result", "own-failure", "failed-scan", "ambiguous-scan"],
+)
+def test_a_filter_reads_what_the_shared_scan_left_each_qubit(
+    tmp_path: Path,
+    read: FilterPlanInput,
+    policy: str,
+    qids: tuple[str, ...],
+    rejects: tuple[str, ...],
+    error: type[Exception] | None,
+    excluded: dict[str, str],
+) -> None:
+    lab = Lab(tmp_path)
+    MuxScan.REJECTS = set(rejects)
+    if error is not None:
+
+        def stop() -> None:
+            raise error("no trigger")
+
+        MuxScan.MEANWHILE = stop
+    calls = [continuing(call) for call in CALLS] if policy == "continue" else CALLS
+
+    summary = lab.run(calls, qids=qids, filters=[read])
+
+    record = summary.filter_results[read.step_id]
+    expected = {
+        qid: why if why.startswith("no result") else f"bringup:{SCAN}@{qid} {why}"
+        for qid, why in excluded.items()
+    }
+    if read.kind == "metric" and "0" not in expected and "0" in qids:
+        expected["0"] = f"metric {READOUT} = 7.0 < threshold 7.05"
+    assert {each.target: each.reason for each in record.excluded} == expected
+    assert set(record.eligible_qids) == set(qids) - set(expected)
 
 
 def void(lab: Lab, qid: str) -> None:

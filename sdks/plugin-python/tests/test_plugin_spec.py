@@ -13,6 +13,7 @@ from qdash.plugin_sdk import (
     HookSpec,
     PluginCompatibilityError,
     PluginSpec,
+    SchedulingPolicySpec,
     TargetPlannerSpec,
     TaskSpec,
 )
@@ -37,6 +38,7 @@ def test_full_spec_keeps_its_specs() -> None:
         task_modules=("my_lab.tasks", "my_lab.extra_tasks"),
     )
     planner = TargetPlannerSpec(name="my-lab-cr", target="my_lab.planning:Planner")
+    policy = SchedulingPolicySpec(name="my-lab-order", target="my_lab.policies:Order")
     hook = HookSpec(name="notify", target="my_lab.hooks:notify", events=("run.done",))
     tasks = TaskSpec(backend="qubex", modules=("my_lab.qubex_tasks",))
 
@@ -45,12 +47,14 @@ def test_full_spec_keeps_its_specs() -> None:
         backends=(backend,),
         tasks=(tasks,),
         target_planners=(planner,),
+        scheduling_policies=(policy,),
         hooks=(hook,),
     )
 
     assert spec.backends == (backend,)
     assert spec.tasks == (tasks,)
     assert spec.target_planners == (planner,)
+    assert spec.scheduling_policies == (policy,)
     assert spec.hooks == (hook,)
     assert spec.description == "Lab backend"
 
@@ -113,6 +117,14 @@ def test_spec_rejects_a_spec_of_another_type() -> None:
                 TargetPlannerSpec(name="my-lab-cr", target="a.b:D"),
             ),
             "target planner",
+        ),
+        (
+            "scheduling_policies",
+            (
+                SchedulingPolicySpec(name="my-lab-order", target="a.b:C"),
+                SchedulingPolicySpec(name="my-lab-order", target="a.b:D"),
+            ),
+            "scheduling policy",
         ),
         (
             "hooks",
@@ -191,6 +203,17 @@ def test_target_planner_rejects_a_malformed_name(name: object) -> None:
 def test_target_planner_rejects_a_malformed_target() -> None:
     with pytest.raises(ValueError, match="malformed"):
         TargetPlannerSpec(name="my-lab-cr", target="my_lab.planning")
+
+
+@pytest.mark.parametrize("name", ["", "My-lab", "my--lab", "-lab", None])
+def test_scheduling_policy_rejects_a_malformed_name(name: object) -> None:
+    with pytest.raises(ValueError, match="scheduling policy name"):
+        SchedulingPolicySpec(name=name, target="a.b:C")  # ty: ignore[invalid-argument-type]
+
+
+def test_scheduling_policy_rejects_a_malformed_target() -> None:
+    with pytest.raises(ValueError, match="malformed"):
+        SchedulingPolicySpec(name="my-lab-order", target="my_lab.policies")
 
 
 @pytest.mark.parametrize("name", ["", "Notify", "notify slack", None])

@@ -27,6 +27,24 @@ export function barrierReasonLabel({ barrier_reason }: WorkflowOverviewSegment):
   return BARRIER_REASON_LABELS[barrier_reason] ?? barrier_reason;
 }
 
+/** What every target waits for where a segment was split from the one before it. */
+const BOUNDARY_TEXT = {
+  planning: {
+    label: "Planning",
+    wait: "Every target waits here while the next targets are chosen",
+    frame: "planned from every earlier result",
+  },
+  policy: {
+    label: "Policy",
+    wait: "Every target waits here: the next steps run on another scheduling policy",
+    frame: "on another scheduling policy",
+  },
+} as const;
+
+/** How a segment's boundary reads, or null when nothing splits it from the one before it. */
+export const boundaryText = ({ boundary }: WorkflowOverviewSegment) =>
+  boundary ? { kind: boundary, ...BOUNDARY_TEXT[boundary] } : null;
+
 export const isBarrier = ({ kind }: WorkflowOverviewSegment): boolean => kind === "barrier";
 
 /**

@@ -60,7 +60,6 @@ from qdash.workflow.core.conditions import (
     MISSING,
     ConditionGate,
     GateDecision,
-    delegated_result,
     evaluate_gate,
 )
 from qdash.workflow.core.crosstalk import ActiveSet, CrosstalkRule, NoCrosstalk
@@ -74,7 +73,7 @@ from qdash.workflow.core.operation import (
     check_limit,
 )
 from qdash.workflow.core.parameters import ParamStore
-from qdash.workflow.core.policy import Context
+from qdash.workflow.core.policy import Context, PluginPolicy
 from qdash.workflow.core.resources import (
     CHIP_SCOPE,
     SHARED_SCOPE,
@@ -189,10 +188,10 @@ class OpOutcome:
 
     A ``succeeded`` op carries what it ``published``: the values its run stored at the
     authority (the database), under the keys the op declares; nothing for a call that only
-    measures. A ``failed`` op carries its ``error``. ``delegated`` is for the prior outcomes
-    of :meth:`Scheduler.submit` alone: the op ran on another target on this one's behalf (see
-    :data:`~qdash.workflow.core.conditions.DELEGATED`). In this run's own plan such an op has a
-    ``TaskRun.measured_by`` and an outcome of its own.
+    measures. A ``failed`` op carries its ``error``. ``delegated`` is for an op another target's
+    call was to measure (``TaskRun.measured_by``) that got no result of its own: it ends like
+    one nothing measured, which is no failure (see
+    :data:`~qdash.workflow.core.conditions.DELEGATED`).
 
     ``outputs`` are what the op measured, by output name, whether or not it published them
     (``update_params=False`` publishes nothing): gates read them, and the store never does.
@@ -281,6 +280,8 @@ class _OpInfo:
     """The most ops a batch holding it may hold: the profile's bound, and its own."""
     exclusive: frozenset[str] = frozenset()
     """Its exclusive device resources, which a ``disjoint_resources`` batch may not share."""
+    group: str = ""
+    """Its MUX, else its target: the work a policy may want to finish together."""
 
 
 @dataclass
@@ -294,6 +295,8 @@ class _OpState:
     them to end, however they end, and never stops for one that did not succeed."""
     status: OpStatus = "pending"
     waiting: int = 0
+    wave: int = 0
+    """How many calls the longest chain of ops before it holds (see ``Scheduler.wave``)."""
     attempts: int = 0
     batch_id: str | None = None
     reason: str = ""
@@ -346,13 +349,14 @@ def _count(counts: dict[Any, int], key: Any, delta: int) -> None:
 
 
 def _may_fuse(first: TaskRun, other: TaskRun) -> bool:
-    """Fusion rules no profile can relax: both ops fusable, same task and call id, mode,
-    run parameters, input overrides, and publication: one hardware call either publishes
-    every result or none, so a measurement-only op never shares it with a publishing one.
-    A profile's batch key can only add restrictions."""
+    """Fusion rules no profile can relax: both ops fusable, same step, task and call id,
+    mode, run parameters, input overrides, and publication: one hardware call either
+    publishes every result or none, so a measurement-only op never shares it with a
+    publishing one. A profile's batch key can only add restrictions."""
     return (
         first.fusable
         and other.fusable
+        and first.step_id == other.step_id
         and first.task_name == other.task_name
         and first.call_id == other.call_id
         and first.mode == other.mode
@@ -482,6 +486,8 @@ class Scheduler:
         for a claim of another kind): what one held resource blocks, found at once."""
         self._startable: tuple[TaskRun, ...] | None = None
         """:meth:`startable_ops`, kept until the ready or parked ops change."""
+        self._started_groups: dict[str, int] = {}
+        """How many ops of each MUX, or target in none, have started (see :meth:`started`)."""
         self._flying: set[str] = set()
         self._running: dict[str, _Running] = {}
         self._used_batch_ids: set[str] = set()
@@ -556,6 +562,7 @@ class Scheduler:
                 preds, moved = self._deps.add(op), ()
             state = _OpState(op, len(self._ops), info, preds, self._deps.order_only(op.op_id))
             self._ops[op.op_id] = state
+            state.wave = self._wave(state)
             self._by_index.append(state)
             self.events.append(now, "submit", (op.op_id,), detail=",".join(sorted(preds)))
             blocked = not unproduced.isdisjoint(op.reads)
@@ -670,7 +677,7 @@ class Scheduler:
         outputs: dict[str, Mapping[str, Any]] = {}
         for op_id in state.gate.reads:
             own, prior = self._ops.get(op_id), self._prior.get(op_id)
-            if own is not None and delegated_result(own.op, own.status):
+            if own is not None and own.unmeasured:
                 statuses[op_id] = DELEGATED
             elif own is not None:
                 statuses[op_id], outputs[op_id] = own.status, own.measured
@@ -874,6 +881,7 @@ class Scheduler:
                 for claim in device_claims
                 if self.tracker.spec(claim.resource).kind == "exclusive"
             ),
+            group=self.device.mux_of(op) or ",".join(op.sites),
         )
 
     def state(self, op_id: str) -> _OpState | None:
@@ -893,6 +901,38 @@ class Scheduler:
         placed ahead of a read-modify-write op is not it."""
         writer = self._deps.writer_of(key)
         return self._ops[writer].op if writer is not None else None
+
+    def _wave(self, state: _OpState) -> int:
+        """One more than the latest op ``state`` follows, by data, order or a gate; a barrier
+        is no call, so it adds none."""
+        before = set(state.preds)
+        for gate_id in state.op.gate_ids:
+            before.update(self._gates[gate_id].gate.reads)
+        found = [self._ops[op_id] for op_id in before if op_id in self._ops]
+        return max((s.wave + (not s.op.is_barrier) for s in found), default=0)
+
+    def wave(self, op_id: str) -> int:
+        """How deep ``op_id`` is in the plan: 0 for an op that follows none, else one more
+        than the deepest call it follows. The calls of one step count up along each target."""
+        return self._ops[op_id].wave
+
+    def running_wave(self) -> int | None:
+        """The lowest :meth:`wave` of the running ops; ``None`` when nothing runs."""
+        return min((self._ops[op_id].wave for op_id in self._flying), default=None)
+
+    def started(self, op_id: str) -> bool:
+        """Whether an op of the same MUX (or, in none, on the same target) as ``op_id`` has
+        started already."""
+        return self._started_groups.get(self._ops[op_id].info.group, 0) > 0
+
+    def batch_limit(self, op_id: str) -> int:
+        """The most ops a batch holding ``op_id`` may have: the profile's bound, and its own."""
+        return self._ops[op_id].info.batch_limit
+
+    def claims_of(self, op_id: str) -> tuple[tuple[Claim, ...], frozenset[str]]:
+        """What submitted ``op_id`` claims, and which of those are exclusive device resources."""
+        info = self._ops[op_id].info
+        return info.claims, info.exclusive
 
     def bound_inputs(self, op_id: str) -> dict[ParamKey, Any]:
         """Input values ``op_id`` was bound to at admission."""
@@ -1148,7 +1188,7 @@ class Scheduler:
                 return "incompatible"
             if not _may_fuse(candidate.ops[0], op):
                 return "not_fusable"
-            if not candidate.qubits.isdisjoint(self._group_qubits(op)):
+            if not candidate.qubits.isdisjoint(self.group_qubits(op)):
                 return "same_qubit"
             shares = not candidate.exclusive.isdisjoint(info.exclusive)
             if (candidate.disjoint and shares) or (
@@ -1195,7 +1235,7 @@ class Scheduler:
         candidate.ops.append(op)
         candidate.delegated.extend(delegated)
         candidate.ids.add(op.op_id)
-        candidate.qubits.update(self._group_qubits(op))
+        candidate.qubits.update(self.group_qubits(op))
         candidate.claims.extend(info.claims)
         for claim in info.claims:
             kind = self.tracker.spec(claim.resource).kind
@@ -1229,8 +1269,8 @@ class Scheduler:
             for op in added:
                 self.active.remove(op.op_id)
 
-    def _group_qubits(self, op: TaskRun) -> tuple[str, ...]:
-        """The qubits of ``op`` and of the ops it measures for."""
+    def group_qubits(self, op: TaskRun) -> tuple[str, ...]:
+        """The qubits of submitted ``op`` and of the ops it measures for."""
         others = self._delegates.get(op.op_id, ())
         return (*op.qubits, *(q for other in others for q in self._ops[other].op.qubits))
 
@@ -1323,11 +1363,15 @@ class Scheduler:
         if reason is not None or candidate is None:
             self.events.append(now, "reject", batch.op_ids, batch.batch_id or None, reason or "")
             raise AdmissionError(reason)
-        return self._start(candidate, now)
+        estimate = self._start(candidate, now)
+        self._end_unusable([self._running[batch.batch_id].batch], now)
+        return estimate
 
     def _start(self, candidate: _Candidate, now: float) -> float:
         """Hold ``candidate``'s claims and start its ops. What can fail (the profile's
-        estimate, binding the inputs) runs first, so a failure changes nothing."""
+        estimate, binding the inputs) runs first, so a failure changes nothing. :meth:`cancel`
+        takes all of it back: what it does not (see :meth:`_end_unusable`) is the caller's to
+        do once the batch stays."""
         batch = Batch(
             candidate.batch_id,
             tuple(candidate.ops),
@@ -1353,6 +1397,7 @@ class Scheduler:
         for op in batch.every_op:
             self.active.add(op)
             state = self._ops[op.op_id]
+            _count(self._started_groups, state.info.group, 1)
             self._set(state, "running")
             state.batch_id = batch.batch_id
             state.attempts += 1
@@ -1360,14 +1405,19 @@ class Scheduler:
             state.bound_ancestry = {key: self.store.ancestry(key) for key in state.bound}
         self.events.append(now, "admit", batch.op_ids, batch.batch_id, f"{estimate:.6f}")
         self.revision += 1
+        return estimate
+
+    def _end_unusable(self, batches: Iterable[Batch], now: float) -> None:
+        """Fail the delegated ops the started ``batches`` go without, as an input of theirs
+        cannot be used, with everything that follows from it. There is no way back."""
         unusable: list[_Ending] = [
             (state.op.op_id, "failed", "not measured: an input parameter is no longer valid")
+            for batch in batches
             for op in batch.ops
             for state in self._had_turn(self._ops[op.op_id])
         ]
         if unusable:
             self._end(unusable, now)
-        return estimate
 
     def has_admissible(self, now: float) -> bool:
         """Whether some ready op could start alone right now."""
@@ -1406,6 +1456,8 @@ class Scheduler:
                         break
                 if admitted:
                     break
+            # Only now that the policy is done: a failure of it takes every batch back.
+            self._end_unusable(admitted, now)
         except BaseException:
             # The caller never learns of what this dispatch admitted (an interrupt included):
             # undo all of it.
@@ -1415,8 +1467,11 @@ class Scheduler:
             self.last_mode = last_mode
             raise
         if not admitted and self.in_flight == 0 and self._ready and self.has_admissible(now):
+            named = (
+                policy.policy.name if isinstance(policy, PluginPolicy) else type(policy).__name__
+            )
             raise PolicyStallError(
-                f"policy {type(policy).__name__} chose nothing at t={now} while "
+                f"policy {named} chose nothing at t={now} while "
                 f"{len(self._ready)} ops were ready and nothing was running"
             )
         return admitted
@@ -1609,6 +1664,10 @@ class Scheduler:
         """End a measured op as ``outcome`` reports, its values computed from ``inputs``."""
         op = state.op
         op_id = op.op_id
+        if outcome.status == "delegated" and op.measured_by is not None:
+            state.unmeasured = True
+            self._finish(op_id, "succeeded", now, "no result of its own")
+            return
         state.measured = outcome.outputs
         if outcome.status != "succeeded":
             self._finish(op_id, "failed", now, outcome.error or "failed")
@@ -1726,6 +1785,7 @@ class Scheduler:
         self._note_running(running.batch.mode, -1)
         for op in running.batch.every_op:
             self.active.remove(op.op_id)
+            _count(self._started_groups, self._ops[op.op_id].info.group, -1)
         self._released(self.tracker.release(running.holder))
         self.events.append(now, "cancel", running.batch.op_ids, batch_id)
         for op in running.batch.delegated:
@@ -1859,7 +1919,7 @@ class Scheduler:
                 # Listed twice: several of the ops one op measures had their turn at once.
                 continue
             if state.op.measured_by is not None and outcome == "succeeded":
-                state.unmeasured = state.status != "running"
+                state.unmeasured = state.unmeasured or state.status != "running"
             self._close(state, outcome)
             if state.unmeasured:
                 state.unwritten = self._still_failed(state)

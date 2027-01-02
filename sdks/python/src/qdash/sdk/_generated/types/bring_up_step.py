@@ -25,7 +25,7 @@ class BringUpStep(UniversalBaseModel):
 
     execution_mode: typing.Optional[BringUpStepExecutionMode] = pydantic.Field(default=None)
     """
-    How the targets run. parallel_by_mux (default), parallel_by_round, and auto: the workflow scheduler runs each target as soon as its data and the hardware it needs are free, MUXes in parallel. sequential: one qubit at a time. In all four a MUX-level task runs once per MUX, for every selected qubit of it. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
+    How the targets run. parallel_by_mux (default): MUXes in parallel, each finished before a new one starts when workers are short. parallel_by_round: one call at a time across every MUX. auto: each target as soon as its data and the hardware it needs are free. sequential: one qubit at a time. In all four a MUX-level task runs once per MUX, for every selected qubit of it. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
     """
 
     continue_on_failure: typing.Optional[bool] = pydantic.Field(default=None)
@@ -46,6 +46,11 @@ class BringUpStep(UniversalBaseModel):
     scheduler_options: typing.Optional[typing.Dict[str, typing.Any]] = pydantic.Field(default=None)
     """
     Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
+    """
+
+    scheduling_policy: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Policy that orders the step's ready work on the scheduler: wavefront (each target goes on as soon as it can, compatible work batched), serial (one at a time, in plan order), mux_first (finish the MUXes already started before new ones), round (one call at a time across every target), or a plugin's. It never changes which targets run; that is the scheduler field. Omitted: the execution_mode's own, which is wavefront for auto, automatic and manual, serial for sequential, mux_first for parallel_by_mux and round for parallel_by_round. Rejected with parallel_batch and simultaneous_spectroscopy.
     """
 
     batch: typing.Optional[bool] = pydantic.Field(default=None)

@@ -31,7 +31,7 @@ from qdash_qubex.tasks._multiplexed.sweep import (
     max_readout_span_ghz,
     record_default_max_readout_span,
 )
-from qdash_qubex.tasks._runtime.batch_runner import MULTIPLEXED_MUX_BATCH, CallableBatchRunner
+from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner, multiplexed_batch_spec
 from qdash_qubex.tasks._runtime.quel3_workarounds import guard_quel3_execution
 from qdash_qubex.tasks.base import (
     QubexTask,
@@ -349,7 +349,11 @@ class CheckAdaptiveChevron(QubexTask):
     @override
     def batch_runner(self) -> CallableBatchRunner:
         """Measures a batch together with :meth:`_run_batch`."""
-        return CallableBatchRunner(self, self._run_batch, batch_spec=MULTIPLEXED_MUX_BATCH)
+        return CallableBatchRunner(
+            self,
+            self._run_batch,
+            batch_spec=multiplexed_batch_spec(self.run_bool("multiplex_qubits")),
+        )
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:
         """Measure ``qids`` together, retrying only the qubits that fail validation.

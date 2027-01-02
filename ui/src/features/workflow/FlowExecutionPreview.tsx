@@ -190,11 +190,23 @@ function BarrierDivider({ step }: { step: ExecutionPlanStep }) {
   );
 }
 
-/** What the source does not write as a step: `step` cannot be planned before this point. */
-function PlanningDivider({ step }: { step: ExecutionPlanStep }) {
+/** What the source does not write as a step: why `step` waits for every target before it. */
+function BoundaryDivider({
+  step,
+  boundary,
+}: {
+  step: ExecutionPlanStep;
+  boundary: NonNullable<ExecutionPlanStep["boundary"]>;
+}) {
+  const planning = boundary === "planning";
+  const title = (
+    <span className="font-medium">{planning ? "Planning boundary" : "Policy boundary"}</span>
+  );
   return (
-    <WaitDivider kind="planning" title={<span className="font-medium">Planning boundary</span>}>
-      Every target waits here while the pairs of {step.name} are chosen.
+    <WaitDivider kind={boundary} title={title}>
+      {planning
+        ? `Every target waits here while the pairs of ${step.name} are chosen.`
+        : `Every target waits here: ${step.name} runs on another scheduling policy than the steps above.`}
     </WaitDivider>
   );
 }
@@ -217,6 +229,11 @@ function StepCard({ step }: { step: ExecutionPlanStep }) {
         {step.scheduler && (
           <span className="badge badge-sm badge-ghost">
             Planner: <span className="font-mono">{step.scheduler}</span>
+          </span>
+        )}
+        {step.scheduling_policy && (
+          <span className="badge badge-sm badge-ghost">
+            Policy: <span className="font-mono">{step.scheduling_policy}</span>
           </span>
         )}
         {scheduleLabel && (
@@ -308,7 +325,7 @@ function Illustrations({ plan }: { plan: FlowExecutionPlanResponse }) {
         {qubit && (
           <HelpAnimation
             media={ONE_QUBIT_MEDIA}
-            caption="Illustrative example — not this run. Only manual rounds wait for each other."
+            caption="Illustrative example — not this run. Only the rounds of parallel_by_round and manual wait for each other."
           />
         )}
         {coupling && (
@@ -401,7 +418,7 @@ function PlanBody({ plan }: { plan: FlowExecutionPlanResponse }) {
               const Item = step.type === "Barrier" ? BarrierDivider : StepCard;
               return (
                 <Fragment key={`${runIndex}-${step.index}`}>
-                  {step.boundary === "planning" && <PlanningDivider step={step} />}
+                  {step.boundary && <BoundaryDivider step={step} boundary={step.boundary} />}
                   <Item step={step} />
                 </Fragment>
               );

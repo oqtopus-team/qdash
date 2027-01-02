@@ -83,6 +83,7 @@ function plugin(overrides: Partial<PluginInfo>): PluginInfo {
     backends: [],
     tasks: [],
     schedulers: [],
+    scheduling_policies: [],
     hooks: [],
     before_hooks: [],
     routes: [],
@@ -258,6 +259,7 @@ describe("PluginsDiagnosticsCard", () => {
           tasks: ["qubex", "fake"],
           capabilities: { qubex: ["FluxTuning", "FastReset"] },
           topologies: ["heavy-hex-64", "square-lattice-16"],
+          scheduling_policies: ["finish_first"],
           hooks: ["notify"],
           before_hooks: ["check_chip"],
           agent_tools: ["get_status"],
@@ -275,7 +277,7 @@ describe("PluginsDiagnosticsCard", () => {
     expect(qubex.getByText("v1.2.0")).toBeTruthy();
     expect(
       qubex.getByText(
-        "Backend: qubex · Tasks for fake · 2 capabilities · 2 topologies · 2 hooks · 1 agent tool · knowledge",
+        "Backend: qubex · Tasks for fake · 2 capabilities · 2 topologies · 1 scheduling policy · 2 hooks · 1 agent tool · knowledge",
       ),
     ).toBeTruthy();
     expect(qubex.queryByText("qdash_qubex:plugin")).toBeNull();

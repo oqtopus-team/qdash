@@ -199,12 +199,20 @@ class ExecutionPlanStep(BaseModel):
             "default picks the pairs"
         ),
     )
-    boundary: Literal["planning"] | None = Field(
+    scheduling_policy: str | None = Field(
+        None,
+        description=(
+            "Policy that orders the step's ready work on the scheduler: the one the step names, "
+            "else its execution mode's. Null for a step the scheduler does not run"
+        ),
+    )
+    boundary: Literal["planning", "policy"] | None = Field(
         None,
         description=(
             "Why every target waits before this step: planning when its planner picks the pairs "
-            "from every earlier result. Null also when the step names no planner, which only the "
-            "worker knows"
+            "from every earlier result, policy when its scheduling policy differs from the one "
+            "of the steps before it. A step that names no planner may wait for the planning of "
+            "the backend's default one too, which only the worker knows"
         ),
     )
     schedule: Literal["manual", "automatic", "none"] = Field(

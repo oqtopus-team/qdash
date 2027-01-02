@@ -3599,6 +3599,13 @@
           "position": 10,
           "required": false
         },
+        "scheduling_policies": {
+          "default_present": true,
+          "init": true,
+          "kw_only": false,
+          "position": 15,
+          "required": false
+        },
         "sdk_api_version": {
           "default_present": false,
           "init": true,

@@ -168,6 +168,7 @@ def test_doctor_reports_the_plugin_healthy() -> None:
             "backends": [],
             "tasks": [],
             "schedulers": [],
+            "scheduling_policies": [],
             "hooks": ["slack-events"],
             "before_hooks": [],
             "routes": [],

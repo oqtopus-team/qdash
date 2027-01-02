@@ -23,7 +23,6 @@ from qdash.workflow.core.operation import measurement_problem
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from qdash.workflow.core.operation import TaskRun
 
 __all__ = [
     "DELEGATED",
@@ -33,7 +32,6 @@ __all__ = [
     "GateDecision",
     "GateState",
     "PlannedFilter",
-    "delegated_result",
     "evaluate_gate",
     "normalize_metric_value",
 ]
@@ -44,17 +42,9 @@ GateState = Literal["pending", "eligible", "excluded"]
 MISSING = "missing"
 """Outcome of an op a gate reads that never was part of the run on its target."""
 DELEGATED = "delegated"
-"""Outcome of an op that ran on another target on this one's behalf (one resource the two
-share needs measuring once): no failure of the step here, but no result of the op either."""
-
-
-def delegated_result(op: TaskRun, status: str) -> bool:
-    """Whether ``op``, which ended as ``status``, reads as :data:`DELEGATED`: another op
-    measured it (``TaskRun.measured_by``), and the target goes on after it. One whose failure
-    stops its target reads as that failure."""
-    return op.measured_by is not None and (
-        status == "succeeded" or (status in ("failed", "ambiguous") and op.on_failure == "continue")
-    )
+"""Outcome of an op another target's call was to measure, which left this target no result of its
+own (that call was excluded, or is not in the plan): no failure of the step here, but no result
+of the op either. One that call did measure reads as its own result."""
 
 
 _UNFINISHED = frozenset({"pending", "ready", "running"})
@@ -78,9 +68,9 @@ class ConditionGate:
 
     ``op_ids`` are exactly the ops it reads, in call order: one for a single call, every op
     of the step on ``target`` for a whole step, none when the step did not run on it. Every
-    one must have succeeded. One that ran on another target for this one
-    (:data:`DELEGATED`) counts as succeeded when the whole step is read, and as no result when
-    that call alone is (``source_call_id``).
+    one must have succeeded. One another target's call measured is read like any other, as it
+    has a result of its own; one that got none (:data:`DELEGATED`) counts as succeeded when the
+    whole step is read, and as no result when that call alone is (``source_call_id``).
 
     For a ``metric`` gate, ``metric_op_id`` must also have measured at least ``threshold``: the
     value is the first of ``metric_outputs`` it reported, and no other op stands in for it.
@@ -185,7 +175,7 @@ def evaluate_gate(
     """Decide ``gate`` from how the ops it reads ended and what they measured in this run.
 
     ``op_outcomes`` maps op IDs to their status (an absent op has not ended; :data:`MISSING`
-    is one that never ran on the target, :data:`DELEGATED` one another target ran for it),
+    is one that never ran on the target, :data:`DELEGATED` one left without a result of its own),
     ``op_outputs`` to their outputs by name.
     """
 

@@ -5,10 +5,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
+from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.calibration_spec import CalibrationSpec
-from qdash.plugin_sdk import RunParameterSpec, TopologyView
+from qdash.plugin_sdk import BatchSpec, RunParameterSpec, TopologyView
 from qdash.workflow.core import BatchPolicy, HardwareProfile, OpOutcome, Scheduler, TaskCall
 from qdash.workflow.planning import StepPlanInput, plan_from_steps
 from qdash.workflow.planning.graph import (
@@ -17,7 +18,14 @@ from qdash.workflow.planning.graph import (
     lower_calibration_spec,
 )
 
-from ..core.fakes import FREQ, REGISTRY, CheckAmplitude, CheckFreq, FakeBackend
+from ..core.fakes import (
+    FREQ,
+    REGISTRY,
+    AmplitudeRunner,
+    CheckAmplitude,
+    CheckFreq,
+    FakeBackend,
+)
 from ..core.helpers import line_device
 
 if TYPE_CHECKING:
@@ -38,6 +46,24 @@ class MuxLevel(CheckFreq):
     is_mux_level = True
 
 
+class MultiplexedRunner(AmplitudeRunner):
+    """An amplitude runner whose ``multiplexed`` calls alone gain from a shared one."""
+
+    def __init__(self, *, multiplexed: bool) -> None:
+        super().__init__()
+        self._multiplexed = multiplexed
+
+    @property
+    @override
+    def batch_spec(self) -> BatchSpec:
+        return BatchSpec(
+            max_targets=64,
+            mode="simultaneous",
+            target_kind="one_qubit",
+            grouping="mux" if self._multiplexed else "none",
+        )
+
+
 class Multiplexed(CheckAmplitude):
     """Measures the qubits of a MUX together when ``multiplex_qubits`` asks for it."""
 
@@ -45,6 +71,10 @@ class Multiplexed(CheckAmplitude):
     run_spec: ClassVar[Mapping[str, RunParameterSpec]] = {
         "multiplex_qubits": RunParameterSpec(value_type="bool", default=False)
     }
+
+    def __init__(self, params: dict[str, Any] | None = None) -> None:
+        super().__init__(params)
+        self._runner = MultiplexedRunner(multiplexed=self.run_bool("multiplex_qubits"))
 
 
 TASKS = {**REGISTRY, MUX_LEVEL: MuxLevel, MULTIPLEXED: Multiplexed}
@@ -107,9 +137,10 @@ def measured(plan: CalibrationPlan, *, max_batch_size: int = 1) -> list[list[lis
 
 @pytest.mark.parametrize("mode", [None, "parallel_by_mux", "parallel_by_round", "auto"])
 def test_a_mux_level_bring_up_shares_the_plan_of_the_steps_after_it(mode: str | None) -> None:
-    after = {"type": "OneQubit", "step_id": "amp", "tasks": [{"name": "CheckAmplitude"}]}
+    policy = {"scheduling_policy": "wavefront"}
+    after = {"type": "OneQubit", "step_id": "amp", "tasks": [{"name": "CheckAmplitude"}], **policy}
 
-    plan = plan_of(bring_up(MUX_LEVEL, "CheckFreq", mode=mode), after)
+    plan = plan_of(bring_up(MUX_LEVEL, "CheckFreq", mode=mode, **policy), after)
 
     shared = {op.sites[0]: op.measured_by for op in plan.ops if op.task_name == MUX_LEVEL}
     assert shared == {

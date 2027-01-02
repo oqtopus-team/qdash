@@ -18,6 +18,7 @@ from qdash.api.schemas.flow import (
 )
 from qdash.api.services.flow.execution_plan import (
     ONE_QUBIT_MODE_STEPS,
+    SCHEDULED_STEPS,
     TWO_QUBIT_MODE_STEPS,
     StaticPlan,
     StaticStep,
@@ -33,6 +34,14 @@ from qdash.common.manual_rounds import (
     mux_target_qids,
     pair_rounds_for_mode,
     qubit_rounds_for_mode,
+)
+from qdash.common.scheduling_policies import (
+    DEFAULT_SCHEDULING_POLICY,
+    MUX_FIRST,
+    ROUND,
+    SERIAL,
+    WAVEFRONT,
+    scheduling_policy_name,
 )
 from qdash.datamodel.calibration_spec import HARDWARE_BATCH_MODES, STEP_CATALOG
 from qdash.datamodel.one_qubit_execution_mode import validate_one_qubit_step_execution_mode
@@ -52,16 +61,27 @@ _ROUND_WAIT = (
     "per-task barrier and does not align pulse timing."
 )
 
-_SCHEDULED_SUMMARY = (
-    "The scheduler decides the order at run time: each qubit starts as soon as its data and the "
-    "hardware it needs are free, without waiting for a whole round."
+_POLICY_SUMMARIES = {
+    WAVEFRONT: (
+        "The scheduler decides the order at run time: each {target} starts as soon as its data "
+        "and the hardware it needs are free, without waiting for a whole round."
+    ),
+    SERIAL: "One {target} at a time.",
+    MUX_FIRST: (
+        "MUXes run in parallel; when workers are short, the ones already started finish before "
+        "new ones start."
+    ),
+    ROUND: (
+        "Every {target} finishes a call before any starts the next one; calls that can be "
+        "measured together are."
+    ),
+}
+_MUX_ROUNDS_SUMMARY = (
+    "One qubit of every MUX at a time. The qubits of a round finish a call before any of them "
+    "starts the next one, and the next round starts once the whole round has finished."
 )
 
-_AUTOMATIC_SUMMARIES = {
-    "parallel_by_round": _SCHEDULED_SUMMARY,
-    "parallel_by_mux": _SCHEDULED_SUMMARY,
-    "auto": _SCHEDULED_SUMMARY,
-    "sequential": "One qubit at a time.",
+_HARDWARE_MODE_SUMMARIES = {
     "simultaneous_spectroscopy": (
         "Experimental: each supported spectroscopy call measures a batch of qubits at once."
     ),
@@ -75,11 +95,11 @@ _OTHER_SUMMARIES = {
     "ConfigureAll": "Configures every box of the targeted MUXes once.",
     "FilterByStatus": (
         "Keeps the qubits whose referenced step succeeded. Each qubit that passes goes on "
-        "without waiting for the others."
+        "without waiting for the others, up to the next boundary."
     ),
     "FilterByMetric": (
         "Keeps the qubits whose metric meets the threshold. Each qubit that passes goes on "
-        "without waiting for the others."
+        "without waiting for the others, up to the next boundary."
     ),
     "Barrier": (
         "Every target finishes the steps above, whatever their outcome, before any target "
@@ -156,6 +176,8 @@ def _named_planner_summary(step: StaticStep, target_type: str | None) -> str:
     )
     if step.scheduler == _IDENTITY_PLANNER:
         pairs = _IDENTITY_PAIRS.get(target_type) or _IDENTITY_PAIRS[None]
+        if _scheduling_policy(step) != DEFAULT_SCHEDULING_POLICY:
+            return f"Runs {pairs}. {limit}"
         return (
             f"Runs {pairs}. Each pair starts once its own two qubits are ready, without waiting "
             f"for the others. {limit}"
@@ -218,6 +240,30 @@ def _parse_rounds(step: StaticStep) -> tuple[QubitRounds | PairRounds | None, li
         return None, [RoundIssue(str(exc))]
 
 
+def _scheduling_policy(step: StaticStep) -> str | None:
+    """The policy that orders ``step`` on the scheduler; None when the scheduler does not run it."""
+    if step.type not in SCHEDULED_STEPS:
+        return None
+    return scheduling_policy_name(step.execution_mode, step.scheduling_policy)
+
+
+def _order_summary(step: StaticStep, target: str) -> str:
+    """How the targets of an automatic step wait for each other."""
+    policy = _scheduling_policy(step)
+    if policy is None:
+        return _HARDWARE_MODE_SUMMARIES.get(step.execution_mode or "", "")
+    if (
+        policy == ROUND
+        and step.type in ONE_QUBIT_MODE_STEPS
+        and step.execution_mode == "parallel_by_round"
+    ):
+        return _MUX_ROUNDS_SUMMARY
+    summary = _POLICY_SUMMARIES.get(policy)
+    if summary is None:
+        return f"The {policy} scheduling policy decides the order at run time."
+    return summary.format(target=target)
+
+
 def _round_targets(round_: tuple[Any, ...]) -> list[str]:
     return [target if isinstance(target, str) else f"{target[0]}-{target[1]}" for target in round_]
 
@@ -230,7 +276,7 @@ def _plan_step(
     *,
     target_type: str | None = None,
     after_generate: bool = False,
-    boundary: Literal["planning"] | None = None,
+    boundary: Literal["planning", "policy"] | None = None,
 ) -> ExecutionPlanStep:
     entry = STEP_CATALOG.get(step.type)
     scope = (entry.task_scope if entry is not None else None) or "none"
@@ -241,17 +287,17 @@ def _plan_step(
         "scope": scope,
         "execution_mode": step.execution_mode,
         "scheduler": step.scheduler,
+        "scheduling_policy": _scheduling_policy(step),
         "boundary": boundary,
         "tasks": list(step.tasks) if step.tasks is not None else None,
     }
     if step.type not in ONE_QUBIT_MODE_STEPS | TWO_QUBIT_MODE_STEPS:
-        mode_summary = _AUTOMATIC_SUMMARIES.get(step.execution_mode or "")
         if step.type == "GenerateCRSchedule":
             summary = _generate_summary(step, target_type)
         else:
             summary = _OTHER_SUMMARIES.get(step.type) or (
-                f"Scheduled automatically at run time. {mode_summary}"
-                if mode_summary is not None
+                f"Scheduled automatically at run time. {_order_summary(step, 'qubit')}"
+                if step.type in SCHEDULED_STEPS
                 else ""
             )
         return ExecutionPlanStep(
@@ -264,8 +310,10 @@ def _plan_step(
     if step.execution_mode != "manual" or rounds is None:
         if step.type in TWO_QUBIT_MODE_STEPS:
             summary = _automatic_pair_summary(step, target_type, after_generate)
+            if _scheduling_policy(step) != DEFAULT_SCHEDULING_POLICY:
+                summary = f"{summary} {_order_summary(step, 'pair')}"
         else:
-            summary = _AUTOMATIC_SUMMARIES.get(step.execution_mode or "", "")
+            summary = _order_summary(step, "qubit")
         return ExecutionPlanStep(
             **base,
             schedule="manual" if step.execution_mode == "manual" else "automatic",
@@ -327,11 +375,17 @@ def build_execution_plan(
             selection_changed = False
             generated = False
             open_work = False
+            open_policy: str | None = None
             steps: list[ExecutionPlanStep] = []
             for index, step in enumerate(run.steps, start=1):
                 # Steps read the candidates, which a filter replaces at run time.
                 known = not selection_changed
-                planned_late = open_work and _picks_pairs_late(step)
+                policy = _scheduling_policy(step)
+                boundary: Literal["planning", "policy"] | None = None
+                if open_work and _picks_pairs_late(step):
+                    boundary = "planning"
+                elif None not in (open_policy, policy) and policy != open_policy:
+                    boundary = "policy"
                 steps.append(
                     _plan_step(
                         index,
@@ -340,15 +394,17 @@ def build_execution_plan(
                         model,
                         target_type=run.target_type,
                         after_generate=generated,
-                        boundary="planning" if planned_late else None,
+                        boundary=boundary,
                     )
                 )
                 if step.type in {"FilterByStatus", "FilterByMetric"}:
                     selection_changed = True
                 if _ends_open_work(step):
                     open_work = False
+                    open_policy = None
                 elif step.type != "Barrier":
                     open_work = True
+                    open_policy = policy or open_policy
                 generated = generated or step.type == "GenerateCRSchedule"
             runs.append(ExecutionPlanRun(targets=run.targets, steps=steps))
     else:

@@ -1,18 +1,27 @@
 """Execution modes of one-qubit calibration steps.
 
 An execution mode decides where and when the targets of a one-qubit step run.
-Every target still runs the step's full task list in order; the mode never
-splits that list into per-task barriers.
+Every target still runs the step's full task list in order.
 
-``parallel_by_mux``, ``parallel_by_round`` and ``auto``
-    The workflow scheduler decides the order: a qubit runs as soon as its data and
-    the hardware it needs are free, so qubits of different MUXes run in parallel and
-    those that share a readout line or a controller module one after another. The
-    modes name no stages or rounds of their own. A step that lists ``rounds`` with
-    ``auto``, or without a mode, runs them as ``manual``.
+One scheduler runs the modes below, and each picks the policy that orders its work
+(:mod:`qdash.common.scheduling_policies`); a step's ``scheduling_policy`` replaces it.
+
+``auto``
+    A qubit runs as soon as its data and the hardware it needs are free
+    (``wavefront``). A step that lists ``rounds`` with ``auto``, or without a mode, runs
+    them as ``manual``.
+
+``parallel_by_mux``
+    MUXes run in parallel; with fewer workers than MUXes, the ones already started are
+    finished before new ones start (``mux_first``).
+
+``parallel_by_round``
+    One qubit of every MUX at a time: the first qubits of the MUXes run their calls, each
+    call once all of them finished the one before, then the second ones (``round``). A step with a MUX-level or MUX-batched call, which
+    measures the whole MUX at once, runs call after call across every MUX instead.
 
 ``sequential``
-    One qubit at a time, in the order of the targets.
+    One qubit at a time, in the order of the targets (``serial``).
 
 In these modes a MUX-level call runs once per MUX, on its representative, and its
 result is distributed to the MUX's other selected qubits.
@@ -34,7 +43,7 @@ result is distributed to the MUX's other selected qubits.
 
 Only the last two (``calibration_spec.HARDWARE_BATCH_MODES``) are barrier steps with a
 schedule of their own; every other mode runs on the workflow scheduler, in one Execution
-with the steps around it.
+with the steps around it that use the same scheduling policy.
 
 ``manual``
     The step's ``rounds`` list the rounds explicitly, e.g.

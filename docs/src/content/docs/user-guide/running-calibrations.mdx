@@ -76,8 +76,10 @@ input resolution and exploratory runs.
 
 On **Execution**, open a run or task to inspect status, progress, parameters, and artifacts.
 Consecutive calibration steps, inline filters, and explicit barriers share a segment that runs as
-one execution. Hardware-mode steps, schedule generation, and planning boundaries for dynamic
-two-qubit planners split into separate executions. Open
+one execution. Hardware-mode steps, schedule generation, planning boundaries for dynamic
+two-qubit planners, and a change of
+[scheduling policy](/user-guide/creating-workflows/#change-the-order-of-the-work) split into
+separate executions. Open
 the calibration session and select **Planned workflow** on a run to see every segment, step,
 filter, and barrier, including those not started. This also works for Python workflows and their
 schedules: a

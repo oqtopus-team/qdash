@@ -59,19 +59,35 @@ untouched.
   workflow `Scheduler` (`qdash.workflow.core`) over isolated Dask workers. `ConfigureAll`,
   `parallel_batch`, and `simultaneous_spectroscopy` continue to run as barrier stages.
 - **MUX-level bring-up runs on the workflow scheduler**: `BringUp` with `parallel_by_mux`,
-  `parallel_by_round`, `sequential`, or `auto` now shares an Execution with the steps around it, and
-  each MUX goes on to its next task without waiting for the others. A MUX-level task still runs once
-  per MUX, on its representative, and reports the same skipped calls, metrics, and filter results.
+  `parallel_by_round`, `sequential`, or `auto` now runs on the workflow scheduler, in one Execution
+  with the neighboring steps that have the same scheduling policy. A MUX-level task still runs once
+  per MUX, on its representative, and reports the same skipped calls and metrics.
   Flows need no change, but these behaviors differ:
   - A MUX-level task drives and updates only the qubits the step selected and that are still
     running, as `parallel_batch` does. It used to drive and update every qubit of the MUX.
-  - `parallel_by_round` no longer waits for a whole round, and `sequential` measures one qubit at a
-    time even when a task sets `multiplex_qubits`, one MUX after another. In the other modes a task that sets
+  - `sequential` measures one qubit at a time even when a task sets `multiplex_qubits`, one MUX after
+    another. In the other modes a task that sets
     `multiplex_qubits` measures the qubits of a MUX that are ready for it together, in `OneQubit`
     steps too.
   - `OneQubit` steps with a MUX-level task also run on the scheduler, and both step types refuse
     qubits outside every MUX before the run reserves hardware. Manual rounds that part a qubit
     from the first qubit of its MUX are refused too, when the step has a MUX-level task.
+- **One scheduler, several scheduling policies**: `BringUp`, `OneQubit`, and `TwoQubit` accept
+  `scheduling_policy`, which orders the ready work on the one workflow scheduler. The built-in
+  policies are `wavefront` (each target as soon as it can), `serial` (one call at a time), `mux_first`
+  (finish the started MUXes before new ones), and `round` (every target finishes a call before any
+  starts the next). Unset, the execution mode picks one: `sequential` uses `serial`,
+  `parallel_by_mux` uses `mux_first`, `parallel_by_round` uses `round` with one qubit of each MUX per
+  round, and the others use `wavefront`. Plugins add policies through
+  `PluginSpec.scheduling_policies`. Saved flows need no change, but these behaviors differ:
+  - A step whose policy differs from the step before it waits for every target of that step and runs in an
+    Execution of its own. By default that holds between `BringUp`, `OneQubit`, and `TwoQubit`; give them the
+    same `scheduling_policy` to let each target go on by itself.
+  - The execution preview shows a step that lists `rounds` without an `execution_mode` as `manual`, as it
+    runs, and the execution dialog no longer offers to replace its targets.
+  - A filter on a MUX-level call of a scheduled step now reads each qubit's own result. It keeps
+    every qubit whose own values pass and excludes one whose own analysis failed, where it used to
+    keep only the MUX's first qubit. After `parallel_batch` it still does.
 - **Flattened workflow package layout and narrowed public surface**:
   `qdash.workflow.service._internal` has been removed; its modules now live in
   `qdash.workflow.planning` (`pair_planning`), `qdash.workflow.execution` (`dask_cluster`,
@@ -98,7 +114,8 @@ untouched.
   Plugins now register target planners via `TargetPlannerSpec(name, target)` in
   `PluginSpec.target_planners` (`qdash.plugin_sdk`; `TargetPlanner` protocol moved to
   `qdash.plugin_sdk.target_planner`). `qdash-plugin-sdk`
-  1.5.0 also adds `BatchCapability` on backends and `BatchSpec` / `BatchMode` on `BatchRunner`,
+  1.5.0 also adds `BatchCapability` on backends and `BatchSpec` / `BatchMode` on `BatchRunner`
+  (`BatchSpec.grouping` says whether a runner gains from batching any targets, those of a MUX, or none),
   allowing each backend to declare its 1Q/2Q batch limits and auto-batch modes while enforcing
   bounds at planning, session, and execution time (including clamping explicit profiles when a
   backend declares no `BatchCapability`).

@@ -59,6 +59,7 @@ def test_a_report_lists_disabled_plugins_and_every_extension_point(
         "backends": (),
         "tasks": (),
         "schedulers": (),
+        "scheduling_policies": (),
         "hooks": (),
         "before_hooks": ("gate",),
         "routes": ("api",),

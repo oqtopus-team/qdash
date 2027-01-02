@@ -14,5 +14,6 @@ export const WorkflowOverviewEdgeReason = {
   conditional: 'conditional',
   explicit_barrier: 'explicit_barrier',
   planning: 'planning',
+  policy: 'policy',
   hardware_mode: 'hardware_mode',
 } as const;

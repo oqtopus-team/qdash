@@ -56,6 +56,7 @@ from qdash.common.plugins.registry import (
     plugin_distribution_version,
     plugin_source,
 )
+from qdash.common.scheduling_policies import BUILTIN_SCHEDULING_POLICIES
 from qdash.common.work_pools import DEFAULT_WORK_POOL
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
@@ -139,6 +140,7 @@ class PluginSummary:
     tasks: tuple[str, ...] = ()
     # The target planners, under the report key the API and the UI read.
     schedulers: tuple[str, ...] = ()
+    scheduling_policies: tuple[str, ...] = ()
     hooks: tuple[str, ...] = ()
     before_hooks: tuple[str, ...] = ()
     routes: tuple[str, ...] = ()
@@ -237,6 +239,7 @@ def _summarize_plugin(
         backends=tuple(backend.name for backend in spec.backends),
         tasks=tuple(tasks.backend for tasks in spec.tasks),
         schedulers=tuple(planner.name for planner in spec.target_planners),
+        scheduling_policies=tuple(policy.name for policy in spec.scheduling_policies),
         hooks=tuple(hook.name for hook in spec.hooks),
         before_hooks=tuple(hook.name for hook in spec.before_hooks),
         routes=tuple(route.name for route in spec.routes),
@@ -462,6 +465,7 @@ def _check_consistency(
     backends: defaultdict[str, list[str]] = defaultdict(list)
     manifests: defaultdict[str, list[str]] = defaultdict(list)
     planners: defaultdict[str, list[str]] = defaultdict(list)
+    policies: defaultdict[str, list[str]] = defaultdict(list)
     for spec in specs:
         origin = f"{PLUGIN_ENTRY_POINT_GROUP} plugin {spec.id!r}"
         if spec.id in RESERVED_PLUGIN_IDS:
@@ -476,8 +480,12 @@ def _check_consistency(
                 manifests[backend.name].append(origin)
         for planner in spec.target_planners:
             planners[planner.name].append(origin)
+        for policy in spec.scheduling_policies:
+            policies[policy.name].append(origin)
     for name in _BUILTIN_PLANNERS & planners.keys():
         planners[name].insert(0, "built-in target planner")
+    for name in policies.keys() & set(BUILTIN_SCHEDULING_POLICIES):
+        policies[name].insert(0, "built-in scheduling policy")
     requested = configured_default or config.default_backend
     if (
         config.load_error is None
@@ -497,6 +505,7 @@ def _check_consistency(
     _report_duplicates(issues, "duplicate_backend", "Backend", backends)
     _report_duplicates(issues, "duplicate_manifest", "Backend manifest", manifests)
     _report_duplicates(issues, "duplicate_scheduler", "Target planner", planners)
+    _report_duplicates(issues, "duplicate_scheduling_policy", "Scheduling policy", policies)
 
     for name, definition in definitions.items():
         if definition.adapter is None and name not in backends:
@@ -689,6 +698,10 @@ def _module_refs(
         refs.extend(
             _ModuleRef(planner.target, f"{origin} target planner {planner.name!r}", "reference")
             for planner in spec.target_planners
+        )
+        refs.extend(
+            _ModuleRef(policy.target, f"{origin} scheduling policy {policy.name!r}", "reference")
+            for policy in spec.scheduling_policies
         )
         if spec.config_schema is not None:
             refs.append(_ModuleRef(spec.config_schema, f"{origin} config schema", "reference"))

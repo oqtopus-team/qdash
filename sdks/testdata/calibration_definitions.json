@@ -8,13 +8,13 @@
   "task_call_fields": ["name", "call_id", "run", "input", "update_calibration_parameters", "on_failure"],
   "step_fields": {
     "ConfigureAll": ["step_id", "mux_ids", "call"],
-    "BringUp": ["step_id", "tasks", "execution_mode", "continue_on_failure", "max_parallel_workers", "scheduler", "scheduler_options", "batch", "max_parallel_ops"],
-    "OneQubit": ["step_id", "tasks", "execution_mode", "rounds", "continue_on_failure", "max_parallel_workers", "scheduler", "scheduler_options", "batch", "max_parallel_ops"],
+    "BringUp": ["step_id", "tasks", "execution_mode", "continue_on_failure", "max_parallel_workers", "scheduler", "scheduler_options", "scheduling_policy", "batch", "max_parallel_ops"],
+    "OneQubit": ["step_id", "tasks", "execution_mode", "rounds", "continue_on_failure", "max_parallel_workers", "scheduler", "scheduler_options", "scheduling_policy", "batch", "max_parallel_ops"],
     "FilterByStatus": ["step", "call_id"],
     "FilterByMetric": ["step", "call_id", "metric", "threshold"],
     "Barrier": ["step_id"],
     "GenerateCRSchedule": ["max_parallel_ops", "inverse"],
-    "TwoQubit": ["step_id", "tasks", "execution_mode", "rounds", "max_parallel_ops", "continue_on_failure", "scheduler", "scheduler_options", "batch", "targets_from"]
+    "TwoQubit": ["step_id", "tasks", "execution_mode", "rounds", "max_parallel_ops", "continue_on_failure", "scheduler", "scheduler_options", "scheduling_policy", "batch", "targets_from"]
   },
   "valid": [
     {
@@ -458,6 +458,20 @@
       "expected": { "type": "TwoQubit", "rounds": [[["0", "1"]]], "tasks": [{ "name": "CheckCrossResonance" }], "execution_mode": "manual" }
     },
     {
+      "name": "BringUp with a scheduling policy",
+      "kind": "step",
+      "type": "BringUp",
+      "fields": { "scheduling_policy": "wavefront" },
+      "expected": { "type": "BringUp", "scheduling_policy": "wavefront" }
+    },
+    {
+      "name": "TwoQubit with a plugin's scheduling policy next to a scheduler",
+      "kind": "step",
+      "type": "TwoQubit",
+      "fields": { "tasks": [{ "name": "CheckCrossResonance" }], "scheduler": "qubex-cr", "scheduling_policy": "my-lab-order" },
+      "expected": { "type": "TwoQubit", "tasks": [{ "name": "CheckCrossResonance" }], "scheduler": "qubex-cr", "scheduling_policy": "my-lab-order" }
+    },
+    {
       "name": "OneQubit in auto mode with a scheduler, unbatched and capped",
       "kind": "step",
       "type": "OneQubit",
@@ -597,6 +611,9 @@
     { "name": "a V2 cap with a worker cap", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "parallel_batch", "max_parallel_workers": 2, "max_parallel_ops": 2, "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
     { "name": "a scheduler with manual rounds", "kind": "step", "type": "TwoQubit", "fields": { "rounds": [[["0", "1"]]], "scheduler": "qubex-cr", "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true },
     { "name": "targets_from with a scheduler", "kind": "step", "type": "TwoQubit", "fields": { "targets_from": "cr", "scheduler": "qubex-cr", "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true },
+    { "name": "a scheduling policy with a hardware batch mode", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "parallel_batch", "scheduling_policy": "round", "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
+    { "name": "a batched step on the serial policy", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "auto", "scheduling_policy": "serial", "batch": true, "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
+    { "name": "a scheduling policy name that is no plugin name", "kind": "step", "type": "TwoQubit", "fields": { "scheduling_policy": "Mux First", "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true },
     { "name": "a scheduler name that is no plugin name", "kind": "step", "type": "OneQubit", "fields": { "scheduler": "Qubex CR", "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
     { "name": "rounds with a null execution mode", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": null, "rounds": [["0"]], "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
     { "name": "batch given as a string", "kind": "step", "type": "OneQubit", "fields": { "batch": "false", "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },

@@ -119,6 +119,30 @@ so the test fails if the spec module ever imports them.
 | `assert_knowledge_conforms` | A `KnowledgeSpec` root resolves as QDash resolves it, to a `task-knowledge.json` or a directory of `task.md` task directories; returns the path |
 | `assert_task_catalog_conforms` | A `BackendSpec.task_catalog` or `TaskSpec.catalog` reference resolves to valid catalog entries for the backend; returns the task names |
 
+## Test a scheduling policy without the server
+
+A scheduling policy reads only plain values, so a test calls `select()` with `SchedulingOp`
+instances. `IdleSchedulingContext` stands for a device where nothing runs; `blocked` names the
+operations that it cannot start:
+
+```python title="tests/test_policies.py"
+from qdash.plugin_sdk import SchedulingOp
+from qdash.plugin_sdk.testing import IdleSchedulingContext
+
+from my_lab.policies import FinishFirst
+
+
+def test_a_started_target_goes_first() -> None:
+    policy = FinishFirst()
+    rabi = [SchedulingOp(f"rabi:{qid}", target=qid) for qid in ("0", "1")]
+    t1 = SchedulingOp("t1:0", target="0")
+
+    first = policy.select(tuple(rabi), IdleSchedulingContext(blocked=frozenset({"rabi:1"})))
+
+    assert list(first) == [rabi[0]]
+    assert list(policy.select((rabi[1], t1), IdleSchedulingContext())) == [t1, rabi[1]]
+```
+
 ## Test a `TargetPlanner` without the server
 
 A `TargetPlanner` depends only on `qdash.plugin_sdk`, so its selection, priorities, exclusions,

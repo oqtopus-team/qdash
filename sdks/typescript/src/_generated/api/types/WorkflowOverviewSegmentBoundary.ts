@@ -2,6 +2,7 @@
 
 export const WorkflowOverviewSegmentBoundary = {
     Planning: "planning",
+    Policy: "policy",
 } as const;
 export type WorkflowOverviewSegmentBoundary =
     (typeof WorkflowOverviewSegmentBoundary)[keyof typeof WorkflowOverviewSegmentBoundary];

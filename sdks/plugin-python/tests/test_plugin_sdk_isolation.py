@@ -151,6 +151,9 @@ print(json.dumps({
             ),
         ),
         target_planners=(sdk.TargetPlannerSpec(name="isolated-1q", target="isolated.s:S"),),
+        scheduling_policies=(
+            sdk.SchedulingPolicySpec(name="isolated-order", target="isolated.o:O"),
+        ),
         hooks=(sdk.HookSpec(name="isolated-hook", target="isolated.h:hook"),),
     ).id,
     "event": sdk.TaskFailedEvent(task_name="CheckT1", qid="0", error="boom").event_type,

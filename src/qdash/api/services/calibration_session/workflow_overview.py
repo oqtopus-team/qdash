@@ -7,7 +7,8 @@ call's first Execution. What happened comes from the run's own executions and th
 
 The segments follow the workflow engine's lowering. Consecutive calibration, filter and
 ``Barrier`` steps form one segment, split before a two-qubit step that picks its couplings from
-every earlier result; a transform or hardware-mode step is a barrier of its own.
+every earlier result and before a step with another scheduling policy; a transform or
+hardware-mode step is a barrier of its own.
 """
 
 from __future__ import annotations
@@ -33,11 +34,13 @@ from qdash.api.services.execution.step_status import (
     latest_attempts,
     lone_step_status,
     ran_after,
+    segment_boundary,
     segment_step_keys,
     segment_step_status,
     task_counts,
     taskless_step_status,
 )
+from qdash.common.scheduling_policies import scheduling_policy_name
 from qdash.datamodel.calibration_spec import (
     HARDWARE_BATCH_MODES,
     BringUpStep,
@@ -49,6 +52,7 @@ from qdash.datamodel.calibration_spec import (
 )
 from qdash.datamodel.calibration_spec.graph import build_logical_workflow_graph
 from qdash.datamodel.step_record import (
+    NOTE_SCHEDULING_POLICY,
     NOTE_STEP_KEY,
     NOTE_WORKFLOW_CALL_ID,
     NOTE_WORKFLOW_SPEC,
@@ -80,13 +84,14 @@ class _PlannedStep:
     barrier: BarrierMode
     execution: ExecutionHistoryRecord | None
     planned_late: bool
+    scheduling_policy: str | None
 
 
 @dataclass
 class _Group:
     segment_id: str
     entries: list[_PlannedStep]
-    boundary: Literal["planning"] | None = None
+    boundary: Literal["planning", "policy"] | None = None
 
     @property
     def barrier(self) -> BarrierMode:
@@ -97,6 +102,12 @@ class _Group:
     @property
     def execution(self) -> ExecutionHistoryRecord | None:
         return next((e.execution for e in self.entries if e.execution is not None), None)
+
+    @property
+    def scheduling_policy(self) -> str | None:
+        """The policy its steps run on by the spec; None while it has no scheduled step."""
+        policies = (entry.scheduling_policy for entry in self.entries)
+        return next((policy for policy in policies if policy is not None), None)
 
 
 def build_workflow_overview(
@@ -251,7 +262,8 @@ def _call_overview(
         barrier = _barrier_mode(node, step, execution)
         if barrier == "none" and _ran_alone(execution):
             return None
-        planned.append(_PlannedStep(node, step, barrier, execution, _planned_late(step)))
+        policy = _scheduling_policy(step) if barrier == "none" else None
+        planned.append(_PlannedStep(node, step, barrier, execution, _planned_late(step), policy))
 
     groups = _grouped(planned)
     unreached = "skipped" if ended else "pending"
@@ -347,12 +359,31 @@ def _planned_late(step: CalibrationSpecStep) -> bool:
     return isinstance(step, TwoQubitStep) and step.scheduler not in (None, _IDENTITY_PLANNER)
 
 
-def _splits(group: _Group, entry: _PlannedStep) -> bool:
-    """Whether ``entry`` starts a segment of its own after the steps of ``group``."""
-    if group.execution is not None and segment_step_keys(group.execution) is not None:
-        # The Execution names every step planned with it.
-        return entry.execution is not group.execution
-    return entry.planned_late and any(e.node.kind != "barrier" for e in group.entries)
+def _scheduling_policy(step: CalibrationSpecStep) -> str | None:
+    """The policy that orders ``step`` on the scheduler; None when the scheduler does not run it."""
+    if isinstance(step, BringUpStep | OneQubitStep | TwoQubitStep):
+        return scheduling_policy_name(step.execution_mode, step.scheduling_policy)
+    return None
+
+
+def _boundary(group: _Group, entry: _PlannedStep) -> Literal["planning", "policy"] | None:
+    """Why ``entry`` starts a segment of its own after the steps of ``group``; None if it does
+    not. An Execution names every step planned with it, and why it was split from the last one.
+    """
+    by_spec: Literal["planning", "policy"] | None = None
+    if entry.planned_late and any(e.node.kind != "barrier" for e in group.entries):
+        by_spec = "planning"
+    elif None not in (group.scheduling_policy, entry.scheduling_policy) and (
+        group.scheduling_policy != entry.scheduling_policy
+    ):
+        by_spec = "policy"
+    if group.execution is None or segment_step_keys(group.execution) is None:
+        return by_spec
+    if entry.execution is group.execution:
+        return None
+    recorded = segment_boundary(entry.execution) if entry.execution is not None else None
+    # Without a record only the worker knew of the split: the backend's own planner made it.
+    return recorded or by_spec or "planning"
 
 
 def _grouped(planned: Sequence[_PlannedStep]) -> list[_Group]:
@@ -364,8 +395,8 @@ def _grouped(planned: Sequence[_PlannedStep]) -> list[_Group]:
             groups.append(_Group(entry.node.key, [entry]))
         elif previous is None or previous.barrier not in ("none", "explicit"):
             groups.append(_Group("", [entry]))
-        elif _splits(previous, entry):
-            groups.append(_Group("", [entry], boundary="planning"))
+        elif (boundary := _boundary(previous, entry)) is not None:
+            groups.append(_Group("", [entry], boundary=boundary))
         else:
             previous.entries.append(entry)
     calibrations = 0
@@ -438,6 +469,11 @@ def _segment(
         kind="calibration" if barrier == "none" else "barrier",
         barrier_reason=barrier,
         boundary=group.boundary,
+        scheduling_policy=(
+            group.scheduling_policy
+            if execution is None
+            else _first_text(note, NOTE_SCHEDULING_POLICY)
+        ),
         execution_id=execution.execution_id if execution is not None else None,
         status=status,
         steps=steps,

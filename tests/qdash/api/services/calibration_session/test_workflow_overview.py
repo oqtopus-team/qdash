@@ -361,7 +361,8 @@ def test_a_barrier_a_later_filter_decided_after_was_passed(
     """Nothing runs a task next to the barrier: no pair is left before it, and only a filter
     comes after it."""
     pairs = _two_qubit("pairs", scheduler="identity")
-    spec = _spec(_one_qubit("rabi"), FILTER_RABI, pairs, BARRIER, FILTER_RABI)
+    rabi = _one_qubit("rabi", execution_mode="auto")
+    spec = _spec(rabi, FILTER_RABI, pairs, BARRIER, FILTER_RABI)
     first, last = (s.key for s in _overview(spec, []).segments[0].steps if s.kind == "filter")
     decided = {first: _decided(1, 1), **({last: after} if after is not None else {})}
     execution = _segment_run(
@@ -413,14 +414,15 @@ def test_a_step_that_picks_its_couplings_late_starts_a_segment() -> None:
     ],
 )
 def test_couplings_known_beforehand_start_no_segment(fields: dict[str, Any]) -> None:
-    steps = [_one_qubit("rabi"), _two_qubit("first", scheduler="identity"), _two_qubit(**fields)]
+    first = _one_qubit("rabi", execution_mode="auto")
+    steps = [first, _two_qubit("first", scheduler="identity"), _two_qubit(**fields)]
 
     assert len(_overview(_spec(*steps), []).segments) == 1
 
 
 def test_the_executions_show_a_split_the_spec_could_not_tell() -> None:
     # The step names no scheduler, so whether it splits the run is its backend's choice.
-    spec = _spec(PAIRS[0], PAIRS[1], _two_qubit())
+    spec = _spec(_one_qubit("rabi", execution_mode="auto"), PAIRS[1], _two_qubit())
 
     first = _segment_run("e1", "completed", "rabi", "filter_by_status")
     split = _overview(spec, [first, _segment_run("e2", "running", "pairs")])
@@ -433,6 +435,45 @@ def test_the_executions_show_a_split_the_spec_could_not_tell() -> None:
     ]
     assert split.edges[-1].reason == "planning"
     assert [(s.execution_id, s.boundary) for s in whole.segments] == [("e1", None)]
+
+
+def test_a_step_with_another_scheduling_policy_starts_a_segment() -> None:
+    spec = _spec(
+        {"type": "BringUp", "step_id": "up"},
+        _one_qubit("rabi"),
+        {"type": "FilterByStatus"},
+        _one_qubit("ramsey", execution_mode="sequential", scheduling_policy="round"),
+        _two_qubit(scheduler="qubex-cr"),
+    )
+
+    overview = _overview(spec, [])
+
+    shown = [(s.boundary, s.scheduling_policy, len(s.steps)) for s in overview.segments]
+    assert shown == [
+        (None, "mux_first", 1),
+        ("policy", "round", 3),
+        ("planning", "wavefront", 1),
+    ]
+    assert [(e.reason, e.is_global_barrier) for e in overview.edges if e.to_key == "rabi"] == [
+        ("policy", True)
+    ]
+
+
+def test_an_execution_says_why_it_was_split_and_what_ordered_it() -> None:
+    """What a run recorded wins over what its spec says now."""
+    spec = _spec(_one_qubit("rabi"), _two_qubit())
+    first = _segment_run("e1", "completed", "rabi", scheduling_policy="round")
+    second = _segment_run("e2", "running", "pairs", scheduling_policy="wavefront")
+
+    [_, unrecorded] = _overview(spec, [first, second]).segments
+    second.note["segment"]["boundary"] = "planning"
+    [_, recorded] = _overview(spec, [first, second]).segments
+    # Before policies had names, every step of these shared one Execution.
+    [legacy] = _overview(spec, [_segment_run("e1", "completed", "rabi", "pairs")]).segments
+
+    assert (unrecorded.boundary, unrecorded.scheduling_policy) == ("policy", "wavefront")
+    assert recorded.boundary == "planning"
+    assert (legacy.boundary, legacy.scheduling_policy) == (None, None)
 
 
 def test_a_barrier_no_execution_names_is_passed_with_the_run() -> None:
@@ -545,7 +586,8 @@ def test_the_row_created_at_dispatch_is_the_first_segments() -> None:
 
 
 def test_a_bring_up_that_ran_outside_a_segment_is_a_barrier() -> None:
-    spec = _spec({"type": "BringUp", "step_id": "up"}, _one_qubit("rabi"))
+    mux_first = {"execution_mode": "parallel_by_mux"}
+    spec = _spec({"type": "BringUp", "step_id": "up"}, _one_qubit("rabi", **mux_first))
 
     planned = _overview(spec, [])
     started = _overview(spec, [_execution("e0", "running", step_key="up")])

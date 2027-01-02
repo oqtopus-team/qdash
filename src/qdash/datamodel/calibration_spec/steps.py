@@ -53,9 +53,11 @@ def _calls(value: Any) -> Any:
 
 _EXECUTION_MODE_DESCRIPTION = (
     "Where and when the step's targets run; every target runs the step's full task list. "
-    "parallel_by_round, parallel_by_mux, and auto: the workflow scheduler runs each target as "
-    "soon as its data and the hardware it needs are free, qubits of different MUXes in "
-    "parallel. sequential: one qubit at a time. "
+    "parallel_by_round: one qubit of every MUX at a time; the qubits of a round finish a call "
+    "before any of them starts the next one. "
+    "parallel_by_mux: MUXes in parallel, each finished before a new one starts when workers are "
+    "short. auto: each target as soon as its data and the hardware it needs are free. "
+    "sequential: one qubit at a time. "
     "simultaneous_spectroscopy: experimental batch spectroscopy. "
     "manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the "
     "mode omitted or auto means manual."
@@ -114,6 +116,15 @@ _SCHEDULER_OPTIONS_DESCRIPTION = (
     'Settings for the step\'s target planner, e.g. {"strict_phase_order": true}; what each '
     "planner reads is its own. Rejected with manual rounds."
 )
+_SCHEDULING_POLICY_DESCRIPTION = (
+    "Policy that orders the step's ready work on the scheduler: wavefront (each target goes on "
+    "as soon as it can, compatible work batched), serial (one at a time, in plan order), "
+    "mux_first (finish the MUXes already started before new ones), round (one call at a time "
+    "across every target), or a plugin's. It never changes which targets run; that is the "
+    "scheduler field. Omitted: the execution_mode's own, which is wavefront for auto, automatic and "
+    "manual, serial for sequential, mux_first for parallel_by_mux and round for "
+    "parallel_by_round. Rejected with parallel_batch and simultaneous_spectroscopy."
+)
 _BATCH_DESCRIPTION = (
     "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call "
     "must run batched (a task with batch execution and no input overrides). false: each "
@@ -162,6 +173,10 @@ def _check_scheduling(step: Any) -> Any:
         problems.append("batch=true would regroup the rounds, which run as written")
     if step.batch is False and mode in HARDWARE_BATCH_MODES:
         problems.append(f"batch=false contradicts execution_mode {mode!r}, which batches")
+    if step.scheduling_policy is not None and mode in HARDWARE_BATCH_MODES:
+        problems.append(f"execution_mode {mode!r} batches by itself; it takes no scheduling_policy")
+    if step.batch is True and step.scheduling_policy == "serial":
+        problems.append("batch=true runs targets together, scheduling_policy 'serial' one by one")
     if manual and (step.scheduler is not None or step.scheduler_options is not None):
         problems.append("a scheduler plans the targets the rounds already fix")
     cap = getattr(step, "max_parallel_ops", None)
@@ -241,9 +256,10 @@ class BringUpStep(_StepBase):
         default="parallel_by_mux",
         exclude_if=lambda value: value == "parallel_by_mux",
         description=(
-            "How the targets run. parallel_by_mux (default), parallel_by_round, and auto: the "
-            "workflow scheduler runs each target as soon as its data and the hardware it needs "
-            "are free, MUXes in parallel. sequential: one qubit at a time. In all four a "
+            "How the targets run. parallel_by_mux (default): MUXes in parallel, each finished "
+            "before a new one starts when workers are short. parallel_by_round: one call at a "
+            "time across every MUX. auto: each target as soon as its data and the hardware it "
+            "needs are free. sequential: one qubit at a time. In all four a "
             "MUX-level task runs once per MUX, for every selected qubit of it. "
             "simultaneous_spectroscopy: "
             "experimental batch spectroscopy. parallel_batch: every call must be a task with batch "
@@ -279,6 +295,12 @@ class BringUpStep(_StepBase):
         default=None,
         exclude_if=lambda value: value is None,
         description=_SCHEDULER_OPTIONS_DESCRIPTION,
+    )
+    scheduling_policy: str | None = Field(
+        default=None,
+        pattern=_SCHEDULER_PATTERN,
+        exclude_if=lambda value: value is None,
+        description=_SCHEDULING_POLICY_DESCRIPTION,
     )
     batch: StrictBool | None = Field(
         default=None, exclude_if=lambda value: value is None, description=_BATCH_DESCRIPTION
@@ -354,6 +376,12 @@ class OneQubitStep(_StepBase):
         default=None,
         exclude_if=lambda value: value is None,
         description=_SCHEDULER_OPTIONS_DESCRIPTION,
+    )
+    scheduling_policy: str | None = Field(
+        default=None,
+        pattern=_SCHEDULER_PATTERN,
+        exclude_if=lambda value: value is None,
+        description=_SCHEDULING_POLICY_DESCRIPTION,
     )
     batch: StrictBool | None = Field(
         default=None, exclude_if=lambda value: value is None, description=_BATCH_DESCRIPTION
@@ -492,6 +520,12 @@ class TwoQubitStep(_StepBase):
         default=None,
         exclude_if=lambda value: value is None,
         description=_SCHEDULER_OPTIONS_DESCRIPTION,
+    )
+    scheduling_policy: str | None = Field(
+        default=None,
+        pattern=_SCHEDULER_PATTERN,
+        exclude_if=lambda value: value is None,
+        description=_SCHEDULING_POLICY_DESCRIPTION,
     )
     batch: StrictBool | None = Field(
         default=None, exclude_if=lambda value: value is None, description=_BATCH_DESCRIPTION

@@ -72,6 +72,7 @@ if TYPE_CHECKING:
 __all__ = [
     "DEFAULT_FORBIDDEN_IMPORTS",
     "ConformanceReport",
+    "IdleSchedulingContext",
     "assert_backend_conforms",
     "assert_backend_thread_safe",
     "assert_knowledge_conforms",
@@ -171,6 +172,7 @@ def assert_valid_plugin_spec(plugin: PluginSpec, *, check_references: bool = Fal
     nested: tuple[tuple[str, Sequence[object]], ...] = (
         ("tasks for backend", plugin.tasks),
         ("target planner", plugin.target_planners),
+        ("scheduling policy", plugin.scheduling_policies),
         ("hook", plugin.hooks),
         ("before-hook", plugin.before_hooks),
         ("route", plugin.routes),
@@ -193,6 +195,7 @@ def _check_references(owner: str, plugin: PluginSpec) -> None:
     ]
     for kind, specs in (
         ("target planner", plugin.target_planners),
+        ("scheduling policy", plugin.scheduling_policies),
         ("hook", plugin.hooks),
         ("before-hook", plugin.before_hooks),
         ("route", plugin.routes),
@@ -702,6 +705,34 @@ def _check_batch_run(
         post = task.postprocess(backend, qid, run_result)
         source = "postprocess() after a batch run"
     _check_postprocess_result(owner, source, post, qid)
+
+
+@dataclass(frozen=True)
+class IdleSchedulingContext:
+    """A :class:`~qdash.plugin_sdk.SchedulingContext` of an idle backend, to test a policy offline.
+
+    Nothing runs, so every op may start; ``blocked`` names the ones that may not::
+
+        from qdash.plugin_sdk import SchedulingOp
+        from qdash.plugin_sdk.testing import IdleSchedulingContext
+
+        ready = (SchedulingOp("a", priority=1), SchedulingOp("b", priority=2))
+        assert [op.op_id for op in MyPolicy().select(ready, IdleSchedulingContext())] == ["b", "a"]
+    """
+
+    now: float = 0.0
+    in_flight: int = 0
+    max_batches: int | None = None
+    max_batch_size: int = 1
+    running_modes: frozenset[str] = frozenset()
+    last_mode: str | None = None
+    blocked: frozenset[str] = frozenset()
+
+    def may_start(self, op_id: str) -> bool:
+        return op_id not in self.blocked
+
+    def can_admit(self, op_ids: Sequence[str]) -> bool:
+        return 0 < len(op_ids) <= self.max_batch_size and self.blocked.isdisjoint(op_ids)
 
 
 @dataclass(frozen=True)

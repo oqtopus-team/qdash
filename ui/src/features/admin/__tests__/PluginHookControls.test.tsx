@@ -53,6 +53,7 @@ function plugin(overrides: Partial<PluginInfo> = {}): PluginInfo {
     backends: [],
     tasks: [],
     schedulers: [],
+    scheduling_policies: [],
     hooks: ["lab-events"],
     before_hooks: [],
     routes: [],

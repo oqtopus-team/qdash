@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
@@ -16,15 +16,16 @@ from qdash.workflow.core import (
     TaskCall,
     TaskSpec,
 )
-from qdash.workflow.core.conditions import delegated_result
+from qdash.workflow.core.policy import PluginPolicy
 from qdash.workflow.core.resources import CHIP_SCOPE
 
 from ._sim_crosstalk import DistanceRule
 from .helpers import line_device, op
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Mapping, Sequence
+    from collections.abc import Collection, Iterator, Mapping, Sequence
 
+    from qdash.plugin_sdk import SchedulingContext, SchedulingOp
     from qdash.workflow.core import Batch
     from qdash.workflow.core.operation import ParamKey
 
@@ -500,32 +501,192 @@ def test_an_op_measured_by_a_later_one_is_refused() -> None:
         op("a", ["0"], measured_by="a")
 
 
-@pytest.mark.parametrize(
-    ("status", "on_failure", "delegated"),
-    [
-        ("succeeded", "stop", True),
-        ("failed", "stop", False),
-        ("failed", "continue", True),
-        ("skipped", "continue", False),
-    ],
-)
-def test_only_an_outcome_the_target_goes_on_after_reads_as_delegated(
-    status: str, on_failure: Any, *, delegated: bool
+def _read_by(
+    kind: str,
+    *,
+    on_failure: Any = "stop",
+    sites: Sequence[str] = ("0", "1"),
+    calls: Sequence[TaskCall] | None = None,
+) -> Run:
+    """A run whose filter ``f`` reads the group call alone, by status or by what it measured."""
+    builder = PlanBuilder("read").add_sites(
+        "s",
+        sites,
+        calls or [TaskCall("Mux", on_failure=on_failure)],
+        representatives=REPRESENTATIVES,
+    )
+    metric: dict[str, Any] = {"metric": "readout", "threshold": 6.0} if kind == "metric" else {}
+    builder.add_filter(
+        "f", kind=cast("Any", kind), source_step="s", source_calls=["Mux"], call_id="Mux", **metric
+    )
+    return Run(builder.build(SPECS))
+
+
+def _decided(run: Run) -> dict[str, tuple[str, str]]:
+    return {d.target: (d.state, d.reason) for d in run.engine.gate_decisions().values()}
+
+
+def _measured(batch: Batch, **other: OpOutcome) -> dict[str, OpOutcome]:
+    """Every op of ``batch`` measuring a readout of 7.0, but those of the sites ``q<site>``."""
+    return {
+        o.op_id: other.get(
+            f"q{o.sites[0]}",
+            OpOutcome("succeeded", dict.fromkeys(o.writes, 7.0), outputs={"readout": 7.0}),
+        )
+        for o in batch.every_op
+    }
+
+
+BOTH_FILTERS = pytest.mark.parametrize("kind", ["status", "metric"])
+KEPT = ("eligible", "")
+
+
+@BOTH_FILTERS
+def test_a_filter_reads_the_result_a_shared_call_found_for_the_target(kind: str) -> None:
+    run = _read_by(kind)
+    (batch,) = run.start()
+    low = OpOutcome("succeeded", {("1", "readout"): 5.0}, outputs={"readout": 5.0})
+
+    run.engine.complete_batch(batch.batch_id, _measured(batch, q1=low), 1.0)
+
+    assert run.status("s:Mux@1") == ("succeeded",) and not run.engine.unmeasured("s:Mux@1")
+    # Its own value decides, never its representative's.
+    below = ("excluded", "metric readout = 5.0 < threshold 6.0")
+    assert _decided(run) == {"0": KEPT, "1": KEPT if kind == "status" else below}
+
+
+@BOTH_FILTERS
+@pytest.mark.parametrize("absent", ["not distributed", "no representative"])
+def test_a_filter_finds_no_result_where_a_shared_call_left_none(kind: str, absent: str) -> None:
+    run = _read_by(kind, sites=("0", "1") if absent == "not distributed" else ("1",))
+    for batch in run.start():
+        outcomes = _measured(batch, q1=OpOutcome("delegated"))
+        run.engine.complete_batch(batch.batch_id, outcomes, 1.0)
+
+    assert run.status("s:Mux@1") == ("succeeded",) and run.engine.unmeasured("s:Mux@1")
+    assert _decided(run)["1"] == ("excluded", "no result for target")
+
+
+@BOTH_FILTERS
+@pytest.mark.parametrize("on_failure", ["stop", "continue"])
+def test_a_filter_reads_a_target_s_own_failure_in_a_call_that_succeeded(
+    kind: str, on_failure: str
 ) -> None:
-    share = op("b", ["1"], measured_by="a", on_failure=on_failure)
-    assert delegated_result(share, status) is delegated
-    assert not delegated_result(op("a", ["0"], on_failure=on_failure), status)
+    run = _read_by(kind, on_failure=on_failure)
+    (batch,) = run.start()
+
+    failure = OpOutcome("failed", error="no fit")
+    run.engine.complete_batch(batch.batch_id, _measured(batch, q1=failure), 1.0)
+
+    assert run.status("s:Mux@0", "s:Mux@1") == ("succeeded", "failed")
+    assert _decided(run) == {"0": KEPT, "1": ("excluded", "s:Mux@1 failed")}
 
 
-def test_a_filter_on_the_call_alone_finds_no_result_on_the_other_targets() -> None:
-    for call_id, kept in ((None, {"0", "1"}), ("Mux", {"0"})):
+@BOTH_FILTERS
+def test_a_filter_reads_a_target_whose_result_the_store_refused_as_ambiguous(kind: str) -> None:
+    run = _read_by(kind)
+    (batch,) = run.start()
+
+    refused = OpOutcome("succeeded", {("1", "readout"): float("nan")}, outputs={"readout": 7.0})
+    run.engine.complete_batch(batch.batch_id, _measured(batch, q1=refused), 1.0)
+
+    assert run.status("s:Mux@1") == ("ambiguous",)
+    assert _decided(run) == {"0": KEPT, "1": ("excluded", "s:Mux@1 ambiguous")}
+
+
+@BOTH_FILTERS
+@pytest.mark.parametrize("on_failure", ["stop", "continue"])
+def test_a_filter_reads_a_failed_shared_call_as_the_failure_of_every_target(
+    kind: str, on_failure: str
+) -> None:
+    run = _read_by(kind, on_failure=on_failure)
+    (batch,) = run.start()
+
+    outcomes = {"s:Mux@0": OpOutcome("failed", error="no trigger")}
+    run.engine.complete_batch(batch.batch_id, outcomes, 1.0)
+
+    assert run.status("s:Mux@0", "s:Mux@1") == ("failed", "failed")
+    assert "no trigger" in run.engine.failure_reason("s:Mux@1")
+    assert _decided(run) == {q: ("excluded", f"s:Mux@{q} failed") for q in ("0", "1")}
+
+
+@BOTH_FILTERS
+def test_a_filter_keeps_nobody_a_canceled_or_ambiguous_shared_call_left(kind: str) -> None:
+    run = _read_by(kind)
+    (batch,) = run.start()
+    run.engine.cancel(batch.batch_id, 1.0)
+    # Taken back before it measured: nothing is decided until the call ran.
+    assert {state for state, _ in _decided(run).values()} == {"pending"}
+    (again,) = run.start()
+    run.engine.complete_batch(again.batch_id, {}, 2.0, ambiguous=True)
+
+    assert _decided(run) == {q: ("excluded", f"s:Mux@{q} ambiguous") for q in ("0", "1")}
+
+
+def test_a_filter_on_a_whole_step_goes_on_past_a_call_that_left_no_result() -> None:
+    for call_id, kept in ((None, {"1"}), ("Mux", set[str]())):
         builder = PlanBuilder("read").add_sites(
-            "s", ["0", "1"], [TaskCall("Mux"), TaskCall("Qubit")], representatives=REPRESENTATIVES
+            "s", ["1"], [TaskCall("Mux"), TaskCall("Free")], representatives=REPRESENTATIVES
         )
         builder.add_filter(
-            "f", kind="status", source_step="s", source_calls=["Mux", "Qubit"], call_id=call_id
+            "f", kind="status", source_step="s", source_calls=["Mux", "Free"], call_id=call_id
         )
         run = Run(builder.build(SPECS))
         run.finish()
-        decisions = run.engine.gate_decisions().values()
-        assert {d.target for d in decisions if d.state == "eligible"} == kept
+        assert {q for q, (state, _) in _decided(run).items() if state == "eligible"} == kept
+
+
+class Breaking:
+    """A plugin's policy that proposes the group call and then fails, ``times`` times."""
+
+    name = "breaking"
+
+    def __init__(self, times: int) -> None:
+        self.times = times
+
+    def select(
+        self, ready: tuple[SchedulingOp, ...], context: SchedulingContext
+    ) -> Iterator[SchedulingOp]:
+        yield ready[0]
+        if self.times > 0:
+            self.times -= 1
+            raise RuntimeError("the policy broke")
+
+
+@BOTH_FILTERS
+def test_a_policy_that_fails_after_a_proposal_leaves_every_target_as_it_was(kind: str) -> None:
+    run = _read_by(kind, calls=(TaskCall("Mux"), TaskCall("Qubit")))
+    engine, policy = run.engine, PluginPolicy(Breaking(times=2))
+    engine.store.commit(("1", "seed"), 1.0, at=0.0)
+    engine.store.invalidate(("1", "seed"), by="operator")
+    every_op = [o.op_id for o in engine.ops()]
+    before = run.status(*every_op)
+
+    for _ in range(2):
+        with pytest.raises(RuntimeError, match="the policy broke"):
+            engine.dispatch(policy, 0.0)
+        assert run.status(*every_op) == before
+        assert {d.state for d in engine.gate_decisions().values()} == {"pending"}
+        assert engine.excluded_ops == {} and engine.drain_unsuccessful() == []
+        assert engine.in_flight == 0
+
+    # The input is measured again meanwhile, so the next call measures both targets.
+    engine.store.commit(("1", "seed"), 2.0, at=0.0)
+    (batch,) = engine.dispatch(policy, 0.0)
+    assert batch.fan_out == {"0": ("1",)}
+    engine.complete_batch(batch.batch_id, _measured(batch), 1.0)
+    assert _decided(run) == {"0": KEPT, "1": KEPT}
+
+
+@BOTH_FILTERS
+def test_a_target_left_out_of_a_started_call_fails_once_the_dispatch_is_done(kind: str) -> None:
+    run = _read_by(kind)
+    engine = run.engine
+    engine.store.commit(("1", "seed"), 1.0, at=0.0)
+    engine.store.invalidate(("1", "seed"), by="operator")
+
+    (batch,) = engine.dispatch(PluginPolicy(Breaking(times=0)), 0.0)
+
+    assert batch.delegated == ()
+    assert run.status("s:Mux@0", "s:Mux@1") == ("running", "failed")
+    assert _decided(run)["1"][0] == "excluded"

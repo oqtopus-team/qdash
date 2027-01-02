@@ -38,7 +38,7 @@ import os
 import threading
 import time
 import uuid
-from collections import deque
+from collections import Counter, deque
 from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field, replace
@@ -52,7 +52,6 @@ from qdash.plugin_sdk import (
 )
 from qdash.workflow.calibtasks import backend_tasks
 from qdash.workflow.core import BatchPolicy, HardwareProfile, ParamStore, Scheduler, TargetId
-from qdash.workflow.core.conditions import delegated_result
 from qdash.workflow.core.operation import check_limit, content_key
 from qdash.workflow.core.scheduler import TERMINAL, UNSUCCESSFUL, OpOutcome
 from qdash.workflow.execution.batch_runner import (
@@ -216,10 +215,10 @@ class SessionOpResult:
     ``output`` parameters V1 recorded for it (only for an op that succeeded), and why it did
     not succeed (``error``). ``unstored`` marks an ambiguous op whose published values the
     scheduler's store refused: what reads them never runs, whatever the op's ``on_failure``.
-    ``delegated`` marks a target another target's call measured (a MUX-level task's, on its
-    representative) and that goes on to its own later calls: it ran no call of its own.
-    ``unmeasured`` marks one that succeeded although nothing measured it, as its
-    representative was not selected or a filter left it out: it published nothing."""
+    ``delegated`` marks a target that succeeded on another target's call (a MUX-level task's,
+    on its representative): it ran no call of its own, and ``output`` is its share of that one.
+    ``unmeasured`` marks one of them that got no result, as its representative was not selected,
+    a filter left that one out, or its call distributed nothing here: it published nothing."""
 
     op_id: str
     step_id: str
@@ -247,7 +246,8 @@ class RunSummary:
     decision: they are ``skipped``, but no failure (an op skipped after a failure is in
     ``failed_ops``). ``filter_results`` is what each filter decided, by step key.
     ``unfinished_ops`` are the ops that never ended, as something held them until nothing
-    was left to run; ``errors`` says what."""
+    was left to run; ``errors`` says what. ``status_counts`` leaves out the barrier ops that
+    only order others, such as those between rounds."""
 
     status_counts: Mapping[str, int]
     failed_ops: tuple[str, ...]
@@ -694,6 +694,7 @@ class ExecutionSession:
         step_caps: Mapping[str, int] | None = None,
         prior_outcomes: Mapping[str, OpOutcome] | None = None,
         failed_inputs: Collection[ParamKey] = (),
+        policy: Policy | None = None,
     ) -> RunSummary:
         """Run ``plan`` and persist it on ``execution_record`` through V1's task runner.
 
@@ -705,8 +706,9 @@ class ExecutionSession:
         ``plan_digest``, the version of the plan it belongs to), as V1's step runner does.
         ``prior_outcomes`` are how the ops of earlier plans that ``plan``'s filters read ended
         (see ``CalibrationPlan.external_reads``), and ``failed_inputs`` the parameters those
-        plans should have written but did not, whose readers are skipped. A plan may have no
-        op to run, only filters to decide.
+        plans should have written but did not, whose readers are skipped. ``policy`` orders
+        this plan's ops in place of the session's own. A plan may have no op to run, only
+        filters to decide.
 
         Raises:
             ValueError: The plan cannot run (see :func:`validate_plan`), or the execution is
@@ -747,7 +749,14 @@ class ExecutionSession:
             self.state_store, project_id, self.chip_id, self.task_result_provider
         )
         driver = _Driver(
-            self, scheduler, execution_record, sorted(targets), provider, workers, plan_digest
+            self,
+            scheduler,
+            execution_record,
+            sorted(targets),
+            provider,
+            workers,
+            plan_digest,
+            policy=policy or self.policy,
         )
 
         def restore() -> None:
@@ -917,8 +926,11 @@ class _Driver:
         provider: StoreCalibrationDataProvider,
         workers: int,
         plan_digest: str | None = None,
+        *,
+        policy: Policy,
     ) -> None:
         self.session = session
+        self.policy = policy
         self.scheduler = scheduler
         self.record = record
         self.plan_digest = plan_digest
@@ -1120,7 +1132,7 @@ class _Driver:
                 continue
             free = self.pool.free - len(self.admitted)
             if free > 0:
-                for batch in scheduler.dispatch(session.policy, session.now(), max_batches=free):
+                for batch in scheduler.dispatch(self.policy, session.now(), max_batches=free):
                     self.admitted.append(self._job(batch))
             withdrew = False
             while self.admitted:
@@ -1664,10 +1676,10 @@ class _Driver:
         for op in batch.every_op:
             result = done.results.get(op.sites[0])
             if result is None and op.measured_by is not None:
-                # Nothing was distributed to it: it ends as the op measuring it did, and a
-                # call that failed gives the reason (see Scheduler.complete_batch).
+                # Nothing was distributed to it: it has no result of its own, or failed as the
+                # op measuring it did, which gives the reason (see Scheduler.complete_batch).
                 if outcomes[op.measured_by].status == "succeeded":
-                    outcomes[op.op_id] = OpOutcome("succeeded")
+                    outcomes[op.op_id] = OpOutcome("delegated")
                 continue
             # A target that completed stands even when the batch failed after it (a later
             # target's persistence): it was measured and its result persisted.
@@ -1864,7 +1876,9 @@ class _Driver:
         scheduler = self.scheduler
         excluded = scheduler.excluded_ops
         return RunSummary(
-            status_counts=scheduler.counts(),
+            status_counts=Counter(
+                scheduler.status(op.op_id) for op in scheduler.ops() if not op.is_barrier
+            ),
             failed_ops=tuple(
                 op.op_id
                 for op in scheduler.ops()
@@ -1902,7 +1916,7 @@ class _Driver:
             else self.errors.get(op.op_id) or scheduler.failure_reason(op.op_id),
             unstored=scheduler.unstored(op.op_id),
             unmeasured=scheduler.unmeasured(op.op_id),
-            delegated=delegated_result(op, status),
+            delegated=op.measured_by is not None and succeeded,
         )
 
 

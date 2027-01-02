@@ -149,6 +149,10 @@ def _check_scheduling(step: Any) -> None:
         problems.append("batch=true would regroup the rounds, which run as written")
     if step.batch is False and mode in HARDWARE_BATCH_MODES:
         problems.append(f"batch=false contradicts execution_mode {mode!r}, which batches")
+    if step.scheduling_policy is not None and mode in HARDWARE_BATCH_MODES:
+        problems.append(f"execution_mode {mode!r} batches by itself; it takes no scheduling_policy")
+    if step.batch is True and step.scheduling_policy == "serial":
+        problems.append("batch=true runs targets together, scheduling_policy 'serial' one by one")
     if manual and (step.scheduler is not None or step.scheduler_options is not None):
         problems.append("a scheduler plans the targets the rounds already fix")
     if not isinstance(step, TwoQubit) and step.max_parallel_ops is not None:
@@ -205,6 +209,9 @@ class BringUp(ExecutionStep):
     one worker process per chunk (a MUX-level task over the chunk's MUX
     representatives, a qubit-level task over its qubits); ``max_parallel_workers`` (``parallel_batch``
     only) caps those processes, and unset uses the server's limit.
+
+    ``scheduling_policy`` orders the step's ready work: ``"wavefront"``, ``"serial"``,
+    ``"mux_first"``, ``"round"`` or a plugin's; unset, the ``execution_mode`` picks it.
     """
 
     type: ClassVar[str] = "BringUp"
@@ -216,6 +223,7 @@ class BringUp(ExecutionStep):
     max_parallel_workers: StrictInt | None = Field(default=None, ge=1)
     scheduler: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
     scheduler_options: dict[str, Any] | None = None
+    scheduling_policy: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
     batch: StrictBool | None = None
     max_parallel_ops: StrictInt | None = Field(default=None, ge=1)
 
@@ -244,7 +252,7 @@ class OneQubit(ExecutionStep):
     several one-qubit steps. The step derives no step-level metrics: filter a call's output
     with ``FilterByMetric(call_id=..., metric=...)``. ``max_parallel_workers``
     (``parallel_batch`` only) caps the worker processes of the MUX chunks, and unset uses
-    the server's limit.
+    the server's limit. ``scheduling_policy`` orders the ready work, as on :class:`BringUp`.
     """
 
     type: ClassVar[str] = "OneQubit"
@@ -257,6 +265,7 @@ class OneQubit(ExecutionStep):
     max_parallel_workers: StrictInt | None = Field(default=None, ge=1)
     scheduler: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
     scheduler_options: dict[str, Any] | None = None
+    scheduling_policy: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
     batch: StrictBool | None = None
     max_parallel_ops: StrictInt | None = Field(default=None, ge=1)
 
@@ -370,7 +379,8 @@ class TwoQubit(ExecutionStep):
     Workflow Core V2 reads ``scheduler`` (a target planner such as ``"qubex-cr"``) with its
     ``scheduler_options``, ``batch`` (``None``: the backend decides; ``False``: no native
     batching), and ``targets_from`` (the step_id of an earlier ``TwoQubit`` whose planned
-    couplings this step runs again); the V1 step runtime ignores them.
+    couplings this step runs again); the V1 step runtime ignores them. ``scheduling_policy``
+    orders the ready work, as on :class:`BringUp`, whatever planner chose the couplings.
     """
 
     type: ClassVar[str] = "TwoQubit"
@@ -383,6 +393,7 @@ class TwoQubit(ExecutionStep):
     continue_on_failure: bool = False
     scheduler: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
     scheduler_options: dict[str, Any] | None = None
+    scheduling_policy: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
     batch: StrictBool | None = None
     targets_from: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
 

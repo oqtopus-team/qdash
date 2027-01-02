@@ -17,8 +17,9 @@ Every name in ``qdash.plugin_sdk.__all__`` has exactly one :data:`StabilityLevel
 
 A type that a stable signature requires or returns is stable too. A stable class may still
 offer an optional experimental extension point: ``PluginSpec`` fields such as
-``agent_tools`` or ``target_planners`` and the ``BaseBackend`` planning hooks default to
-empty or ``None``, so a plugin that leaves them unset depends only on the stable contract.
+``agent_tools``, ``target_planners`` or ``scheduling_policies`` and the ``BaseBackend``
+planning hooks default to empty or ``None``, so a plugin that leaves them unset depends only
+on the stable contract.
 
 Helpers QDash core and the in-repo backends share but plugin authors rarely need (runtime
 service installation, version parsing, unit and qubit-identifier tables, QuEL-1 wiring
@@ -173,7 +174,7 @@ _EXPERIMENTAL: Final = frozenset(
         "InterceptDecision",
         "BeforeHookListener",
         "BeforeHookHandler",
-        # Agent tools, API routes, exporters, and target planners.
+        # Agent tools, API routes, exporters, target planners, and scheduling policies.
         "AgentToolSpec",
         "AgentToolContext",
         "AgentToolProtocol",
@@ -182,6 +183,7 @@ _EXPERIMENTAL: Final = frozenset(
         "ApiRouteSpec",
         "ExporterSpec",
         "TargetPlannerSpec",
+        "SchedulingPolicySpec",
         # Backend and task batch bounds.
         "BatchCapability",
         "BatchMode",
@@ -219,6 +221,11 @@ _EXPERIMENTAL: Final = frozenset(
         "TargetPlan",
         "TargetPlanner",
         "IdentityTargetPlanner",
+        # Scheduling policies.
+        "SchedulingContext",
+        "SchedulingOp",
+        "SchedulingPolicy",
+        "SchedulingProposal",
         # Raw data.
         "ArrayRawData",
         "PreFitRawData",
@@ -265,6 +272,7 @@ TESTING_API_STABILITY: Final[Mapping[str, StabilityLevel]] = _classify(
             {
                 "DEFAULT_FORBIDDEN_IMPORTS",
                 "ConformanceReport",
+                "IdleSchedulingContext",
                 "assert_backend_conforms",
                 "assert_backend_thread_safe",
                 "assert_knowledge_conforms",

@@ -48,7 +48,10 @@ class PluginInfo(BaseModel):
     )
     backends: list[str]
     tasks: list[str] = Field(description="Backends it adds calibration tasks to")
-    schedulers: list[str]
+    schedulers: list[str] = Field(description="Target planners, which choose a step's targets")
+    scheduling_policies: list[str] = Field(
+        description="Policies that order a step's ready work on the scheduler"
+    )
     hooks: list[str]
     before_hooks: list[str]
     routes: list[str]

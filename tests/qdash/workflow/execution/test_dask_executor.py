@@ -27,11 +27,13 @@ import pytest
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
+from qdash.common.scheduling_policies import BUILTIN_SCHEDULING_POLICIES
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import OutputParameterSpec
 from qdash.repository.calibration_state import CalibrationTarget, CalibrationWriteOptions
 from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
 from qdash.workflow.core import TaskCall
+from qdash.workflow.core.policy import PluginPolicy
 from qdash.workflow.execution import dask_cluster as dask_runner
 from qdash.workflow.execution import dask_executor
 from qdash.workflow.execution.dask_cluster import (
@@ -59,8 +61,10 @@ from qdash.workflow.execution.session import (
 )
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.planning import FilterPlanInput, StepPlanInput, plan_from_steps
+from qdash.workflow.planning.registry import resolve_scheduling_policy
 
 from ..core.fakes import FREQ, READOUT, FakeBackend, FakeModes, MisdeclaredAmplitude, TunedAmplitude
+from ..core.helpers import LastTargetFirst
 from ._dask_fakes import (
     REGISTRY,
     ChangesOutputs,
@@ -238,8 +242,9 @@ def test_a_finished_batch_releases_what_follows_it_without_waiting_for_others(
     assert lab.at("end", "0", 0.0) < lab.at("end", "2", 1.5)
 
 
+@pytest.mark.parametrize("policy", [*BUILTIN_SCHEDULING_POLICIES, "custom"])
 def test_filters_decide_alike_in_this_process_and_on_dask_workers(
-    tmp_path: Path, two_workers: Any, fences: str
+    tmp_path: Path, two_workers: Any, fences: str, policy: str
 ) -> None:
     """Nothing is published, so only what each op sent back can decide.
     Qubits 0 and 2 are at 5.0, qubit 1 is at 4.5 and the fit of qubit 3 fails."""
@@ -272,7 +277,12 @@ def test_filters_decide_alike_in_this_process_and_on_dask_workers(
             REGISTRY,
             backend=FakeBackend(),
         )
-        summary = session(lab, executor).run(steps, execution_record=execution())
+        ordered_by = (
+            PluginPolicy(LastTargetFirst())
+            if policy == "custom"
+            else resolve_scheduling_policy(policy)
+        )
+        summary = session(lab, executor).run(steps, execution_record=execution(), policy=ordered_by)
         assert bool(summary.worker_pids) is remote
         return (
             {
