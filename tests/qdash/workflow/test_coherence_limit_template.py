@@ -40,7 +40,7 @@ def test_coherence_limit_sets_the_1q_gate_duration_on_its_call() -> None:
     assert isinstance(two_qubit, TwoQubitStep)
     assert step_name(two_qubit) == "coherence_limit_2q"
     # The qubex-cr planner selects the pairs on Workflow Core V2.
-    assert result["definitions"][1].scheduler == "qubex-cr"
+    assert result["definitions"][1].target_planner == "qubex-cr"
     assert effective_settings(one_qubit.tasks) == [
         ("Check1QGateCoherenceLimit", settings(run={"drag_hpi_duration": 16})),
     ]

@@ -92,7 +92,7 @@ def coherence_limit(
         TwoQubit(
             step_id="coherence_limit_2q",
             tasks=[TaskCall(name="Check2QGateCoherenceLimit")],
-            scheduler="qubex-cr",
+            target_planner="qubex-cr",
         ),
     ]
 

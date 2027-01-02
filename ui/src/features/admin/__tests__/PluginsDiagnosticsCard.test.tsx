@@ -82,7 +82,7 @@ function plugin(overrides: Partial<PluginInfo>): PluginInfo {
     compatibility_status: "compatible",
     backends: [],
     tasks: [],
-    schedulers: [],
+    target_planners: [],
     scheduling_policies: [],
     hooks: [],
     before_hooks: [],

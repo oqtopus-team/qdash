@@ -9,4 +9,4 @@
 /**
  * Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
  */
-export type OneQubitStepScheduler = string | null;
+export type BringUpStepTargetPlanner = string | null;

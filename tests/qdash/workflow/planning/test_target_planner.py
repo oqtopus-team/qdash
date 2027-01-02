@@ -964,7 +964,7 @@ def test_a_target_planner_spec_adds_a_target_planner(monkeypatch: pytest.MonkeyP
         name="Lab",
         version="0.1.0",
         sdk_api_version="1.5.0",
-        target_planners=(TargetPlannerSpec(name="lab-reverse", target=f"{__name__}:Reverse"),),
+        target_planners=(TargetPlannerSpec(name="reverse", target=f"{__name__}:Reverse"),),
     )
     monkeypatch.setattr(
         registry, "iter_target_planner_specs", lambda: tuple((lab, s) for s in lab.target_planners)
@@ -972,8 +972,8 @@ def test_a_target_planner_spec_adds_a_target_planner(monkeypatch: pytest.MonkeyP
     monkeypatch.setattr(registry, "_registered_planners", {})
 
     # Listed without importing anything.
-    assert registry.list_target_planners() == ["identity", "lab-reverse"]
-    assert isinstance(registry.get_target_planner("lab-reverse"), Reverse)
+    assert registry.list_target_planners() == ["identity", "reverse"]
+    assert isinstance(registry.get_target_planner("reverse"), Reverse)
 
 
 def test_a_target_planner_spec_is_a_name_and_a_target() -> None:

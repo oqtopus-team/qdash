@@ -146,7 +146,7 @@
   {
     "id": "two_qubit_pairs",
     "name": "2Q Automatic Pairs",
-    "description": "Two-qubit calibration on exactly the directed (control, target) pairs you select. The CR scheduler groups the pairs into parallel groups at run time without adding, dropping or reversing any pair. Accepts the execution dialog's coupling pair selection.",
+    "description": "Two-qubit calibration on exactly the directed (control, target) pairs you select. QDash groups the pairs into parallel groups at run time without adding, dropping or reversing any pair. Accepts the execution dialog's coupling pair selection.",
     "category": "production",
     "backend": "qubex",
     "filename": "two_qubit_pairs.py",

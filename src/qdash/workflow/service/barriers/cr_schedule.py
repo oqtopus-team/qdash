@@ -99,7 +99,7 @@ class GenerateCRSchedule(TransformStep):
     different groups. Later automatic two-qubit steps that name no
     planner run the scheduled pairs, leaving out those whose qubits a later filter removed.
 
-    Prefer ``TwoQubit(scheduler="qubex-cr", ...)``, which plans the pairs itself; this step
+    Prefer ``TwoQubit(target_planner="qubex-cr", ...)``, which plans the pairs itself; this step
     remains for specs that list it.
 
     The pairs depend on the run's targets:

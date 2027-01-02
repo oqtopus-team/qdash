@@ -10,7 +10,7 @@ BaseBackend (``qdash.plugin_sdk``)
     ``qdash.plugin_sdk``, not from this package.
     A backend must set name and implement connect(). Optional hooks with defaults:
     - disconnect() / version(): Connection lifecycle and version
-    - load_wiring_ir() and default_target_planner(): Hardware-neutral scheduling
+    - load_wiring_ir(): Hardware-neutral wiring for target planning and resource claims
     - prepare_for_execution(): Prepare state before the execution connects
     - accepts_task(): Decide whether to persist a task's outputs
     - get_capabilities(): Opt-in behavior, looked up by type with

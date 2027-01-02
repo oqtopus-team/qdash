@@ -168,7 +168,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   const STEP_ID_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
   const TASK_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,127}$/;
   const CALL_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
-  const SCHEDULER_PATTERN = /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/;
+  const PLUGIN_NAME_PATTERN = /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/;
   const HARDWARE_BATCH_MODES = ["parallel_batch", "simultaneous_spectroscopy"];
   const ONE_QUBIT_MODES = ["auto", ...HARDWARE_BATCH_MODES];
   const ONE_QUBIT_STEP_MODES = [...ONE_QUBIT_MODES, "manual"];
@@ -464,8 +464,8 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
       );
     if (fields.batch === true && fields.scheduling_policy === "serial")
       problems.push(`batch=true runs targets together, scheduling_policy "serial" one by one`);
-    if (manual && (set("scheduler") || set("scheduler_options")))
-      problems.push("a scheduler plans the targets the rounds already fix");
+    if (manual && (set("target_planner") || set("target_planner_options")))
+      problems.push("a target planner plans the targets the rounds already fix");
     if (!twoQubit && set("max_parallel_ops")) {
       if (manual) problems.push("max_parallel_ops would split the rounds, which run as written");
       if (set("max_parallel_workers"))
@@ -474,16 +474,16 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
         );
     }
     if (twoQubit && set("targets_from")) {
-      if (set("scheduler") || set("scheduler_options"))
-        problems.push("targets_from reuses an earlier plan; it takes no scheduler");
+      if (set("target_planner") || set("target_planner_options"))
+        problems.push("targets_from reuses an earlier plan; it takes no target planner");
       if (manual) problems.push("targets_from reuses an earlier plan; manual rounds fix their own");
     }
     if (problems.length > 0) fail(owner, `${label}: ${problems.join("; ")}`);
   };
   const scheduling = (cap: boolean): Record<string, FieldRule> => ({
-    scheduler: { check: string(SCHEDULER_PATTERN), nullable: true },
-    scheduler_options: { check: mapping, nullable: true },
-    scheduling_policy: { check: string(SCHEDULER_PATTERN), nullable: true },
+    target_planner: { check: string(PLUGIN_NAME_PATTERN), nullable: true },
+    target_planner_options: { check: mapping, nullable: true },
+    scheduling_policy: { check: string(PLUGIN_NAME_PATTERN), nullable: true },
     batch: { check: boolean, nullable: true },
     ...(cap ? { max_parallel_ops: { check: integer(1), nullable: true } } : {}),
   });

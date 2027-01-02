@@ -28,7 +28,6 @@ from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter
 from qdash.plugin_sdk.protocols import ExecutionConfigProtocol, TaskDescriptorProtocol
 
 if TYPE_CHECKING:
-    from qdash.plugin_sdk.target_planner import TargetPlanKind, TargetPlanner
     from qdash.plugin_sdk.wiring import WiringIR
 
 __all__ = [
@@ -120,9 +119,10 @@ class BaseBackend(ABC):
       :meth:`version`, :meth:`prepare_for_execution` (files or checks before ``connect``),
       :meth:`capture_progress`, ``supported_task_backends``, and ``capabilities`` or
       :meth:`get_capabilities` (opt-in behavior, below).
-    * **Planning hooks** (class methods, read before any instance exists, so the workflow
-      can plan a run on any backend without naming it): :meth:`load_wiring_ir` and
-      :meth:`default_target_planner`.
+    * **Planning hook** (a class method, read before any instance exists, so the workflow
+      can plan a run on any backend without naming it): :meth:`load_wiring_ir`. The
+      backend's default target planners are named on its
+      :class:`~qdash.plugin_sdk.BackendManifest`.
     * **Called by QDash, not overridden**: :meth:`get_capability`, :meth:`has_capability`,
       :meth:`accepts_task`, :meth:`bind_calibration_data_provider`, and the stored
       calibration readers :meth:`get_qubit_calibration_data`,
@@ -173,16 +173,6 @@ class BaseBackend(ABC):
         instance it plans with, so a backend whose wiring lives in its options may answer
         per instance, as long as the class itself still answers (``None`` when it knows
         none without them).
-        """
-        return None
-
-    @classmethod
-    def default_target_planner(cls, kind: "TargetPlanKind") -> "TargetPlanner | None":
-        """The target planner a calibration step of ``kind`` uses when it names none.
-
-        ``None``, the default, selects QDash's ``identity`` planner, which runs every
-        candidate as given. A backend whose steps need scientific target selection (a
-        direction for cross-resonance couplings, say) returns its own planner here.
         """
         return None
 

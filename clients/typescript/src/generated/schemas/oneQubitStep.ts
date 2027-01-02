@@ -10,10 +10,10 @@ import type { OneQubitStepExecutionMode } from './oneQubitStepExecutionMode';
 import type { OneQubitStepMaxParallelOps } from './oneQubitStepMaxParallelOps';
 import type { OneQubitStepMaxParallelWorkers } from './oneQubitStepMaxParallelWorkers';
 import type { OneQubitStepRounds } from './oneQubitStepRounds';
-import type { OneQubitStepScheduler } from './oneQubitStepScheduler';
-import type { OneQubitStepSchedulerOptions } from './oneQubitStepSchedulerOptions';
 import type { OneQubitStepSchedulingPolicy } from './oneQubitStepSchedulingPolicy';
 import type { OneQubitStepStepId } from './oneQubitStepStepId';
+import type { OneQubitStepTargetPlanner } from './oneQubitStepTargetPlanner';
+import type { OneQubitStepTargetPlannerOptions } from './oneQubitStepTargetPlannerOptions';
 import type { TaskCall } from './taskCall';
 
 /**
@@ -40,10 +40,10 @@ export interface OneQubitStep {
   /** parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value. */
   max_parallel_workers?: OneQubitStepMaxParallelWorkers;
   /** Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds. */
-  scheduler?: OneQubitStepScheduler;
+  target_planner?: OneQubitStepTargetPlanner;
   /** Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds. */
-  scheduler_options?: OneQubitStepSchedulerOptions;
-  /** Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the scheduler field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy. */
+  target_planner_options?: OneQubitStepTargetPlannerOptions;
+  /** Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the target_planner field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy. */
   scheduling_policy?: OneQubitStepSchedulingPolicy;
   /** Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with the serial scheduling_policy and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition. */
   batch?: OneQubitStepBatch;

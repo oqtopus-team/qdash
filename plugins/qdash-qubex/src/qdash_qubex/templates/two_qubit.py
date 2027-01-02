@@ -184,8 +184,8 @@ def two_qubit(
             # A custom task list runs under the default "two_qubit" step_id.
             step_id=None if tasks is not None else "two_qubit_calibration",
             tasks=tasks if tasks is not None else TWO_QUBIT_TASKS,
-            scheduler="qubex-cr",
-            scheduler_options={"inverse": inverse},
+            target_planner="qubex-cr",
+            target_planner_options={"inverse": inverse},
             max_parallel_ops=max_parallel_ops,
         )
     ]

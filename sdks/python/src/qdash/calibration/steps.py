@@ -49,7 +49,7 @@ __all__ = [
 ]
 
 STEP_ID_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
-SCHEDULER_PATTERN = r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
+PLUGIN_NAME_PATTERN = r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
 HARDWARE_BATCH_MODES: frozenset[str] = frozenset({"parallel_batch", "simultaneous_spectroscopy"})
 """One-qubit execution modes that batch the hardware themselves."""
 
@@ -138,8 +138,8 @@ def _check_scheduling(step: Any) -> None:
         problems.append(f"execution_mode {mode!r} batches by itself; it takes no scheduling_policy")
     if step.batch is True and step.scheduling_policy == "serial":
         problems.append("batch=true runs targets together, scheduling_policy 'serial' one by one")
-    if manual and (step.scheduler is not None or step.scheduler_options is not None):
-        problems.append("a scheduler plans the targets the rounds already fix")
+    if manual and (step.target_planner is not None or step.target_planner_options is not None):
+        problems.append("a target planner plans the targets the rounds already fix")
     if not isinstance(step, TwoQubit) and step.max_parallel_ops is not None:
         if manual:
             problems.append("max_parallel_ops would split the rounds, which run as written")
@@ -149,8 +149,8 @@ def _check_scheduling(step: Any) -> None:
                 "max_parallel_ops the ops of a Workflow Core V2 step; set one of them"
             )
     if isinstance(step, TwoQubit) and step.targets_from is not None:
-        if step.scheduler is not None or step.scheduler_options is not None:
-            problems.append("targets_from reuses an earlier plan; it takes no scheduler")
+        if step.target_planner is not None or step.target_planner_options is not None:
+            problems.append("targets_from reuses an earlier plan; it takes no target planner")
         if manual:
             problems.append("targets_from reuses an earlier plan; manual rounds fix their own")
     if problems:
@@ -208,9 +208,9 @@ class BringUp(ExecutionStep):
     execution_mode: OneQubitExecutionMode = "auto"
     continue_on_failure: bool = False
     max_parallel_workers: StrictInt | None = Field(default=None, ge=1)
-    scheduler: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
-    scheduler_options: dict[str, Any] | None = None
-    scheduling_policy: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
+    target_planner: str | None = Field(default=None, pattern=PLUGIN_NAME_PATTERN)
+    target_planner_options: dict[str, Any] | None = None
+    scheduling_policy: str | None = Field(default=None, pattern=PLUGIN_NAME_PATTERN)
     batch: StrictBool | None = None
     max_parallel_ops: StrictInt | None = Field(default=None, ge=1)
 
@@ -242,8 +242,8 @@ class OneQubit(ExecutionStep):
     the server's limit. ``scheduling_policy`` orders the ready work, as on :class:`BringUp`.
 
     To run one group of qubits after another, each through every call, list ``rounds``, or
-    name a planner that groups them, such as ``scheduler="qubex-local-slot"`` with
-    ``scheduler_options={"strict_rounds": True}`` for one qubit of each MUX at a time.
+    name a planner that groups them, such as ``target_planner="qubex-local-slot"`` with
+    ``target_planner_options={"strict_rounds": True}`` for one qubit of each MUX at a time.
     """
 
     type: ClassVar[str] = "OneQubit"
@@ -254,9 +254,9 @@ class OneQubit(ExecutionStep):
     rounds: list[list[str]] | None = None
     continue_on_failure: bool = False
     max_parallel_workers: StrictInt | None = Field(default=None, ge=1)
-    scheduler: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
-    scheduler_options: dict[str, Any] | None = None
-    scheduling_policy: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
+    target_planner: str | None = Field(default=None, pattern=PLUGIN_NAME_PATTERN)
+    target_planner_options: dict[str, Any] | None = None
+    scheduling_policy: str | None = Field(default=None, pattern=PLUGIN_NAME_PATTERN)
     batch: StrictBool | None = None
     max_parallel_ops: StrictInt | None = Field(default=None, ge=1)
 
@@ -367,8 +367,8 @@ class TwoQubit(ExecutionStep):
     ``"manual"`` runs the directed ``(control, target)`` pairs of ``rounds`` exactly as
     written (listing ``rounds`` alone selects it). ``step_id`` defaults to ``"two_qubit"``.
 
-    Workflow Core V2 reads ``scheduler`` (a target planner such as ``"qubex-cr"``) with its
-    ``scheduler_options``, ``batch`` (``None``: the backend decides; ``False``: no native
+    Workflow Core V2 reads ``target_planner`` (such as ``"qubex-cr"``) with its
+    ``target_planner_options``, ``batch`` (``None``: the backend decides; ``False``: no native
     batching), and ``targets_from`` (the step_id of an earlier ``TwoQubit`` whose planned
     couplings this step runs again); the V1 step runtime ignores them. ``scheduling_policy``
     orders the ready work, as on :class:`BringUp`, whatever planner chose the couplings.
@@ -382,9 +382,9 @@ class TwoQubit(ExecutionStep):
     rounds: list[list[tuple[str, str]]] | None = None
     max_parallel_ops: int | None = Field(default=None, ge=1, le=100)
     continue_on_failure: bool = False
-    scheduler: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
-    scheduler_options: dict[str, Any] | None = None
-    scheduling_policy: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
+    target_planner: str | None = Field(default=None, pattern=PLUGIN_NAME_PATTERN)
+    target_planner_options: dict[str, Any] | None = None
+    scheduling_policy: str | None = Field(default=None, pattern=PLUGIN_NAME_PATTERN)
     batch: StrictBool | None = None
     targets_from: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
 

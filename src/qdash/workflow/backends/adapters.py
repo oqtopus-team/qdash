@@ -15,7 +15,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeVar
 
-from qdash.common.plugins import iter_backend_specs
+from qdash.common.plugins.manifests import get_backend_manifest
 from qdash.plugin_sdk import (
     BackendCapability,
     BaseBackend,
@@ -78,12 +78,13 @@ def resolve_backend_capability(
     """Return ``backend``'s capability of ``capability_type``, or ``None`` without one.
 
     A capability the instance reports through ``get_capability`` wins; otherwise the
-    capability listed on the manifest of the plugin ``BackendSpec`` named ``backend.name``.
+    capability listed on the manifest of ``backend.name`` (see
+    ``qdash.common.plugins.manifests``).
     """
     capability = backend.get_capability(capability_type)
     if capability is not None:
         return capability
-    return _manifest_capability(backend.name, capability_type)
+    return get_backend_manifest(backend.name).get_capability(capability_type)
 
 
 def resolve_backend_class_capability(
@@ -92,20 +93,13 @@ def resolve_backend_class_capability(
     """Return the capability of ``capability_type`` that ``backend_cls`` offers without an instance.
 
     A capability listed in the class-level ``capabilities`` wins; otherwise the capability
-    listed on the manifest of the plugin ``BackendSpec`` named ``backend_cls.name``. A
+    listed on the manifest of ``backend_cls.name`` (see ``qdash.common.plugins.manifests``). A
     capability the backend builds per instance in ``get_capabilities`` is not visible here.
     """
     for capability in backend_cls.capabilities:
         if isinstance(capability, capability_type):
             return capability
-    return _manifest_capability(backend_cls.name, capability_type)
-
-
-def _manifest_capability(name: str, capability_type: type[_CapabilityT]) -> _CapabilityT | None:
-    for _, spec in iter_backend_specs():
-        if spec.name == name and spec.manifest is not None:
-            return spec.manifest.get_capability(capability_type)
-    return None
+    return get_backend_manifest(backend_cls.name).get_capability(capability_type)
 
 
 def backend_params_updater(backend: BaseBackend, chip_id: str | None) -> ParamsUpdater | None:

@@ -571,7 +571,7 @@ class _SpecRun:
             if self.indexes[key] > segment.node.index
             and isinstance(step, TwoQubitStep)
             and step.execution_mode != "manual"
-            and step.scheduler is None
+            and step.target_planner is None
             and step.targets_from is None
         }
 

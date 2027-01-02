@@ -105,7 +105,7 @@ A step runs on the policy its `scheduling_policy` names, or else on `wavefront`
 (`scheduling_policy_name()` in `src/qdash/common/scheduling_policies.py`). The policy is
 independent of two other fields:
 
-- `scheduler` names the `TargetPlanner`, which picks the targets and may fix rounds of them in
+- `target_planner` names the `TargetPlanner`, which picks the targets and may fix rounds of them in
   `ordering_groups`, as `qubex-local-slot` does with the option `strict_rounds`. Manual `rounds` do
   the same.
 - `execution_mode` names what runs the step. The hardware modes `parallel_batch` and
@@ -336,5 +336,5 @@ The engine never imports the service layer or concrete backends, and `backends/`
 `calibtasks/`; `tests/infra/test_architecture_boundaries.py` enforces these boundaries.
 
 Run `mise exec -- ./scripts/ci.sh test-workflow` (and matching API or repository tests for shared persistence changes).
-Scheduling details are in the [1-qubit](/developer-guide/architecture/one-qubit-scheduler/) and
-[CR](/developer-guide/architecture/cr-scheduler/) scheduler guides.
+Details are in [1-Qubit Calibration Scheduler](/developer-guide/architecture/one-qubit-scheduler/) and
+[CR Target Planning](/developer-guide/architecture/cr-scheduler/).

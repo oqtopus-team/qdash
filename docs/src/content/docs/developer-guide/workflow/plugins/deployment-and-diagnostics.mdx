@@ -340,7 +340,7 @@ or `unknown`, and its `warnings` repeat the warning issues whose source is the p
 problem is an error. Disabled plugins are left out of the checks. When `plugins.yaml` cannot be
 read, neither command loads any plugin, since the report cannot tell which ones it disables; the
 configuration error is the only issue. `--check-modules` also checks,
-without importing them, that every adapter, task module, scheduler, hook, before-hook, route,
+without importing them, that every adapter, task module, target planner, hook, before-hook, route,
 agent tool, exporter, knowledge root, catalog, and config schema module an enabled plugin or
 `plugins.yaml` names is well formed and can be found. Both commands accept `--json`.
 
@@ -357,7 +357,7 @@ qdash plugin doctor --check-modules
 | `default_backend_provider_disabled` | error | The default backend has no enabled provider and no `adapter` in `plugins.yaml`, and a plugin `plugins.yaml` disables would provide it, such as `qubex` for `DEFAULT_BACKEND=qubex` |
 | `task_lender_missing` | error | A backend manifest's `inherits_tasks_from` names a backend that no enabled plugin and no `plugins.yaml` `adapter` provides, such as `qubex_emulator` with the `qubex` plugin disabled |
 | `invalid_backend_name` | error | A `plugins.yaml` backend with an `adapter` is not a lowercase identifier such as `my_backend` |
-| `duplicate_backend`, `duplicate_manifest`, `duplicate_scheduler` | error | Two sources claim one name, or a plugin claims a built-in scheduler |
+| `duplicate_backend`, `duplicate_manifest`, `duplicate_target_planner` | error | Two sources claim one name, or a plugin claims a built-in target planner |
 | `reserved_plugin_id` | error | A plugin id is reserved for core API routes, such as `agent-tools`; its routes are not mounted |
 | `invalid_reference` | error | With `--check-modules`, a target is not `<module.path>:<attribute>`, or a task module is not a dotted module path |
 | `module_not_found` | error | With `--check-modules`, a named module cannot be found |

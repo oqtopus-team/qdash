@@ -125,9 +125,8 @@ class WorkflowOverviewSegment(BaseModel):
         default=None,
         description=(
             "Why a calibration segment waits for the one before it: planning when its first "
-            "step picks its targets from every earlier result, which is known before the segment "
-            "starts only when the step names its scheduler; policy when its scheduling policy "
-            "differs"
+            "step's target planner picks its targets from every earlier result; policy when its "
+            "scheduling policy differs"
         ),
     )
     scheduling_policy: str | None = Field(

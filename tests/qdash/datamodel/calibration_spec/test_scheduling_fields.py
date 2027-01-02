@@ -1,5 +1,5 @@
 """The Workflow Core V2 scheduling fields of calibration steps: ``auto``, rounds alone,
-``batch``, ``scheduler``, ``scheduler_options``, ``targets_from`` and ``max_parallel_ops``.
+``batch``, ``target_planner``, ``target_planner_options``, ``targets_from`` and ``max_parallel_ops``.
 
 A spec that sets none of them dumps, and so digests, exactly as before they existed."""
 
@@ -42,7 +42,7 @@ CALL = {
     "on_failure": None,
 }
 CR_CALL = {**CALL, "name": "CheckCrossResonance", "call_id": "CheckCrossResonance"}
-NEW_FIELDS = ("scheduler", "scheduler_options", "batch", "targets_from")
+NEW_FIELDS = ("target_planner", "target_planner_options", "batch", "targets_from")
 
 
 def test_a_spec_without_the_new_fields_dumps_and_digests_as_before() -> None:
@@ -71,9 +71,11 @@ def test_a_spec_without_the_new_fields_dumps_and_digests_as_before() -> None:
     assert before.plan_digest() == plan_digest(dumped)
     # Setting each new field to its default changes nothing.
     explicit = spec(
-        one_qubit(scheduler=None, scheduler_options=None, batch=None, max_parallel_ops=None),
-        {"type": "BringUp", "scheduler": None, "batch": None, "max_parallel_ops": None},
-        two_qubit(scheduler=None, scheduler_options=None, batch=None, targets_from=None),
+        one_qubit(
+            target_planner=None, target_planner_options=None, batch=None, max_parallel_ops=None
+        ),
+        {"type": "BringUp", "target_planner": None, "batch": None, "max_parallel_ops": None},
+        two_qubit(target_planner=None, target_planner_options=None, batch=None, targets_from=None),
     )
     assert explicit.plan_digest() == before.plan_digest()
 
@@ -81,8 +83,8 @@ def test_a_spec_without_the_new_fields_dumps_and_digests_as_before() -> None:
 @pytest.mark.parametrize(
     "step",
     [
-        one_qubit(scheduler="qubex-local-slot"),
-        one_qubit(scheduler_options={"strict_rounds": True}),
+        one_qubit(target_planner="qubex-local-slot"),
+        one_qubit(target_planner_options={"strict_rounds": True}),
         one_qubit(batch=False),
         one_qubit(batch=True),
         one_qubit(max_parallel_ops=2),
@@ -95,7 +97,7 @@ def test_a_set_field_is_written_and_changes_the_digest(step: dict[str, Any]) -> 
 
     assert changed.plan_digest() != base.plan_digest()
     written = changed.model_dump(mode="json")["steps"][0]
-    for name in ("scheduler", "scheduler_options", "batch", "max_parallel_ops"):
+    for name in ("target_planner", "target_planner_options", "batch", "max_parallel_ops"):
         assert (name in written) == (name in step)
 
 
@@ -146,16 +148,16 @@ def test_rounds_alone_run_as_manual_rounds(mode: str | None) -> None:
             {"type": "BringUp", "execution_mode": "simultaneous_spectroscopy", "batch": False},
             "batch=false contradicts",
         ),
-        (one_qubit(rounds=[["0"]], scheduler="qubex-local-slot"), "a scheduler plans"),
-        (two_qubit(rounds=[[["0", "1"]]], scheduler_options={}), "a scheduler plans"),
+        (one_qubit(rounds=[["0"]], target_planner="qubex-local-slot"), "a target planner plans"),
+        (two_qubit(rounds=[[["0", "1"]]], target_planner_options={}), "a target planner plans"),
         (one_qubit(rounds=[["0"]], max_parallel_ops=2), "max_parallel_ops would split"),
         (
             one_qubit(execution_mode="parallel_batch", max_parallel_workers=2, max_parallel_ops=2),
             "set one of them",
         ),
-        (two_qubit(targets_from="cr", scheduler="qubex-cr"), "it takes no scheduler"),
+        (two_qubit(targets_from="cr", target_planner="qubex-cr"), "it takes no target planner"),
         (two_qubit(targets_from="cr", rounds=[[["0", "1"]]]), "manual rounds fix their own"),
-        (one_qubit(scheduler="Qubex CR"), "should match pattern"),
+        (one_qubit(target_planner="Qubex CR"), "should match pattern"),
         (one_qubit(max_parallel_ops=0), "greater than or equal to 1"),
         (one_qubit(max_parallel_ops=True), "valid integer"),
     ],

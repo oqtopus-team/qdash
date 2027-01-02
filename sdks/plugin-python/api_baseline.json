@@ -50,7 +50,7 @@
           "position": 7,
           "required": false
         },
-        "default_two_qubit_planner": {
+        "default_target_planners": {
           "default_present": true,
           "init": true,
           "kw_only": false,
@@ -417,17 +417,6 @@
           "abstract": true,
           "kind": "method",
           "parameters": []
-        },
-        "default_target_planner": {
-          "abstract": false,
-          "kind": "classmethod",
-          "parameters": [
-            {
-              "kind": "positional_or_keyword",
-              "name": "kind",
-              "required": true
-            }
-          ]
         },
         "disconnect": {
           "abstract": false,

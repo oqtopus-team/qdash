@@ -74,8 +74,7 @@ def test_qubits_conflict() -> None:
     assert not WIRING.qubits_conflict("8", "8")
 
 
-def test_base_backend_describes_no_wiring_ir_or_target_planner() -> None:
+def test_base_backend_describes_no_wiring_ir() -> None:
     assert BaseBackend.load_wiring_ir("chip") is None
-    assert BaseBackend.default_target_planner("two_qubit") is None
     assert not hasattr(BaseBackend, "default_one_qubit_scheduler_plugin")
     assert not hasattr(BaseBackend, "default_two_qubit_scheduler_plugin")

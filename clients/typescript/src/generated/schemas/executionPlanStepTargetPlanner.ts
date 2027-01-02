@@ -9,4 +9,4 @@
 /**
  * Target planner the step names; null when it names none, and the backend's default one for the step's targets plans it
  */
-export type ExecutionPlanStepScheduler = string | null;
+export type ExecutionPlanStepTargetPlanner = string | null;

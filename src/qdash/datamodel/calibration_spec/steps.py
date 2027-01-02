@@ -113,13 +113,13 @@ def _check_pair_rounds(step: Any) -> Any:
     return step
 
 
-_SCHEDULER_PATTERN = r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
-_SCHEDULER_DESCRIPTION = (
+_PLUGIN_NAME_PATTERN = r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
+_TARGET_PLANNER_DESCRIPTION = (
     "Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "
     '"qubex-cr" or "qubex-local-slot". Omitted: the backend\'s default planner, else every '
     "candidate as given. The V1 step runtime ignores it. Rejected with manual rounds."
 )
-_SCHEDULER_OPTIONS_DESCRIPTION = (
+_TARGET_PLANNER_OPTIONS_DESCRIPTION = (
     'Settings for the step\'s target planner, e.g. {"strict_phase_order": true}; what each '
     "planner reads is its own. Rejected with manual rounds."
 )
@@ -129,7 +129,7 @@ _SCHEDULING_POLICY_DESCRIPTION = (
     "work batched. mux_first: independent MUXes run at once, and when workers are short the "
     "ones already started finish before new ones. round: every target finishes a call before any "
     "starts the next one, with compatible work batched. serial: one call at a time, in plan "
-    "order. Or a plugin's policy. It never changes which targets run; that is the scheduler field. "
+    "order. Or a plugin's policy. It never changes which targets run; that is the target_planner field. "
     "A step with another policy than the step before it waits for every target of that step. "
     "Rejected with parallel_batch and simultaneous_spectroscopy."
 )
@@ -146,8 +146,8 @@ _STEP_MAX_PARALLEL_OPS_DESCRIPTION = (
 )
 _TARGETS_FROM_DESCRIPTION = (
     "step_id of an earlier TwoQubit step whose planned couplings this step runs again, less "
-    "those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, "
-    "scheduler_options and manual rounds."
+    "those on qubits an earlier filter dropped (Workflow Core V2). Rejected with "
+    "target_planner, target_planner_options and manual rounds."
 )
 
 
@@ -183,8 +183,8 @@ def _check_scheduling(step: Any) -> Any:
         problems.append(f"execution_mode {mode!r} batches by itself; it takes no scheduling_policy")
     if step.batch is True and step.scheduling_policy == "serial":
         problems.append("batch=true runs targets together, scheduling_policy 'serial' one by one")
-    if manual and (step.scheduler is not None or step.scheduler_options is not None):
-        problems.append("a scheduler plans the targets the rounds already fix")
+    if manual and (step.target_planner is not None or step.target_planner_options is not None):
+        problems.append("a target planner plans the targets the rounds already fix")
     cap = getattr(step, "max_parallel_ops", None)
     if not isinstance(step, TwoQubitStep) and cap is not None:
         if manual:
@@ -195,8 +195,8 @@ def _check_scheduling(step: Any) -> Any:
                 "max_parallel_ops the ops of a Workflow Core V2 step; set one of them"
             )
     if getattr(step, "targets_from", None) is not None:
-        if step.scheduler is not None or step.scheduler_options is not None:
-            problems.append("targets_from reuses an earlier plan; it takes no scheduler")
+        if step.target_planner is not None or step.target_planner_options is not None:
+            problems.append("targets_from reuses an earlier plan; it takes no target planner")
         if manual:
             problems.append("targets_from reuses an earlier plan; manual rounds fix their own")
     if problems:
@@ -281,20 +281,20 @@ class BringUpStep(_StepBase):
 
     # The V2 scheduling fields are omitted from dumps when unset so existing specs keep
     # their plan digest.
-    scheduler: str | None = Field(
+    target_planner: str | None = Field(
         default=None,
-        pattern=_SCHEDULER_PATTERN,
+        pattern=_PLUGIN_NAME_PATTERN,
         exclude_if=lambda value: value is None,
-        description=_SCHEDULER_DESCRIPTION,
+        description=_TARGET_PLANNER_DESCRIPTION,
     )
-    scheduler_options: dict[str, Any] | None = Field(
+    target_planner_options: dict[str, Any] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-        description=_SCHEDULER_OPTIONS_DESCRIPTION,
+        description=_TARGET_PLANNER_OPTIONS_DESCRIPTION,
     )
     scheduling_policy: str | None = Field(
         default=None,
-        pattern=_SCHEDULER_PATTERN,
+        pattern=_PLUGIN_NAME_PATTERN,
         exclude_if=lambda value: value is None,
         description=_SCHEDULING_POLICY_DESCRIPTION,
     )
@@ -362,20 +362,20 @@ class OneQubitStep(_StepBase):
 
     # The V2 scheduling fields are omitted from dumps when unset so existing specs keep
     # their plan digest.
-    scheduler: str | None = Field(
+    target_planner: str | None = Field(
         default=None,
-        pattern=_SCHEDULER_PATTERN,
+        pattern=_PLUGIN_NAME_PATTERN,
         exclude_if=lambda value: value is None,
-        description=_SCHEDULER_DESCRIPTION,
+        description=_TARGET_PLANNER_DESCRIPTION,
     )
-    scheduler_options: dict[str, Any] | None = Field(
+    target_planner_options: dict[str, Any] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-        description=_SCHEDULER_OPTIONS_DESCRIPTION,
+        description=_TARGET_PLANNER_OPTIONS_DESCRIPTION,
     )
     scheduling_policy: str | None = Field(
         default=None,
-        pattern=_SCHEDULER_PATTERN,
+        pattern=_PLUGIN_NAME_PATTERN,
         exclude_if=lambda value: value is None,
         description=_SCHEDULING_POLICY_DESCRIPTION,
     )
@@ -506,20 +506,20 @@ class TwoQubitStep(_StepBase):
     continue_on_failure: bool = Field(default=False, description=_CONTINUE_DESCRIPTION)
     # The V2 scheduling fields are omitted from dumps when unset so existing specs keep
     # their plan digest.
-    scheduler: str | None = Field(
+    target_planner: str | None = Field(
         default=None,
-        pattern=_SCHEDULER_PATTERN,
+        pattern=_PLUGIN_NAME_PATTERN,
         exclude_if=lambda value: value is None,
-        description=_SCHEDULER_DESCRIPTION,
+        description=_TARGET_PLANNER_DESCRIPTION,
     )
-    scheduler_options: dict[str, Any] | None = Field(
+    target_planner_options: dict[str, Any] | None = Field(
         default=None,
         exclude_if=lambda value: value is None,
-        description=_SCHEDULER_OPTIONS_DESCRIPTION,
+        description=_TARGET_PLANNER_OPTIONS_DESCRIPTION,
     )
     scheduling_policy: str | None = Field(
         default=None,
-        pattern=_SCHEDULER_PATTERN,
+        pattern=_PLUGIN_NAME_PATTERN,
         exclude_if=lambda value: value is None,
         description=_SCHEDULING_POLICY_DESCRIPTION,
     )

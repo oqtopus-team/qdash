@@ -104,7 +104,8 @@ def lower(*steps: dict[str, Any], **kwargs: Any) -> tuple[ExecutionSegment, ...]
     targets = {
         str(step.get("step_id")): QUBITS if step["type"] == "OneQubit" else PAIRS
         for step in steps
-        if step["type"] == "OneQubit" or (step["type"] == "TwoQubit" and "scheduler" not in step)
+        if step["type"] == "OneQubit"
+        or (step["type"] == "TwoQubit" and "target_planner" not in step)
     }
     fields: dict[str, Any] = {
         "step_targets": targets,
@@ -319,7 +320,7 @@ def test_a_filter_alone_between_boundaries_still_decides_on_the_candidates() -> 
 
 
 def test_a_step_its_planner_picks_couplings_for_starts_a_segment() -> None:
-    segments = lower(freq(), STATUS, cr(scheduler="picker"), amp())
+    segments = lower(freq(), STATUS, cr(target_planner="picker"), amp())
 
     assert shape(segments) == [
         ("segment-1", None, ["freq", "filter_by_status"]),
@@ -332,7 +333,7 @@ def test_a_step_its_planner_picks_couplings_for_starts_a_segment() -> None:
     "static",
     [
         cr(),
-        cr(scheduler="identity"),
+        cr(target_planner="identity"),
         cr(execution_mode="manual", rounds=[[["0", "1"]], [["2", "3"]]]),
     ],
     ids=["given pairs", "identity", "manual rounds"],
@@ -348,7 +349,7 @@ def test_a_step_whose_couplings_are_known_stays_in_the_segment(static: dict[str,
 def test_reusing_the_couplings_of_a_planned_step_needs_no_boundary_of_its_own() -> None:
     segments = lower(
         freq(),
-        cr(scheduler="picker"),
+        cr(target_planner="picker"),
         STATUS,
         cr("zx", targets_from="cr"),
         step_targets={"freq": QUBITS},
@@ -374,7 +375,7 @@ def test_a_backend_s_default_planner_makes_a_boundary_too(monkeypatch: pytest.Mo
 
 
 def test_two_steps_that_plan_their_couplings_each_start_a_segment() -> None:
-    segments = lower(cr("a", scheduler="picker"), cr("b", scheduler="picker"))
+    segments = lower(cr("a", target_planner="picker"), cr("b", target_planner="picker"))
 
     # Nothing runs before the first one, so it has nothing to wait for.
     assert shape(segments) == [
@@ -424,7 +425,7 @@ def test_a_barrier_next_to_a_boundary_adds_nothing(
 
 
 def test_a_barrier_before_a_planned_step_adds_nothing_to_its_boundary() -> None:
-    segments = lower(freq(), BARRIER, cr(scheduler="picker"))
+    segments = lower(freq(), BARRIER, cr(target_planner="picker"))
 
     assert shape(segments) == [
         ("segment-1", None, ["freq", "barrier"]),
@@ -442,7 +443,7 @@ def test_barriers_alone_between_boundaries_make_no_segment() -> None:
 
 
 def test_lowering_splits_a_spec_alike_whoever_is_left() -> None:
-    steps = (freq(), STATUS, cr(scheduler="picker"), STATUS, cr("zx", targets_from="cr"))
+    steps = (freq(), STATUS, cr(target_planner="picker"), STATUS, cr("zx", targets_from="cr"))
 
     whole = lower(*steps, step_targets={"freq": QUBITS})
     fewer = lower(

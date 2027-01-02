@@ -52,8 +52,8 @@ def test_full_calibration_passes_template_task_lists(monkeypatch) -> None:
     assert names(steps[5].tasks) == names(full_module.FULL_2Q_TASKS)
     # The qubex-cr planner selects the pairs, in the direction and cap the template passes.
     two_qubit = result["definitions"][5]
-    assert two_qubit.scheduler == "qubex-cr"
-    assert two_qubit.scheduler_options == {"inverse": False}
+    assert two_qubit.target_planner == "qubex-cr"
+    assert two_qubit.target_planner_options == {"inverse": False}
     assert two_qubit.max_parallel_ops == 10
 
 
@@ -65,7 +65,7 @@ def test_full_calibration_forwards_the_cr_direction_and_cap(monkeypatch) -> None
     )
 
     two_qubit = result["definitions"][-1]
-    assert two_qubit.scheduler_options == {"inverse": True}
+    assert two_qubit.target_planner_options == {"inverse": True}
     assert two_qubit.max_parallel_ops == 4
     assert result["steps"][-1].max_parallel_ops == 4
 

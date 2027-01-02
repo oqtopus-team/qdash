@@ -165,9 +165,9 @@ def test_engine_scheduling_fields_reach_only_the_steps_that_run_as_barriers() ->
         {"type": "BringUp", "step_id": "bring_up", "execution_mode": "parallel_batch"},
         {**one_qubit, "step_id": "batch", "execution_mode": "parallel_batch"},
         {"type": "BringUp", "execution_mode": "auto", "batch": True},
-        {**one_qubit, "execution_mode": "auto", "scheduler": "qubex-local-slot"},
+        {**one_qubit, "execution_mode": "auto", "target_planner": "qubex-local-slot"},
         {**one_qubit, "step_id": "manual", "rounds": [["0"], ["1"]]},
-        {**two_qubit, "step_id": "cr", "execution_mode": "auto", "scheduler": "qubex-cr"},
+        {**two_qubit, "step_id": "cr", "execution_mode": "auto", "target_planner": "qubex-cr"},
         {**two_qubit, "step_id": "zx", "targets_from": "cr"},
     )
     bring_up, batch, *scheduled = spec.steps
@@ -216,7 +216,7 @@ def test_validate_checks_targets_from_as_the_server_does(
 def test_a_valid_targets_from_passes_validation(monkeypatch: pytest.MonkeyPatch) -> None:
     session = bound_session(monkeypatch)
     steps = [
-        TwoQubit(step_id="cr", tasks=CR, scheduler="qubex-cr"),
+        TwoQubit(step_id="cr", tasks=CR, target_planner="qubex-cr"),
         TwoQubit(step_id="zx", tasks=CR, targets_from="cr"),
     ]
 

@@ -7,6 +7,6 @@
  */
 
 /**
- * step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, scheduler_options and manual rounds.
+ * step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with target_planner, target_planner_options and manual rounds.
  */
 export type TwoQubitStepTargetsFrom = string | null;

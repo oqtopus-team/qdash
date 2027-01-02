@@ -146,8 +146,8 @@ its whole task list, and the next round starts after all of them finish:
 ```python
 OneQubit(
     tasks=[TaskCall(name="CheckRabi"), TaskCall(name="CheckT1")],
-    scheduler="qubex-local-slot",
-    scheduler_options={"strict_rounds": True},
+    target_planner="qubex-local-slot",
+    target_planner_options={"strict_rounds": True},
 )
 ```
 
@@ -157,13 +157,13 @@ of a round must finish a task before any of them starts the next one:
 ```python
 OneQubit(
     tasks=[TaskCall(name="CheckRabi"), TaskCall(name="CheckT1")],
-    scheduler="qubex-local-slot",
-    scheduler_options={"strict_rounds": True},
+    target_planner="qubex-local-slot",
+    target_planner_options={"strict_rounds": True},
     scheduling_policy="round",
 )
 ```
 
-With any backend, `rounds=[["0", "8"], ["1", "9"]]` in place of `scheduler` and `scheduler_options` runs
+With any backend, `rounds=[["0", "8"], ["1", "9"]]` in place of `target_planner` and `target_planner_options` runs
 [the rounds you list](/user-guide/manual-execution-rounds/), with or without the policy.
 
 ## Schedule Two-Qubit Calibration

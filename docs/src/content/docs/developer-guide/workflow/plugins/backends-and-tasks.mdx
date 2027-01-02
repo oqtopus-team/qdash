@@ -210,13 +210,13 @@ to convert native wiring into a `WiringIR` before any backend instance exists.
 For target selection and ranking, implement the `TargetPlanner` protocol
 (`name`, `supported_kinds`, and `plan(request: TargetPlanRequest) -> TargetPlan`, using
 `IdentityTargetPlanner` as the default fallback) and register it in `PluginSpec.target_planners`
-with `TargetPlannerSpec(name="my-lab-cr", target="my_lab.schedulers:MyLabCRPlanner")`.
-Override the `@classmethod` `BaseBackend.default_target_planner(cls, kind)` to return a default
-`TargetPlanner` instance when a step of that kind names no explicit `scheduler` (returning `None`
-falls back to `identity`). The API cannot call it, so a plugin that declares SDK API
-1.5.0 or later names the two-qubit one in
-[`BackendManifest.default_two_qubit_planner`](/developer-guide/workflow/plugins/manifest-and-resources/) too;
-`run_plugin_conformance` checks that they match.
+with `TargetPlannerSpec(name="my-lab-cr", target="my_lab.planners:MyLabCRPlanner")`.
+The planner's own `name` must be the registered one, or a step that uses it fails.
+A step picks a planner with its `target_planner` field. To plan the steps that name none, list the
+planner in the backend's manifest by kind of step, such as
+[`BackendManifest(default_target_planners={"two_qubit": "my-lab-cr"})`](/developer-guide/workflow/plugins/manifest-and-resources/).
+The worker and the API's execution preview both read the default there. A kind the manifest leaves
+out, or a backend without a manifest, uses `identity`. The field needs SDK API 1.5.0.
 The retired `OneQubitSchedulerPlugin`, `TwoQubitSchedulerPlugin`, and `SchedulerSpec` contracts
 are no longer supported.
 The planner returns `selected_targets`, `excluded` (`ExcludedTarget`), optional `priorities`,
@@ -225,7 +225,7 @@ such as by local slot or controller cluster); hardware exclusion, dependencies, 
 batch/concurrency limits remain enforced by the workflow `Scheduler`. The `qdash-qubex` plugin
 registers `qubex-cr`, `qubex-local-slot`, and `qubex-checkerboard` this way.
 
-```python title="src/my_lab/schedulers.py"
+```python title="src/my_lab/planners.py"
 from qdash.plugin_sdk import TargetPlan, TargetPlanRequest
 
 

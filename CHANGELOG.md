@@ -86,7 +86,7 @@ untouched.
   | Removed `execution_mode` | Replacement |
   | --- | --- |
   | `parallel_by_mux` | `scheduling_policy="mux_first"` |
-  | `parallel_by_round` | `scheduler="qubex-checkerboard", scheduler_options={"strict_rounds": True}`, or your own `rounds=[...]` |
+  | `parallel_by_round` | `target_planner="qubex-checkerboard", target_planner_options={"strict_rounds": True}`, or your own `rounds=[...]` |
   | `sequential` | `scheduling_policy="serial"` |
 
   Both replacements of `parallel_by_round` keep its synchronization: one qubit of each MUX at a time, each
@@ -104,8 +104,8 @@ untouched.
   ```python
   OneQubit(
       tasks=[...],
-      scheduler="qubex-checkerboard",
-      scheduler_options={"strict_rounds": True},
+      target_planner="qubex-checkerboard",
+      target_planner_options={"strict_rounds": True},
       scheduling_policy="round",
   )
   OneQubit(tasks=[...], rounds=[["0", "8"], ["1", "9"]], scheduling_policy="round")
@@ -125,13 +125,23 @@ untouched.
   - The execution preview shows a step that lists `rounds` without an `execution_mode` as `manual`, as it
     runs, and the execution dialog no longer offers to replace its targets. It reports a step whose
     settings would be refused, such as a removed mode, and blocks the run.
-  - The preview and the workflow graph of a run show where a `TwoQubit` step that names no `scheduler`
-    waits for the planning of its backend's default planner. They read it from the new optional
-    `BackendManifest.default_two_qubit_planner` of `qdash-plugin-sdk` 1.5.0; for a backend that does not
-    declare one, the preview says that the wait depends on the backend.
+  - The preview and the workflow graph of a run show where a `TwoQubit` step that names no
+    `target_planner` waits for the planning of its backend's default planner. They read it from
+    `BackendManifest.default_target_planners`, as the worker does. The preview also says when that
+    planner may split a `OneQubit` or `BringUp` step into groups that run one after another.
   - A filter on a MUX-level call of a scheduled step now reads each qubit's own result. It keeps
     every qubit whose own values pass and excludes one whose own analysis failed, where it used to
     keep only the MUX's first qubit. After `parallel_batch` it still does.
+- **`target_planner` names the target planner of a step**: `BringUp`, `OneQubit`, and `TwoQubit` take the
+  target planner that selects their targets in `target_planner` and its settings in
+  `target_planner_options`, in flows, both SDKs, and calibration specs. `scheduling_policy` still orders
+  the work. No release had these fields, but development builds of 1.13.0 called them `scheduler` and
+  `scheduler_options`. A spec that uses a former name is refused with the name to use instead, and a flow
+  with an error for the unknown field. Rename them; the names of the planners, such as `qubex-cr`, stay the
+  same. Executions of such specs stay readable, without their workflow graph.
+- **Plugin diagnostics call target planners by their name**: `schedulers` of a plugin in
+  `GET /plugins` and `qdash plugin list --json` is now `target_planners`, and the `duplicate_scheduler` code
+  of `qdash plugin doctor` is now `duplicate_target_planner`.
 - **Flattened workflow package layout and narrowed public surface**:
   `qdash.workflow.service._internal` has been removed; its modules now live in
   `qdash.workflow.planning` (`pair_planning`), `qdash.workflow.execution` (`dask_cluster`,
@@ -459,8 +469,13 @@ still import them fail to load; migrate those flows to `CalibrationSession` and 
     `ResourceConflictTwoQubitScheduler`, and `BaseBackend.default_one_qubit_scheduler_plugin()`
     and `default_two_qubit_scheduler_plugin()`. `SchedulerSpec` and `SchedulerKind` are replaced by
     `TargetPlannerSpec(name, target)` in `PluginSpec.target_planners` (`qdash.plugin_sdk`).
-    Port a scheduler plugin to `TargetPlanner` and return it from
-    `BaseBackend.default_target_planner(kind)`. QDash itself keeps two-qubit pairs that share a
+    Port a scheduler plugin to `TargetPlanner`, register it with a `TargetPlannerSpec` whose `name` is
+    the planner's own, and name it
+    in the new `BackendManifest.default_target_planners`, a mapping from the kind of step to the
+    planner of steps that name none, such as `{"two_qubit": "my-lab-cr"}`. The worker and the
+    API both read it, and a kind left out, or a backend without a manifest, uses `identity`. It replaces
+    `BaseBackend.default_target_planner(kind)` and `BackendManifest.default_two_qubit_planner` of
+    development builds, which are removed. QDash itself keeps two-qubit pairs that share a
     qubit, a MUX, or a wiring resource in separate rounds.
   - A `BatchRunner` declares what one batch may hold with the new `batch_spec` property, a
     `BatchSpec(max_targets, mode, target_kind, disjoint_resources)`. The default,

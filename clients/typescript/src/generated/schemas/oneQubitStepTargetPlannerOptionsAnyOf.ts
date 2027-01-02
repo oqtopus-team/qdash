@@ -6,4 +6,4 @@
  * OpenAPI spec version: 0.0.1
  */
 
-export type BringUpStepSchedulerOptionsAnyOf = { [key: string]: unknown };
+export type OneQubitStepTargetPlannerOptionsAnyOf = { [key: string]: unknown };

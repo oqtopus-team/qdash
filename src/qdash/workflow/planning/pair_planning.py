@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from qdash.common.config.plugins import get_default_backend
 from qdash.plugin_sdk import TargetPlan, TargetPlanRequest, TopologyView, WiringIR
 from qdash.repository.calibration_state import CalibrationTarget
 from qdash.workflow.core import TargetId
@@ -193,11 +194,12 @@ def plan_pairs(
     among the candidates, lower qubit first.
     """
     from qdash.repository.calibration_state import MongoCalibrationStateStore
-    from qdash.workflow.backends.registry import backend_class
     from qdash.workflow.planning.graph import resolve_step_planner, run_target_planner
 
     found = topology if topology is not None else chip_topology(project_id, chip_id)
-    planner = resolve_step_planner("two_qubit", None, backend=backend_class(backend_name))
+    planner = resolve_step_planner(
+        "two_qubit", None, backend=get_default_backend() if backend_name is None else backend_name
+    )
     offered: tuple[str, ...] = ()
     if planner.name == "identity":
         offered = tuple(chip_couplings(found, candidates))

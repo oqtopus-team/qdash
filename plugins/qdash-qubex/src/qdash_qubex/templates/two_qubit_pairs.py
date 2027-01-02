@@ -1,7 +1,7 @@
 """Two-qubit calibration on selected directed pairs, grouped automatically.
 
 This template calibrates exactly the directed (control, target) pairs given in
-``coupling_pairs``. At run time the CR scheduler groups them into parallel
+``coupling_pairs``. At run time QDash groups them into parallel
 groups that share no qubit, no MUX and no module the chip wiring shares between
 MUXes; it never adds, drops or reverses a pair. Pairs that are not couplings of
 the chip in the written direction stop the run before any pair is calibrated.

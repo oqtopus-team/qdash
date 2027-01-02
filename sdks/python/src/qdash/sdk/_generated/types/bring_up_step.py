@@ -38,19 +38,19 @@ class BringUpStep(UniversalBaseModel):
     parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
     """
 
-    scheduler: typing.Optional[str] = pydantic.Field(default=None)
+    target_planner: typing.Optional[str] = pydantic.Field(default=None)
     """
     Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
     """
 
-    scheduler_options: typing.Optional[typing.Dict[str, typing.Any]] = pydantic.Field(default=None)
+    target_planner_options: typing.Optional[typing.Dict[str, typing.Any]] = pydantic.Field(default=None)
     """
     Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
     """
 
     scheduling_policy: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the scheduler field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy.
+    Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the target_planner field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy.
     """
 
     batch: typing.Optional[bool] = pydantic.Field(default=None)

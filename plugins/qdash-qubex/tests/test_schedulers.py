@@ -451,7 +451,7 @@ def test_local_slots_may_be_given() -> None:
     ],
 )
 def test_the_plugin_spec_registers_each_planner(name: str, planner: type) -> None:
-    assert name in {scheduler.name for scheduler in PLUGIN.target_planners}
+    assert name in {planner.name for planner in PLUGIN.target_planners}
 
     found = get_target_planner(name)
 
@@ -461,11 +461,7 @@ def test_the_plugin_spec_registers_each_planner(name: str, planner: type) -> Non
 
 
 def test_the_qubex_backend_plans_cr_couplings_by_default() -> None:
-    default = QubexBackend.default_target_planner("two_qubit")
-    assert isinstance(default, QubexCRTargetPlanner)
-    # What the API tells the default from, without the backend.
-    assert MANIFEST.default_two_qubit_planner == default.name
-    assert QubexBackend.default_target_planner("one_qubit") is None
+    assert MANIFEST.default_target_planners == {"two_qubit": QubexCRTargetPlanner.name}
     assert isinstance(
         resolve_target_planner("two_qubit", backend=QubexBackend), QubexCRTargetPlanner
     )
@@ -753,7 +749,7 @@ def test_the_plugin_contributes_its_target_planners() -> None:
     assert planners <= set(list_target_planners())
 
 
-def test_the_backend_imports_the_planners_only_when_asked() -> None:
+def test_the_backend_never_imports_the_planners() -> None:
     # A module-level import would make the backend need a plugin SDK with target planning.
     tree = ast.parse(Path(adapter.__file__).read_text(encoding="utf-8"))
 
@@ -764,7 +760,6 @@ def test_the_backend_imports_the_planners_only_when_asked() -> None:
     }
 
     assert not {name for name in top_level if name.startswith("qdash_qubex.schedulers")}
-    assert isinstance(QubexBackend.default_target_planner("two_qubit"), QubexCRTargetPlanner)
 
 
 # --- Exact unit scaling and non-ASCII digits ---------------------------------

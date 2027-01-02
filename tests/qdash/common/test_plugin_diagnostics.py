@@ -237,7 +237,7 @@ def test_doctor_reports_names_two_plugins_share(capsys: pytest.CaptureFixture[st
     code, report = _doctor_json(capsys)
 
     assert code == 1
-    assert _codes(report) == [("error", "duplicate_backend"), ("error", "duplicate_scheduler")]
+    assert _codes(report) == [("error", "duplicate_backend"), ("error", "duplicate_target_planner")]
     plugins = {plugin["id"]: plugin["origin"] for plugin in report["plugins"]}
     assert plugins["copycat"] == "register_plugin()"
 
@@ -259,7 +259,7 @@ def test_doctor_reports_a_plugin_claiming_the_built_in_planner(
     code, report = _doctor_json(capsys)
 
     assert code == 1
-    assert _codes(report) == [("error", "duplicate_scheduler")]
+    assert _codes(report) == [("error", "duplicate_target_planner")]
     assert "built-in target planner" in report["issues"][0]["message"]
 
 

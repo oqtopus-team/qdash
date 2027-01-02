@@ -57,8 +57,6 @@ if TYPE_CHECKING:
     from qdash.plugin_sdk import (
         ProgressPlan,
         ProgressReporter,
-        TargetPlanKind,
-        TargetPlanner,
         WiringIR,
     )
 
@@ -110,16 +108,6 @@ class QubexBackend(BaseBackend):
             source_format=QUBEX_WIRING_SOURCE_FORMAT,
             controller_family=QUBEX_CONTROLLER_FAMILY,
         )
-
-    @override
-    @classmethod
-    def default_target_planner(cls, kind: TargetPlanKind) -> TargetPlanner | None:
-        """``qubex-cr`` for a two-qubit step, which selects and orients its CR couplings;
-        QDash's ``identity`` planner for any other step."""
-        # Imported here: the backend loads on a plugin SDK without target planning.
-        from qdash_qubex.schedulers import QubexCRTargetPlanner
-
-        return QubexCRTargetPlanner() if kind == "two_qubit" else None
 
     @override
     def get_capabilities(self) -> tuple[BackendCapability, ...]:

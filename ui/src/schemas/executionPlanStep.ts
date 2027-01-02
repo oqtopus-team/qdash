@@ -10,9 +10,9 @@ import type { ExecutionPlanRound } from './executionPlanRound';
 import type { ExecutionPlanStepBoundary } from './executionPlanStepBoundary';
 import type { ExecutionPlanStepExecutionMode } from './executionPlanStepExecutionMode';
 import type { ExecutionPlanStepSchedule } from './executionPlanStepSchedule';
-import type { ExecutionPlanStepScheduler } from './executionPlanStepScheduler';
 import type { ExecutionPlanStepSchedulingPolicy } from './executionPlanStepSchedulingPolicy';
 import type { ExecutionPlanStepScope } from './executionPlanStepScope';
+import type { ExecutionPlanStepTargetPlanner } from './executionPlanStepTargetPlanner';
 import type { ExecutionPlanStepTasks } from './executionPlanStepTasks';
 
 /**
@@ -29,7 +29,7 @@ export interface ExecutionPlanStep {
   scope: ExecutionPlanStepScope;
   execution_mode?: ExecutionPlanStepExecutionMode;
   /** Target planner the step names; null when it names none, and the backend's default one for the step's targets plans it */
-  scheduler?: ExecutionPlanStepScheduler;
+  target_planner?: ExecutionPlanStepTargetPlanner;
   /** Policy that orders the step's ready work on the scheduler: the one the step names, else wavefront. Null for a step the scheduler does not run */
   scheduling_policy?: ExecutionPlanStepSchedulingPolicy;
   /** Why every target waits before this step: planning when its planner picks the pairs from every earlier result, policy when its scheduling policy differs from the one of the steps before it. A TwoQubit step that names no planner waits as the backend's default one does; while that planner is not known before the run, summary says so and planning is not reported */

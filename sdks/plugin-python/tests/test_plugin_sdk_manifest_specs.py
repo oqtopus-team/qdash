@@ -32,7 +32,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
     from contextlib import AbstractContextManager
 
-    from qdash.plugin_sdk import MuxMappingProtocol
+    from qdash.plugin_sdk import MuxMappingProtocol, TargetPlanKind
 
 ROOT = Path("/srv/lab/config")
 OTHER_ROOT = Path("/elsewhere")
@@ -174,8 +174,54 @@ def test_the_core_fields_are_backend_agnostic() -> None:
         "sdk_api_version",
         "topologies_dir_resolver",
         "metrics_path_resolver",
-        "default_two_qubit_planner",
+        "default_target_planners",
     ]
+
+
+def test_a_manifest_names_its_default_target_planners_by_kind() -> None:
+    planners = {"one_qubit": "identity", "two_qubit": "my-lab-cr"}
+
+    assert BackendManifest(name="lab").default_target_planners == {}
+    manifest = BackendManifest(name="lab", default_target_planners=planners)  # ty: ignore[invalid-argument-type]
+    assert manifest.default_target_planners == planners
+
+
+def test_a_manifest_keeps_its_own_read_only_default_target_planners() -> None:
+    planners: dict[TargetPlanKind, str] = {"two_qubit": "my-lab-cr"}
+    manifest = BackendManifest(name="lab", default_target_planners=planners)
+
+    planners["two_qubit"] = "!"
+
+    assert manifest.default_target_planners == {"two_qubit": "my-lab-cr"}
+    with pytest.raises(TypeError):
+        manifest.default_target_planners["two_qubit"] = "!"  # ty: ignore[invalid-assignment]
+
+
+def test_a_manifest_is_hashable() -> None:
+    planners: dict[TargetPlanKind, str] = {"two_qubit": "my-lab-cr"}
+    manifest = BackendManifest(name="lab", default_target_planners=planners)
+
+    assert hash(BackendManifest(name="lab")) == hash(BackendManifest(name="lab"))
+    assert {manifest, BackendManifest(name="lab", default_target_planners=dict(planners))} == {
+        manifest
+    }
+    assert manifest != BackendManifest(name="lab")
+
+
+@pytest.mark.parametrize(
+    ("planners", "error", "message"),
+    [
+        ({"coupling": "my-lab-cr"}, ValueError, "unknown kind 'coupling'"),
+        ({"two_qubit": "My Lab"}, ValueError, "for 'two_qubit', .* not 'My Lab'"),
+        ({"two_qubit": None}, ValueError, "for 'two_qubit', .* not None"),
+        ("my-lab-cr", TypeError, "must be a mapping"),
+    ],
+)
+def test_malformed_default_target_planners_are_refused(
+    planners: object, error: type[Exception], message: str
+) -> None:
+    with pytest.raises(error, match=message):
+        BackendManifest(name="lab", default_target_planners=planners)  # ty: ignore[invalid-argument-type]
 
 
 def test_a_manifest_resolves_the_metrics_file_it_contributes() -> None:

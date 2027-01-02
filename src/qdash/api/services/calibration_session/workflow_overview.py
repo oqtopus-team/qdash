@@ -259,7 +259,11 @@ def _call_overview(
 
     # A record without its backend's name says nothing about the planner.
     default_planner = (
-        get_backend_manifest(backend_name).default_two_qubit_planner if backend_name else None
+        get_backend_manifest(backend_name).default_target_planners.get(
+            "two_qubit", _IDENTITY_PLANNER
+        )
+        if backend_name
+        else None
     )
     cr_scheduled = False
     planned: list[_PlannedStep] = []
@@ -362,18 +366,18 @@ def _planned_late(
 ) -> bool:
     """Whether ``step`` picks its couplings from every earlier result, as the engine decides it.
 
-    Manual rounds, another step's couplings and, for a step that names no scheduler, the groups
+    Manual rounds, another step's couplings and, for a step that names no target planner, the groups
     of a CR schedule before it (``cr_scheduled``) are known beforehand. ``default_planner`` is
-    the backend's, ``None`` when its manifest does not declare one: only the step's Execution
-    shows the split then.
+    the backend's, ``None`` when the record names no backend: only the step's Execution shows the
+    split then.
     """
     if not isinstance(step, TwoQubitStep):
         return False
     if step.execution_mode == "manual" or step.targets_from is not None:
         return False
-    if step.scheduler is None and cr_scheduled:
+    if step.target_planner is None and cr_scheduled:
         return False
-    return (step.scheduler or default_planner) not in (None, _IDENTITY_PLANNER)
+    return (step.target_planner or default_planner) not in (None, _IDENTITY_PLANNER)
 
 
 def _scheduling_policy(step: CalibrationSpecStep) -> str | None:
