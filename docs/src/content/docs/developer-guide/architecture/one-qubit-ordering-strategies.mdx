@@ -3,8 +3,11 @@ title: "1-Qubit Ordering Strategies"
 description: "The strategies that order qubits within a MUX and choose each MUX's share of a round."
 ---
 
-Ordering strategies choose qubit order inside a MUX and each MUX's contribution to a round.
-The [scheduler](/developer-guide/architecture/one-qubit-scheduler/) still owns hardware stages and conflicts.
+Ordering strategies are the reference orders that the Qubex target planners are tested against.
+They choose the qubit order inside a MUX and each MUX's contribution to a round. They do not order a
+run: a step takes its order from its
+[target planner](/developer-guide/workflow/plugins/backends-and-tasks/), such as `qubex-local-slot`
+or `qubex-checkerboard`, and the workflow scheduler owns hardware conflicts.
 
 ## Strategy Contract
 
@@ -21,25 +24,22 @@ Use topology member-slot order rather than assuming qubit IDs encode MUX members
 ## Built-in Strategies
 
 `DefaultOrderingStrategy` uses local slot order. `CheckerboardOrderingStrategy` alternates slot
-order by MUX parity. Round scheduling uses checkerboard ordering by default; `use_checkerboard`
-selects the built-in policy. MUX-group scheduling can accept a custom strategy.
-
-The scheduler applies ordering within each module-conflict stage. A strategy must not merge stages or
-introduce qubits that the caller did not select.
+order by MUX parity. `qubex-local-slot` follows the first and `qubex-checkerboard` the second. A
+strategy must not introduce qubits that the caller did not select.
 
 ## Add a Strategy
 
 Implement all three methods, return stable metadata, and test empty/sparse selections plus exact
-coverage without duplicates. Then test its composition with wiring constraints; a correct local
-order alone does not establish a valid schedule.
+coverage without duplicates. To use the order in a run, register a target planner that follows it
+and compare the two as `plugins/qdash-qubex/tests/test_schedulers.py` does.
 
 ## Source and Tests
 
 - `src/qdash/workflow/execution/barriers/one_qubit_layout/plugins.py`: contract and built-ins.
-- `src/qdash/workflow/execution/barriers/one_qubit_layout/scheduler.py`: stage composition.
+- `plugins/qdash-qubex/src/qdash_qubex/schedulers/one_qubit.py`: the planners that follow them.
 
 Run both suites from the repository root:
 
 ```bash
-uv run pytest tests/qdash/workflow/execution/barriers/one_qubit_layout/test_one_qubit_plugins.py tests/qdash/workflow/execution/barriers/one_qubit_layout/test_one_qubit_scheduler.py
+uv run pytest tests/qdash/workflow/execution/barriers/one_qubit_layout/test_one_qubit_plugins.py plugins/qdash-qubex/tests/test_schedulers.py
 ```

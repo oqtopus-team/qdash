@@ -3,17 +3,13 @@ from typing import Any, cast
 
 import pytest
 
-from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.workflow.execution.barriers.one_qubit_layout.types import (
     MuxBatchScheduleResult,
     MuxBatchStepInfo,
-    OneQubitScheduleResult,
-    OneQubitStageInfo,
 )
 from qdash.workflow.execution.barriers.one_qubit_strategy import OneQubitStageRunner
 from qdash.workflow.execution.call_types import CallResultDict
-from qdash.workflow.execution.settings import RuntimeSettings, WorkerLease, WorkerSpec
 from qdash.workflow.service.runtime import CalibrationRuntime
 
 
@@ -38,36 +34,6 @@ def _session(backend_name: str = "qubex") -> CalibrationRuntime:
     )
 
 
-def _worker_spec() -> WorkerSpec:
-    return WorkerSpec(
-        settings=RuntimeSettings(
-            username="alice",
-            chip_id="144Q-test",
-            project_id="project-1",
-            backend_name="qubex",
-            task_defaults={"CreateHPIPulse": {"run": {"hpi_duration": {"value": 52}}}},
-        ).for_worker(),
-        lease=WorkerLease(execution_id="exec-1"),
-        mux_mapping=MuxMappingSnapshot.of(MuxMapping.legacy()),
-    )
-
-
-def _mux_schedule(*stages: tuple[str, list[list[str]]]) -> OneQubitScheduleResult:
-    return OneQubitScheduleResult(
-        stages=[
-            OneQubitStageInfo(
-                box_type=box_type,
-                qids=[qid for group in groups for qid in group],
-                parallel_groups=groups,
-            )
-            for box_type, groups in stages
-        ],
-        metadata={},
-        mux_box_map={},
-        qid_to_mux={},
-    )
-
-
 def _batch_schedule(*steps: list[str]) -> MuxBatchScheduleResult:
     return MuxBatchScheduleResult(
         steps=[
@@ -82,61 +48,6 @@ def _batch_schedule(*steps: list[str]) -> MuxBatchScheduleResult:
 
 def _task_id(call: CallResultDict) -> str | None:
     return call.get("task_id") if call["status"] != "skipped" else None
-
-
-def test_collect_qids_preserves_order_and_filters_duplicates() -> None:
-    runner = OneQubitStageRunner(_session())
-    schedule = _mux_schedule(("A", [["0", "4"], ["1"]]), ("A", [["4", "8"]]))
-
-    assert runner.collect_mux_group_qids(schedule, allowed_qids=["4", "8"]) == ["4", "8"]
-
-
-def test_execute_parallel_by_mux_schedule_hands_workers_the_owner_spec(
-    monkeypatch: Any,
-) -> None:
-    runner = OneQubitStageRunner(_session())
-    calls: list[dict[str, Any]] = []
-
-    def run_mux_calibrations_parallel(
-        *, mux_groups: list[list[str]], plan: StepCalls, worker: WorkerSpec, open_session: Any
-    ) -> dict[str, Any]:
-        calls.append(
-            {
-                "mux_groups": mux_groups,
-                "plan": plan,
-                "worker": worker,
-                "open_session": open_session,
-            }
-        )
-        return {qid: {"calls": [], "status": "success"} for group in mux_groups for qid in group}
-
-    monkeypatch.setattr(
-        "qdash.workflow.execution.barriers.one_qubit_strategy.run_mux_calibrations_parallel",
-        run_mux_calibrations_parallel,
-    )
-    schedule = _mux_schedule(("A", [["0", "4"], ["1"]]), ("B", [["8"]]))
-    worker = _worker_spec()
-
-    plan = _plan(TaskCall(name="CheckResonatorSpectroscopy"))
-    result = runner.execute_parallel_by_mux_schedule(
-        schedule,
-        plan=plan,
-        worker=worker,
-        allowed_qids=["0", "8"],
-    )
-
-    assert calls[0]["mux_groups"] == [["0"]]
-    assert calls[0]["worker"].lease.execution_id == "exec-1"
-    assert calls[0]["worker"].settings.task_defaults["CreateHPIPulse"]["run"] == {
-        "hpi_duration": {"value": 52}
-    }
-    assert calls[1]["mux_groups"] == [["8"]]
-    assert all(call["plan"] is plan for call in calls)
-    assert all(call["open_session"] is runner.session.worker_session_opener for call in calls)
-    assert result == {
-        "Box_A": {"0": {"calls": [], "status": "success"}},
-        "Box_B": {"8": {"calls": [], "status": "success"}},
-    }
 
 
 class FakeBatchSession:

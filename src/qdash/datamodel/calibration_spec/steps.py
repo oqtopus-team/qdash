@@ -53,14 +53,12 @@ def _calls(value: Any) -> Any:
 
 _EXECUTION_MODE_DESCRIPTION = (
     "Where and when the step's targets run; every target runs the step's full task list. "
-    "parallel_by_round: the scheduler selects rounds of qubits from different MUXes and "
-    "the next round starts after every qubit of the current round finishes. "
-    "parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after "
-    "another, each MUX advancing independently. sequential: one MUX and one qubit at a time. "
+    "parallel_by_round, parallel_by_mux, and auto: the workflow scheduler runs each target as "
+    "soon as its data and the hardware it needs are free, qubits of different MUXes in "
+    "parallel. sequential: one qubit at a time. "
     "simultaneous_spectroscopy: experimental batch spectroscopy. "
     "manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the "
-    "mode omitted or auto means manual. auto: Workflow Core V2 schedules the targets (the V1 "
-    "step runtime runs parallel_by_round)."
+    "mode omitted or auto means manual."
 )
 _QUBIT_ROUNDS_DESCRIPTION = (
     "Required with execution_mode manual, which listing them with the mode omitted or auto "
@@ -243,14 +241,14 @@ class BringUpStep(_StepBase):
         default="parallel_by_mux",
         exclude_if=lambda value: value == "parallel_by_mux",
         description=(
-            "How MUX targets run; explicit qubit targets run directly in parallel. "
-            "parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one "
-            "after another. parallel_by_round: rounds of qubits from different MUXes. "
-            "sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: "
+            "How the targets run. parallel_by_mux (default), parallel_by_round, and auto: the "
+            "workflow scheduler runs each target as soon as its data and the hardware it needs "
+            "are free, MUXes in parallel. sequential: one qubit at a time. In all four a "
+            "MUX-level task runs once per MUX, for every selected qubit of it. "
+            "simultaneous_spectroscopy: "
             "experimental batch spectroscopy. parallel_batch: every call must be a task with batch "
             "execution; MUXes run in box-atomic chunks, one worker process per chunk, and each "
-            "call runs once over the chunk's MUXes. auto: Workflow Core V2 schedules the "
-            "targets (the V1 step runtime runs parallel_by_mux). Bring-up has no manual rounds."
+            "call runs once over the chunk's MUXes. Bring-up has no manual rounds."
         ),
     )
     # Omitted from dumps when false so existing specs keep their plan digest.

@@ -324,9 +324,9 @@ def _barrier_mode(
 ) -> BarrierMode:
     """How the engine separates ``node`` from the steps around it.
 
-    A step that batches the hardware itself is a hardware-mode barrier too. So is a bring-up
-    with a MUX-level task, which only the worker's task registry knows: it shows once the
-    step's Execution exists, outside any segment.
+    A step that batches the hardware itself is a hardware-mode barrier too. So was a bring-up
+    with a MUX-level task in runs recorded before the scheduler ran those steps: it shows by
+    the step's own Execution, outside any segment.
     """
     if node.barrier_mode != "none":
         return node.barrier_mode

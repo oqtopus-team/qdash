@@ -61,8 +61,8 @@ def test_task_spec_reflects_plugin_declarations():
         name = "MuxLevel"
         is_mux_level = True
 
-    with pytest.raises(ValueError, match="MUX-level"):
-        task_spec_from_base_task(MuxLevel)
+    assert task_spec_from_base_task(MuxLevel).once_per_group
+    assert not single.once_per_group
 
 
 def test_device_from_backend_uses_wiring_or_stays_unmapped():

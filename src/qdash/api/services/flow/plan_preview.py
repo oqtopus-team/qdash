@@ -52,16 +52,16 @@ _ROUND_WAIT = (
     "per-task barrier and does not align pulse timing."
 )
 
+_SCHEDULED_SUMMARY = (
+    "The scheduler decides the order at run time: each qubit starts as soon as its data and the "
+    "hardware it needs are free, without waiting for a whole round."
+)
+
 _AUTOMATIC_SUMMARIES = {
-    "parallel_by_round": (
-        "The scheduler forms rounds of qubits from different MUXes at run time; every qubit of "
-        "a round finishes before the next round starts."
-    ),
-    "parallel_by_mux": (
-        "MUXes run in parallel within the scheduler's box stages; the qubits of one MUX run one "
-        "after another, and each MUX starts its next qubit as soon as the previous one finishes."
-    ),
-    "sequential": "One MUX and one qubit at a time.",
+    "parallel_by_round": _SCHEDULED_SUMMARY,
+    "parallel_by_mux": _SCHEDULED_SUMMARY,
+    "auto": _SCHEDULED_SUMMARY,
+    "sequential": "One qubit at a time.",
     "simultaneous_spectroscopy": (
         "Experimental: each supported spectroscopy call measures a batch of qubits at once."
     ),

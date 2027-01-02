@@ -169,9 +169,10 @@ session.run(MuxTargets([0, 1]), steps=[
     assert plan.status == "resolved"
     check, status, ramsey, schedule, full = plan.runs[0].steps
     assert (check.schedule, check.rounds, check.name) == ("automatic", [], "one_qubit_check")
-    assert "at run time" in check.summary
+    assert "at run time" in check.summary and "without waiting for a whole round" in check.summary
     assert status.schedule == "none"
     assert ramsey.execution_mode == "parallel_by_mux" and ramsey.rounds == []
+    assert ramsey.summary == check.summary
     assert schedule.schedule == "none" and "at most 3 pairs" in schedule.summary
     assert schedule.rounds == []
     assert full.schedule == "automatic" and "earlier GenerateCRSchedule" in full.summary

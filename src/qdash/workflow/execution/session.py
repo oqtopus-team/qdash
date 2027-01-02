@@ -52,6 +52,7 @@ from qdash.plugin_sdk import (
 )
 from qdash.workflow.calibtasks import backend_tasks
 from qdash.workflow.core import BatchPolicy, HardwareProfile, ParamStore, Scheduler, TargetId
+from qdash.workflow.core.conditions import delegated_result
 from qdash.workflow.core.operation import check_limit, content_key
 from qdash.workflow.core.scheduler import TERMINAL, UNSUCCESSFUL, OpOutcome
 from qdash.workflow.execution.batch_runner import (
@@ -85,15 +86,17 @@ from qdash.workflow.execution.freshness import (
 from qdash.workflow.execution.guards import (
     Cancellation,
     RemoteBatchError,
+    RemoteRunCancelledError,
     Writes,
     batch_guards,
     publication_drift,
+    validate_members,
     validate_plan,
 )
 from qdash.workflow.execution.prefect_observer import BatchObserver, BatchTelemetry
 from qdash.workflow.execution.record.record import ExecutionRecord
 from qdash.workflow.execution.retraction import Retractor, written_by
-from qdash.workflow.execution.task.errors import ends_batch
+from qdash.workflow.execution.task.errors import ends_batch, is_run_ending
 from qdash.workflow.execution.worker_pool import WorkerPool
 from qdash.workflow.planning import device_from_backend
 
@@ -101,9 +104,11 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
     from concurrent.futures import Executor, Future
 
+    from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.execution import ExecutionModel
     from qdash.plugin_sdk import BaseBackend, BaseTask
     from qdash.repository.calibration_state import (
+        CalibrationWriteResult,
         RevisionedCalibrationStateStore,
     )
     from qdash.workflow.core import (
@@ -120,6 +125,7 @@ if TYPE_CHECKING:
         DaskBatchRequest,
         WorkerFactory,
     )
+    from qdash.workflow.execution.retraction import Prior
     from qdash.workflow.execution.task.context import TaskRunContext
     from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 
@@ -209,7 +215,11 @@ class SessionOpResult:
     status), the ``task_id`` of its V1 task result (``""``: none was recorded), the
     ``output`` parameters V1 recorded for it (only for an op that succeeded), and why it did
     not succeed (``error``). ``unstored`` marks an ambiguous op whose published values the
-    scheduler's store refused: what reads them never runs, whatever the op's ``on_failure``."""
+    scheduler's store refused: what reads them never runs, whatever the op's ``on_failure``.
+    ``delegated`` marks a target another target's call measured (a MUX-level task's, on its
+    representative) and that goes on to its own later calls: it ran no call of its own.
+    ``unmeasured`` marks one that succeeded although nothing measured it, as its
+    representative was not selected or a filter left it out: it published nothing."""
 
     op_id: str
     step_id: str
@@ -221,6 +231,8 @@ class SessionOpResult:
     output: Mapping[str, Any] = field(default_factory=dict)
     error: str = ""
     unstored: bool = False
+    delegated: bool = False
+    unmeasured: bool = False
 
 
 _NAMED_OPS: Final = 10
@@ -349,6 +361,7 @@ class ExecutionSession:
         calib_dir: str,
         project_id: str | object | None = _UNBOUND,
         qid_to_mux: Mapping[str, int] | None = None,
+        mux_mapping: MuxMapping | None = None,
         couplings: Iterable[tuple[str, str]] = (),
         device: Device | None = None,
         task_registry: Mapping[str, type[BaseTask]] | None = None,
@@ -380,6 +393,8 @@ class ExecutionSession:
         self._explicit_device = device
         self._requested_profile = profile
         self._qid_to_mux = dict(qid_to_mux or {})
+        self.mux_mapping = mux_mapping
+        """The run's pinned MUX membership, which MUX-level tasks fan their results out with."""
         self._couplings = tuple(couplings)
         self.device = self._device_of(backend)
         self.profile = self._profile_of(backend)
@@ -614,6 +629,7 @@ class ExecutionSession:
         for step_id, cap in (step_caps or {}).items():
             check_limit(f"step {step_id!r} cap", cap)
         validate_plan(plan, self.task_registry)
+        validate_members(plan, self.task_registry, self.mux_mapping)
         if execution_record.chip_id != self.chip_id:
             raise ValueError(
                 f"execution {execution_record.execution_id} is on chip "
@@ -818,7 +834,7 @@ class _Done:
     job: _Job
     results: Mapping[str, OpResult] = field(default_factory=dict)
     """Each target's result: V1's in this process, as its worker sent it back otherwise."""
-    error: Exception | None = None
+    error: BaseException | None = None
     expired: bool = False
     stale: bool = False
     hw_stale: bool = False
@@ -1065,11 +1081,13 @@ class _Driver:
             self.scheduler.cancel(job.batch.batch_id, self.session.now())
 
     def _hold_late_writes(self, job: _Job, future: Future[_Done]) -> None:
-        """Hold what a batch abandoned while it measured in a worker process stored, now
+        """Take back what a batch abandoned while it measured in a worker process stored, now
         that it finished there (its ops already ended ambiguous): its outcome tells which
-        writes landed; a lost one, every write it was planned to make."""
+        writes landed; a lost one may have made every write it was planned to, and each is
+        held as unverified."""
+        results: Mapping[str, OpResult] = dict[str, "OpResult"]()
         try:
-            future.result()
+            results = future.result().results
         except BaseException as err:
             # Its outcome is unknown: every write it was planned to make may have landed,
             # and its worker may still run.
@@ -1084,11 +1102,11 @@ class _Driver:
             # of it instead holds it under its own reason (see _execute_remote), which
             # this lifts never: only the interruption hold is lifted.
             self.session.holds.seen_to_end(job.batch.batch_id)
-        for op in job.batch.ops:
-            try:
-                self._hold_unverified(job, op)
-            except Exception:
-                logger.exception("The writes of %s were not held", op.op_id)
+        try:
+            stored = _stored(job, results)
+            self._take_back(job, results, stored, self.retractor.prior_values(stored))
+        except Exception:
+            logger.exception("The writes of batch %s were not taken back", job.batch.batch_id)
 
     def _loop(self) -> None:
         scheduler, session = self.scheduler, self.session
@@ -1149,6 +1167,11 @@ class _Driver:
                 self.running[future] = job
                 raise
             self._complete(done)
+            if done.error is not None and is_run_ending(done.error):
+                # The run was cancelled, not the batch alone: nothing more starts, whatever
+                # the ops' failure policy.
+                self._fail_running(job, done.error)
+                raise done.error
 
     def _withhold(self) -> bool:
         """Start none of the batches admitted, as a worker process was never seen to end;
@@ -1179,10 +1202,9 @@ class _Driver:
         if drift:
             # Its writes would land where the plan does not expect them: never run it.
             failure = OpOutcome("failed", error=drift)
-            scheduler.complete_batch(
-                batch.batch_id, dict.fromkeys(batch.op_ids, failure), session.now()
-            )
-            for op in batch.ops:
+            failures = {op.op_id: failure for op in batch.every_op}
+            scheduler.complete_batch(batch.batch_id, failures, session.now())
+            for op in batch.every_op:
                 self.errors[op.op_id] = scheduler.failure_reason(op.op_id)
             return False
         self._sync_inputs(batch)
@@ -1224,25 +1246,26 @@ class _Driver:
         if self.remote is not None:
             job.request = self._request(job, fingerprint)
             job.write_baseline = {
-                key: seen.get(key, (False, 0)) for op in batch.ops for key in op.writes
+                key: seen.get(key, (False, 0)) for op in batch.every_op for key in op.writes
             }
         return True
 
     @staticmethod
     def _batch_drift(job: _Job) -> str:
         """Why some op of ``job`` would publish elsewhere than planned, or ``""``."""
-        return next((d for op in job.batch.ops if (d := publication_drift(op, job.task_cls))), "")
+        ops, task_cls = job.batch.every_op, job.task_cls
+        return next((d for op in ops if (d := publication_drift(op, task_cls))), "")
 
     def _hw_keys(self, batch: Batch) -> set[ParamKey]:
         """The hardware settings of the batch's own targets and their qubits."""
         sync = self.session.freshness.hardware_sync_params
-        sites = {site for op in batch.ops for site in (*op.sites, *op.qubits)}
+        sites = {site for op in batch.every_op for site in (*op.sites, *op.qubits)}
         return {(site, name) for site in sites for name in sync}
 
     def _withdraw_one(self, batch: Batch, *, spend_attempt: bool) -> bool:
         scheduler = self.scheduler
         scheduler.cancel(batch.batch_id, self.session.now(), spend_attempt=spend_attempt)
-        for op in batch.ops:
+        for op in batch.every_op:
             if scheduler.status(op.op_id) == "failed":
                 self.errors[op.op_id] = scheduler.failure_reason(op.op_id)
         return False
@@ -1261,7 +1284,7 @@ class _Driver:
         project_id = session.project_id
         if project_id is None:
             return
-        reachable = self._upstream(key for op in batch.ops for key in op.reads)
+        reachable = self._upstream(key for op in batch.every_op for key in op.reads)
         reachable.update(self.hw_sync_keys if every_target else self._hw_keys(batch))
         wanted: dict[str, set[str]] = {}
         for site, name in reachable:
@@ -1309,7 +1332,7 @@ class _Driver:
             job = _Job(batch, task_cls, None, record, Writes())
         else:
             job = self._local_job(batch, task_cls, record)
-        for op in batch.ops:
+        for op in batch.every_op:
             site = op.sites[0]
             held = _calib_section(self.record, site).get(site)
             job.prior[site] = dict(held) if held is not None else None
@@ -1364,6 +1387,7 @@ class _Driver:
                 )
                 for op in batch.ops
             },
+            mux_mapping=session.mux_mapping,
         )
         job = _Job(batch, task_cls, context, record, writes, progress=progress)
         return job
@@ -1425,6 +1449,7 @@ class _Driver:
             sites=sites,
             provider=self.provider,
             snapshot=snapshot,
+            fan_out=job.batch.fan_out,
         )
         done.results, done.error, done.outputs = dict(ran.results), ran.error, ran.outputs
         progress = job.progress
@@ -1454,6 +1479,7 @@ class _Driver:
         remote: RemoteBatchExecutor,
     ) -> DaskBatchRequest:
         # dask_executor builds on this module, so it is imported where it is needed.
+        from qdash.common.mux_mapping import MuxMappingSnapshot
         from qdash.workflow.execution.dask_executor import DaskBatchRequest, PlannedOp
 
         session, batch, first = self.session, job.batch, job.batch.ops[0]
@@ -1484,6 +1510,19 @@ class _Driver:
             deadline=None if left is None else time.time() + left,
             worker_factory=remote.worker_factory,
             planned=tuple(PlannedOp.of(op) for op in batch.ops),
+            members={
+                op.sites[0]: tuple(
+                    PlannedOp.of(member)
+                    for member in batch.delegated
+                    if member.measured_by == op.op_id
+                )
+                for op in batch.ops
+            }
+            if batch.delegated
+            else {},
+            mux_mapping=None
+            if session.mux_mapping is None
+            else MuxMappingSnapshot.of(session.mux_mapping),
             plan_digest=self.plan_digest,
         )
 
@@ -1544,7 +1583,11 @@ class _Driver:
         )
         if outcome.error_type is not None:
             message = f"{outcome.error_type}: {outcome.error_message}"
-            done.error = RemoteBatchError(message, ambiguous=outcome.ambiguous)
+            done.error = (
+                RemoteRunCancelledError(message)
+                if outcome.run_ending
+                else RemoteBatchError(message, ambiguous=outcome.ambiguous)
+            )
         done.expired, done.stale, done.hw_stale = outcome.expired, outcome.stale, outcome.hw_stale
         done.started_hardware, done.cancelled = outcome.started_hardware, outcome.cancelled
         return done
@@ -1615,11 +1658,17 @@ class _Driver:
         if error is not None and ends_batch(error):
             # The device state is unknown: quarantine, never replay, and publish no note of
             # what it measured.
-            self._quarantine(job, f"ambiguous: {error!r}")
+            self._quarantine(job, f"ambiguous: {error!r}", done.results)
             return
         outcomes: dict[str, OpOutcome] = {}
-        for op in batch.ops:
+        for op in batch.every_op:
             result = done.results.get(op.sites[0])
+            if result is None and op.measured_by is not None:
+                # Nothing was distributed to it: it ends as the op measuring it did, and a
+                # call that failed gives the reason (see Scheduler.complete_batch).
+                if outcomes[op.measured_by].status == "succeeded":
+                    outcomes[op.op_id] = OpOutcome("succeeded")
+                continue
             # A target that completed stands even when the batch failed after it (a later
             # target's persistence): it was measured and its result persisted.
             if result is None or not result.success:
@@ -1629,27 +1678,30 @@ class _Driver:
                 continue
             _, measured = done.outputs.get(op.sites[0], ("", {}))
             outcomes[op.op_id] = replace(_published(op, result), outputs=measured)
-        # Both are gone once the batch completed.
+        # All are gone once the batch completed.
         revoked_inputs = self._revoked_inputs(batch)
-        prior = self.retractor.prior_values(batch, done.results)
+        stored = _stored(job, done.results)
+        prior = self.retractor.prior_values(stored)
         scheduler.complete_batch(batch.batch_id, outcomes, now)
         # The store may refuse a value the scheduler was told of: nothing verified it either.
-        ambiguous = {op_id for op_id in batch.op_ids if scheduler.status(op_id) == "ambiguous"}
-        self.retractor.publish_notes(batch, job.writes.notes, revoked_inputs | ambiguous)
+        ambiguous = {op.op_id for op in batch.every_op if scheduler.status(op.op_id) == "ambiguous"}
+        revoked = {op.op_id for op in batch.every_op if scheduler.revoked(op.op_id)}
+        withheld = _with_delegated(batch, revoked_inputs | revoked) | ambiguous
+        self.retractor.publish_notes(batch, job.writes.notes, withheld)
         failed = False
-        revoked: list[TaskRun] = []
-        for op in batch.ops:
+        void: list[TaskRun] = []
+        for op in batch.every_op:
             if scheduler.status(op.op_id) != "succeeded":
                 failed = True
                 self.errors[op.op_id] = scheduler.failure_reason(op.op_id)
-                if scheduler.revoked(op.op_id):
-                    revoked.append(op)
-                else:
+                if op.op_id in revoked | ambiguous and op.sites[0] in stored:
+                    void.append(op)
+                elif op.op_id not in revoked:
                     self._hold_unverified(job, op)
                 self._restore_record(job, op)
                 continue
             # The store now holds what the database stored, at these revisions.
-            written = written_by(done.results[op.sites[0]])
+            written = written_by(done.results.get(op.sites[0]))
             if written is None:
                 continue
             for name in written.updated_values:
@@ -1657,8 +1709,8 @@ class _Driver:
                 session.last_revisions[key] = (True, written.revisions.get(name, 0))
                 # Calibrated again and verified: a lost write before no longer matters.
                 session.unverified_writes.verified(key)
-        if revoked:
-            self.retractor.retract(batch, revoked, done.results, prior)
+        if void:
+            self.retractor.retract(batch, void, done.results, stored, prior)
         if error is not None and not failed:
             # Raised after every target completed (the execution record, say): nothing to
             # fail, but the run did not end cleanly.
@@ -1671,7 +1723,7 @@ class _Driver:
         """Keep the task ID of each op of ``done`` that V1 recorded, and the outputs of
         each one that succeeded, for the run's summary. A recorded task result, failed or
         not, is the upstream of its target's next one (``last_task_ids``)."""
-        for op in done.job.batch.ops:
+        for op in done.job.batch.every_op:
             site = op.sites[0]
             result = done.results.get(site)
             recorded_id, outputs = done.outputs.get(site, ("", {}))
@@ -1683,11 +1735,12 @@ class _Driver:
                 self.outputs[op.op_id] = dict(outputs)
 
     def _revoked_inputs(self, batch: Batch) -> frozenset[str]:
-        """The running ops of ``batch`` with an input invalidated since they were bound to it,
-        however each one ended: the scheduler only tells which of the successful ones
-        (:meth:`Scheduler.revoked`), and forgets the inputs of all of them once they end."""
+        """The running ops of ``batch`` with an input invalidated since they were bound to it
+        (one measured by another op, also an input of that one's), however each one ended: the
+        scheduler only tells which of the successful ones (:meth:`Scheduler.revoked`), and
+        forgets the inputs of all of them once they end."""
         scheduler, found = self.scheduler, set[str]()
-        for op in batch.ops:
+        for op in batch.every_op:
             state, bound = scheduler.state(op.op_id), scheduler.bound_inputs(op.op_id)
             if state is None:
                 continue
@@ -1698,7 +1751,7 @@ class _Driver:
             inputs = {key: state.bound.get(key, 0) for key in reads}
             if self.session.store.revoked_by(inputs, state.bound_ancestry) is not None:
                 found.add(op.op_id)
-        return frozenset(found)
+        return _with_delegated(batch, found)
 
     def _hold_unverified(self, job: _Job, op: TaskRun) -> None:
         """Hold what ``op``, which did not succeed, may have stored as invalid."""
@@ -1720,16 +1773,41 @@ class _Driver:
         else:
             section[site] = dict(previous)
 
-    def _quarantine(self, job: _Job, reason: str) -> None:
+    def _quarantine(
+        self, job: _Job, reason: str, results: Mapping[str, OpResult] | None = None
+    ) -> None:
+        """End ``job``'s batch ambiguous, as the device state is unknown, quarantine its
+        resources, and take back what it stored (``results`` tells how each target that got
+        that far ended)."""
         scheduler, batch = self.scheduler, job.batch
         before = set(scheduler.tracker.quarantined)
+        stored = _stored(job, results or {})
+        prior = self.retractor.prior_values(stored)
         scheduler.complete_batch(batch.batch_id, {}, self.session.now(), ambiguous=True)
-        for op in batch.ops:
+        for op in batch.every_op:
             self.errors[op.op_id] = reason
-            self._hold_unverified(job, op)
             self._restore_record(job, op)
+        self._take_back(job, results or {}, stored, prior)
         self._note_quarantine(tuple(sorted(scheduler.tracker.quarantined - before)), reason)
         self.session.freshness.spoil()
+
+    def _take_back(
+        self,
+        job: _Job,
+        results: Mapping[str, OpResult],
+        stored: Mapping[str, CalibrationWriteResult],
+        prior: Mapping[ParamKey, Prior],
+    ) -> None:
+        """Retract what ``job``'s batch, which ended ambiguous, ``stored`` in the database, and
+        hold as unverified what else it may have written."""
+        void: list[TaskRun] = []
+        for op in job.batch.every_op:
+            if op.sites[0] in stored:
+                void.append(op)
+            else:
+                self._hold_unverified(job, op)
+        if void:
+            self.retractor.retract(job.batch, void, results, stored, prior)
 
     def _abandon(self, jobs: Sequence[_Job], error: BaseException) -> None:
         """End batches whose measurement was interrupted: quarantine their resources, fail
@@ -1750,7 +1828,7 @@ class _Driver:
             job.context.runner.fail_running_tasks(
                 job.task_cls.name,
                 job.task_cls.task_type,
-                [op.sites[0] for op in job.batch.ops],
+                [op.sites[0] for op in job.batch.every_op],
                 failure,
                 job.record,
                 backend=self.session.backend,
@@ -1823,6 +1901,8 @@ class _Driver:
             if succeeded
             else self.errors.get(op.op_id) or scheduler.failure_reason(op.op_id),
             unstored=scheduler.unstored(op.op_id),
+            unmeasured=scheduler.unmeasured(op.op_id),
+            delegated=delegated_result(op, status),
         )
 
 
@@ -1853,6 +1933,21 @@ def _filter_results(
             pending_qids=[d.target for d in decided if d.state == "pending"],
         )
     return records
+
+
+def _stored(job: _Job, results: Mapping[str, OpResult]) -> dict[str, CalibrationWriteResult]:
+    """What the database acknowledged of ``job``'s writes, by target, whatever became of each
+    target's run."""
+    published = {site: written_by(result) for site, result in results.items()}
+    return {
+        **job.writes.applied,
+        **{site: written for site, written in published.items() if written is not None},
+    }
+
+
+def _with_delegated(batch: Batch, op_ids: Collection[str]) -> frozenset[str]:
+    """``op_ids`` of ``batch`` and the delegated ops they measure."""
+    return frozenset(op_ids) | {op.op_id for op in batch.delegated if op.measured_by in op_ids}
 
 
 def _published(op: TaskRun, result: OpResult) -> OpOutcome:

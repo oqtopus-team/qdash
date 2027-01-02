@@ -7,15 +7,12 @@ channels use disjoint modules. Box A, Box B and MIXED MUXes may share a stage.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 import yaml
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.execution.barriers import one_qubit_strategy
 from qdash.workflow.execution.barriers.one_qubit_layout.grouping import (
     build_mux_module_map,
     channel_physical_module,
@@ -27,13 +24,15 @@ from qdash.workflow.execution.barriers.one_qubit_layout.types import (
     BOX_B,
     BOX_MIXED,
     BOX_STANDALONE,
-    OneQubitScheduleResult,
-    OneQubitStageInfo,
 )
-from qdash.workflow.execution.barriers.one_qubit_strategy import OneQubitStageRunner
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from qdash.workflow.execution.barriers.one_qubit_layout.types import (
+        ParallelBatchScheduleResult,
+        ParallelBatchStage,
+    )
 
 _CHANNEL_KEYS = ("read_out", "read_in", "pump")
 
@@ -98,9 +97,15 @@ def _assert_no_shared_module(mux_ids: set[int], wiring: list[dict[str, Any]]) ->
             owners[module_id] = entry["mux"]
 
 
-def _assert_conflict_free(schedule: OneQubitScheduleResult, wiring: list[dict[str, Any]]) -> None:
+def _muxes(stage: ParallelBatchStage) -> set[int]:
+    return {mux_id for chunk in stage.chunks for mux_id in chunk.mux_ids}
+
+
+def _assert_conflict_free(
+    schedule: ParallelBatchScheduleResult, wiring: list[dict[str, Any]]
+) -> None:
     for stage in schedule.stages:
-        _assert_no_shared_module(stage.mux_ids, wiring)
+        _assert_no_shared_module(_muxes(stage), wiring)
 
 
 def _mux_range(mux_ids: range) -> list[str]:
@@ -209,7 +214,7 @@ def test_64qv3_wiring_fits_in_two_conflict_free_stages(tmp_path: Path, num_muxes
     wiring = WIRING_64QV3[:num_muxes]
     qids = _mux_range(range(num_muxes))
 
-    schedule = _scheduler(tmp_path, wiring).generate(qids)
+    schedule = _scheduler(tmp_path, wiring).generate_parallel_batch(qids, 4)
 
     assert len(schedule.stages) == 2
     assert schedule.metadata["num_stages"] == 2
@@ -218,9 +223,11 @@ def test_64qv3_wiring_fits_in_two_conflict_free_stages(tmp_path: Path, num_muxes
 
 
 def test_full_64qv3_wiring_stage_layout(tmp_path: Path) -> None:
-    schedule = _scheduler(tmp_path, WIRING_64QV3).generate_from_mux(list(range(16)))
+    schedule = _scheduler(tmp_path, WIRING_64QV3).generate_parallel_batch_from_mux(
+        list(range(16)), 4
+    )
 
-    assert [(stage.box_type, sorted(stage.mux_ids)) for stage in schedule.stages] == [
+    assert [(stage.box_type, sorted(_muxes(stage))) for stage in schedule.stages] == [
         (BOX_MIXED, [0, 2, 5, 7, 8, 11, 13, 14]),
         (BOX_MIXED, [1, 3, 4, 6, 9, 10, 12, 15]),
     ]
@@ -232,6 +239,8 @@ def test_full_64qv3_wiring_stage_layout(tmp_path: Path) -> None:
         "standalone_count": 0,
         "wired": True,
         "num_stages": 2,
+        "num_chunks": 8,
+        "max_workers": 4,
         "chip_id": None,
     }
 
@@ -242,9 +251,9 @@ def test_box_a_muxes_sharing_a_module_run_in_separate_stages(tmp_path: Path) -> 
         {**_mux(1, "Q73A", "S159A"), "ctrl": ["Q73A-5", "Q73A-6", "Q73A-7", "Q73A-8"]},
     ]
 
-    schedule = _scheduler(tmp_path, wiring).generate(_mux_range(range(2)))
+    schedule = _scheduler(tmp_path, wiring).generate_parallel_batch(_mux_range(range(2)), 4)
 
-    assert [(stage.box_type, stage.mux_ids) for stage in schedule.stages] == [
+    assert [(stage.box_type, _muxes(stage)) for stage in schedule.stages] == [
         (BOX_A, {0}),
         (BOX_A, {1}),
     ]
@@ -253,18 +262,18 @@ def test_box_a_muxes_sharing_a_module_run_in_separate_stages(tmp_path: Path) -> 
 def test_triangle_of_shared_modules_needs_three_stages(tmp_path: Path) -> None:
     wiring = [_mux(0, "X1A", "X2A"), _mux(1, "X2A", "X3A"), _mux(2, "X3A", "X1A")]
 
-    schedule = _scheduler(tmp_path, wiring).generate(_mux_range(range(3)))
+    schedule = _scheduler(tmp_path, wiring).generate_parallel_batch(_mux_range(range(3)), 4)
 
-    assert [stage.mux_ids for stage in schedule.stages] == [{0}, {1}, {2}]
+    assert [_muxes(stage) for stage in schedule.stages] == [{0}, {1}, {2}]
     _assert_conflict_free(schedule, wiring)
 
 
 def test_mux_without_known_modules_runs_alone(tmp_path: Path) -> None:
     wiring = [_mux(0, "Q73A"), _mux(1, "S159A"), {"mux": 2, "ctrl": [""] * 4}]
 
-    schedule = _scheduler(tmp_path, wiring).generate(_mux_range(range(3)))
+    schedule = _scheduler(tmp_path, wiring).generate_parallel_batch(_mux_range(range(3)), 4)
 
-    assert [(stage.box_type, stage.mux_ids) for stage in schedule.stages] == [
+    assert [(stage.box_type, _muxes(stage)) for stage in schedule.stages] == [
         (BOX_A, {0, 1}),
         (BOX_MIXED, {2}),
     ]
@@ -277,29 +286,16 @@ def test_wave_with_a_mux_of_unknown_box_type_is_mixed(tmp_path: Path) -> None:
         {"mux": 1, "ctrl": [f"quel3-02-a01:{port}" for port in range(4)]},
     ]
 
-    schedule = _scheduler(tmp_path, wiring).generate(_mux_range(range(2)))
+    schedule = _scheduler(tmp_path, wiring).generate_parallel_batch(_mux_range(range(2)), 4)
 
-    assert [(stage.box_type, stage.mux_ids) for stage in schedule.stages] == [(BOX_MIXED, {0, 1})]
+    assert [(stage.box_type, _muxes(stage)) for stage in schedule.stages] == [(BOX_MIXED, {0, 1})]
     assert OneQubitScheduler._wave_box_type([0], {0: {BOX_A}}) == BOX_A
     assert OneQubitScheduler._wave_box_type([0, 1], {0: {BOX_B}, 1: {BOX_B}}) == BOX_B
     assert OneQubitScheduler._wave_box_type([0, 1], {0: {BOX_A}, 1: set()}) == BOX_MIXED
     assert OneQubitScheduler._wave_box_type([0, 1], {0: {BOX_A}}) == BOX_MIXED
 
 
-def test_rounds_follow_the_conflict_free_stages(tmp_path: Path) -> None:
-    schedule = _scheduler(tmp_path, WIRING_64QV3).generate_rounds_from_mux(list(range(16)))
-
-    # 2 waves × 4 local slots.
-    assert schedule.total_rounds == 8
-    qid_to_mux = schedule.qid_to_mux
-    for round_ in schedule.rounds:
-        _assert_no_shared_module({qid_to_mux[qid] for qid in round_.parallel_qids}, WIRING_64QV3)
-    assert sorted(qid for r in schedule.rounds for qid in r.parallel_qids) == sorted(
-        _mux_range(range(16))
-    )
-
-
-def test_standalone_qubits_still_run_last_one_at_a_time(tmp_path: Path) -> None:
+def test_standalone_qubits_still_run_last(tmp_path: Path) -> None:
     path = tmp_path / "wiring.yaml"
     path.write_text(yaml.safe_dump({"chip-x": WIRING_64QV3[:2]}))
     mapping = MuxMapping.from_groups(
@@ -308,131 +304,10 @@ def test_standalone_qubits_still_run_last_one_at_a_time(tmp_path: Path) -> None:
     )
     scheduler = OneQubitScheduler(chip_id="chip-x", wiring_config_path=path, mux_mapping=mapping)
 
-    schedule = scheduler.generate(["91", "4", "0", "90"])
-    rounds = scheduler.generate_rounds(["91", "4", "0", "90"], use_checkerboard=False)
+    schedule = scheduler.generate_parallel_batch(["91", "4", "0", "90"], 4)
 
-    assert [
-        (stage.box_type, stage.mux_ids, stage.parallel_groups) for stage in schedule.stages
-    ] == [
-        (BOX_MIXED, {0}, [["0"]]),
-        (BOX_A, {1}, [["4"]]),
-        (BOX_STANDALONE, set(), [["90", "91"]]),
+    assert [(stage.box_type, _muxes(stage), stage.qids) for stage in schedule.stages] == [
+        (BOX_MIXED, {0}, ["0"]),
+        (BOX_A, {1}, ["4"]),
+        (BOX_STANDALONE, set(), ["90", "91"]),
     ]
-    assert [(r.box_type, r.parallel_qids) for r in rounds.rounds] == [
-        (BOX_MIXED, ["0"]),
-        (BOX_A, ["4"]),
-        (BOX_STANDALONE, ["90"]),
-        (BOX_STANDALONE, ["91"]),
-    ]
-
-
-# ------------------------------------------------------------------ execution
-
-
-def _record_runs(calls: list[list[list[str]]]) -> Any:
-    def run_mux_calibrations_parallel(
-        *, mux_groups: list[list[str]], plan: Any, worker: Any, open_session: Any
-    ) -> dict[str, Any]:
-        calls.append(mux_groups)
-        return {qid: {"status": "success"} for group in mux_groups for qid in group}
-
-    return run_mux_calibrations_parallel
-
-
-def _plan() -> StepCalls:
-    return StepCalls(step_id="step", calls=normalize_calls([TaskCall(name="CheckRabi")]))
-
-
-def _session() -> Any:
-    return SimpleNamespace(worker_session_opener=None)
-
-
-def _wave_wiring() -> list[dict[str, Any]]:
-    """Stages MIXED {0, 2}, A {1}: MUX 0 (R21B + Q73A) conflicts with MUX 1 (Q73A)."""
-    return [_mux(0, "R21B", "Q73A"), _mux(1, "Q73A"), _mux(2, "S159A", "R20B")]
-
-
-def test_stage_runner_keeps_schedule_order_across_box_types(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    calls: list[list[list[str]]] = []
-    monkeypatch.setattr(
-        "qdash.workflow.execution.barriers.one_qubit_strategy.run_mux_calibrations_parallel",
-        _record_runs(calls),
-    )
-    # A box type may label non-adjacent waves; the runner must not regroup them.
-    schedule = OneQubitScheduleResult(
-        stages=[
-            OneQubitStageInfo(box_type=box_type, qids=qids, parallel_groups=[qids])
-            for box_type, qids in [(BOX_MIXED, ["0"]), (BOX_A, ["4"]), (BOX_MIXED, ["8"])]
-        ],
-        metadata={},
-        mux_box_map={},
-        qid_to_mux={},
-    )
-    runner = OneQubitStageRunner(_session())
-    worker: Any = object()
-
-    result = runner.execute_parallel_by_mux_schedule(schedule, plan=_plan(), worker=worker)
-
-    assert calls == [[["0"]], [["4"]], [["8"]]]
-    assert result == {
-        "Box_MIXED": {"0": {"status": "success"}, "8": {"status": "success"}},
-        "Box_A": {"4": {"status": "success"}},
-    }
-
-
-def test_stage_runner_runs_generated_waves_conflict_free(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls: list[list[list[str]]] = []
-    monkeypatch.setattr(
-        "qdash.workflow.execution.barriers.one_qubit_strategy.run_mux_calibrations_parallel",
-        _record_runs(calls),
-    )
-    schedule = _scheduler(tmp_path, WIRING_64QV3).generate(_mux_range(range(16)))
-    runner = OneQubitStageRunner(_session())
-    worker: Any = object()
-
-    result = runner.execute_parallel_by_mux_schedule(schedule, plan=_plan(), worker=worker)
-
-    assert calls == [stage.parallel_groups for stage in schedule.stages]
-    for groups in calls:
-        _assert_no_shared_module({schedule.qid_to_mux[g[0]] for g in groups}, WIRING_64QV3)
-    assert len(result["Box_MIXED"]) == 64
-
-
-def test_parallel_by_mux_strategy_runs_conflict_free_stages_in_order(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    calls: list[list[list[str]]] = []
-    monkeypatch.setattr(
-        "qdash.workflow.execution.barriers.one_qubit_strategy.run_mux_calibrations_parallel",
-        _record_runs(calls),
-    )
-    scheduler = _scheduler(tmp_path, _wave_wiring())
-    monkeypatch.setattr(
-        one_qubit_strategy.OneQubitParallelByMuxStrategy,
-        "_scheduler",
-        lambda self, session: scheduler,
-    )
-    recorded: list[tuple[str, Any]] = []
-    session: Any = SimpleNamespace(
-        worker_spec=lambda: "worker",
-        worker_session_opener=None,
-        record_stage_result=lambda key, value: recorded.append((key, value)),
-    )
-    config = one_qubit_strategy.OneQubitConfig(
-        mux_ids=[0, 1, 2], exclude_qids=["2", "3"], plan=_plan()
-    )
-
-    result = one_qubit_strategy.OneQubitParallelByMuxStrategy().execute(session, config)
-
-    assert calls == [[["0", "1"], ["8", "9", "10", "11"]], [["4", "5", "6", "7"]]]
-    for groups in calls:
-        _assert_no_shared_module(
-            {scheduler.mux_mapping.mux_of(group[0]) for group in groups}, _wave_wiring()
-        )
-    assert list(result) == ["Box_MIXED", "Box_A"]
-    assert sorted(result["Box_MIXED"], key=int) == ["0", "1", "8", "9", "10", "11"]
-    assert recorded == [("1q_parallel_by_mux", result)]

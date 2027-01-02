@@ -23,6 +23,7 @@ from qdash.workflow.execution.task.errors import ends_batch, is_persistence_fail
 from qdash.workflow.execution.task.inputs.parameter_resolver import TaskParameterResolver
 from qdash.workflow.execution.task.types import (
     PostprocessValidationError,
+    TaskExecutionResult,
     TaskPersistenceError,
     truncate_stack_trace,
 )
@@ -53,7 +54,17 @@ class ResultApplier(Protocol):
         postprocess_result: "PostProcessResult",
         qid: str,
         execution_record: "ExecutionRecord | None",
+        *,
+        result: TaskExecutionResult | None = None,
     ) -> dict[str, Any]: ...
+
+
+def _mark_failed(result: TaskExecutionResult, error: BaseException) -> None:
+    """Fail a member's result; ``calibration_write`` still says what it wrote."""
+    result.success = False
+    result.published = False
+    result.output_parameters = {}
+    result.message = str(error)
 
 
 class MuxDistributor:
@@ -151,6 +162,7 @@ class MuxDistributor:
         *,
         apply: ResultApplier,
         members: "Collection[str] | None" = None,
+        results: dict[str, TaskExecutionResult] | None = None,
     ) -> None:
         """Distribute MUX task results to other qubits in the MUX.
 
@@ -179,6 +191,9 @@ class MuxDistributor:
         members : Collection[str] | None
             The MUX members that may receive the result; ``None`` fans out to every
             member. Members outside the representative's MUX are ignored.
+        results : dict[str, TaskExecutionResult] | None
+            Receives each member's own result, failed ones included, also when this
+            raises: what a member wrote is known whatever happened to the others.
         """
         # Members come from the execution's pinned mapping, so a topology edited
         # or repaired during the run cannot redirect results; an explicit mapping
@@ -208,18 +223,25 @@ class MuxDistributor:
                 continue
             if allowed is not None and target_qid not in allowed:
                 continue
+            result = TaskExecutionResult(
+                task_name=task.get_name(), task_type=task.get_task_type(), qid=target_qid
+            )
+            if results is not None:
+                results[target_qid] = result
             try:
                 self._distribute_to_qid(
                     task,
                     backend,
                     execution_record,
                     run_result,
-                    target_qid,
+                    result,
                     apply=apply,
                     invocation=representative.invocation,
                     run_parameters=representative.run_parameters,
                 )
             except Exception as error:
+                # What could not be recorded is no success, even if it was written.
+                _mark_failed(result, error)
                 recording_errors.append(error)
         if recording_errors:
             raise next(
@@ -235,7 +257,7 @@ class MuxDistributor:
         backend: "BaseBackend",
         execution_record: "ExecutionRecord",
         run_result: "RunResult",
-        target_qid: str,
+        result: TaskExecutionResult,
         *,
         apply: ResultApplier,
         invocation: "TaskInvocation | None",
@@ -257,8 +279,8 @@ class MuxDistributor:
             The execution record
         run_result : RunResult
             The run result from the representative qubit's execution
-        target_qid : str
-            The qubit ID to distribute results to
+        result : TaskExecutionResult
+            The member's own result (of the qid it names), filled with its outcome.
         apply : ResultApplier
             Validates, persists and saves the member's postprocess result.
         invocation : TaskInvocation | None
@@ -269,6 +291,7 @@ class MuxDistributor:
         """
         task_name = task.get_name()
         task_type = task.get_task_type()
+        target_qid = result.qid
         logger.debug("Processing MUX result for qid=%s (task=%s)", target_qid, task_name)
 
         try:
@@ -286,11 +309,16 @@ class MuxDistributor:
             postprocess_result = task.postprocess(backend, target_qid, run_result)
             if postprocess_result:
                 # Each member is judged on its own R², not the representative's.
-                apply(task, backend, postprocess_result, target_qid, execution_record)
+                result.output_parameters = apply(
+                    task, backend, postprocess_result, target_qid, execution_record, result=result
+                )
 
-            self._state.update_task_status_to_completed(
-                task_name, f"{task_name} completed (MUX distribution)", task_type, target_qid
-            )
+            message = f"{task_name} completed (MUX distribution)"
+            self._state.update_task_status_to_completed(task_name, message, task_type, target_qid)
+            written = result.calibration_write
+            result.success, result.message = True, message
+            result.task_id = distributed.task_id
+            result.published = written is not None and written.applied
             self._notify(task_name, task_type, target_qid, None)
 
         except PostprocessValidationError as e:
@@ -301,6 +329,7 @@ class MuxDistributor:
                     task_name,
                     e,
                 )
+                _mark_failed(result, e)
                 self._record_failure(task_name, task_type, target_qid, e)
             finally:
                 self._finish(task_name, task_type, target_qid, execution_record)
@@ -313,6 +342,7 @@ class MuxDistributor:
                     e,
                     exc_info=True,
                 )
+                _mark_failed(result, e)
                 self._record_failure(task_name, task_type, target_qid, e)
             finally:
                 self._finish(task_name, task_type, target_qid, execution_record)
@@ -329,6 +359,7 @@ class MuxDistributor:
             # above. Roll back any committed outputs and fail the qid so the parent
             # finalization does not merge an unsaved result into the execution.
             # Cleanup errors are only logged so they never mask the cancellation.
+            _mark_failed(result, e)
             try:
                 self._record_failure(task_name, task_type, target_qid, e)
             except Exception:

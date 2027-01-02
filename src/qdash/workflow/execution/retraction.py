@@ -4,12 +4,14 @@ A batch writes the calibration database, provenance, and the backend's parameter
 runs, before the scheduler accepted its results. :class:`Retractor` settles the difference once
 it did:
 
-- The result of an op whose input was invalidated meanwhile is retracted: the database,
-  provenance and the files get back what they held, or lose the value when what they held cannot
-  be used either.
+- A value the database acknowledged is retracted when an input of its op was invalidated
+  meanwhile, when the device state is unknown, or when the scheduler's store refused it: the
+  database, provenance and the files get back what they held, or lose the value when what they
+  held cannot be used either. No other session, now or later, takes it for calibrated.
 - The calibration notes of the results the driver reports are published, and those of a value
   that is gone are cleared.
-- What an op that did not succeed may have written is held invalid, never taken for verified.
+- What else an op that did not succeed may have written is held invalid by this session, never
+  taken for verified.
 """
 
 from __future__ import annotations
@@ -61,7 +63,9 @@ class Prior:
     ancestry: Mapping[ParamKey, int]
 
     def recommit(self, store: ParamStore, key: ParamKey) -> None:
-        """Make it current again, no longer usable than it was."""
+        """Make it current again, if it is not, no longer usable than it was."""
+        if store.current(key) is self.record:
+            return
         since, until = self.record.valid_from, self.record.expires_at
         store.commit(
             key,
@@ -74,7 +78,7 @@ class Prior:
 
 @dataclass
 class _Retraction:
-    """What became of each value a revoked op published, by parameter."""
+    """What became of each value a retracted op stored, by parameter."""
 
     restored: dict[str, Any] = field(default_factory=dict)
     """Taken back, and what was there before can be used: the backend's files get it back."""
@@ -106,16 +110,15 @@ class Retractor:
         self.record = record
         self.errors = errors
 
-    def prior_values(self, batch: Batch, results: Mapping[str, OpResult]) -> dict[ParamKey, Prior]:
-        """What the session holds for each parameter ``batch`` stored, by key: read before
-        its completion replaces them, as :meth:`retract` needs a revoked op's."""
+    def prior_values(self, stored: Mapping[str, CalibrationWriteResult]) -> dict[ParamKey, Prior]:
+        """What the session holds for each parameter a batch ``stored``, by key: read before
+        its completion replaces them, as :meth:`retract` needs those of the ops it retracts."""
         store = self.session.store
         return {
             key: Prior(record, store.ancestry(key))
-            for op in batch.ops
-            if (written := written_by(results.get(op.sites[0]))) is not None
+            for site, written in stored.items()
             for name in written.updated_values
-            if (record := store.current(key := (op.sites[0], name))) is not None
+            if (record := store.current(key := (site, name))) is not None
         }
 
     def publish_notes(
@@ -128,7 +131,7 @@ class Retractor:
         session, record = self.session, self.record
         notes = {
             op.op_id: note
-            for op in batch.ops
+            for op in batch.every_op
             if op.op_id not in withheld and (note := noted.get(op.sites[0], {}))
         }
         if not notes:
@@ -171,12 +174,14 @@ class Retractor:
     def retract(
         self,
         batch: Batch,
-        revoked: Sequence[TaskRun],
+        void: Sequence[TaskRun],
         results: Mapping[str, OpResult],
+        stored: Mapping[str, CalibrationWriteResult],
         prior: Mapping[ParamKey, Prior],
     ) -> None:
-        """Retract the ``revoked`` ops of ``batch``, whose values replaced the ``prior`` ones,
-        and keep in the backend's parameter files what its other ops published.
+        """Retract the ``void`` ops of ``batch``, whose values (``stored``, by target) replaced
+        the ``prior`` ones, and keep in the backend's parameter files what its other ops
+        published. One without a result in ``results`` raised after its value was stored.
 
         Targets may share a field, such as a MUX setting. Only the first to export a value
         records its undo, so undoing that one also undoes the others: their stored values are
@@ -189,11 +194,17 @@ class Retractor:
             problem = error_diagnostic(error)
         retractions: dict[str, _Retraction] = {}
         files: dict[str, dict[str, frozenset[str | int]]] = {}
-        undos = [results[op.sites[0]].native_export_undo for op in revoked]
+        undos = [
+            None if (result := results.get(op.sites[0])) is None else result.native_export_undo
+            for op in void
+        ]
         # The last export first: each undo then finds what its own export left.
-        for index, op in reversed(list(enumerate(revoked))):
+        for index, op in reversed(list(enumerate(void))):
             undo = undos[index]
-            retracted = retractions[op.op_id] = self._retract_op(op, results[op.sites[0]], prior)
+            result = results.get(op.sites[0])
+            retracted = retractions[op.op_id] = self._retract_op(
+                op, stored[op.sites[0]], result.task_id if result is not None else "", prior
+            )
             self._clear_note(op, retracted.cleared)
             files[op.op_id] = {}
             if undo is None or not (retracted.restored or retracted.cleared):
@@ -213,17 +224,21 @@ class Retractor:
                     "Backend parameter files of %s were not restored: %s", op.op_id, left
                 )
                 self.errors[op.op_id] += f"; backend parameter files not restored: {left}"
-        for op in revoked:
-            site, cleared = op.sites[0], retractions[op.op_id].cleared
-            written = written_by(results[site])
+        for op in void:
+            site, retracted = op.sites[0], retractions[op.op_id]
+            previous = stored[site].previous_values
             # The same value as before has no undo; another one is of a target sharing the field.
-            void = written is not None and [
+            held = [
                 name
-                for name in still_held(updater, site, cleared)
-                if still_held(updater, site, {name: written.previous_values[name]})
+                for name in still_held(updater, site, retracted.cleared)
+                if still_held(updater, site, {name: previous[name]})
             ]
-            if void:
-                message = f"backend parameter files still hold a void value of {', '.join(void)}"
+            if site not in results:
+                # Its run never reported what it exported, so nothing could undo that either.
+                left = {**retracted.restored, **retracted.cleared}
+                held += [name for name in still_held(updater, site, left) if name not in held]
+            if held:
+                message = f"backend parameter files still hold a void value of {', '.join(held)}"
                 logger.warning("%s: %s", op.op_id, message)
                 self.errors[op.op_id] += f"; {message}"
         if any(files.values()):
@@ -245,10 +260,10 @@ class Retractor:
         cleared = [op_id for op_id, found in retractions.items() if found.cleared]
         exports: list[tuple[TaskRun, Mapping[str, Any], Collection[str]]] = [
             (op, retractions[op.op_id].restored, cleared)
-            for op in batch.ops
+            for op in batch.every_op
             if op.op_id in retractions
         ]
-        for op in batch.ops:
+        for op in batch.every_op:
             if op.op_id in retractions:
                 exports.append((op, retractions[op.op_id].superseded, files))
             elif self.scheduler.status(op.op_id) == "succeeded":
@@ -293,23 +308,27 @@ class Retractor:
                     )
 
     def _retract_op(
-        self, op: TaskRun, result: OpResult, prior: Mapping[ParamKey, Prior]
+        self,
+        op: TaskRun,
+        written: CalibrationWriteResult,
+        task_id: str,
+        prior: Mapping[ParamKey, Prior],
     ) -> _Retraction:
-        """Take back what ``op`` published from an input invalidated meanwhile, so that no other
-        session takes it for calibrated.
+        """Take back what ``op`` stored (``written``, by the run ``task_id``) and may not stand,
+        so that no other session takes it for calibrated.
 
         Each parameter gets the value it had before, exactly, when that one can still be used;
         otherwise it is removed, and this session holds it invalid until a new value is stored.
         Either happens only while the database still holds what ``op`` stored, at that revision:
         a newer write is never touched, be it of the same value, and the next read takes it as
-        any other. Provenance follows each value taken back.
+        any other. Provenance follows each value taken back. What stays in the database, or had
+        nothing to give way to, this session holds invalid.
 
         Until then, another session may still read what ``op`` stored: its writes and their
         retraction are not one transaction."""
-        written, session, site = written_by(result), self.session, op.sites[0]
+        session, site, by = self.session, op.sites[0], _unverified(op)
+        revoked = self.scheduler.revoked(op.op_id)
         retraction = _Retraction()
-        if written is None:
-            return retraction
         kind = "coupling" if TargetId(site).kind == "coupling" else "qubit"
         target = CalibrationTarget(session.project_id, session.chip_id, site, kind)
         for name, value in sorted(written.updated_values.items()):
@@ -343,16 +362,23 @@ class Retractor:
             except Exception:
                 logger.exception("The void %s of %s was not taken back", name, op.op_id)
                 retraction.failed[name] = value
+                if not revoked:
+                    session.hold_unverified(key, value, revision or 0, by=by)
                 continue
             if not undone.applied:
                 retraction.superseded[name] = value
+                if not revoked:
+                    session.hold_unverified(key, value, revision or 0, by=by)
                 continue
             # A value the database never held, set by hand in the files, is not distrusted.
             in_files = restore or name not in written.previous_values
             (retraction.restored if in_files else retraction.cleared)[name] = value
-            self._withdraw_provenance(site, name, value, result, restore_previous=restore)
+            self._withdraw_provenance(site, name, value, task_id, restore_previous=restore)
             if not restore:
                 session.last_revisions[key] = (False, 0)
+                if not revoked:
+                    # The store never took the void value, so it holds what that one replaced.
+                    session.store.invalidate(key, by=by, create_if_missing=True)
                 continue
             session.note_own_write(key, undone.revisions.get(name, 0))
             if before is not None:
@@ -365,7 +391,7 @@ class Retractor:
         return retraction
 
     def _withdraw_provenance(
-        self, site: str, name: str, value: Any, result: OpResult, *, restore_previous: bool
+        self, site: str, name: str, value: Any, task_id: str, *, restore_previous: bool
     ) -> None:
         """Withdraw the version recorded for ``value``, which the database no longer holds."""
         session = self.session
@@ -379,12 +405,12 @@ class Retractor:
             # A coupling's output may be recorded on one of its qubits.
             qid=resolve_qid(site, fields.get("qid_role") or ""),
             execution_id=fields.get("execution_id") or self.record.execution_id,
-            task_id=fields.get("task_id") or result.task_id,
+            task_id=fields.get("task_id") or task_id,
             restore_previous=restore_previous,
         )
 
     def hold_unverified(self, op: TaskRun, writes: Writes) -> None:
-        """Hold what ``op``'s write stored, as invalid, since the op did not succeed: an
+        """Hold what the write of ``op``, which failed, stored, as invalid: an
         acknowledged write at the revisions it reported; an unacknowledged one is suspected
         and read back now (or by the next read, if this one fails)."""
         session, site = self.session, op.sites[0]

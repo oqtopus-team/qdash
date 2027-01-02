@@ -186,10 +186,9 @@ def test_bringupv3_documents_its_status_and_worker_values() -> None:
 
 def test_bringupv3_batch_step_runs_resonator_tasks_per_mux_and_qubit_tasks_per_qubit() -> None:
     from types import SimpleNamespace
-    from unittest.mock import MagicMock
 
     from qdash.datamodel.task_call import StepCalls, normalize_calls
-    from qdash.workflow.execution.barriers.mux_execution import cross_mux_batch_call_ids
+    from qdash.workflow.execution.barriers.mux_execution import mux_level_call_ids
 
     plan = StepCalls(
         step_id="bringup_batch",
@@ -197,10 +196,10 @@ def test_bringupv3_batch_step_runs_resonator_tasks_per_mux_and_qubit_tasks_per_q
     )
     session: Any = SimpleNamespace(backend_name="qubex", task_parameters={})
 
-    mux_level, qubit_level = cross_mux_batch_call_ids(session, plan, MagicMock())
+    mux_level = mux_level_call_ids(session, plan)
 
     assert mux_level == {"CheckResonatorSpectroscopy", "CheckResonatorQubitMapping"}
-    assert qubit_level == {
+    assert {call.resolved_call_id for call in plan.calls} - mux_level == {
         "CheckQubitSpectroscopy",
         "CheckControlAmplitude",
         "CheckAdaptiveChevron",

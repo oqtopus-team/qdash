@@ -360,6 +360,12 @@ class TaskRun:
     common (no two qubits of one MUX, say)."""
     gate_ids: tuple[str, ...] = field(default=(), kw_only=True)
     """The ``ConditionGate.gate_id`` of every gate that must be eligible for the op to run."""
+    measured_by: str | None = field(default=None, kw_only=True)
+    """The op whose hardware call measures this op's target too, for work done once for a
+    group of targets (a MUX-level task on its MUX's representative). Such a delegated op
+    never starts a call of its own: it is the target's share of that call, with its own
+    dependencies, gates, writes and outcome. An ID that is not in the plan means nothing
+    measures the target here: the op then ends with no result, which is not a failure."""
     qubits: tuple[str, ...] = field(init=False, repr=False, hash=False, compare=False)
     """Distinct qubits of every site, in order (derived from ``sites``)."""
     run_key: str = field(init=False, repr=False)
@@ -374,6 +380,8 @@ class TaskRun:
             raise ValueError(
                 f"barrier {self.op_id!r} orders every target, so no gate applies to it"
             )
+        if self.measured_by is not None and (self.is_barrier or self.measured_by == self.op_id):
+            raise ValueError(f"op {self.op_id!r} cannot be measured by {self.measured_by!r}")
         check_ttl(self.validity_ttl_s, f"op {self.op_id!r}")
         if isinstance(self.priority, bool) or not isinstance(self.priority, int):
             raise TypeError(f"op {self.op_id!r}: priority must be an int, got {self.priority!r}")
@@ -461,16 +469,38 @@ class TaskRun:
             **({"max_batch_size": self.max_batch_size} if self.max_batch_size is not None else {}),
             **({"disjoint_resources": True} if self.disjoint_resources else {}),
             **({"gate_ids": list(self.gate_ids)} if self.gate_ids else {}),
+            **({"measured_by": self.measured_by} if self.measured_by is not None else {}),
         }
 
 
 @dataclass(frozen=True, slots=True)
 class Batch:
-    """One or more ops fused into a single backend hardware call."""
+    """One or more ops fused into a single backend hardware call.
+
+    ``delegated`` are the ops of the targets the call measures besides those of ``ops`` (see
+    ``TaskRun.measured_by``). The scheduler fills them in as it admits the batch.
+    """
 
     batch_id: str
     ops: tuple[TaskRun, ...]
     mode: str = "default"
+    delegated: tuple[TaskRun, ...] = ()
+
+    @property
+    def every_op(self) -> tuple[TaskRun, ...]:
+        """Every op the call ends: ``ops``, then the ``delegated`` ones."""
+        return self.ops + self.delegated
+
+    @property
+    def fan_out(self) -> dict[str, tuple[str, ...]]:
+        """The sites each op of ``ops`` measures for besides its own, by its site; an op that
+        measures for none is left out."""
+        found: dict[str, tuple[str, ...]] = {}
+        for op in self.ops:
+            sites = tuple(d.sites[0] for d in self.delegated if d.measured_by == op.op_id)
+            if sites:
+                found[op.sites[0]] = sites
+        return found
 
     @property
     def op_ids(self) -> tuple[str, ...]:

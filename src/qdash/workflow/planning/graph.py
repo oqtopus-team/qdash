@@ -13,7 +13,8 @@ op, so a qubit finished with step 1 starts step 2 while others still run step 1:
   ended; at the edge of a segment, which orders as much, it adds nothing.
 
 A step that reconfigures the hardware (a ConfigureAll), plans later targets (CR scheduling),
-or runs its targets in a hardware mode the scheduler does not schedule, becomes a
+or runs its targets in a hardware mode the scheduler does not schedule
+(``HARDWARE_BATCH_MODES``), becomes a
 :class:`BarrierSegment` that every segment before it must finish and every one after it must
 wait for; it is run by the existing step runtime, not by the scheduler.
 
@@ -28,6 +29,11 @@ its plan: round after round, isolated from the steps around it. A step that caps
 concurrency (an automatic two-qubit step does, at least by the default cap) stays in the
 plan of the steps around it, so it waits only for the data it reads and skips what a failed
 input holds back; its segment carries the cap, which the scheduler holds over every batch.
+
+A MUX-level task runs once per MUX, on its representative (local slot 0), for the other
+targets of the MUX: each of these keeps an op of its own for the call, which the
+representative's op measures. Which qubit represents which comes from
+``PlanningContext.mux_representatives``.
 
 A step's targets may come from a :class:`~qdash.plugin_sdk.TargetPlanner`: its plan's
 ``ordering_groups`` become rounds, and its ``priorities`` and ``batch_hints`` only order
@@ -241,6 +247,7 @@ def lower_logical_graph(
     step_two_qubit: Mapping[str, bool] | None = None,
     step_execution: Mapping[str, StepExecution] | None = None,
     candidate_qids: Collection[str] | None = None,
+    mux_representatives: Mapping[str, str] | None = None,
 ) -> tuple[ExecutionSegment, ...]:
     """Lower ``graph`` into execution segments, in step order.
 
@@ -254,6 +261,8 @@ def lower_logical_graph(
     couplings when ``step_two_qubit`` says so, else when it is a TwoQubit step, else when
     its targets are couplings. ``step_execution`` fixes how a step runs its targets (see
     :class:`StepExecution`); a capped step shares its segment, which carries its cap.
+    ``mux_representatives`` give each multiplexed qubit's MUX representative, which a step
+    with a MUX-level task needs.
 
     A calibration step's calls must be the ones the graph declares for it, task names and
     call ids in order; a QDash call without ``on_failure`` takes the step's
@@ -357,6 +366,7 @@ def lower_logical_graph(
             priorities=plan.priorities if plan is not None else None,
             batch_hints=plan.batch_hints if plan is not None else None,
             batch=execution.batch,
+            representatives=mux_representatives,
         )
 
     def unfinished() -> bool:
@@ -520,23 +530,30 @@ def _check_rounds(
             raise ValueError(f"step {node.key!r}: targets {unnamed} are in no round")
 
 
-def _runs_on_hardware_mode(
-    step: CalibrationSpecStep, task_registry: Mapping[str, type[BaseTask]]
-) -> bool:
+def _runs_on_hardware_mode(step: CalibrationSpecStep) -> bool:
     """Whether ``step`` batches the hardware itself and so stays with the step runtime."""
-    if not isinstance(step, BringUpStep | OneQubitStep):
-        return False
-    mux_level = isinstance(step, BringUpStep) and any(
-        (task_cls := task_registry.get(call.name)) is not None and task_cls.is_mux_level
-        for call in spec_step_calls(step)
+    return (
+        isinstance(step, BringUpStep | OneQubitStep) and step.execution_mode in HARDWARE_BATCH_MODES
     )
-    return step.execution_mode in HARDWARE_BATCH_MODES or mux_level
+
+
+def _by_mux(
+    targets: Sequence[str], representatives: Mapping[str, str]
+) -> tuple[tuple[str, ...], ...]:
+    """``targets`` by MUX, each MUX's representative first, and a target without one alone."""
+    groups: dict[str, list[str]] = {}
+    for target in targets:
+        groups.setdefault(representatives.get(target, target), []).append(target)
+    return tuple(
+        tuple(sorted(members, key=lambda qid: qid != representative))
+        for representative, members in groups.items()
+    )
 
 
 def _step_execution(
     step: CalibrationSpecStep,
     targets: Sequence[str],
-    task_registry: Mapping[str, type[BaseTask]],
+    representatives: Mapping[str, str],
     plan: TargetPlan | None = None,
 ) -> StepExecution:
     """How ``step`` runs ``targets``, from its execution mode, rounds, cap, batching and
@@ -544,26 +561,30 @@ def _step_execution(
 
     ``auto``, ``parallel_by_round``, ``parallel_by_mux`` and ``automatic`` leave the order
     to the scheduler, under the device's claims. ``sequential`` runs one target at a time, in order
-    (the plan's selection, when there is one), and ``manual`` the step's rounds.
+    (the plan's selection, when there is one), and ``manual`` the step's rounds. With
+    ``representatives`` (those of a step with a MUX-level task, else empty), ``sequential``
+    runs one MUX after another, each in a round of its own that starts one op at a time: a
+    MUX-level call measures the whole MUX, so rounds may not part it.
     ``simultaneous_spectroscopy`` and ``parallel_batch`` (which ``max_parallel_workers``
-    belongs to), and a bring-up with a MUX-level task, batch the hardware themselves and
-    stay with the step runtime. ``max_parallel_ops`` caps a step's concurrency; an
-    automatic two-qubit step without one runs at most ``DEFAULT_MAX_PARALLEL_OPS`` pairs at
-    once, as V1 grouped them, whether the spec leaves it unset or writes the default.
+    belongs to) batch the hardware themselves and stay with the step runtime.
+    ``max_parallel_ops`` caps a step's concurrency; an automatic two-qubit step without one
+    runs at most ``DEFAULT_MAX_PARALLEL_OPS`` pairs at once, as V1 grouped them, whether the
+    spec leaves it unset or writes the default.
     """
     batch = step.batch if isinstance(step, BringUpStep | OneQubitStep | TwoQubitStep) else None
-    if _runs_on_hardware_mode(step, task_registry):
+    if _runs_on_hardware_mode(step):
         return StepExecution(hardware_mode=True)
     if isinstance(step, BringUpStep | OneQubitStep):
         cap = step.max_parallel_ops
         if step.execution_mode == "sequential":
+            rounds = _by_mux(targets if plan is None else plan.selected_targets, representatives)
+            if representatives:
+                cap = 1
             if plan is not None:
                 return StepExecution(
-                    target_plan=_one_at_a_time(plan), max_concurrency=cap, batch=batch
+                    target_plan=_in_order(plan, rounds), max_concurrency=cap, batch=batch
                 )
-            return StepExecution(
-                rounds=tuple((target,) for target in targets), max_concurrency=cap, batch=batch
-            )
+            return StepExecution(rounds=rounds, max_concurrency=cap, batch=batch)
         if step.execution_mode != "manual":
             return StepExecution(max_concurrency=cap, target_plan=plan, batch=batch)
     manual = step_manual_rounds(step)
@@ -590,13 +611,13 @@ def _step_execution(
     return StepExecution(rounds=couplings, batch=batch)
 
 
-def _one_at_a_time(plan: TargetPlan) -> TargetPlan:
-    """``plan`` with each selected target in an ordering group of its own, in order."""
+def _in_order(plan: TargetPlan, rounds: tuple[tuple[str, ...], ...]) -> TargetPlan:
+    """``plan`` with its selected targets in ``rounds``, which alone order them: a priority
+    would reorder the targets of a round."""
     return TargetPlan(
-        selected_targets=plan.selected_targets,
+        selected_targets=tuple(target for round_ in rounds for target in round_),
         excluded=plan.excluded,
-        priorities=plan.priorities,
-        ordering_groups=tuple((target,) for target in plan.selected_targets) or None,
+        ordering_groups=rounds or None,
         batch_hints=plan.batch_hints,
         metadata=plan.metadata,
     )
@@ -648,7 +669,9 @@ class PlanningContext:
     left, so no step runs any target. ``calibration_state`` is the current parameters by
     target, as a planner reads them. ``backend`` (a class, an instance or a backend name) gives the default planner of
     a step that names none; ``planners`` are planner instances by name, which win over the
-    registry (a test's, or a deployment's own).
+    registry (a test's, or a deployment's own). ``mux_representatives`` give each multiplexed
+    qubit the representative of its MUX (``MuxMapping.representatives_of``), which runs the
+    MUX-level tasks.
     """
 
     chip_id: str
@@ -660,6 +683,7 @@ class PlanningContext:
     backend_capabilities: frozenset[str] = frozenset()
     backend: type[BaseBackend] | BaseBackend | str | None = None
     planners: Mapping[str, TargetPlanner] = field(default_factory=dict)
+    mux_representatives: Mapping[str, str] = field(default_factory=dict)
 
 
 _PLAN_KINDS: Mapping[str, Literal["one_qubit", "two_qubit", "bringup"]] = {
@@ -712,12 +736,12 @@ def _planner(
 
 
 def _plannable(
-    step: CalibrationSpecStep, task_registry: Mapping[str, type[BaseTask]]
+    step: CalibrationSpecStep,
 ) -> TypeIs[BringUpStep | OneQubitStep | TwoQubitStep]:
     """Whether the scheduler plans ``step``'s targets: a calibration step it runs, not in manual rounds."""
     if not isinstance(step, BringUpStep | OneQubitStep | TwoQubitStep):
         return False
-    return not _runs_on_hardware_mode(step, task_registry) and step.execution_mode != "manual"
+    return not _runs_on_hardware_mode(step) and step.execution_mode != "manual"
 
 
 def resolve_logical_graph(
@@ -749,7 +773,6 @@ def plan_spec_targets(
     *,
     planning: PlanningContext,
     step_targets: Mapping[str, Sequence[str]] | None = None,
-    task_registry: Mapping[str, type[BaseTask]] | None = None,
     fixed: Mapping[str, TargetPlan] | None = None,
     assigned: Mapping[str, TargetPlan] | None = None,
     graph: LogicalWorkflowGraph | None = None,
@@ -775,7 +798,6 @@ def plan_spec_targets(
         TargetPlannerRegistrationError: A step names a planner that does not plan its kind.
     """
     given = step_targets or {}
-    registry = task_registry or {}
     kept = dict(fixed or {})
     plans: dict[str, TargetPlan] = {}
     # Copied once for all the requests: only the first step that asks a planner pays for it.
@@ -784,7 +806,7 @@ def plan_spec_targets(
     for node, step in zip(resolved_graph.nodes, spec.steps, strict=True):
         if node.kind != "calibration" or _barrier_reason(node) is not None:
             continue
-        if not _plannable(step, registry):
+        if not _plannable(step):
             continue
         if node.key in kept:
             plans[node.key] = kept[node.key]
@@ -938,16 +960,13 @@ def preview_spec_target_plans(
     *,
     planning: PlanningContext,
     step_targets: Mapping[str, Sequence[str]] | None = None,
-    task_registry: Mapping[str, type[BaseTask]] | None = None,
 ) -> dict[str, TargetPlan]:
     """The target plan each scheduled step would run with, by step key, before anything
     runs: what :func:`plan_spec_targets` makes, with no side effect. A step after a filter
     is previewed on the candidates of ``planning``: in the filter's segment its gates leave
     out the targets the filter drops, and a later segment is planned again once the filter
     ran (see :func:`~qdash.workflow.execution.segment_runner.run_spec`)."""
-    return plan_spec_targets(
-        spec, planning=planning, step_targets=step_targets, task_registry=task_registry
-    )
+    return plan_spec_targets(spec, planning=planning, step_targets=step_targets)
 
 
 def _reused_plan(
@@ -1093,7 +1112,6 @@ def lower_calibration_spec(
             spec,
             planning=planning,
             step_targets=step_targets,
-            task_registry=task_registry,
             graph=resolved_graph,
         )
     planned = plans or {}
@@ -1113,8 +1131,17 @@ def lower_calibration_spec(
                 f"step {node.key!r} names a scheduler or targets_from, which needs a "
                 "planning context to lower"
             )
+        representatives = (
+            planning.mux_representatives
+            if planning is not None
+            and any(
+                (task_cls := task_registry.get(call.name)) is not None and task_cls.is_mux_level
+                for call in spec_step_calls(step)
+            )
+            else {}
+        )
         execution = _step_execution(
-            step, step_targets.get(node.key, ()), task_registry, planned.get(node.key)
+            step, step_targets.get(node.key, ()), representatives, planned.get(node.key)
         )
         if _plans_after_earlier_steps(step, planning, cr_scheduled=cr_scheduled):
             execution = replace(execution, plan_after_earlier_steps=True)
@@ -1134,4 +1161,5 @@ def lower_calibration_spec(
         backend=backend,
         step_execution=executions,
         candidate_qids=planning.candidate_qids if planning is not None else None,
+        mux_representatives=planning.mux_representatives if planning is not None else None,
     )

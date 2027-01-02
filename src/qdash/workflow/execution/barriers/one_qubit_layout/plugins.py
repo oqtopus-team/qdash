@@ -1,28 +1,9 @@
-"""Plugin interfaces and implementations for 1-Qubit Scheduler.
+"""Reference orders of one-qubit targets within a MUX and across MUXes.
 
-This module provides a pluggable architecture for 1-qubit calibration scheduling,
-allowing users to customize the ordering of qubits within MUX groups.
-
-Architecture:
-    - MuxOrderingStrategy: Base class for MUX-internal qubit ordering strategies
-    - OrderingContext: Context object passed to ordering strategies
-
-Example:
-    ```python
-    from qdash.workflow.execution.barriers.one_qubit_layout import OneQubitScheduler
-    from qdash.workflow.execution.barriers.one_qubit_layout.plugins import (
-        CheckerboardOrderingStrategy,
-    )
-
-    scheduler = OneQubitScheduler(chip_id="64Qv3")
-
-    # Use checkerboard ordering for frequency isolation
-    ordering = CheckerboardOrderingStrategy()
-    schedule = scheduler.generate_from_mux(
-        mux_ids=[0, 1, 2, 3],
-        ordering_strategy=ordering,
-    )
-    ```
+``DefaultOrderingStrategy`` orders a MUX's qubits by local slot, and
+``CheckerboardOrderingStrategy`` alternates the slot order by MUX parity. The engine orders a
+one-qubit step through its target planner instead; the Qubex planners
+(``qdash_qubex.schedulers.one_qubit``) are tested against these rounds.
 """
 
 from __future__ import annotations

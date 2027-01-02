@@ -1,23 +1,15 @@
-"""Tests for 1-Qubit Scheduler.
-
-These tests verify the OneQubitScheduler functionality including:
-- Box type detection from module names
-- MUX to box mapping
-- Qubit grouping by box constraints
-- Schedule generation with proper stage separation
-"""
+"""Box classification of MUXes, MUX target expansion, and spectroscopy batches."""
 
 import pytest
 import yaml
 
-from qdash.workflow.execution.barriers.one_qubit_layout.grouping import build_mux_module_map
+from qdash.plugin_sdk.wiring import channel_box_type
+from qdash.workflow.execution.barriers.one_qubit_layout.grouping import build_mux_box_map
 from qdash.workflow.execution.barriers.one_qubit_layout.scheduler import OneQubitScheduler
 from qdash.workflow.execution.barriers.one_qubit_layout.types import (
     BOX_A,
     BOX_B,
-    BOX_MIXED,
     MuxBatchScheduleResult,
-    OneQubitScheduleResult,
 )
 
 
@@ -135,52 +127,41 @@ def scheduler_simple(tmp_path, mock_wiring_config_simple):
     return OneQubitScheduler(chip_id="test_chip", wiring_config_path=str(wiring_file))
 
 
-# ============================================================================
-# Box Type Detection Tests
-# ============================================================================
-
-
 class TestBoxTypeExtraction:
     """Test box type extraction from module names."""
 
     def test_extract_box_a(self):
         """Test detection of Box A modules."""
-        assert OneQubitScheduler._extract_box_type("Q73A-1") == BOX_A
-        assert OneQubitScheduler._extract_box_type("R20A-5") == BOX_A
-        assert OneQubitScheduler._extract_box_type("S159A-2") == BOX_A
-        assert OneQubitScheduler._extract_box_type("ModuleA-0") == BOX_A
+        assert channel_box_type("Q73A-1") == BOX_A
+        assert channel_box_type("R20A-5") == BOX_A
+        assert channel_box_type("S159A-2") == BOX_A
+        assert channel_box_type("ModuleA-0") == BOX_A
 
     def test_extract_box_b(self):
         """Test detection of Box B modules."""
-        assert OneQubitScheduler._extract_box_type("R21B-5") == BOX_B
-        assert OneQubitScheduler._extract_box_type("U10B-0") == BOX_B
-        assert OneQubitScheduler._extract_box_type("U13B-7") == BOX_B
-        assert OneQubitScheduler._extract_box_type("ModuleB-0") == BOX_B
+        assert channel_box_type("R21B-5") == BOX_B
+        assert channel_box_type("U10B-0") == BOX_B
+        assert channel_box_type("U13B-7") == BOX_B
+        assert channel_box_type("ModuleB-0") == BOX_B
 
     def test_extract_without_channel(self):
         """Test detection works without channel suffix."""
-        assert OneQubitScheduler._extract_box_type("Q73A") == BOX_A
-        assert OneQubitScheduler._extract_box_type("R21B") == BOX_B
+        assert channel_box_type("Q73A") == BOX_A
+        assert channel_box_type("R21B") == BOX_B
 
     def test_extract_unrecognized(self):
         """Test handling of unrecognized module names."""
-        assert OneQubitScheduler._extract_box_type("Unknown-1") is None
-        assert OneQubitScheduler._extract_box_type("Module1-0") is None
-        assert OneQubitScheduler._extract_box_type("") is None
-
-
-# ============================================================================
-# MUX Box Mapping Tests
-# ============================================================================
+        assert channel_box_type("Unknown-1") is None
+        assert channel_box_type("Module1-0") is None
+        assert channel_box_type("") is None
 
 
 class TestMuxBoxMapping:
     """Test MUX to box type mapping."""
 
-    def test_build_mux_box_map_simple(self, scheduler_simple):
+    def test_build_mux_box_map_simple(self, mock_wiring_config_simple):
         """Test MUX box mapping with simple configuration."""
-        wiring_config = scheduler_simple._load_wiring_config()
-        mux_box_map = scheduler_simple._build_mux_box_map(wiring_config)
+        mux_box_map = build_mux_box_map(mock_wiring_config_simple)
 
         # MUX 0: Box A only
         assert mux_box_map[0] == {BOX_A}
@@ -191,10 +172,9 @@ class TestMuxBoxMapping:
         # MUX 2: Mixed
         assert mux_box_map[2] == {BOX_A, BOX_B}
 
-    def test_build_mux_box_map_64qv3(self, scheduler_64qv3):
+    def test_build_mux_box_map_64qv3(self, mock_wiring_config_64qv3):
         """Test MUX box mapping with 64Qv3 configuration."""
-        wiring_config = scheduler_64qv3._load_wiring_config()
-        mux_box_map = scheduler_64qv3._build_mux_box_map(wiring_config)
+        mux_box_map = build_mux_box_map(mock_wiring_config_64qv3)
 
         # MUX 0: ctrl=R21B (B), read_out=Q73A (A) → Mixed
         assert BOX_A in mux_box_map[0]
@@ -210,676 +190,38 @@ class TestMuxBoxMapping:
         assert mux_box_map[6] == {BOX_A}
 
 
-# ============================================================================
-# Qubit to MUX Mapping Tests
-# ============================================================================
+class TestParallelBatchFromMux:
+    """``generate_parallel_batch_from_mux`` expands MUXes to their qubits."""
 
-
-class TestQubitToMuxMapping:
-    """Test qubit ID to MUX ID mapping."""
-
-    def test_qubit_to_mux_mapping(self, scheduler_simple):
-        """Test qubit to MUX mapping (4 qubits per MUX)."""
-        wiring_config = scheduler_simple._load_wiring_config()
-        qid_to_mux = scheduler_simple._build_qubit_to_mux_map(wiring_config)
-
-        # MUX 0: qubits 0, 1, 2, 3
-        assert qid_to_mux["0"] == 0
-        assert qid_to_mux["1"] == 0
-        assert qid_to_mux["2"] == 0
-        assert qid_to_mux["3"] == 0
-
-        # MUX 1: qubits 4, 5, 6, 7
-        assert qid_to_mux["4"] == 1
-        assert qid_to_mux["5"] == 1
-        assert qid_to_mux["6"] == 1
-        assert qid_to_mux["7"] == 1
-
-        # MUX 2: qubits 8, 9, 10, 11
-        assert qid_to_mux["8"] == 2
-        assert qid_to_mux["9"] == 2
-
-
-# ============================================================================
-# Schedule Generation Tests
-# ============================================================================
-
-
-class TestScheduleGeneration:
-    """Test schedule generation with box constraints."""
-
-    def test_generate_simple_schedule(self, scheduler_simple):
-        """Test schedule generation with simple configuration."""
-        # MUX 0 (qubits 0-3): Box A
-        # MUX 1 (qubits 4-7): Box B
-        # MUX 2 (qubits 8-11): Mixed
-
-        schedule = scheduler_simple.generate(qids=["0", "4", "8"])
-
-        assert isinstance(schedule, OneQubitScheduleResult)
-        # MUX 0 and MUX 1 share no module and run together; MUX 2 shares ModuleA,
-        # ReadA and ModuleB with them and runs in its own stage.
-        assert [(s.box_type, s.mux_ids, s.qids) for s in schedule.stages] == [
-            (BOX_MIXED, {0, 1}, ["0", "4"]),
-            (BOX_MIXED, {2}, ["8"]),
-        ]
-
-        # Check metadata
-        assert schedule.metadata["total_qubits"] == 3
-        assert schedule.metadata["box_a_count"] == 1
-        assert schedule.metadata["box_b_count"] == 1
-        assert schedule.metadata["mixed_count"] == 1
-
-    def test_generate_box_a_only(self, scheduler_simple):
-        """Test schedule with only Box A qubits."""
-        # Only qubits from MUX 0 (Box A)
-        schedule = scheduler_simple.generate(qids=["0", "1", "2"])
-
-        assert len(schedule.stages) == 1
-        assert schedule.stages[0].box_type == BOX_A
-        assert set(schedule.stages[0].qids) == {"0", "1", "2"}
-
-    def test_generate_box_b_only(self, scheduler_simple):
-        """Test schedule with only Box B qubits."""
-        # Only qubits from MUX 1 (Box B)
-        schedule = scheduler_simple.generate(qids=["4", "5", "6"])
-
-        assert len(schedule.stages) == 1
-        assert schedule.stages[0].box_type == BOX_B
-        assert set(schedule.stages[0].qids) == {"4", "5", "6"}
-
-    def test_generate_mixed_only(self, scheduler_simple):
-        """Test schedule with only Mixed qubits."""
-        # Only qubits from MUX 2 (Mixed)
-        schedule = scheduler_simple.generate(qids=["8", "9", "10"])
-
-        assert len(schedule.stages) == 1
-        assert schedule.stages[0].box_type == BOX_MIXED
-        assert set(schedule.stages[0].qids) == {"8", "9", "10"}
-
-    def test_generate_preserves_order(self, scheduler_simple):
-        """Test that qubit order is preserved within stages."""
-        schedule = scheduler_simple.generate(qids=["2", "0", "1"])
-
-        assert schedule.stages[0].qids == ["2", "0", "1"]
-
-    def test_generate_64qv3_mixed_qubits(self, scheduler_64qv3):
-        """Test schedule generation with 64Qv3 configuration."""
-        # MUX 0 (qubits 0-3): Mixed
-        # MUX 1 (qubits 4-7): Box A
-        # MUX 6 (qubits 24-27): Box A
-
-        schedule = scheduler_64qv3.generate(qids=["0", "4", "24"])
-
-        assert schedule.metadata["box_a_count"] == 2  # qubits 4 and 24
-        assert schedule.metadata["mixed_count"] == 1  # qubit 0
-
-        # MUX 0 and MUX 1 share Q73A; MUX 6 (R20A) shares nothing and joins the
-        # first stage, which then mixes boxes.
-        assert [(s.box_type, s.qids) for s in schedule.stages] == [
-            (BOX_MIXED, ["0", "24"]),
-            (BOX_A, ["4"]),
-        ]
-
-    def test_generate_empty_raises_error(self, scheduler_simple):
-        """Test that empty qubit list raises ValueError."""
-        with pytest.raises(ValueError, match="No qubits provided"):
-            scheduler_simple.generate(qids=[])
-
-
-# ============================================================================
-# Serialization Tests
-# ============================================================================
-
-
-class TestSerialization:
-    """Test serialization of schedule results."""
-
-    def test_to_dict(self, scheduler_simple):
-        """Test conversion to dictionary format."""
-        schedule = scheduler_simple.generate(qids=["0", "4", "8"])
-
-        result_dict = schedule.to_dict()
-
-        assert "stages" in result_dict
-        assert "metadata" in result_dict
-        assert len(result_dict["stages"]) == 2
-
-        for stage in result_dict["stages"]:
-            assert "box_type" in stage
-            assert "qids" in stage
-            assert "mux_ids" in stage
-
-    def test_repr(self, scheduler_simple):
-        """Test string representation."""
-        schedule = scheduler_simple.generate(qids=["0", "4", "8"])
-
-        repr_str = repr(schedule)
-
-        assert "OneQubitScheduleResult" in repr_str
-        assert "qubits=3" in repr_str
-        assert "stages=2" in repr_str
-
-
-# ============================================================================
-# Generate from MUX Tests
-# ============================================================================
-
-
-class TestGenerateFromMux:
-    """Test schedule generation from MUX IDs."""
-
-    def test_generate_from_single_mux(self, scheduler_simple):
-        """Test schedule generation from a single MUX ID."""
-        schedule = scheduler_simple.generate_from_mux(mux_ids=[0])
-
-        assert schedule.metadata["total_qubits"] == 4
-        assert set(schedule.stages[0].qids) == {"0", "1", "2", "3"}
-
-    def test_generate_from_multiple_mux(self, scheduler_simple):
-        """Test schedule generation from multiple MUX IDs."""
-        # MUX 0 (Box A) and MUX 1 (Box B)
-        schedule = scheduler_simple.generate_from_mux(mux_ids=[0, 1])
-
-        assert schedule.metadata["total_qubits"] == 8
-        assert schedule.metadata["box_a_count"] == 4
-        assert schedule.metadata["box_b_count"] == 4
-        # Box A and Box B MUXes without a shared module run in one stage.
-        assert len(schedule.stages) == 1
-
-    def test_generate_from_mux_preserves_order_within_stage(self, scheduler_simple):
-        """Test that qubit order is preserved within each stage."""
-        # MUX 0 (Box A) only - order should be preserved
-        schedule = scheduler_simple.generate_from_mux(mux_ids=[0])
-
-        assert schedule.stages[0].qids == ["0", "1", "2", "3"]
-
-    def test_generate_from_mux_parallelizes_disjoint_boxes(self, scheduler_simple):
-        """MUXes on different boxes share no module, so they run in one stage."""
-        schedule = scheduler_simple.generate_from_mux(mux_ids=[1, 0])
+    def test_disjoint_boxes_share_a_stage_without_the_excluded_qubits(self, scheduler_simple):
+        schedule = scheduler_simple.generate_parallel_batch_from_mux(
+            [0, 1], max_workers=1, exclude_qids=["2", "3", "5"]
+        )
 
         [stage] = schedule.stages
-        assert stage.box_type == BOX_MIXED
-        assert stage.mux_ids == {0, 1}
-        assert stage.parallel_groups == [["0", "1", "2", "3"], ["4", "5", "6", "7"]]
-
-    def test_generate_from_mux_empty_raises_error(self, scheduler_simple):
-        """Test that empty MUX ID list raises ValueError."""
-        with pytest.raises(ValueError, match="No MUX IDs provided"):
-            scheduler_simple.generate_from_mux(mux_ids=[])
-
-    def test_generate_from_mux_64qv3(self, scheduler_64qv3):
-        """Test generate_from_mux with 64Qv3 configuration."""
-        # MUX 1 (Box A) and MUX 0 (Mixed)
-        schedule = scheduler_64qv3.generate_from_mux(mux_ids=[1, 0])
-
-        assert schedule.metadata["total_qubits"] == 8
-        assert schedule.metadata["box_a_count"] == 4  # MUX 1
-        assert schedule.metadata["mixed_count"] == 4  # MUX 0
-
-    def test_generate_from_mux_with_exclude_qids(self, scheduler_simple):
-        """Test schedule generation with excluded qubit IDs."""
-        # MUX 0 (Box A) has qubits 0,1,2,3 - exclude 1 and 3
-        schedule = scheduler_simple.generate_from_mux(
-            mux_ids=[0],
-            exclude_qids=["1", "3"],
-        )
-
-        assert schedule.metadata["total_qubits"] == 2
-        assert set(schedule.stages[0].qids) == {"0", "2"}
-
-    def test_generate_from_mux_exclude_across_muxes(self, scheduler_simple):
-        """Test excluding qubits across multiple MUXes."""
-        # MUX 0 (Box A): 0,1,2,3
-        # MUX 1 (Box B): 4,5,6,7
-        schedule = scheduler_simple.generate_from_mux(
-            mux_ids=[0, 1],
-            exclude_qids=["2", "3", "5"],
-        )
-
+        assert stage.chunks[0].parallel_groups == [["0", "1"], ["4", "6", "7"]]
         assert schedule.metadata["total_qubits"] == 5
-        [stage] = schedule.stages
-        assert stage.parallel_groups == [["0", "1"], ["4", "6", "7"]]
 
-    def test_generate_from_mux_exclude_entire_mux(self, scheduler_simple):
-        """Test excluding all qubits from one MUX."""
-        # MUX 0 (Box A): 0,1,2,3 - all excluded
-        # MUX 1 (Box B): 4,5,6,7 - none excluded
-        schedule = scheduler_simple.generate_from_mux(
-            mux_ids=[0, 1],
-            exclude_qids=["0", "1", "2", "3"],
+    def test_a_wholly_excluded_mux_leaves_the_schedule(self, scheduler_simple):
+        schedule = scheduler_simple.generate_parallel_batch_from_mux(
+            [0, 1], max_workers=1, exclude_qids=["0", "1", "2", "3"]
         )
 
-        assert schedule.metadata["total_qubits"] == 4
+        assert [stage.box_type for stage in schedule.stages] == [BOX_B]
         assert schedule.metadata["box_a_count"] == 0
         assert schedule.metadata["box_b_count"] == 4
-        assert len(schedule.stages) == 1
-        assert schedule.stages[0].box_type == BOX_B
 
-    def test_generate_from_mux_exclude_all_raises_error(self, scheduler_simple):
-        """Test that excluding all qubits raises ValueError."""
+    def test_excluding_every_qubit_is_refused(self, scheduler_simple):
         with pytest.raises(ValueError, match="All qubits were excluded"):
-            scheduler_simple.generate_from_mux(
-                mux_ids=[0],
-                exclude_qids=["0", "1", "2", "3"],
+            scheduler_simple.generate_parallel_batch_from_mux(
+                [0], max_workers=1, exclude_qids=["0", "1", "2", "3"]
             )
 
-    def test_generate_from_mux_exclude_non_matching(self, scheduler_simple):
-        """Test that excluding non-matching qubits has no effect."""
-        # MUX 0 has qubits 0,1,2,3 - exclude 100 (doesn't exist in MUX 0)
-        schedule = scheduler_simple.generate_from_mux(
-            mux_ids=[0],
-            exclude_qids=["100", "200"],
-        )
-
-        assert schedule.metadata["total_qubits"] == 4
-        assert set(schedule.stages[0].qids) == {"0", "1", "2", "3"}
-
-
-# ============================================================================
-# Edge Cases and Error Handling
-# ============================================================================
-
-
-class TestEdgeCases:
-    """Test edge cases and error handling."""
-
-    def test_missing_wiring_config(self, tmp_path):
-        """Test error when wiring config is missing."""
-        scheduler = OneQubitScheduler(
-            chip_id="nonexistent",
-            wiring_config_path=str(tmp_path / "nonexistent.yaml"),
-        )
-
-        with pytest.raises(FileNotFoundError):
-            scheduler.generate(qids=["0"])
-
-    def test_qubit_not_in_mux_mapping(self, scheduler_simple):
-        """Test handling of qubit IDs not in MUX mapping."""
-        # Qubit 100 doesn't exist in our mock config (only MUX 0-2 = qubits 0-11)
-        schedule = scheduler_simple.generate(qids=["0", "100"])
-
-        # Qubit 100 should be treated as MIXED (conservative)
-        assert schedule.metadata["mixed_count"] >= 1
-
-    def test_single_qubit(self, scheduler_simple):
-        """Test schedule generation with single qubit."""
-        schedule = scheduler_simple.generate(qids=["0"])
-
-        assert len(schedule.stages) == 1
-        assert schedule.stages[0].qids == ["0"]
-        assert schedule.metadata["total_qubits"] == 1
-
-
-# ============================================================================
-# Integration-like Tests
-# ============================================================================
-
-
-class TestIntegration:
-    """Integration-like tests simulating real workflow usage."""
-
-    def test_full_workflow_simulation(self, scheduler_64qv3):
-        """Simulate a full calibration workflow with stage-based execution."""
-        # Select qubits from different MUX types
-        qids = ["0", "1", "4", "5", "8", "9", "24", "25"]
-
-        schedule = scheduler_64qv3.generate(qids=qids)
-
-        # Verify we can iterate through stages
-        # Within a stage, qubits execute sequentially
-        all_executed = [qid for stage in schedule.stages for qid in stage.qids]
-
-        # All qubits should be executed exactly once
-        assert set(all_executed) == set(qids)
-        assert len(all_executed) == len(qids)
-
-    def test_stage_info_contains_mux_ids(self, scheduler_simple):
-        """Test that stage info contains correct MUX IDs."""
-        schedule = scheduler_simple.generate(qids=["0", "1", "4", "5"])
-
-        for stage in schedule.stages:
-            assert isinstance(stage.mux_ids, set)
-            assert len(stage.mux_ids) > 0
-
-            # All qubits in stage should belong to MUXes in mux_ids
-            for qid in stage.qids:
-                mux_id = schedule.qid_to_mux.get(qid)
-                if mux_id is not None:
-                    assert mux_id in stage.mux_ids
-
-    def test_stage_info_contains_parallel_groups(self, scheduler_simple):
-        """Test that stage info contains correct parallel groups (MUX-based)."""
-        # Qubits from MUX 0 (0, 1) and MUX 1 (4, 5)
-        schedule = scheduler_simple.generate(qids=["0", "1", "4", "5"])
-
-        for stage in schedule.stages:
-            assert isinstance(stage.parallel_groups, list)
-            assert len(stage.parallel_groups) > 0
-
-            # All qubits in stage should be in exactly one parallel group
-            all_qids_in_groups = []
-            for group in stage.parallel_groups:
-                assert isinstance(group, list)
-                all_qids_in_groups.extend(group)
-
-            assert sorted(all_qids_in_groups) == sorted(stage.qids)
-
-            # Each group should contain qubits from the same MUX
-            for group in stage.parallel_groups:
-                mux_ids = {schedule.qid_to_mux.get(qid) for qid in group}
-                assert len(mux_ids) == 1  # All qubits in group from same MUX
-
-    def test_parallel_groups_sorted_by_mux(self, scheduler_simple):
-        """Test that parallel groups are sorted by MUX ID."""
-        schedule = scheduler_simple.generate(qids=["4", "5", "0", "1"])  # MUX 1, MUX 0
-
-        for stage in schedule.stages:
-            if len(stage.parallel_groups) > 1:
-                # Groups should be sorted by MUX ID
-                mux_ids = []
-                for group in stage.parallel_groups:
-                    mux_id = schedule.qid_to_mux.get(group[0])
-                    mux_ids.append(mux_id)
-                assert mux_ids == sorted(mux_ids)
-
-    def test_checkerboard_ordering_strategy(self, scheduler_simple):
-        """Test scheduler with CheckerboardOrderingStrategy."""
-        from qdash.workflow.execution.barriers.one_qubit_layout.plugins import (
-            CheckerboardOrderingStrategy,
-        )
-
-        strategy = CheckerboardOrderingStrategy()
-        schedule = scheduler_simple.generate(
-            qids=["0", "1", "2", "3", "4", "5", "6", "7"],  # MUX 0 and 1
-            ordering_strategy=strategy,
-        )
-
-        # Find stage with both MUXes
-        for stage in schedule.stages:
-            if len(stage.parallel_groups) >= 2:
-                # MUX 0 (even): [0, 1, 2, 3]
-                # MUX 1 (odd): [6, 7, 4, 5]
-                mux0_group = None
-                mux1_group = None
-                for group in stage.parallel_groups:
-                    if "0" in group:
-                        mux0_group = group
-                    if "4" in group or "6" in group:
-                        mux1_group = group
-
-                if mux0_group:
-                    assert mux0_group == ["0", "1", "2", "3"]
-                if mux1_group:
-                    assert mux1_group == ["6", "7", "4", "5"]
-
-    def test_generate_from_mux_with_ordering_strategy(self, scheduler_simple):
-        """Test generate_from_mux with ordering strategy."""
-        from qdash.workflow.execution.barriers.one_qubit_layout.plugins import (
-            CheckerboardOrderingStrategy,
-        )
-
-        strategy = CheckerboardOrderingStrategy()
-        schedule = scheduler_simple.generate_from_mux(
-            mux_ids=[0, 1],
-            ordering_strategy=strategy,
-        )
-
-        # Verify ordering is applied
-        for stage in schedule.stages:
-            for group in stage.parallel_groups:
-                if "0" in group:
-                    # MUX 0 (even): [0, 1, 2, 3]
-                    assert group == ["0", "1", "2", "3"]
-                elif "4" in group or "6" in group:
-                    # MUX 1 (odd): [6, 7, 4, 5]
-                    assert group == ["6", "7", "4", "5"]
-
-
-class TestRoundScheduling:
-    """Tests for round-based scheduling."""
-
-    def test_generate_rounds_basic(self, scheduler_simple):
-        """Test basic round schedule generation."""
-        schedule = scheduler_simple.generate_rounds(
-            qids=["0", "1", "2", "3", "4", "5", "6", "7"],
-            use_checkerboard=True,
-        )
-
-        # Should have rounds (number depends on box distribution)
-        assert len(schedule.rounds) > 0
-        assert schedule.total_rounds == len(schedule.rounds)
-
-        # Verify metadata
-        assert schedule.metadata["total_qubits"] == 8
-        assert schedule.metadata["use_checkerboard"] is True
-
-    def test_generate_rounds_default_strategy(self, scheduler_simple):
-        """Test round schedule with default strategy."""
-        schedule = scheduler_simple.generate_rounds(
-            qids=["0", "1", "2", "3", "4", "5", "6", "7"],
-            use_checkerboard=False,
-        )
-
-        assert len(schedule.rounds) > 0
-        assert schedule.metadata["strategy"] == "default"
-
-    def test_round_structure(self, scheduler_simple):
-        """Test that rounds have correct structure."""
-        schedule = scheduler_simple.generate_rounds(
-            qids=["0", "1", "2", "3"],  # Only MUX 0
-            use_checkerboard=True,
-        )
-
-        for round_ in schedule.rounds:
-            # Each round should have round_index, box_type, and parallel_qids
-            assert hasattr(round_, "round_index")
-            assert hasattr(round_, "box_type")
-            assert hasattr(round_, "parallel_qids")
-            assert isinstance(round_.parallel_qids, list)
-
-    def test_round_checkerboard_pattern(self, scheduler_simple):
-        """Test that checkerboard pattern is applied correctly."""
-        schedule = scheduler_simple.generate_rounds(
-            qids=["0", "1", "2", "3", "4", "5", "6", "7"],
-            use_checkerboard=True,
-        )
-
-        # MUX 0 (Box A) and MUX 1 (Box B) share no module, so every round pairs
-        # them. Checkerboard keeps MUX 0 (even) in natural order and runs MUX 1
-        # (odd) as 6, 7, 4, 5; natural ordering would give 4, 5, 6, 7.
-        assert [
-            (round_.round_index, round_.box_type, round_.parallel_qids)
-            for round_ in schedule.rounds
-        ] == [
-            (0, BOX_MIXED, ["0", "6"]),
-            (1, BOX_MIXED, ["1", "7"]),
-            (2, BOX_MIXED, ["2", "4"]),
-            (3, BOX_MIXED, ["3", "5"]),
-        ]
-
-    def test_round_box_separation(self, scheduler_64qv3):
-        """Test that round schedule separates box types."""
-        # Use scheduler with 64Qv3 config that has mixed boxes
-        schedule = scheduler_64qv3.generate_rounds(
-            qids=["0", "1", "2", "3", "4", "5", "6", "7"],  # MUX 0 (MIXED) and MUX 1 (A)
-            use_checkerboard=True,
-        )
-
-        # MUX 0 and MUX 1 share Q73A, so they run in separate waves: MUX 0 (the
-        # smallest ID of the component) first, then MUX 1 in checkerboard order.
-        assert schedule.box_types == [BOX_MIXED, BOX_A]
-        assert [(round_.box_type, round_.parallel_qids) for round_ in schedule.rounds] == [
-            (BOX_MIXED, ["0"]),
-            (BOX_MIXED, ["1"]),
-            (BOX_MIXED, ["2"]),
-            (BOX_MIXED, ["3"]),
-            (BOX_A, ["6"]),
-            (BOX_A, ["7"]),
-            (BOX_A, ["4"]),
-            (BOX_A, ["5"]),
-        ]
-
-    def test_generate_rounds_from_mux(self, scheduler_simple):
-        """Test round schedule generation from MUX IDs."""
-        schedule = scheduler_simple.generate_rounds_from_mux(
-            mux_ids=[0, 1],
-            use_checkerboard=True,
-        )
-
-        # Should schedule 8 qubits (4 per MUX)
-        total_qubits = sum(len(round_.parallel_qids) for round_ in schedule.rounds)
-        assert total_qubits == 8
-
-    def test_generate_rounds_from_mux_with_exclude(self, scheduler_simple):
-        """Test round schedule with excluded qubits."""
-        schedule = scheduler_simple.generate_rounds_from_mux(
-            mux_ids=[0, 1],
-            exclude_qids=["0", "4"],
-            use_checkerboard=True,
-        )
-
-        # Should schedule 6 qubits
-        total_qubits = sum(len(round_.parallel_qids) for round_ in schedule.rounds)
-        assert total_qubits == 6
-
-        # Excluded qubits should not appear
-        all_qids = []
-        for round_ in schedule.rounds:
-            all_qids.extend(round_.parallel_qids)
-        assert "0" not in all_qids
-        assert "4" not in all_qids
-
-    def test_round_result_to_dict(self, scheduler_simple):
-        """Test serialization of round result."""
-        schedule = scheduler_simple.generate_rounds(
-            qids=["0", "1", "2", "3"],
-            use_checkerboard=True,
-        )
-
-        result_dict = schedule.to_dict()
-
-        assert "rounds" in result_dict
-        assert "metadata" in result_dict
-        assert len(result_dict["rounds"]) == len(schedule.rounds)
-
-        for round_dict in result_dict["rounds"]:
-            assert "round_index" in round_dict
-            assert "box_type" in round_dict
-            assert "parallel_qids" in round_dict
-
-    def test_round_get_rounds_by_box(self, scheduler_64qv3):
-        """Test filtering rounds by box type."""
-        schedule = scheduler_64qv3.generate_rounds(
-            qids=[str(i) for i in range(8)],
-            use_checkerboard=True,
-        )
-
-        # Get rounds by box type
-        box_a_rounds = schedule.get_rounds_by_box(BOX_A)
-        mixed_rounds = schedule.get_rounds_by_box(BOX_MIXED)
-
-        # All returned rounds should have the correct box type
-        for round_ in box_a_rounds:
-            assert round_.box_type == BOX_A
-        for round_ in mixed_rounds:
-            assert round_.box_type == BOX_MIXED
-
-    def test_round_empty_qids_raises(self, scheduler_simple):
-        """Test that empty qids raises ValueError."""
-        with pytest.raises(ValueError, match="No qubits provided"):
-            scheduler_simple.generate_rounds(qids=[], use_checkerboard=True)
-
-    def test_round_from_mux_empty_raises(self, scheduler_simple):
-        """Test that empty mux_ids raises ValueError."""
+    def test_no_targets_are_refused(self, scheduler_simple):
         with pytest.raises(ValueError, match="No MUX IDs provided"):
-            scheduler_simple.generate_rounds_from_mux(
-                mux_ids=[],
-                use_checkerboard=True,
-            )
-
-    def test_round_repr(self, scheduler_simple):
-        """Test string representation of round result."""
-        schedule = scheduler_simple.generate_rounds(
-            qids=["0", "1", "2", "3"],
-            use_checkerboard=True,
-        )
-
-        repr_str = repr(schedule)
-        assert "OneQubitRoundScheduleResult" in repr_str
-        assert "qubits=" in repr_str
-        assert "rounds=" in repr_str
-
-    def test_round_repr_of_one_round(self, scheduler_simple):
-        """Test string representation of round."""
-        schedule = scheduler_simple.generate_rounds(
-            qids=["0", "1", "2", "3"],
-            use_checkerboard=True,
-        )
-
-        if schedule.rounds:
-            round_ = schedule.rounds[0]
-            repr_str = repr(round_)
-            assert "Round(" in repr_str
-
-
-class TestBoxBModuleSharing:
-    """Tests for Box B module sharing in round scheduling."""
-
-    def test_mixed_8_rounds(self, scheduler_64qv3):
-        """Test that MIXED scheduling generates 8 rounds (4 rounds × 2 groups)."""
-        # Use all MIXED MUXes from mock config (0, 3, 4, 7)
-        mixed_qids = [str(mux_id * 4 + offset) for mux_id in [0, 3, 4, 7] for offset in range(4)]
-
-        schedule = scheduler_64qv3.generate_rounds(
-            qids=mixed_qids,
-            use_checkerboard=True,
-        )
-
-        # All qubits are MIXED, so should have 8 rounds
-        mixed_rounds = schedule.get_rounds_by_box(BOX_MIXED)
-        assert len(mixed_rounds) == 8
-
-    def test_mock_config_8_rounds(self, scheduler_64qv3):
-        """All 8 mock MUXes fit in 2 module-conflict waves of 4 rounds each."""
-        schedule = scheduler_64qv3.generate_rounds(
-            qids=[str(i) for i in range(32)],  # 8 MUXes × 4 qubits
-            use_checkerboard=True,
-        )
-
-        # The conflict paths 1-0-4-5 and 2-3-7-6 are 2-colorable, so Box A and
-        # MIXED MUXes share the two waves.
-        assert schedule.total_rounds == 8
-        assert schedule.get_rounds_by_box(BOX_MIXED) == schedule.rounds
-
-    def test_mixed_rounds_no_box_b_sharing_conflict(self, scheduler_64qv3):
-        """MUXes that share a Box B module never run in the same round."""
-        schedule = scheduler_64qv3.generate_rounds(
-            qids=[str(i) for i in range(32)],  # 8 MUXes
-            use_checkerboard=True,
-        )
-
-        wiring_config = scheduler_64qv3._load_wiring_config()
-        qid_to_mux = scheduler_64qv3._build_qubit_to_mux_map(wiring_config)
-        box_b_modules = {
-            mux_id: {module for module in modules if module.endswith("B")}
-            for mux_id, modules in build_mux_module_map(wiring_config).items()
-        }
-        # Mock 64Qv3 config: R21B drives MUXes 0 and 4, U10B drives MUXes 3 and 7.
-        assert box_b_modules[0] == box_b_modules[4] == {"R21B"}
-        assert box_b_modules[3] == box_b_modules[7] == {"U10B"}
-
-        for round_ in schedule.get_rounds_by_box(BOX_MIXED):
-            seen: set[str] = set()
-            for mux_id in {qid_to_mux[qid] for qid in round_.parallel_qids}:
-                shared = seen & box_b_modules[mux_id]
-                assert not shared, f"Round {round_.round_index} shares Box B modules {shared}"
-                seen |= box_b_modules[mux_id]
-
-
-# ============================================================================
-# Simultaneous Spectroscopy MUX Batch Scheduling Tests
-# ============================================================================
+            scheduler_simple.generate_parallel_batch_from_mux([], max_workers=1)
+        with pytest.raises(ValueError, match="No qubits provided"):
+            scheduler_simple.generate_parallel_batch([], max_workers=1)
 
 
 class TestSimultaneousSpectroscopyMuxBatchScheduling:

@@ -165,7 +165,7 @@ def build_barrier_step(step: CalibrationSpecStep) -> Step:
 
     Raises:
         ValueError: The scheduler runs the step itself: a filter, a ``Barrier``, a
-            ``TwoQubit``, or a ``OneQubit`` outside the hardware modes
+            ``TwoQubit``, or a ``OneQubit`` or ``BringUp`` outside the hardware modes
             (:data:`HARDWARE_BATCH_MODES`).
     """
     if isinstance(step, ConfigureAllStep):
@@ -174,10 +174,10 @@ def build_barrier_step(step: CalibrationSpecStep) -> Step:
             call=step.call,
             step_id=step.step_id,
         )
-    if isinstance(step, BringUpStep):
+    if isinstance(step, BringUpStep) and step.execution_mode in HARDWARE_BATCH_MODES:
         return BringUp(
             tasks=step_calls(step),
-            execution_mode=step.execution_mode,
+            execution_mode=validate_one_qubit_execution_mode(step.execution_mode),
             continue_on_failure=step.continue_on_failure,
             max_parallel_workers=step.max_parallel_workers,
             step_id=step.step_id,

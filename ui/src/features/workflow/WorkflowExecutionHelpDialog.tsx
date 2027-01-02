@@ -35,9 +35,9 @@ export const ONE_QUBIT_MEDIA: HelpMedia = {
   alt:
     "Three timelines for qubits 0 and 1 on MUX 0 and qubits 8 and 9 on MUX 2, each running " +
     "CheckRabi, CreateHPIPulse, then CheckT1. In sequential, the qubits run one at a time. In " +
-    "parallel_by_mux, each MUX starts its next qubit as soon as its current qubit finishes, so " +
-    "qubit 1 starts while qubit 8 is still on CheckT1. In parallel_by_round, qubit 1 waits until " +
-    "qubit 8 finishes its whole task list, then qubits 1 and 9 start together as round 2.",
+    "parallel_by_mux, parallel_by_round and auto, each qubit starts when its hardware is free, " +
+    "so qubit 1 starts while qubit 8 is still on CheckT1. In manual, qubit 1 waits until qubit 8 " +
+    "finishes its whole task list, then qubits 1 and 9 start together as round 2.",
 };
 
 export const TWO_QUBIT_MEDIA: HelpMedia = {
@@ -56,23 +56,24 @@ const ONE_QUBIT_MODES: ReadonlyArray<{ mode: string; text: string }> = [
   {
     mode: "parallel_by_mux",
     text:
-      "MUXes run in parallel and the qubits of one MUX run one after another. Each MUX starts " +
-      "its next qubit as soon as the current one finishes. The default in templates such as " +
-      "Simple Calibration.",
+      "The scheduler starts each qubit as soon as its data and the hardware it needs are free. " +
+      "The default in templates such as Simple Calibration.",
   },
   {
     mode: "parallel_by_round",
     text:
-      "Qubits from different MUXes run in rounds. The next round starts after every qubit of " +
-      "the current round finishes its whole task list.",
+      "Runs like parallel_by_mux: the scheduler decides the order, and no qubit waits for a " +
+      "whole round.",
   },
-  { mode: "sequential", text: "One MUX and one qubit at a time." },
+  { mode: "auto", text: "Also leaves the order to the scheduler." },
+  { mode: "sequential", text: "One qubit at a time." },
   {
     mode: "manual",
     text:
       'You write the rounds, for example rounds=[["0", "8"], ["1", "9"]]. They run ' +
-      "exactly in that order and wait like parallel_by_round; QDash checks them before any " +
-      "qubit is measured and never regroups them.",
+      "exactly in that order, and the next round starts after every qubit of the current one " +
+      "finishes its whole task list. QDash checks them before any qubit is measured and never " +
+      "regroups them.",
   },
 ];
 
@@ -156,8 +157,8 @@ function OneQubitHelp() {
     <div className="flex flex-col gap-4">
       <p>
         <Code>execution_mode</Code> sets how the selected qubits wait for each other. Each qubit
-        runs the step&apos;s whole task list before it counts as finished. The three modes below do
-        not wait for the same task to finish across all qubits before starting the next task.
+        runs the step&apos;s whole task list before it counts as finished. No mode below waits for
+        the same task to finish across all qubits before starting the next task.
       </p>
       <dl className="flex flex-col gap-2">
         {ONE_QUBIT_MODES.map(({ mode, text }) => (
@@ -174,8 +175,8 @@ function OneQubitHelp() {
         caption="Illustrative task list and durations, not measurements"
       />
       <p className="text-base-content/70">
-        A round waits for every qubit&apos;s whole task list, not for each task, and does not
-        synchronize pulses. QDash chooses the actual MUX order and rounds from the chip wiring.
+        Only manual rounds wait for each other. A round waits for every qubit&apos;s whole task
+        list, not for each task, and does not synchronize pulses.
       </p>
       <DocsLinks
         links={[

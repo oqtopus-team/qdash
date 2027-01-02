@@ -1,8 +1,8 @@
 """MUX targets resolve to the qubits the one-qubit scheduler would place, without it.
 
 ``resolve_target_qids`` reads the chip topology and the backend's wiring directly. These
-tests hold it to the qubits (and the errors) of ``OneQubitScheduler.generate_from_mux`` on
-chips of 64, 144 and 1024 qubits.
+tests hold it to the qubits (and the errors) of
+``OneQubitScheduler.generate_parallel_batch_from_mux`` on chips of 64, 144 and 1024 qubits.
 """
 
 from __future__ import annotations
@@ -103,10 +103,10 @@ def wiring_reads(monkeypatch: pytest.MonkeyPatch) -> list[Path]:
 
 
 def scheduled(mapping: MuxMapping | None, mux_ids: list[int], excluded: list[str]) -> list[str]:
-    """The qubits ``generate_from_mux`` places: how targets were resolved before."""
-    schedule = OneQubitScheduler(chip_id=CHIP, mux_mapping=mapping).generate_from_mux(
-        mux_ids=mux_ids, exclude_qids=excluded
-    )
+    """The qubits a ``parallel_batch`` schedule places."""
+    schedule = OneQubitScheduler(
+        chip_id=CHIP, mux_mapping=mapping
+    ).generate_parallel_batch_from_mux(mux_ids, max_workers=4, exclude_qids=excluded)
     return sorted({qid for stage in schedule.stages for qid in stage.qids})
 
 
@@ -239,7 +239,9 @@ def test_a_schedule_still_refuses_qubits_the_topology_does_not_define(
     use_wiring(wiring_rows([0, 1]))
 
     with pytest.raises(MuxMappingError, match=r"Qubits \['99'\] are not defined"):
-        OneQubitScheduler(chip_id=CHIP, mux_mapping=TWO_MUXES).generate(qids=["0", "99"])
+        OneQubitScheduler(chip_id=CHIP, mux_mapping=TWO_MUXES).generate_parallel_batch(
+            ["0", "99"], max_workers=4
+        )
 
 
 def _refuse_scheduling(*args: Any, **kwargs: Any) -> None:
@@ -252,7 +254,7 @@ def test_resolving_targets_never_builds_a_schedule(
 ) -> None:
     mapping = template(size)
     use_wiring(wiring_rows(mapping.mux_ids))
-    for method in ("__init__", "generate", "generate_from_mux"):
+    for method in ("__init__", "generate_parallel_batch", "generate_parallel_batch_from_mux"):
         monkeypatch.setattr(OneQubitScheduler, method, _refuse_scheduling)
     spec = _mux_spec(mapping.mux_ids)
 
@@ -332,13 +334,14 @@ def test_schedules_still_keep_shared_modules_apart(use_wiring: UseWiring, size: 
         for row in rows
     }
 
-    schedule = OneQubitScheduler(chip_id=CHIP, mux_mapping=mapping).generate_from_mux(
-        mux_ids=mapping.mux_ids
-    )
+    schedule = OneQubitScheduler(
+        chip_id=CHIP, mux_mapping=mapping
+    ).generate_parallel_batch_from_mux(mapping.mux_ids, max_workers=4)
 
     placed = [qid for stage in schedule.stages for qid in stage.qids]
     assert sorted(placed) == sorted(mapping.all_qids)
     for stage in schedule.stages:
-        used = [module for mux in stage.mux_ids for module in modules[mux]]
+        muxes = {mux for chunk in stage.chunks for mux in chunk.mux_ids}
+        used = [module for mux in muxes for module in modules[mux]]
         assert len(used) == len(set(used)), stage.box_type
-        assert {mapping.mux_of(qid) for qid in stage.qids} == set(stage.mux_ids)
+        assert {mapping.mux_of(qid) for qid in stage.qids} == muxes

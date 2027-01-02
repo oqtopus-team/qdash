@@ -1,6 +1,6 @@
 """``parallel_batch`` through the strategy and BringUp steps, with in-process workers.
 
-The chunk and MUX runners execute in this process against a session double, so
+The chunk runner executes in this process against a session double, so
 the tests see the real scheduling, batching, rescue and step result code.
 """
 
@@ -21,7 +21,6 @@ from qdash.workflow.execution.barriers import (
 from qdash.workflow.execution.barriers import one_qubit_strategy as one_qubit_stage_runner
 from qdash.workflow.execution.barriers.mux_execution import (
     execute_mux_chunk_with_session,
-    execute_mux_qubits_with_session,
     parallel_batch_target_problems,
 )
 from qdash.workflow.execution.barriers.one_qubit_layout.scheduler import OneQubitScheduler
@@ -85,7 +84,7 @@ class PipelineSession(FakeSession):
 
 @pytest.fixture
 def chunk_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[list[list[str]]]]:
-    """Run chunks and MUX groups in this process; record the chunks of each stage."""
+    """Run chunks in this process; record the chunks of each stage."""
     path = tmp_path / "wiring.yaml"
     path.write_text(yaml.safe_dump({"chip-x": WIRING}))
     sessions: dict[str, PipelineSession] = {}
@@ -103,16 +102,8 @@ def chunk_calls(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> list[list[li
             results.update(execute_mux_chunk_with_session(session, chunk, plan, FakeLogger()))
         return results
 
-    def run_muxes(*, mux_groups: Any, plan: Any, worker: Any, open_session: Any) -> dict[str, Any]:
-        session = cast("CalibrationRuntime", sessions["current"])
-        results: dict[str, Any] = {}
-        for group in mux_groups:
-            results.update(execute_mux_qubits_with_session(session, group, plan, FakeLogger()))
-        return results
-
     monkeypatch.setattr(one_qubit_strategy.OneQubitStrategy, "_scheduler", scheduler)
     monkeypatch.setattr(one_qubit_stage_runner, "run_mux_chunks_parallel", run_chunks)
-    monkeypatch.setattr(one_qubit_stage_runner, "run_mux_calibrations_parallel", run_muxes)
     for module in (one_qubit_strategy, one_qubit_stage_runner, bringup):
         monkeypatch.setattr(module, "get_run_logger", FakeLogger)
     monkeypatch.setattr(
@@ -130,7 +121,7 @@ def _step(monkeypatch: pytest.MonkeyPatch, step: BringUp) -> BringUp:
     return step
 
 
-def test_a_broken_mux_fails_bringup_batch_alone_and_bringup_mux_still_runs(
+def test_a_broken_mux_fails_its_batch_alone_and_the_next_bringup_still_runs(
     monkeypatch: pytest.MonkeyPatch, chunk_calls: list[Any]
 ) -> None:
     session = PipelineSession(broken_batch_qids={"4"})
@@ -145,19 +136,24 @@ def test_a_broken_mux_fails_bringup_batch_alone_and_bringup_mux_still_runs(
             tasks=[TaskCall(name=RESO)],
         ),
     )
-    per_mux = _step(
+    after = _step(
         monkeypatch,
-        BringUp(step_id="bringup_mux", tasks=[TaskCall(name=QSPEC)]),
+        BringUp(
+            step_id="bringup_after",
+            execution_mode="parallel_batch",
+            max_parallel_workers=1,
+            tasks=[TaskCall(name=QSPEC)],
+        ),
     )
 
     batch.preflight(runtime)
-    per_mux.preflight(runtime)
+    after.preflight(runtime)
     ctx = batch.execute(runtime, targets, StepContext())
-    ctx = per_mux.execute(runtime, targets, ctx)
+    ctx = after.execute(runtime, targets, ctx)
 
     # One stage, one chunk of all three MUXes; the raising batch was retried MUX by MUX.
-    assert chunk_calls == [[[MUX0, MUX1, MUX2]]]
-    assert [event for event in session.events if event[0] == "batch"] == [
+    assert chunk_calls == [[[MUX0, MUX1, MUX2]]] * 2
+    assert [event for event in session.events if event[1] == RESO] == [
         ("batch", RESO, ["0", "4", "8"]),
         ("batch", RESO, ["0"]),
         ("batch", RESO, ["4"]),
@@ -167,12 +163,10 @@ def test_a_broken_mux_fails_bringup_batch_alone_and_bringup_mux_still_runs(
     assert isinstance(first, OneQubitResult)
     assert sorted(first.failed_qids(), key=int) == MUX1
     assert sorted(first.successful_qids(), key=int) == MUX0 + MUX2
-    second = ctx.get_step_result("bringup_mux")
+    second = ctx.get_step_result("bringup_after")
     assert isinstance(second, OneQubitResult)
-    qspec_targets = [event[2] for event in session.events if event[1] == QSPEC]
-    assert set(MUX0 + MUX2) <= set(qspec_targets)
-    assert set(MUX0 + MUX2) <= set(second.successful_qids())
-    assert session.stage_records == ["1q_parallel_batch", "1q_parallel_by_mux"]
+    assert sorted(second.successful_qids(), key=int) == MUX0 + MUX2
+    assert session.stage_records == ["1q_parallel_batch", "1q_parallel_batch"]
 
 
 def test_parallel_batch_strategy_checks_the_plan_before_scheduling(

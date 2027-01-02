@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any, cast, get_type_hints
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
-from qdash.datamodel.calibration_spec import CalibrationSpecTargets
+from qdash.datamodel.calibration_spec import HARDWARE_BATCH_MODES, CalibrationSpecTargets
 from qdash.datamodel.one_qubit_execution_mode import ONE_QUBIT_EXECUTION_MODES
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.execution.barriers import one_qubit_strategy as strategy_module
@@ -27,6 +27,8 @@ if TYPE_CHECKING:
 
 # Names used before the rename; they are no longer accepted anywhere.
 REMOVED = ["synchronized", "scheduled", "serial"]
+# The modes the scheduler runs, so no barrier does.
+SCHEDULED = sorted(set(ONE_QUBIT_EXECUTION_MODES) - HARDWARE_BATCH_MODES)
 RABI = [TaskCall(name="CheckRabi")]
 
 STEP_BUILDERS = [
@@ -41,41 +43,29 @@ STEP_IDS = ["OneQubit", "BringUp"]
 # ---------------------------------------------------------------------------
 
 
-def test_registry_maps_every_execution_mode_to_its_strategy() -> None:
+def test_only_the_hardware_modes_have_a_strategy() -> None:
     assert {
-        "parallel_by_round": strategy_module.OneQubitParallelByRoundStrategy,
-        "parallel_by_mux": strategy_module.OneQubitParallelByMuxStrategy,
         "simultaneous_spectroscopy": strategy_module.OneQubitSimultaneousSpectroscopyStrategy,
-        "sequential": strategy_module.OneQubitSequentialStrategy,
         "parallel_batch": strategy_module.OneQubitParallelBatchStrategy,
     } == strategy_module.ONE_QUBIT_STRATEGIES
-    assert set(strategy_module.ONE_QUBIT_STRATEGIES) == set(ONE_QUBIT_EXECUTION_MODES)
+    assert set(strategy_module.ONE_QUBIT_STRATEGIES) == HARDWARE_BATCH_MODES
 
 
-@pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
+@pytest.mark.parametrize("mode", sorted(HARDWARE_BATCH_MODES))
 def test_get_strategy_returns_the_registered_strategy(mode: OneQubitExecutionMode) -> None:
     strategy = strategy_module.get_one_qubit_strategy(mode)
     assert type(strategy) is strategy_module.ONE_QUBIT_STRATEGIES[mode]
 
 
-@pytest.mark.parametrize("value", [*REMOVED, "fast"])
-def test_get_strategy_rejects_removed_and_unknown_names(value: str) -> None:
-    with pytest.raises(ValueError, match="Valid execution modes"):
+@pytest.mark.parametrize("value", [*REMOVED, *SCHEDULED, "fast"])
+def test_get_strategy_rejects_any_other_mode(value: str) -> None:
+    with pytest.raises(ValueError, match="has no barrier strategy"):
         strategy_module.get_one_qubit_strategy(value)
 
 
 # ---------------------------------------------------------------------------
 # Step classes
 # ---------------------------------------------------------------------------
-
-
-def test_bring_up_defaults_to_parallel_by_mux() -> None:
-    assert BringUp().execution_mode == "parallel_by_mux"
-
-
-@pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
-def test_bring_up_accepts_every_canonical_mode(mode: OneQubitExecutionMode) -> None:
-    assert BringUp(tasks=RABI, execution_mode=mode).execution_mode == mode
 
 
 @pytest.mark.parametrize("value", [*REMOVED, "fast"])
@@ -97,16 +87,17 @@ def test_only_simultaneous_spectroscopy_connects_the_owner_runtime() -> None:
     assert OneQubit(tasks=RABI, execution_mode="simultaneous_spectroscopy").connect_parent_backend
 
 
-@pytest.mark.parametrize("mode", ["parallel_by_round", "parallel_by_mux", "sequential"])
-def test_a_one_qubit_barrier_refuses_a_scheduled_mode(mode: OneQubitExecutionMode) -> None:
+@pytest.mark.parametrize("mode", SCHEDULED)
+@pytest.mark.parametrize("build", STEP_BUILDERS, ids=STEP_IDS)
+def test_a_barrier_refuses_a_scheduled_mode(build: Any, mode: OneQubitExecutionMode) -> None:
     with pytest.raises(ValueError, match="runs on the scheduler"):
-        OneQubit(tasks=RABI, execution_mode=mode)
+        build(execution_mode=mode)
 
 
-def test_a_one_qubit_barrier_needs_an_execution_mode() -> None:
-    build: Any = OneQubit
+@pytest.mark.parametrize("build", STEP_BUILDERS, ids=STEP_IDS)
+def test_a_barrier_needs_an_execution_mode(build: Any) -> None:
     with pytest.raises(TypeError, match="execution_mode"):
-        build(tasks=RABI)
+        build()
 
 
 @pytest.mark.parametrize("mode", ["parallel_batch", "simultaneous_spectroscopy"])

@@ -309,59 +309,6 @@ def test_qubit_targets_pass_standalone_qubits_to_the_strategy() -> None:
     assert config.qids == ["20", "17", "6", "12"]
 
 
-def test_scheduled_strategy_runs_the_standalone_stage(tmp_path) -> None:
-    from functools import partial
-
-    import yaml
-
-    from qdash.workflow.execution.barriers.one_qubit_layout import OneQubitScheduler
-    from qdash.workflow.execution.barriers.one_qubit_strategy import (
-        OneQubitConfig,
-        OneQubitParallelByMuxStrategy,
-    )
-
-    wiring = tmp_path / "wiring.yaml"
-    wiring.write_text(
-        yaml.safe_dump(
-            {
-                "chip-x": [
-                    {"mux": 9, "ctrl": ["A-0", "A-1", "A-2", "A-3"], "read_out": "RA"},
-                    {"mux": 4, "ctrl": ["B-0", "B-1"], "read_out": "RB"},
-                ]
-            }
-        )
-    )
-    session = MagicMock(chip_id="chip-x", mux_mapping=_mapping(), backend_name="qubex_emulator")
-    calls: list[list[list[str]]] = []
-
-    def run(mux_groups: list[list[str]], **_kwargs: Any) -> dict[str, Any]:
-        calls.append(mux_groups)
-        return {qid: {"status": "success"} for group in mux_groups for qid in group}
-
-    config = OneQubitConfig(
-        mux_ids=[4],
-        exclude_qids=[],
-        plan=_plan(),
-        standalone_qids=["20", "6"],
-    )
-    strategy = OneQubitParallelByMuxStrategy()
-    with (
-        patch(
-            "qdash.workflow.execution.barriers.one_qubit_strategy.OneQubitScheduler",
-            partial(OneQubitScheduler, wiring_config_path=str(wiring)),
-        ),
-        patch(
-            "qdash.workflow.execution.barriers.one_qubit_strategy.run_mux_calibrations_parallel",
-            run,
-        ),
-    ):
-        results = strategy.execute(session, config)
-
-    # MUX stage first, then one sequential group with every standalone qubit.
-    assert calls == [[["12", "3"]], [["6", "20"]]]
-    assert set(results["Box_STANDALONE"]) == {"6", "20"}
-
-
 def test_configure_all_refuses_to_derive_muxes_from_standalone_qubits() -> None:
     from qdash.workflow.service.barriers.box_setup import ConfigureAll
 
@@ -387,7 +334,9 @@ def test_bring_up_refuses_standalone_qubit_targets() -> None:
         patch("qdash.workflow.service.barriers.bringup.get_run_logger"),
         pytest.raises(ValueError, match="cannot target standalone qubits"),
     ):
-        BringUp().execute(service, CalibrationSpecTargets(qids=["0", "20"]), StepContext())
+        BringUp(execution_mode="simultaneous_spectroscopy").execute(
+            service, CalibrationSpecTargets(qids=["0", "20"]), StepContext()
+        )
 
 
 def test_pipeline_plan_reserves_the_chip_for_standalone_targets() -> None:
@@ -406,10 +355,10 @@ def test_pipeline_plan_reserves_the_chip_for_standalone_targets() -> None:
 
 
 def test_mux_task_on_a_standalone_qubit_fails_only_that_call() -> None:
-    from qdash.workflow.execution.barriers.mux_execution import execute_single_qubit_with_session
+    from qdash.workflow.execution.barriers.mux_execution import execute_mux_chunk_with_session
 
     session = MagicMock(backend_name="qubex_emulator", mux_mapping=_mapping())
-    session.execute_task.return_value = {"task_id": "t-1"}
+    session.execute_task_batch.return_value = {"6": {"task_id": "t-1", "status": "success"}}
     plan = StepCalls(
         step_id="bringup",
         calls=(TaskCall(name="CheckResonatorSpectroscopy"), TaskCall(name="CheckRabi")),
@@ -420,7 +369,7 @@ def test_mux_task_on_a_standalone_qubit_fails_only_that_call() -> None:
         "qdash.workflow.calibtasks.instances.is_mux_task",
         side_effect=lambda name, _backend: name == "CheckResonatorSpectroscopy",
     ):
-        result = execute_single_qubit_with_session(session, "6", plan, MagicMock())
+        result = execute_mux_chunk_with_session(session, [["6"]], plan, MagicMock())["6"]
 
     # The MUX call fails without touching hardware; the qubit-level call still runs.
     assert result["status"] == "failed"
@@ -429,8 +378,8 @@ def test_mux_task_on_a_standalone_qubit_fails_only_that_call() -> None:
     failed = result["calls"][0]
     assert failed["status"] == "failed"
     assert "standalone qubit 6" in failed["error"]
-    session.execute_task.assert_called_once()
-    assert session.execute_task.call_args.args[:2] == ("CheckRabi", "6")
+    session.execute_task_batch.assert_called_once()
+    assert session.execute_task_batch.call_args.args[:2] == ("CheckRabi", ["6"])
 
 
 def test_mux_selection_follows_task_metadata_not_the_task_name(

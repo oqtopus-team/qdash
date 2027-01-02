@@ -44,8 +44,10 @@ class FakeRun:
         self.failed_per_run: list[set[str]] = []
         self.rejected_representatives: set[str] = set()
         # (call_id, qid) runs that raise before any work, so nothing is distributed;
-        # each fires once. ``ran`` records the (call_id, qid) runs that reached the task.
+        # each fires once. ``rejected`` runs of a batch fail alone after it measured.
+        # ``ran`` records the (call_id, qid) runs that reached the task.
         self.crashes: set[tuple[str, str]] = set()
+        self.rejected: set[tuple[str, str]] = set()
         self.ran: list[tuple[str, str]] = []
         monkeypatch.setattr(runner, "_plan_task_run", self._plan)
         monkeypatch.setattr(runner, "_run_prefect_task", self._run_single)
@@ -54,7 +56,13 @@ class FakeRun:
     def _plan(self, task_name: str, *_args: Any) -> tuple[Any, str, bool]:
         return SimpleNamespace(name=task_name), self.task_type, False
 
-    def _execute(self, task_instance: Any, context: "TaskRunContext", qids: list[str]) -> None:
+    def _execute(
+        self,
+        task_instance: Any,
+        context: "TaskRunContext",
+        qids: list[str],
+        mux_fanout: Any = None,
+    ) -> None:
         state = context.state
         mux_level = self.mux_level or task_instance.name in self.mux_tasks
         failed = self.failed_per_run.pop(0) if mux_level and self.failed_per_run else self.failed
@@ -68,6 +76,8 @@ class FakeRun:
                 for sibling in MUX_MEMBERS:
                     if sibling == canonical_qid(qid) or sibling in self.skipped:
                         continue
+                    if mux_fanout is not None and sibling not in mux_fanout.get(qid, ()):
+                        continue
                     state.ensure_task_exists(task_instance.name, self.task_type, sibling)
                     if sibling in failed:
                         state.update_task_status_to_failed(
@@ -79,15 +89,22 @@ class FakeRun:
                         )
         self.last_context = context
 
+    def _start(self, task_instance: Any, context: "TaskRunContext", qids: list[str]) -> str:
+        """Record the runs of ``qids``, raise a planned crash, and return their call ID."""
+        task = context.state.get_task(task_instance.name, self.task_type, qids[0])
+        name = str(task_instance.name)
+        call_id = task.invocation.call_id if task.invocation is not None else name
+        runs = [(call_id, qid) for qid in qids]
+        self.ran.extend(runs)
+        if crashed := self.crashes & set(runs):
+            self.crashes -= crashed
+            raise RuntimeError("specified timecount is too late to schedule")
+        return call_id
+
     def _run_single(
         self, task_instance: Any, context: "TaskRunContext", qid: str
     ) -> "TaskRunContext":
-        invocation = context.state.get_task(task_instance.name, self.task_type, qid).invocation
-        call_id = invocation.call_id if invocation is not None else task_instance.name
-        self.ran.append((call_id, qid))
-        if (call_id, qid) in self.crashes:
-            self.crashes.discard((call_id, qid))
-            raise RuntimeError("specified timecount is too late to schedule")
+        self._start(task_instance, context, [qid])
         self._execute(task_instance, context, [qid])
         if qid in self.rejected_representatives:
             # Mirrors TaskRunner: the representative's error is raised after fan-out.
@@ -102,7 +119,13 @@ class FakeRun:
         *,
         mux_fanout: Any = None,
     ) -> "TaskRunContext":
-        self._execute(task_instance, context, qids)
+        call_id = self._start(task_instance, context, qids)
+        self._execute(task_instance, context, qids, mux_fanout)
+        for qid in qids:
+            if (call_id, qid) in self.rejected:
+                context.state.update_task_status_to_failed(
+                    task_instance.name, "rejected", self.task_type, qid
+                )
         return context
 
     def links(self, task_name: str, qids: list[str]) -> dict[str, tuple[str, str]]:
@@ -348,7 +371,7 @@ def test_a_crash_before_distribution_keeps_another_calls_runs(fake: FakeRun) -> 
 
 
 class _RunnerSession:
-    """The slice of CalibrationRuntime that ``run_target_calls`` uses, over a real runner."""
+    """The slice of CalibrationRuntime that a ``parallel_batch`` chunk uses, over a real runner."""
 
     backend_name = "qubex"
     mux_mapping = MuxMapping.legacy()
@@ -356,10 +379,18 @@ class _RunnerSession:
     def __init__(self, runner: ExecutionRunner) -> None:
         self.runner = runner
 
-    def execute_task(
-        self, task_name: str, qid: str, *, parameters: Any = None, invocation: Any = None
-    ) -> dict[str, Any]:
-        return self.runner.run_task(task_name, qid, parameters, invocation=invocation)
+    def execute_task_batch(
+        self,
+        task_name: str,
+        qids: list[str],
+        *,
+        parameters: Any = None,
+        invocation: Any = None,
+        mux_fanout: Any = None,
+    ) -> Any:
+        return self.runner.run_task_batch(
+            task_name, qids, parameters, invocation=invocation, mux_fanout=mux_fanout
+        )
 
     def distributed_task_run(
         self, task_name: str, qid: str, invocation: TaskInvocation | None = None
@@ -374,7 +405,7 @@ def _run_mux_group(
     *,
     continue_on_failure: bool = False,
 ) -> dict[str, Any]:
-    from qdash.workflow.execution.barriers.mux_execution import execute_mux_qubits_with_session
+    from qdash.workflow.execution.barriers.mux_execution import execute_mux_chunk_with_session
 
     plan = StepCalls(
         step_id="bringup",
@@ -382,7 +413,7 @@ def _run_mux_group(
         continue_on_failure=continue_on_failure,
     )
     session = cast("CalibrationRuntime", _RunnerSession(fake.runner))
-    return dict(execute_mux_qubits_with_session(session, qids or MUX_MEMBERS, plan, MagicMock()))
+    return dict(execute_mux_chunk_with_session(session, [qids or MUX_MEMBERS], plan, MagicMock()))
 
 
 def _run_mux_step(
@@ -404,7 +435,7 @@ def test_siblings_stop_after_a_failed_mux_call_when_the_representative_fails(
 ) -> None:
     fake.mux_tasks = {"CheckResonatorSpectroscopy"}
     fake.failed = {"1", "2", "3"}
-    fake.rejected_representatives = {"0"}
+    fake.rejected = {("CheckResonatorSpectroscopy", "0")}
 
     calls = _run_mux_step(
         fake, [TaskCall(name="CheckResonatorSpectroscopy"), TaskCall(name="CheckT1")]
@@ -482,7 +513,7 @@ def test_siblings_with_a_completed_distribution_go_on_when_the_representative_fa
 ) -> None:
     fake.mux_tasks = {"CheckResonatorQubitMapping"}
     fake.failed = {"2"}
-    fake.rejected_representatives = {"0"}
+    fake.rejected = {("CheckResonatorQubitMapping", "0")}
 
     calls = _run_mux_step(
         fake,
@@ -513,7 +544,7 @@ def test_siblings_stop_at_a_mux_call_the_representative_skipped_after_failure(
     ]
     # A successful earlier run of the step leaves completed distributions on record.
     _run_mux_step(fake, calls)
-    fake.crashes = {("CheckT1", "0")}
+    fake.rejected = {("CheckT1", "0")}
     fake.ran = []
 
     results = _run_mux_group(fake, calls)
@@ -528,8 +559,7 @@ def test_siblings_stop_at_a_mux_call_the_representative_skipped_after_failure(
         ]
         assert member[1]["status"] == "failed"
         assert member[1]["error"] == (
-            "MUX representative 0 skipped after failure of CheckT1: "
-            "specified timecount is too late to schedule"
+            "MUX representative 0 skipped after failure of CheckT1: rejected"
         )
         assert "task_id" not in member[1]
     assert {qid for call_id, qid in fake.ran if call_id == "CheckQubitSpectroscopy"} == set()
@@ -573,7 +603,7 @@ def test_a_stopping_mux_call_after_a_continuing_one_stops_the_siblings(fake: Fak
         ]
 
 
-def test_a_sibling_run_without_its_representative_skips_mux_calls_as_before(
+def test_a_sibling_run_without_its_representative_skips_mux_calls(
     fake: FakeRun,
 ) -> None:
     fake.mux_tasks = {"CheckResonatorSpectroscopy"}

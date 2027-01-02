@@ -168,8 +168,9 @@ class Lab:
         self.set_frequency(frequency)
         assert self.run(self.session()[0], "CalibratesAmplitude").ok
 
-    def stored(self) -> float | None:
-        found = (self.store.read_parameters(QUBIT) or {}).get(AMPLITUDE)
+    def stored(self, qid: str = "0") -> float | None:
+        target = CalibrationTarget(PROJECT, CHIP, qid, "qubit")
+        found = (self.store.read_parameters(target) or {}).get(AMPLITUDE)
         return None if found is None else float(found["value"])
 
     def native(self) -> float | None:
@@ -1071,10 +1072,10 @@ def test_a_batch_whose_device_state_is_unknown_publishes_no_note(
 
         assert summary.status_counts == {"ambiguous": 2} and summary.batches_executed == 1
         assert summary.quarantined_resources
-        # Qubit 0 was noted and stored before the device was lost: held, never as verified.
-        assert lab.stored() == 0.5
+        # Qubit 0 was noted and stored before the device was lost: nothing of it is left.
+        assert (lab.stored(), lab.native(), lab.current()) == (0.4, 0.4, 0.4)
         held = running.store.current(("0", AMPLITUDE))
-        assert held is not None and held.invalidated_by is not None
+        assert held is not None and (held.value, held.invalidated_by) == (0.4, None)
 
     if where == "worker":
         with worker_process(lab, store_path) as executor:
@@ -1084,6 +1085,7 @@ def test_a_batch_whose_device_state_is_unknown_publishes_no_note(
 
     assert master_note(lab.params) == before
     assert lab.published() == 0.4
+    assert lab.next_session_uses() == 0.4
 
 
 @pytest.mark.usefixtures("init_db")
@@ -1108,8 +1110,9 @@ def test_a_result_the_scheduler_s_store_refuses_publishes_no_note(
     assert summary.status_counts == {"ambiguous": 1, "succeeded": 1}
     (error,) = summary.errors.values()
     assert error == "published but not stored: refused"
-    # It was noted and reached the database, but only the other qubit's entry is published.
-    assert lab.stored() == 0.5
+    # It was noted and stored, but only the other qubit's value and entry are left.
+    assert (lab.stored(), lab.stored("1")) == (0.4, 0.5)
+    assert (lab.native(), lab.current(), lab.current(qid="1")) == (0.4, 0.4, 0.5)
     after = master_note(lab.params)["note"]
     assert after[PI].pop("Q01")["value"] == 0.5
     assert after == before and lab.published() == 0.4

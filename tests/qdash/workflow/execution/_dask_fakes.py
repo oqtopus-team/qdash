@@ -39,7 +39,7 @@ from qdash.repository.inmemory.task_result_history import InMemoryTaskResultHist
 from qdash.workflow.execution.dask_executor import WorkerResources
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 
-from ..core.fakes import FREQ, CheckAmplitude, CheckFreq, FakeBackend
+from ..core.fakes import FREQ, CheckAmplitude, CheckFreq, FakeBackend, MuxScan
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
@@ -380,6 +380,7 @@ REGISTRY: dict[str, type[BaseTask]] = {
         RejectsNegative,
         TunePulse,
         UsePulse,
+        MuxScan,
     )
 }
 

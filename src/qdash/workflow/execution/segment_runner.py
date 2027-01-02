@@ -255,6 +255,10 @@ def _prior_outcomes(
     for outcome in outcomes:
         for op in outcome.summary.op_results if outcome.summary is not None else ():
             if op.op_id in reads and op.status in TERMINAL:
+                if op.delegated:
+                    # As a filter of its own segment reads it: no result of its own.
+                    found[op.op_id] = OpOutcome("delegated")
+                    continue
                 succeeded = op.status == "succeeded"
                 found[op.op_id] = OpOutcome(
                     "succeeded" if succeeded else "failed", outputs=op.output
@@ -267,8 +271,9 @@ def _failed_inputs(
 ) -> frozenset[ParamKey]:
     """The parameters whose last writer, in ``segment`` or (``before``) ahead of it, did not
     succeed, though its readers needed it to: always when the store refused its values, else
-    unless it runs on past a failure (``on_failure="continue"``). A ``hardware_mode`` barrier may have calibrated
-    any of them, so none is left after one; a ``planning`` barrier calibrates nothing."""
+    unless it runs on past a failure (``on_failure="continue"``). An op nothing measured wrote
+    nothing, so it changes none of them. A ``hardware_mode`` barrier may have calibrated any of
+    them, so none is left after one; a ``planning`` barrier calibrates nothing."""
     if isinstance(segment, BarrierSegment):
         return frozenset() if segment.reason == "hardware_mode" else before
     plan, summary = segment.plan, outcome.summary
@@ -280,6 +285,8 @@ def _failed_inputs(
         if op.is_barrier or op.op_id in summary.excluded_ops:
             continue
         ended = results[op.op_id]
+        if ended.unmeasured:
+            continue
         if ended.status == "succeeded" or (
             ended.status in ("failed", "ambiguous")
             and op.on_failure == "continue"
@@ -423,7 +430,6 @@ def run_spec(
             spec,
             planning=context,
             step_targets=given,
-            task_registry=session.task_registry,
             fixed=committed,
             assigned=assigned,
             graph=current_graph,

@@ -1,18 +1,11 @@
-"""Run a step's task calls on its targets and record one result per call.
+"""Run a step's task calls over batches of qubits and record one result per call.
 
-Two execution shapes exist, and they keep their own synchronization:
-
-* :func:`run_target_calls` runs every call of the step on one target in order.
-  It is used for a qubit, a MUX member, or a coupling inside a worker. Targets in
-  different workers progress independently: one target's second call does not
-  wait for another target's first call.
-* :func:`run_batch_calls` runs each call once over a batch of qubits with
-  ``execute_task_batch``. Every call is a barrier for the batch, because the
-  hardware experiment measures the qubits together.
-
-:mod:`.mux_calls` combines both for the qubits of whole MUXes. A step boundary is the
-all-target barrier: the run finishes a step's Execution before the next step starts.
-:mod:`.call_results` defines the shape of the results.
+:func:`run_batch_calls` runs each call once over a batch of qubits with
+``execute_task_batch``. Every call is a barrier for the batch, because the hardware experiment
+measures the qubits together. :mod:`.mux_calls` runs the qubits of whole MUXes with the same
+helpers, and :func:`mux_member_entry` records a MUX-level call on the members its
+representative measured. A step boundary is the all-target barrier: the run finishes a step's
+Execution before the next step starts. :mod:`.call_results` defines the shape of the results.
 """
 
 from __future__ import annotations
@@ -29,13 +22,12 @@ from qdash.workflow.execution.call_results import (
     failed_entry,
     failure_entry,
     skipped_entry,
-    success_entry,
     summarize_target,
 )
 from qdash.workflow.execution.task.errors import aborts_batch_retry, is_run_ending
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Mapping
 
     from qdash.datamodel.task_call import StepCalls, TaskCall
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
@@ -47,120 +39,39 @@ if TYPE_CHECKING:
     )
 
 
-def run_target_calls(
-    session: StepRuntime,
-    target: str,
-    plan: StepCalls,
-    logger: Any,
-    *,
-    skip_call: Callable[[TaskCall, str], bool] | None = None,
-    representative: Callable[[], tuple[str, TargetCallSummaryDict] | None] | None = None,
-) -> TargetCallSummaryDict:
-    """Run the step's calls on one target, in order, and return its result.
-
-    A failed call stops the target's later calls when the plan says so (see
-    ``StepCalls.stops_after_failure``); the skipped calls stay in the result.
-    ``skip_call`` marks calls a target does not run, such as a MUX task on a
-    qubit that is not the MUX representative. ``representative`` returns the MUX
-    representative's qid and result when it ran earlier in the same group.
-    A skipped MUX call is recorded as failed, and stops later calls under the
-    same policy, when the representative's run distributed to this target failed,
-    or when the representative failed or stopped before distributing it.
-    """
-    calls: list[CallResultDict] = []
-    stopped_by: str | None = None
-    for call in plan.calls:
-        if stopped_by is not None:
-            calls.append(skipped_entry(call, STOPPED_AFTER_FAILURE, stopped_by))
-            continue
-        entry, stops = run_call_on_target(
-            session, call, target, plan, logger, skip_call=skip_call, representative=representative
-        )
-        calls.append(entry)
-        if stops:
-            stopped_by = call.resolved_call_id
-    return summarize_target(calls)
-
-
-def run_call_on_target(
+def mux_member_entry(
     session: StepRuntime,
     call: TaskCall,
     target: str,
     plan: StepCalls,
     logger: Any,
-    *,
-    skip_call: Callable[[TaskCall, str], bool] | None,
-    representative: Callable[[], tuple[str, TargetCallSummaryDict] | None] | None,
-) -> tuple[CallResultDict, bool]:
-    """Run one call on one target; return its entry and whether it stops the target."""
-    try:
-        skipped = skip_call is not None and skip_call(call, target)
-    except Exception as exc:
-        if is_run_ending(exc):
-            raise
-        # The call cannot run on this target at all (for example a MUX task
-        # on a standalone qubit): record it as failed, never on guessed hardware.
-        entry = failure_entry(call, exc, target)
-        logger.exception("Cannot run %s (%s) for %s", call.name, call.resolved_call_id, target)
-        return entry, plan.stops_after_failure(call)
-    if skipped:
-        failure = None
-        if plan.stops_after_failure(call):
-            failure = _mux_member_failure(
-                session,
-                call,
-                target,
-                plan,
-                representative() if representative is not None else None,
-            )
-        if failure is not None:
-            # The representative ran this call for the whole MUX and it did not
-            # succeed for this target, so stop here as the representative does.
-            logger.warning(
-                "MUX task %s (%s) failed for %s: %s",
-                call.name,
-                call.resolved_call_id,
-                target,
-                failure["error"],
-            )
-            return failure, True
-        logger.info(
-            "Skipping MUX task %s (%s) for %s (not MUX representative)",
+    representative: tuple[str, TargetCallSummaryDict] | None,
+) -> CallResultDict:
+    """The entry of a MUX-level call on ``target``, a member its representative runs it for.
+
+    ``representative`` is the representative's qid and result so far, when it runs in the same
+    chunk. The call is skipped on the member, or failed when it stops a target that fails and
+    the representative's run did not succeed for this member.
+    """
+    failure = None
+    if plan.stops_after_failure(call):
+        failure = _mux_member_failure(session, call, target, plan, representative)
+    if failure is not None:
+        logger.warning(
+            "MUX task %s (%s) failed for %s: %s",
             call.name,
             call.resolved_call_id,
             target,
+            failure["error"],
         )
-        return skipped_entry(call, NOT_MUX_REPRESENTATIVE), False
-    try:
-        result = session.execute_task(
-            call.name,
-            target,
-            parameters=call.settings(),
-            invocation=plan.invocation(call),
-        )
-    except Exception as exc:
-        if is_run_ending(exc):
-            raise
-        if aborts_batch_retry(exc):
-            # The hardware state is unknown, so no later call may run on it.
-            logger.exception(
-                "%s (%s) for %s left the hardware state unknown; stopping the run",
-                call.name,
-                call.resolved_call_id,
-                target,
-            )
-            raise
-        entry = failure_entry(call, exc, target)
-        # error_details already holds the formatted traceback.
-        logger.error(  # noqa: TRY400
-            "Failed to execute %s (%s) for %s:\n%s",
-            call.name,
-            call.resolved_call_id,
-            target,
-            entry.get("error_details", ""),
-        )
-        return entry, plan.stops_after_failure(call)
-    return success_entry(call, result), False
+        return failure
+    logger.info(
+        "Skipping MUX task %s (%s) for %s (not MUX representative)",
+        call.name,
+        call.resolved_call_id,
+        target,
+    )
+    return skipped_entry(call, NOT_MUX_REPRESENTATIVE)
 
 
 def _mux_member_failure(
@@ -225,7 +136,8 @@ def run_batch_calls(
     for call in plan.calls:
         active = active_qids(call, qids, calls_by_qid, stopped_by)
         if active:
-            apply_batch_call(session, call, active, plan, logger, calls_by_qid, stopped_by)
+            entries = run_call_on_batch(session, call, active, plan, logger)
+            record_batch_entries(call, plan, entries, calls_by_qid, stopped_by)
     return {qid: summarize_target(calls) for qid, calls in calls_by_qid.items()}
 
 
@@ -243,25 +155,6 @@ def active_qids(
         else:
             active.append(qid)
     return active
-
-
-def apply_batch_call(
-    session: StepRuntime,
-    call: TaskCall,
-    active: list[str],
-    plan: StepCalls,
-    logger: Any,
-    calls_by_qid: dict[str, list[CallResultDict]],
-    stopped_by: dict[str, str],
-    mux_fanout: Mapping[str, list[str]] | None = None,
-) -> None:
-    """Run ``call`` as one batch, record each qid's entry, and stop the qids it fails.
-
-    ``mux_fanout`` is passed on to ``execute_task_batch`` only when given, so an
-    ordinary batch never publishes a result for a qid outside ``active``.
-    """
-    entries = run_call_on_batch(session, call, active, plan, logger, mux_fanout)
-    record_batch_entries(call, plan, entries, calls_by_qid, stopped_by)
 
 
 def run_call_on_batch(
@@ -316,6 +209,7 @@ def record_batch_entries(
     calls_by_qid: dict[str, list[CallResultDict]],
     stopped_by: dict[str, str],
 ) -> None:
+    """Record each qid's entry, and stop the qids the call fails under a stopping policy."""
     for qid, entry in entries.items():
         calls_by_qid[qid].append(entry)
         if entry["status"] == FAILED and plan.stops_after_failure(call):

@@ -1,21 +1,12 @@
-"""Internal Prefect tasks and parallel runners for calibration workflows.
+"""The Prefect task and parallel runner of ``parallel_batch``.
 
 These are internal implementation details and should not be imported directly.
 
-Tasks:
-    calibrate_mux_qubits: Execute tasks for qubits in a single MUX sequentially
-    calibrate_mux_chunk: Execute tasks for a chunk of MUXes in one worker session
-    calibrate_mux_qubits_in_session: The same, in the owner session of this process
-    calibrate_single_qubit: Execute tasks for a single qubit
-
-Multiprocess parallel runners, each task in its own process (see :mod:`qdash.workflow.execution.dask_cluster`):
-    - run_mux_calibrations_parallel: Run multiple MUX groups in parallel processes
-    - run_mux_chunks_parallel: Run chunks of MUX groups in parallel processes
-    - run_qubit_calibrations_parallel: Run multiple qubits in parallel processes
-
-Every runner takes the step's normalized calls as one ``StepCalls`` plan and
-returns, per target, the ordered call results of :mod:`.call_results`; MUX-level
-task handling lives in :mod:`.mux_execution`.
+:func:`run_mux_chunks_parallel` runs chunks of MUX groups in parallel, each as one
+``calibrate_mux_chunk`` task in a process of its own (see
+:mod:`qdash.workflow.execution.dask_cluster`). It takes the step's normalized calls as one
+``StepCalls`` plan and returns, per target, the ordered call results of :mod:`.call_results`;
+MUX-level task handling lives in :mod:`.mux_execution`.
 """
 
 from __future__ import annotations
@@ -29,28 +20,21 @@ from prefect import get_run_logger, task
 # Runtime imports: Prefect resolves the annotations of the flows defined here.
 from qdash.datamodel.task_call import StepCalls  # noqa: TC001
 from qdash.workflow.execution import execution_fence
-from qdash.workflow.execution.barriers.mux_execution import (
-    execute_mux_chunk_with_session,
-    execute_mux_qubits_with_session,
-    execute_single_qubit_with_session,
-)
+from qdash.workflow.execution.barriers.mux_execution import execute_mux_chunk_with_session
 from qdash.workflow.execution.barriers.step_runtime import WorkerSessionOpener  # noqa: TC001
 from qdash.workflow.execution.call_results import chunk_failure_results
-from qdash.workflow.execution.call_types import TargetCallSummaryDict, TargetResultsMap  # noqa: TC001
+from qdash.workflow.execution.call_types import TargetResultsMap  # noqa: TC001
 from qdash.workflow.execution.dask_cluster import (
     ensure_prefect_logging,
     flush_prefect_logs,
     gather_subprocess_results,
     run_dask_flow,
 )
-from qdash.workflow.execution.prefect_tasks import CACHE_POLICY_NO_CACHE
 from qdash.workflow.execution.settings import WorkerSpec  # noqa: TC001
 from qdash.workflow.execution.task.errors import aborts_batch_retry, is_lost_worker, is_run_ending
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
-
-    from qdash.workflow.execution.barriers.step_runtime import StepRuntime
 
 _T = TypeVar("_T")
 
@@ -96,17 +80,6 @@ def _run_in_task_session(
         flush_prefect_logs()
 
 
-def _mux_task_run_name() -> str:
-    """Generate dynamic task name for MUX calibration tasks."""
-    from prefect.runtime import task_run
-
-    qids = task_run.parameters.get("qids", [])
-    if qids:
-        # MUX membership lives in the chip topology, so label by qubit range.
-        return f"mux-Q{qids[0]}-{qids[-1]}"
-    return "mux-calibration"
-
-
 def _mux_chunk_task_run_name() -> str:
     """Generate dynamic task name for MUX chunk calibration tasks."""
     from prefect.runtime import task_run
@@ -115,52 +88,6 @@ def _mux_chunk_task_run_name() -> str:
     if groups:
         return f"mux-chunk-Q{groups[0][0]}-{groups[-1][-1]}-{len(groups)}mux"
     return "mux-chunk-calibration"
-
-
-def _single_qubit_task_run_name() -> str:
-    """Generate dynamic task name for single qubit calibration tasks."""
-    from prefect.runtime import task_run
-
-    qid = task_run.parameters.get("qid", "?")
-    return f"qubit-{qid}"
-
-
-@task(task_run_name=_mux_task_run_name, log_prints=True)
-def calibrate_mux_qubits(
-    qids: list[str],
-    plan: StepCalls,
-    worker: WorkerSpec,
-    open_session: WorkerSessionOpener,
-    fence_path: str | None = None,
-) -> TargetResultsMap:
-    """Execute a step's calls for qubits in a single MUX sequentially (Prefect task).
-
-    For MUX-level tasks, only the representative qubit (local slot 0) executes
-    the task. Other qubits in the MUX are skipped for MUX tasks.
-
-    Note: This Prefect task uses threading. For true parallel execution with
-    qubex backend, use run_mux_calibrations_parallel() instead, which
-    spawns separate processes to avoid qubex's global state issues.
-
-    Args:
-        qids: List of qubit IDs in the MUX
-        plan: The step's calls and failure policy
-        worker: The owner's ``WorkerSpec``; the calls run in a worker session borrowed from it
-        open_session: How the worker process borrows that session (the owner's
-            ``StepRuntime.worker_session_opener``)
-        fence_path: Execution fence claimed before any hardware work; see
-            ``_claim_execution_fence``. ``None`` claims none.
-
-    Returns:
-        Dictionary mapping qid to its ordered call results
-    """
-    _claim_execution_fence(fence_path)
-    return _run_in_task_session(
-        worker,
-        qids,
-        lambda session, logger: execute_mux_qubits_with_session(session, qids, plan, logger),
-        open_session,
-    )
 
 
 @task(task_run_name=_mux_chunk_task_run_name, log_prints=True)
@@ -199,69 +126,6 @@ def calibrate_mux_chunk(
 
 
 # The session is a live object, not a cacheable input.
-@task(task_run_name=_mux_task_run_name, log_prints=True, cache_policy=CACHE_POLICY_NO_CACHE)
-def calibrate_mux_qubits_in_session(
-    session: StepRuntime,
-    qids: list[str],
-    plan: StepCalls,
-) -> TargetResultsMap:
-    """Execute a step's calls for one MUX's qubits in ``session``, the owner session.
-
-    The ``sequential`` strategy runs its MUX groups one after another in the
-    parent process, so it passes its own session instead of a ``WorkerSpec``.
-    """
-    return execute_mux_qubits_with_session(session, qids, plan, get_run_logger())
-
-
-@task(task_run_name=_single_qubit_task_run_name, log_prints=True)
-def calibrate_single_qubit(
-    qid: str,
-    plan: StepCalls,
-    worker: WorkerSpec,
-    open_session: WorkerSessionOpener,
-) -> tuple[str, TargetCallSummaryDict]:
-    """Execute a step's calls for a single qubit (Prefect task).
-
-    For MUX-level tasks, only the representative qubit (local slot 0) executes
-    the task. Other qubits in the MUX are skipped for MUX tasks.
-
-    Args:
-        qid: Qubit ID
-        plan: The step's calls and failure policy
-        worker: The owner's ``WorkerSpec``; the calls run in a worker session borrowed from it
-        open_session: How the worker process borrows that session (the owner's
-            ``StepRuntime.worker_session_opener``)
-
-    Returns:
-        Tuple of (qid, ordered call results)
-    """
-    result = _run_in_task_session(
-        worker,
-        [qid],
-        lambda session, logger: execute_single_qubit_with_session(session, qid, plan, logger),
-        open_session,
-    )
-    return qid, result
-
-
-def _run_mux_parallel_flow(
-    mux_groups: list[list[str]],
-    plan: StepCalls,
-    worker: WorkerSpec,
-    open_session: WorkerSessionOpener,
-) -> TargetResultsMap:
-    logger = get_run_logger()
-    logger.info("Running %s MUX groups in parallel processes", len(mux_groups))
-    with _execution_fences(len(mux_groups)) as fences:
-        futures = [
-            calibrate_mux_qubits.submit(
-                qids=group, plan=plan, worker=worker, fence_path=fence, open_session=open_session
-            )
-            for group, fence in zip(mux_groups, fences, strict=True)
-        ]
-        return gather_subprocess_results(logger, "qubit", (f.result() for f in futures))
-
-
 def _run_mux_chunk_parallel_flow(
     mux_chunks: list[list[list[str]]],
     plan: StepCalls,
@@ -318,47 +182,6 @@ def _chunk_result(
     return result
 
 
-def _run_qubit_parallel_flow(
-    qids: list[str],
-    plan: StepCalls,
-    worker: WorkerSpec,
-    open_session: WorkerSessionOpener,
-) -> TargetResultsMap:
-    logger = get_run_logger()
-    logger.info("Running %s qubits in parallel processes", len(qids))
-    futures = [
-        calibrate_single_qubit.submit(qid=qid, plan=plan, worker=worker, open_session=open_session)
-        for qid in qids
-    ]
-    return gather_subprocess_results(logger, "qubit", (dict([f.result()]) for f in futures))
-
-
-def run_mux_calibrations_parallel(
-    mux_groups: list[list[str]],
-    plan: StepCalls,
-    worker: WorkerSpec,
-    open_session: WorkerSessionOpener,
-) -> TargetResultsMap:
-    """Run multiple MUX group calibrations in parallel using separate processes.
-
-    Each MUX group runs in its own process with isolated memory space,
-    avoiding qubex's global state issues. Within a group the qubits run one
-    after another; groups do not wait for each other between calls.
-
-    Args:
-        mux_groups: List of MUX groups, where each group is a list of qubit IDs
-        plan: The step's calls and failure policy
-        worker: The owner's ``WorkerSpec`` that every worker session inherits
-        open_session: How each worker process borrows its session from the owner
-
-    Returns:
-        Dictionary mapping qid to results (combined from all MUX groups)
-    """
-    return run_dask_flow(
-        _run_mux_parallel_flow, len(mux_groups), mux_groups, plan, worker, open_session
-    )
-
-
 def run_mux_chunks_parallel(
     mux_chunks: list[list[list[str]]],
     plan: StepCalls,
@@ -386,26 +209,3 @@ def run_mux_chunks_parallel(
     return run_dask_flow(
         _run_mux_chunk_parallel_flow, len(chunks), chunks, plan, worker, open_session
     )
-
-
-def run_qubit_calibrations_parallel(
-    qids: list[str],
-    plan: StepCalls,
-    worker: WorkerSpec,
-    open_session: WorkerSessionOpener,
-) -> TargetResultsMap:
-    """Run multiple qubit calibrations in parallel using separate processes.
-
-    Each qubit runs in its own process with isolated memory space,
-    avoiding qubex's global state issues.
-
-    Args:
-        qids: List of qubit IDs to calibrate in parallel
-        plan: The step's calls and failure policy
-        worker: The owner's ``WorkerSpec`` that every worker session inherits
-        open_session: How each worker process borrows its session from the owner
-
-    Returns:
-        Dictionary mapping qid to results
-    """
-    return run_dask_flow(_run_qubit_parallel_flow, len(qids), qids, plan, worker, open_session)

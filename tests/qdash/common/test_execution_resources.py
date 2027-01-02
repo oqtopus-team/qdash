@@ -152,7 +152,7 @@ def test_shared_box_b_module_is_locked_across_one_qubit_groups(wiring_file: Path
     ]
     wiring_file.write_text(yaml.safe_dump({"chip-1": entries}))
     scheduler = OneQubitScheduler("chip-1", wiring_config_path=wiring_file)
-    schedule = scheduler.generate(qids=["0", "16"])
+    schedule = scheduler.generate_parallel_batch(["0", "16"], max_workers=4)
     assert [stage.qids for stage in schedule.stages] == [["0"], ["16"]]
     assert scopes_conflict(
         resolve_execution_resource_scope(

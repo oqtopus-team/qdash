@@ -29,6 +29,15 @@ excludes its target skips them at once, so they never become ready, hold a resou
 reach a backend. :attr:`Scheduler.excluded_ops` tells them from ops a failure skipped. A gate
 reads only ops submitted before the ops it gates, so gates never close a cycle.
 
+One hardware call may measure a group of targets on one op's behalf: the others' ops are
+delegated (``TaskRun.measured_by``). A delegated op goes through its own dependencies and
+gates but never becomes ready. Once it waits for nothing, its turn has come, and the op that
+measures it, which claims the resources of the whole group, becomes ready when each of them
+either had its turn or ended. Those that had it start with that op's batch
+(``Batch.delegated``), and each ends with its own outcome; without one, it fails as the
+measuring op did. When that op never runs, they fail after a failure, but end with no result,
+which stops nothing, when a gate excluded it or the plan has no such op.
+
 Resources are held by internal holder IDs (``#h<n>``), never by caller-visible batch IDs, so
 no batch ID a caller chooses can release or reuse another batch's claims.
 
@@ -43,13 +52,15 @@ import json
 import sys
 from bisect import bisect_left, bisect_right, insort
 from collections import deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Literal
 
 from qdash.workflow.core.conditions import (
+    DELEGATED,
     MISSING,
     ConditionGate,
     GateDecision,
+    delegated_result,
     evaluate_gate,
 )
 from qdash.workflow.core.crosstalk import ActiveSet, CrosstalkRule, NoCrosstalk
@@ -94,6 +105,10 @@ OpStatus = Literal["pending", "ready", "running", "succeeded", "failed", "skippe
 TERMINAL: frozenset[str] = frozenset({"succeeded", "failed", "skipped", "ambiguous"})
 UNSUCCESSFUL: frozenset[str] = frozenset({"failed", "skipped", "ambiguous"})
 IN_FLIGHT: frozenset[str] = frozenset({"running"})
+_Ending = tuple[str, OpStatus, str]
+"""An op to end: its ID, how it ends, and why."""
+_Inputs = tuple[dict[ParamKey, int], "dict[ParamKey, Mapping[ParamKey, int]]"]
+"""What an op was bound to: the version of each input, and what each was computed from."""
 _NEW_HOLDER = "#new"
 _SOLO = "solo:"
 """Prefix of the batch key of an op that shares no hardware call."""
@@ -176,7 +191,8 @@ class OpOutcome:
     authority (the database), under the keys the op declares; nothing for a call that only
     measures. A ``failed`` op carries its ``error``. ``delegated`` is for the prior outcomes
     of :meth:`Scheduler.submit` alone: the op ran on another target on this one's behalf (see
-    :data:`~qdash.workflow.core.conditions.DELEGATED`).
+    :data:`~qdash.workflow.core.conditions.DELEGATED`). In this run's own plan such an op has a
+    ``TaskRun.measured_by`` and an outcome of its own.
 
     ``outputs`` are what the op measured, by output name, whether or not it published them
     (``update_params=False`` publishes nothing): gates read them, and the store never does.
@@ -294,6 +310,13 @@ class _OpState:
     """An input was invalidated while it was measured with, so what it published is void."""
     measured: Mapping[str, Any] = field(default_factory=dict)
     """What it measured in this run, by output name, for the gates that read it."""
+    unmeasured: bool = False
+    """A delegated op that ended without a result, as nothing measured it."""
+    inherits: frozenset[ParamKey] = frozenset()
+    """The failed inputs of earlier plans a delegated op would be the first to write."""
+    unwritten: frozenset[ParamKey] = frozenset()
+    """What an unmeasured op was to write that the op before it had failed to: still failed,
+    so no reader goes on after it."""
 
 
 @dataclass
@@ -362,6 +385,8 @@ class _Candidate:
     """The exclusive device resources its ops claim."""
     disjoint: bool = False
     """Whether its ops may share no exclusive device resource."""
+    delegated: list[TaskRun] = field(default_factory=list)
+    """The ops its ops measure for besides themselves."""
     overlapping: bool = False
     """Whether two of its ops already share an exclusive device resource: no op that needs
     disjoint resources may join it then, whatever order its ops joined in."""
@@ -433,6 +458,8 @@ class Scheduler:
         self.revision = 0
         self._deps = DependencyTracker()
         self._ops: dict[str, _OpState] = {}
+        self._delegates: dict[str, tuple[str, ...]] = {}
+        """The delegated ops each op measures for, by its ID."""
         self._succ: dict[str, list[str]] = {}
         self._ready: dict[str, None] = {}
         self._ready_ops: tuple[TaskRun, ...] | None = None
@@ -495,27 +522,32 @@ class Scheduler:
 
         ``failed_inputs`` are the keys an earlier plan of the run should have produced but did
         not: an op that reads one is skipped, as after a failure in its own plan, unless an op
-        before it writes the key.
+        before it writes the key. A delegated op that nothing measures writes nothing.
 
         Raises:
             ValueError: An op or gate ID repeats, an op runs after or is gated by something
-                unknown, or a gate reads an unknown op or one submitted after an op it gates.
-                Nothing changed.
+                unknown, a gate reads an unknown op or one submitted after an op it gates, or
+                an op is measured by one not submitted with it. Nothing changed.
         """
+        submitted = tuple(ops)
+        delegated = self._delegated_ops(submitted)
         staged: list[tuple[TaskRun, _OpInfo]] = []
         seen: set[str] = set()
-        for op in ops:
+        for op in submitted:
             if op.op_id in self._ops or op.op_id in seen:
                 raise ValueError(f"op {op.op_id!r} was already submitted")
             unknown = sorted(p for p in op.after if p not in self._ops and p not in seen)
             if unknown:
                 raise ValueError(f"op {op.op_id!r} runs after unknown ops {unknown}")
             seen.add(op.op_id)
-            staged.append((op, self._info(op)))
+            staged.append((op, self._info(op, delegated.get(op.op_id, ()))))
         conditions = tuple(gates)
         self._check_gates([op for op, _ in staged], conditions, prior_outcomes)
         self._prior.update(prior_outcomes or {})
         self._add_gates(conditions, seen, now)
+        self._delegates.update(
+            {op_id: tuple(op.op_id for op in found) for op_id, found in delegated.items()}
+        )
         unproduced = set(failed_inputs)
         for op, info in staged:
             if refresh:
@@ -527,6 +559,8 @@ class Scheduler:
             self._by_index.append(state)
             self.events.append(now, "submit", (op.op_id,), detail=",".join(sorted(preds)))
             blocked = not unproduced.isdisjoint(op.reads)
+            if op.measured_by is not None:
+                state.inherits = frozenset(unproduced & op.writes)
             unproduced -= op.writes
             for pred_id in sorted(preds, key=lambda p: self._ops[p].index):
                 pred = self._ops[pred_id]
@@ -535,6 +569,7 @@ class Scheduler:
                     continue
                 state.waiting += 1
                 self._succ.setdefault(pred_id, []).append(op.op_id)
+            state.waiting += len(self._delegates.get(op.op_id, ()))
             for reader in moved:
                 self._order_after(state, self._ops[reader])
             for gate_id in op.gate_ids:
@@ -543,10 +578,30 @@ class Scheduler:
                     state.waiting += 1
                     gate.dependents.append(op.op_id)
             if blocked or self._exclusion(op) is not None:
-                self._advance(self._block([op.op_id], now, cause="upstream"), now)
-            elif state.waiting == 0:
-                self._make_ready(state, now)
+                self._end(self._block([op.op_id], now, cause="upstream"), now)
+            elif state.waiting == 0 and (endings := self._proceed(state, now)):
+                self._end(endings, now)
         self.revision += 1
+
+    def _delegated_ops(self, ops: Sequence[TaskRun]) -> dict[str, list[TaskRun]]:
+        """The delegated ops of ``ops``, by the op of them that measures them. One that names
+        no op of the run is left out: nothing measures it."""
+        places = {op.op_id: index for index, op in enumerate(ops)}
+        found: dict[str, list[TaskRun]] = {}
+        for index, op in enumerate(ops):
+            if op.measured_by is None:
+                continue
+            place = places.get(op.measured_by)
+            if op.measured_by in self._ops or (
+                place is not None and (place > index or ops[place].measured_by is not None)
+            ):
+                raise ValueError(
+                    f"op {op.op_id!r} is measured by {op.measured_by!r}, which must come before "
+                    "it in the same plan and measure itself"
+                )
+            if place is not None:
+                found.setdefault(op.measured_by, []).append(op)
+        return found
 
     def _check_gates(
         self,
@@ -615,7 +670,9 @@ class Scheduler:
         outputs: dict[str, Mapping[str, Any]] = {}
         for op_id in state.gate.reads:
             own, prior = self._ops.get(op_id), self._prior.get(op_id)
-            if own is not None:
+            if own is not None and delegated_result(own.op, own.status):
+                statuses[op_id] = DELEGATED
+            elif own is not None:
                 statuses[op_id], outputs[op_id] = own.status, own.measured
             elif prior is not None:
                 statuses[op_id], outputs[op_id] = prior.status, prior.outputs
@@ -636,9 +693,9 @@ class Scheduler:
             if state.waiting == 0:
                 self._decide(state, now)
 
-    def _apply_gate(self, gate: _GateState, now: float) -> list[str]:
+    def _apply_gate(self, gate: _GateState, now: float) -> list[_Ending]:
         """Release the ops that waited for a decided ``gate``, or skip them if it excluded
-        its target; the barriers that end with them are returned, for the caller to finish.
+        its target; what ends with them is returned, for the caller to end.
 
         An op a failure skipped while the gate was still waiting (for a barrier, say) is
         recorded as excluded all the same: when the gate decides changes nothing it leaves out.
@@ -646,17 +703,58 @@ class Scheduler:
         waiting = [op_id for op_id in gate.dependents if self._ops[op_id].status == "pending"]
         skipped = [op_id for op_id in gate.dependents if self._ops[op_id].status == "skipped"]
         gate.dependents.clear()
-        if gate.decision.state == "excluded":
-            for op_id in skipped:
-                if op_id not in self._excluded:
-                    self._exclude(self._ops[op_id], gate.decision, now)
-            return self._block(waiting, now, cause=gate.decision.gate_id)
+        endings: list[_Ending] = []
+        excluded = gate.decision.state == "excluded"
+        for op_id in skipped:
+            if excluded and op_id not in self._excluded:
+                self._exclude(self._ops[op_id], gate.decision, now)
+            endings += self._unmeasured(self._ops[op_id])
+        if excluded:
+            return endings + self._block(waiting, now, cause=gate.decision.gate_id)
         for op_id in waiting:
-            state = self._ops[op_id]
-            state.waiting -= 1
-            if state.waiting == 0:
-                self._set(state, "ready")
-        return []
+            endings += self._arrived(self._ops[op_id], now)
+        return endings
+
+    def _arrived(self, state: _OpState, now: float) -> list[_Ending]:
+        """Count off one of the things a pending op waits for, and let it go on after the
+        last one (see :meth:`_proceed`)."""
+        state.waiting -= 1
+        return self._proceed(state, now) if state.waiting == 0 else []
+
+    def _proceed(self, state: _OpState, now: float) -> list[_Ending]:
+        """Let a pending op that waits for nothing go on: it becomes ready, a barrier ends,
+        and a delegated op had its turn, so the op that measures it waits for one less. What
+        ends with it is returned, for the caller to end."""
+        op = state.op
+        if op.is_barrier:
+            return [(op.op_id, "succeeded", "barrier")]
+        if op.measured_by is None:
+            self._set(state, "ready")
+            return []
+        measuring = self._ops.get(op.measured_by)
+        if measuring is None:
+            return [(op.op_id, "succeeded", f"not measured: no op {op.measured_by}")]
+        if measuring.status in TERMINAL:
+            return self._unmeasured(measuring)
+        return self._arrived(measuring, now)
+
+    def _had_turn(self, measuring: _OpState) -> list[_OpState]:
+        """The delegated ops of ``measuring`` that wait for nothing but it."""
+        found = (self._ops.get(op_id) for op_id in self._delegates.get(measuring.op.op_id, ()))
+        return [s for s in found if s is not None and s.status == "pending" and s.waiting == 0]
+
+    def _unmeasured(self, measuring: _OpState) -> list[_Ending]:
+        """How the delegated ops that had their turn end, now that ``measuring`` ended without
+        measuring them: as it did, or with no result when a gate excluded it. They still wait
+        while one of its gates is undecided: it may yet be excluded."""
+        op = measuring.op
+        if op.op_id not in self._delegates:
+            return []
+        if any(self._gates[gate_id].decision.state == "pending" for gate_id in op.gate_ids):
+            return []
+        status: OpStatus = "succeeded" if op.op_id in self._excluded else "failed"
+        note = f"not measured: {op.op_id} {measuring.reason or measuring.status}"
+        return [(state.op.op_id, status, note) for state in self._had_turn(measuring)]
 
     def _exclude(self, state: _OpState, decision: GateDecision, now: float) -> None:
         """Record that ``decision``, not a failure, left a skipped op out."""
@@ -683,6 +781,12 @@ class Scheduler:
     def _order_after(self, writer: _OpState, reader: _OpState) -> None:
         """Make an unstarted ``reader`` wait for refresh ``writer``, or, if the reader is
         already among the writer's ancestors, keep the writer waiting for the reader."""
+        measuring = self._ops.get(reader.op.measured_by or "")
+        if measuring is not None and reader.status == "pending" and reader.waiting == 0:
+            # Its turn had come; now it waits again, and so does the op that measures it.
+            measuring.waiting += 1
+            if measuring.status == "ready":
+                self._set(measuring, "pending")
         if reader.op.op_id in self.ancestors(writer.op.op_id):
             writer.preds |= {reader.op.op_id}
             writer.waiting += 1
@@ -707,10 +811,11 @@ class Scheduler:
         return seen
 
     def _unfinished_upstream(self, op_id: str) -> list[str]:
-        """The unfinished ops ``op_id`` waits for itself: its predecessors, and what its
-        undecided gates read."""
+        """The unfinished ops ``op_id`` waits for itself: its predecessors, the delegated ops
+        whose turn has not come, and what its undecided gates read."""
         state = self._ops[op_id]
         found = [p for p in state.preds if self._ops[p].status not in TERMINAL]
+        found += self._awaited(op_id)
         for gate_id in state.op.gate_ids:
             gate = self._gates[gate_id]
             if gate.decision.state == "pending":
@@ -721,8 +826,18 @@ class Scheduler:
                 ]
         return found
 
-    def _info(self, op: TaskRun) -> _OpInfo:
-        device_claims = self.device.op_claims(op)
+    def _awaited(self, op_id: str) -> list[str]:
+        """The delegated ops ``op_id`` measures for whose turn has not come."""
+        found = (self._ops.get(other) for other in self._delegates.get(op_id, ()))
+        return [
+            s.op.op_id for s in found if s is not None and s.status == "pending" and s.waiting > 0
+        ]
+
+    def _info(self, op: TaskRun, delegated: Sequence[TaskRun] = ()) -> _OpInfo:
+        """``op``'s constants. It claims the device resources of every site it measures; the
+        host's only for its own, as it is the one the backend acquires."""
+        group = dict.fromkeys(site for member in (op, *delegated) for site in member.sites)
+        device_claims = self.device.op_claims(replace(op, sites=tuple(group)) if delegated else op)
         host_claims = tuple(self.profile.host_claims(op))
         internal = set(self._step_cap_names.values())
         clashing = sorted(
@@ -949,9 +1064,8 @@ class Scheduler:
     def batch_inputs_changed(self, batch_id: str) -> bool:
         """Whether an input a running batch was bound to has a newer version or was
         invalidated since admission."""
-        return any(
-            self._stale_inputs(self._ops[op.op_id]) for op in self._running[batch_id].batch.ops
-        )
+        batch = self._running[batch_id].batch
+        return any(self._stale_inputs(self._ops[op.op_id]) for op in batch.every_op)
 
     def batch_bound_inputs_valid(self, batch_id: str, now: float) -> bool:
         """Whether a running batch may still be measured at ``now`` with what it was bound to.
@@ -967,7 +1081,7 @@ class Scheduler:
         horizon = now + self.profile.acquire_end_s(
             sum(info.targets for info in infos), max(info.acquire_s for info in infos)
         )
-        for op in batch.ops:
+        for op in batch.every_op:
             for key in self._bound_relevant(self._ops[op.op_id]):
                 record = self.store.current(key)
                 if record is None:
@@ -984,7 +1098,7 @@ class Scheduler:
         batch = self._running[batch_id].batch
         return tuple(
             dict.fromkeys(
-                key for op in batch.ops for key in self._bound_relevant(self._ops[op.op_id])
+                key for op in batch.every_op for key in self._bound_relevant(self._ops[op.op_id])
             )
         )
 
@@ -1034,7 +1148,7 @@ class Scheduler:
                 return "incompatible"
             if not _may_fuse(candidate.ops[0], op):
                 return "not_fusable"
-            if not candidate.qubits.isdisjoint(op.qubits):
+            if not candidate.qubits.isdisjoint(self._group_qubits(op)):
                 return "same_qubit"
             shares = not candidate.exclusive.isdisjoint(info.exclusive)
             if (candidate.disjoint and shares) or (
@@ -1053,10 +1167,20 @@ class Scheduler:
             return "future_input"
         targets = candidate.targets + info.targets
         acquire_s = max(candidate.acquire_s, info.acquire_s)
+        horizon = now + self.profile.acquire_end_s(targets, acquire_s)
+        delegated: list[TaskRun] = []
+        for member in self._had_turn(state):
+            member_from, member_until = self.input_window(member.op)
+            if member_from > now:
+                return "future_input"
+            # One whose input cannot be used is not measured for; the others still are.
+            if member_until > horizon:
+                delegated.append(member.op)
+                input_until = min(input_until, member_until)
         expires_at = min(candidate.expires_at, input_until)
-        if expires_at <= now + self.profile.acquire_end_s(targets, acquire_s):
+        if expires_at <= horizon:
             return "stale_input"
-        if not self.crosstalk.admissible(op, self.active, self.store.view(now)):
+        if not self._crosstalk_admits((op, *delegated), now):
             return "crosstalk"
         candidate.key = info.key
         # Every op bounds the batch: the tightest one of them holds.
@@ -1069,8 +1193,9 @@ class Scheduler:
         )
         candidate.exclusive.update(info.exclusive)
         candidate.ops.append(op)
+        candidate.delegated.extend(delegated)
         candidate.ids.add(op.op_id)
-        candidate.qubits.update(op.qubits)
+        candidate.qubits.update(self._group_qubits(op))
         candidate.claims.extend(info.claims)
         for claim in info.claims:
             kind = self.tracker.spec(claim.resource).kind
@@ -1085,6 +1210,29 @@ class Scheduler:
             expires_at,
         )
         return None
+
+    def _crosstalk_admits(self, ops: Sequence[TaskRun], now: float) -> bool:
+        """Whether the crosstalk rule lets ``ops``, which one call measures together, start
+        next to what runs and next to each other: each is checked with those before it
+        active, and nothing stays active after the check."""
+        view = self.store.view(now)
+        added: list[TaskRun] = []
+        try:
+            for op in ops:
+                if not self.crosstalk.admissible(op, self.active, view):
+                    return False
+                if len(ops) > 1:
+                    self.active.add(op)
+                    added.append(op)
+            return True
+        finally:
+            for op in added:
+                self.active.remove(op.op_id)
+
+    def _group_qubits(self, op: TaskRun) -> tuple[str, ...]:
+        """The qubits of ``op`` and of the ops it measures for."""
+        others = self._delegates.get(op.op_id, ())
+        return (*op.qubits, *(q for other in others for q in self._ops[other].op.qubits))
 
     def _at_cap(self, candidate: _Candidate) -> bool:
         """Whether one more op in ``candidate`` would run more than ``max_in_flight_ops``."""
@@ -1112,13 +1260,15 @@ class Scheduler:
                 reason = self._place(candidate, op, now)
                 if reason is None:
                     self.active.add(op)
+                    for member in candidate.delegated:
+                        self.active.add(member)
                 elif strict:
                     return candidate, f"{op.op_id}: {reason}"
                 elif reason not in _BATCH_BOUND:
                     candidate.refused.add(op.op_id)
             return candidate, None
         finally:
-            for op in candidate.ops:
+            for op in (*candidate.ops, *candidate.delegated):
                 self.active.remove(op.op_id)
 
     def _refusal(self, batch: Batch, modes: frozenset[str] | None) -> str | None:
@@ -1178,14 +1328,19 @@ class Scheduler:
     def _start(self, candidate: _Candidate, now: float) -> float:
         """Hold ``candidate``'s claims and start its ops. What can fail (the profile's
         estimate, binding the inputs) runs first, so a failure changes nothing."""
-        batch = Batch(candidate.batch_id, tuple(candidate.ops), candidate.mode)
+        batch = Batch(
+            candidate.batch_id,
+            tuple(candidate.ops),
+            candidate.mode,
+            delegated=tuple(candidate.delegated),
+        )
         estimate = float(self.profile.estimate_hardware_duration(batch))
         bindings = {
             op.op_id: (
                 {key: self.store.version(key) for key in sorted(op.reads)},
                 {key: self.store.value(key) for key in sorted(op.reads)},
             )
-            for op in batch.ops
+            for op in batch.every_op
         }
         self._holder_seq += 1
         holder = f"#h{self._holder_seq}"
@@ -1195,7 +1350,7 @@ class Scheduler:
         self._running[batch.batch_id] = _Running(batch, now, holder)
         self._note_running(batch.mode, 1)
         self.last_mode = batch.mode
-        for op in batch.ops:
+        for op in batch.every_op:
             self.active.add(op)
             state = self._ops[op.op_id]
             self._set(state, "running")
@@ -1205,6 +1360,13 @@ class Scheduler:
             state.bound_ancestry = {key: self.store.ancestry(key) for key in state.bound}
         self.events.append(now, "admit", batch.op_ids, batch.batch_id, f"{estimate:.6f}")
         self.revision += 1
+        unusable: list[_Ending] = [
+            (state.op.op_id, "failed", "not measured: an input parameter is no longer valid")
+            for op in batch.ops
+            for state in self._had_turn(self._ops[op.op_id])
+        ]
+        if unusable:
+            self._end(unusable, now)
         return estimate
 
     def has_admissible(self, now: float) -> bool:
@@ -1368,7 +1530,8 @@ class Scheduler:
 
         The batch's claims are released or, when ``ambiguous`` (the device state is
         unknown), its physical resources are quarantined and every op ends ``ambiguous``.
-        Otherwise each op ends as ``outcomes`` reports; an op without an outcome failed.
+        Otherwise each op ends as ``outcomes`` reports; an op without an outcome failed. So
+        do the batch's delegated ops: one without an outcome failed as the op measuring it did.
 
         A ``succeeded`` op must publish its declared writes (``optional_writes`` may be
         left out) and nothing else: an op that only measures publishes nothing. One that
@@ -1393,12 +1556,12 @@ class Scheduler:
         if running is None:
             raise ValueError(f"batch {batch_id!r} is not running")
         batch = running.batch
-        unknown = sorted(set(outcomes) - set(batch.op_ids))
+        unknown = sorted(set(outcomes) - {op.op_id for op in batch.every_op})
         if unknown:
             raise ValueError(f"batch {batch_id!r} has no ops {unknown}")
         del self._running[batch_id]
         self._note_running(batch.mode, -1)
-        for op in batch.ops:
+        for op in batch.every_op:
             self.active.remove(op.op_id)
         self._release(running.holder, running.started, now)
         if ambiguous:
@@ -1412,17 +1575,38 @@ class Scheduler:
             )
             self.tracker.quarantined.update(physical)
             self.events.append(now, "quarantine", batch.op_ids, batch_id, ",".join(physical))
-            for op in batch.ops:
+            for op in batch.every_op:
                 self._finish(op.op_id, "ambiguous", now)
             self.revision += 1
             return
         self.events.append(now, "complete", batch.op_ids, batch_id)
+        # Read before any op ends, which lets go of its own: a delegated op settles after the
+        # op that measured it.
+        inputs = {op.op_id: self._bound_inputs(self._ops[op.op_id]) for op in batch.every_op}
         for op in batch.ops:
             outcome = outcomes.get(op.op_id) or OpOutcome("failed", error="no outcome reported")
-            self._settle(self._ops[op.op_id], outcome, now)
+            self._settle(self._ops[op.op_id], outcome, [inputs[op.op_id]], now)
+        for op in batch.delegated:
+            outcome = outcomes.get(op.op_id)
+            if outcome is None:
+                measuring = self._ops[op.measured_by or ""]
+                why = f"measured by {measuring.op.op_id}, which {measuring.status}"
+                outcome = OpOutcome("failed", error=f"{why}: {measuring.reason or 'no outcome'}")
+            # The call ran on the measuring op's inputs: what they void, they void here too.
+            deciding = [inputs[op.measured_by or ""], inputs[op.op_id]]
+            self._settle(self._ops[op.op_id], outcome, deciding, now)
         self.revision += 1
 
-    def _settle(self, state: _OpState, outcome: OpOutcome, now: float) -> None:
+    def _bound_inputs(self, state: _OpState) -> _Inputs:
+        """What a running op was bound to: only the inputs that decide its result, as it never
+        read a shadowed alias."""
+        versions = {key: state.bound.get(key, 0) for key in self._bound_relevant(state)}
+        return versions, dict(state.bound_ancestry)
+
+    def _settle(
+        self, state: _OpState, outcome: OpOutcome, inputs: Sequence[_Inputs], now: float
+    ) -> None:
+        """End a measured op as ``outcome`` reports, its values computed from ``inputs``."""
         op = state.op
         op_id = op.op_id
         state.measured = outcome.outputs
@@ -1439,8 +1623,8 @@ class Scheduler:
         stale = self._stale_inputs(state)
         if stale:
             self.events.append(now, "stale_inputs", (op_id,), state.batch_id, repr(sorted(stale)))
-        # Only the inputs that decided the result: it never read a shadowed alias.
-        dependencies = {key: state.bound.get(key, 0) for key in self._bound_relevant(state)}
+        dependencies = {key: version for each, _ in inputs for key, version in each.items()}
+        ancestry = {key: found for _, each in inputs for key, found in each.items()}
         if published:
             try:
                 records = self.store.commit_many(
@@ -1448,7 +1632,7 @@ class Scheduler:
                     at=now,
                     ttl_s=op.validity_ttl_s,
                     dependency_versions=dependencies,
-                    input_ancestry=state.bound_ancestry,
+                    input_ancestry=ancestry,
                 )
             except (TypeError, ValueError) as err:
                 state.unstored = True
@@ -1458,7 +1642,7 @@ class Scheduler:
             # One commit, one ancestry: its records are all valid or all invalid.
             revoked_by = next(iter(records.values())).invalidated_by
         else:
-            revoked_by = self.store.revoked_by(dependencies, state.bound_ancestry)
+            revoked_by = self.store.revoked_by(dependencies, ancestry)
         if revoked_by is not None:
             state.revoked = True
             note = f"input parameter invalidated during measurement (by {revoked_by})"
@@ -1485,6 +1669,11 @@ class Scheduler:
         """Whether ``op_id`` ended ambiguous because the store refused what it published: its
         dependents never run, whatever its ``on_failure``."""
         return self._ops[op_id].unstored
+
+    def unmeasured(self, op_id: str) -> bool:
+        """Whether ``op_id`` is a delegated op that succeeded with no result, as the op that
+        should have measured it is not in the plan or was excluded: it published nothing."""
+        return self._ops[op_id].unmeasured
 
     def failure_reason(self, op_id: str) -> str:
         """Why ``op_id`` failed, was skipped, or became ambiguous; empty otherwise."""
@@ -1515,7 +1704,11 @@ class Scheduler:
             gates = [g for g in state.op.gate_ids if self._gates[g].decision.state == "pending"]
             if gates:
                 found.append(f"filter undecided: {', '.join(gates)}")
-            waiting = sorted(p for p in state.preds if self._ops[p].status not in TERMINAL)
+            waiting = sorted(
+                {p for p in state.preds if self._ops[p].status not in TERMINAL}
+                | set(self._awaited(op_id))
+                | {p for p in (state.op.measured_by,) if p is not None and p in self._ops}
+            )
             if waiting:
                 found.append(f"waiting for unfinished: {', '.join(waiting)}")
         return "; ".join(found) or f"left {state.status} when execution stopped"
@@ -1531,10 +1724,16 @@ class Scheduler:
         """
         running = self._running.pop(batch_id)
         self._note_running(running.batch.mode, -1)
-        for op in running.batch.ops:
+        for op in running.batch.every_op:
             self.active.remove(op.op_id)
         self._released(self.tracker.release(running.holder))
         self.events.append(now, "cancel", running.batch.op_ids, batch_id)
+        for op in running.batch.delegated:
+            # Its turn has still come: it waits for the op that measures it alone.
+            state = self._ops[op.op_id]
+            if not spend_attempt:
+                state.attempts -= 1
+            self._set(state, "pending")
         for op in running.batch.ops:
             state = self._ops[op.op_id]
             if not spend_attempt:
@@ -1555,7 +1754,7 @@ class Scheduler:
     def _set(self, state: _OpState, status: OpStatus) -> None:
         state.status = status
         op_id = state.op.op_id
-        if status in IN_FLIGHT:
+        if status in IN_FLIGHT and state.op.measured_by is None:
             self._flying.add(op_id)
         else:
             self._flying.discard(op_id)
@@ -1602,17 +1801,33 @@ class Scheduler:
             # An ordering barrier: any end of an op will do, but not a barrier that was
             # skipped (a stopping barrier before it saw a failure).
             return not pred.op.is_barrier or pred.status == "succeeded"
-        if pred.unstored:
-            return False
-        if pred.status == "succeeded":
-            return True
-        return pred.status in {"failed", "ambiguous"} and pred.op.on_failure == "continue"
+        return self._stands(pred) and pred.unwritten.isdisjoint(succ.op.reads)
 
-    def _make_ready(self, state: _OpState, now: float) -> None:
-        if state.op.is_barrier:
-            self._finish(state.op.op_id, "succeeded", now, "barrier")
-            return
-        self._set(state, "ready")
+    @staticmethod
+    def _stands(state: _OpState) -> bool:
+        """Whether what reads an ended op's writes may go on: it succeeded, or runs on past a
+        failure, and the store refused none of its values."""
+        if state.unstored:
+            return False
+        if state.status == "succeeded":
+            return True
+        return state.status in {"failed", "ambiguous"} and state.op.on_failure == "continue"
+
+    def _still_failed(self, state: _OpState) -> frozenset[ParamKey]:
+        """The writes of an unmeasured op that the writer before it failed to produce, or,
+        with none since, an earlier plan of the run."""
+        found: set[ParamKey] = set()
+        for key in state.op.writes:
+            writers = self._deps.writers(key)
+            place = writers.index(state.op.op_id)
+            before = self._ops[writers[place - 1]] if place else None
+            if before is None or (key in state.inherits and before.index < state.index):
+                failed = key in state.inherits
+            else:
+                failed = not self._stands(before) or key in before.unwritten
+            if failed:
+                found.add(key)
+        return frozenset(found)
 
     def _close(self, state: _OpState, status: OpStatus) -> None:
         self._set(state, status)
@@ -1631,51 +1846,49 @@ class Scheduler:
     def _finish(self, op_id: str, status: OpStatus, now: float, detail: str = "") -> None:
         self._end([(op_id, status, detail)], now)
 
-    def _advance(self, barriers: Iterable[str], now: float) -> None:
-        """Finish ``barriers``, which no longer wait for anything, and what follows."""
-        self._end([(barrier, "succeeded", "barrier") for barrier in barriers], now)
-
-    def _end(self, work: list[tuple[str, OpStatus, str]], now: float) -> None:
+    def _end(self, work: list[_Ending], now: float) -> None:
         """End the ops of ``work`` and carry on everything that follows from it: gates
         decided, ops released or skipped, barriers done."""
         while work or self._decided_gates:
             if self._decided_gates:
-                barriers = self._apply_gate(self._decided_gates.popleft(), now)
-                work.extend((barrier, "succeeded", "barrier") for barrier in barriers)
+                work.extend(self._apply_gate(self._decided_gates.popleft(), now))
                 continue
             current, outcome, note = work.pop()
             state = self._ops[current]
+            if state.status in TERMINAL:
+                # Listed twice: several of the ops one op measures had their turn at once.
+                continue
+            if state.op.measured_by is not None and outcome == "succeeded":
+                state.unmeasured = state.status != "running"
             self._close(state, outcome)
+            if state.unmeasured:
+                state.unwritten = self._still_failed(state)
             if outcome != "succeeded":
                 state.reason = note or outcome
             self.events.append(now, outcome, (current,), state.batch_id, note)
             self._note_end(current, now)
+            work.extend(self._unmeasured(state))
             for succ_id in self._succ.get(current, ()):
                 succ = self._ops[succ_id]
                 if succ.status != "pending":
                     continue
                 if not self._satisfies(state, succ):
-                    barriers = self._block([succ_id], now, cause=current)
-                    work.extend((barrier, "succeeded", "barrier") for barrier in barriers)
+                    work.extend(self._block([succ_id], now, cause=current))
                     continue
-                succ.waiting -= 1
-                if succ.waiting == 0:
-                    if succ.op.is_barrier:
-                        work.append((succ_id, "succeeded", "barrier"))
-                    else:
-                        self._set(succ, "ready")
+                work.extend(self._arrived(succ, now))
         self.revision += 1
 
-    def _block(self, op_ids: list[str], now: float, cause: str) -> list[str]:
+    def _block(self, op_ids: list[str], now: float, cause: str) -> list[_Ending]:
         """Skip ``op_ids`` and everything waiting on them, except what only had to wait for
         them: an ordering barrier (for a skipped op that is not a barrier) and an op ordered
         after them alone (see ``_OpState.order_only``) just stop waiting for them. Such an op
-        that no longer waits at all becomes ready, to be dispatched and run; such a barrier
-        is returned, for the caller to finish.
+        that no longer waits at all goes on (see :meth:`_proceed`); what ends with it is
+        returned, for the caller to end. The op that measures a skipped delegated one goes on
+        without it.
 
         An op one of its own gates excludes is recorded as excluded, whatever it was skipped
         for: its target was left out on purpose."""
-        released: list[str] = []
+        endings: list[_Ending] = []
         stack = [(op_id, cause) for op_id in reversed(op_ids)]
         while stack:
             op_id, blocked_by = stack.pop()
@@ -1691,6 +1904,10 @@ class Scheduler:
                 self._exclude(state, excluding, now)
                 blocked_by = op_id
             self._note_end(op_id, now)
+            endings += self._unmeasured(state)
+            measuring = self._ops.get(state.op.measured_by or "")
+            if measuring is not None and measuring.status not in TERMINAL:
+                endings += self._arrived(measuring, now)
             for succ_id in self._succ.get(op_id, ()):
                 succ = self._ops[succ_id]
                 if succ.status != "pending":
@@ -1698,11 +1915,5 @@ class Scheduler:
                 if not self._satisfies(state, succ):
                     stack.append((succ_id, blocked_by))
                     continue
-                succ.waiting -= 1
-                if succ.waiting == 0:
-                    if succ.op.is_barrier:
-                        released.append(succ_id)
-                    else:
-                        # It still has to run: only its predecessors are done.
-                        self._set(succ, "ready")
-        return released
+                endings += self._arrived(succ, now)
+        return endings

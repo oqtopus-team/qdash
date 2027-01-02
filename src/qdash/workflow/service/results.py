@@ -31,6 +31,7 @@ from qdash.datamodel.calibration_spec import step_calls
 from qdash.datamodel.task_call import TaskCallResult
 from qdash.workflow.core.conditions import normalize_metric_value
 from qdash.workflow.execution.call_results import (
+    NOT_MUX_REPRESENTATIVE,
     STOPPED_AFTER_FAILURE,
     failed_entry,
     skipped_entry,
@@ -366,8 +367,9 @@ def step_target_results(
     step: CalibrationSpecStep, ops: Iterable[SessionOpResult]
 ) -> dict[str, TargetCallSummaryDict]:
     """Each target's result of ``step``, as the step runtime records it: its calls in order,
-    a call the engine skipped after a failure of the target's as skipped, and any other
-    call that did not succeed as failed with why."""
+    a call the engine skipped after a failure of the target's as skipped, one its MUX's
+    representative ran for it as skipped too, and any other call that did not succeed as
+    failed with why."""
     planned = step_calls(step)
     by_site: dict[str, dict[str, SessionOpResult]] = {}
     for op in ops:
@@ -380,7 +382,9 @@ def step_target_results(
             op = by_call.get(call.resolved_call_id)
             if op is None:
                 continue
-            if op.status == "succeeded":
+            if op.delegated:
+                calls.append(skipped_entry(call, NOT_MUX_REPRESENTATIVE))
+            elif op.status == "succeeded":
                 output = {**op.output, **({"task_id": op.task_id} if op.task_id else {})}
                 calls.append(success_entry(call, output))
             elif op.status == "skipped" and failed is not None:

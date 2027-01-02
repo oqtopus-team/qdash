@@ -34,6 +34,7 @@ from qdash.repository.calibration_state import BulkRevisionReader, CalibrationTa
 from qdash.workflow.core import TargetId
 from qdash.workflow.core.operation import thaw_value
 from qdash.workflow.execution.task.context import TaskRunContext
+from qdash.workflow.execution.task.errors import ends_batch, is_run_ending
 from qdash.workflow.execution.task.types import TaskPersistenceError
 from qdash.workflow.planning.task_parameters import INPUT, RUN, UPDATE_CALIBRATION_PARAMETERS
 
@@ -41,6 +42,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
     from contextlib import AbstractContextManager
 
+    from qdash.common.mux_mapping import MuxMapping
     from qdash.plugin_sdk import (
         BaseBackend,
         BaseTask,
@@ -415,10 +417,13 @@ def batch_context(
     upstream_task_ids: Mapping[str, str],
     task_cls: type[BaseTask],
     invocations: Mapping[str, TaskInvocation | None],
+    mux_mapping: MuxMapping | None = None,
 ) -> TaskRunContext:
     """The V1 task context one batch of ``task_cls`` runs on, its targets' planned calls
     recorded on their task results before anything runs. ``on_note`` receives the calibration
-    note entries of each target, which the driver publishes once it accepted the result."""
+    note entries of each target, which the driver publishes once it accepted the result.
+    ``mux_mapping`` is the run's MUX membership, which a MUX-level task fans its result out
+    with; each member records its representative's planned call."""
     context = TaskRunContext(
         username=username,
         execution_id=execution_id,
@@ -429,6 +434,7 @@ def batch_context(
         calibration_state=store,
         before_run=before_run,
         on_note=on_note,
+        mux_mapping=mux_mapping,
     )
     context.set_upstream_task_ids_by_qid(dict(upstream_task_ids))
     plan_invocations(context, task_cls, invocations)
@@ -460,12 +466,14 @@ class OpResult(Protocol):
 
 @dataclass
 class BatchRun:
-    """What one batch did on V1's task runner: each target's result, the error that ended
-    it (a persistence error keeps the results of the targets completed before it), and each
-    target's task ID and output parameters as V1 recorded them."""
+    """What one batch did on V1's task runner: the result of each target, and of each MUX
+    member one's result was distributed to, the error that ended it (a persistence error keeps
+    the results of the targets completed before it, one that leaves the device state unknown
+    those of every target as far as each got, and any error the members'), and their
+    task IDs and output parameters as V1 recorded them."""
 
     results: dict[str, TaskExecutionResult] = field(default_factory=dict)
-    error: Exception | None = None
+    error: BaseException | None = None
     outputs: dict[str, tuple[str, dict[str, Any]]] = field(default_factory=dict)
 
 
@@ -478,24 +486,54 @@ def run_on_v1(
     sites: Sequence[str],
     provider: StoreCalibrationDataProvider,
     snapshot: Snapshot,
+    fan_out: Mapping[str, Sequence[str]],
 ) -> BatchRun:
     """Run a batch on ``task`` (built with its parameters, the instance
     :func:`batch_refusal` checked) on V1's task runner, with the backend reading
-    ``snapshot`` pinned: ``execute`` for one target, ``execute_batch`` for several.
-    Whatever it raises ends it, and is reported, never raised."""
+    ``snapshot`` pinned: ``execute`` for one target, ``execute_batch`` for several. A
+    MUX-level task's result goes to the members ``fan_out`` names for its target, and to no
+    other. Whatever it raises ends it, and is reported, never raised: a cancellation or
+    termination of the run too (see :func:`is_run_ending`), so its caller learns what was
+    written before it ends the run. Only an interrupt of the process is raised."""
     run = BatchRun()
+    members: dict[str, TaskExecutionResult] = {}
+    targets: dict[str, TaskExecutionResult] = {}
     try:
         with provider.pinned(snapshot):
             if len(sites) == 1:
-                _, result = context.runner.execute(task, backend, sites[0], record)
+                _, result = context.runner.execute(
+                    task,
+                    backend,
+                    sites[0],
+                    record,
+                    members=fan_out.get(sites[0], ()),
+                    member_results=members,
+                    target_results=targets,
+                )
                 run.results = {sites[0]: result}
             else:
-                _, found = context.runner.execute_batch(task, backend, list(sites), record)
+                _, found = context.runner.execute_batch(
+                    task,
+                    backend,
+                    list(sites),
+                    record,
+                    fan_out,
+                    member_results=members,
+                    target_results=targets,
+                )
                 run.results = dict(found)
     except TaskPersistenceError as err:
         # Targets the batch completed before the failure keep their results.
         run.error, run.results = err, dict(err.results)
-    except Exception as err:
+    except BaseException as err:
+        if not isinstance(err, Exception) and not is_run_ending(err):
+            raise
         run.error = err
-    run.outputs = task_outputs(context, type(task), sites)
+        if ends_batch(err):
+            # What each target stored and exported before it is to be taken back.
+            run.results = targets
+    run.results.update(members)
+    run.outputs = task_outputs(
+        context, type(task), [*sites, *(site for group in fan_out.values() for site in group)]
+    )
     return run

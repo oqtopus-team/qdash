@@ -38,9 +38,13 @@ def execute_batch(
     qids: list[str],
     execution_record: ExecutionRecord | None = None,
     mux_fanout: Mapping[str, Sequence[str]] | None = None,
+    member_results: dict[str, TaskExecutionResult] | None = None,
+    target_results: dict[str, TaskExecutionResult] | None = None,
 ) -> tuple[ExecutionRecord | None, dict[str, TaskExecutionResult]]:
     """Run ``task`` once for all ``qids``; see ``TaskRunner.execute_batch``."""
     attempt = task_runner._begin(task, backend, qids, execution_record)
+    if target_results is not None:
+        target_results.update(attempt.results)
     task_name = attempt.task_name
     # Set once the batch run returns: the hardware has been measured, so a later
     # persistence failure must not make the caller measure again.
@@ -109,6 +113,7 @@ def execute_batch(
                 attempt.execution_record,
                 attempt.terminal_qids,
                 mux_fanout,
+                member_results,
             )
             task_runner._update_attempt_execution(attempt)
     except TaskPersistenceError as error:

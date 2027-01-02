@@ -34,6 +34,7 @@ import os
 import threading
 import time
 import uuid
+from collections import Counter
 from dataclasses import dataclass, field, replace
 from functools import partial
 from importlib import import_module
@@ -64,13 +65,19 @@ from qdash.workflow.execution.execution_fence import (
     execution_fence_dir,
     hold_execution_fence,
 )
-from qdash.workflow.execution.guards import Cancellation, batch_guards, publication_drift
+from qdash.workflow.execution.guards import (
+    Cancellation,
+    batch_guards,
+    check_members,
+    publication_drift,
+)
 from qdash.workflow.execution.record.record import ExecutionRecord
-from qdash.workflow.execution.task.errors import ends_batch
+from qdash.workflow.execution.task.errors import ends_batch, is_run_ending
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
+    from qdash.common.mux_mapping import MuxMappingSnapshot
     from qdash.datamodel.task import CalibDataModel
     from qdash.plugin_sdk import BaseBackend, BaseTask, ParamsApplyRecord, TaskResultProvider
     from qdash.repository.calibration_state import (
@@ -132,8 +139,9 @@ class WorkerFactory(Protocol):
 @dataclass(frozen=True)
 class PlannedOp:
     """What one op of a batch was planned to publish, as a worker process checks it, the
-    planned call (``step_id``, ``call_id``) its task result records, and whether the plan
-    kept it off the exclusive resources of the batch's other ops (``disjoint_resources``)."""
+    planned call (``step_id``, ``call_id``) its task result records, whether the plan
+    kept it off the exclusive resources of the batch's other ops (``disjoint_resources``), and
+    the op whose call measures its target (``measured_by``; ``None``: its own)."""
 
     op_id: str
     sites: tuple[str, ...]
@@ -143,6 +151,7 @@ class PlannedOp:
     step_id: str = ""
     call_id: str = ""
     disjoint_resources: bool = False
+    measured_by: str | None = None
 
     @classmethod
     def of(cls, op: TaskRun) -> PlannedOp:
@@ -155,6 +164,7 @@ class PlannedOp:
             step_id=op.step_id,
             call_id=op.call_id,
             disjoint_resources=op.disjoint_resources,
+            measured_by=op.measured_by,
         )
 
 
@@ -170,7 +180,9 @@ class DaskBatchRequest:
     calibration data collected so far. ``planned`` is what each op was planned to publish:
     the worker refuses to measure or write when its task would publish elsewhere.
     ``plan_digest`` is the version of the plan the batch belongs to, recorded with each
-    op's planned call on its task result.
+    op's planned call on its task result. ``members`` are, per target of a MUX-level task,
+    the planned ops of the MUX members its result is distributed to, with ``mux_mapping``, the
+    run's pinned MUX membership.
     """
 
     batch_id: str
@@ -198,18 +210,25 @@ class DaskBatchRequest:
     deadline: float | None = None
     planned: tuple[PlannedOp, ...] = ()
     plan_digest: str | None = None
+    members: Mapping[str, tuple[PlannedOp, ...]] = field(default_factory=dict)
+    mux_mapping: MuxMappingSnapshot | None = None
 
     def __post_init__(self) -> None:
         # Plain values, so it pickles (a frozen op's mappings do not).
         object.__setattr__(self, "task_params", thaw_value(self.task_params))
         object.__setattr__(self, "upstream_task_ids", dict(self.upstream_task_ids))
 
+    @property
+    def every_planned(self) -> tuple[PlannedOp, ...]:
+        """The planned op of every target the batch writes, distributed members included."""
+        return (*self.planned, *(op for group in self.members.values() for op in group))
+
 
 @dataclass(frozen=True)
 class DaskOpOutcome:
-    """One target's V1 result: whether it succeeded, what its write stored, what undoes the
-    backend parameter files its export changed, and the output parameters V1 recorded on its
-    task result."""
+    """The V1 result of one target, or of one MUX member it was distributed to: whether it
+    succeeded, what its write stored, what undoes the backend parameter files its export
+    changed, and the output parameters V1 recorded on its task result."""
 
     site: str
     success: bool
@@ -230,7 +249,8 @@ class DaskBatchOutcome:
     ended, and nothing was measured. ``ambiguous``: the device state is unknown (the
     worker died, the batch had started before, the error says so). ``lost``: the outcome
     itself never came back (the worker died, the future was cancelled), so what the batch
-    measured or wrote is unknown. ``attempted`` and ``applied`` are, per target, the writes
+    measured or wrote is unknown. ``run_ending``: it was cancelled or terminated, which ends
+    the driver's run and not the batch alone. ``attempted`` and ``applied`` are, per target, the writes
     it asked for (with the task ID each value carries) and the ones the database
     acknowledged.
     """
@@ -244,6 +264,7 @@ class DaskBatchOutcome:
     error_type: str | None = None
     error_message: str = ""
     ambiguous: bool = False
+    run_ending: bool = False
     stale: bool = False
     hw_stale: bool = False
     expired: bool = False
@@ -402,7 +423,7 @@ def _drift(request: DaskBatchRequest, resources: WorkerResources) -> str:
     unplanned = [site for site in request.sites if site not in planned]
     if unplanned:
         return f"nothing was planned for {unplanned}"
-    return next((d for op in request.planned if (d := publication_drift(op, task_cls))), "")
+    return next((d for op in request.every_planned if (d := publication_drift(op, task_cls))), "")
 
 
 def _not_run(
@@ -469,7 +490,7 @@ def _execute_held(request: DaskBatchRequest, pid: int) -> DaskBatchOutcome:
 
 def _check_plan(request: DaskBatchRequest) -> None:
     """Refuse a request whose plan is not the batch's: one planned op per target, with the
-    target's op ID and site, publishing as the request says.
+    target's op ID and site, publishing as the request says, and no op or target twice.
 
     Raises:
         ValueError: The plan does not match the batch.
@@ -482,6 +503,43 @@ def _check_plan(request: DaskBatchRequest) -> None:
         if op.op_id != op_id or op.sites != (site,) or op.update_params != request.update_params:
             msg = f"batch {request.batch_id}: {op.op_id} is not planned as {op_id} on {site}"
             raise ValueError(msg)
+    strays = sorted(set(request.members) - set(sites))
+    if strays:
+        msg = f"batch {request.batch_id}: results planned to come from {strays}, not its targets"
+        raise ValueError(msg)
+    for op in request.every_planned[len(planned) :]:
+        if len(op.sites) != 1 or op.update_params != request.update_params:
+            msg = f"batch {request.batch_id}: {op.op_id} is not planned as a member's share"
+            raise ValueError(msg)
+    for kind, listed in (
+        ("op", [op.op_id for op in request.every_planned]),
+        ("target", [op.sites[0] for op in request.every_planned]),
+    ):
+        twice = sorted(name for name, count in Counter(listed).items() if count > 1)
+        if twice:
+            msg = f"batch {request.batch_id}: {kind} planned twice: {twice}"
+            raise ValueError(msg)
+
+
+def _check_mux_level(request: DaskBatchRequest, *, is_mux_level: bool) -> None:
+    """Refuse a request whose members its targets' call would not measure, whatever its
+    driver planned: results would land on qubits that were never measured.
+
+    Raises:
+        ValueError: The task is not MUX-level though it has members, or a MUX-level call has
+            no pinned membership or breaks a rule of :func:`check_members`.
+    """
+    if not is_mux_level:
+        if any(request.members.values()):
+            msg = f"batch {request.batch_id}: {request.task_name} measures no MUX members"
+            raise ValueError(msg)
+        return
+    if request.mux_mapping is None:
+        msg = f"batch {request.batch_id}: {request.task_name} is MUX-level, but no MUX mapping is pinned"
+        raise ValueError(msg)
+    muxes = request.mux_mapping.to_mapping()
+    for op in request.planned:
+        check_members(op, request.members.get(op.sites[0], ()), muxes)
 
 
 def _prepare(
@@ -500,6 +558,7 @@ def _prepare(
     # Never trust the driver to have bounded the batch: the task and this backend decide.
     # The instance that measures, built with the batch's own parameters: the one checked.
     task = resources.task_registry[request.task_name](params=dict(request.task_params))
+    _check_mux_level(request, is_mux_level=task.is_mux_level)
     refusal = batch_refusal(
         task,
         request.sites,
@@ -585,6 +644,7 @@ def _measure(
             )
             for op in request.planned
         },
+        mux_mapping=None if request.mux_mapping is None else request.mux_mapping.to_mapping(),
     )
     record = ExecutionRecord(request.execution_state, None, qids=list(request.sites))
     provider = StoreCalibrationDataProvider(
@@ -602,6 +662,9 @@ def _measure(
             sites=request.sites,
             provider=provider,
             snapshot=dict(snapshot),
+            fan_out={
+                site: tuple(op.sites[0] for op in group) for site, group in request.members.items()
+            },
         )
     finally:
         if previous is not None:
@@ -640,6 +703,7 @@ def _measure(
         error_type=type(error).__name__ if error is not None else None,
         error_message=str(error) if error is not None else "",
         ambiguous=ambiguous,
+        run_ending=error is not None and is_run_ending(error),
         started_hardware=progress.started_hardware,
         session_recreated=recreated,
         cancelled=progress.cancelled,
@@ -793,7 +857,7 @@ class DaskBatchExecutor:
                 # It never started, and never will: nothing was measured or written.
                 return DaskBatchOutcome(
                     request.batch_id, -1, error_type=type(error).__name__,
-                    error_message=str(error),
+                    error_message=str(error), run_ending=is_run_ending(error),
                 )  # fmt: skip
             while self._running(path):
                 time.sleep(_FENCE_POLL_S)
@@ -843,5 +907,5 @@ def _lost(request: DaskBatchRequest, error: BaseException) -> DaskBatchOutcome:
     before it was lost, so its device state is unknown."""
     return DaskBatchOutcome(
         request.batch_id, -1, error_type=type(error).__name__, error_message=str(error),
-        ambiguous=True, started_hardware=True, lost=True,
+        ambiguous=True, run_ending=is_run_ending(error), started_hardware=True, lost=True,
     )  # fmt: skip

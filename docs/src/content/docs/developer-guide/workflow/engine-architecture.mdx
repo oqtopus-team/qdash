@@ -68,7 +68,8 @@ Read a calibration run from the outside in along this path:
    driver-side Prefect `@task` run so the Prefect UI displays real parallel batch timelines
    without Prefect re-scheduling work, and `spec_runner` records compact runtime telemetry
    (`peak_active`, `task_runs`, `worker_ids`, `worker_pids`) in `ExecutionRecord.note["runtime"]`.
-   `BarrierSegment` steps (`ConfigureAll`, `BringUp` hardware-mode barriers via
+   `BarrierSegment` steps (`ConfigureAll`, `BringUp` and `OneQubit` in a
+   [hardware mode](/developer-guide/architecture/one-qubit-scheduler/#execution-modes) via
    `OneQubitScheduler`, and `GenerateCRSchedule` transforms) and automatic planning boundaries
    before dynamic two-qubit planners run between calibration segments and re-plan downstream
    targets from surviving candidates. Inline `FilterByStatus`, `FilterByMetric`, and `Barrier`
@@ -79,6 +80,52 @@ Read a calibration run from the outside in along this path:
    records history.
 
 ![Side-by-side timeline comparing a stage-by-side barrier against wavefront execution on MUX 0 (Q0, Q1, CR 0-1) and MUX 1 (Q4, Q5, CR 4-5). Under a stage barrier, CR 0-1 sits idle waiting from t=2 to t=5 for the slower MUX 1 qubits to finish before starting. Under wavefront execution, CR 0-1 starts immediately at t=2 as soon as Q0 and Q1 finish, overlapping with MUX 1's remaining one-qubit calibration.](/qdash/images/guides/workflow-wavefront.gif)
+
+## MUX-Level Tasks
+
+A MUX-level task (`is_mux_level`) runs once per MUX, on its representative (local slot 0), and
+yields one result for each selected qubit. `lower_calibration_spec()` gives every selected qubit
+its own operation, with its own gates, dependencies, and writes. Each operation waits for all the
+calls its own qubit makes before it, so a qubit that stopped earlier is left out. The operation of
+any qubit other than the representative is *delegated*: `TaskRun.measured_by` names the
+representative's operation.
+
+- `Scheduler` never offers a delegated operation to a `BatchPolicy`. It admits it in
+  `Batch.delegated` of the representative's batch, once the operations of all the MUX's
+  selected qubits are ready or can no longer run, and only where the crosstalk limits allow the
+  qubits together. That batch holds the MUX's hardware for the whole measurement.
+- The session and the Dask worker refuse a batch whose delegated operations do not match the
+  MUX mapping of the run: another MUX, another representative, another call, or the same qubit
+  twice. They check it before measuring.
+- `TaskRunner.execute()` and the batch runner hand the raw result to each qubit's own
+  `postprocess`. Each qubit publishes its own values with its own task result, so later
+  operations depend on that qubit's share and not on the representative.
+- A qubit whose own result is accepted goes on even when the representative's is rejected. When
+  the measurement itself fails, every qubit of the MUX fails with it. When an input of a
+  delegated operation is invalidated during the measurement, `Retractor` takes back only that
+  qubit's values; an invalidated input of the representative takes back every qubit's.
+- `SessionOpResult.delegated` marks a delegated operation whose qubit goes on. The step result
+  lists its call as skipped with the reason `not_mux_representative`, and a filter that reads
+  that call alone finds no result of the qubit's own.
+
+Selecting a MUX without its representative leaves its MUX-level calls out, and its later calls
+run. Such a call measures nothing, so an input that an earlier call failed to replace stays
+failed. `sequential` runs one MUX at a time in a step with a MUX-level task. Qubits in no MUX are
+refused before the run reserves hardware, and so are manual rounds that part a qubit from its
+representative.
+
+## Interrupted Batches
+
+An error can end a batch after some of its operations already published values:
+
+- Cancellation, and any other error that `is_run_ending()`
+  (`execution/task/errors.py`) accepts, ends the run locally and through Dask. No further batch
+  starts. A device in an unknown state ends the batch and holds its hardware instead.
+- `Retractor` takes back each value whose write was acknowledged, in the database, the backend
+  parameter files, and provenance. It leaves a value that something newer replaced. The same
+  applies when `ParamStore` refuses to commit a batch.
+- A value that cannot be taken back, or whose write was never acknowledged, stays invalid for the
+  rest of the run, and the operation's error names it.
 
 ## Package Layout
 

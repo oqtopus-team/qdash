@@ -58,6 +58,7 @@ class TargetCompleter:
         execution_record: ExecutionRecord | None,
         terminal_qids: set[str],
         mux_fanout: Mapping[str, Sequence[str]] | None = None,
+        member_results: dict[str, TaskExecutionResult] | None = None,
     ) -> None:
         """Postprocess and persist each batch qid, recording validation failures per qid.
 
@@ -94,6 +95,7 @@ class TargetCompleter:
                     runner=runner,
                     fan_out=qid in fanout,
                     members=fanout.get(qid),
+                    member_results=member_results,
                     raise_rejection=False,
                 )
             except Exception as e:
@@ -124,15 +126,17 @@ class TargetCompleter:
         raise_rejection: bool,
         runner: BatchRunner | None = None,
         members: Sequence[str] | None = None,
+        member_results: dict[str, TaskExecutionResult] | None = None,
     ) -> None:
         """Postprocess one measured qid, record its outcome, then fan its result out.
 
         The qid joins ``terminal_qids`` once its outcome is recorded. When ``fan_out``
         is set and postprocess returned a result, it goes to the MUX ``members`` (every
-        member when ``None``). A representative that fans out and is rejected is
-        recorded failed, and its rejection is raised after the fan-out only with
-        ``raise_rejection``, so it never withholds the members' results. Any other
-        error is raised with the qid unrecorded.
+        member when ``None``), whose own results ``member_results`` receives. A
+        representative that fans out and is rejected is recorded failed, and its
+        rejection is raised after the fan-out only with ``raise_rejection``, so it
+        never withholds the members' results. Any other error is raised with the qid
+        unrecorded.
         """
         postprocess_result = self.run_postprocess(task, backend, run_result, result.qid, runner)
         # A task that returns no postprocess result completes without outputs.
@@ -154,6 +158,7 @@ class TargetCompleter:
                 execution_record,
                 members=members,
                 representative_error=representative_error,
+                member_results=member_results,
             )
         if raise_rejection and representative_error is not None:
             raise representative_error

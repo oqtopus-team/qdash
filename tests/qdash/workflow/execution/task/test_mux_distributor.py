@@ -40,6 +40,10 @@ def _distributor(mux_mapping: MuxMapping | None = None) -> MuxDistributor:
     )
 
 
+def _task() -> Any:
+    return SimpleNamespace(get_name=lambda: "MuxTask", get_task_type=lambda: "qubit")
+
+
 def _fanout(distributor: MuxDistributor, representative_qid: str) -> list[str]:
     targets: list[str] = []
     execution_record = cast(
@@ -48,10 +52,12 @@ def _fanout(distributor: MuxDistributor, representative_qid: str) -> list[str]:
     with patch.object(
         distributor,
         "_distribute_to_qid",
-        side_effect=lambda _task, _backend, _record, _result, qid, **_kwargs: targets.append(qid),
+        side_effect=lambda _task, _backend, _record, _run, result, **_kwargs: targets.append(
+            result.qid
+        ),
     ):
         distributor.distribute(
-            MagicMock(),
+            _task(),
             MagicMock(),
             execution_record,
             MagicMock(),
@@ -144,11 +150,11 @@ def test_fanout_keeps_the_representative_invocation() -> None:
 
     with patch.object(distributor, "_distribute_to_qid") as distribute_to_qid:
         distributor.distribute(
-            MagicMock(), MagicMock(), execution_record, MagicMock(), "12", apply=MagicMock()
+            _task(), MagicMock(), execution_record, MagicMock(), "12", apply=MagicMock()
         )
 
     distribute_to_qid.assert_called_once()
-    assert distribute_to_qid.call_args.args[4] == "3"
+    assert distribute_to_qid.call_args.args[4].qid == "3"
     assert distribute_to_qid.call_args.kwargs["invocation"] is invocation
     assert distribute_to_qid.call_args.kwargs["run_parameters"] is run_parameters
 

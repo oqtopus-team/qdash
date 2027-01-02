@@ -11,9 +11,7 @@ from qdash.workflow.execution.barriers import one_qubit_strategy
 @pytest.mark.parametrize(
     "strategy_cls",
     [
-        one_qubit_strategy.OneQubitParallelByMuxStrategy,
-        one_qubit_strategy.OneQubitParallelByRoundStrategy,
-        one_qubit_strategy.OneQubitSequentialStrategy,
+        one_qubit_strategy.OneQubitParallelBatchStrategy,
         one_qubit_strategy.OneQubitSimultaneousSpectroscopyStrategy,
     ],
 )

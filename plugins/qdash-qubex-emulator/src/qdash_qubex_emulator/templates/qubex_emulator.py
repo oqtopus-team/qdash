@@ -13,10 +13,9 @@ Default task order:
     - CheckT1 / CheckT2Echo / CheckRamsey: coherence checks
 
 Targets are MUXes, as on hardware. The flow resolves each MUX to its qubits from the chip's
-wiring and schedules them with the same box-aware scheduler the hardware templates use
-(``execution_mode="parallel_by_mux"`` by default): the scheduler places MUXes in box stages that
-run one after another, the MUX groups of one stage run in parallel, and the qubits of a MUX run
-one after another. Target arguments follow the hardware templates: ``mux_ids`` selects
+wiring, and the workflow scheduler the hardware templates use runs each qubit as soon as its data
+and the hardware it needs are free (``execution_mode="parallel_by_mux"`` by default), so MUXes that
+share no hardware run in parallel. Target arguments follow the hardware templates: ``mux_ids`` selects
 MUXes, otherwise ``qids`` selects qubits. With neither, the flow calibrates ``MUX_IDS``, MUX 0
 to 3: all 16 qubits of the 4-MUX virtual device that the Create Chip dialog configures on a
 Qubex emulator deployment.
@@ -108,12 +107,9 @@ def qubex_emulator_calibration(
         exclude_qids: Qubit IDs to leave out of the selected MUXes
         qids: Qubit IDs to calibrate when mux_ids is not set
         execution_mode: How the one-qubit targets run (default: "parallel_by_mux"):
-            - "parallel_by_mux": MUXes run in parallel within the scheduler's hardware
-              stages; the qubits of one MUX run one after another
-            - "parallel_by_round": the scheduler forms rounds of qubits from different
-              MUXes; the next round starts after every qubit of the round has run
-              all of its tasks
-            - "sequential": one MUX and one qubit at a time
+            - "parallel_by_mux" and "parallel_by_round": the workflow scheduler runs
+              each qubit as soon as its data and the hardware it needs are free
+            - "sequential": one qubit at a time
         tasks: Task calls to run, e.g. [TaskCall(name="CheckRabi")]; flow runs pass
             [{"name": "CheckRabi"}]. Default: QUBEX_EMULATOR_CALIBRATION_TASKS.
         backend_name: Backend to use ("qubex_emulator" for testing, "qubex" for production,

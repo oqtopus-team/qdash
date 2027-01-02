@@ -25,8 +25,10 @@ System flows (a calibration spec or a single task) enter at `CalibrationRuntime`
 A run's targets and steps exist only as its `CalibrationSpec`: planning, preflight, notes, and
 results read `spec.targets` and `spec.steps` directly. `spec_conversion.build_barrier_step` builds
 a runtime barrier (`service/barriers/`) for hardware-mode preflight and when the run reaches a
-barrier segment (`ConfigureAll`, a MUX-level `BringUp`, hardware-mode `OneQubit`, or
-`GenerateCRSchedule`); every other step runs on the scheduler. There, a filter is one gate per
+barrier segment (`ConfigureAll`, a `BringUp` or `OneQubit` in one of the `HARDWARE_BATCH_MODES`, or
+`GenerateCRSchedule`); every other step runs on the scheduler. There, a MUX-level task is one
+measurement on the MUX's representative and one delegated op for each other selected qubit
+(`TaskRun.measured_by`), which runs in its batch; and a filter is one gate per
 qubit, decided as soon as that qubit's own results are in, and only a `Barrier` step makes every
 op wait for the ones before it. Workflows write targets and steps with
 `qdash.calibration`, and a runtime `Step` passed to `CalibrationSession.run` is refused.
@@ -77,7 +79,7 @@ deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `
 | How a step's targets are grouped, retried, or run in parallel | `service/spec_runner.py`, `execution/barriers/` |
 | The reservation, Execution lifecycle, or publication of a run | `service/runtime.py`, `service/execution_lifecycle.py`, `service/reservation.py`, `service/publication.py` |
 | How definitions become a spec, and a barrier its runtime step | `service/spec_conversion.py` |
-| Which qubits or pairs may run together | `core/` (the scheduler and its policies), `planning/registry.py` (target planners), `planning/pair_planning.py`, `execution/barriers/one_qubit_layout/` (MUX-level bring-up, `parallel_batch`) |
+| Which qubits or pairs may run together | `core/` (the scheduler and its policies), `planning/registry.py` (target planners), `planning/pair_planning.py`, `execution/barriers/one_qubit_layout/` (`parallel_batch`, `simultaneous_spectroscopy`) |
 | Input parameters, overrides, or snapshot re-execution | `execution/task/inputs/` |
 | Result validation, saving, history, or provenance | `execution/task/results/` |
 | Task status transitions and stored task data | `execution/task/state/` |

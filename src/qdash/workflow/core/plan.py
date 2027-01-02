@@ -21,6 +21,11 @@ inputs it overwrites), so qubit 0 may start ``cr`` while qubit 2 is still in ``p
 :meth:`PlanBuilder.add_filter` lets each target's later ops run only if the target passes a
 condition on what an earlier step measured, decided target by target.
 
+A task with ``once_per_group`` measures a whole group of sites (the qubits of a MUX) in one
+call, on the group's representative: ``representatives`` of :meth:`PlanBuilder.add_sites`. The
+other sites of the group then get a delegated op (``TaskRun.measured_by``) for that call, so
+each keeps its own writes, outcome and later calls.
+
 Parameter references in ``TaskSpec.reads`` and ``writes`` resolve per site: ``"name"`` is the
 site's own key, ``"control.name"`` and ``"target.name"`` the first and second qubit of a
 coupling, ``"qubits.name"`` every qubit of the site, and ``"chip.name"`` one chip-wide key.
@@ -33,7 +38,7 @@ import json
 from collections.abc import Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from types import MappingProxyType
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any, Literal, cast
 
 from qdash.workflow.core.conditions import ConditionGate, ConditionKind, PlannedFilter
 from qdash.workflow.core.dependencies import derive_rw_dependencies
@@ -47,13 +52,14 @@ from qdash.workflow.core.operation import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Sequence
+    from collections.abc import Collection, Iterable, Iterator, Sequence
 
 __all__ = [
     "CalibrationPlan",
     "PlanBuilder",
     "TaskCall",
     "TaskSpec",
+    "check_round",
     "plan_op_id",
     "resolve_on_failure",
 ]
@@ -67,6 +73,36 @@ def resolve_on_failure(on_failure: str | None, *, continue_on_failure: bool) -> 
     if on_failure == "continue" or (on_failure is None and continue_on_failure):
         return "continue"
     return "stop"
+
+
+def check_round(
+    step_id: str,
+    sites: Collection[str],
+    step_sites: Collection[str],
+    representatives: Mapping[str, str],
+    group_calls: Sequence[str],
+) -> None:
+    """Refuse a round (``sites``) that parts a site from its representative, which another
+    round of the step (``step_sites`` are those of them all) runs, when the step has
+    ``group_calls``: the representative measures them for its whole group at once.
+
+    Raises:
+        ValueError: The round parts a group.
+    """
+    if not group_calls:
+        return
+    here = frozenset(sites)
+    parted: dict[str, list[str]] = {}
+    for site in sites:
+        representative = representatives.get(site, site)
+        if representative in step_sites and representative not in here:
+            parted.setdefault(representative, []).append(site)
+    for representative, others in parted.items():
+        raise ValueError(
+            f"step {step_id!r} runs {others} in another round than their "
+            f"representative {representative!r}, which measures {list(group_calls)} for all of "
+            "them at once: run these calls in a step without rounds"
+        )
 
 
 @dataclass(frozen=True)
@@ -101,6 +137,9 @@ class TaskSpec:
     max_batch_size: int | None = None
     disjoint_resources: bool = False
     batch_mode: str | None = None
+    once_per_group: bool = False
+    """Whether one call measures a whole group of sites, on its representative. It may then
+    only read and write the site's own keys."""
 
     def __post_init__(self) -> None:
         check_ttl(self.default_ttl_s, f"task {self.name!r}")
@@ -202,6 +241,22 @@ class _Step:
     calls: tuple[TaskCall, ...]
     priorities: Mapping[str, int] = field(default_factory=dict)
     batch_hints: Mapping[str, str] = field(default_factory=dict)
+    representatives: Mapping[str, str] = field(default_factory=dict)
+
+    def representative(self, site: str) -> str:
+        return self.representatives.get(site, site)
+
+    def representatives_first(self) -> tuple[str, ...]:
+        """The sites in order, each representative moved ahead of its group's other sites."""
+        own = set(self.sites)
+        return tuple(
+            dict.fromkeys(
+                found
+                for site in self.sites
+                for found in (self.representative(site), site)
+                if found in own
+            )
+        )
 
 
 @dataclass(frozen=True)
@@ -248,12 +303,19 @@ class PlanBuilder:
         *,
         priorities: Mapping[str, int] | None = None,
         batch_hints: Mapping[str, str] | None = None,
+        representatives: Mapping[str, str] | None = None,
     ) -> PlanBuilder:
         """A step running ``calls`` in order on each site (qubit, coupling, or MUX).
 
         ``priorities`` and ``batch_hints`` give a site's ops their ``TaskRun.priority``
         (default 0) and ``TaskRun.batch_hint`` (default none): soft preferences that never
         make an op wait.
+
+        ``representatives`` name, by site, the site of its group that measures the step's
+        ``once_per_group`` calls for it (a site left out is its own). The representative goes
+        ahead of its group's other sites, and each of its group calls waits until every one of
+        them went through the calls before it: one skipped by then is not measured for. When
+        the representative is not in the step, nothing makes that call.
         """
         call_ids = [call.resolved_call_id for call in calls]
         if len(set(call_ids)) != len(call_ids):
@@ -262,7 +324,9 @@ class PlanBuilder:
             raise ValueError(f"step {step_id!r} is already in the recipe")
         unique = tuple(dict.fromkeys(sites))
         ranks, hints = _per_site(step_id, unique, priorities, batch_hints)
-        self._entries.append(_Step(step_id, unique, tuple(calls), ranks, hints))
+        self._entries.append(
+            _Step(step_id, unique, tuple(calls), ranks, hints, dict(representatives or {}))
+        )
         return self
 
     def add_rounds(
@@ -273,10 +337,13 @@ class PlanBuilder:
         *,
         priorities: Mapping[str, int] | None = None,
         batch_hints: Mapping[str, str] | None = None,
+        representatives: Mapping[str, str] | None = None,
     ) -> PlanBuilder:
         """A step running ``calls`` on the sites of each round, round after round: a round
         starts once every op before it ended, however it ended (see :meth:`barrier`).
-        ``priorities`` and ``batch_hints`` apply as in :meth:`add_sites`."""
+        ``priorities``, ``batch_hints`` and ``representatives`` apply as in :meth:`add_sites`.
+        A group call measures its sites together, so :meth:`build` refuses a step with one
+        whose rounds part a site from its representative."""
         sites = [site for round_ in rounds for site in round_]
         if not rounds or not all(rounds):
             raise ValueError(f"step {step_id!r} has an empty round: {list(map(list, rounds))}")
@@ -290,9 +357,12 @@ class PlanBuilder:
             calls,
             priorities={site: rank for site, rank in ranks.items() if site in first},
             batch_hints={site: hint for site, hint in hints.items() if site in first},
+            representatives=representatives,
         )
         for round_ in rounds[1:]:
-            later = _Step(step_id, tuple(round_), tuple(calls), ranks, hints)
+            later = _Step(
+                step_id, tuple(round_), tuple(calls), ranks, hints, dict(representatives or {})
+            )
             self._entries.extend(["continue", later])
         return self
 
@@ -391,8 +461,8 @@ class PlanBuilder:
         )
 
     def build(self, task_specs: Mapping[str, TaskSpec] | Iterable[TaskSpec]) -> CalibrationPlan:
-        specs = (
-            dict(task_specs)
+        specs: dict[str, TaskSpec] = (
+            dict(cast("Mapping[str, TaskSpec]", task_specs))
             if isinstance(task_specs, Mapping)
             else {spec.name: spec for spec in task_specs}
         )
@@ -403,6 +473,10 @@ class PlanBuilder:
         needed: dict[str, list[str]] = {}
         own_steps = {entry.step_id for entry in self._entries if isinstance(entry, _Step)}
         placed: set[str] = set()
+        step_sites: dict[str, list[str]] = {}
+        for entry in self._entries:
+            if isinstance(entry, _Step):
+                step_sites.setdefault(entry.step_id, []).extend(entry.sites)
         decided = self._decided_targets()
         barriers = 0
         barrier_id: str | None = None
@@ -431,28 +505,9 @@ class PlanBuilder:
                     )
                 )
                 continue
-            for site in entry.sites:
-                previous: frozenset[str] = frozenset()
-                gate_ids = tuple(
-                    gate_id for q in TargetId(site).qubits for gate_id in needed.get(q, ())
-                )
-                for call in entry.calls:
-                    spec = specs.get(call.name)
-                    if spec is None:
-                        raise ValueError(f"no TaskSpec for task {call.name!r}")
-                    lowered = _lower(
-                        entry.step_id,
-                        site,
-                        call,
-                        spec,
-                        previous,
-                        priority=entry.priorities.get(site, 0),
-                        batch_hint=entry.batch_hints.get(site),
-                        gate_ids=gate_ids,
-                    )
-                    ops.append(lowered)
-                    placed.add(lowered.op_id)
-                    previous = frozenset({lowered.op_id})
+            lowered = list(_lower_step(entry, specs, needed, step_sites[entry.step_id]))
+            ops.extend(lowered)
+            placed.update(op.op_id for op in lowered)
         frozen = tuple(ops)
         described: Any = [op.to_json() for op in frozen]
         if gates:
@@ -510,6 +565,78 @@ def _lower_filter(
     return planned, gates
 
 
+def _lower_step(
+    entry: _Step,
+    specs: Mapping[str, TaskSpec],
+    needed: Mapping[str, Sequence[str]],
+    step_sites: Collection[str],
+) -> Iterator[TaskRun]:
+    """The ops of ``entry`` in order, site after site, each site's ops one after another.
+    ``needed`` are the gates per qubit so far, and ``step_sites`` the sites of every round of
+    the step.
+
+    A representative's group call comes after the calls each other site of its group makes
+    before it, and is followed at once by the delegated op of each of them. The rest of such a
+    site's calls come at its own turn. A site whose representative is not in the step gets a
+    delegated op that nothing measures.
+
+    Raises:
+        ValueError: A task has no spec, or a round leaves out the representative of one of its
+            sites, which another round of the step runs, though the step has a group call.
+    """
+    for call in entry.calls:
+        if call.name not in specs:
+            raise ValueError(f"no TaskSpec for task {call.name!r}")
+    grouped = [call.resolved_call_id for call in entry.calls if specs[call.name].once_per_group]
+    check_round(entry.step_id, entry.sites, step_sites, entry.representatives, grouped)
+    members: dict[str, list[str]] = {}
+    for site in entry.sites:
+        if (representative := entry.representative(site)) != site:
+            members.setdefault(representative, []).append(site)
+    reached = dict.fromkeys(entry.sites, 0)
+    previous: dict[str, frozenset[str]] = {}
+
+    def lower(site: str, measured_by: str | None = None) -> TaskRun:
+        """The next op of ``site``, after the one before it."""
+        call = entry.calls[reached[site]]
+        op = _lower(
+            entry.step_id,
+            site,
+            call,
+            specs[call.name],
+            previous.get(site, frozenset()),
+            priority=entry.priorities.get(site, 0),
+            batch_hint=entry.batch_hints.get(site),
+            gate_ids=tuple(g for q in TargetId(site).qubits for g in needed.get(q, ())),
+            measured_by=measured_by,
+        )
+        reached[site] += 1
+        previous[site] = frozenset({op.op_id})
+        return op
+
+    def ops_before(site: str, stop: int) -> Iterator[TaskRun]:
+        """The ops of ``site`` still to come before its call ``stop``."""
+        representative = entry.representative(site)
+        while (index := reached[site]) < stop:
+            call = entry.calls[index]
+            if not specs[call.name].once_per_group:
+                yield lower(site)
+                continue
+            if representative != site:
+                yield lower(site, plan_op_id(entry.step_id, call.resolved_call_id, representative))
+                continue
+            others = members.get(site, ())
+            for other in others:
+                yield from ops_before(other, index)
+            op = lower(site)
+            yield op
+            for other in others:
+                yield lower(other, op.op_id)
+
+    for site in entry.representatives_first():
+        yield from ops_before(site, len(entry.calls))
+
+
 def _lower(
     step_id: str,
     site: str,
@@ -520,6 +647,7 @@ def _lower(
     priority: int = 0,
     batch_hint: str | None = None,
     gate_ids: tuple[str, ...] = (),
+    measured_by: str | None = None,
 ) -> TaskRun:
     reads = frozenset(k for ref in spec.reads for k in resolve_param(site, ref))
     alternatives = tuple(
@@ -532,6 +660,11 @@ def _lower(
         if call.update_params
         else frozenset()
     )
+    if spec.once_per_group and any(key_site != site for key_site, _ in reads | writes):
+        raise ValueError(
+            f"task {spec.name!r} measures a group of sites in one call, so it may only read "
+            "and write each site's own parameters"
+        )
     return TaskRun(
         op_id=plan_op_id(step_id, call.resolved_call_id, site),
         step_id=step_id,
@@ -568,4 +701,5 @@ def _lower(
         max_batch_size=spec.max_batch_size,
         disjoint_resources=spec.disjoint_resources,
         gate_ids=gate_ids,
+        measured_by=measured_by,
     )
