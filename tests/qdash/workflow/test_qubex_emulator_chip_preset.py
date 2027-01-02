@@ -268,7 +268,7 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
 
     _create_emulator_chip(test_client)
     targets, step = _template_run(monkeypatch, **params)
-    assert step.execution_mode == "parallel_by_mux"
+    assert step.scheduling_policy == "mux_first"
 
     expected_groups = [
         [qid for qid in _mux_qids(mux) if qid not in excluded] for mux in expected_muxes

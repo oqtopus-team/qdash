@@ -42,7 +42,7 @@ const SPEC = {
     {
       type: "OneQubit",
       step_id: "one_qubit_check",
-      execution_mode: "parallel_by_mux",
+      scheduling_policy: "mux_first",
       tasks: CHECK_TASKS.map((name, i) => ({ name, call_id: `${name}_${i}` })),
     },
     { type: "FilterByStatus" },

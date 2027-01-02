@@ -21,7 +21,7 @@ from typing_extensions import override
 
 from qdash.datamodel.calibration_spec import HARDWARE_BATCH_MODES
 from qdash.datamodel.one_qubit_execution_mode import (
-    OneQubitExecutionMode,
+    HardwareBatchMode,
     validate_max_parallel_workers,
 )
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
@@ -82,7 +82,7 @@ class OneQubit(CalibrationStep):
     """
 
     tasks: list[TaskCall]
-    execution_mode: OneQubitExecutionMode
+    execution_mode: HardwareBatchMode
     continue_on_failure: bool = False
     max_parallel_workers: int | None = None
 

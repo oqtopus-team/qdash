@@ -27,6 +27,7 @@ the listed pairs of ``CouplingTargets``, or from the candidate qubits).
 from __future__ import annotations
 
 import ast
+from contextlib import suppress
 from dataclasses import dataclass, field
 from typing import Any, TypeGuard
 
@@ -54,12 +55,21 @@ TWO_QUBIT_MODE_STEPS = frozenset({"TwoQubit"})
 STEP_TYPES = frozenset(STEP_CATALOG)
 SCHEDULED_STEPS = ONE_QUBIT_MODE_STEPS | TWO_QUBIT_MODE_STEPS | {"BringUp"}
 """The steps with targets, which the scheduler runs unless their mode batches the hardware."""
+_CHECKED_SETTINGS = (
+    "scheduler",
+    "scheduler_options",
+    "scheduling_policy",
+    "batch",
+    "targets_from",
+    "max_parallel_workers",
+    "max_parallel_ops",
+)
 ROUND_STEPS = ONE_QUBIT_MODE_STEPS | TWO_QUBIT_MODE_STEPS
 """The steps that may list ``rounds``, which makes them manual (see ``mode_for_rounds``)."""
 _DEFAULT_MODES = {
-    **dict.fromkeys(ONE_QUBIT_MODE_STEPS, "parallel_by_round"),
+    **dict.fromkeys(ONE_QUBIT_MODE_STEPS, "auto"),
     **dict.fromkeys(TWO_QUBIT_MODE_STEPS, "automatic"),
-    "BringUp": "parallel_by_mux",
+    "BringUp": "auto",
 }
 
 # Calls that cannot run a calibration; any other call makes the plan unresolved.
@@ -143,11 +153,15 @@ class StaticStep:
     rounds: Any = None
     tasks: tuple[str, ...] | None = None
     max_parallel_ops: int | None = None
-    max_parallel_ops_set: bool = False
     scheduler: str | None = None
-    """The target planner a two-qubit step names."""
+    """The target planner a scheduled step names."""
     scheduling_policy: str | None = None
-    """The policy a scheduled step names, which overrides its execution mode's."""
+    """The policy a scheduled step names; ``None`` is the default one."""
+    targets_from: str | None = None
+    """The earlier step whose pairs a two-qubit step runs again."""
+    settings: dict[str, Any] = field(default_factory=dict)
+    """The settings of a scheduled step that its class checks against each other, as far as the
+    source states them literally."""
     literal: bool = True
     """False when an argument could not be read; such a step is not checked."""
 
@@ -169,6 +183,9 @@ class StaticPlan:
     runs: tuple[StaticRun, ...] = ()
     reason: str | None = None
     manual_steps: tuple[StaticStep, ...] = field(default_factory=tuple)
+    backends: frozenset[str | None] | None = None
+    """The backends the entrypoint resolves its contexts for, where ``None`` is a context that
+    names none; ``None`` instead of the set when they are only known at run time."""
 
     @property
     def resolved(self) -> bool:
@@ -187,6 +204,26 @@ class _PlanResolver(_Resolver):
         self.target_values: dict[str, FlowTargetOverride | None] = {}
         self.target_types: dict[str, str] = {}
         self.unresolved: dict[str, str] = {}
+        self.backends: set[str | None] = set()
+        self.backend_unknown = False
+
+    def note_backends(self, node: ast.AST, *, certain: bool = True) -> None:
+        """Record the backend of every context ``node`` resolves; one read outside the path
+        that certainly runs (``certain`` false) leaves it unknown."""
+        for call in ast.walk(node):
+            if not isinstance(call, ast.Call) or _call_name(call) != "resolve_calib_context":
+                continue
+            keywords = {kw.arg: kw.value for kw in call.keywords}
+            try:
+                backend = self.literal(keywords["backend"]) if "backend" in keywords else None
+            except _Unknown:
+                self.backend_unknown = True
+                continue
+            if not certain or None in keywords or not isinstance(backend, str | None):
+                self.backend_unknown = True
+            else:
+                # An empty name selects the default backend, as no name does.
+                self.backends.add(backend or None)
 
     @override
     def rebind(self, name: str) -> None:
@@ -301,16 +338,25 @@ def _static_step(node: ast.Call, resolver: _Resolver) -> StaticStep:
     else:
         tasks = None
 
-    # Whether the step waits for every earlier result depends on it, so it has to be read.
-    scheduler = value("scheduler") if step_type in TWO_QUBIT_MODE_STEPS else None
-    if scheduler is not None and not isinstance(scheduler, str):
-        raise _Unresolved(f"scheduler of {label} is not a string")
+    def name_of(key: str, step_types: frozenset[str]) -> str | None:
+        found = value(key) if step_type in step_types else None
+        if found is not None and not isinstance(found, str):
+            raise _Unresolved(f"{key} of {label} is not a string")
+        return found
 
-    policy = value("scheduling_policy") if step_type in SCHEDULED_STEPS else None
-    if policy is not None and not isinstance(policy, str):
-        raise _Unresolved(f"scheduling_policy of {label} is not a string")
+    # Where the step waits for every earlier result depends on these, so they have to be read.
+    scheduler = name_of("scheduler", SCHEDULED_STEPS)
+    policy = name_of("scheduling_policy", SCHEDULED_STEPS)
+    targets_from = name_of("targets_from", TWO_QUBIT_MODE_STEPS)
+    settings: dict[str, Any] = {}
+    if step_type in SCHEDULED_STEPS:
+        settings["execution_mode"] = mode
+        for key in _CHECKED_SETTINGS:
+            if key in keywords:
+                with suppress(_Unknown):
+                    settings[key] = resolver.literal(keywords[key])
 
-    cap = value("max_parallel_ops") if "max_parallel_ops" in keywords else None
+    cap = value("max_parallel_ops")
     return StaticStep(
         type=step_type,
         name=str(name),
@@ -318,9 +364,10 @@ def _static_step(node: ast.Call, resolver: _Resolver) -> StaticStep:
         rounds=rounds,
         tasks=tasks,
         max_parallel_ops=cap if isinstance(cap, int) and not isinstance(cap, bool) else None,
-        max_parallel_ops_set="max_parallel_ops" in keywords,
         scheduler=scheduler,
         scheduling_policy=policy,
+        targets_from=targets_from,
+        settings=settings,
     )
 
 
@@ -496,10 +543,10 @@ def resolve_execution_plan(code: str, function_name: str, parameters: dict[str, 
         else set(FlowTargetOverride.model_fields) & flow_parameter_names(code, function_name)
     )
     try:
-        runs = _resolve_runs(tree, function, parameters, selected)
+        runs, backends = _resolve_runs(tree, function, parameters, selected)
     except _Unresolved as exc:
         return StaticPlan(reason=str(exc), manual_steps=manual)
-    return StaticPlan(runs=runs, manual_steps=manual)
+    return StaticPlan(runs=runs, manual_steps=manual, backends=backends)
 
 
 def _resolve_runs(
@@ -507,7 +554,7 @@ def _resolve_runs(
     function: ast.FunctionDef | ast.AsyncFunctionDef,
     parameters: dict[str, Any],
     selected: set[str],
-) -> tuple[StaticRun, ...]:
+) -> tuple[tuple[StaticRun, ...], frozenset[str | None] | None]:
     resolver = _PlanResolver()
     try:
         _prepare(tree, function, parameters, resolver)
@@ -578,6 +625,7 @@ def _resolve_runs(
                 try:
                     taken = resolver.truth(statement.test)
                 except _Unknown:
+                    resolver.note_backends(statement, certain=False)
                     if _service_runs(statement, resolver):
                         raise _Unresolved(
                             "an if statement whose condition is only known at run time "
@@ -590,6 +638,7 @@ def _resolve_runs(
                     continue
             elif isinstance(statement, (ast.With, ast.AsyncWith)):
                 for item in statement.items:
+                    resolver.note_backends(item.context_expr)
                     if _service_runs(item.context_expr, resolver):
                         raise _Unresolved("CalibrationSession.run is called inside a with item")
                     resolver.enter(item)
@@ -617,9 +666,11 @@ def _resolve_runs(
                         f"CalibrationSession.run is called inside a {kind} block, so the number "
                         "of runs is only known at run time"
                     )
+                resolver.note_backends(statement, certain=False)
                 kind = type(statement).__name__.lower()
                 may_end(statement, in_with, f"from inside a {kind} block")
             else:
+                resolver.note_backends(statement)
                 for node in ast.walk(statement):
                     if isinstance(node, _CONDITIONAL_EXPRESSIONS) and _service_runs(node, resolver):
                         raise _Unresolved(
@@ -641,4 +692,5 @@ def _resolve_runs(
     visit(function.body)
     if not runs:
         raise _Unresolved("the entrypoint has no CalibrationSession.run(targets, steps) call")
-    return tuple(runs)
+    known = resolver.backends and not resolver.backend_unknown
+    return tuple(runs), frozenset(resolver.backends) if known else None

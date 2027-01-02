@@ -82,6 +82,7 @@ MANIFEST: Final = BackendManifest(
     # The emulator runs the Qubex class of each configured task it does not implement itself.
     inherits_tasks_from="qubex",
     flow_templates_dir_resolver=flow_templates_dir,
+    default_two_qubit_planner="identity",
     capabilities=(
         ConfigTreeSpec(
             root_resolver=resolve_qubex_config_dir,

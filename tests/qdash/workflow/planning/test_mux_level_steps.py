@@ -10,13 +10,14 @@ from typing_extensions import override
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.plugin_sdk import BatchSpec, RunParameterSpec, TopologyView
-from qdash.workflow.core import BatchPolicy, HardwareProfile, OpOutcome, Scheduler, TaskCall
+from qdash.workflow.core import HardwareProfile, OpOutcome, Scheduler, TaskCall
 from qdash.workflow.planning import StepPlanInput, plan_from_steps
 from qdash.workflow.planning.graph import (
     CalibrationSegment,
     PlanningContext,
     lower_calibration_spec,
 )
+from qdash.workflow.planning.registry import resolve_scheduling_policy
 
 from ..core.fakes import (
     FREQ,
@@ -117,13 +118,15 @@ def plan_of(*steps: dict[str, Any], **kwargs: Any) -> CalibrationPlan:
     return segment.plan
 
 
-def measured(plan: CalibrationPlan, *, max_batch_size: int = 1) -> list[list[list[str]]]:
+def measured(
+    plan: CalibrationPlan, *, max_batch_size: int = 1, policy: str = "wavefront"
+) -> list[list[list[str]]]:
     """Each wave of hardware calls: what every call of it ran, as ``task@sites``."""
     engine = Scheduler(DEVICE, HardwareProfile("p", max_batch_size=max_batch_size))
     engine.submit(plan.ops, gates=plan.gates)
     waves: list[list[list[str]]] = []
     now = 0.0
-    while batches := engine.dispatch(BatchPolicy(), now):
+    while batches := engine.dispatch(resolve_scheduling_policy(policy), now):
         waves.append([[f"{op.task_name}@{op.sites[0]}" for op in b.ops] for b in batches])
         now += 1.0
         for batch in batches:
@@ -135,12 +138,11 @@ def measured(plan: CalibrationPlan, *, max_batch_size: int = 1) -> list[list[lis
     return waves
 
 
-@pytest.mark.parametrize("mode", [None, "parallel_by_mux", "parallel_by_round", "auto"])
+@pytest.mark.parametrize("mode", [None, "auto"])
 def test_a_mux_level_bring_up_shares_the_plan_of_the_steps_after_it(mode: str | None) -> None:
-    policy = {"scheduling_policy": "wavefront"}
-    after = {"type": "OneQubit", "step_id": "amp", "tasks": [{"name": "CheckAmplitude"}], **policy}
+    after = {"type": "OneQubit", "step_id": "amp", "tasks": [{"name": "CheckAmplitude"}]}
 
-    plan = plan_of(bring_up(MUX_LEVEL, "CheckFreq", mode=mode, **policy), after)
+    plan = plan_of(bring_up(MUX_LEVEL, "CheckFreq", mode=mode), after)
 
     shared = {op.sites[0]: op.measured_by for op in plan.ops if op.task_name == MUX_LEVEL}
     assert shared == {
@@ -152,18 +154,18 @@ def test_a_mux_level_bring_up_shares_the_plan_of_the_steps_after_it(mode: str | 
     assert measured(plan)[0] == [[f"{MUX_LEVEL}@0"], [f"{MUX_LEVEL}@4"]]
 
 
-def test_a_sequential_bring_up_measures_one_qubit_at_a_time() -> None:
-    waves = measured(plan_of(bring_up(MUX_LEVEL, "CheckFreq", mode="sequential")))
+def test_a_serial_bring_up_measures_one_qubit_at_a_time() -> None:
+    waves = measured(plan_of(bring_up(MUX_LEVEL, "CheckFreq")), policy="serial")
 
     assert [len(wave) for wave in waves] == [1] * 10
     assert waves[0] == [[f"{MUX_LEVEL}@0"]]
     assert sum(call == [f"{MUX_LEVEL}@4"] for wave in waves for call in wave) == 1
 
 
-def test_a_sequential_bring_up_goes_qubit_by_qubit_around_each_mux_level_call() -> None:
-    step = bring_up("CheckFreq", MUX_LEVEL, "CheckAmplitude", mode="sequential")
+def test_a_serial_bring_up_goes_qubit_by_qubit_around_each_mux_level_call() -> None:
+    step = bring_up("CheckFreq", MUX_LEVEL, "CheckAmplitude")
 
-    waves = measured(plan_of(step, qids=["1", "0", "4", "5"]), max_batch_size=16)
+    waves = measured(plan_of(step, qids=["1", "0", "4", "5"]), max_batch_size=16, policy="serial")
 
     assert [call for wave in waves for call in wave] == [
         [op]
@@ -259,11 +261,11 @@ def multiplexed(
     return {**bring_up(**fields), "tasks": [call]}
 
 
-@pytest.mark.parametrize("mode", [None, "parallel_by_round", "auto"])
-def test_a_multiplexed_call_measures_each_mux_in_one_call(mode: str | None) -> None:
-    plan = plan_of(multiplexed(True, mode=mode))
+@pytest.mark.parametrize("policy", ["wavefront", "mux_first", "round"])
+def test_a_multiplexed_call_measures_each_mux_in_one_call(policy: str) -> None:
+    plan = plan_of(multiplexed(True))
 
-    waves = measured(plan, max_batch_size=16)
+    waves = measured(plan, max_batch_size=16, policy=policy)
 
     assert sorted(call for wave in waves for call in wave) == [
         [f"{MULTIPLEXED}@{qid}" for qid in mux] for mux in (QUBITS[:4], QUBITS[4:])
@@ -276,9 +278,8 @@ def test_a_multiplexed_call_measures_each_mux_in_one_call(mode: str | None) -> N
         multiplexed(None),
         multiplexed(False),
         multiplexed(True, inputs={"qubit_frequency": 5.0}),
-        multiplexed(True, mode="sequential"),
     ],
-    ids=["unset", "off", "overrides-an-input", "sequential"],
+    ids=["unset", "off", "overrides-an-input"],
 )
 def test_other_calls_of_the_task_measure_one_qubit_each(step: dict[str, Any]) -> None:
     waves = measured(plan_of(step), max_batch_size=16)

@@ -162,7 +162,7 @@ def test_catalog_passes_the_backend() -> None:
     catalog = {
         "backend_name": "qubex_emulator",
         "step_types": [],
-        "one_qubit_execution_modes": ["parallel_by_round"],
+        "one_qubit_execution_modes": ["auto"],
         "two_qubit_execution_modes": ["automatic"],
         "tasks": {"qubit": ["CheckT1"]},
         "spec_version": 4,

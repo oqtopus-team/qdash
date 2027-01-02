@@ -1,16 +1,15 @@
-"""execution_mode on one-qubit steps, flow templates and strategies."""
+"""execution_mode and scheduling_policy on one-qubit steps, templates and strategies."""
 
 from __future__ import annotations
 
 import inspect
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast, get_type_hints
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
-from pydantic import TypeAdapter, ValidationError
 
 from qdash.datamodel.calibration_spec import HARDWARE_BATCH_MODES, CalibrationSpecTargets
-from qdash.datamodel.one_qubit_execution_mode import ONE_QUBIT_EXECUTION_MODES
+from qdash.datamodel.one_qubit_execution_mode import ONE_QUBIT_STEP_EXECUTION_MODES
 from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.execution.barriers import one_qubit_strategy as strategy_module
 from qdash.workflow.service.barriers import (
@@ -22,13 +21,13 @@ from tests.qdash.workflow.calibration_session_fake import install_fake_session
 from tests.qdash.workflow.template_modules import import_template
 
 if TYPE_CHECKING:
-    from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
+    from qdash.datamodel.one_qubit_execution_mode import HardwareBatchMode
     from qdash.workflow.service.runtime import CalibrationRuntime
 
-# Names used before the rename; they are no longer accepted anywhere.
-REMOVED = ["synchronized", "scheduled", "serial"]
+# Names of earlier releases; a scheduling policy replaced the last three.
+REMOVED = ["synchronized", "scheduled", "parallel_by_round", "parallel_by_mux", "sequential"]
 # The modes the scheduler runs, so no barrier does.
-SCHEDULED = sorted(set(ONE_QUBIT_EXECUTION_MODES) - HARDWARE_BATCH_MODES)
+SCHEDULED = sorted(set(ONE_QUBIT_STEP_EXECUTION_MODES) - HARDWARE_BATCH_MODES)
 RABI = [TaskCall(name="CheckRabi")]
 
 STEP_BUILDERS = [
@@ -52,7 +51,7 @@ def test_only_the_hardware_modes_have_a_strategy() -> None:
 
 
 @pytest.mark.parametrize("mode", sorted(HARDWARE_BATCH_MODES))
-def test_get_strategy_returns_the_registered_strategy(mode: OneQubitExecutionMode) -> None:
+def test_get_strategy_returns_the_registered_strategy(mode: HardwareBatchMode) -> None:
     strategy = strategy_module.get_one_qubit_strategy(mode)
     assert type(strategy) is strategy_module.ONE_QUBIT_STRATEGIES[mode]
 
@@ -89,7 +88,7 @@ def test_only_simultaneous_spectroscopy_connects_the_owner_runtime() -> None:
 
 @pytest.mark.parametrize("mode", SCHEDULED)
 @pytest.mark.parametrize("build", STEP_BUILDERS, ids=STEP_IDS)
-def test_a_barrier_refuses_a_scheduled_mode(build: Any, mode: OneQubitExecutionMode) -> None:
+def test_a_barrier_refuses_a_scheduled_mode(build: Any, mode: HardwareBatchMode) -> None:
     with pytest.raises(ValueError, match="runs on the scheduler"):
         build(execution_mode=mode)
 
@@ -102,7 +101,7 @@ def test_a_barrier_needs_an_execution_mode(build: Any) -> None:
 
 @pytest.mark.parametrize("mode", ["parallel_batch", "simultaneous_spectroscopy"])
 def test_execute_dispatches_the_strategy_of_its_mode(
-    monkeypatch: pytest.MonkeyPatch, mode: OneQubitExecutionMode
+    monkeypatch: pytest.MonkeyPatch, mode: HardwareBatchMode
 ) -> None:
     requested: list[str] = []
 
@@ -159,52 +158,41 @@ def _template(monkeypatch: pytest.MonkeyPatch, name: str) -> Any:
     flow = _flow(monkeypatch, name)
     fn = getattr(flow, "fn", flow)
 
-    def run(**kwargs: Any) -> str:
+    def run(**kwargs: Any) -> tuple[str, str]:
         steps = fn(username="alice", chip_id="64Q", **TEMPLATES[name][1], **kwargs)
-        # ConfigureAll has no execution mode; the first measurement step carries it.
+        # ConfigureAll has no op to order; the first measurement step carries the policy.
         measured = next(step for step in steps if step.type != "ConfigureAll")
-        return str(measured.execution_mode)
+        return str(measured.execution_mode), str(measured.scheduling_policy)
 
     return run
 
 
 @pytest.mark.parametrize("name", sorted(TEMPLATES))
-def test_template_default_stays_parallel_by_mux(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+def test_template_keeps_measuring_mux_first_unless_told_otherwise(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
     run = _template(monkeypatch, name)
-    assert run() == "parallel_by_mux"
-    assert run(execution_mode="parallel_by_round") == "parallel_by_round"
-    assert run(execution_mode="sequential") == "sequential"
+    assert run() == ("auto", "mux_first")
+    for policy in ("wavefront", "round", "serial", "lab-order"):
+        assert run(scheduling_policy=policy) == ("auto", policy)
 
 
 @pytest.mark.parametrize("name", sorted(TEMPLATES))
-def test_template_rejects_removed_names_and_the_mode_parameter(
+def test_template_rejects_a_bad_policy_and_the_mode_parameters(
     monkeypatch: pytest.MonkeyPatch, name: str
 ) -> None:
     run = _template(monkeypatch, name)
     # The step definitions reject it as the pipeline spec does.
-    with pytest.raises(ValueError, match="execution_mode"):
-        run(execution_mode="scheduled")
-    with pytest.raises(TypeError, match="mode"):
-        run(mode="parallel_by_mux")
+    with pytest.raises(ValueError, match="scheduling_policy"):
+        run(scheduling_policy="Not A Name")
+    for parameter in ("mode", "execution_mode"):
+        with pytest.raises(TypeError, match=parameter):
+            run(**{parameter: "parallel_by_mux"})
 
 
 @pytest.mark.parametrize("name", sorted(TEMPLATES))
-def test_flow_run_parameter_type_rejects_removed_names(
-    monkeypatch: pytest.MonkeyPatch, name: str
-) -> None:
-    """Flow-run parameters are validated against the execution_mode annotation.
-
-    Prefect builds a Pydantic model from the flow signature; Prefect itself is
-    mocked in these tests, so validate the annotation directly.
-    """
+def test_flow_run_parameter_names_a_policy(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     flow = _flow(monkeypatch, name)
-    fn = getattr(flow, "fn", flow)
-    parameters = inspect.signature(fn).parameters
-    assert "mode" not in parameters
-    assert parameters["execution_mode"].default == "parallel_by_mux"
-    adapter = TypeAdapter(get_type_hints(fn)["execution_mode"])
-    for mode in ONE_QUBIT_EXECUTION_MODES:
-        assert adapter.validate_python(mode) == mode
-    for old in REMOVED:
-        with pytest.raises(ValidationError):
-            adapter.validate_python(old)
+    parameters = inspect.signature(getattr(flow, "fn", flow)).parameters
+    assert not {"mode", "execution_mode"} & set(parameters)
+    assert parameters["scheduling_policy"].default == "mux_first"

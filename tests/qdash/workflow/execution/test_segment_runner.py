@@ -14,7 +14,7 @@ from typing_extensions import override
 from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
 from qdash.datamodel.calibration_spec import CalibrationSpec, TwoQubitStep
 from qdash.datamodel.step_record import NOTE_FILTER_RESULTS
-from qdash.plugin_sdk import TopologyView
+from qdash.plugin_sdk import TargetPlan, TopologyView
 from qdash.repository.calibration_state import (
     CalibrationTarget,
     CalibrationWriteOptions,
@@ -57,7 +57,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping
     from pathlib import Path
 
-    from qdash.plugin_sdk import BaseBackend, PostProcessResult, RunResult
+    from qdash.plugin_sdk import BaseBackend, PostProcessResult, RunResult, TargetPlanRequest
     from qdash.workflow.execution import SegmentOutcome, SpecRunResult
     from qdash.workflow.execution.session import ExecutionSession
     from qdash.workflow.planning.graph import ExecutionSegment
@@ -243,7 +243,7 @@ def test_an_invalid_cap_is_refused_before_the_hardware(tmp_path: Path, cap: Any)
 PIPELINE = parse(
     {"type": "ConfigureAll"},
     timed("sched", 1),
-    timed("seq", 2, execution_mode="sequential", scheduling_policy="wavefront"),
+    timed("seq", 2, max_parallel_ops=1),
     timed("man", 3, execution_mode="manual", rounds=[["0", "2", "4"], ["1", "3", "5"]]),
     {"type": "FilterByStatus", "step": "sched"},
     two_qubit("cr_auto", max_parallel_ops=2),
@@ -312,11 +312,11 @@ def test_a_whole_spec_runs_segment_after_segment(tmp_path: Path) -> None:
         ),
         ("batch", "barrier", ("batch",)),
     ]
-    # A capped step shares its segment, which carries its cap.
+    # A capped step shares its segment, which carries each cap.
     capped = {
         s.segment_id: dict(s.step_caps) for s in segments if isinstance(s, CalibrationSegment)
     }
-    assert capped == {"segment-1": {"cr_auto": 2}}
+    assert capped == {"segment-1": {"seq": 1, "cr_auto": 2}}
     assert result.ok and result.failed_segments == ()
     assert result.outcomes[0].barrier_result == "ran configure_all"
     assert result.outcomes[0].barrier_reason == "hardware_mode"
@@ -688,6 +688,7 @@ def run_filtered(
     spec: CalibrationSpec,
     dropped: set[str],
     targets: dict[str, list[str]] | None = None,
+    planners: dict[str, Any] | None = None,
 ) -> FilteredRun:
     TimedCR.DELAYS.clear()
     Drops.QUBITS = dropped
@@ -711,7 +712,10 @@ def run_filtered(
     result = run_spec(
         spec,
         running,
-        planning=line_planning(calibration_state=stored_state(QUBITS)),
+        planning=line_planning(
+            calibration_state=stored_state(QUBITS),
+            **({} if planners is None else {"planners": planners}),
+        ),
         execution_factory=executions,
         step_targets={"freq": QUBITS, "after": QUBITS, **(targets or {})},
         barrier_runner=lambda _segment: None,
@@ -805,21 +809,140 @@ def test_couplings_planned_on_a_filter_s_survivors_are_the_same_under_every_poli
         assert last.runtime_note()["peak_concurrency"] == 1
 
 
-def test_steps_of_different_policies_plan_again_on_what_the_ones_before_left(
+class CountingPlanner:
+    """Selects every candidate it is given, and counts how often it is asked."""
+
+    name = "counting"
+    supported_kinds = frozenset({"one_qubit", "two_qubit"})
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    def plan(self, request: TargetPlanRequest) -> TargetPlan:
+        self.asked.append(request.operation_kind)
+        qids = sorted(request.candidate_qids)
+        # Strict rounds, last qubit first: what a policy boundary must keep as planned.
+        groups = tuple((qid,) for qid in reversed(qids))
+        return TargetPlan(tuple(reversed(qids)), ordering_groups=groups)
+
+
+def test_a_policy_boundary_keeps_the_targets_already_planned_less_what_a_filter_dropped(
     tmp_path: Path,
 ) -> None:
-    """``freq`` runs in rounds and ``after`` in the wavefront: nothing of ``after`` is planned
-    on the qubit the filter between them dropped."""
-    run = run_filtered(tmp_path, parse(FREQ_STEP, FILTER, one_qubit("after", "Slow")), {"2"})
+    """No planner and no ``replan`` is asked, and the later step has no op on qubit 2."""
+    planner = CountingPlanner()
+    spec = parse(
+        {**FREQ_STEP, "scheduling_policy": "round"},
+        FILTER,
+        one_qubit("after", "Slow", scheduler="counting"),
+        one_qubit("last", "Slow", scheduler="counting", scheduling_policy="serial"),
+    )
+
+    run = run_filtered(
+        tmp_path, spec, {"2"}, targets={"last": QUBITS}, planners={"counting": planner}
+    )
 
     assert [note[NOTE_RUNTIME_KEY]["scheduling_policy"] for note in run.notes.values()] == [
         "round",
         "wavefront",
+        "serial",
     ]
-    assert run.replanned_on == [frozenset(QUBITS) - {"2"}]
+    # Once for each step, before the run.
+    assert planner.asked == ["one_qubit", "one_qubit"]
+    assert run.replanned_on == []
+    for key, outcome in zip(("after", "last"), run.result.outcomes[1:], strict=True):
+        assert outcome.summary is not None and outcome.summary.ok
+        plan = run.result.target_plans[key]
+        assert plan.selected_targets == ("5", "4", "3", "1", "0")
+        assert plan.ordering_groups == (("5",), ("4",), ("3",), ("1",), ("0",))
+        assert [op.site for op in outcome.summary.op_results] == ["5", "4", "3", "1", "0"]
+        assert outcome.excluded_ops == {}
+        reasons = {e.target: e.reason for e in plan.excluded}
+        assert "candidate" in reasons["2"] or "dropped" in reasons["2"]
+
+
+@pytest.mark.parametrize("before", [[], [FREQ_STEP]], ids=["first", "after-a-step"])
+def test_a_policy_boundary_builds_no_planner_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, before: list[dict[str, Any]]
+) -> None:
+    """A registered planner class is built as often as without the boundary, so one that
+    fails when it is built again cannot stop a run whose step it already planned."""
+    built: list[str] = []
+    planned: list[tuple[str, ...]] = []
+    allowed: int | None = None
+
+    class CountCR:
+        name = "count-cr"
+        supported_kinds = frozenset({"two_qubit"})
+
+        def __init__(self) -> None:
+            if allowed is not None and len(built) >= allowed:
+                raise RuntimeError("built again")
+            built.append(self.name)
+
+        def plan(self, request: TargetPlanRequest) -> TargetPlan:
+            planned.append(("0-1", "2-3"))
+            return TargetPlan(planned[-1])
+
+    monkeypatch.setitem(registry._registered_planners, "count-cr", CountCR)
+
+    def run(policy: str) -> tuple[FilteredRun, int, int]:
+        built.clear()
+        planned.clear()
+        spec = parse(
+            *before,
+            cr_step("cr", scheduler="count-cr"),
+            one_qubit("after", "Slow", scheduling_policy=policy),
+        )
+        return run_filtered(tmp_path, spec, set()), len(built), len(planned)
+
+    without, allowed, asked = run("wavefront")
+    past_boundary, *counts = run("serial")
+
+    assert counts == [allowed, asked]
+    assert len(past_boundary.result.outcomes) == len(without.result.outcomes) + 1
+    assert sorted(past_boundary.couplings()) == ["0-1", "2-3"]
+    last = past_boundary.result.outcomes[-1].summary
+    assert last is not None and last.ok
+
+
+def test_a_policy_boundary_keeps_the_sessions_and_workers_of_the_run(tmp_path: Path) -> None:
+    spec = parse(
+        timed("rounds", 1, scheduling_policy="round"),
+        timed("by_mux", 2, scheduling_policy="mux_first"),
+        timed("default", 3),
+    )
+    targets = {"rounds": QUBITS, "by_mux": QUBITS, "default": QUBITS}
+
+    run = run_filtered(tmp_path, spec, set(), targets=targets)
+
+    assert [outcome.step_ids for outcome in run.result.outcomes] == [
+        ("rounds",), ("by_mux",), ("default",),
+    ]  # fmt: skip
+    summaries = [outcome.summary for outcome in run.result.outcomes]
+    assert all(summary is not None and summary.ok for summary in summaries)
+    assert [s.runtime_note()["sessions_recreated"] for s in summaries if s is not None] == [0] * 3
+    assert run.replanned_on == []
+
+
+@pytest.mark.parametrize("policy", [None, "serial"])
+def test_a_failed_input_holds_back_its_readers_past_a_policy_boundary(
+    tmp_path: Path, policy: str | None
+) -> None:
+    """As in one segment: the second segment starts with the inputs the first did not write,
+    and reads those it did."""
+    spec = parse(
+        {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "Drops"}]},
+        one_qubit("amp", "CheckAmplitude", scheduling_policy=policy),
+    )
+
+    run = run_filtered(tmp_path, spec, {"2"}, targets={"amp": QUBITS})
+
+    assert len(run.result.outcomes) == (1 if policy is None else 2)
     last = run.result.outcomes[-1].summary
     assert last is not None
-    assert sorted(op.site for op in last.op_results) == ["0", "1", "3", "4", "5"]
+    amp = {op.site: op.status for op in last.op_results if op.op_id.startswith("amp:")}
+    assert amp == {qid: "skipped" if qid == "2" else "succeeded" for qid in QUBITS}
 
 
 def test_after_a_filter_that_drops_every_qubit_nothing_more_is_measured(tmp_path: Path) -> None:
@@ -848,14 +971,16 @@ def test_after_a_filter_that_drops_every_qubit_nothing_more_is_measured(tmp_path
     assert last.summary is not None and last.summary.ok and last.summary.op_results == ()
 
 
-@pytest.mark.parametrize("mode", ["auto", "parallel_by_round"])
-def test_manual_rounds_after_a_filter_leave_out_what_it_excluded(tmp_path: Path, mode: str) -> None:
+@pytest.mark.parametrize("policy", ["wavefront", "round"])
+def test_manual_rounds_after_a_filter_leave_out_what_it_excluded(
+    tmp_path: Path, policy: str
+) -> None:
     """In the filter's segment, or in the next one when the steps' policies differ."""
     late = cr_step("late", rounds=[[["0", "1"]], [["2", "3"]], [["4", "5"]]])
 
     run = run_filtered(
         tmp_path,
-        parse({**FREQ_STEP, "execution_mode": mode}, FILTER, late),
+        parse({**FREQ_STEP, "scheduling_policy": policy}, FILTER, late),
         dropped={"2"},
         targets={"late": ["0-1", "2-3", "4-5"]},
     )
@@ -863,7 +988,7 @@ def test_manual_rounds_after_a_filter_leave_out_what_it_excluded(tmp_path: Path,
     assert run.couplings() == ["0-1", "4-5"]
     excluded = [set(outcome.excluded_ops) for outcome in run.result.outcomes]
     # A segment of its own has no op at all on the qubit the filter dropped.
-    assert excluded == ([{"late:late@2-3"}] if mode == "auto" else [set(), set()])
+    assert excluded == ([{"late:late@2-3"}] if policy == "wavefront" else [set(), set()])
 
 
 def test_manual_rounds_in_a_later_segment_name_only_the_qubits_left(tmp_path: Path) -> None:

@@ -135,7 +135,7 @@ MANUAL_STEPS: list[dict[str, Any]] = [
     },
     {"type": "FilterByStatus", "step": "manual_t1"},
     {"type": "Barrier"},
-    {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}], "execution_mode": "sequential"},
+    {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}], "scheduling_policy": "serial"},
 ]
 
 

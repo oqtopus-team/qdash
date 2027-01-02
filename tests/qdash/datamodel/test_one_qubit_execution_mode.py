@@ -13,46 +13,41 @@ from qdash.datamodel.calibration_spec import (
     calibration_spec_warnings,
 )
 from qdash.datamodel.one_qubit_execution_mode import (
-    ONE_QUBIT_EXECUTION_MODES,
     ONE_QUBIT_STEP_EXECUTION_MODES,
+    validate_hardware_batch_mode,
     validate_max_parallel_workers,
-    validate_one_qubit_execution_mode,
 )
 
-# Names used before the rename; they are no longer accepted anywhere.
-REMOVED = ["synchronized", "scheduled", "serial"]
+# Names of earlier releases; a scheduling policy replaced the last three.
+REMOVED = [
+    "synchronized",
+    "scheduled",
+    "serial",
+    "parallel_by_round",
+    "parallel_by_mux",
+    "sequential",
+]
 
 
-def test_execution_modes_are_the_canonical_names() -> None:
-    assert set(ONE_QUBIT_EXECUTION_MODES) == {
-        "parallel_by_round",
-        "parallel_by_mux",
-        "sequential",
-        "simultaneous_spectroscopy",
+def test_execution_modes_say_who_runs_the_step_and_not_in_which_order() -> None:
+    assert ONE_QUBIT_STEP_EXECUTION_MODES == (
+        "auto",
+        "manual",
         "parallel_batch",
-    }
+        "simultaneous_spectroscopy",
+    )
 
 
-@pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
-def test_validate_accepts_every_canonical_mode(mode: str) -> None:
-    assert validate_one_qubit_execution_mode(mode) == mode
+@pytest.mark.parametrize("mode", ["auto", "manual", *REMOVED])
+def test_only_the_modes_that_batch_by_themselves_are_hardware_modes(mode: str) -> None:
+    assert validate_hardware_batch_mode("parallel_batch") == "parallel_batch"
+    with pytest.raises(ValueError, match=f"Unknown hardware batch mode '{mode}'"):
+        validate_hardware_batch_mode(mode)
 
 
-def test_scheduled_modes_exclude_manual_which_only_steps_accept() -> None:
-    # Templates and BringUp take the scheduled modes; manual needs rounds on a step.
-    assert "manual" not in ONE_QUBIT_EXECUTION_MODES
-    assert (*ONE_QUBIT_EXECUTION_MODES, "manual", "auto") == ONE_QUBIT_STEP_EXECUTION_MODES
-    with pytest.raises(ValueError, match="Unknown execution_mode 'manual'"):
-        validate_one_qubit_execution_mode("manual")
-
-
-@pytest.mark.parametrize("value", [*REMOVED, "fast", None, 1])
-def test_validate_rejects_removed_and_unknown_values(value: object) -> None:
-    with pytest.raises(ValueError, match=r"Unknown execution_mode .*Valid execution modes"):
-        validate_one_qubit_execution_mode(value)
-
-
-@pytest.mark.parametrize("mode", [m for m in ONE_QUBIT_EXECUTION_MODES if m != "parallel_batch"])
+@pytest.mark.parametrize(
+    "mode", [m for m in ONE_QUBIT_STEP_EXECUTION_MODES if m != "parallel_batch"]
+)
 def test_max_parallel_workers_is_refused_outside_parallel_batch(mode: str) -> None:
     with pytest.raises(ValueError, match="applies only to execution_mode 'parallel_batch'"):
         validate_max_parallel_workers(mode, 4, step="bringup")
@@ -79,11 +74,11 @@ def _one_qubit(**fields: Any) -> dict[str, Any]:
     return {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}], **fields}
 
 
-def test_spec_default_execution_mode_is_parallel_by_round() -> None:
+def test_spec_default_execution_mode_is_auto() -> None:
     parsed = CalibrationSpec.model_validate(_spec(_one_qubit()))
     step = parsed.steps[0]
     assert isinstance(step, OneQubitStep)
-    assert step.execution_mode == "parallel_by_round"
+    assert step.execution_mode == "auto"
     assert calibration_spec_warnings(parsed) == []
 
 
@@ -119,7 +114,7 @@ def test_spec_refuses_a_worker_cap_that_is_not_a_positive_integer(value: object)
         )
 
 
-@pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
+@pytest.mark.parametrize("mode", ["auto", "parallel_batch", "simultaneous_spectroscopy"])
 def test_spec_accepts_canonical_modes_and_round_trips(mode: str) -> None:
     parsed = CalibrationSpec.model_validate(_spec(_one_qubit(execution_mode=mode)))
     step = parsed.steps[0]
@@ -136,7 +131,7 @@ def test_spec_rejects_removed_mode_names(old: str) -> None:
         CalibrationSpec.model_validate(_spec(_one_qubit(execution_mode=old)))
 
 
-@pytest.mark.parametrize("value", [*REMOVED, "parallel_by_mux"])
+@pytest.mark.parametrize("value", REMOVED)
 def test_spec_rejects_the_removed_mode_key(value: str) -> None:
     # A saved spec that still uses ``mode`` fails instead of silently running the default.
     with pytest.raises(ValidationError, match="mode\n  Extra inputs are not permitted"):
@@ -147,7 +142,7 @@ def test_schema_documents_execution_mode_only() -> None:
     schema = CalibrationSpec.model_json_schema()
     properties = schema["$defs"]["OneQubitStep"]["properties"]
     assert "mode" not in properties
-    assert properties["execution_mode"]["default"] == "parallel_by_round"
+    assert properties["execution_mode"]["default"] == "auto"
     assert set(properties["execution_mode"]["enum"]) == set(ONE_QUBIT_STEP_EXECUTION_MODES)
     assert "manual" in properties["execution_mode"]["enum"]
     assert "rounds" in properties

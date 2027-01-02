@@ -179,7 +179,7 @@ def simultaneous_spectroscopy_preflight_problems(
     problems = batch_preflight_problems(plan, task_defaults, capable)
     problems.extend(
         f"{plan.step_id}.{call.resolved_call_id} ({call.name}): task is MUX-level; "
-        "run it with parallel_batch or parallel_by_mux"
+        "run it with execution_mode parallel_batch or auto"
         for call in plan.calls
         if capable.get(call.name) is not None
         and task_instances.is_mux_task(call.name, backend_name)

@@ -9,7 +9,7 @@ Default task order (each task reads the values the ones before it stored):
 
 ``mux_ids`` selects MUXes, which the flow resolves to their qubits from the chip, otherwise
 ``qids`` selects qubits. With neither, the flow calibrates ``QIDS``. Qubits run one at a time by
-default (``execution_mode="sequential"``), as the backend's lease lets one measurement drive
+default (``scheduling_policy="serial"``), as the backend's lease lets one measurement drive
 the controller at a time.
 
 Example:
@@ -21,7 +21,6 @@ from qdash.calibration import (
     CalibrationTargets,
     MuxTargets,
     OneQubit,
-    OneQubitExecutionMode,
     QubitTargets,
     TaskCall,
 )
@@ -44,7 +43,7 @@ def {{backend}}_calibration(
     mux_ids: list[int] | None = None,
     exclude_qids: list[str] | None = None,
     qids: list[str] | None = None,
-    execution_mode: OneQubitExecutionMode = "sequential",
+    scheduling_policy: str = "serial",
     tasks: list[TaskCall] | None = None,
     backend_name: str | None = "{{backend}}",
     tags: list[str] | None = None,
@@ -60,7 +59,8 @@ def {{backend}}_calibration(
         exclude_qids: Qubit IDs to leave out of the selected MUXes
         qids: Qubit IDs to calibrate when mux_ids is not set. Default: QIDS when mux_ids is
             not given either.
-        execution_mode: How the one-qubit targets run (default: "sequential")
+        scheduling_policy: Order of the ready work (default: "serial", one task on one qubit at
+            a time)
         tasks: Task calls to run, e.g. [TaskCall(name="CheckT1")]; flow runs pass
             [{"name": "CheckT1"}]. Default: CALIBRATION_TASKS.
         backend_name: Backend to use (default: "{{backend}}")
@@ -83,7 +83,7 @@ def {{backend}}_calibration(
         OneQubit(
             step_id="calibration",
             tasks=list(CALIBRATION_TASKS) if tasks is None else tasks,
-            execution_mode=execution_mode,
+            scheduling_policy=scheduling_policy,
         ),
     ]
 

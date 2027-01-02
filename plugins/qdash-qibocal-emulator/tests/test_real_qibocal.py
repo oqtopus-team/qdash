@@ -148,7 +148,7 @@ def test_qibocal_updates_apply_to_the_emulator():
 
 
 def test_mux_workers_open_sessions_and_run_protocols_in_parallel():
-    # QDash's parallel_by_mux runs each MUX on a worker thread, and each worker connects its own
+    # A run that measures MUXes in parallel uses worker threads, and each worker connects its own
     # backend; Qibolab's Platform registers signal handlers when it is built.
     from concurrent.futures import ThreadPoolExecutor
 

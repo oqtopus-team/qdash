@@ -15,11 +15,13 @@ A filter may read steps of an earlier segment: their ops' outcomes are handed to
 it runs in (``CalibrationPlan.external_reads``).
 
 :func:`run_spec` lowers and runs a spec whose steps' targets come from target planners. After
-each barrier segment, and before a segment split off the one before it (``boundary``: to be
-planned on what that one left, or for another scheduling policy), it plans every later step
-again on what the run knows now: the
+each barrier segment, and before a segment whose first step is to be planned on what the ones
+before it left (``boundary="planning"``), it plans every later step again on what the run knows
+now: the
 candidates its filters kept and what ``replan`` adds to the :class:`PlanningContext`. So a
 two-qubit step whose planner picks its couplings picks them among the qubits that survived.
+A segment split off only for another scheduling policy (``boundary="policy"``) asks no planner:
+it runs the targets already planned, less those a filter dropped since.
 Nothing is planned again on what an unfinished segment left. The plan each step ran with is
 recorded in its execution's note under ``target_plan``.
 
@@ -52,6 +54,7 @@ from qdash.workflow.planning.graph import (
     BarrierSegment,
     CalibrationSegment,
     lower_calibration_spec,
+    narrow_target_plans,
     plan_spec_targets,
     resolve_logical_graph,
     target_plan_summary,
@@ -389,7 +392,7 @@ def run_spec(
     graph: LogicalWorkflowGraph | None = None,
 ) -> SpecRunResult:
     """Lower ``spec`` with its steps' target plans and run it on ``session``, planning again
-    after every barrier segment and at every segment boundary.
+    after every barrier segment and at every planning boundary.
 
     Each scheduled step runs the targets its planner selects for ``planning`` (see
     :func:`~qdash.workflow.planning.graph.plan_spec_targets`); ``step_targets`` are the
@@ -397,13 +400,16 @@ def run_spec(
     :func:`run_segments` runs it; before it runs, the plan of each of its steps is written to
     its execution's note under :data:`TARGET_PLAN_NOTE_KEY`, and from then on the step keeps
     that plan. The candidates are those the filters of the segments so far kept. After a
-    barrier segment, and before a segment split off the one before it, ``replan(planning)`` adds what else the run knows now (the calibration it read
+    barrier segment, and before a segment that a planning boundary starts, ``replan(planning)``
+    adds what else the run knows now (the calibration it read
     again; ``None``: nothing), and every later step is planned and lowered again on it: a
     two-qubit step plans couplings only among the qubits that survived, and one with
     ``targets_from`` runs its source's committed plan less the couplings a filter dropped. A
     step after a barrier or planning boundary whose manual rounds name a qubit a filter dropped
     is refused before it measures; in the filter's own segment, and past a boundary only the
-    scheduling policy made, that qubit is left out instead.
+    scheduling policy made, that qubit is left out instead. Past such a policy boundary nothing is
+    planned again: no planner and no ``replan`` is called, and every step keeps its targets but
+    for those on a dropped qubit.
     ``plan_digest`` is recorded with each op's planned call on its task result, and
     ``barrier_outcomes`` is as in :func:`run_segments`. After a
     barrier segment, ``retarget(barrier, its result)`` may give later steps new targets by step key;
@@ -428,47 +434,63 @@ def run_spec(
     resolved_graph = resolve_logical_graph(spec, graph)
 
     def lower(
-        context: PlanningContext,
-        current_graph: LogicalWorkflowGraph,
+        plans: Mapping[str, TargetPlan],
         *,
         drop_from_rounds: bool = False,
-    ) -> tuple[tuple[ExecutionSegment, ...], dict[str, TargetPlan]]:
-        plans = plan_spec_targets(
-            spec,
-            planning=context,
-            step_targets=given,
-            fixed=committed,
-            assigned=assigned,
-            graph=current_graph,
-        )
-        lowered = lower_calibration_spec(
+        planned_late: Collection[str] | None = None,
+    ) -> tuple[ExecutionSegment, ...]:
+        return lower_calibration_spec(
             spec,
             step_targets=given,
             task_registry=session.task_registry,
             # Read each time: a barrier may have replaced it to change the layout.
             backend=session.backend,
-            planning=context,
+            planning=current,
             plans=plans,
             ran=ran,
-            graph=current_graph,
+            graph=resolved_graph,
             drop_from_rounds=drop_from_rounds,
+            planned_late=planned_late,
         )
-        return lowered, plans
+
+    def plan_targets() -> dict[str, TargetPlan]:
+        return plan_spec_targets(
+            spec,
+            planning=current,
+            step_targets=given,
+            fixed=committed,
+            assigned=assigned,
+            graph=resolved_graph,
+        )
 
     current = planning
 
-    def plan_again(
-        *, drop_from_rounds: bool = False
-    ) -> tuple[tuple[ExecutionSegment, ...], dict[str, TargetPlan]]:
+    def plan_again() -> tuple[tuple[ExecutionSegment, ...], dict[str, TargetPlan]]:
         nonlocal current, resolved_graph
         if replan is not None:
             current = replan(current)
         resolved_graph = resolve_logical_graph(spec, resolved_graph)
-        replanned, new_plans = lower(current, resolved_graph, drop_from_rounds=drop_from_rounds)
+        new_plans = plan_targets()
+        replanned = lower(new_plans, planned_late=planned_late)
         _check_same_segments(segments, replanned)
         return replanned, new_plans
 
-    segments, plans = lower(current, resolved_graph)
+    def drop_filtered() -> tuple[tuple[ExecutionSegment, ...], dict[str, TargetPlan]]:
+        """The segments as planned, without what filters dropped since: no planner is asked."""
+        kept = {**narrow_target_plans(plans, current.candidate_qids), **committed}
+        narrowed = lower(kept, drop_from_rounds=True, planned_late=planned_late)
+        _check_same_segments(segments, narrowed)
+        return narrowed, kept
+
+    plans = plan_targets()
+    segments = lower(plans)
+    # Settled once for the run: a planner may be costly to build, or fail, and a step that
+    # already ran must not have its planner built again only to find where segments start.
+    planned_late = frozenset(
+        segment.steps[0].key
+        for segment in segments
+        if isinstance(segment, CalibrationSegment) and segment.boundary == "planning"
+    )
     _check_runnable(segments, barrier_runner)
     session.ensure_idle()
     outcomes: list[SegmentOutcome] = []
@@ -478,8 +500,7 @@ def run_spec(
         segment = segments[index]
         _check_finished(outcomes, segment)
         if isinstance(segment, CalibrationSegment) and segment.boundary is not None:
-            # Steps past a later barrier are planned, and their rounds checked, again after it.
-            segments, plans = plan_again(drop_from_rounds=segment.boundary == "policy")
+            segments, plans = plan_again() if segment.boundary == "planning" else drop_filtered()
             segment = segments[index]
         if isinstance(segment, CalibrationSegment):
             chosen = {node.key: plans[node.key] for node in segment.steps if node.key in plans}

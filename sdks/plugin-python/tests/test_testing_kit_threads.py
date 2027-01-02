@@ -1,4 +1,4 @@
-"""The conformance kit drives backends on worker threads, as ``parallel_by_mux`` does."""
+"""The conformance kit drives backends on worker threads, as parallel runs do."""
 
 from __future__ import annotations
 
@@ -106,7 +106,7 @@ def test_main_thread_only_backend_fails_where_it_calls_signal() -> None:
 
     for error in (connect, construction):
         assert "signal only works in main thread" in str(error.value)
-        assert "parallel_by_mux" in str(error.value)
+        assert "measures MUXes in parallel" in str(error.value)
 
 
 def test_guarded_signal_handler_passes() -> None:

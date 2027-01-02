@@ -281,7 +281,7 @@ function PlanStatus({ plan }: { plan: FlowExecutionPlanResponse }) {
     return (
       <div className="alert alert-error" role="alert">
         <span>
-          Manual rounds in the saved workflow cannot run. Fix the problems below in the source and
+          The saved workflow has steps that cannot run. Fix the problems below in the source and
           save; execution stays disabled until then.
         </span>
       </div>
@@ -325,7 +325,7 @@ function Illustrations({ plan }: { plan: FlowExecutionPlanResponse }) {
         {qubit && (
           <HelpAnimation
             media={ONE_QUBIT_MEDIA}
-            caption="Illustrative example — not this run. Only the rounds of parallel_by_round and manual wait for each other."
+            caption="Illustrative example — not this run. The policy of each step above says which of these orders it follows."
           />
         )}
         {coupling && (

@@ -86,7 +86,7 @@ def test_sweeps_are_one_implementation() -> None:
 
 EXAMPLES: list[ExecutionStep] = [
     shared.ConfigureAll(call=TaskCall(name="ConfigureAll", run={"configuration_mode": "ge-ef-cr"})),
-    shared.BringUp(execution_mode="sequential"),
+    shared.BringUp(scheduling_policy="serial"),
     shared.OneQubit(tasks=[TaskCall(name="Configure"), TaskCall(name="CheckRabi")]),
     shared.FilterByStatus(call_id="CheckRabi"),
     shared.OneQubit(

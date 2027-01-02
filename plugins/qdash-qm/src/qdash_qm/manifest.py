@@ -33,6 +33,7 @@ MANIFEST: Final = BackendManifest(
     # No bundled_task_module: the API reads the tasks from their sources, which needs no
     # generated task catalog.
     flow_templates_dir_resolver=flow_templates_dir,
+    default_two_qubit_planner="qm-cluster",
     capabilities=(),
 )
 """Manifest of the ``qm`` backend: database-only, with its own flow template."""

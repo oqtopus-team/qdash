@@ -101,17 +101,31 @@ clock and pins their order, batch count, makespan, and worker occupancy. No poli
 scenario there: `round` beats `wavefront` when calls share a long setup, and `wavefront` beats
 `round` when a different target is slow at each call.
 
-`scheduling_policy_name()` (`src/qdash/common/scheduling_policies.py`) maps the execution mode to the
-default: `sequential` to `serial`, `parallel_by_mux` to `mux_first`, `parallel_by_round` to `round`,
-and `auto`, `automatic`, and `manual` to `wavefront`. A step's `scheduling_policy` replaces it and is
-independent of `scheduler`, which names the `TargetPlanner`. In `parallel_by_round`, planning also
-puts one qubit of each MUX in each round of the plan, unless the planner fixed `ordering_groups` or
-a call measures several of the step's targets at once.
+A step runs on the policy its `scheduling_policy` names, or else on `wavefront`
+(`scheduling_policy_name()` in `src/qdash/common/scheduling_policies.py`). The policy is
+independent of two other fields:
+
+- `scheduler` names the `TargetPlanner`, which picks the targets and may fix rounds of them in
+  `ordering_groups`, as `qubex-local-slot` does with the option `strict_rounds`. Manual `rounds` do
+  the same.
+- `execution_mode` names what runs the step. The hardware modes `parallel_batch` and
+  `simultaneous_spectroscopy` batch by themselves and refuse a policy.
+
+Planning never reads the policy: a step has the same operations, dependencies, and rounds under each.
 
 A `CalibrationSegment` has one policy. `lower_calibration_spec()` starts a new segment
 (`boundary="policy"`) at a step whose policy differs from the step before it, so every target waits
-there, and the later steps are planned on the qubits that the filters left. The Execution note keeps
-the policy in `scheduling_policy` and the reason for the split in `segment.boundary`.
+there. Steps that name no policy share a segment. `run_spec()` treats the two boundaries of a segment
+differently:
+
+| `boundary` | Target planners | Targets of the later steps |
+| --- | --- | --- |
+| `planning` | Asked again, on the calibration read again | Chosen among the qubits that the filters left |
+| `policy` | Not asked | As planned, less the ones on a qubit that a filter dropped (`narrow_target_plans()`) |
+
+Both keep the session, its workers, the parameter store, and the inputs that failed earlier. The
+Execution note keeps the policy in `scheduling_policy` and the reason for the split in
+`segment.boundary`.
 
 An unknown policy, or one that cannot be built, fails the preflight before the run reserves
 hardware. When nothing runs and a policy proposes nothing that can start, the `Scheduler` raises
@@ -156,7 +170,7 @@ representative's operation.
 
 Selecting a MUX without its representative leaves its MUX-level calls out, and its later calls
 run. Such a call measures nothing, so an input that an earlier call failed to replace stays
-failed. `sequential` runs one MUX at a time in a step with a MUX-level task. Qubits in no MUX are
+failed. Qubits in no MUX are
 refused before the run reserves hardware, and so are manual rounds that part a qubit from its
 representative.
 

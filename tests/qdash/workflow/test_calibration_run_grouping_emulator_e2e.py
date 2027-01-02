@@ -76,13 +76,13 @@ def two_step_fake(
             OneQubit(
                 step_id="bringup",
                 tasks=[TaskCall(name="QubexEmulatorBringUp")],
-                execution_mode="sequential",
+                scheduling_policy="serial",
             ),
             GenerateCRSchedule(),
             OneQubit(
                 step_id="second",
                 tasks=[TaskCall(name=second_task)],
-                execution_mode="sequential",
+                scheduling_policy="serial",
             ),
         ],
     )

@@ -7,7 +7,7 @@
  */
 
 /**
- * Why every target waits before this step: planning when its planner picks the pairs from every earlier result, policy when its scheduling policy differs from the one of the steps before it. A step that names no planner may wait for the planning of the backend's default one too, which only the worker knows
+ * Why every target waits before this step: planning when its planner picks the pairs from every earlier result, policy when its scheduling policy differs from the one of the steps before it. A TwoQubit step that names no planner waits as the backend's default one does; while that planner is not known before the run, summary says so and planning is not reported
  */
 export type ExecutionPlanStepBoundary = typeof ExecutionPlanStepBoundary[keyof typeof ExecutionPlanStepBoundary] | null;
 

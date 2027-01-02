@@ -38,14 +38,11 @@ export type CalibrationStepType =
   | "GenerateCRSchedule"
   | "TwoQubit";
 
-/** Modes of `BringUp`; it has no manual rounds. `"auto"` leaves the order to the scheduler. */
-export type OneQubitExecutionMode =
-  | "parallel_by_round"
-  | "parallel_by_mux"
-  | "simultaneous_spectroscopy"
-  | "sequential"
-  | "parallel_batch"
-  | "auto";
+/**
+ * Modes of `BringUp`, which has no manual rounds. `"auto"` runs the step on the scheduler, in the
+ * order of its `scheduling_policy`; the others batch the hardware themselves.
+ */
+export type OneQubitExecutionMode = "auto" | "parallel_batch" | "simultaneous_spectroscopy";
 /** Modes of `OneQubit`. Listing `rounds` with the mode unset or `"auto"` means `"manual"`. */
 export type OneQubitStepExecutionMode = OneQubitExecutionMode | "manual";
 /** Modes of `TwoQubit`. Listing `rounds` with the mode unset or `"auto"` means `"manual"`. */
@@ -172,17 +169,10 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   const TASK_NAME_PATTERN = /^[A-Za-z][A-Za-z0-9_]{0,127}$/;
   const CALL_ID_PATTERN = /^[A-Za-z][A-Za-z0-9_.-]{0,63}$/;
   const SCHEDULER_PATTERN = /^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$/;
-  const ONE_QUBIT_MODES = [
-    "parallel_by_round",
-    "parallel_by_mux",
-    "simultaneous_spectroscopy",
-    "sequential",
-    "parallel_batch",
-    "auto",
-  ];
+  const HARDWARE_BATCH_MODES = ["parallel_batch", "simultaneous_spectroscopy"];
+  const ONE_QUBIT_MODES = ["auto", ...HARDWARE_BATCH_MODES];
   const ONE_QUBIT_STEP_MODES = [...ONE_QUBIT_MODES, "manual"];
   const TWO_QUBIT_MODES = ["automatic", "manual", "auto"];
-  const HARDWARE_BATCH_MODES = ["parallel_batch", "simultaneous_spectroscopy"];
   const ON_FAILURE = ["continue", "stop"];
   // Sweeps this module made, so `input` can refuse them as the Python TaskCall does.
   const sweeps = new WeakSet<object>();
@@ -464,8 +454,6 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
     const manual = mode === "manual";
     const set = (key: string): boolean => fields[key] !== undefined && fields[key] !== null;
     const problems: string[] = [];
-    if (fields.batch === true && mode === "sequential")
-      problems.push(`batch=true runs targets together, execution_mode "sequential" one by one`);
     if (fields.batch === true && manual)
       problems.push("batch=true would regroup the rounds, which run as written");
     if (fields.batch === false && HARDWARE_BATCH_MODES.includes(mode))
@@ -550,8 +538,8 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
         ...scheduling(true),
       },
       check: (owner, fields) => {
-        checkScheduling(owner, label("BringUp", fields), fields, "parallel_by_mux", false);
-        const mode = (fields.execution_mode as string | undefined) ?? "parallel_by_mux";
+        checkScheduling(owner, label("BringUp", fields), fields, "auto", false);
+        const mode = (fields.execution_mode as string | undefined) ?? "auto";
         if ((fields.max_parallel_workers ?? null) !== null && mode !== "parallel_batch") {
           fail(
             owner,
@@ -571,9 +559,9 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
         ...scheduling(true),
       },
       check: (owner, fields) => {
-        checkRounds(owner, label("OneQubit", fields), fields, "parallel_by_round");
-        checkScheduling(owner, label("OneQubit", fields), fields, "parallel_by_round", false);
-        const mode = (fields.execution_mode as string | undefined) ?? "parallel_by_round";
+        checkRounds(owner, label("OneQubit", fields), fields, "auto");
+        checkScheduling(owner, label("OneQubit", fields), fields, "auto", false);
+        const mode = (fields.execution_mode as string | undefined) ?? "auto";
         if ((fields.max_parallel_workers ?? null) !== null && mode !== "parallel_batch") {
           fail(
             owner,

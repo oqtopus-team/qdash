@@ -54,7 +54,6 @@ from qdash.calibration import (
     BringUp,
     ConfigureAll,
     MuxTargets,
-    OneQubitExecutionMode,
     TaskCall,
     sweep,
 )
@@ -188,7 +187,7 @@ def bringupv2(
     mux_ids: list[int] | None = None,
     exclude_qids: list[str] | None = None,
     qids: list[str] | None = None,
-    execution_mode: OneQubitExecutionMode = "parallel_by_mux",
+    scheduling_policy: str = "mux_first",
     tags: list[str] | None = None,
     flow_name: str | None = None,
     project_id: str | None = None,
@@ -216,15 +215,14 @@ def bringupv2(
         mux_ids: MUX IDs to calibrate (required)
         exclude_qids: Qubit IDs to exclude
         qids: Not used (for UI compatibility)
-        execution_mode: How the one-qubit targets run (default: "parallel_by_mux"):
-            - "parallel_by_mux" and "parallel_by_round": the workflow scheduler runs
-              each MUX as soon as the hardware it needs is free; a task that
-              multiplexes qubits measures the ready qubits of a MUX together
-            - "sequential": one qubit at a time, so no task multiplexes qubits
-            "simultaneous_spectroscopy" is accepted by the type but cannot run this
-            task list: CheckResonatorSpectroscopy and CheckResonatorQubitMapping
-            are MUX-level, which that mode rejects, so the step is rejected before
-            any hardware work.
+        scheduling_policy: Order of the ready work (default: "mux_first"):
+            - "mux_first": MUXes run in parallel, and when workers are short the ones
+              already started finish before new ones start
+            - "wavefront": each qubit goes on as soon as its data and hardware are free
+            - "round": every qubit finishes a task before any starts the next one
+            - "serial": one task on one qubit at a time, so no task multiplexes qubits
+            In the others, a task that multiplexes qubits measures the ready qubits of a MUX
+            together.
         flow_name: Saved flow name QDash injects at launch; keep it in the signature
             and do not pass it on (session.run reads the launch name itself)
         project_id: Project ID (auto-injected)
@@ -246,7 +244,7 @@ def bringupv2(
     steps = [
         ConfigureAll(),
         BringUp(
-            execution_mode=execution_mode,
+            scheduling_policy=scheduling_policy,
             tasks=BRINGUPV2_TASKS,
         ),
     ]

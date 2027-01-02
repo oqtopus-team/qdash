@@ -100,7 +100,7 @@ def test_plugin_conforms() -> None:
 given, each backend manifest, each knowledge set, and each declared task catalog. For each
 backend in `backend_factories`, it checks the backend's lifecycle, builds and connects two more
 backends concurrently on worker threads, imports its task modules, and runs every task they
-define once on `sample_qid`. QDash drives backends on worker threads under `parallel_by_mux`, so
+define once on `sample_qid`. QDash drives backends on worker threads when it measures MUXes in parallel, so
 a backend that calls a main-thread-only API such as `signal.signal()` while it is built or
 connected fails the worker-thread check; `check_worker_threads=False` skips it. When a declared catalog describes the backend,
 it must list exactly the tasks the modules define. `check_references=True` also imports every

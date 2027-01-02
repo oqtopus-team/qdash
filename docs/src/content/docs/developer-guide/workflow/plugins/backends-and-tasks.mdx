@@ -213,7 +213,10 @@ For target selection and ranking, implement the `TargetPlanner` protocol
 with `TargetPlannerSpec(name="my-lab-cr", target="my_lab.schedulers:MyLabCRPlanner")`.
 Override the `@classmethod` `BaseBackend.default_target_planner(cls, kind)` to return a default
 `TargetPlanner` instance when a step of that kind names no explicit `scheduler` (returning `None`
-falls back to `identity`).
+falls back to `identity`). The API cannot call it, so a plugin that declares SDK API
+1.5.0 or later names the two-qubit one in
+[`BackendManifest.default_two_qubit_planner`](/developer-guide/workflow/plugins/manifest-and-resources/) too;
+`run_plugin_conformance` checks that they match.
 The retired `OneQubitSchedulerPlugin`, `TwoQubitSchedulerPlugin`, and `SchedulerSpec` contracts
 are no longer supported.
 The planner returns `selected_targets`, `excluded` (`ExcludedTarget`), optional `priorities`,
@@ -312,7 +315,7 @@ Register the policy in
 and name it in a step:
 
 ```python
-OneQubit(tasks=[TaskCall(name="CheckT1")], execution_mode="auto", scheduling_policy="finish-first")
+OneQubit(tasks=[TaskCall(name="CheckT1")], scheduling_policy="finish-first")
 ```
 
 QDash builds a class or factory anew for each segment, so the state of `FinishFirst` never leaks into

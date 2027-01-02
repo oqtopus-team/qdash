@@ -36,7 +36,7 @@ const SPEC = {
     {
       type: "OneQubit",
       step_id: "one_qubit_check",
-      execution_mode: "parallel_by_mux",
+      scheduling_policy: "mux_first",
       tasks: CHECK_TASKS.map((name, i) => ({ name, call_id: `${name}_${i}` })),
     },
     { type: "FilterByStatus" },
@@ -576,7 +576,7 @@ test("catalog lists step types and tasks by type and keeps the schema in details
         default_tasks: [],
       },
     ],
-    one_qubit_execution_modes: ["parallel_by_round", "parallel_by_mux", "manual"],
+    one_qubit_execution_modes: ["auto", "manual"],
     two_qubit_execution_modes: ["automatic", "manual"],
     tasks: { qubit: ["CheckRabi", "CheckT1"], coupling: ["CheckCrossResonance"] },
     spec_version: 4,

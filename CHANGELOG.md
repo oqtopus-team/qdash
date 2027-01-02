@@ -58,33 +58,77 @@ untouched.
   with hardware exclusion and per-step `max_parallel_ops` caps (default 10) enforced by the
   workflow `Scheduler` (`qdash.workflow.core`) over isolated Dask workers. `ConfigureAll`,
   `parallel_batch`, and `simultaneous_spectroscopy` continue to run as barrier stages.
-- **MUX-level bring-up runs on the workflow scheduler**: `BringUp` with `parallel_by_mux`,
-  `parallel_by_round`, `sequential`, or `auto` now runs on the workflow scheduler, in one Execution
+- **MUX-level bring-up runs on the workflow scheduler**: `BringUp` in the `auto` mode, its default, now
+  runs on the workflow scheduler, in one Execution
   with the neighboring steps that have the same scheduling policy. A MUX-level task still runs once
   per MUX, on its representative, and reports the same skipped calls and metrics.
-  Flows need no change, but these behaviors differ:
+  These behaviors differ:
   - A MUX-level task drives and updates only the qubits the step selected and that are still
     running, as `parallel_batch` does. It used to drive and update every qubit of the MUX.
-  - `sequential` measures one qubit at a time even when a task sets `multiplex_qubits`, one MUX after
-    another. In the other modes a task that sets
+  - The `serial` policy measures one qubit at a time even when a task sets `multiplex_qubits`, one MUX
+    after another. Under the other policies a task that sets
     `multiplex_qubits` measures the qubits of a MUX that are ready for it together, in `OneQubit`
     steps too.
   - `OneQubit` steps with a MUX-level task also run on the scheduler, and both step types refuse
     qubits outside every MUX before the run reserves hardware. Manual rounds that part a qubit
     from the first qubit of its MUX are refused too, when the step has a MUX-level task.
-- **One scheduler, several scheduling policies**: `BringUp`, `OneQubit`, and `TwoQubit` accept
-  `scheduling_policy`, which orders the ready work on the one workflow scheduler. The built-in
-  policies are `wavefront` (each target as soon as it can), `serial` (one call at a time), `mux_first`
-  (finish the started MUXes before new ones), and `round` (every target finishes a call before any
-  starts the next). Unset, the execution mode picks one: `sequential` uses `serial`,
-  `parallel_by_mux` uses `mux_first`, `parallel_by_round` uses `round` with one qubit of each MUX per
-  round, and the others use `wavefront`. Plugins add policies through
-  `PluginSpec.scheduling_policies`. Saved flows need no change, but these behaviors differ:
+- **`scheduling_policy` replaces the execution modes that set an order**: `BringUp`, `OneQubit`, and
+  `TwoQubit` accept `scheduling_policy`, which orders the ready work on the one workflow scheduler and
+  never changes the plan of a step. The built-in policies are `wavefront` (the default: each target as
+  soon as it can), `serial` (one call at a time), `mux_first` (finish the started MUXes before new ones),
+  and `round` (every target finishes a call before any starts the next). Plugins add policies through
+  `PluginSpec.scheduling_policies`. `execution_mode` of `BringUp` and `OneQubit` keeps only `auto` (the
+  default), `parallel_batch`, `simultaneous_spectroscopy`, and, for `OneQubit`, `manual`. `TwoQubit`
+  keeps `automatic` (its default), `auto`, and `manual`; `auto` and `automatic` differ only when the step
+  lists `rounds`, which `auto` runs as `manual` and `automatic` rejects. A flow or `spec_version: 4` spec that uses a removed
+  mode is refused before it runs; replace it as follows:
+
+  | Removed `execution_mode` | Replacement |
+  | --- | --- |
+  | `parallel_by_mux` | `scheduling_policy="mux_first"` |
+  | `parallel_by_round` | `scheduler="qubex-checkerboard", scheduler_options={"strict_rounds": True}`, or your own `rounds=[...]` |
+  | `sequential` | `scheduling_policy="serial"` |
+
+  Both replacements of `parallel_by_round` keep its synchronization: one qubit of each MUX at a time, each
+  through its whole task list, and the next round after all of them finish. They differ in the groups, here
+  for MUXes 0 and 1:
+  - `qubex-checkerboard` keeps the checkerboard groups of earlier releases: `[0, 6]`, `[1, 7]`, `[2, 4]`,
+    `[3, 5]`. It plans `OneQubit` steps only.
+  - `qubex-local-slot` groups by position in the MUX: `[0, 4]`, `[1, 5]`, `[2, 6]`, `[3, 7]`. Use it for
+    `BringUp`.
+
+  `scheduling_policy="round"` alone is another order: every qubit finishes a call before any starts the
+  next. Combined with strict rounds, it also makes the qubits of a round wait for each other after each
+  call:
+
+  ```python
+  OneQubit(
+      tasks=[...],
+      scheduler="qubex-checkerboard",
+      scheduler_options={"strict_rounds": True},
+      scheduling_policy="round",
+  )
+  OneQubit(tasks=[...], rounds=[["0", "8"], ["1", "9"]], scheduling_policy="round")
+  ```
+
+  Update saved copies of the templates too: their `execution_mode` parameter is now
+  `scheduling_policy`, which defaults to `mux_first`, or to `serial` in the Quantum Machines, Qblox, and
+  LabOne Q templates. Schedules and API calls that pass the old parameter need the same change. These
+  behaviors also differ:
+  - `BringUp`, `OneQubit`, and `TwoQubit` steps that name no policy run in one Execution, where no target
+    waits for another, unless a target planner picks the pairs of a `TwoQubit` step from earlier results.
+    `qubex-cr`, the default planner of the Qubex backend, does: that step waits for every earlier step
+    and starts an Execution of its own. `OneQubit` used to run in rounds of one qubit per MUX by default.
   - A step whose policy differs from the step before it waits for every target of that step and runs in an
-    Execution of its own. By default that holds between `BringUp`, `OneQubit`, and `TwoQubit`; give them the
-    same `scheduling_policy` to let each target go on by itself.
+    Execution of its own, on the same backend session and workers. It keeps its planned targets, less
+    those a filter dropped; the target planners are not asked again.
   - The execution preview shows a step that lists `rounds` without an `execution_mode` as `manual`, as it
-    runs, and the execution dialog no longer offers to replace its targets.
+    runs, and the execution dialog no longer offers to replace its targets. It reports a step whose
+    settings would be refused, such as a removed mode, and blocks the run.
+  - The preview and the workflow graph of a run show where a `TwoQubit` step that names no `scheduler`
+    waits for the planning of its backend's default planner. They read it from the new optional
+    `BackendManifest.default_two_qubit_planner` of `qdash-plugin-sdk` 1.5.0; for a backend that does not
+    declare one, the preview says that the wait depends on the backend.
   - A filter on a MUX-level call of a scheduled step now reads each qubit's own result. It keeps
     every qubit whose own values pass and excludes one whose own analysis failed, where it used to
     keep only the MUX's first qubit. After `parallel_batch` it still does.

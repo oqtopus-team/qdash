@@ -17,7 +17,7 @@ The backend never writes back to QuAM, so CheckRabi's pi_scale is stored but the
 the later tasks play is still the QuAM one.
 
 Targets are MUXes, as in the emulator templates. The flow resolves each MUX to its qubits from
-the chip and runs them one at a time by default (``execution_mode="sequential"``): the backend
+the chip and runs them one at a time by default (``scheduling_policy="serial"``): the backend
 runs one program at a time on the cluster under its cluster lock, so parallel modes only queue
 behind it. ``mux_ids`` selects MUXes, otherwise ``qids`` selects qubits. With neither, the flow
 calibrates ``MUX_IDS``, MUX 0.
@@ -43,7 +43,6 @@ from qdash.calibration import (
     CalibrationTargets,
     MuxTargets,
     OneQubit,
-    OneQubitExecutionMode,
     QubitTargets,
     TaskCall,
 )
@@ -75,7 +74,7 @@ def qm_calibration(
     mux_ids: list[int] | None = None,
     exclude_qids: list[str] | None = None,
     qids: list[str] | None = None,
-    execution_mode: OneQubitExecutionMode = "sequential",
+    scheduling_policy: str = "serial",
     tasks: list[TaskCall] | None = None,
     backend_name: str | None = "qm",
     tags: list[str] | None = None,
@@ -90,12 +89,11 @@ def qm_calibration(
         mux_ids: MUX IDs to calibrate. Default: MUX_IDS (MUX 0) when qids is not given either.
         exclude_qids: Qubit IDs to leave out of the selected MUXes
         qids: Qubit IDs to calibrate when mux_ids is not set
-        execution_mode: How the one-qubit targets run (default: "sequential", one qubit at a
-            time, which matches the one-program-at-a-time cluster lock):
-            - "sequential": one qubit at a time
-            - "parallel_by_mux" and "parallel_by_round": the workflow scheduler runs
-              each qubit as soon as its data and the hardware it needs are free
-              (their programs queue on the lock)
+        scheduling_policy: Order of the ready work (default: "serial", one task on one qubit at
+            a time, which matches the one-program-at-a-time cluster lock):
+            - "serial": one task on one qubit at a time
+            - "wavefront", "mux_first" and "round": qubits on independent hardware run in
+              parallel (their programs queue on the lock)
         tasks: Task calls to run, e.g. [TaskCall(name="CheckT1")]; flow runs pass
             [{"name": "CheckT1"}]. Default: QM_CALIBRATION_TASKS.
         backend_name: Backend to use (default: "qm")
@@ -123,7 +121,7 @@ def qm_calibration(
         OneQubit(
             step_id="calibration",
             tasks=tasks,
-            execution_mode=execution_mode,
+            scheduling_policy=scheduling_policy,
         ),
     ]
 

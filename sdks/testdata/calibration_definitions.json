@@ -122,7 +122,7 @@
       "fields": {
         "step_id": "one_qubit",
         "tasks": [{ "$task": { "name": "CheckT1" } }],
-        "execution_mode": "parallel_by_round",
+        "execution_mode": "auto",
         "rounds": null,
         "continue_on_failure": false
       },
@@ -130,7 +130,7 @@
         "type": "OneQubit",
         "step_id": "one_qubit",
         "tasks": [{ "name": "CheckT1" }],
-        "execution_mode": "parallel_by_round",
+        "execution_mode": "auto",
         "rounds": null,
         "continue_on_failure": false
       }
@@ -177,8 +177,8 @@
       "name": "BringUp with an explicit default mode and null tasks",
       "kind": "step",
       "type": "BringUp",
-      "fields": { "execution_mode": "parallel_by_mux", "tasks": null },
-      "expected": { "type": "BringUp", "execution_mode": "parallel_by_mux", "tasks": null }
+      "fields": { "execution_mode": "auto", "tasks": null },
+      "expected": { "type": "BringUp", "execution_mode": "auto", "tasks": null }
     },
     {
       "name": "BringUp that continues after a failed call",
@@ -604,8 +604,8 @@
     { "name": "TwoQubit manual mode without rounds", "kind": "step", "type": "TwoQubit", "fields": { "execution_mode": "manual", "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true },
     { "name": "a cap with manual rounds", "kind": "step", "type": "TwoQubit", "fields": { "execution_mode": "manual", "rounds": [[["0", "1"]]], "max_parallel_ops": 4, "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true },
     { "name": "a round pair of three qubits", "kind": "step", "type": "TwoQubit", "fields": { "execution_mode": "manual", "rounds": [[["0", "1", "2"]]], "tasks": [{ "name": "CheckCrossResonance" }] }, "server_rejects": true },
-    { "name": "rounds with an explicit scheduled mode", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "parallel_by_round", "rounds": [["0"]], "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
-    { "name": "native batching with the sequential mode", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "sequential", "batch": true, "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
+    { "name": "rounds with a hardware batch mode", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "parallel_batch", "rounds": [["0"]], "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
+    { "name": "an execution mode that a scheduling policy replaced", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "parallel_by_mux", "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
     { "name": "native batching with manual rounds", "kind": "step", "type": "OneQubit", "fields": { "rounds": [["0"]], "batch": true, "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
     { "name": "batch=false with parallel_batch", "kind": "step", "type": "BringUp", "fields": { "execution_mode": "parallel_batch", "batch": false }, "server_rejects": true },
     { "name": "a V2 cap with a worker cap", "kind": "step", "type": "OneQubit", "fields": { "execution_mode": "parallel_batch", "max_parallel_workers": 2, "max_parallel_ops": 2, "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },

@@ -244,7 +244,7 @@ def test_unknown_mux_targets_are_rejected_before_any_execution(
             {
                 "type": "OneQubit",
                 "step_id": "check",
-                "execution_mode": "parallel_by_mux",
+                "scheduling_policy": "mux_first",
                 "tasks": [{"name": call.name} for call in QUBIT_TASKS],
             },
         )

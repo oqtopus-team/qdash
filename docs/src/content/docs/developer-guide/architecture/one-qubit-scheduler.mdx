@@ -55,12 +55,10 @@ the step's `max_parallel_workers` capped by `QDASH_MAX_PARALLEL_WORKERS`.
 
 ## Execution Modes
 
-| Mode | Waiting rule |
+| Mode | What runs the step |
 | --- | --- |
-| `auto` | The workflow `Scheduler` starts each qubit when its data and hardware are free |
-| `parallel_by_mux` | As `auto`, but with fewer workers than MUXes the started MUXes finish before new ones start |
-| `parallel_by_round` | One qubit of every MUX at a time, and the qubits of a round finish a call before any starts the next. A step with a call that measures several qubits of a MUX at once has no such rounds: every qubit finishes a call before any starts the next |
-| `sequential` | The workflow `Scheduler` runs one qubit at a time |
+| `auto` | The workflow `Scheduler`, in the order of the step's [scheduling policy](/developer-guide/workflow/engine-architecture/#scheduling-policies) |
+| `manual` | The workflow `Scheduler`, in the step's [manual rounds](#manual-rounds) |
 | `simultaneous_spectroscopy` | Each supported call measures a batch |
 | `parallel_batch` | Each call runs once per chunk: a MUX-level task over the MUX representatives, a qubit-level task over the running qubits of every MUX |
 
@@ -81,7 +79,7 @@ time, so their Qubex calls never hold two qubits of one MUX. This does not apply
 tasks: `CheckQubitSpectroscopy`, `CheckControlAmplitude`, and `CheckAdaptiveChevron` with
 `multiplex_qubits` enabled measure readout-band pairs of one MUX together. On the workflow
 `Scheduler`, such a call measures the qubits of one MUX that are ready for it in one batch, except
-under `sequential`. A call takes at most 16 qubits (8 for `CheckT1`,
+on the `serial` policy. A call takes at most 16 qubits (8 for `CheckT1`,
 `CheckRamsey`, and randomized benchmarking, whose long sequences hold more waveform memory per
 qubit). Pulse creation, `CheckT2Echo`, `CheckAdaptiveRamsey`, and the readout amplitude and frequency searches run each
 qubit of a group in turn. `ReadoutClassification` trains a group's classifiers from one
@@ -90,14 +88,15 @@ qubits share random seeds and sequence lengths. A qubit whose inputs, context, w
 missing fails alone; the batch keeps the other qubits' results and does not raise. The
 `one_qubit` template with `batch=True` runs the `one_qubit` stages this way.
 
-The [scheduling policy](/developer-guide/workflow/engine-architecture/#scheduling-policies) of each
-scheduled mode sets this order. Parallel modes do not synchronize pulses. Templates and `BringUp`
-default to `parallel_by_mux`; direct one-qubit steps default to `parallel_by_round`. Worker-pool
-capacity does not establish hardware capacity.
+`OneQubit` and `BringUp` default to `auto` and the `wavefront` policy. The last two modes batch the
+hardware themselves and refuse a `scheduling_policy`. Parallel steps do not synchronize pulses, and
+worker-pool capacity does not establish hardware capacity.
 
 ## Manual Rounds
 
-Manual steps bypass scheduling but share validation in `src/qdash/common/manual_rounds.py`.
+The workflow `Scheduler` runs manual steps too. The rounds fix which targets run together and in which
+order the groups run; no planner chooses them, and the step's scheduling policy orders only the calls
+within a round. Validation lives in `src/qdash/common/manual_rounds.py`.
 Rounds must cover exactly the current targets, without duplicates, and respect topology,
 MUX, stage, and recognized shared-module constraints. A standalone qubit runs alone.
 The API preview, pipeline preflight, and worker must enforce the same rules. See

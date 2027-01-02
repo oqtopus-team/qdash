@@ -155,13 +155,13 @@ def test_pair_targets_keep_their_direction_and_leave_old_digests_alone() -> None
     assert "pairs" not in parse(targets={"qids": ["0"]}).model_dump(mode="json")["targets"]
 
 
-def test_bring_up_mode_defaults_to_parallel_by_mux_and_keeps_old_digests() -> None:
+def test_bring_up_mode_defaults_to_auto_and_is_written_only_when_it_says_more() -> None:
     default = parse(steps=[{"type": "BringUp"}])
     assert isinstance(default.steps[0], BringUpStep)
-    assert default.steps[0].execution_mode == "parallel_by_mux"
+    assert default.steps[0].execution_mode == "auto"
     assert "execution_mode" not in default.model_dump(mode="json")["steps"][0]
-    chosen = parse(steps=[{"type": "BringUp", "execution_mode": "sequential"}])
-    assert chosen.model_dump(mode="json")["steps"][0]["execution_mode"] == "sequential"
+    chosen = parse(steps=[{"type": "BringUp", "execution_mode": "parallel_batch"}])
+    assert chosen.model_dump(mode="json")["steps"][0]["execution_mode"] == "parallel_batch"
     with pytest.raises(ValidationError, match="execution_mode"):
         parse(steps=[{"type": "BringUp", "execution_mode": "manual"}])
 

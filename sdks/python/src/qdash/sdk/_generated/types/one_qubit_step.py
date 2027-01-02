@@ -28,7 +28,7 @@ class OneQubitStep(UniversalBaseModel):
 
     execution_mode: typing.Optional[OneQubitStepExecutionMode] = pydantic.Field(default=None)
     """
-    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: one qubit of every MUX at a time; the qubits of a round finish a call before any of them starts the next one. parallel_by_mux: MUXes in parallel, each finished before a new one starts when workers are short. auto: each target as soon as its data and the hardware it needs are free. sequential: one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual.
+    What decides how the step's targets run; every target runs the step's full task list. auto (default): the workflow scheduler, in the order of scheduling_policy. manual: the rounds listed in `rounds`, exactly as written; listing `rounds` with the mode omitted or auto means manual. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. simultaneous_spectroscopy: experimental batch spectroscopy. Neither takes a scheduling_policy.
     """
 
     rounds: typing.Optional[typing.List[typing.List[str]]] = pydantic.Field(default=None)
@@ -58,12 +58,12 @@ class OneQubitStep(UniversalBaseModel):
 
     scheduling_policy: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Policy that orders the step's ready work on the scheduler: wavefront (each target goes on as soon as it can, compatible work batched), serial (one at a time, in plan order), mux_first (finish the MUXes already started before new ones), round (one call at a time across every target), or a plugin's. It never changes which targets run; that is the scheduler field. Omitted: the execution_mode's own, which is wavefront for auto, automatic and manual, serial for sequential, mux_first for parallel_by_mux and round for parallel_by_round. Rejected with parallel_batch and simultaneous_spectroscopy.
+    Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the scheduler field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy.
     """
 
     batch: typing.Optional[bool] = pydantic.Field(default=None)
     """
-    Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition.
+    Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with the serial scheduling_policy and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition.
     """
 
     max_parallel_ops: typing.Optional[int] = pydantic.Field(default=None)

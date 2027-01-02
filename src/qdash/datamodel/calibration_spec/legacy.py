@@ -60,7 +60,12 @@ SPEC_V3_CHANGES = (
 _V4_CHANGES = (
     "Calibration spec version 4 decides FilterByStatus and FilterByMetric qubit by qubit: a "
     "qubit that passes goes on to the later steps without waiting for the others. Add a "
-    '{"type": "Barrier"} step where every target must finish first.'
+    '{"type": "Barrier"} step where every target must finish first. execution_mode no longer '
+    "orders targets, scheduling_policy does: replace parallel_by_mux with scheduling_policy "
+    "mux_first and sequential with serial. Replace parallel_by_round with a planner that runs "
+    "strict rounds, scheduler qubex-checkerboard (qubex-local-slot for BringUp) with "
+    'scheduler_options {"strict_rounds": true}, or with your own rounds; scheduling_policy round '
+    "is another order, which makes every target finish a call before any starts the next."
 )
 SPEC_V4_CHANGES = (
     f"{_V4_CHANGES} Set spec_version to {SPEC_VERSION} and resubmit; QDash does not convert "

@@ -28,14 +28,14 @@ _SPEC_EXAMPLE: dict[str, Any] = {
         {
             "type": "OneQubit",
             "step_id": "coarse",
-            "execution_mode": "parallel_by_mux",
+            "scheduling_policy": "mux_first",
             "tasks": [{"name": "CheckRabi"}, {"name": "CreateHPIPulse"}, {"name": "CreatePIPulse"}],
         },
         {"type": "FilterByStatus"},
         {
             "type": "OneQubit",
             "step_id": "coherence",
-            "execution_mode": "parallel_by_mux",
+            "scheduling_policy": "mux_first",
             "continue_on_failure": True,
             "tasks": [
                 {"name": "CheckT1"},

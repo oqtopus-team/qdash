@@ -31,8 +31,10 @@ measurement on the MUX's representative and one delegated op for each other sele
 (`TaskRun.measured_by`), which runs in its batch; and a filter is one gate per
 qubit, decided as soon as that qubit's own results are in, and only a `Barrier` step makes every
 op wait for the ones before it. One `Scheduler` runs every scheduled step; a step's scheduling policy
-only orders what it is offered, and a step with another policy than the one before it starts a
-segment of its own. Workflows write targets and steps with
+only orders what it is offered and never changes the plan, and a step with another policy than the one
+before it starts a segment of its own (`boundary="policy"`). `run_spec` asks the target planners again
+only at `boundary="planning"` and after a barrier segment; at a policy boundary it only leaves out what
+a filter dropped. Workflows write targets and steps with
 `qdash.calibration`, and a runtime `Step` passed to `CalibrationSession.run` is refused.
 
 ```text
@@ -81,7 +83,7 @@ deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `
 | How a step's targets are grouped, retried, or run in parallel | `service/spec_runner.py`, `execution/barriers/` |
 | The reservation, Execution lifecycle, or publication of a run | `service/runtime.py`, `service/execution_lifecycle.py`, `service/reservation.py`, `service/publication.py` |
 | How definitions become a spec, and a barrier its runtime step | `service/spec_conversion.py` |
-| The order in which ready work starts | `core/policy.py`, and the mode defaults in `src/qdash/common/scheduling_policies.py`. Never add a second scheduler or a check to a policy: `Scheduler.dispatch` holds every invariant |
+| The order in which ready work starts | `core/policy.py`, and the names and the `wavefront` default in `src/qdash/common/scheduling_policies.py`. Never add a second scheduler or a check to a policy: `Scheduler.dispatch` holds every invariant |
 | Which qubits or pairs may run together | `core/` (the scheduler), `planning/registry.py` (target planners), `planning/pair_planning.py`, `execution/barriers/one_qubit_layout/` (`parallel_batch`, `simultaneous_spectroscopy`) |
 | Input parameters, overrides, or snapshot re-execution | `execution/task/inputs/` |
 | Result validation, saving, history, or provenance | `execution/task/results/` |

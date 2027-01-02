@@ -46,7 +46,7 @@ from qdash.datamodel.calibration_spec import (
     step_manual_rounds,
     step_name,
 )
-from qdash.datamodel.one_qubit_execution_mode import validate_one_qubit_execution_mode
+from qdash.datamodel.one_qubit_execution_mode import validate_hardware_batch_mode
 from qdash.datamodel.task_call import calls_json, plan_digest, worker_call
 from qdash.workflow.backends.adapters import resource_wiring_path
 from qdash.workflow.planning.wiring import resolve_mux_targets
@@ -177,7 +177,7 @@ def build_barrier_step(step: CalibrationSpecStep) -> Step:
     if isinstance(step, BringUpStep) and step.execution_mode in HARDWARE_BATCH_MODES:
         return BringUp(
             tasks=step_calls(step),
-            execution_mode=validate_one_qubit_execution_mode(step.execution_mode),
+            execution_mode=validate_hardware_batch_mode(step.execution_mode),
             continue_on_failure=step.continue_on_failure,
             max_parallel_workers=step.max_parallel_workers,
             step_id=step.step_id,
@@ -185,7 +185,7 @@ def build_barrier_step(step: CalibrationSpecStep) -> Step:
     if isinstance(step, OneQubitStep) and step.execution_mode in HARDWARE_BATCH_MODES:
         return OneQubit(
             tasks=list(step.tasks),
-            execution_mode=validate_one_qubit_execution_mode(step.execution_mode),
+            execution_mode=validate_hardware_batch_mode(step.execution_mode),
             continue_on_failure=step.continue_on_failure,
             max_parallel_workers=step.max_parallel_workers,
             step_id=step.step_id,

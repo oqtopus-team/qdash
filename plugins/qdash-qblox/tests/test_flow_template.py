@@ -79,7 +79,7 @@ def test_calibration_defaults_to_qubits_0_and_1_one_at_a_time() -> None:
     assert result["targets"] == QubitTargets(qids=["0", "1"])
     [step] = result["steps"]
     assert isinstance(step, OneQubit)
-    assert step.execution_mode == "sequential"
+    assert step.scheduling_policy == "serial"
     assert [call.name for call in step.tasks] == DEFAULT_TASKS
 
 

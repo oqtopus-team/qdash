@@ -53,30 +53,17 @@ SCHEDULER_PATTERN = r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
 HARDWARE_BATCH_MODES: frozenset[str] = frozenset({"parallel_batch", "simultaneous_spectroscopy"})
 """One-qubit execution modes that batch the hardware themselves."""
 
-OneQubitExecutionMode = Literal[
-    "parallel_by_round",
-    "parallel_by_mux",
-    "simultaneous_spectroscopy",
-    "sequential",
-    "parallel_batch",
-    "auto",
-]
-"""Modes of ``BringUp``; it has no manual rounds. ``"auto"`` leaves the order to the
-scheduler."""
+OneQubitExecutionMode = Literal["auto", "parallel_batch", "simultaneous_spectroscopy"]
+"""Modes of ``BringUp``, which has no manual rounds. ``"auto"`` runs the step on the
+scheduler, in the order of its ``scheduling_policy``; the others batch the hardware."""
 
-OneQubitStepExecutionMode = Literal[
-    "parallel_by_round",
-    "parallel_by_mux",
-    "simultaneous_spectroscopy",
-    "sequential",
-    "parallel_batch",
-    "manual",
-    "auto",
-]
+OneQubitStepExecutionMode = Literal["auto", "manual", "parallel_batch", "simultaneous_spectroscopy"]
 """Modes of ``OneQubit``. Listing ``rounds`` with the mode unset or ``"auto"`` means
 ``"manual"``."""
 
 TwoQubitExecutionMode = Literal["automatic", "manual", "auto"]
+"""Modes of ``TwoQubit``. ``"auto"`` and ``"automatic"`` are the same until the step lists
+``rounds``: ``"auto"`` runs them as ``"manual"``, and ``"automatic"`` rejects them."""
 
 DEFAULT_MAX_PARALLEL_OPS = 10
 """Pairs per automatically generated CR group when ``max_parallel_ops`` is unset."""
@@ -143,8 +130,6 @@ def _check_scheduling(step: Any) -> None:
     """The server's checks of the Workflow Core V2 scheduling fields, as one message."""
     mode, manual = step.execution_mode, step.execution_mode == "manual"
     problems: list[str] = []
-    if step.batch is True and mode == "sequential":
-        problems.append("batch=true runs targets together, execution_mode 'sequential' one by one")
     if step.batch is True and manual:
         problems.append("batch=true would regroup the rounds, which run as written")
     if step.batch is False and mode in HARDWARE_BATCH_MODES:
@@ -210,15 +195,17 @@ class BringUp(ExecutionStep):
     representatives, a qubit-level task over its qubits); ``max_parallel_workers`` (``parallel_batch``
     only) caps those processes, and unset uses the server's limit.
 
-    ``scheduling_policy`` orders the step's ready work: ``"wavefront"``, ``"serial"``,
-    ``"mux_first"``, ``"round"`` or a plugin's; unset, the ``execution_mode`` picks it.
+    ``scheduling_policy`` orders the step's ready work: ``"wavefront"`` (the default: each
+    target goes on as soon as it can), ``"mux_first"`` (started MUXes finish before new ones),
+    ``"round"`` (every target finishes a task call before any starts the next), ``"serial"`` (one
+    call at a time) or a plugin's. The modes that batch the hardware themselves take none.
     """
 
     type: ClassVar[str] = "BringUp"
 
     step_id: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
     tasks: list[TaskCall] | None = None
-    execution_mode: OneQubitExecutionMode = "parallel_by_mux"
+    execution_mode: OneQubitExecutionMode = "auto"
     continue_on_failure: bool = False
     max_parallel_workers: StrictInt | None = Field(default=None, ge=1)
     scheduler: str | None = Field(default=None, pattern=SCHEDULER_PATTERN)
@@ -253,13 +240,17 @@ class OneQubit(ExecutionStep):
     with ``FilterByMetric(call_id=..., metric=...)``. ``max_parallel_workers``
     (``parallel_batch`` only) caps the worker processes of the MUX chunks, and unset uses
     the server's limit. ``scheduling_policy`` orders the ready work, as on :class:`BringUp`.
+
+    To run one group of qubits after another, each through every call, list ``rounds``, or
+    name a planner that groups them, such as ``scheduler="qubex-local-slot"`` with
+    ``scheduler_options={"strict_rounds": True}`` for one qubit of each MUX at a time.
     """
 
     type: ClassVar[str] = "OneQubit"
 
     step_id: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
     tasks: list[TaskCall] = Field(min_length=1)
-    execution_mode: OneQubitStepExecutionMode = "parallel_by_round"
+    execution_mode: OneQubitStepExecutionMode = "auto"
     rounds: list[list[str]] | None = None
     continue_on_failure: bool = False
     max_parallel_workers: StrictInt | None = Field(default=None, ge=1)

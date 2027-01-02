@@ -188,6 +188,34 @@ v1.13.0 removes `qdash.workflow.service.CalibService` and the built-in task list
 flows that import them fail to load; migrate those flows to `CalibrationSession` and explicit
 `TaskCall` lists before or after upgrading.
 
+Flows that set `execution_mode` to `parallel_by_mux`, `parallel_by_round`, or `sequential`, including
+saved copies of templates, are refused when they run. Replace the mode as follows:
+
+| Removed `execution_mode` | Replacement |
+| --- | --- |
+| `parallel_by_mux` | `scheduling_policy="mux_first"` |
+| `parallel_by_round` | `scheduler="qubex-checkerboard", scheduler_options={"strict_rounds": True}`, or your own `rounds=[...]` |
+| `sequential` | `scheduling_policy="serial"` |
+
+Both replacements of `parallel_by_round` run one qubit of each MUX at a time, each through its whole
+task list, and start the next round after all of them finish. Two planners of the Qubex plugin form
+such rounds:
+
+| `scheduler` with `strict_rounds` | Rounds for MUXes 0 and 1 | Use it for |
+| --- | --- | --- |
+| `qubex-checkerboard` | `[0, 6]`, `[1, 7]`, `[2, 4]`, `[3, 5]`, the groups of `parallel_by_round` | `OneQubit` |
+| `qubex-local-slot` | `[0, 4]`, `[1, 5]`, `[2, 6]`, `[3, 7]`, by position in the MUX | `BringUp`, or `OneQubit` when the groups may change |
+
+With another backend, list the rounds:
+
+```python
+OneQubit(tasks=[TaskCall(name="CheckT1")], rounds=[["0", "8"], ["1", "9"]])
+```
+
+`scheduling_policy="round"` alone is a different order: every qubit finishes a task before any starts
+the next one. Added to strict rounds, it also makes the qubits of a round wait for each other after
+each task; see [Run one qubit of each MUX at a time](/user-guide/creating-workflows/#run-one-qubit-of-each-mux-at-a-time).
+
 ## Optional: Store Data Outside the Repository
 
 To keep `data/` and `config.d/` under a single directory outside the Git checkout (for example

@@ -807,6 +807,24 @@ def test_run_plugin_conformance_requires_the_catalog_to_list_the_defined_tasks(
         )
 
 
+def test_run_plugin_conformance_checks_the_planner_the_manifest_declares(kit_lab: Path) -> None:
+    plugin = kit_lab_attr("plugin", "PLUGIN")
+    [backend] = plugin.backends
+
+    def check(declared: str) -> ConformanceReport:
+        manifest = BackendManifest(name="kit_lab", default_two_qubit_planner=declared)
+        spec = dataclasses.replace(
+            plugin, backends=(dataclasses.replace(backend, manifest=manifest),)
+        )
+        return run_plugin_conformance(
+            spec, backend_factories={"kit_lab": kit_lab_attr("backend", "KitBackend")}
+        )
+
+    with pytest.raises(AssertionError, match=r"declares .* 'lab-cr', but .* is 'identity'"):
+        check("lab-cr")
+    assert check("identity").manifests == ("kit_lab",)
+
+
 def test_run_plugin_conformance_rejects_an_unknown_factory(kit_lab: Path) -> None:
     PLUGIN = kit_lab_attr("plugin", "PLUGIN")
 

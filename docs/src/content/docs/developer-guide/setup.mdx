@@ -307,7 +307,7 @@ mise run dev -- --no-show-login  # hide the login when sharing your screen
 With the worker enabled, startup saves an editable `qubex_emulator_calibration` workflow
 without running it. The workflow runs the emulator template's full calibration sequence
 on all 16 qubits, including pulse creation and coherence measurements.
-MUXes 0, 1, 2, and 3 run in parallel (`parallel_by_mux`), and each MUX measures
+MUXes 0, 1, 2, and 3 run in parallel (the `mux_first` scheduling policy), and each MUX measures
 one qubit at a time.
 
 The isolated demo ignores host configuration directories, hardware settings, external services and

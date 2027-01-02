@@ -47,7 +47,7 @@ EVERY_STEP: list[dict[str, object]] = [
     {
         "type": "OneQubit",
         "step_id": "check",
-        "execution_mode": "parallel_by_mux",
+        "scheduling_policy": "mux_first",
         "tasks": [{"name": "Configure"}, {"name": "CheckT1"}],
     },
     {"type": "FilterByStatus"},
@@ -60,7 +60,7 @@ EVERY_STEP: list[dict[str, object]] = [
             {"name": "CheckRamsey", "call_id": "ramsey_coarse", "run": {"detuning": 0.001}},
             {"name": "CheckRamsey", "call_id": "ramsey_fine", "run": {"detuning": 0.0002}},
         ],
-        "execution_mode": "sequential",
+        "scheduling_policy": "serial",
         "continue_on_failure": True,
     },
     {"type": "GenerateCRSchedule", "max_parallel_ops": 4, "inverse": True},
@@ -108,7 +108,9 @@ def test_a_barrier_step_runs_the_calls_and_identity_of_its_spec_step() -> None:
 
 
 def _hardware_mode(step: dict[str, object]) -> dict[str, object]:
-    return {"execution_mode": "parallel_batch"} if step["type"] in ("OneQubit", "BringUp") else {}
+    if step["type"] not in ("OneQubit", "BringUp"):
+        return {}
+    return {"execution_mode": "parallel_batch", "scheduling_policy": None}
 
 
 def test_fields_reach_the_barrier_steps() -> None:

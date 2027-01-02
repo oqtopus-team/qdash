@@ -7,6 +7,6 @@
  */
 
 /**
- * Policy that orders the step's ready work on the scheduler: the one the step names, else its execution mode's. Null for a step the scheduler does not run
+ * Policy that orders the step's ready work on the scheduler: the one the step names, else wavefront. Null for a step the scheduler does not run
  */
 export type ExecutionPlanStepSchedulingPolicy = string | null;

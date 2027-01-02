@@ -30,13 +30,13 @@ def fake_calibration_service(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_coherence_limit_sets_the_1q_gate_duration_on_its_call() -> None:
     result = coherence_limit_module.coherence_limit(
-        username="alice", chip_id="64Q", qids=["0", "1"], execution_mode="sequential"
+        username="alice", chip_id="64Q", qids=["0", "1"], scheduling_policy="serial"
     )
 
     one_qubit, two_qubit = result["steps"]
     assert isinstance(one_qubit, OneQubitStep)
     assert step_name(one_qubit) == "coherence_limit_1q"
-    assert one_qubit.execution_mode == "sequential"
+    assert one_qubit.scheduling_policy == "serial"
     assert isinstance(two_qubit, TwoQubitStep)
     assert step_name(two_qubit) == "coherence_limit_2q"
     # The qubex-cr planner selects the pairs on Workflow Core V2.
@@ -57,7 +57,7 @@ def test_coherence_limit_prefers_mux_targets_and_requires_targets() -> None:
     assert result["targets"].kind == "mux_ids"
     assert result["targets"].mux_ids == [0]
     assert result["targets"].exclude_qids == ["2"]
-    assert result["steps"][0].execution_mode == "parallel_by_mux"
+    assert result["steps"][0].scheduling_policy == "mux_first"
 
     qubits = coherence_limit_module.coherence_limit(username="alice", chip_id="64Q", qids=["0"])
     assert qubits["targets"].kind == "qids"

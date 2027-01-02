@@ -2,7 +2,7 @@
 
 Qibolab's ``Platform.__post_init__`` installs SIGTERM and SIGINT handlers with
 ``signal.signal``, which Python allows only on the main thread. QDash connects the backend on
-worker threads when it runs one-qubit targets in parallel (``parallel_by_mux``), so building a
+worker threads when it runs one-qubit targets in parallel, so building a
 platform there raised ``ValueError: signal only works in main thread of the main interpreter``.
 
 :func:`platform_construction` holds one process-wide lock while a platform is built, which also

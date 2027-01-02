@@ -94,7 +94,7 @@ def test_defaults_to_the_example_qpu_s_two_qubits_one_at_a_time() -> None:
     [step] = result["steps"]
     assert isinstance(step, OneQubit)
     assert step.step_id == "calibration"
-    assert step.execution_mode == "sequential"
+    assert step.scheduling_policy == "serial"
     assert [call.name for call in step.tasks] == DEFAULT_TASKS
     assert [call.name for call in template.LABONEQ_CALIBRATION_TASKS] == DEFAULT_TASKS
 
@@ -105,14 +105,14 @@ def test_mux_subset_exclusions_and_tasks_narrow_the_run() -> None:
         mux_ids=[1, 3],
         exclude_qids=["13"],
         tasks=[TaskCall(name="CheckT1")],
-        execution_mode="parallel_by_mux",
+        scheduling_policy="mux_first",
         tags=["smoke"],
     )
 
     assert result["targets"] == MuxTargets(mux_ids=[1, 3], exclude_qids=["13"])
     [step] = result["steps"]
     assert [call.name for call in step.tasks] == ["CheckT1"]
-    assert step.execution_mode == "parallel_by_mux"
+    assert step.scheduling_policy == "mux_first"
     assert result["tags"] == ["smoke"]
 
 

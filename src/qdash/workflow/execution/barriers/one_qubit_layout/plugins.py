@@ -92,7 +92,7 @@ class MuxOrderingStrategy(ABC):
         qids: list[str],
         context: OrderingContext,
     ) -> list[list[str]]:
-        """Generate ``parallel_by_round`` rounds across the given MUXes.
+        """Generate rounds across the given MUXes.
 
         A round lists qubits from different MUXes that run in parallel; each
         runs the step's full task list before the next round starts.

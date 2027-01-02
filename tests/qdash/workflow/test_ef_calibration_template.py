@@ -41,7 +41,7 @@ def test_ef_calibration_runs_expected_tasks_in_one_synchronized_step() -> None:
     step = result["steps"][0]
     assert isinstance(step, OneQubitStep)
     assert step_name(step) == "ef_calibration"
-    assert step.execution_mode == "parallel_by_round"
+    assert step.execution_mode == "auto"
     assert names(step.tasks) == [
         "ConfigureEF",
         "CheckRabi",

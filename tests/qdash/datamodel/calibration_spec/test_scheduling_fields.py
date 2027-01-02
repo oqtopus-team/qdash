@@ -56,7 +56,7 @@ def test_a_spec_without_the_new_fields_dumps_and_digests_as_before() -> None:
             "type": "OneQubit",
             "step_id": None,
             "tasks": [CALL],
-            "execution_mode": "parallel_by_round",
+            "execution_mode": "auto",
             "continue_on_failure": False,
         },
         {"type": "BringUp", "step_id": None, "tasks": None},
@@ -86,7 +86,6 @@ def test_a_spec_without_the_new_fields_dumps_and_digests_as_before() -> None:
         one_qubit(batch=False),
         one_qubit(batch=True),
         one_qubit(max_parallel_ops=2),
-        one_qubit(execution_mode="auto"),
     ],
 )
 def test_a_set_field_is_written_and_changes_the_digest(step: dict[str, Any]) -> None:
@@ -114,7 +113,9 @@ def test_every_calibration_step_takes_the_auto_mode(model: Any, fields: dict[str
     )
 
     assert step.execution_mode == "auto"
-    assert step.model_dump(mode="json")["execution_mode"] == "auto"
+    # BringUp leaves its default out, as it always has, so that its digest stays as it was.
+    written = step.model_dump(mode="json").get("execution_mode")
+    assert written == (None if model is BringUpStep else "auto")
 
 
 @pytest.mark.parametrize("mode", [None, "auto"])
@@ -133,9 +134,11 @@ def test_rounds_alone_run_as_manual_rounds(mode: str | None) -> None:
 @pytest.mark.parametrize(
     ("step", "problem"),
     [
-        (one_qubit(execution_mode="parallel_by_round", rounds=[["0"]]), "rounds is only accepted"),
+        (one_qubit(execution_mode="parallel_batch", rounds=[["0"]]), "rounds is only accepted"),
         (two_qubit(execution_mode="automatic", rounds=[[["0", "1"]]]), "rounds is only accepted"),
-        (one_qubit(execution_mode="sequential", batch=True), "'sequential' one by one"),
+        (one_qubit(execution_mode="sequential"), "Input should be"),
+        (one_qubit(execution_mode="parallel_by_round"), "Input should be"),
+        ({"type": "BringUp", "execution_mode": "parallel_by_mux"}, "Input should be"),
         (one_qubit(rounds=[["0"]], batch=True), "batch=true would regroup the rounds"),
         (two_qubit(rounds=[[["0", "1"]]], batch=True), "batch=true would regroup the rounds"),
         (one_qubit(execution_mode="parallel_batch", batch=False), "batch=false contradicts"),

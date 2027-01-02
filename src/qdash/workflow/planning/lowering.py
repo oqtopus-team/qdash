@@ -49,7 +49,6 @@ __all__ = [
     "PlanInput",
     "StepPlanInput",
     "device_from_backend",
-    "measures_together",
     "output_refs",
     "plan_from_calls",
     "plan_from_steps",
@@ -486,28 +485,6 @@ def _mux_hints(
             mux = f"mux:{representative}"
             hints[target] = f"{mux}/{hints[target]}" if target in hints else mux
     return hints
-
-
-def measures_together(
-    step: StepPlanInput,
-    task_registry: Mapping[str, type[BaseTask]],
-    *,
-    backend: BaseBackend | None = None,
-) -> bool:
-    """Whether some call of ``step`` measures several of its targets in one hardware call: a
-    MUX-level task, or one that may batch.
-
-    Raises:
-        ValueError: As :func:`plan_from_steps` refuses the step.
-    """
-    calls, specs = _step_specs(step, task_registry, backend)
-    return any(
-        specs[call.name].once_per_group
-        or (
-            call.fusable and specs[call.name].fusable and (specs[call.name].max_batch_size or 1) > 1
-        )
-        for call in calls
-    )
 
 
 def _auto_batches(

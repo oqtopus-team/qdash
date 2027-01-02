@@ -154,7 +154,7 @@ def test_bringupv3_is_listed_as_an_experimental_template() -> None:
     assert entry["description"].startswith("Experimental: do not use in production.")
     for term in ("parallel_batch", "max_parallel_workers", "bringup_batch"):
         assert term in entry["description"]
-    for stale in ("mux_chunk_size", "parallel_by_mux", "bringup_mux"):
+    for stale in ("mux_chunk_size", "bringup_mux"):
         assert stale not in entry["description"]
     assert (
         "CheckResonatorSpectroscopy, CheckResonatorQubitMapping, CheckQubitSpectroscopy, "

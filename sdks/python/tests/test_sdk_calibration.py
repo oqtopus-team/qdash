@@ -285,7 +285,7 @@ def whole_run() -> CalibrationSpec:
         steps=[
             OneQubit(
                 step_id="coherence",
-                execution_mode="parallel_by_mux",
+                scheduling_policy="mux_first",
                 tasks=[
                     TaskCall(
                         name="CheckT1",
@@ -324,7 +324,7 @@ def test_validate_calibration_sends_a_whole_pipeline_unchanged() -> None:
     sent = json.loads(server.requests[0].content)["spec"]
     assert sent["tags"] == ["sdk", "notebook"]
     assert sent["default_run_parameters"] == RUN_PARAMETERS
-    assert sent["steps"][0]["execution_mode"] == "parallel_by_mux"
+    assert sent["steps"][0]["scheduling_policy"] == "mux_first"
     assert sent["steps"][0]["tasks"][0]["on_failure"] == "continue"
 
 

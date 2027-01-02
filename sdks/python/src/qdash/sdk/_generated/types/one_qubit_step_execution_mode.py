@@ -3,14 +3,5 @@
 import typing
 
 OneQubitStepExecutionMode = typing.Union[
-    typing.Literal[
-        "parallel_by_round",
-        "parallel_by_mux",
-        "simultaneous_spectroscopy",
-        "sequential",
-        "parallel_batch",
-        "manual",
-        "auto",
-    ],
-    typing.Any,
+    typing.Literal["auto", "manual", "parallel_batch", "simultaneous_spectroscopy"], typing.Any
 ]

@@ -278,7 +278,7 @@ detuning added, and `t2_star` the mean of both fringes' decay times.
 
 The `Quantum Machines Calibration` template runs the seven tasks in the order of the table
 above (resonator, qubit, Rabi, T1, Ramsey, echo, readout) on MUX 0, one qubit at a time
-(`execution_mode="sequential"`), because the backend runs one program at a time on the
+(`scheduling_policy="serial"`), because the backend runs one program at a time on the
 cluster. `mux_ids` selects other MUXes, otherwise `qids` selects qubits.
 
 Every averaged signal is the IQ projected onto its principal axis, except resonator

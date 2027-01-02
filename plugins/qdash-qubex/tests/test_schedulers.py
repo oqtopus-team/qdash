@@ -45,6 +45,7 @@ from qdash.workflow.planning.registry import (
     resolve_target_planner,
 )
 from qdash_qubex.backend import QubexBackend, adapter
+from qdash_qubex.manifest import MANIFEST
 from qdash_qubex.plugin import PLUGIN
 from qdash_qubex.schedulers import (
     QubexCheckerboardTargetPlanner,
@@ -460,7 +461,10 @@ def test_the_plugin_spec_registers_each_planner(name: str, planner: type) -> Non
 
 
 def test_the_qubex_backend_plans_cr_couplings_by_default() -> None:
-    assert isinstance(QubexBackend.default_target_planner("two_qubit"), QubexCRTargetPlanner)
+    default = QubexBackend.default_target_planner("two_qubit")
+    assert isinstance(default, QubexCRTargetPlanner)
+    # What the API tells the default from, without the backend.
+    assert MANIFEST.default_two_qubit_planner == default.name
     assert QubexBackend.default_target_planner("one_qubit") is None
     assert isinstance(
         resolve_target_planner("two_qubit", backend=QubexBackend), QubexCRTargetPlanner

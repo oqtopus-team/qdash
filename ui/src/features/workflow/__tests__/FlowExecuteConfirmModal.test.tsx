@@ -432,7 +432,7 @@ describe("FlowExecuteConfirmModal tabs and execution preview", () => {
     );
     const execute = screen.getByRole("button", { name: "Execute" });
     expect(execute).toBeDisabled();
-    expect(execute).toHaveAccessibleDescription(/Manual rounds in this workflow cannot run/);
+    expect(execute).toHaveAccessibleDescription(/This workflow has steps that cannot run/);
     fireEvent.click(screen.getByRole("button", { name: "Show problems" }));
     expect(screen.getByRole("tab", { name: /Execution preview/ })).toHaveAttribute(
       "aria-selected",

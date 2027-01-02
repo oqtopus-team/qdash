@@ -77,7 +77,7 @@ def test_call_order_and_explicit_call_ids_are_kept() -> None:
         steps=[
             OneQubit(
                 step_id="ramsey",
-                execution_mode="sequential",
+                scheduling_policy="serial",
                 continue_on_failure=True,
                 tasks=[
                     TaskCall(name="CheckRamsey", call_id="ramsey_fine", on_failure="stop"),
@@ -91,7 +91,7 @@ def test_call_order_and_explicit_call_ids_are_kept() -> None:
 
     assert [call["call_id"] for call in step["tasks"]] == ["ramsey_fine", "ramsey_coarse"]
     assert step["tasks"][0]["on_failure"] == "stop"
-    assert step["execution_mode"] == "sequential"
+    assert step["scheduling_policy"] == "serial"
     assert step["continue_on_failure"] is True
 
 
@@ -110,7 +110,7 @@ def test_generated_step_models_and_dict_steps_are_accepted() -> None:
             OneQubitStep.model_validate(
                 {
                     "type": "OneQubit",
-                    "execution_mode": "parallel_by_mux",
+                    "scheduling_policy": "mux_first",
                     "tasks": [{"name": "CheckRabi"}],
                 }
             ),
@@ -124,7 +124,7 @@ def test_generated_step_models_and_dict_steps_are_accepted() -> None:
     assert spec["steps"] == [
         {
             "type": "OneQubit",
-            "execution_mode": "parallel_by_mux",
+            "scheduling_policy": "mux_first",
             "tasks": [{"name": "CheckRabi"}],
         },
         {"type": "FilterByStatus", "call_id": "CheckRabi"},

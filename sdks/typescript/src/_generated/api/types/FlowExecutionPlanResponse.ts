@@ -10,7 +10,7 @@ export interface FlowExecutionPlanResponse {
     chip_id: string;
     /** Version of the saved source the plan was read from */
     source_updated_at: string;
-    /** resolved: every run and step was read from literals. unresolved: the source decides its steps at run time; reason says why. invalid: manual rounds that cannot run were found; execution would fail before measuring. */
+    /** resolved: every run and step was read from literals. unresolved: the source decides its steps at run time; reason says why. invalid: step settings or manual rounds that cannot run were found; execution would fail before measuring. */
     status: QDashApi.FlowExecutionPlanResponseStatus;
     /** Why the plan is unresolved */
     reason?: (string | null) | undefined;

@@ -28,11 +28,11 @@ export interface ExecutionPlanStep {
   /** What one target of the step is */
   scope: ExecutionPlanStepScope;
   execution_mode?: ExecutionPlanStepExecutionMode;
-  /** Target planner a TwoQubit step names; null when it names none, and the backend's default picks the pairs */
+  /** Target planner the step names; null when it names none, and the backend's default one for the step's targets plans it */
   scheduler?: ExecutionPlanStepScheduler;
-  /** Policy that orders the step's ready work on the scheduler: the one the step names, else its execution mode's. Null for a step the scheduler does not run */
+  /** Policy that orders the step's ready work on the scheduler: the one the step names, else wavefront. Null for a step the scheduler does not run */
   scheduling_policy?: ExecutionPlanStepSchedulingPolicy;
-  /** Why every target waits before this step: planning when its planner picks the pairs from every earlier result, policy when its scheduling policy differs from the one of the steps before it. A step that names no planner may wait for the planning of the backend's default one too, which only the worker knows */
+  /** Why every target waits before this step: planning when its planner picks the pairs from every earlier result, policy when its scheduling policy differs from the one of the steps before it. A TwoQubit step that names no planner waits as the backend's default one does; while that planner is not known before the run, summary says so and planning is not reported */
   boundary?: ExecutionPlanStepBoundary;
   /** manual: the exact rounds of the source, checked before execution. automatic: groups are formed by the scheduler at run time. none: the step does not schedule targets. */
   schedule: ExecutionPlanStepSchedule;

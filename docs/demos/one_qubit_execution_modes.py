@@ -1,13 +1,12 @@
-"""Render the one-qubit execution mode comparison GIF for the docs and the editor help.
+"""Render the one-qubit execution order comparison GIF for the docs and the editor help.
 
-The animation compares ``sequential``, the modes that start each qubit as soon as they can
-(``parallel_by_mux`` and ``auto``, alike while workers are free), ``parallel_by_round`` and
-``manual`` rounds on the same illustrative selection: Q0 and Q1 on MUX0, Q8 and Q9 on MUX2, both MUXes
-in the same box stage. Every qubit runs the same task list, CheckRabi, then
-CreateHPIPulse, then CheckT1; each bar is split into those tasks. The durations are
-illustrative units, not measurements. The rounds are {Q0, Q8} then {Q1, Q9}, and a
-round waits for each qubit's whole task list. Only ``parallel_by_round`` also waits for each
-task: its qubits start a task together, once the whole round finished the one before.
+The animation compares the scheduling policies ``serial``, ``wavefront`` and ``mux_first``
+(alike while workers are free) and ``round`` with ``manual`` rounds, on the same illustrative
+selection: Q0 and Q1 on MUX0, Q8 and Q9 on MUX2, both MUXes in the same box stage. Every qubit
+runs the same task list, CheckRabi, then CreateHPIPulse, then CheckT1; each bar is one of those
+tasks. The durations are illustrative units, not measurements. The qubits of a MUX share its
+readout line, so they never measure at once. ``round`` waits for each task on every qubit. The
+manual rounds are {Q0, Q8} then {Q1, Q9}, and a round waits for each qubit's whole task list.
 
 The output is deterministic: the timeline is fixed below and the text uses the font
 bundled with Pillow. Besides the docs GIF, the script writes a copy of the GIF and a
@@ -46,130 +45,120 @@ TASKS = (("CheckRabi", "Rabi"), ("CreateHPIPulse", "HPI"), ("CheckT1", "T1"))
 # and Q8's CheckRabi is longer, so Q0 reaches CreateHPIPulse while Q8 is still on CheckRabi.
 TASK_DURATIONS = {"Q0": (1, 1, 1), "Q1": (1, 1, 2), "Q8": (2, 1, 2), "Q9": (1, 1, 1)}
 DURATION = {qid: sum(parts) for qid, parts in TASK_DURATIONS.items()}
-SCHEDULED = "parallel_by_mux, auto"
-ROUNDS = "parallel_by_round"
+SERIAL, WAVEFRONT, ROUND = "serial", "wavefront, mux_first", "round"
+MANUAL = "manual rounds"
 LANES = (("MUX0", ("Q0", "Q1")), ("MUX2", ("Q8", "Q9")))
 T_END = 15
 
 
 @dataclass(frozen=True)
 class Segment:
+    """One task on one qubit."""
+
+    qid: str
+    lane: int
     task: int  # index into TASKS
     start: float
     end: float
 
-
-@dataclass(frozen=True)
-class Run:
-    qid: str
-    lane: int
-    start: float
-    end: float
-    # Earliest time the qubit's MUX could have started it; earlier than ``start``
-    # only when the qubit waits for a round.
-    ready: float
-    # When each task starts, for a qubit that waits between its tasks.
-    starts: tuple[float, ...] | None = None
-
     @property
-    def segments(self) -> tuple[Segment, ...]:
-        parts, t = [], self.start
-        for task, length in enumerate(TASK_DURATIONS[self.qid]):
-            t = self.starts[task] if self.starts is not None else t
-            parts.append(Segment(task, t, t + length))
-            t += length
-        return tuple(parts)
-
-    def task_at(self, t: float) -> int | None:
-        return next((s.task for s in self.segments if s.start <= t < s.end), None)
-
-    def held_at(self, t: float) -> int | None:
-        """The task the qubit cannot start yet at ``t``, because the round is still on another."""
-        if not self.start <= t < self.end or self.task_at(t) is not None:
-            return None
-        return next(s.task for s in self.segments if s.start > t)
+    def name(self) -> str:
+        return TASKS[self.task][0]
 
 
 @dataclass(frozen=True)
 class Mode:
     name: str
     rule: str
-    runs: tuple[Run, ...]
-    barriers: tuple[float, ...] = ()
+    segments: tuple[Segment, ...]
+    # When each stage that waits for the one before it starts, and its label.
+    stages: tuple[tuple[float, str], ...] = ()
+
+    def lane(self, lane: int) -> list[Segment]:
+        return sorted((s for s in self.segments if s.lane == lane), key=lambda s: s.start)
+
+    def running(self, t: float) -> list[Segment]:
+        return [s for s in self.segments if s.start <= t < s.end]
+
+    def waiting(self, t: float) -> Segment | None:
+        """The next task of a MUX that is idle at ``t`` between two of its tasks."""
+        for lane in range(len(LANES)):
+            for done, following in pairwise(self.lane(lane)):
+                if done.end <= t < following.start:
+                    return following
+        return None
 
 
 def _lane(qid: str) -> int:
     return next(index for index, (_, qids) in enumerate(LANES) if qid in qids)
 
 
-def _sequential() -> Mode:
-    runs, t = [], 0.0
-    for qid in ("Q0", "Q1", "Q8", "Q9"):  # MUX0 then MUX2, one qubit at a time
-        runs.append(Run(qid, _lane(qid), t, t + DURATION[qid], t))
+def _task_list(qid: str, start: float) -> list[Segment]:
+    """Every task of ``qid``, one after another from ``start``."""
+    segments = []
+    for task, length in enumerate(TASK_DURATIONS[qid]):
+        segments.append(Segment(qid, _lane(qid), task, start, start + length))
+        start += length
+    return segments
+
+
+def _serial() -> Mode:
+    segments, t = [], 0.0
+    for qid in TASK_DURATIONS:
+        segments += _task_list(qid, t)
         t += DURATION[qid]
-    return Mode("sequential", "One MUX at a time, one qubit at a time", tuple(runs))
+    return Mode(SERIAL, "One task on one qubit at a time", tuple(segments))
 
 
-def _scheduled() -> Mode:
-    runs = []
-    for lane, (_, qids) in enumerate(LANES):
+def _wavefront() -> Mode:
+    segments = []
+    for _, qids in LANES:
         t = 0.0
-        for qid in qids:  # the qubits of a MUX share its readout line
-            runs.append(Run(qid, lane, t, t + DURATION[qid], t))
+        for qid in qids:
+            segments += _task_list(qid, t)
             t += DURATION[qid]
-    return Mode(
-        SCHEDULED,
-        "Each qubit starts when its hardware is free",
-        tuple(runs),
-    )
+    return Mode(WAVEFRONT, "Each qubit goes on when its hardware is free", tuple(segments))
 
 
-def _in_rounds() -> Mode:
-    runs: list[Run] = []
-    barriers: list[float] = []
-    lane_free = [0.0, 0.0]
+def _round() -> Mode:
+    segments: list[Segment] = []
+    stages = []
     t = 0.0
-    for round_qids in (("Q0", "Q8"), ("Q1", "Q9")):
-        if runs:
-            barriers.append(t)
-        starts = []
-        for task in range(len(TASKS)):  # a task starts once the whole round did the last one
-            starts.append(t)
-            t += max(TASK_DURATIONS[qid][task] for qid in round_qids)
-        for qid in round_qids:
-            lane = _lane(qid)
-            end = starts[-1] + TASK_DURATIONS[qid][-1]
-            runs.append(Run(qid, lane, starts[0], end, lane_free[lane], tuple(starts)))
-            lane_free[lane] = end
+    for task, label in enumerate(("1st task", "2nd task", "3rd task")):
+        stages.append((t, label))
+        for lane, (_, qids) in enumerate(LANES):
+            start = t
+            for qid in qids:
+                end = start + TASK_DURATIONS[qid][task]
+                segments.append(Segment(qid, lane, task, start, end))
+                start = end
+        t = max(segment.end for segment in segments)
     return Mode(
-        ROUNDS,
-        "One qubit of every MUX at a time, one task at a time",
-        tuple(runs),
-        tuple(barriers),
+        ROUND,
+        "Every qubit finishes a task before any starts the next one",
+        tuple(segments),
+        tuple(stages),
     )
 
 
 def _manual() -> Mode:
-    runs, t = [], 0.0
-    barriers = []
-    lane_free = [0.0, 0.0]
+    segments: list[Segment] = []
+    stages = []
+    t = 0.0
     for number, round_qids in enumerate((("Q0", "Q8"), ("Q1", "Q9")), start=1):
+        stages.append((t, f"round {number}: {', '.join(round_qids)}"))
         for qid in round_qids:
-            lane = _lane(qid)
-            runs.append(Run(qid, lane, t, t + DURATION[qid], lane_free[lane]))
-            lane_free[lane] = t + DURATION[qid]
-        if number > 1:
-            barriers.append(t)
-        t = max(t + DURATION[qid] for qid in round_qids)
+            segments += _task_list(qid, t)
+        t = max(segment.end for segment in segments)
     return Mode(
-        "manual",
+        MANUAL,
         "The next round starts when every qubit of the round is done",
-        tuple(runs),
-        tuple(barriers),
+        tuple(segments),
+        tuple(stages),
     )
 
 
-MODES = (_sequential(), _scheduled(), _in_rounds(), _manual())
+MODES = (_serial(), _wavefront(), _round(), _manual())
 
 # Layout, in pixels. The docs column is about 728 px wide, so the canvas stays close to it.
 WIDTH, HEIGHT = 860, 980
@@ -245,39 +234,36 @@ def _hatch(draw: ImageDraw.ImageDraw, box: tuple[float, ...], color: tuple[int, 
         offset += step
 
 
-def _state(run: Run, t: float) -> str:
-    if t >= run.end:
-        return "done"
-    if t >= run.start:
-        return "running"
-    if t >= run.ready and run.start > run.ready:
-        return "waiting"
-    return "queued"
-
-
-def _segment_state(run: Run, segment: Segment, t: float) -> str:
+def _state(mode: Mode, segment: Segment, t: float) -> str:
     if t >= segment.end:
         return "done"
     if t >= segment.start:
         return "running"
-    return "waiting" if _state(run, t) == "waiting" else "queued"
+    waiting = mode.waiting(t)
+    # In manual rounds the whole task list of the next qubit waits.
+    held = waiting is not None and waiting.qid == segment.qid
+    return "waiting" if held and (mode.name == MANUAL or waiting == segment) else "queued"
 
 
 Color = tuple[int, int, int]
 Label = tuple[float, float, str, Color, Color]
 
 
-def _draw_run(draw: ImageDraw.ImageDraw, run: Run, top: float, t: float) -> list[Label]:
-    """Draw one qubit's bar, split into its tasks, and return the labels to draw on top."""
-    y0 = _bar_top(top, run.lane)
+def _draw_lane(
+    draw: ImageDraw.ImageDraw, mode: Mode, lane: int, top: float, t: float
+) -> list[Label]:
+    """Draw the tasks of one MUX and return the labels to draw on top."""
+    y0 = _bar_top(top, lane)
     y1 = y0 + LANE_H
     labels: list[Label] = []
-    for segment in run.segments:
+    named = ""
+    for segment in mode.lane(lane):
         box = (_x(segment.start) + 1, y0, _x(segment.end) - 1, y1)
-        state = _segment_state(run, segment, t)
+        state = _state(mode, segment, t)
+        color = {"done": DONE, "running": RUNNING, "waiting": WAITING}.get(state, QUEUED)
+        plate = DONE_BG if state == "done" else WHITE
         if state == "done":
             draw.rectangle(box, fill=DONE_BG, outline=DONE, width=2)
-            color, plate = DONE, DONE_BG
         elif state == "running":
             draw.rectangle(box, fill=WHITE)
             progress = (box[0], y0, _x(t), y1)
@@ -285,17 +271,15 @@ def _draw_run(draw: ImageDraw.ImageDraw, run: Run, top: float, t: float) -> list
                 draw.rectangle(progress, fill=RUNNING_BG)
                 _hatch(draw, progress, RUNNING)
             draw.rectangle(box, outline=RUNNING, width=3)
-            color, plate = RUNNING, WHITE
         else:
-            _dashed_rect(draw, box, WAITING if state == "waiting" else QUEUED)
-            color, plate = (WAITING if state == "waiting" else QUEUED), WHITE
+            _dashed_rect(draw, box, color)
         text = TASKS[segment.task][1]
         width = draw.textlength(text, font=F_SMALL)
         labels.append(((box[0] + box[2] - width) / 2, y0 + (LANE_H - 14) / 2, text, color, plate))
-    # Qubit name on a tab above the bar's first task.
-    state = _state(run, t)
-    tab_color = {"done": DONE, "running": RUNNING, "waiting": WAITING}.get(state, QUEUED)
-    labels.append((_x(run.start) + 2, y0 - TAB_H, run.qid, tab_color, WHITE))
+        # The qubit's name on a tab above the first of its tasks in a row.
+        if segment.qid != named:
+            labels.append((_x(segment.start) + 2, y0 - TAB_H, segment.qid, color, WHITE))
+        named = segment.qid
     return labels
 
 
@@ -307,71 +291,56 @@ def _draw_label(draw: ImageDraw.ImageDraw, label: Label) -> None:
     draw.text((tx, ty), text, font=F_SMALL, fill=color)
 
 
-def _draw_wait(draw: ImageDraw.ImageDraw, run: Run, top: float, t: float) -> None:
-    """Show a MUX that is idle because its qubit waits for the round."""
-    gaps = [(run.ready, run.start), *((a.end, b.start) for a, b in pairwise(run.segments))]
-    y0 = _bar_top(top, run.lane)
-    for idle, start in gaps:
-        if start > idle and t > idle:
-            box = (_x(idle) + 1, y0 + 4, _x(min(t, start)), y0 + LANE_H - 4)
+def _draw_waits(draw: ImageDraw.ImageDraw, mode: Mode, lane: int, top: float, t: float) -> None:
+    """Show a MUX that is idle because its next task waits for the other MUX."""
+    y0 = _bar_top(top, lane)
+    for done, following in pairwise(mode.lane(lane)):
+        if following.start > done.end and t > done.end:
+            box = (_x(done.end) + 1, y0 + 4, _x(min(t, following.start)), y0 + LANE_H - 4)
             draw.rectangle(box, fill=WAITING_BG)
             _hatch(draw, box, WAITING)
 
 
-def _lane_readout(mode: Mode, lane: int, t: float) -> tuple[str, str, tuple[int, int, int]]:
-    """Return the MUX's current activity as (qubit, task or state, color)."""
-    runs = [run for run in mode.runs if run.lane == lane]
-    for run in runs:
-        task = run.task_at(t)
-        if task is not None:
-            return run.qid, TASKS[task][0], RUNNING
-        if run.held_at(t) is not None:
-            return run.qid, "waits for round", WAITING
-    for run in runs:
-        if _state(run, t) == "waiting":
-            return run.qid, "waits for round", WAITING
-    pending = [run for run in runs if _state(run, t) == "queued"]
-    if pending:
-        return min(pending, key=lambda r: r.start).qid, "queued", QUEUED
-    return "", "all done", DONE
+def _lane_readout(mode: Mode, lane: int, t: float) -> tuple[str, tuple[int, int, int]]:
+    """Return the MUX's current activity as (qubit and task or state, color)."""
+    for segment in mode.running(t):
+        if segment.lane == lane:
+            return f"{segment.qid} {segment.name}", RUNNING
+    waiting = mode.waiting(t)
+    if waiting is not None and waiting.lane == lane:
+        return f"{waiting.qid} waits", WAITING
+    pending = [segment for segment in mode.lane(lane) if segment.start > t]
+    return (f"{pending[0].qid} queued", QUEUED) if pending else ("all done", DONE)
 
 
 def _status(mode: Mode, t: float) -> str:
-    running = sorted(
-        ((run, run.task_at(t)) for run in mode.runs if run.task_at(t) is not None),
-        key=lambda pair: (-(pair[1] or 0), pair[0].qid),
-    )
-    waiting = [run.qid for run in mode.runs if _state(run, t) == "waiting"]
-    held = next(((run, task) for run in mode.runs if (task := run.held_at(t)) is not None), None)
-    if held is not None and running:
-        run, task = held
-        return f"{run.qid} waits to start {TASKS[task][0]}: {running[0][0].qid} is still on {TASKS[running[0][1] or 0][0]}"
-    if not running and not waiting:
-        if all(_state(run, t) == "done" for run in mode.runs):
-            return f"All four qubits done at t = {max(r.end for r in mode.runs):g}"
-        return "Not started"
-    if waiting:
-        others = ", ".join(f"{run.qid}, now on {TASKS[task or 0][0]}," for run, task in running)
-        return f"{', '.join(waiting)} waits for round 2: {others} must finish its whole task list"
-    names = {run.qid: TASKS[task or 0][0] for run, task in running}
-    if mode.name == SCHEDULED and "Q1" in names and "Q8" in names:
+    running = sorted(mode.running(t), key=lambda s: (-s.task, s.qid))
+    if not running:
+        return f"All four qubits done at t = {max(s.end for s in mode.segments):g}"
+    waiting = mode.waiting(t)
+    first = running[0]
+    if waiting is not None and mode.name == MANUAL:
+        return (
+            f"{waiting.qid} waits for round 2: {first.qid}, now on {first.name}, "
+            "must finish its whole task list"
+        )
+    if waiting is not None:
+        return f"{waiting.qid} waits to start {waiting.name}: {first.qid} is still on {first.name}"
+    names = {segment.qid: segment.name for segment in running}
+    if mode.name == WAVEFRONT and "Q1" in names and "Q8" in names:
         return f"Q1 started when Q0 finished; Q8 is still on {names['Q8']}"
-    if len(running) == 2:
-        (a, ta), (b, tb) = running
-        if ta != tb:
-            return (
-                f"{a.qid} is on {TASKS[ta or 0][0]} while {b.qid} is on {TASKS[tb or 0][0]}: "
-                "no barrier between tasks"
-            )
-        return f"{a.qid} and {b.qid} both on {TASKS[ta or 0][0]}"
-    run, task = running[0]
-    return f"{run.qid} runs {TASKS[task or 0][0]}; the other qubits wait their turn"
+    if len(running) == 1:
+        return f"{first.qid} runs {first.name}; the other qubits wait their turn or are done"
+    last = running[1]
+    if first.task != last.task:
+        return f"{first.qid} is on {first.name} while {last.qid} is on {last.name}"
+    return f"{first.qid} and {last.qid} both on {first.name}"
 
 
 def render(t: float) -> Image.Image:
     image = Image.new("RGB", (WIDTH, HEIGHT), WHITE)
     draw = ImageDraw.Draw(image)
-    draw.text((16, 10), "One-qubit execution modes", font=F_TITLE, fill=INK)
+    draw.text((16, 10), "Scheduling policies and manual rounds", font=F_TITLE, fill=INK)
     draw.text(
         (16, 38),
         "MUX0: Q0, Q1    MUX2: Q8, Q9    Both MUXes in the same box stage.",
@@ -409,21 +378,18 @@ def render(t: float) -> Image.Image:
         for lane, (mux, _) in enumerate(LANES):
             y = _bar_top(top, lane)
             draw.text((16, y - TAB_H + 1), mux, font=F_HEAD, fill=INK)
-            qid, activity, color = _lane_readout(mode, lane, t)
-            readout = f"{qid} {activity}".strip()
+            readout, color = _lane_readout(mode, lane, t)
             draw.text((16, y + 9), readout, font=F_SMALL, fill=color)
-        for at in mode.barriers:
+        for at, label in mode.stages:
             x = _x(at)
             y = lanes_top - 2
-            while y < lanes_bottom + 4:
+            while at > 0 and y < lanes_bottom + 4:
                 draw.line([(x, y), (x, min(y + 5, lanes_bottom + 4))], fill=INK, width=2)
                 y += 9
-            draw.text((_x(0) + 2, lanes_bottom + 5), "round 1: Q0, Q8", font=F_SMALL, fill=INK)
-            draw.text((x + 6, lanes_bottom + 5), "round 2: Q1, Q9", font=F_SMALL, fill=INK)
-        for run in mode.runs:
-            _draw_wait(draw, run, top, t)
-        for run in mode.runs:
-            labels.extend(_draw_run(draw, run, top, t))
+            draw.text((x + (6 if at > 0 else 2), lanes_bottom + 5), label, font=F_SMALL, fill=INK)
+        for lane in range(len(LANES)):
+            _draw_waits(draw, mode, lane, top, t)
+            labels.extend(_draw_lane(draw, mode, lane, top, t))
         draw.text((16, bottom - 24), _status(mode, t), font=F_TEXT, fill=INK)
         playhead.append((lanes_top, lanes_bottom + 4))
 
@@ -451,7 +417,7 @@ def render(t: float) -> Image.Image:
     ly += 26
     entries = (
         ("not started", QUEUED, "dashed"),
-        ("waiting for its round", WAITING, "wait"),
+        ("waiting for the other MUX", WAITING, "wait"),
         ("running", RUNNING, "running"),
         ("done", DONE, "done"),
     )
@@ -480,8 +446,8 @@ def render(t: float) -> Image.Image:
     )
     draw.text(
         (16, ly + 46),
-        "A manual round waits for every qubit's whole task list; it is not a per-task barrier and "
-        "does not synchronize pulses.",
+        "A manual round waits for every qubit's whole task list, and round for each task. None "
+        "synchronizes pulses.",
         font=F_SMALL,
         fill=MUTED,
     )
@@ -489,12 +455,12 @@ def render(t: float) -> Image.Image:
 
 
 # (time, hold in ms). Pauses sit on the moments that tell the modes apart: Q0 on
-# CreateHPIPulse while Q8 is on CheckRabi (1.5), Q1 started or waiting while Q8 is on
-# CheckT1 (3.5), round 2 starting (5), and each mode finishing.
+# CreateHPIPulse while Q8 is on CheckRabi (1.5), the round policy waiting for Q9 (2.5), Q1
+# started or waiting while Q8 is on CheckT1 (3.5), round 2 starting (5), and each finishing.
 # Time of the still poster shown before the editor help plays the GIF: the modes
 # already differ, with Q1 started by the scheduler and waiting for its round.
 POSTER_T = 3.5
-HOLDS = {0.0: 1500, 1.5: 2600, 3.5: 3000, 5.0: 2000, 8.0: 1400, 9.0: 1400, 15.0: 3200}
+HOLDS = {0.0: 1500, 1.5: 2600, 2.5: 2200, 3.5: 3000, 5.0: 2000, 8.0: 1400, 9.0: 1400, 15.0: 3200}
 
 
 def timeline() -> list[tuple[float, int]]:
@@ -505,8 +471,8 @@ def timeline() -> list[tuple[float, int]]:
 def _check() -> None:
     """Fail fast if the timeline drifts from the totals the docs table states."""
     assert DURATION == {"Q0": 3, "Q1": 4, "Q8": 5, "Q9": 3}, DURATION
-    ends = {mode.name: max(run.end for run in mode.runs) for mode in MODES}
-    assert ends == {"sequential": 15, SCHEDULED: 8, ROUNDS: 9, "manual": 9}, ends
+    ends = {mode.name: max(s.end for s in mode.segments) for mode in MODES}
+    assert ends == {SERIAL: 15, WAVEFRONT: 8, ROUND: 8, MANUAL: 9}, ends
 
 
 def build(output: Path, frames_dir: Path | None, ui_dir: Path | None) -> None:
