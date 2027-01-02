@@ -1,6 +1,7 @@
 """Render the one-qubit execution mode comparison GIF for the docs and the editor help.
 
-The animation compares ``sequential``, ``parallel_by_mux`` and ``parallel_by_round``
+The animation compares ``sequential``, the modes that leave the order to the workflow
+scheduler (``parallel_by_mux``, ``parallel_by_round`` and ``auto``) and ``manual`` rounds
 on the same illustrative selection: Q0 and Q1 on MUX0, Q8 and Q9 on MUX2, both MUXes
 in the same box stage. Every qubit runs the same task list, CheckRabi, then
 CreateHPIPulse, then CheckT1; each bar is split into those tasks. The durations are
@@ -39,10 +40,11 @@ UI_DIR = Path(__file__).resolve().parents[2] / "ui" / "public" / "images" / "exe
 # The task list every qubit runs in order: (task name, short label drawn in the bar).
 TASKS = (("CheckRabi", "Rabi"), ("CreateHPIPulse", "HPI"), ("CheckT1", "T1"))
 # Per-task durations in illustrative time units. The totals are Q0 3, Q1 4, Q8 5, Q9 3:
-# Q0 is shorter than Q8, so under parallel_by_mux Q1 starts while Q8 is still on CheckT1,
+# Q0 is shorter than Q8, so the scheduler starts Q1 while Q8 is still on CheckT1,
 # and Q8's CheckRabi is longer, so Q0 reaches CreateHPIPulse while Q8 is still on CheckRabi.
 TASK_DURATIONS = {"Q0": (1, 1, 1), "Q1": (1, 1, 2), "Q8": (2, 1, 2), "Q9": (1, 1, 1)}
 DURATION = {qid: sum(parts) for qid, parts in TASK_DURATIONS.items()}
+SCHEDULED = "parallel_by_mux, parallel_by_round, auto"
 LANES = (("MUX0", ("Q0", "Q1")), ("MUX2", ("Q8", "Q9")))
 T_END = 15
 
@@ -96,21 +98,21 @@ def _sequential() -> Mode:
     return Mode("sequential", "One MUX at a time, one qubit at a time", tuple(runs))
 
 
-def _parallel_by_mux() -> Mode:
+def _scheduled() -> Mode:
     runs = []
     for lane, (_, qids) in enumerate(LANES):
         t = 0.0
-        for qid in qids:  # each MUX moves on as soon as its current qubit finishes
+        for qid in qids:  # the qubits of a MUX share its readout line
             runs.append(Run(qid, lane, t, t + DURATION[qid], t))
             t += DURATION[qid]
     return Mode(
-        "parallel_by_mux",
-        "Each MUX starts its next qubit when the current one is done",
+        SCHEDULED,
+        "Each qubit starts when its hardware is free",
         tuple(runs),
     )
 
 
-def _parallel_by_round() -> Mode:
+def _manual() -> Mode:
     runs, t = [], 0.0
     barriers = []
     lane_free = [0.0, 0.0]
@@ -123,14 +125,14 @@ def _parallel_by_round() -> Mode:
             barriers.append(t)
         t = max(t + DURATION[qid] for qid in round_qids)
     return Mode(
-        "parallel_by_round",
+        "manual",
         "The next round starts when every qubit of the round is done",
         tuple(runs),
         tuple(barriers),
     )
 
 
-MODES = (_sequential(), _parallel_by_mux(), _parallel_by_round())
+MODES = (_sequential(), _scheduled(), _manual())
 
 # Layout, in pixels. The docs column is about 728 px wide, so the canvas stays close to it.
 WIDTH, HEIGHT = 860, 792
@@ -308,7 +310,7 @@ def _status(mode: Mode, t: float) -> str:
         others = ", ".join(f"{run.qid}, now on {TASKS[task or 0][0]}," for run, task in running)
         return f"{', '.join(waiting)} waits for round 2: {others} must finish its whole task list"
     names = {run.qid: TASKS[task or 0][0] for run, task in running}
-    if mode.name == "parallel_by_mux" and "Q1" in names and "Q8" in names:
+    if mode.name == SCHEDULED and "Q1" in names and "Q8" in names:
         return f"Q1 started when Q0 finished; Q8 is still on {names['Q8']}"
     if len(running) == 2:
         (a, ta), (b, tb) = running
@@ -428,13 +430,13 @@ def render(t: float) -> Image.Image:
     draw.text(
         (16, ly + 28),
         "Illustrative task list and timing, not a measured benchmark. The scheduler chooses "
-        "the actual MUX order and rounds.",
+        "the actual order.",
         font=F_SMALL,
         fill=MUTED,
     )
     draw.text(
         (16, ly + 46),
-        "A round waits for every qubit's whole task list; it is not a per-task barrier and "
+        "A manual round waits for every qubit's whole task list; it is not a per-task barrier and "
         "does not synchronize pulses.",
         font=F_SMALL,
         fill=MUTED,
@@ -446,7 +448,7 @@ def render(t: float) -> Image.Image:
 # CreateHPIPulse while Q8 is on CheckRabi (1.5), Q1 started or waiting while Q8 is on
 # CheckT1 (3.5), round 2 starting (5), and each mode finishing.
 # Time of the still poster shown before the editor help plays the GIF: the three modes
-# already differ, with Q1 started under parallel_by_mux and waiting under parallel_by_round.
+# already differ, with Q1 started by the scheduler and waiting for its manual round.
 POSTER_T = 3.5
 HOLDS = {0.0: 1500, 1.5: 2600, 3.5: 3000, 5.0: 2000, 8.0: 1400, 9.0: 1400, 15.0: 3200}
 
@@ -460,7 +462,7 @@ def _check() -> None:
     """Fail fast if the timeline drifts from the totals the docs table states."""
     assert DURATION == {"Q0": 3, "Q1": 4, "Q8": 5, "Q9": 3}, DURATION
     ends = {mode.name: max(run.end for run in mode.runs) for mode in MODES}
-    assert ends == {"sequential": 15, "parallel_by_mux": 8, "parallel_by_round": 9}, ends
+    assert ends == {"sequential": 15, SCHEDULED: 8, "manual": 9}, ends
 
 
 def build(output: Path, frames_dir: Path | None, ui_dir: Path | None) -> None:

@@ -308,7 +308,7 @@ function Illustrations({ plan }: { plan: FlowExecutionPlanResponse }) {
         {qubit && (
           <HelpAnimation
             media={ONE_QUBIT_MEDIA}
-            caption="Illustrative example — not this run. Manual rounds wait like parallel_by_round."
+            caption="Illustrative example — not this run. Only manual rounds wait for each other."
           />
         )}
         {coupling && (

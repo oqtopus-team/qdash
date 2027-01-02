@@ -19,7 +19,6 @@ from qdash.workflow.execution.barriers.call_runner import run_batch_calls
 from qdash.workflow.execution.barriers.mux_execution import (
     check_parallel_batch_plan,
     execute_mux_chunk_with_session,
-    execute_mux_qubits_with_session,
 )
 from qdash.workflow.execution.barriers.one_qubit_strategy import OneQubitConfig, OneQubitStageRunner
 from qdash.workflow.execution.task.errors import aborts_batch_retry
@@ -29,6 +28,7 @@ from qdash.workflow.service.barriers.bringup import BringUp
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from qdash.datamodel.task_call import OnFailure
     from qdash.workflow.execution.call_types import TargetCallSummaryDict
     from qdash.workflow.execution.settings import WorkerSpec
     from qdash.workflow.service.runtime import CalibrationRuntime
@@ -37,8 +37,6 @@ RESO = "CheckResonatorSpectroscopy"
 MAPPING = "CheckResonatorQubitMapping"
 QSPEC = "CheckQubitSpectroscopy"
 CHEVRON = "CheckAdaptiveChevron"
-# CheckRabi supports batch_run in the Qubex plugin; the fixture below deliberately
-# marks it unavailable so it stands in for a qubit-level task on the per-qubit path.
 RABI = "CheckRabi"
 MUX0 = ["0", "1", "2", "3"]
 MUX1 = ["4", "5", "6", "7"]
@@ -69,12 +67,15 @@ class FakeSession:
         batch_status: dict[str, str] | None = None,
         task_parameters: dict[str, Any] | None = None,
         broken_batch_qids: set[str] | None = None,
+        broken_task: str | None = None,
         batch_error: Callable[[list[str]], Exception] | None = None,
     ) -> None:
         self.fail_on = fail_on or set()
         self.batch_status = batch_status or {}
-        # A batch containing one of these qids raises, as a dropped hardware unit would.
+        # A batch containing one of these qids raises, as a dropped hardware unit would;
+        # ``broken_task`` limits that to one task.
         self.broken_batch_qids = broken_batch_qids or set()
+        self.broken_task = broken_task
         self.batch_error = batch_error
         self.task_parameters = task_parameters or {}
         self.mux_mapping = MuxMapping.legacy()
@@ -99,15 +100,6 @@ class FakeSession:
                     f"{call_id}-{member}", failed, "member rejected" if failed else ""
                 )
 
-    def execute_task(
-        self, task_name: str, qid: str, *, parameters: Any = None, invocation: Any = None
-    ) -> dict[str, Any]:
-        self.events.append(("task", task_name, qid))
-        if (task_name, qid) in self.fail_on:
-            raise ValueError(f"{task_name} failed on {qid}")
-        self._distribute(task_name, qid, invocation.call_id, failed=False)
-        return {"task_id": f"{invocation.call_id}-{qid}", "value": 1.0}
-
     def execute_task_batch(
         self,
         task_name: str,
@@ -120,13 +112,16 @@ class FakeSession:
         # Like the engine, a batch fans out only to the members ``mux_fanout`` lists.
         self.events.append(("batch", task_name, list(qids)))
         self.fanouts.append(mux_fanout)
-        if broken := sorted(self.broken_batch_qids & set(qids)):
+        breaks = self.broken_task in {None, task_name}
+        if breaks and (broken := sorted(self.broken_batch_qids & set(qids))):
             if self.batch_error is not None:
                 raise self.batch_error(list(qids))
             raise TimeoutError(f"readout unit of {broken} timed out")
         results: dict[str, dict[str, Any]] = {}
         for qid in qids:
             status = self.batch_status.get(qid, "success")
+            if (task_name, qid) in self.fail_on:
+                status = "failed"
             result: dict[str, Any] = {"task_id": f"{invocation.call_id}-{qid}", "status": status}
             if status == "success":
                 result["value"] = 1.0
@@ -149,8 +144,8 @@ class FakeSession:
 def _batch_capability(monkeypatch: pytest.MonkeyPatch) -> None:
     """Batch capability per task.
 
-    The mapping task and CheckRabi are deliberately marked unavailable so they stand in
-    for tasks without batch_run, whatever the Qubex plugin implements.
+    The preflight tests need tasks without ``batch_run``, so the mapping task and CheckRabi
+    are marked unavailable, whatever the Qubex plugin implements.
     """
     monkeypatch.setattr(
         mux_execution,
@@ -185,8 +180,7 @@ def test_mux_task_with_batch_run_runs_once_over_the_chunk_representatives() -> N
 
     assert session.events == [
         ("batch", RESO, ["0", "4"]),
-        *(("task", RABI, qid) for qid in MUX0),
-        *(("task", RABI, qid) for qid in MUX1),
+        ("batch", RABI, MUX0 + MUX1),
     ]
     assert list(result) == MUX0 + MUX1
     assert all(target["status"] == "success" for target in result.values())
@@ -210,7 +204,7 @@ def test_chunk_batch_fans_out_only_to_active_members_of_each_group() -> None:
     # Qubit 7 is excluded from the chunk; qubit 1 stops after its failed first call.
     result = _chunk(session, [MUX0, ["4", "5", "6"]], plan)
 
-    assert session.fanouts == [{"0": ["2", "3"], "4": ["5", "6"]}]
+    assert session.fanouts == [None, {"0": ["2", "3"], "4": ["5", "6"]}, None]
     assert set(session.distributed) == {(RESO, qid) for qid in ["2", "3", "5", "6"]}
     assert _statuses(result["1"]) == [("pre", "failed"), (RESO, "skipped"), ("post", "skipped")]
     assert all(result[qid]["status"] == "success" for qid in ["0", "2", "3", "4", "5", "6"])
@@ -233,29 +227,13 @@ def test_ordinary_batch_calls_never_request_fanout() -> None:
     assert _statuses(results["1"]) == [(QSPEC, "failed"), (RESO, "skipped")]
 
 
-def test_chunk_results_match_per_mux_results_when_nothing_fails() -> None:
-    plan = _plan(TaskCall(name=RESO), TaskCall(name=MAPPING), TaskCall(name=RABI))
-    chunked = _chunk(FakeSession(), [MUX0, MUX1], plan)
-
-    per_mux: dict[str, Any] = {}
-    for group in (MUX0, MUX1):
-        per_mux.update(
-            execute_mux_qubits_with_session(
-                cast("CalibrationRuntime", FakeSession()), group, plan, FakeLogger()
-            )
-        )
-
-    assert chunked == per_mux
-
-
 def test_failed_representative_stops_its_members_but_not_the_other_mux() -> None:
     session = FakeSession(batch_status={"4": "failed"})
     plan = _plan(TaskCall(name=RESO), TaskCall(name=RABI))
 
     result = _chunk(session, [MUX0, MUX1], plan)
 
-    assert ("task", RABI, "0") in session.events
-    assert not any(event[2] in MUX1 for event in session.events if event[0] == "task")
+    assert session.events == [("batch", RESO, ["0", "4"]), ("batch", RABI, MUX0)]
     assert _statuses(result["4"]) == [(RESO, "failed"), (RABI, "skipped")]
     assert _statuses(result["5"]) == [(RESO, "failed"), (RABI, "skipped")]
     assert "MUX representative 4 failed" in result["5"]["calls"][0]["error"]
@@ -264,7 +242,7 @@ def test_failed_representative_stops_its_members_but_not_the_other_mux() -> None
 
 
 def test_continue_on_failure_lets_members_run_after_their_representative_failed() -> None:
-    session = FakeSession(batch_status={"4": "failed"})
+    session = FakeSession(fail_on={(RESO, "4")})
     plan = _plan(TaskCall(name=RESO), TaskCall(name=RABI), continue_on_failure=True)
 
     result = _chunk(session, [MUX0, MUX1], plan)
@@ -300,14 +278,14 @@ def test_single_remaining_representative_fans_out_only_to_active_members() -> No
     result = _chunk(session, [MUX0, ["4", "5", "6"]], plan)
 
     assert [event for event in session.events if event[1] == RESO] == [("batch", RESO, ["4"])]
-    assert session.fanouts == [{"4": ["6"]}]
+    assert session.fanouts == [None, {"4": ["6"]}]
     assert set(session.distributed) == {(RESO, "6")}
     assert _statuses(result["4"]) == [("pre", "success"), (RESO, "success")]
     assert _statuses(result["6"]) == [("pre", "success"), (RESO, "skipped")]
     assert result["6"]["calls"][1]["reason"] == "not_mux_representative"
     assert _statuses(result["5"]) == [("pre", "failed"), (RESO, "skipped")]
     assert result["5"]["calls"][1]["reason"] == "stopped_after_failure"
-    # MUX 0's members fail with their stopped representative, as in a per-MUX run.
+    # MUX 0's members fail with their stopped representative.
     assert result["1"]["calls"][1]["status"] == "failed"
 
 
@@ -318,55 +296,9 @@ def test_no_remaining_representative_runs_no_mux_task() -> None:
     result = _chunk(session, [MUX0, MUX1], plan)
 
     assert not any(event[1] == RESO for event in session.events)
-    assert session.fanouts == []
+    assert session.fanouts == [None]
     assert session.distributed == {}
     assert result["5"]["calls"][1]["status"] == "failed"
-
-
-def test_multiplexed_calls_without_batch_run_still_batch_each_mux_separately(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(
-        mux_execution, "batch_capable_tasks", lambda _backend: {RESO: True, CHEVRON: False}
-    )
-    session = FakeSession()
-    plan = _plan(TaskCall(name=RESO), TaskCall(name=CHEVRON, run={"multiplex_qubits": True}))
-
-    _chunk(session, [MUX0, MUX1], plan)
-
-    assert session.events == [
-        ("batch", RESO, ["0", "4"]),
-        ("batch", CHEVRON, MUX0),
-        ("batch", CHEVRON, MUX1),
-    ]
-
-
-def test_calibration_input_overrides_keep_the_mux_task_per_mux() -> None:
-    session = FakeSession(task_parameters={RESO: {"input": {"readout_frequency": {"value": 10.0}}}})
-    plan = _plan(TaskCall(name=RESO))
-
-    _chunk(session, [MUX0, MUX1], plan)
-
-    assert [event for event in session.events if event[1] == RESO] == [
-        ("task", RESO, "0"),
-        ("task", RESO, "4"),
-    ]
-
-
-@pytest.mark.parametrize("groups", [[MUX0], [MUX0, MUX1]])
-def test_without_a_batch_mux_task_each_mux_runs_as_before(groups: list[list[str]]) -> None:
-    plan = _plan(TaskCall(name=MAPPING), TaskCall(name=RABI))
-    session = FakeSession()
-
-    result = _chunk(session, groups, plan)
-
-    expected = FakeSession()
-    for group in groups:
-        execute_mux_qubits_with_session(
-            cast("CalibrationRuntime", expected), group, plan, FakeLogger()
-        )
-    assert session.events == expected.events
-    assert list(result) == [qid for group in groups for qid in group]
 
 
 def test_chunk_keeps_member_order_of_each_group() -> None:
@@ -418,12 +350,13 @@ def test_a_raising_batch_retries_each_mux_and_fails_only_the_broken_one() -> Non
 
 
 def test_a_raising_batch_keeps_stopped_members_out_of_the_retry() -> None:
-    session = FakeSession(fail_on={(RABI, "1")}, broken_batch_qids={"4"})
+    session = FakeSession(fail_on={(RABI, "1")}, broken_batch_qids={"4"}, broken_task=RESO)
     plan = _plan(TaskCall(name=RABI, call_id="pre"), TaskCall(name=RESO))
 
     result = _chunk(session, [MUX0, MUX1], plan)
 
     assert session.fanouts == [
+        None,
         {"0": ["2", "3"], "4": ["5", "6", "7"]},
         {"0": ["2", "3"]},
         {"4": ["5", "6", "7"]},
@@ -659,13 +592,12 @@ def test_max_parallel_workers_must_be_a_positive_integer(value: Any) -> None:
 
 
 def test_max_parallel_workers_applies_only_to_parallel_batch() -> None:
-    assert BringUp().max_parallel_workers is None
     assert BringUp(execution_mode="parallel_batch").max_parallel_workers is None
     assert (
         BringUp(execution_mode="parallel_batch", max_parallel_workers=3).max_parallel_workers == 3
     )
     with pytest.raises(ValueError, match="only to execution_mode 'parallel_batch'"):
-        BringUp(max_parallel_workers=3)
+        BringUp(execution_mode="simultaneous_spectroscopy", max_parallel_workers=3)
 
 
 def test_bringup_passes_max_parallel_workers_to_the_strategy(
@@ -724,12 +656,10 @@ def test_bringup_preflight_rejects_a_parallel_batch_plan_before_hardware(
     bad = BringUp(
         tasks=[TaskCall(name=RESO), TaskCall(name=MAPPING)], execution_mode="parallel_batch"
     )
-    by_mux = BringUp(tasks=[TaskCall(name=RESO), TaskCall(name=MAPPING)])
-    for step in (ok, bad, by_mux):
+    for step in (ok, bad):
         monkeypatch.setattr(step, "step_calls", lambda _session, step=step: _plan(*step.tasks))
 
     ok.preflight(session)
-    by_mux.preflight(session)
     with pytest.raises(ValueError, match="does not support batch execution"):
         bad.preflight(session)
 
@@ -769,23 +699,23 @@ def test_a_qubit_failing_the_qubit_level_batch_stops_only_itself() -> None:
 
     assert _statuses(result["5"]) == [(QSPEC, "failed"), (RABI, "skipped")]
     assert _statuses(result["4"]) == [(QSPEC, "success"), (RABI, "success")]
-    assert ("task", RABI, "5") not in session.events
+    assert session.events[-1] == ("batch", RABI, [*MUX0, "4", "6", "7"])
 
 
 def test_a_raising_qubit_level_batch_retries_each_mux_and_fails_only_the_broken_one() -> None:
-    session = FakeSession(fail_on={(RABI, "2")}, broken_batch_qids={"5"})
+    session = FakeSession(fail_on={(RABI, "2")}, broken_batch_qids={"5"}, broken_task=QSPEC)
     plan = _plan(TaskCall(name=RABI), TaskCall(name=QSPEC))
 
     result = _chunk(session, [MUX0, MUX1, MUX2], plan)
 
-    batches = [event for event in session.events if event[0] == "batch"]
+    batches = [event for event in session.events if event[1] == QSPEC]
     assert batches == [
         ("batch", QSPEC, ["0", "1", "3", *MUX1, *MUX2]),
         ("batch", QSPEC, ["0", "1", "3"]),
         ("batch", QSPEC, MUX1),
         ("batch", QSPEC, MUX2),
     ]
-    assert session.fanouts == [None, None, None, None]
+    assert session.fanouts == [None] * 5
     assert all(result[qid]["status"] == "success" for qid in ["0", "1", "3", *MUX2])
     assert all(result[qid]["status"] == "failed" for qid in MUX1)
     assert "timed out" in result["4"]["calls"][1]["error"]
@@ -834,8 +764,66 @@ def test_a_chunk_of_slot_zero_qubits_still_runs_mux_level_calls_with_fanout() ->
     assert session.fanouts == [{"0": [], "4": []}, None]
 
 
+@pytest.mark.parametrize(
+    ("continue_on_failure", "on_failure", "runs_on"),
+    [(False, None, False), (True, None, True), (True, "stop", False), (False, "continue", True)],
+)
+def test_a_call_s_failure_policy_wins_over_the_step_s(
+    continue_on_failure: bool, on_failure: OnFailure | None, runs_on: bool
+) -> None:
+    session = FakeSession(fail_on={(QSPEC, "1")})
+    plan = _plan(
+        TaskCall(name=QSPEC, on_failure=on_failure),
+        TaskCall(name=RABI),
+        continue_on_failure=continue_on_failure,
+    )
+
+    results = run_batch_calls(cast("CalibrationRuntime", session), ["0", "1"], plan, FakeLogger())
+
+    assert _statuses(results["0"]) == [(QSPEC, "success"), (RABI, "success")]
+    assert _statuses(results["1"]) == [
+        (QSPEC, "failed"),
+        (RABI, "success" if runs_on else "skipped"),
+    ]
+    assert session.events[-1] == ("batch", RABI, ["0", "1"] if runs_on else ["0"])
+
+
 class CancelledRun(Exception):
     """Stands in for ``prefect.exceptions.CancelledRun``; cancellation is matched by name."""
+
+
+class CancelledError(Exception):
+    pass
+
+
+class TerminationSignal(Exception):
+    """Named like Prefect's signal; ``is_external_termination`` matches by class name."""
+
+
+class ExternalSignal(Exception):
+    pass
+
+
+@pytest.mark.parametrize(
+    "error_type", [CancelledRun, CancelledError, TerminationSignal, ExternalSignal]
+)
+@pytest.mark.parametrize("chunked", [False, True])
+def test_a_run_ending_error_stops_a_best_effort_step(
+    error_type: type[Exception], chunked: bool
+) -> None:
+    session = FakeSession(broken_batch_qids={"0"}, batch_error=lambda _qids: error_type("ended"))
+    plan = _plan(TaskCall(name=QSPEC), TaskCall(name=RABI), continue_on_failure=True)
+
+    def run() -> None:
+        if chunked:
+            _chunk(session, [MUX0, MUX1], plan)
+        else:
+            run_batch_calls(cast("CalibrationRuntime", session), MUX0, plan, FakeLogger())
+
+    with pytest.raises(error_type):
+        run()
+
+    assert [event[:2] for event in session.events] == [("batch", QSPEC)]
 
 
 def _cleanup_failed_during_cancellation(qids: list[str]) -> Exception:

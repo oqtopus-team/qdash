@@ -193,6 +193,16 @@ class MuxMapping:
         """The MUX ID of each of ``qids`` in a MUX; standalone and unknown ones are left out."""
         return {qid: mux_id for qid in qids if (mux_id := self.find_mux(qid)) is not None}
 
+    def representatives_of(self, qids: Iterable[str]) -> dict[str, str]:
+        """The representative of each of ``qids`` in a MUX: the qubit on local slot 0, which
+        runs the MUX-level tasks for the others. A MUX without one names ``mux:<id>``, which
+        is no qubit; standalone and unknown qubits are left out."""
+        muxes = self.muxes_of(qids)
+        found = {
+            mux_id: self.slots_of(mux_id).get(0, f"mux:{mux_id}") for mux_id in set(muxes.values())
+        }
+        return {qid: found[mux_id] for qid, mux_id in muxes.items()}
+
     def mux_of(self, qid: str | int) -> int:
         """MUX ID of ``qid``; raises ``MuxMappingError`` when standalone or unknown."""
         mux_id = self.find_mux(qid)

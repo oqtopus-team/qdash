@@ -1,31 +1,27 @@
 """Run a step's calls on the qubits of whole MUXes, call by call.
 
-:func:`run_multiplexed_mux_calls` runs one MUX and :func:`run_mux_chunk_calls` several. Every
-call waits for the previous one on all their qubits, so a call that measures qubits or MUXes
-together can run as one batch. Each target's result has the same shape as
-:func:`~qdash.workflow.execution.barriers.call_runner.run_target_calls` returns.
+Every call waits for the previous one on all their qubits, so each runs as one batch over the
+MUXes of a ``parallel_batch`` chunk. Each target's result has the same shape as
+:func:`~qdash.workflow.execution.barriers.call_runner.run_batch_calls` returns.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any
 
-from qdash.datamodel.task_settings import INPUT
 from qdash.workflow.execution.barriers.call_runner import (
     active_qids,
-    apply_batch_call,
     execute_batch,
+    mux_member_entry,
     record_batch_entries,
     run_call_on_batch,
-    run_call_on_target,
 )
-from qdash.workflow.execution.call_results import batch_entries, summarize_target
+from qdash.workflow.execution.call_results import batch_entries, failure_entry, summarize_target
 from qdash.workflow.execution.failure_reports import compact_failure_reports
 from qdash.workflow.execution.task.errors import aborts_batch_retry, is_run_ending
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from qdash.datamodel.task_call import StepCalls, TaskCall
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
@@ -35,47 +31,6 @@ if TYPE_CHECKING:
         TargetResultsMap,
     )
 
-# Run parameter of a task that measures several qubits of one MUX together.
-MULTIPLEX_QUBITS: Final = "multiplex_qubits"
-
-
-def requests_multiplexed_qubits(call: TaskCall) -> bool:
-    """Whether the call's own run settings set ``multiplex_qubits`` to true."""
-    entry = (call.run or {}).get(MULTIPLEX_QUBITS)
-    return isinstance(entry, Mapping) and entry.get("value") is True
-
-
-def run_multiplexed_mux_calls(
-    session: StepRuntime,
-    qids: list[str],
-    plan: StepCalls,
-    logger: Any,
-    *,
-    skip_call: Callable[[TaskCall, str], bool] | None,
-    representative_of: Callable[
-        [str, Mapping[str, TargetCallSummaryDict]], tuple[str, TargetCallSummaryDict] | None
-    ],
-) -> TargetResultsMap:
-    """Run a MUX group's calls call by call, batching the calls that multiplex qubits.
-
-    Unlike :func:`run_target_calls` per qubit, every call waits for the group's
-    previous call, so a call with ``multiplex_qubits`` can measure the qubits that
-    are still running together with ``execute_task_batch``. Other calls run per
-    qubit in ``qids`` order exactly as :func:`run_target_calls` runs them,
-    including the MUX representative checks: ``representative_of(qid, results)``
-    finds the representative in the group's results so far. A failed call stops
-    a qubit's later calls under the same policy, and each qubit's result has the
-    same shape as :func:`run_target_calls` returns.
-    """
-    return run_mux_chunk_calls(
-        session,
-        [qids],
-        plan,
-        logger,
-        skip_call=skip_call,
-        representative_of=representative_of,
-    )
-
 
 def run_mux_chunk_calls(
     session: StepRuntime,
@@ -83,161 +38,91 @@ def run_mux_chunk_calls(
     plan: StepCalls,
     logger: Any,
     *,
-    skip_call: Callable[[TaskCall, str], bool] | None,
+    mux_level_call_ids: frozenset[str],
+    skip_call: Callable[[TaskCall, str], bool],
     representative_of: Callable[
         [str, Mapping[str, TargetCallSummaryDict]], tuple[str, TargetCallSummaryDict] | None
     ],
-    cross_mux_call_ids: frozenset[str] = frozenset(),
-    cross_mux_qubit_call_ids: frozenset[str] = frozenset(),
 ) -> TargetResultsMap:
     """Run the calls of several MUX groups call by call in one session.
 
-    Each call waits for the previous call of every group. A call whose id is in
-    ``cross_mux_call_ids`` (a MUX-level task with a ``batch_runner``) runs once with
-    ``execute_task_batch`` over the qubits of all groups that run it, which are
-    the MUX representatives. It stays a batch even when a single representative
-    is left, because only the batch fans each representative's result out to just
-    the members of its group that are still running; a single-target run would
-    publish to every member of the MUX, including stopped members and qubits
-    outside the chunk. When such a batch over several representatives raises,
-    each representative retries it in a batch of its own (see
-    :func:`_run_cross_mux_batch_call`), so one broken MUX does not fail the
-    healthy MUXes of the chunk. The members then record the call as
-    :func:`run_target_calls` does, seeing their representative's result and
-    distributed run.
+    Each call waits for the previous call of every group, and every call's task has a
+    ``batch_runner`` (``check_parallel_batch_plan``). A call whose id is in
+    ``mux_level_call_ids`` (a MUX-level task) runs once with ``execute_task_batch`` over the
+    qubits of all groups that run it, which are the MUX representatives: the qubits
+    ``skip_call`` does not skip. It stays a batch even when a single representative is left,
+    because only the batch fans each representative's result out to just the members of its
+    group that are still running; a single-target run would publish to every member of the
+    MUX, including stopped members and qubits outside the chunk. When such a batch over
+    several representatives raises, each representative retries it in a batch of its own (see
+    :func:`_run_cross_mux_batch_call`), so one broken MUX does not fail the healthy MUXes of
+    the chunk. The members then record the call from their representative's result
+    (``representative_of``) and distributed run.
 
-    A call whose id is in ``cross_mux_qubit_call_ids`` (a qubit-level task with
-    a ``batch_runner``) runs once over the active qubits of every group, without any
-    fan-out, and retries MUX by MUX when that batch raises (see
-    :func:`_run_cross_mux_qubit_batch_call`). A qubit it fails stops only itself
-    for the later calls. Every other call runs group by group as
-    :func:`run_multiplexed_mux_calls` runs it for one group. Each qubit's result
-    has the same shape as :func:`run_target_calls` returns.
+    Every other call runs once over the active qubits of every group, without any fan-out, and
+    retries MUX by MUX when that batch raises (see :func:`_run_cross_mux_qubit_batch_call`). A
+    qubit it fails stops only itself for the later calls.
     """
     all_qids = [qid for group in mux_groups for qid in group]
     group_of = {qid: index for index, group in enumerate(mux_groups) for qid in group}
     calls_by_qid: dict[str, list[CallResultDict]] = {qid: [] for qid in all_qids}
     stopped_by: dict[str, str] = {}
 
-    def results_so_far() -> dict[str, TargetCallSummaryDict]:
-        return {qid: summarize_target(calls) for qid, calls in calls_by_qid.items()}
-
-    def run_per_qubit(call: TaskCall, qids: list[str]) -> None:
-        for qid in qids:
-            entry, stops = run_call_on_target(
-                session,
-                call,
-                qid,
-                plan,
-                logger,
-                skip_call=skip_call,
-                representative=lambda qid=qid: representative_of(qid, results_so_far()),
-            )
-            calls_by_qid[qid].append(entry)
-            if stops:
-                stopped_by[qid] = call.resolved_call_id
-
     for call in plan.calls:
-        if call.resolved_call_id in cross_mux_qubit_call_ids:
-            active_set = set(active_qids(call, all_qids, calls_by_qid, stopped_by))
+        active = active_qids(call, all_qids, calls_by_qid, stopped_by)
+        if call.resolved_call_id not in mux_level_call_ids:
+            active_set = set(active)
             active_groups = [
                 active_group
-                for active_group in (
-                    [qid for qid in group if qid in active_set] for group in mux_groups
-                )
-                if active_group
+                for group in mux_groups
+                if (active_group := [qid for qid in group if qid in active_set])
             ]
             entries = _run_cross_mux_qubit_batch_call(session, call, active_groups, plan, logger)
             record_batch_entries(call, plan, entries, calls_by_qid, stopped_by)
             continue
-        if call.resolved_call_id in cross_mux_call_ids:
-            active = active_qids(call, all_qids, calls_by_qid, stopped_by)
-            runners = _qids_running(call, active, skip_call)
-            if runners:
-                fanout = {
-                    rep: [
-                        qid
-                        for qid in active
-                        if qid != rep and qid not in runners and group_of[qid] == group_of[rep]
-                    ]
-                    for rep in runners
-                }
-                entries = _run_cross_mux_batch_call(session, call, runners, plan, logger, fanout)
-                record_batch_entries(call, plan, entries, calls_by_qid, stopped_by)
-                run_per_qubit(call, [qid for qid in active if qid not in runners])
-            else:
-                run_per_qubit(call, active)
-            continue
-        for group in mux_groups:
-            active = active_qids(call, group, calls_by_qid, stopped_by)
-            if _batches_call(session, call, active, logger, skip_call):
-                apply_batch_call(session, call, active, plan, logger, calls_by_qid, stopped_by)
-            else:
-                run_per_qubit(call, active)
+        runners, refused = _split_runners(call, active, skip_call, logger)
+        record_batch_entries(call, plan, refused, calls_by_qid, stopped_by)
+        members = [qid for qid in active if qid not in runners and qid not in refused]
+        if runners:
+            fanout = {
+                rep: [qid for qid in members if group_of[qid] == group_of[rep]] for rep in runners
+            }
+            entries = _run_cross_mux_batch_call(session, call, runners, plan, logger, fanout)
+            record_batch_entries(call, plan, entries, calls_by_qid, stopped_by)
+        so_far = {qid: summarize_target(calls) for qid, calls in calls_by_qid.items()}
+        skipped = {
+            qid: mux_member_entry(session, call, qid, plan, logger, representative_of(qid, so_far))
+            for qid in members
+        }
+        record_batch_entries(call, plan, skipped, calls_by_qid, stopped_by)
     # A batch that failed MUX by MUX repeats one error on every qubit of the chunk.
     return compact_failure_reports(
         {qid: summarize_target(calls) for qid, calls in calls_by_qid.items()}
     )
 
 
-def _batches_call(
-    session: StepRuntime,
+def _split_runners(
     call: TaskCall,
     active: list[str],
+    skip_call: Callable[[TaskCall, str], bool],
     logger: Any,
-    skip_call: Callable[[TaskCall, str], bool] | None,
-) -> bool:
-    """Whether a multiplexed call runs as one batch over the active qubits of a MUX.
-
-    A single active qubit, calibration input overrides (which batch execution
-    rejects), or a call some qubit skips or cannot run (a MUX task) keep the
-    per-qubit path, which also records why a qubit cannot run.
-    """
-    if not requests_multiplexed_qubits(call) or len(active) < 2:
-        return False
-    effective = call.effective_settings(session.task_parameters)
-    if effective.get(INPUT):
-        logger.warning(
-            "Running %s (%s) one qubit at a time: batch execution does not support "
-            "calibration input overrides (%s)",
-            call.name,
-            call.resolved_call_id,
-            ", ".join(sorted(effective[INPUT])),
-        )
-        return False
-    if skip_call is None:
-        return True
-    try:
-        return not any(skip_call(call, qid) for qid in active)
-    except Exception as exc:
-        if is_run_ending(exc):
-            raise
-        return False
-
-
-def _qids_running(
-    call: TaskCall,
-    active: list[str],
-    skip_call: Callable[[TaskCall, str], bool] | None,
-) -> list[str]:
-    """The active qids that run ``call`` themselves instead of skipping it.
-
-    A qid whose skip check raises is left out, so the per-qubit path records why
-    it cannot run.
-    """
-    if skip_call is None:
-        return list(active)
+) -> tuple[list[str], dict[str, CallResultDict]]:
+    """The active qids that run ``call`` themselves, and a failed entry for each one whose
+    skip check raises: the call cannot run on it at all (a MUX task on a standalone qubit)."""
     runners: list[str] = []
+    refused: dict[str, CallResultDict] = {}
     for qid in active:
         try:
             skipped = skip_call(call, qid)
         except Exception as exc:
             if is_run_ending(exc):
                 raise
+            logger.exception("Cannot run %s (%s) for %s", call.name, call.resolved_call_id, qid)
+            refused[qid] = failure_entry(call, exc, qid)
             continue
         if not skipped:
             runners.append(qid)
-    return runners
+    return runners, refused
 
 
 def _run_cross_mux_batch_call(

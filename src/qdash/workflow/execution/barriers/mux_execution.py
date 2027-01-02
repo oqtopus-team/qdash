@@ -2,9 +2,7 @@
 
 A MUX-level task runs only on its MUX representative (local slot 0 in the chip
 topology's MUX mapping); the other members skip it and see the representative's
-result. The functions here take the session the task runs in, so the Prefect task
-wrappers of :mod:`.parallel_tasks` choose between the owner session and a borrowed
-worker session.
+result. The functions here take the session the task runs in.
 """
 
 from __future__ import annotations
@@ -12,15 +10,10 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError, canonical_qid
-from qdash.datamodel.task_settings import INPUT
 from qdash.workflow.calibtasks import instances as task_instances
 from qdash.workflow.calibtasks.loader import backend_tasks
-from qdash.workflow.execution.barriers.call_runner import batch_preflight_problems, run_target_calls
-from qdash.workflow.execution.barriers.mux_calls import (
-    requests_multiplexed_qubits,
-    run_multiplexed_mux_calls,
-    run_mux_chunk_calls,
-)
+from qdash.workflow.execution.barriers.call_runner import batch_preflight_problems
+from qdash.workflow.execution.barriers.mux_calls import run_mux_chunk_calls
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -110,8 +103,7 @@ def _representatives_first(session: StepRuntime, qids: list[str], plan: StepCall
     """``qids`` with MUX representatives moved ahead of the other members.
 
     Only a plan with a MUX task is reordered, stably, so a member's skipped MUX
-    call can see its representative's result. A group whose ordering strategy
-    puts other slots first (for example a checkerboard) is otherwise unchanged.
+    call can see its representative's result.
     """
     backend_name = session.backend_name
     if not any(task_instances.is_mux_task(call.name, backend_name) for call in plan.calls):
@@ -145,49 +137,6 @@ def _mux_representative_result(
         ((ran, result) for ran, result in results.items() if canonical_qid(ran) == rep_qid),
         None,
     )
-
-
-def execute_mux_qubits_with_session(
-    session: StepRuntime,
-    qids: list[str],
-    plan: StepCalls,
-    logger: Any,
-) -> TargetResultsMap:
-    """Run the step's calls for each qubit of a MUX group, one qubit after another.
-
-    When the plan has a MUX task the representative runs first, and each other
-    member sees its result: a member stops at a MUX call the representative
-    failed or never ran, unless the representative distributed a successful run
-    of that call to it. Results keep the order of ``qids``.
-
-    When a call sets ``multiplex_qubits`` in its run settings, the group runs
-    call by call instead (see ``run_multiplexed_mux_calls``) so that call can
-    measure the MUX's remaining qubits together in one batch.
-    """
-    skip = mux_skip(session)
-    ordered = _representatives_first(session, qids, plan)
-    if any(requests_multiplexed_qubits(call) for call in plan.calls):
-        multiplexed = run_multiplexed_mux_calls(
-            session,
-            ordered,
-            plan,
-            logger,
-            skip_call=skip,
-            representative_of=lambda qid, so_far: _mux_representative_result(session, qid, so_far),
-        )
-        return {qid: multiplexed[qid] for qid in qids}
-
-    results: TargetResultsMap = {}
-    for qid in ordered:
-        results[qid] = run_target_calls(
-            session,
-            qid,
-            plan,
-            logger,
-            skip_call=skip,
-            representative=lambda qid=qid: _mux_representative_result(session, qid, results),
-        )
-    return {qid: results[qid] for qid in qids}
 
 
 def batch_capable_tasks(backend_name: str) -> dict[str, bool]:
@@ -301,41 +250,17 @@ def check_parallel_batch_targets(
         )
 
 
-def cross_mux_batch_call_ids(
-    session: StepRuntime, plan: StepCalls, logger: Any
-) -> tuple[frozenset[str], frozenset[str]]:
-    """Ids of the plan's calls that a MUX chunk runs once across its MUXes.
+def mux_level_call_ids(session: StepRuntime, plan: StepCalls) -> frozenset[str]:
+    """Ids of the plan's MUX-level calls, which a MUX chunk runs over its MUX representatives.
 
-    Returns ``(mux_level, qubit_level)``: a MUX-level task with a ``batch_runner``
-    runs over the chunk's MUX representatives, a qubit-level task with
-    a ``batch_runner`` over the active qubits of every MUX. The task's
-    ``is_mux_level`` decides which; it is never inferred from which qubits
-    run, because a chunk of slot-0 qubits runs a MUX-level call on all of them.
-    A call with calibration input overrides, which batch execution rejects, runs
-    MUX by MUX instead.
+    The task's ``is_mux_level`` decides; it is never inferred from which qubits run, because a
+    chunk of slot-0 qubits runs a MUX-level call on all of them.
     """
-    backend_name = session.backend_name
-    capable = batch_capable_tasks(backend_name)
-    mux_level: set[str] = set()
-    qubit_level: set[str] = set()
-    for call in plan.calls:
-        if capable.get(call.name) is not True:
-            continue
-        effective = call.effective_settings(session.task_parameters)
-        if effective.get(INPUT):
-            logger.warning(
-                "Running %s (%s) MUX by MUX: batch execution does not support "
-                "calibration input overrides (%s)",
-                call.name,
-                call.resolved_call_id,
-                ", ".join(sorted(effective[INPUT])),
-            )
-            continue
-        if task_instances.is_mux_task(call.name, backend_name):
-            mux_level.add(call.resolved_call_id)
-        else:
-            qubit_level.add(call.resolved_call_id)
-    return frozenset(mux_level), frozenset(qubit_level)
+    return frozenset(
+        call.resolved_call_id
+        for call in plan.calls
+        if task_instances.is_mux_task(call.name, session.backend_name)
+    )
 
 
 def execute_mux_chunk_with_session(
@@ -346,48 +271,25 @@ def execute_mux_chunk_with_session(
 ) -> TargetResultsMap:
     """Run the step's calls for a chunk of MUX groups in one session.
 
-    A MUX-level call with a ``batch_runner`` runs once over the representatives of
-    the chunk's MUXes that are still running (as a batch even when one is left),
-    so the backend can measure them together and each result reaches only the
-    chunk's running members of that MUX; each member
-    then records the call exactly as in :func:`execute_mux_qubits_with_session`,
-    from its representative's result and distributed run. A qubit-level call
-    with a ``batch_runner`` runs once over the running qubits of every MUX of the
-    chunk, without fan-out, retrying MUX by MUX if that batch raises. The other
-    calls run MUX by MUX, call by call, and a call with ``multiplex_qubits``
-    still batches the qubits of one MUX. A representative that failed or stopped leaves the
-    later batches, and its members fail or skip under the step's policy.
-
-    A chunk of one MUX still runs such a call as a batch, so ``parallel_batch``
-    never falls back to single-target runs. A plan with no such call runs each
-    MUX with :func:`execute_mux_qubits_with_session` unchanged. Results are keyed
-    by qid.
+    ``plan`` must have passed :func:`check_parallel_batch_plan`, so every call is a batch. A
+    MUX-level call runs once over the representatives of the chunk's MUXes that are still
+    running (as a batch even when one is left), so the backend can measure them together and
+    each result reaches only the chunk's running members of that MUX; each member then records
+    the call from its representative's result and distributed run: it stops at a MUX call the
+    representative failed or never ran, unless the representative distributed a successful run
+    of that call to it. A qubit-level call runs once over the running qubits of every MUX of
+    the chunk, without fan-out. Either retries MUX by MUX if its batch raises. A representative
+    that failed or stopped leaves the later batches, and its members fail or skip under the
+    step's policy. Results are keyed by qid.
     """
     groups = [list(group) for group in mux_groups if group]
-    call_ids, qubit_call_ids = cross_mux_batch_call_ids(session, plan, logger)
-    if not call_ids and not qubit_call_ids:
-        results: TargetResultsMap = {}
-        for group in groups:
-            results.update(execute_mux_qubits_with_session(session, group, plan, logger))
-        return results
     chunk_results = run_mux_chunk_calls(
         session,
         [_representatives_first(session, group, plan) for group in groups],
         plan,
         logger,
+        mux_level_call_ids=mux_level_call_ids(session, plan),
         skip_call=mux_skip(session),
         representative_of=lambda qid, so_far: _mux_representative_result(session, qid, so_far),
-        cross_mux_call_ids=call_ids,
-        cross_mux_qubit_call_ids=qubit_call_ids,
     )
     return {qid: chunk_results[qid] for group in groups for qid in group}
-
-
-def execute_single_qubit_with_session(
-    session: StepRuntime,
-    qid: str,
-    plan: StepCalls,
-    logger: Any,
-) -> TargetCallSummaryDict:
-    """Run the step's calls for a single qubit using the provided session."""
-    return run_target_calls(session, qid, plan, logger, skip_call=mux_skip(session))

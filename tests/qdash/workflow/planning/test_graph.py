@@ -711,9 +711,14 @@ class MuxLevel(CheckFreq):
             "max_parallel_workers": 2,
             "tasks": [{"name": "CheckAmplitude"}],
         },
-        {"type": "BringUp", "step_id": "a", "tasks": [{"name": "CheckFreq"}, {"name": "MuxLevel"}]},
+        {
+            "type": "BringUp",
+            "step_id": "a",
+            "execution_mode": "simultaneous_spectroscopy",
+            "tasks": [{"name": "CheckAmplitude"}],
+        },
     ],
-    ids=["simultaneous", "parallel-batch-workers", "bring-up-batch", "bring-up-mux-level"],
+    ids=["simultaneous", "parallel-batch-workers", "bring-up-batch", "bring-up-simultaneous"],
 )
 def test_a_step_in_a_hardware_mode_is_left_to_the_step_runtime(step: dict[str, Any]) -> None:
     spec = parse(one_qubit("freq", "CheckFreq"), step, one_qubit("amp", "CheckAmplitude"))
@@ -721,7 +726,7 @@ def test_a_step_in_a_hardware_mode_is_left_to_the_step_runtime(step: dict[str, A
     first, hardware, last = lower_calibration_spec(
         spec,
         step_targets={"freq": QUBITS, "amp": QUBITS},
-        task_registry={**REGISTRY, "MuxLevel": MuxLevel},
+        task_registry=REGISTRY,
     )
 
     assert isinstance(hardware, BarrierSegment)
@@ -738,9 +743,14 @@ def test_a_qubit_level_bring_up_is_scheduled_by_the_engine() -> None:
     assert [op.op_id for op in segment.plan.ops] == ["a:CheckFreq@0", "a:CheckFreq@1"]
 
 
-def test_a_mixed_pipeline_lowers_without_refusal() -> None:
+def test_a_mixed_pipeline_runs_its_hardware_mode_step_apart() -> None:
     spec = parse(
-        {"type": "BringUp", "step_id": "bring_up", "tasks": [{"name": "MuxLevel"}]},
+        {
+            "type": "BringUp",
+            "step_id": "bring_up",
+            "execution_mode": "parallel_batch",
+            "tasks": [{"name": "MuxLevel"}],
+        },
         one_qubit("freq", "CheckFreq"),
         {"type": "FilterByStatus", "step": "freq"},
         two_qubit("cr"),
@@ -1347,9 +1357,7 @@ def test_stale_graph_for_mutated_spec_is_not_reused_by_planning_or_lowering() ->
     second.step_id = "cr_renamed"
     targets = {"freq": list(SIX), "cr": ["0-1"], "cr_renamed": ["4-5"]}
 
-    plans = plan_spec_targets(
-        spec, planning=planning, step_targets=targets, task_registry=TASKS, graph=stale_graph
-    )
+    plans = plan_spec_targets(spec, planning=planning, step_targets=targets, graph=stale_graph)
     assert set(plans) == {"freq", "cr_renamed"}
     assert plans["cr_renamed"].selected_targets == ("4-5",)
 
@@ -1367,9 +1375,7 @@ def test_stale_graph_for_mutated_spec_is_not_reused_by_planning_or_lowering() ->
     # Invalid mutation: duplicate step_id must be rejected even with the stale graph passed.
     second.step_id = "freq"
     with pytest.raises(ValueError, match="reuses step_id 'freq'"):
-        plan_spec_targets(
-            spec, planning=planning, step_targets=targets, task_registry=TASKS, graph=stale_graph
-        )
+        plan_spec_targets(spec, planning=planning, step_targets=targets, graph=stale_graph)
     with pytest.raises(ValueError, match="reuses step_id 'freq'"):
         lower_calibration_spec(
             spec,

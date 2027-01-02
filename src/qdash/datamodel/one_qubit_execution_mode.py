@@ -4,19 +4,18 @@ An execution mode decides where and when the targets of a one-qubit step run.
 Every target still runs the step's full task list in order; the mode never
 splits that list into per-task barriers.
 
+``parallel_by_mux``, ``parallel_by_round`` and ``auto``
+    The workflow scheduler decides the order: a qubit runs as soon as its data and
+    the hardware it needs are free, so qubits of different MUXes run in parallel and
+    those that share a readout line or a controller module one after another. The
+    modes name no stages or rounds of their own. A step that lists ``rounds`` with
+    ``auto``, or without a mode, runs them as ``manual``.
+
 ``sequential``
-    One MUX at a time, and one qubit at a time within a MUX.
+    One qubit at a time, in the order of the targets.
 
-``parallel_by_mux``
-    MUX groups that the scheduler allows to share a stage run in parallel; the
-    qubits of one MUX run one after another. Each MUX advances independently:
-    as soon as one of its qubits finishes, its next qubit may start.
-
-``parallel_by_round``
-    The scheduler selects rounds. A round is a set of qubits from different
-    MUXes; each qubit of the round runs its full configured task list, and the
-    next round starts only after every qubit of the current round has finished.
-    A round is not a per-task barrier and does not synchronize pulse timing.
+In these modes a MUX-level call runs once per MUX, on its representative, and its
+result is distributed to the MUX's other selected qubits.
 
 ``simultaneous_spectroscopy``
     Experimental. Each supported spectroscopy call runs once over a batch of
@@ -30,37 +29,22 @@ splits that list into per-task barriers.
     still-active qubits of every MUX in the chunk. Within a stage, channels of the form
     ``<box ID>:<port>`` conflict only on a shared port, so MUXes that share a
     box on different ports run in the same stage; MUXes that share a box always
-    share a chunk, so no box is driven by two processes. Other channels (such as
-    ``Q73A-1``) keep module-level stages as in ``parallel_by_mux``.
+    share a chunk, so no box is driven by two processes. MUXes with other channels
+    (such as ``Q73A-1``) share a stage only when they share no controller module.
 
-Example with MUX0 = {Q0, Q1} and MUX1 = {Q4, Q5} in the same stage. The order
-below is illustrative; the actual grouping and order come from the scheduler::
-
-    parallel_by_mux    MUX0: Q0 -> Q1        Q1 may start when Q0 finishes,
-                       MUX1: Q4 -> Q5        while Q4 is still running.
-    parallel_by_round  round 1: Q0, Q4       Q1 and Q5 start only after both
-                       round 2: Q1, Q5       Q0 and Q4 have finished.
-
-``sequential``, ``parallel_by_mux`` and ``parallel_by_round`` keep the hardware
-stage constraints of the scheduler (for example, box stages still run one after
-another); ``simultaneous_spectroscopy`` keeps its own batch schedule, and
-``parallel_batch`` its port-level stages and box-atomic chunks.
+Only the last two (``calibration_spec.HARDWARE_BATCH_MODES``) are barrier steps with a
+schedule of their own; every other mode runs on the workflow scheduler, in one Execution
+with the steps around it.
 
 ``manual``
     The step's ``rounds`` list the rounds explicitly, e.g.
     ``rounds=[["0", "8"], ["1", "9"]]``. Rounds run in the written order, the
     qubits of a round run in parallel, and the next round starts after every
-    qubit of the round has finished, as in ``parallel_by_round``. The rounds are
+    qubit of the round has finished. The rounds are
     never regrouped, reordered or split; :mod:`qdash.common.manual_rounds` checks
     them before any qubit runs. Only calibration steps accept ``manual``
     (:data:`OneQubitStepExecutionMode`); flow templates and ``BringUp`` take the
     scheduled modes of :data:`OneQubitExecutionMode`.
-
-``auto``
-    Leave the order to the scheduler. Workflow Core V2 runs the targets as soon as their
-    data and hardware allow; the V1 step runtime runs ``OneQubit`` as ``parallel_by_round``
-    and ``BringUp`` as ``parallel_by_mux`` (:func:`scheduled_one_qubit_mode`). A step that
-    lists ``rounds`` with ``auto``, or without a mode, runs them as ``manual``.
 """
 
 from __future__ import annotations
@@ -118,11 +102,6 @@ ONE_QUBIT_STEP_EXECUTION_MODES: tuple[OneQubitStepExecutionMode, ...] = (
     "manual",
     "auto",
 )
-
-
-def scheduled_one_qubit_mode(mode: str, *, default: OneQubitExecutionMode) -> str:
-    """The mode the V1 step runtime runs ``mode`` in: ``auto`` is the step's ``default``."""
-    return default if mode == AUTO_EXECUTION_MODE else mode
 
 
 def validate_one_qubit_execution_mode(value: object) -> OneQubitExecutionMode:

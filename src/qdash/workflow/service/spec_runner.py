@@ -15,10 +15,9 @@ It then lowers the spec and runs it with :func:`~qdash.workflow.execution.segmen
   the steps it runs (``segment``), the target plan of each (``target_plan``) and what each
   filter decided (``filter_results``); each
   task result records its planned call (``invocation``) and its upstream task.
-- Each barrier segment (a CR schedule, a ConfigureAll, a hardware-mode step such as a
-  MUX-level bring-up, ``parallel_batch`` or ``simultaneous_spectroscopy``) runs on the step
-  runtime: a transform step in its own Execution, any other step in an owned Execution of
-  its own.
+- Each barrier segment (a CR schedule, a ConfigureAll, a step in a hardware mode:
+  ``parallel_batch`` or ``simultaneous_spectroscopy``) runs on the step runtime: a transform
+  step in its own Execution, any other step in an owned Execution of its own.
 - After a barrier segment, and before a two-qubit step whose planner picks its couplings,
   every later step is planned again on the candidates left and the calibration stored now.
 - A segment that stops with ops never run, or with a filter that never decided on some
@@ -52,6 +51,7 @@ from qdash.datamodel.calibration_spec import (
     STEP_CATALOG,
     BringUpStep,
     ConfigureAllStep,
+    OneQubitStep,
     TwoQubitStep,
     step_calls,
     step_id,
@@ -69,8 +69,9 @@ from qdash.datamodel.step_record import (
 from qdash.plugin_sdk import TargetPlan, TopologyView, WiringCapability
 from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import backend_class
+from qdash.workflow.calibtasks.instances import is_mux_task
 from qdash.workflow.core import OpOutcome, TargetId
-from qdash.workflow.core.plan import plan_op_id
+from qdash.workflow.core.plan import check_round, plan_op_id
 from qdash.workflow.execution.call_results import NOT_MUX_REPRESENTATIVE
 from qdash.workflow.execution.dask_cluster import dask_client, resolve_max_parallel_workers
 from qdash.workflow.execution.dask_executor import DaskBatchExecutor
@@ -93,7 +94,11 @@ from qdash.workflow.planning.task_parameters import RUN
 from qdash.workflow.planning.wiring import load_wiring
 from qdash.workflow.service import round_checks, run_identity
 from qdash.workflow.service.barriers.base import CandidateSnapshot, TransformStep
-from qdash.workflow.service.barriers.bringup import bringup_metrics
+from qdash.workflow.service.barriers.bringup import (
+    bringup_metrics,
+    processed_qids,
+    refuse_standalone_qubits,
+)
 from qdash.workflow.service.barriers.context import StepContext
 from qdash.workflow.service.results import (
     FilterResult,
@@ -322,8 +327,9 @@ def _preflight_step(
     candidates: Sequence[str] | None,
 ) -> None:
     """Reject what ``step`` can never run, before any step of the run starts and without
-    hardware access: manual rounds the chip cannot run as written, MUXes it does not have, or
-    a hardware mode's plan or targets.
+    hardware access: manual rounds the chip cannot run as written, MUXes it does not have,
+    MUX-level tasks on qubits in no MUX or in another round than their MUX's representative,
+    or a hardware mode's plan or targets.
 
     ``qids`` are the qubits of the run's ``targets``;
     ``candidates`` are the qubits the step will run on, or ``None`` after a filter, which
@@ -336,6 +342,20 @@ def _preflight_step(
         barrier = build_barrier_step(step)
         barrier.preflight(runtime)
         barrier.preflight_targets(runtime, targets, qids)
+    elif isinstance(step, BringUpStep | OneQubitStep) and (
+        mux_calls := [
+            call.call_id or call.name
+            for call in step_calls(step)
+            if is_mux_task(call.name, runtime.backend_name)
+        ]
+    ):
+        refuse_standalone_qubits(runtime.mux_mapping, qids, step=step_name(step))
+        manual = step_manual_rounds(step)
+        rounds = manual[1] if manual is not None and manual[0] == "qubit" else ()
+        listed = [qid for round_ in rounds for qid in round_]
+        representatives = runtime.mux_mapping.representatives_of(listed)
+        for round_ in rounds:
+            check_round(step_name(step), round_, listed, representatives, mux_calls)
 
 
 def _check_manual_rounds(
@@ -442,6 +462,7 @@ class _SpecRun:
             calib_dir="",
             project_id=runtime.project_id,
             qid_to_mux=runtime.mux_mapping.muxes_of(self.qids),
+            mux_mapping=runtime.mux_mapping,
             couplings=couplings,
             task_registry=own.task_registry,
             task_result_provider=own.task_result_provider,
@@ -493,6 +514,7 @@ class _SpecRun:
             ),
             backend=backend,
             planners=dict(self.options.planners),
+            mux_representatives=runtime.mux_mapping.representatives_of(topology.qubits),
         )
 
     def _calibration_state(self, session: ExecutionSession) -> dict[str, dict[str, Any]]:
@@ -714,6 +736,11 @@ class _SpecRun:
                 )
                 if is_bringup:
                     self.ctx.metadata["bringup"] = result
+                    logger.info(
+                        "[%s] Completed. %s MUX(es) processed",
+                        step_name(step),
+                        len(processed_qids(result)),
+                    )
             self.ctx.record_step_result(node.key, result)
             if results:
                 self.runtime.record_stage_result(step_name(step), dict(results))

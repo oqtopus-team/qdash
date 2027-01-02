@@ -1,11 +1,12 @@
 ---
 title: "1-Qubit Calibration Scheduler"
-description: "How the 1-qubit scheduler orders qubit and MUX targets from chip topology and wiring."
+description: "How the 1-qubit scheduler forms batches of qubits for the hardware modes from chip topology and wiring."
 ---
 
-`OneQubitScheduler` orders qubit or MUX targets using the chip's topology and wiring. Standard
-`OneQubit` steps run on the event-driven workflow `Engine`, while `OneQubitScheduler` drives
-`BringUp` and hardware-mode barrier steps (`parallel_batch`, `simultaneous_spectroscopy`).
+`OneQubitScheduler` forms the batches of `BringUp` and `OneQubit` steps in a hardware mode
+(`parallel_batch`, `simultaneous_spectroscopy`) from the chip's topology and wiring. In every other
+mode these steps run on the event-driven
+[workflow `Scheduler`](/developer-guide/workflow/engine-architecture/#end-to-end-call-path).
 Execution and hardware reservations belong to the workflow service.
 
 ## Wiring Model
@@ -35,8 +36,6 @@ conflict; see the
 
 | Method | Result |
 | --- | --- |
-| `generate()` | Sequential stages of parallel MUX groups |
-| `generate_rounds()` | Sequential rounds, at most one qubit per MUX |
 | `generate_simultaneous_spectroscopy_batches()` | Batches for a supported simultaneous operation |
 | `generate_parallel_batch()` | Sequential stages of box-atomic MUX chunks, one worker process each |
 
@@ -58,9 +57,8 @@ the step's `max_parallel_workers` capped by `QDASH_MAX_PARALLEL_WORKERS`.
 
 | Mode | Waiting rule |
 | --- | --- |
-| `parallel_by_mux` | Each MUX starts its next qubit when ready |
-| `parallel_by_round` | All qubits finish before the next round |
-| `sequential` | One qubit at a time |
+| `parallel_by_mux`, `parallel_by_round`, `auto` | The workflow `Scheduler` starts each qubit when its data and hardware are free |
+| `sequential` | The workflow `Scheduler` runs one qubit at a time |
 | `simultaneous_spectroscopy` | Each supported call measures a batch |
 | `parallel_batch` | Each call runs once per chunk: a MUX-level task over the MUX representatives, a qubit-level task over the running qubits of every MUX |
 
@@ -79,7 +77,9 @@ The Qubex one-qubit calibration tasks whose `batch_runner` is a `OneQubitBatchRu
 benchmarking tasks run by the `one_qubit` template with `batch=True`, measure a chunk one local MUX slot at a
 time, so their Qubex calls never hold two qubits of one MUX. This does not apply to bring-up
 tasks: `CheckQubitSpectroscopy`, `CheckControlAmplitude`, and `CheckAdaptiveChevron` with
-`multiplex_qubits` enabled measure readout-band pairs of one MUX together. A call takes at most 16 qubits (8 for `CheckT1`,
+`multiplex_qubits` enabled measure readout-band pairs of one MUX together. On the workflow
+`Scheduler`, such a call measures the qubits of one MUX that are ready for it in one batch, except
+under `sequential`. A call takes at most 16 qubits (8 for `CheckT1`,
 `CheckRamsey`, and randomized benchmarking, whose long sequences hold more waveform memory per
 qubit). Pulse creation, `CheckT2Echo`, `CheckAdaptiveRamsey`, and the readout amplitude and frequency searches run each
 qubit of a group in turn. `ReadoutClassification` trains a group's classifiers from one
@@ -88,7 +88,8 @@ qubits share random seeds and sequence lengths. A qubit whose inputs, context, w
 missing fails alone; the batch keeps the other qubits' results and does not raise. The
 `one_qubit` template with `batch=True` runs the `one_qubit` stages this way.
 
-Except spectroscopy and `parallel_batch`, a target runs its entire call list independently. Parallel modes do not
+In the other modes a target runs its call list independently, apart from calls measured with the
+rest of its MUX. Parallel modes do not
 synchronize pulses. Templates and `BringUp` default to `parallel_by_mux`; direct one-qubit
 steps default to `parallel_by_round`. Worker-pool capacity does not establish hardware capacity.
 
@@ -111,7 +112,8 @@ mapping behavior. Keep stage and target ordering deterministic.
 The scheduler and ordering contracts live under `src/qdash/workflow/execution/barriers/one_qubit_layout/`;
 `grouping.py` holds the box classification, the module-conflict stage partition, and
 the port resources, box-atomic blocks and chunk packing of `parallel_batch`.
-`src/qdash/workflow/execution/barriers/one_qubit_strategy.py` maps modes to execution strategies.
+`src/qdash/workflow/execution/barriers/one_qubit_strategy.py` maps the two hardware modes to
+execution strategies.
 
 Run `uv run pytest tests/qdash/workflow/execution/barriers/one_qubit_layout/test_one_qubit_scheduler.py` and the
 ordering tests after scheduling changes. Manual-round changes also need

@@ -1,68 +1,40 @@
-"""1-Qubit Calibration Scheduler for the step runtime.
+"""Hardware layout of the one-qubit steps that batch the hardware themselves.
 
-This module provides scheduling for 1-qubit calibration based on physical
-controller module constraints: one module accepts commands from one process at
-a time.
+``OneQubitScheduler`` groups a step's qubits for the two hardware execution modes:
+:meth:`~OneQubitScheduler.generate_parallel_batch` for ``parallel_batch`` and
+:meth:`~OneQubitScheduler.generate_simultaneous_spectroscopy_batches` for
+``simultaneous_spectroscopy``.
 
-Module Conflicts:
-    The scheduler reads the physical modules (e.g. "Q73A", "R21B") of every
-    MUX's ``ctrl``, ``read_out``, ``read_in`` and ``pump`` channels from the
-    wiring. MUXes that share a module conflict. The conflict graph is colored
-    into waves (stages) so that the MUXes of one stage share no module; a MUX
-    without recognized modules runs in a stage of its own.
+Conflicts:
+    The scheduler reads the channels (``ctrl``, ``read_out``, ``read_in`` and ``pump``) of
+    every MUX from the wiring. A ``<box ID>:<port>`` channel conflicts on its port, any other
+    (e.g. ``"Q73A-1"``) on its physical module. The conflict graph is colored into waves
+    (stages) whose MUXes share none of them; a MUX without recognized channels runs in a stage
+    of its own.
 
 Box Labels:
-    Module names ending with 'A' belong to Box A and with 'B' to Box B. A stage
-    is labeled ``A`` or ``B`` when all its MUXes use only that box, else
-    ``MIXED``. The label is informational; it does not constrain parallelism.
+    Module names ending with 'A' belong to Box A and with 'B' to Box B. A stage is labeled
+    ``A`` or ``B`` when all its MUXes use only that box, else ``MIXED``. The label is
+    informational; it does not constrain parallelism.
 
 Backends Without Wiring:
-    A backend that declares no ``wiring.yaml`` may describe its hardware as a
-    ``WiringIR`` instead. MUXes then follow the chip topology, and two MUXes
-    conflict when qubits of both claim a common IR resource (their own or
-    their MUX's); box labels come from the MUXes' ``A``/``B`` tags.
+    A backend that declares no ``wiring.yaml`` may describe its hardware as a ``WiringIR``
+    instead. MUXes then follow the chip topology, and two MUXes conflict when qubits of both
+    claim a common IR resource (their own or their MUX's); box labels come from the MUXes'
+    ``A``/``B`` tags.
 
 Standalone Qubits:
-    Qubits that the chip topology lists in no MUX are standalone. The wiring
-    maps only MUXes to hardware, so the resources a standalone qubit shares
-    are unknown. They are scheduled conservatively: after every MUX stage, in
-    a ``STANDALONE`` stage (or one step each), one qubit at a time.
-
-Parallel Groups:
-    Within each stage, qubits are grouped by MUX for parallel execution:
-    - Qubits on different MUXes can run in parallel
-    - Qubits on the same MUX run sequentially (due to hardware constraints)
-    - The `parallel_groups` field contains these MUX-based groups
-
-Example:
-    Basic usage in a calibration flow:
-
-    ```python
-    from qdash.workflow.execution.barriers.one_qubit_layout import OneQubitScheduler
-
-    scheduler = OneQubitScheduler(chip_id="64Qv3")
-
-    # Generate schedule from qubit IDs
-    schedule = scheduler.generate(qids=["0", "1", "2", "3", "16", "17"])
-
-    # Access results with parallel groups
-    for stage in schedule.stages:
-        print(f"Stage {stage.box_type}: {len(stage.parallel_groups)} parallel groups")
-        # Execute parallel groups concurrently
-        for group in stage.parallel_groups:
-            # Qubits within each group run sequentially
-            for qid in group:
-                calibrate_qubit(qid)
-    ```
+    Qubits that the chip topology lists in no MUX are standalone. The wiring maps only MUXes to
+    hardware, so the resources a standalone qubit shares are unknown. They run after every MUX
+    stage.
 """
 
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.plugin_sdk.wiring import channel_box_type
 from qdash.workflow.execution.barriers.one_qubit_layout.grouping import (
     box_atomic_blocks,
     build_mux_port_map,
@@ -83,10 +55,6 @@ from qdash.workflow.execution.barriers.one_qubit_layout.types import (
     BOX_STANDALONE,
     MuxBatchScheduleResult,
     MuxBatchStepInfo,
-    OneQubitRound,
-    OneQubitRoundScheduleResult,
-    OneQubitScheduleResult,
-    OneQubitStageInfo,
     ParallelBatchChunk,
     ParallelBatchScheduleResult,
     ParallelBatchStage,
@@ -96,11 +64,6 @@ from qdash.workflow.planning.wiring import WiringResourceCache, expand_mux_targe
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from qdash.workflow.execution.barriers.one_qubit_layout.plugins import (
-        MuxOrderingStrategy,
-        OrderingContext,
-    )
-
 logger = logging.getLogger(__name__)
 
 # (box type, sorted MUX IDs, qubit IDs) of one box-conflict-free partition.
@@ -108,27 +71,7 @@ BoxPartition = tuple[str, list[int], list[str]]
 
 
 class OneQubitScheduler:
-    """1-Qubit Calibration Scheduler.
-
-    Generates scheduling for 1-qubit calibration operations: MUXes run in
-    parallel within a stage unless they share a physical controller module.
-
-    Example:
-        ```python
-        scheduler = OneQubitScheduler(chip_id="64Qv3")
-
-        # Generate schedule for specific qubits
-        schedule = scheduler.generate(qids=["0", "1", "2", "3"])
-
-        # Access stages
-        for stage in schedule.stages:
-            print(f"Box {stage.box_type}: {stage.qids}")
-
-        # Check metadata
-        print(f"Box A qubits: {schedule.metadata['box_a_count']}")
-        print(f"Box B qubits: {schedule.metadata['box_b_count']}")
-        ```
-    """
+    """Groups one-qubit targets by the hardware they share; see the module docstring."""
 
     def __init__(
         self,
@@ -156,110 +99,32 @@ class OneQubitScheduler:
         self._wiring = WiringResourceCache(chip_id, wiring_config_path, backend_name)
         self._targets = OneQubitTargetResolver(chip_id, self.mux_mapping, self._wiring)
 
-    @property
-    def wiring_config_path(self) -> str | Path | None:
-        """Explicit ``wiring.yaml``; None uses the file ``backend_name`` declares."""
-        return self._wiring.wiring_config_path
-
-    @wiring_config_path.setter
-    def wiring_config_path(self, value: str | Path | None) -> None:
-        self._wiring.wiring_config_path = value
-
-    @property
-    def backend_name(self) -> str | None:
-        """Backend whose wiring applies; the deployment's default backend if None."""
-        return self._wiring.backend_name
-
-    def _load_wiring_config(self) -> list[dict[str, Any]]:
-        """Wiring rows; empty when the backend declares no wiring (cached per instance)."""
-        return self._wiring.rows()
-
-    @staticmethod
-    def _extract_box_type(module_name: str) -> str | None:
-        """``"A"`` or ``"B"`` from a module name such as ``"Q73A-1"``, else None."""
-        return channel_box_type(module_name)
-
-    def _build_mux_box_map(self, wiring_config: list[dict[str, Any]]) -> dict[int, set[str]]:
-        """MUX ID -> box types it uses (cached per instance)."""
-        return self._targets.mux_box_map(wiring_config)
-
-    def _build_qubit_to_mux_map(self, wiring_config: list[dict[str, Any]]) -> dict[str, int]:
-        """Qubit ID -> MUX ID for the wired MUXes (cached per instance)."""
-        return self._targets.qubit_to_mux_map(wiring_config)
-
-    def _grid_size(self) -> int:
-        """Side length of the chip's qubit grid, from its topology when it has one.
-
-        The chip-ID heuristic only serves legacy chips without a topology.
-        """
-        topology_id = self.mux_mapping.topology_id
-        if topology_id is not None and topology_id != "":
-            from qdash.common.config.topology import load_topology
-
-            try:
-                return load_topology(topology_id).grid_size
-            except FileNotFoundError:
-                logger.warning(
-                    "Topology %s not found, falling back to chip-ID grid size", topology_id
-                )
-        return 12 if "144" in self.chip_id else 8
-
-    def _ordering_context(self, qid_to_mux: dict[str, int]) -> OrderingContext:
-        from qdash.workflow.execution.barriers.one_qubit_layout.plugins import OrderingContext
-
-        grid_size = self._grid_size()
-        return OrderingContext(
-            chip_id=self.chip_id,
-            grid_size=grid_size,
-            mux_grid_size=grid_size // 2,
-            qid_to_mux=qid_to_mux,
-            mux_mapping=self.mux_mapping,
-        )
-
-    def _group_qids_by_mux(
-        self,
-        qids: list[str],
-        qid_to_mux: dict[str, int],
-        ordering_strategy: MuxOrderingStrategy | None = None,
-    ) -> list[list[str]]:
-        """Group qubits by MUX, sorted by MUX ID.
-
-        Qubits on different MUXes run in parallel; qubits of one MUX run in
-        order, by ``ordering_strategy`` or else by local slot.
-        """
+    def _group_qids_by_mux(self, qids: list[str], qid_to_mux: dict[str, int]) -> list[list[str]]:
+        """Group qubits by MUX, sorted by MUX ID; the qubits of one MUX by local slot."""
         mux_groups: dict[int, list[str]] = {}
         for qid in qids:
             mux_id = qid_to_mux.get(qid)
             if mux_id is None:
                 mux_id = self.mux_mapping.mux_of(qid)
             mux_groups.setdefault(mux_id, []).append(qid)
+        return [
+            sorted(mux_groups[mux_id], key=self.mux_mapping.slot_of)
+            for mux_id in sorted(mux_groups)
+        ]
 
-        if ordering_strategy is not None:
-            context = self._ordering_context(qid_to_mux)
-            for mux_id, mux_qids in mux_groups.items():
-                mux_groups[mux_id] = ordering_strategy.order_qids_in_mux(mux_id, mux_qids, context)
-        else:
-            for mux_id, mux_qids in mux_groups.items():
-                mux_groups[mux_id] = sorted(mux_qids, key=self.mux_mapping.slot_of)
-
-        return [mux_groups[mux_id] for mux_id in sorted(mux_groups)]
-
-    def _box_partitions(self, targets: Targets, *, port_level: bool = False) -> list[BoxPartition]:
+    def _box_partitions(self, targets: Targets) -> list[BoxPartition]:
         """MUX-qubit partitions (waves) in execution order.
 
-        MUXes of one wave share no physical controller module (``ctrl``,
-        ``read_out``, ``read_in`` or ``pump``), so a wave may mix Box A, Box B
-        and MIXED MUXes; see :func:`partition_muxes_by_module_conflict`. A wave
-        is labeled ``A`` or ``B`` when all its MUXes use only that box, else
-        ``MIXED``. Qubits keep their input order; qubits without a wired MUX
-        are in no partition. With ``port_level`` (``parallel_batch``), a
-        ``<box ID>:<port>`` channel conflicts only on its port, so MUXes on
-        different ports of one box share a wave (see
-        :func:`build_mux_port_map`); other channels still conflict by module.
-        Without a wiring file, a backend ``WiringIR``
-        splits MUXes whose qubits claim a common resource (see
-        :func:`partition_muxes_by_conflict_map`); without either no module is
-        shared, so all MUXes form one ``MIXED`` wave.
+        MUXes of one wave share no port or physical controller module (``ctrl``,
+        ``read_out``, ``read_in`` or ``pump``), so a wave may mix Box A, Box B and MIXED MUXes;
+        see :func:`partition_muxes_by_module_conflict`. A ``<box ID>:<port>`` channel
+        conflicts only on its port, so MUXes on different ports of one box share a wave (see
+        :func:`build_mux_port_map`); other channels conflict by module. A wave is labeled
+        ``A`` or ``B`` when all its MUXes use only that box, else ``MIXED``. Qubits keep their
+        input order; qubits without a wired MUX are in no partition. Without a wiring file, a
+        backend ``WiringIR`` splits MUXes whose qubits claim a common resource (see
+        :func:`partition_muxes_by_conflict_map`); without either no hardware is shared, so all
+        MUXes form one ``MIXED`` wave.
         """
         qid_to_mux = targets.qid_to_mux
         wired_qids = [qid for qid in targets.muxed if qid in qid_to_mux]
@@ -267,12 +132,9 @@ class OneQubitScheduler:
             return []
         mux_ids = mux_ids_of(wired_qids, qid_to_mux)
         if targets.wired:
-            resources = (
-                build_mux_port_map(targets.wiring_config)
-                if port_level
-                else self._targets.mux_module_map(targets.wiring_config)
+            waves = partition_muxes_by_module_conflict(
+                mux_ids, build_mux_port_map(targets.wiring_config)
             )
-            waves = partition_muxes_by_module_conflict(mux_ids, resources)
         elif targets.ir_mux_conflicts is not None:
             waves = partition_muxes_by_conflict_map(mux_ids, targets.ir_mux_conflicts)
         else:
@@ -284,8 +146,7 @@ class OneQubitScheduler:
             wave_qids = [qid for qid in wired_qids if qid_to_mux[qid] in wave_set]
             partitions.append((box_type, wave, wave_qids))
         logger.info(
-            "  %s-conflict waves: %s",
-            "Port" if port_level else "Module",
+            "  Port-conflict waves: %s",
             [f"{box_type}:{mux_ids}" for box_type, mux_ids, _ in partitions],
         )
         return partitions
@@ -302,125 +163,16 @@ class OneQubitScheduler:
                 return box_type
         return BOX_MIXED
 
-    def generate(
-        self,
-        qids: list[str],
-        ordering_strategy: MuxOrderingStrategy | None = None,
-    ) -> OneQubitScheduleResult:
-        """Generate 1-qubit execution schedule.
-
-        Stages run in order: one per module-conflict wave (see
-        :meth:`_box_partitions`), then standalone qubits. Within a stage, ``parallel_groups`` holds
-        one group per MUX; groups run in parallel and the qubits of a group run
-        in order (``ordering_strategy``, e.g. ``CheckerboardOrderingStrategy``,
-        or local slot order when None).
-
-        Raises:
-            FileNotFoundError: If wiring configuration not found
-            ValueError: If no valid qubits provided
-
-        Example:
-            ```python
-            scheduler = OneQubitScheduler(chip_id="64Qv3")
-            schedule = scheduler.generate(qids=["0", "1", "4", "5", "16", "17"])
-            for stage in schedule.stages:
-                for qid in stage.qids:
-                    calibrate_qubit(qid)
-            ```
-        """
-        logger.info("Generating 1-qubit schedule for chip_id=%s", self.chip_id)
-        logger.info("  Input qubits: %s", qids)
-
-        targets = self._targets.prepare(qids)
-        logger.info("  Box A qubits: %s", targets.box_a)
-        logger.info("  Box B qubits: %s", targets.box_b)
-        logger.info("  Mixed qubits: %s", targets.mixed)
-
-        stages = [
-            OneQubitStageInfo(
-                box_type=box_type,
-                qids=part_qids,
-                mux_ids=set(mux_ids),
-                parallel_groups=self._group_qids_by_mux(
-                    part_qids, targets.qid_to_mux, ordering_strategy
-                ),
-            )
-            for box_type, mux_ids, part_qids in self._box_partitions(targets)
-        ]
-
-        # Standalone qubits have no known hardware mapping: run them last, one
-        # at a time (a single sequential group).
-        if targets.standalone:
-            logger.info("  Standalone qubits: %s", targets.standalone)
-            stages.append(
-                OneQubitStageInfo(
-                    box_type=BOX_STANDALONE,
-                    qids=targets.standalone,
-                    mux_ids=set(),
-                    parallel_groups=[list(targets.standalone)],
-                )
-            )
-
-        logger.info("Generated %s stages", len(stages))
-        for i, stage in enumerate(stages, 1):
-            logger.info(
-                "  Stage %s (%s): %s qubits, %s parallel groups",
-                i,
-                stage.box_type,
-                len(stage.qids),
-                len(stage.parallel_groups),
-            )
-
-        metadata = targets.count_metadata(len(qids)) | {
-            "num_stages": len(stages),
-            "chip_id": self.chip_id,
-        }
-        return OneQubitScheduleResult(
-            stages=stages,
-            metadata=metadata,
-            mux_box_map=targets.mux_box_map,
-            qid_to_mux=targets.qid_to_mux,
-        )
-
-    def generate_from_mux(
-        self,
-        mux_ids: list[int],
-        exclude_qids: list[str] | None = None,
-        ordering_strategy: MuxOrderingStrategy | None = None,
-        standalone_qids: list[str] | None = None,
-    ) -> OneQubitScheduleResult:
-        """Generate 1-qubit execution schedule from MUX IDs.
-
-        Convenience method that converts MUX IDs to qubit IDs (members from
-        the MUX mapping, minus ``exclude_qids``, plus ``standalone_qids``) and
-        calls :meth:`generate`.
-
-        Raises:
-            FileNotFoundError: If wiring configuration not found
-            ValueError: If no valid MUX IDs provided or all qubits excluded
-
-        Example:
-            ```python
-            scheduler = OneQubitScheduler(chip_id="64Qv3")
-
-            # Schedule MUXes 0, 1 but exclude qubits 2 and 5
-            schedule = scheduler.generate_from_mux(mux_ids=[0, 1], exclude_qids=["2", "5"])
-            # Results in qids: ["0", "1", "3", "4", "6", "7"]
-            ```
-        """
-        qids = expand_mux_targets(self.mux_mapping, mux_ids, exclude_qids, standalone_qids)
-        return self.generate(qids=qids, ordering_strategy=ordering_strategy)
-
     def generate_parallel_batch(
         self, qids: list[str], max_workers: int
     ) -> ParallelBatchScheduleResult:
         """Generate the stages and worker chunks of a ``parallel_batch`` schedule.
 
-        Stages are port-level conflict waves (see :meth:`_box_partitions` with
-        ``port_level``). Within a stage, MUXes sharing a physical box or module
-        form indivisible blocks (:func:`box_atomic_blocks`), so no box is driven
-        by two worker processes, and the blocks are packed into
-        ``min(blocks, max_workers)`` balanced chunks (:func:`pack_blocks`).
+        Stages are port-level conflict waves (see :meth:`_box_partitions`). Within a
+        stage, MUXes sharing a physical box or module form indivisible blocks
+        (:func:`box_atomic_blocks`), so no box is driven by two worker processes, and
+        the blocks are packed into ``min(blocks, max_workers)`` balanced chunks
+        (:func:`pack_blocks`).
         Each chunk lists one qubit group per MUX, in local slot order.
         Standalone qubits follow in a ``STANDALONE`` stage of one chunk.
 
@@ -435,7 +187,7 @@ class OneQubitScheduler:
         qid_to_mux = targets.qid_to_mux
         module_map = self._targets.mux_module_map(targets.wiring_config) if targets.wired else {}
         stages: list[ParallelBatchStage] = []
-        for box_type, wave, wave_qids in self._box_partitions(targets, port_level=True):
+        for box_type, wave, wave_qids in self._box_partitions(targets):
             groups = {
                 qid_to_mux[group[0]]: group
                 for group in self._group_qids_by_mux(wave_qids, qid_to_mux)
@@ -475,10 +227,11 @@ class OneQubitScheduler:
     ) -> ParallelBatchScheduleResult:
         """Generate a ``parallel_batch`` schedule from MUX IDs.
 
-        Converts MUX IDs to qubit IDs as :meth:`generate_from_mux` does, keeps
-        only ``allowed_qids`` when given, so chunks are packed for the qubits
-        that will run, and calls :meth:`generate_parallel_batch`. A filter that
-        leaves no qubit gives a schedule without stages.
+        Converts MUX IDs to qubit IDs (members from the MUX mapping, minus
+        ``exclude_qids``, plus ``standalone_qids``), keeps only ``allowed_qids`` when
+        given, so chunks are packed for the qubits that will run, and calls
+        :meth:`generate_parallel_batch`. A filter that leaves no qubit gives a
+        schedule without stages.
         """
         qids = expand_mux_targets(self.mux_mapping, mux_ids, exclude_qids, standalone_qids)
         if allowed_qids is not None:
@@ -489,125 +242,6 @@ class OneQubitScheduler:
                     stages=[], max_workers=max_workers, metadata={}, qid_to_mux={}
                 )
         return self.generate_parallel_batch(qids=qids, max_workers=max_workers)
-
-    def generate_rounds(
-        self,
-        qids: list[str],
-        use_checkerboard: bool = True,
-    ) -> OneQubitRoundScheduleResult:
-        """Generate the rounds of a ``parallel_by_round`` 1-qubit schedule.
-
-        A round is a set of qubits from different MUXes that run in parallel.
-        Each qubit of a round runs the step's full task list, and every qubit
-        of round N finishes before any qubit of round N+1 starts. Unlike
-        `generate()`, where each MUX advances to its next qubit independently,
-        MUXes wait for each other between rounds. A round is not a per-task
-        barrier and does not synchronize pulse timing.
-
-        Execution pattern (with checkerboard strategy), per module-conflict wave:
-            Wave 0 (4 rounds):
-                Round 0: [0, 6, 8, 14, 16, 22, ...] - in parallel
-                Round 1: [1, 7, 9, 15, 17, 23, ...] - in parallel
-                Round 2: [2, 4, 10, 12, 18, 20, ...] - in parallel
-                Round 3: [3, 5, 11, 13, 19, 21, ...] - in parallel
-
-            Wave 1 (4 rounds):
-                Round 4-7: Similar pattern for the MUXes of the next wave
-
-            Standalone qubits follow, one round each.
-
-        Args:
-            qids: List of qubit IDs to schedule
-            use_checkerboard: If True, uses CheckerboardOrderingStrategy for
-                frequency isolation. If False, uses natural order.
-
-        Returns:
-            OneQubitRoundScheduleResult containing rounds and metadata
-
-        Raises:
-            FileNotFoundError: If wiring configuration not found
-            ValueError: If no valid qubits provided
-
-        Example:
-            ```python
-            scheduler = OneQubitScheduler(chip_id="64Qv3")
-            schedule = scheduler.generate_rounds(qids=[str(i) for i in range(64)])
-
-            # Run the rounds one after another
-            for round_ in schedule.rounds:
-                # Run all qubits of the round in parallel; wait for all of them
-                execute_parallel(round_.parallel_qids)
-            ```
-        """
-        from qdash.workflow.execution.barriers.one_qubit_layout.plugins import (
-            CheckerboardOrderingStrategy,
-            DefaultOrderingStrategy,
-        )
-
-        logger.info("Generating 1-qubit rounds for chip_id=%s", self.chip_id)
-        logger.info("  Input qubits: %s qubits", len(qids))
-        logger.info("  Checkerboard: %s", use_checkerboard)
-
-        targets = self._targets.prepare(qids)
-        context = self._ordering_context(targets.qid_to_mux)
-        strategy: MuxOrderingStrategy = (
-            CheckerboardOrderingStrategy() if use_checkerboard else DefaultOrderingStrategy()
-        )
-        logger.info("  Box A qubits: %s", len(targets.box_a))
-        logger.info("  Box B qubits: %s", len(targets.box_b))
-        logger.info("  Mixed qubits: %s", len(targets.mixed))
-
-        rounds: list[OneQubitRound] = []
-        for box_type, mux_ids, part_qids in self._box_partitions(targets):
-            for parallel_qids in strategy.generate_rounds(mux_ids, part_qids, context):
-                rounds.append(
-                    OneQubitRound(
-                        round_index=len(rounds), box_type=box_type, parallel_qids=parallel_qids
-                    )
-                )
-        # Standalone qubits have no known hardware mapping: one round each, last.
-        for qid in targets.standalone:
-            rounds.append(
-                OneQubitRound(round_index=len(rounds), box_type=BOX_STANDALONE, parallel_qids=[qid])
-            )
-
-        logger.info("Generated %s rounds", len(rounds))
-        for r in rounds:
-            logger.info(
-                "  Round %s (%s): %s qubits", r.round_index, r.box_type, len(r.parallel_qids)
-            )
-
-        metadata = targets.count_metadata(len(qids)) | {
-            "num_rounds": len(rounds),
-            "chip_id": self.chip_id,
-            "use_checkerboard": use_checkerboard,
-            "strategy": strategy.get_metadata()["strategy_name"],
-        }
-        return OneQubitRoundScheduleResult(
-            rounds=rounds,
-            metadata=metadata,
-            mux_box_map=targets.mux_box_map,
-            qid_to_mux=targets.qid_to_mux,
-        )
-
-    def generate_rounds_from_mux(
-        self,
-        mux_ids: list[int],
-        exclude_qids: list[str] | None = None,
-        use_checkerboard: bool = True,
-        standalone_qids: list[str] | None = None,
-    ) -> OneQubitRoundScheduleResult:
-        """Generate the rounds of a ``parallel_by_round`` schedule from MUX IDs.
-
-        Convenience method that converts MUX IDs to qubit IDs (see
-        :meth:`generate_from_mux`) and calls :meth:`generate_rounds`.
-
-        Raises:
-            FileNotFoundError: If wiring configuration not found
-            ValueError: If no valid MUX IDs provided or all qubits excluded
-        """
-        qids = expand_mux_targets(self.mux_mapping, mux_ids, exclude_qids, standalone_qids)
-        return self.generate_rounds(qids=qids, use_checkerboard=use_checkerboard)
 
     def generate_simultaneous_spectroscopy_batches(
         self,

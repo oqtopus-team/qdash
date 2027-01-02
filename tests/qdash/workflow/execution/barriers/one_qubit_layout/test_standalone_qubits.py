@@ -48,18 +48,17 @@ def _scheduler(tmp_path: Path, mapping: MuxMapping | None = None) -> OneQubitSch
 # ------------------------------------------------------------------ 1-qubit
 
 
-def test_mixed_targets_keep_standalone_qubits_in_a_final_sequential_stage(
+def test_mixed_targets_keep_standalone_qubits_in_a_final_stage(
     tmp_path: Path,
 ) -> None:
-    schedule = _scheduler(tmp_path).generate(qids=["20", "17", "0", "6", "12"])
+    schedule = _scheduler(tmp_path).generate_parallel_batch(["20", "17", "0", "6", "12"], 1)
 
     assert [stage.box_type for stage in schedule.stages] == ["A", BOX_STANDALONE]
     mux_stage, standalone_stage = schedule.stages
-    assert mux_stage.parallel_groups == [["12"], ["0", "17"]]
-    # One group: the standalone qubits run one at a time, in qubit order.
-    assert standalone_stage.qids == ["6", "20"]
-    assert standalone_stage.parallel_groups == [["6", "20"]]
-    assert standalone_stage.mux_ids == set()
+    assert mux_stage.chunks[0].parallel_groups == [["12"], ["0", "17"]]
+    # One chunk and group of their own, in qubit order.
+    [chunk] = standalone_stage.chunks
+    assert (chunk.mux_ids, chunk.parallel_groups) == ([], [["6", "20"]])
     assert "6" not in schedule.qid_to_mux
     assert schedule.metadata["standalone_count"] == 2
 
@@ -72,56 +71,31 @@ def test_all_standalone_targets_need_no_wiring(tmp_path: Path) -> None:
         mux_mapping=mapping,
     )
 
-    schedule = scheduler.generate(qids=["2", "0"])
-    rounds = scheduler.generate_rounds(qids=["2", "0"])
+    schedule = scheduler.generate_parallel_batch(["2", "0"], 4)
     batches = scheduler.generate_simultaneous_spectroscopy_batches(qids=["2", "0"], mode="all")
 
-    assert [(s.box_type, s.parallel_groups) for s in schedule.stages] == [
-        (BOX_STANDALONE, [["0", "2"]])
-    ]
-    assert [(r.box_type, r.parallel_qids) for r in rounds.rounds] == [
-        (BOX_STANDALONE, ["0"]),
-        (BOX_STANDALONE, ["2"]),
-    ]
+    assert [(s.box_type, s.qids) for s in schedule.stages] == [(BOX_STANDALONE, ["0", "2"])]
     assert [s.parallel_batches for s in batches.steps] == [[["0"]], [["2"]]]
 
 
 def test_from_mux_adds_standalone_qubits_and_rejects_multiplexed_ones(tmp_path: Path) -> None:
     scheduler = _scheduler(tmp_path)
 
-    schedule = scheduler.generate_from_mux(
-        mux_ids=[4], exclude_qids=["20"], standalone_qids=["20", "1"]
+    schedule = scheduler.generate_parallel_batch_from_mux(
+        mux_ids=[4], max_workers=4, exclude_qids=["20"], standalone_qids=["20", "1"]
     )
 
     assert [stage.qids for stage in schedule.stages] == [["12", "3"], ["1"]]
     with pytest.raises(MuxMappingError, match="not standalone"):
-        scheduler.generate_from_mux(mux_ids=[4], standalone_qids=["17"])
+        scheduler.generate_parallel_batch_from_mux([4], 4, standalone_qids=["17"])
     # Standalone qubits alone are a valid target without any MUX.
-    only_standalone = scheduler.generate_from_mux(mux_ids=[], standalone_qids=STANDALONE)
+    only_standalone = scheduler.generate_parallel_batch_from_mux([], 4, standalone_qids=STANDALONE)
     assert [stage.box_type for stage in only_standalone.stages] == [BOX_STANDALONE]
 
 
 def test_unknown_qubits_are_rejected_not_treated_as_standalone(tmp_path: Path) -> None:
     with pytest.raises(MuxMappingError, match="not defined"):
-        _scheduler(tmp_path).generate(qids=["0", "99"])
-
-
-def test_rounds_run_one_standalone_qubit_per_round_after_mux_rounds(
-    tmp_path: Path,
-) -> None:
-    schedule = _scheduler(tmp_path).generate_rounds_from_mux(
-        mux_ids=[4, 9], use_checkerboard=False, standalone_qids=["6", "1"]
-    )
-
-    assert [(round_.box_type, round_.parallel_qids) for round_ in schedule.rounds] == [
-        ("A", ["12", "0"]),
-        ("A", ["3", "17"]),
-        ("A", ["5"]),
-        ("A", ["2"]),
-        (BOX_STANDALONE, ["1"]),
-        (BOX_STANDALONE, ["6"]),
-    ]
-    assert [round_.round_index for round_ in schedule.rounds] == list(range(6))
+        _scheduler(tmp_path).generate_parallel_batch(["0", "99"], 4)
 
 
 @pytest.mark.parametrize("mode", ["local_index", "all"])
@@ -151,16 +125,15 @@ def test_targeted_mux_without_a_wiring_row_is_rejected(tmp_path: Path) -> None:
     scheduler = _scheduler(tmp_path, mapping)
 
     for generate in (
-        lambda: scheduler.generate(["1"]),
-        lambda: scheduler.generate(["0", "1"]),
-        lambda: scheduler.generate_rounds(["1"]),
+        lambda: scheduler.generate_parallel_batch(["1"], 4),
+        lambda: scheduler.generate_parallel_batch(["0", "1"], 4),
         lambda: scheduler.generate_simultaneous_spectroscopy_batches(["1"]),
-        lambda: scheduler.generate_from_mux([7]),
+        lambda: scheduler.generate_parallel_batch_from_mux([7], 4),
     ):
         with pytest.raises(MuxMappingError, match=r"MUXes \[7\].*no row in the wiring"):
             generate()
     # A wired selection of the same topology still schedules.
-    assert scheduler.generate(["0"]).stages[0].qids == ["0"]
+    assert scheduler.generate_parallel_batch(["0"], 4).stages[0].qids == ["0"]
 
 
 def test_legacy_mapping_keeps_skipping_unwired_muxes(tmp_path: Path) -> None:
@@ -169,7 +142,7 @@ def test_legacy_mapping_keeps_skipping_unwired_muxes(tmp_path: Path) -> None:
     path.write_text(yaml.safe_dump({"chip-x": [{"mux": 0, "ctrl": ["A-0"], "read_out": "A-8"}]}))
     scheduler = OneQubitScheduler(chip_id="chip-x", wiring_config_path=path)
 
-    schedule = scheduler.generate(["0", "9"])
+    schedule = scheduler.generate_parallel_batch(["0", "9"], 4)
 
     assert [qid for stage in schedule.stages for qid in stage.qids] == ["0"]
 
@@ -178,10 +151,9 @@ def test_accepted_qubit_aliases_are_scheduled_by_canonical_id(tmp_path: Path) ->
     """``Q17`` and ``Q06`` are accepted as 17 and 6, so they are scheduled, not lost."""
     scheduler = _scheduler(tmp_path)
 
-    schedule = scheduler.generate(["Q17", "Q06", "17"])
+    schedule = scheduler.generate_parallel_batch(["Q17", "Q06", "17"], 4)
 
     assert [stage.qids for stage in schedule.stages] == [["17"], ["6"]]
-    assert scheduler.generate_rounds(["Q06"]).rounds[0].parallel_qids == ["6"]
     batches = scheduler.generate_simultaneous_spectroscopy_batches(["Q17", "Q06"])
     assert [batch for step in batches.steps for batch in step.parallel_batches] == [
         ["17"],

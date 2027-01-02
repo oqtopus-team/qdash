@@ -48,9 +48,11 @@ describe("WorkflowExecutionHelpDialog", () => {
     const tab = screen.getByRole("tab", { name: "1Q execution modes" });
     expect(tab).toHaveAttribute("aria-selected", "true");
     expect(tab).toHaveFocus();
-    for (const mode of ["parallel_by_mux", "parallel_by_round", "sequential"]) {
+    for (const mode of ["parallel_by_mux", "parallel_by_round", "auto", "sequential", "manual"]) {
       expect(screen.getByText(mode)).toBeInTheDocument();
     }
+    expect(screen.getByText(/no qubit waits for a whole round/)).toBeInTheDocument();
+    expect(screen.getByText(/Only manual rounds wait for each other/)).toBeInTheDocument();
     expect(screen.getByRole("img")).toHaveAttribute(
       "src",
       "/images/execution-help/one-qubit-execution-modes-poster.png",

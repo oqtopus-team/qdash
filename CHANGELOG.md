@@ -56,9 +56,22 @@ untouched.
   folded into `one_qubit(batch=True)`. Two-qubit CR pair selection and orientation now run
   through the `TargetPlanner` plugin contract (`qubex-cr` in `qdash-qubex`, `identity` in core),
   with hardware exclusion and per-step `max_parallel_ops` caps (default 10) enforced by the
-  workflow `Scheduler` (`qdash.workflow.core`) over isolated Dask workers. `BringUp`,
-  `ConfigureAll`, `parallel_batch`, and `simultaneous_spectroscopy` continue to run as barrier
-  stages.
+  workflow `Scheduler` (`qdash.workflow.core`) over isolated Dask workers. `ConfigureAll`,
+  `parallel_batch`, and `simultaneous_spectroscopy` continue to run as barrier stages.
+- **MUX-level bring-up runs on the workflow scheduler**: `BringUp` with `parallel_by_mux`,
+  `parallel_by_round`, `sequential`, or `auto` now shares an Execution with the steps around it, and
+  each MUX goes on to its next task without waiting for the others. A MUX-level task still runs once
+  per MUX, on its representative, and reports the same skipped calls, metrics, and filter results.
+  Flows need no change, but these behaviors differ:
+  - A MUX-level task drives and updates only the qubits the step selected and that are still
+    running, as `parallel_batch` does. It used to drive and update every qubit of the MUX.
+  - `parallel_by_round` no longer waits for a whole round, and `sequential` measures one qubit at a
+    time even when a task sets `multiplex_qubits`, one MUX after another. In the other modes a task that sets
+    `multiplex_qubits` measures the qubits of a MUX that are ready for it together, in `OneQubit`
+    steps too.
+  - `OneQubit` steps with a MUX-level task also run on the scheduler, and both step types refuse
+    qubits outside every MUX before the run reserves hardware. Manual rounds that part a qubit
+    from the first qubit of its MUX are refused too, when the step has a MUX-level task.
 - **Flattened workflow package layout and narrowed public surface**:
   `qdash.workflow.service._internal` has been removed; its modules now live in
   `qdash.workflow.planning` (`pair_planning`), `qdash.workflow.execution` (`dask_cluster`,
@@ -107,6 +120,10 @@ untouched.
     tasks stay. Calibrate it again.
   - A parameter the database had no value for is removed from it again, and the backend parameter files
     get back what they held, such as a value set by hand.
+
+  The same applies to the values a batch had already stored when it was cancelled, lost its device,
+  or could not save the rest of its results, so a later run does not start from them. Cancelling a
+  run also stops it from starting further batches.
 
   The files are changed only when the backend's exporter can undo a write, and the task's error names
   one that could not be. A value someone else wrote there meanwhile stays, except

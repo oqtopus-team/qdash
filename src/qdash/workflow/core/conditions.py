@@ -23,6 +23,8 @@ from qdash.workflow.core.operation import measurement_problem
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
+    from qdash.workflow.core.operation import TaskRun
+
 __all__ = [
     "DELEGATED",
     "MISSING",
@@ -31,6 +33,7 @@ __all__ = [
     "GateDecision",
     "GateState",
     "PlannedFilter",
+    "delegated_result",
     "evaluate_gate",
     "normalize_metric_value",
 ]
@@ -43,6 +46,17 @@ MISSING = "missing"
 DELEGATED = "delegated"
 """Outcome of an op that ran on another target on this one's behalf (one resource the two
 share needs measuring once): no failure of the step here, but no result of the op either."""
+
+
+def delegated_result(op: TaskRun, status: str) -> bool:
+    """Whether ``op``, which ended as ``status``, reads as :data:`DELEGATED`: another op
+    measured it (``TaskRun.measured_by``), and the target goes on after it. One whose failure
+    stops its target reads as that failure."""
+    return op.measured_by is not None and (
+        status == "succeeded" or (status in ("failed", "ambiguous") and op.on_failure == "continue")
+    )
+
+
 _UNFINISHED = frozenset({"pending", "ready", "running"})
 _NO_RESULT = "no result for target"
 

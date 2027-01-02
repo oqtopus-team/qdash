@@ -5,8 +5,7 @@ every MUX in the chunk. A task whose ``batch_runner`` is a
 :class:`OneQubitBatchRunner` splits those qubits into measurement groups by their
 local MUX slot: group ``i`` holds the qubit at slot ``i`` of every MUX, so each
 group measures exactly one qubit per MUX and the qubits of one MUX are never
-measured together. This grouping belongs to these batch tasks only;
-``parallel_by_round`` orders single-qubit runs into checkerboard rounds instead.
+measured together. This grouping belongs to these batch tasks only.
 A group larger than the runner's ``max_targets_per_acquisition`` is split into
 several Qubex calls, which bounds the waveforms one call holds in memory.
 

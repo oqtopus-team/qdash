@@ -46,6 +46,7 @@ from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
 from qdash.repository.task_result_history import TaskGraphRow
 from qdash.workflow.backends import registry as backend_registry
 from qdash.workflow.execution import dask_cluster as dask_runner
+from qdash.workflow.execution.call_results import NOT_MUX_REPRESENTATIVE, call_results
 from qdash.workflow.execution.dask_executor import WorkerResources
 from qdash.workflow.execution.record.record import ExecutionRecord
 from qdash.workflow.execution.segment_runner import NOTE_RUNTIME_KEY, TARGET_PLAN_NOTE_KEY
@@ -55,6 +56,7 @@ from qdash.workflow.execution.task.context import TaskRunContext
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.service import run_identity, runs, spec_runner
 from qdash.workflow.service.barriers import ConfigureAll
+from qdash.workflow.service.barriers.bringup import processed_qids
 from qdash.workflow.service.calibration_session import CalibrationSession
 from qdash.workflow.service.results import (
     FilterResult,
@@ -80,6 +82,8 @@ from ..core.fakes import (
     Echo,
     FakeBackend,
     FakeTask,
+    MuxScan,
+    ReadsReadout,
     RefineFreq,
     store_unreadable,
 )
@@ -2578,3 +2582,113 @@ def test_a_run_whose_ops_all_ended_completes_whatever_failed(
     statuses = [lab.execution(eid).status for eid in lab.execution_ids()]
     assert statuses == ["completed"] * len(statuses)
     assert published.count("publish_chip_history") == len(statuses)
+
+
+MUX_SCAN: dict[str, Any] = {
+    "type": "BringUp",
+    "step_id": "bringup",
+    "tasks": [
+        {"name": "MuxScan", "call_id": "resonator"},
+        {"name": "ReadsReadout", "call_id": "qubit"},
+    ],
+}
+
+
+@pytest.fixture
+def scans(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    for task in (MuxScan, ReadsReadout):
+        monkeypatch.setitem(PARITY_TASKS, task.name, task)
+    yield
+    MuxScan.REJECTS = set()
+
+
+@pytest.mark.usefixtures("scans")
+@pytest.mark.parametrize(
+    "mode", [None, "auto", "parallel_by_mux", "parallel_by_round", "sequential"]
+)
+def test_a_scheduled_bring_up_shares_the_run_and_reports_as_a_hardware_one(
+    lab: Lab, mode: str | None
+) -> None:
+    bring_up = {**MUX_SCAN, "execution_mode": mode} if mode is not None else MUX_SCAN
+
+    run = run_pipeline(lab, mux_spec(bring_up, amplitude("after")))
+
+    [execution_id] = lab.execution_ids()
+    measured = [e[2] for e in lab.backend.events if e[:2] == ("run", "MuxScan")]
+    assert sorted(measured) == ["0", "2"]
+    result = run.results["steps"]["bringup"]
+    assert run.results["metadata"]["bringup"] is result
+    assert result.successful_qids() == QUBITS
+    by_qid = {qid: call_results(data.raw) for qid, data in result.qubits.items()}
+    assert {qid: calls[0].get("reason") for qid, calls in by_qid.items()} == {
+        "0": None, "1": NOT_MUX_REPRESENTATIVE, "2": None, "3": NOT_MUX_REPRESENTATIVE,
+    }  # fmt: skip
+    assert {calls[1]["status"] for calls in by_qid.values()} == {"success"}
+    assert processed_qids(result) == ["0", "2"]
+    rows = {(row.name, row.qid): row for row in lab.history.rows(execution_id)}
+    for qid in QUBITS:
+        # Each qubit's chain goes through its own share of the scan.
+        scan, after = rows["MuxScan", qid], rows["ReadsReadout", qid]
+        assert after.upstream_id == scan.task_id
+
+
+@pytest.mark.usefixtures("scans")
+@pytest.mark.parametrize(
+    ("call", "kept"), [(None, ["0", "1", "2"]), ("resonator", ["0", "2"])], ids=["step", "call"]
+)
+@pytest.mark.parametrize("barrier", [(), ({"type": "Barrier"},)], ids=["same", "later-segment"])
+def test_a_status_filter_reads_a_scheduled_bring_up_as_a_hardware_one(
+    lab: Lab, barrier: tuple[dict[str, Any], ...], call: str | None, kept: list[str]
+) -> None:
+    """The fit of qubit 3 fails; the scan alone has a result of its own on 0 and 2."""
+    MuxScan.REJECTS = {"3"}
+    status = {"type": "FilterByStatus", "step": "bringup", "call_id": call}
+
+    results = run_pipeline(lab, mux_spec(MUX_SCAN, *barrier, status, amplitude("after"))).results
+
+    assert results["steps"]["bringup"].failed_qids() == ["3"]
+    assert results["candidate_qids"] == kept
+    assert results["steps"]["after"].all_qids() == kept
+
+
+@pytest.mark.usefixtures("scans")
+@pytest.mark.parametrize("filtered", [False, True], ids=["first", "after-a-filter"])
+def test_rounds_that_part_a_mux_from_its_representative_stop_the_run_before_it_reserves(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, *, filtered: bool
+) -> None:
+    monkeypatch.setattr(spec_runner, "is_mux_task", lambda name, _backend: name == MuxScan.name)
+    runtime = lab.runtime()
+    scan = {"step_id": "scan", "tasks": MUX_SCAN["tasks"], "rounds": [["0", "2"], ["1", "3"]]}
+    before = (amplitude("before"), {"type": "FilterByStatus"}) if filtered else ()
+    raw = {
+        "spec_version": 4,
+        "targets": {"qids": QUBITS},
+        "steps": [*before, {"type": "OneQubit", **scan}],
+    }
+
+    with pytest.raises(ValueError, match=r"'scan' runs \['1'\] in another round than their"):
+        run_pipeline(lab, raw, runtime=runtime)
+
+    assert lab.execution_ids() == [] and lab.backend.events == []
+    assert lab.lock.try_lock_calls == []
+
+
+@pytest.mark.usefixtures("scans")
+@pytest.mark.parametrize("kind", ["BringUp", "OneQubit"])
+def test_a_mux_level_step_on_a_standalone_qubit_is_refused_before_anything_runs(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, kind: str
+) -> None:
+    # The lab's tasks are in no plugin, where preflight looks their MUX level up.
+    monkeypatch.setattr(spec_runner, "is_mux_task", lambda name, _backend: name == MuxScan.name)
+    runtime = CalibrationRuntime(
+        settings_of(),
+        repositories=lab.repositories(),
+        mux_mapping=MuxMapping.from_groups({0: ["0", "1"]}, known_qids=QUBITS),
+    )
+    raw = {**mux_spec({**MUX_SCAN, "type": kind}), "targets": {"qids": QUBITS}}
+
+    with pytest.raises(ValueError, match=r"cannot target standalone qubits \['2', '3'\]"):
+        run_pipeline(lab, raw, runtime=runtime)
+
+    assert lab.execution_ids() == [] and lab.backend.events == []
+    assert lab.lock.locked is False

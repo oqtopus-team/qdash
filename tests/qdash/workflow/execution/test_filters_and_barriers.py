@@ -540,24 +540,28 @@ def test_ops_that_only_failed_let_the_hardware_step_and_its_filter_go_on(lab: La
 
 
 @pytest.mark.parametrize(
-    ("status", "handed"),
+    ("status", "delegated", "handed"),
     [
-        ("succeeded", "succeeded"),
-        ("failed", "failed"),
-        ("skipped", "failed"),
-        ("ambiguous", "failed"),
-        ("pending", None),
-        ("ready", None),
-        ("running", None),
+        ("succeeded", False, "succeeded"),
+        ("succeeded", True, "delegated"),
+        ("failed", False, "failed"),
+        ("failed", True, "delegated"),
+        ("skipped", False, "failed"),
+        ("ambiguous", False, "failed"),
+        ("pending", False, None),
+        ("ready", False, None),
+        ("running", False, None),
     ],
 )
 def test_only_an_op_that_ended_has_an_outcome_for_a_later_segment(
-    lab: Lab, status: str, handed: str | None
+    lab: Lab, status: str, delegated: bool, handed: str | None
 ) -> None:
     first = only(lab.run(FREQ_STEP))
     assert first.summary is not None
     [ended] = [op for op in first.summary.op_results if op.site == "0"]
-    summary = replace(first.summary, op_results=(replace(ended, status=status),))
+    summary = replace(
+        first.summary, op_results=(replace(ended, status=status, delegated=delegated),)
+    )
     builder = PlanBuilder("later")
     builder.add_filter(
         "passed", kind="status", source_step="freq", source_calls=("Drops",), targets=("0",)

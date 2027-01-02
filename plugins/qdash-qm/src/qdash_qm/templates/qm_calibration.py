@@ -92,9 +92,10 @@ def qm_calibration(
         qids: Qubit IDs to calibrate when mux_ids is not set
         execution_mode: How the one-qubit targets run (default: "sequential", one qubit at a
             time, which matches the one-program-at-a-time cluster lock):
-            - "sequential": one MUX and one qubit at a time
-            - "parallel_by_mux": MUXes run in parallel; their programs queue on the lock
-            - "parallel_by_round": rounds of qubits from different MUXes; same queueing
+            - "sequential": one qubit at a time
+            - "parallel_by_mux" and "parallel_by_round": the workflow scheduler runs
+              each qubit as soon as its data and the hardware it needs are free
+              (their programs queue on the lock)
         tasks: Task calls to run, e.g. [TaskCall(name="CheckT1")]; flow runs pass
             [{"name": "CheckT1"}]. Default: QM_CALIBRATION_TASKS.
         backend_name: Backend to use (default: "qm")

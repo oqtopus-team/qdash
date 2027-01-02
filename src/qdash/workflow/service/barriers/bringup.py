@@ -1,11 +1,10 @@
-"""Bring-up calibration steps.
+"""The ``BringUp`` step in a hardware mode, a barrier of the run.
 
-This module defines steps for initial qubit characterization:
-- BringUp: Resonator and qubit spectroscopy for frequency estimation
-
-Tasks include:
-- MUX-level tasks: Executed once per MUX for representative qubit (local slot 0)
-- Qubit-level tasks: Executed for each qubit individually
+As for ``OneQubit`` (:mod:`qdash.workflow.service.barriers.one_qubit`), only the two hardware
+modes, ``parallel_batch`` and ``simultaneous_spectroscopy``, get a runtime step: the scheduler
+plans and runs a bring-up in any other mode straight from the spec, MUX-level tasks included.
+What both share is here too: the step's metrics, and the checks and counts of a bring-up's
+MUX-level tasks, which run once per MUX on its representative (local slot 0).
 """
 
 from __future__ import annotations
@@ -16,21 +15,18 @@ from typing import TYPE_CHECKING, Any
 from prefect import get_run_logger
 from typing_extensions import override
 
-from qdash.datamodel.calibration_spec import BRINGUP_TASKS
+from qdash.datamodel.calibration_spec import BRINGUP_TASKS, HARDWARE_BATCH_MODES
 from qdash.datamodel.one_qubit_execution_mode import (
-    BringUpExecutionMode,
-    scheduled_one_qubit_mode,
+    OneQubitExecutionMode,
     validate_max_parallel_workers,
-    validate_one_qubit_execution_mode,
 )
-from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
+from qdash.datamodel.task_call import TaskCall, normalize_calls
 from qdash.workflow.execution.barriers import one_qubit_strategy
 from qdash.workflow.execution.barriers.mux_execution import (
     check_parallel_batch_plan,
     check_parallel_batch_targets,
     check_simultaneous_spectroscopy_plan,
 )
-from qdash.workflow.execution.barriers.parallel_tasks import run_qubit_calibrations_parallel
 from qdash.workflow.execution.call_results import (
     NOT_MUX_REPRESENTATIVE,
     call_results,
@@ -44,9 +40,13 @@ from qdash.workflow.service.results import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.calibration_spec import CalibrationSpecTargets
     from qdash.workflow.execution.barriers.step_runtime import StepRuntime
     from qdash.workflow.service.barriers.context import StepContext
+    from qdash.workflow.service.results import OneQubitResult
 
 
 def bringup_metrics(raw: dict[str, Any]) -> dict[str, float]:
@@ -61,9 +61,35 @@ def bringup_metrics(raw: dict[str, Any]) -> dict[str, float]:
     return metrics
 
 
+def processed_qids(result: OneQubitResult) -> list[str]:
+    """The qubits of a bring-up that succeeded and ran every call themselves: one that left a
+    MUX-level call to its MUX's representative is not a processed MUX."""
+    return [
+        qid
+        for qid, data in result.qubits.items()
+        if data.status == "success"
+        and not any(call.get("reason") == NOT_MUX_REPRESENTATIVE for call in call_results(data.raw))
+    ]
+
+
+def refuse_standalone_qubits(mux_mapping: MuxMapping, qids: Sequence[str], *, step: str) -> None:
+    """Refuse qubits in no MUX for a step that runs MUX-level tasks.
+
+    Raises:
+        ValueError: Some of ``qids`` are standalone.
+    """
+    _, standalone_qids = mux_mapping.partition_qids(list(qids))
+    if standalone_qids:
+        msg = (
+            f"[{step}] MUX-level bring-up cannot target standalone qubits {standalone_qids}; "
+            "target MUXes or multiplexed qubits only"
+        )
+        raise ValueError(msg)
+
+
 @dataclass
 class BringUp(CalibrationStep):
-    """Bring-up calibration step for initial qubit characterization.
+    """Bring-up calibration step for initial qubit characterization, in batches of qubits.
 
     Executes BRINGUP_TASKS:
     - CheckResonatorSpectroscopy (MUX-level): Estimates readout_frequency
@@ -79,12 +105,7 @@ class BringUp(CalibrationStep):
     MUX-level tasks run once per MUX for the representative qubit (local slot 0).
     Qubit-level tasks run for each qubit individually.
 
-    A bring-up with a MUX-level task, in any execution mode, and one in a hardware mode
-    (``parallel_batch``, ``simultaneous_spectroscopy``) run on the step runtime
-    (:meth:`execute`) as barriers; the scheduler runs any other bring-up itself.
-
-    ``execution_mode`` applies to MUX targets and defaults to ``parallel_by_mux``;
-    explicit qubit targets run directly in parallel. The modes are described in
+    ``execution_mode``, one of the hardware modes, is required. The modes are described in
     :mod:`qdash.datamodel.one_qubit_execution_mode`.
 
     ``continue_on_failure`` keeps a qubit's later calls running after one of its
@@ -97,12 +118,13 @@ class BringUp(CalibrationStep):
     ``execution_mode="parallel_batch"`` needs MUX targets and calls whose tasks
     all provide a ``batch_runner``; the run rejects any other plan before it
     starts, and also targets that keep members of a MUX but exclude its
-    representative while the plan has a MUX-level call. MUXes that share a box run in one worker process, and each call runs
-    once per chunk: a MUX-level task (such as ``CheckResonatorSpectroscopy``)
-    over the chunk's MUX representatives, a qubit-level task (such as
-    ``CheckQubitSpectroscopy``) over the running qubits of every MUX. ``max_parallel_workers`` caps the worker processes of such
-    a step; ``None`` uses the server's ``QDASH_MAX_PARALLEL_WORKERS``, which also
-    caps a larger value. Other modes reject ``max_parallel_workers``.
+    representative while the plan has a MUX-level call. MUXes that share a box run
+    in one worker process, and each call runs once per chunk: a MUX-level task (such
+    as ``CheckResonatorSpectroscopy``) over the chunk's MUX representatives, a
+    qubit-level task (such as ``CheckQubitSpectroscopy``) over the running qubits of
+    every MUX. ``max_parallel_workers`` caps the worker processes of such a step;
+    ``None`` uses the server's ``QDASH_MAX_PARALLEL_WORKERS``, which also caps a
+    larger value. ``simultaneous_spectroscopy`` rejects ``max_parallel_workers``.
 
     Provides: bringup
 
@@ -113,27 +135,28 @@ class BringUp(CalibrationStep):
     - qubit_frequency (GHz): Refined f01 transition frequency from adaptive Chevron
 
     Example:
-        # Basic usage
-        BringUp()
-
-        # With custom tasks
-        BringUp(tasks=[
-            TaskCall(name="CheckResonatorSpectroscopy"),
-            TaskCall(name="CheckQubitSpectroscopy"),
-        ])
+        BringUp(
+            tasks=[
+                TaskCall(name="CheckResonatorSpectroscopy"),
+                TaskCall(name="CheckQubitSpectroscopy"),
+            ],
+            execution_mode="parallel_batch",
+        )
     """
 
-    execution_mode: BringUpExecutionMode = "parallel_by_mux"
+    execution_mode: OneQubitExecutionMode
     tasks: list[TaskCall] = field(default_factory=lambda: list(BRINGUP_TASKS))
     resonator_assignment_order: list[int] | None = None
     continue_on_failure: bool = False
     max_parallel_workers: int | None = None
 
     def __post_init__(self) -> None:
-        # "auto" is the scheduler's choice, which this runtime makes as parallel_by_mux.
-        self.execution_mode = validate_one_qubit_execution_mode(
-            scheduled_one_qubit_mode(self.execution_mode, default="parallel_by_mux")
-        )
+        if self.execution_mode not in HARDWARE_BATCH_MODES:
+            msg = (
+                f"{self.name}: a BringUp step with execution_mode={self.execution_mode!r} "
+                "runs on the scheduler, not as a barrier"
+            )
+            raise ValueError(msg)
         self.max_parallel_workers = validate_max_parallel_workers(
             self.execution_mode, self.max_parallel_workers, step=self.name
         )
@@ -175,19 +198,20 @@ class BringUp(CalibrationStep):
         """
         if self.execution_mode == "parallel_batch":
             check_parallel_batch_plan(session, self.step_calls(session))
-        elif self.execution_mode == "simultaneous_spectroscopy":
+        else:
             check_simultaneous_spectroscopy_plan(session, self.step_calls(session))
 
     @override
     def preflight_targets(
         self, session: StepRuntime, targets: CalibrationSpecTargets, qids: list[str]
     ) -> None:
-        """Reject ``parallel_batch`` targets it cannot run, before ConfigureAll.
+        """Reject targets the mode cannot run, before ConfigureAll: qubits in no MUX.
 
         ``parallel_batch`` needs MUX targets, and a MUX whose members stay
         selected needs its representative, which runs the MUX-level calls.
         """
         if self.execution_mode != "parallel_batch":
+            refuse_standalone_qubits(session.mux_mapping, qids, step=self.name)
             return
         self._require_mux_targets(targets)
         check_parallel_batch_targets(session, self.step_calls(session), qids, step=self.name)
@@ -206,11 +230,7 @@ class BringUp(CalibrationStep):
         targets: CalibrationSpecTargets,
         ctx: StepContext,
     ) -> StepContext:
-        """Execute MUX-level bring-up calibration.
-
-        Note: MUX tasks are automatically skipped for non-representative qubits
-        by the scheduling infrastructure.
-        """
+        """Run the step on the run's targets, a MUX-level call once per MUX."""
         logger = get_run_logger()
         plan = self.step_calls(session)
 
@@ -230,55 +250,27 @@ class BringUp(CalibrationStep):
                 plan=plan,
                 max_parallel_workers=self.max_parallel_workers,
             )
-            strategy = one_qubit_strategy.get_one_qubit_strategy(self.execution_mode)
-            raw_results = strategy.execute(session, config)
         else:
             qids = targets.qids or targets.pair_qids()
-            _, standalone_qids = session.mux_mapping.partition_qids(qids)
-            if standalone_qids:
-                # Bring-up runs MUX-level tasks; a standalone qubit has no MUX.
-                msg = (
-                    f"[{self.name}] MUX-level bring-up cannot target standalone qubits "
-                    f"{standalone_qids}; target MUXes or multiplexed qubits only"
-                )
-                raise ValueError(msg)
-            raw_results = self._execute_direct(session, qids, plan)
+            refuse_standalone_qubits(session.mux_mapping, qids, step=self.name)
+            mux_ids, _ = session.mux_mapping.partition_qids(qids)
+            config = one_qubit_strategy.OneQubitConfig(
+                mux_ids=mux_ids, exclude_qids=[], qids=qids, plan=plan
+            )
+        raw_results = one_qubit_strategy.get_one_qubit_strategy(self.execution_mode).execute(
+            session, config
+        )
 
         result = build_one_qubit_result(raw_results, self.resolved_step_id, bringup_metrics)
         ctx.metadata["bringup"] = result
         ctx.record_step_result(self.resolved_step_id, result)
 
-        # A qubit that skipped a MUX task (not the MUX representative) is not a
-        # processed MUX.
-        executed_count = sum(
-            1
-            for data in result.qubits.values()
-            if data.status == "success"
-            and not any(
-                call.get("reason") == NOT_MUX_REPRESENTATIVE for call in call_results(data.raw)
-            )
-        )
         total_muxes = len(targets.mux_ids or [])
 
         logger.info(
             "[%s] Completed. %s MUX(es) processed%s",
             self.name,
-            executed_count,
+            len(processed_qids(result)),
             f" (out of {total_muxes} MUXes)" if total_muxes else "",
         )
         return ctx
-
-    def _execute_direct(
-        self,
-        session: StepRuntime,
-        qids: list[str],
-        plan: StepCalls | None = None,
-    ) -> dict[str, Any]:
-        """Direct execution of explicit qubits using multiprocess parallelism."""
-        results = run_qubit_calibrations_parallel(
-            qids=qids,
-            plan=plan or self.step_calls(session),
-            worker=session.worker_spec(),
-            open_session=session.worker_session_opener,
-        )
-        return {"direct": results}

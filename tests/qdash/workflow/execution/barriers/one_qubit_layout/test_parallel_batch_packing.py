@@ -3,7 +3,7 @@
 On QuEL-3, channels name ``<box ID>:<port>``: MUXes on different ports of one
 box may share a stage, but they must share a worker process too, so no box is
 driven by two processes. Channels without a port (QuEL-1 ``Q73A-1``) keep the
-module-level waves of ``parallel_by_mux``.
+module-level waves.
 """
 
 from __future__ import annotations
@@ -260,10 +260,7 @@ def test_quel1_wiring_keeps_module_level_stages(tmp_path: Path) -> None:
     ]
 
     _, by_port = _chunk_muxes(tmp_path, wiring, [0, 1, 2], 16)
-    by_module = [
-        sorted(stage.mux_ids)
-        for stage in _scheduler(tmp_path, wiring).generate_from_mux([0, 1, 2]).stages
-    ]
+    by_module = partition_muxes_by_module_conflict([0, 1, 2], build_mux_module_map(wiring))
 
     assert [sorted(mux for chunk in stage for mux in chunk) for stage in by_port] == by_module
     assert all(len(stage) == len(by_module[index]) for index, stage in enumerate(by_port))

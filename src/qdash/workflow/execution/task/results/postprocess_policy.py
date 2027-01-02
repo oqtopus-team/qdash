@@ -432,6 +432,7 @@ class PostprocessApplier:
         members: Collection[str] | None = None,
         *,
         representative_error: Exception | None = None,
+        member_results: dict[str, TaskExecutionResult] | None = None,
     ) -> None:
         """Fan a MUX-level result out from representative ``qid`` to its MUX members.
 
@@ -440,7 +441,8 @@ class PostprocessApplier:
         Each member goes through :meth:`apply` like the representative, so it is
         judged on its own R², saves its artifacts, and reaches the result saver.
         ``members`` limits the fan-out to those MUX members; ``None`` fans out to
-        every member. A run that does not fan out (see :func:`fans_out`) does nothing.
+        every member. ``member_results`` receives each member's own result. A run that
+        does not fan out (see :func:`fans_out`) does nothing.
 
         A fan-out error wins over the representative's own rejection
         (``representative_error``), which stays visible on it as a note.
@@ -458,6 +460,7 @@ class PostprocessApplier:
                 qid,
                 apply=self.apply,
                 members=members,
+                results=member_results,
             )
         except Exception as distribution_error:
             if representative_error is not None:

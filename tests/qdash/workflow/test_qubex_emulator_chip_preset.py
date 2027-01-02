@@ -259,8 +259,8 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
     """The emulator template's MUX targets go through the scheduler the hardware templates use.
 
     The emulator preset wires each MUX to its own QuEL-1 A box, so the box-aware scheduler puts
-    every selected MUX in one Box A stage as its own parallel group, with the MUX's qubits in
-    order inside the group, exactly as it would for a hardware chip with that wiring.
+    every selected MUX in one Box A stage as its own group, with the MUX's qubits in order
+    inside the group, exactly as it would for a hardware chip with that wiring.
     """
     from qdash.workflow.execution.barriers.one_qubit_layout import OneQubitScheduler
     from qdash.workflow.service.spec_conversion import resolve_target_qids
@@ -280,8 +280,11 @@ def test_the_template_runs_through_the_hardware_box_scheduler(
     # The schedule the hardware scheduler derives from the generated wiring.
     schedule = OneQubitScheduler(
         chip_id=CHIP_ID, wiring_config_path=str(get_qubex_paths().wiring_yaml(CHIP_ID))
-    ).generate_from_mux(mux_ids=targets.mux_ids, exclude_qids=targets.exclude_qids)
+    ).generate_parallel_batch_from_mux(
+        targets.mux_ids, max_workers=1, exclude_qids=targets.exclude_qids
+    )
     [stage] = schedule.stages
     assert stage.box_type == "A"
-    assert stage.mux_ids == set(expected_muxes)
-    assert stage.parallel_groups == expected_groups
+    [chunk] = stage.chunks
+    assert chunk.mux_ids == expected_muxes
+    assert chunk.parallel_groups == expected_groups

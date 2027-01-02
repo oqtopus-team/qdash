@@ -16,6 +16,7 @@ task's outputs are stored on the coupling, whatever ``qid_role`` they declare.
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
 
@@ -38,7 +39,7 @@ from qdash.workflow.core.plan import (
 from qdash.workflow.planning.wiring import load_wiring
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping, Sequence
+    from collections.abc import Iterable, Sequence
 
     from qdash.plugin_sdk import BaseBackend
     from qdash.workflow.core.conditions import ConditionKind
@@ -148,6 +149,8 @@ _BATCH_KINDS: Final[dict[str, Literal["one_qubit", "two_qubit"]]] = {
 }
 _STEP_BATCH_HINT: Final = "batch:"
 """Batch hint prefix that keeps a batching step's ops in batches of their own step."""
+_MULTIPLEX_QUBITS: Final = "multiplex_qubits"
+"""Run parameter of a task that measures several qubits of one MUX together."""
 
 
 def task_batch_spec(task_cls: type[BaseTask]) -> BatchSpec | None:
@@ -175,8 +178,8 @@ def task_spec_from_base_task(
 ) -> TaskSpec:
     """The :class:`TaskSpec` a plugin task declares.
 
-    Only qubit and coupling tasks are supported; a MUX-level task (one run fanned out to its
-    MUX) raises, because the scheduler does not fan results out yet.
+    Only qubit and coupling tasks are supported. A MUX-level task (one run on the MUX's
+    representative, whose results are fanned out to its other qubits) is ``once_per_group``.
 
     A task without a batch runner is marked not fusable, so the engine never puts two of its
     targets in one hardware call. A task with one batches at most its runner's
@@ -188,17 +191,12 @@ def task_spec_from_base_task(
     :func:`output_refs`).
 
     Raises:
-        ValueError: The task is not a qubit or coupling task, is MUX-level, two of its
-            outputs publish the same calibration parameter name, or its batch runner cannot
-            be read.
+        ValueError: The task is not a qubit or coupling task, two of its outputs publish the
+            same calibration parameter name, or its batch runner cannot be read.
     """
     if task_cls.task_type not in (TaskTypes.QUBIT, TaskTypes.COUPLING):
         raise ValueError(
             f"{task_cls.name}: the scheduler runs qubit and coupling tasks, not {task_cls.task_type!r}"
-        )
-    if task_cls.is_mux_level:
-        raise ValueError(
-            f"{task_cls.name}: MUX-level fan-out is not supported by the scheduler yet"
         )
     check_publish_collisions(
         task_cls.name, {name: published_names(task_cls, name) for name in task_cls.output_spec}
@@ -235,6 +233,7 @@ def task_spec_from_base_task(
         max_batch_size=bound,
         disjoint_resources=batch is not None and batch.disjoint_resources,
         batch_mode=None if batch is None else batch.mode,
+        once_per_group=task_cls.is_mux_level,
     )
 
 
@@ -314,6 +313,11 @@ class StepPlanInput:
     overrides); ``None`` batches a call only when the backend batches its runner's mode
     unasked (``BatchCapability.auto_batch_modes``), both bounds exceed one, and it overrides
     no input. A batching step's ops share calls only with their own step's.
+
+    A call that sets its task's ``multiplex_qubits`` run parameter to true asks for the
+    qubits of a MUX together, so it also batches with ``batch`` unset, MUX by MUX, when
+    ``representatives`` name the MUXes. With the parameter off such a task measures a batch
+    one qubit after another, which gains nothing, so it never batches.
     """
 
     step_id: str
@@ -327,6 +331,11 @@ class StepPlanInput:
     priorities: Mapping[str, int] | None = None
     batch_hints: Mapping[str, str] | None = None
     batch: bool | None = None
+    representatives: Mapping[str, str] | None = None
+    """Each target's MUX representative (its own, for a representative). A step with a
+    MUX-level task needs one for every target: such a call runs on the representative, for the
+    step's other targets of its MUX (see
+    :meth:`~qdash.workflow.core.plan.PlanBuilder.add_sites`)."""
 
 
 @dataclass(frozen=True)
@@ -399,6 +408,13 @@ def _step_specs(
             raise ValueError(f"task {call.name!r} is not registered")
         if task_cls.task_type != expected:
             raise ValueError(f"{call.name} is a {task_cls.task_type} task, targets are {kind}s")
+        if task_cls.is_mux_level:
+            standalone = [t for t in step.targets if t not in (step.representatives or {})]
+            if standalone:
+                raise ValueError(
+                    f"step {step.step_id!r}: MUX-level {call.name} cannot run on {standalone}, "
+                    "which are in no MUX of the chip topology"
+                )
         specs[call.name] = task_spec_from_base_task(
             task_cls, mode=_mode(backend, call.name), batch_capability=capability
         )
@@ -409,7 +425,11 @@ def _step_specs(
             # An explicit fusable=False of the call always holds.
             replace(
                 call,
-                fusable=call.fusable and _auto_batches(specs[call.name], call, capability, kind),
+                fusable=call.fusable
+                and (
+                    _multiplexes(step, call)
+                    or _auto_batches(specs[call.name], call, capability, kind)
+                ),
             )
             for call in plan_calls
         ]
@@ -424,7 +444,38 @@ def _step_specs(
                     f"step {step.step_id!r}: batch=true, but call {call.resolved_call_id!r} "
                     "overrides inputs, which run per target"
                 )
+    plan_calls = [
+        replace(call, fusable=False)
+        if _MULTIPLEX_QUBITS in task_registry[call.name].run_spec
+        and not _requests_multiplexing(call)
+        else call
+        for call in plan_calls
+    ]
     return plan_calls, specs
+
+
+def _requests_multiplexing(call: TaskCall) -> bool:
+    """Whether the call's own run settings set ``multiplex_qubits`` to true."""
+    entry = (call.run or {}).get(_MULTIPLEX_QUBITS)
+    return (entry.get("value") if isinstance(entry, Mapping) else entry) is True
+
+
+def _multiplexes(step: StepPlanInput, call: TaskCall) -> bool:
+    """Whether ``call`` measures the qubits of each of ``step``'s MUXes together unasked."""
+    return bool(step.representatives) and not bool(call.input) and _requests_multiplexing(call)
+
+
+def _by_mux_hints(step: StepPlanInput, calls: Sequence[TaskCall]) -> dict[str, str]:
+    """``step``'s batch hints, narrowed to one MUX each when it batches only because a call
+    multiplexes the qubits of a MUX."""
+    hints: dict[str, str] = dict(step.batch_hints or {})
+    if step.batch is not None or not any(_multiplexes(step, call) for call in calls):
+        return hints
+    for target, representative in (step.representatives or {}).items():
+        if target in step.targets:
+            mux = f"mux:{representative}"
+            hints[target] = f"{mux}/{hints[target]}" if target in hints else mux
+    return hints
 
 
 def _auto_batches(
@@ -468,8 +519,9 @@ def plan_from_steps(
 
     Raises:
         ValueError: Two steps share a ``step_id``, a target does not match its step's
-            ``is_two_qubit``, a target repeats within a step, a task is not registered, or
-            a task's type does not match its step's targets.
+            ``is_two_qubit``, a target repeats within a step, a task is not registered, a
+            task's type does not match its step's targets, or a MUX-level task has a target
+            without a representative or in another round than its representative.
     """
     step_ids = [step.step_id for step in steps]
     repeated = sorted({step_id for step_id in step_ids if step_ids.count(step_id) > 1})
@@ -519,18 +571,28 @@ def plan_from_steps(
             # One hint keeps the step's batches its own; a planner's own hint (a slot, say)
             # narrows it to that group, so both hold: groups never mix, each one batches.
             native = f"{_STEP_BATCH_HINT}{step.step_id}"
-            given = dict(hints or {})
+            given = _by_mux_hints(step, calls)
             hints = {
                 target: f"{native}/{given[target]}" if target in given else native
                 for target in step.targets
             }
         if step.rounds is None:
             builder.add_sites(
-                step.step_id, step.targets, calls, priorities=ranks, batch_hints=hints
+                step.step_id,
+                step.targets,
+                calls,
+                priorities=ranks,
+                batch_hints=hints,
+                representatives=step.representatives,
             )
         else:
             builder.add_rounds(
-                step.step_id, step.rounds, calls, priorities=ranks, batch_hints=hints
+                step.step_id,
+                step.rounds,
+                calls,
+                priorities=ranks,
+                batch_hints=hints,
+                representatives=step.representatives,
             )
         settled, explicit = None, False
         pending = _barrier("stop" if step.barrier_after else None, isolated)

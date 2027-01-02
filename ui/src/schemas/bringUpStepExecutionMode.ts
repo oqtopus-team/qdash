@@ -7,7 +7,7 @@
  */
 
 /**
- * How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_mux). Bring-up has no manual rounds.
+ * How the targets run. parallel_by_mux (default), parallel_by_round, and auto: the workflow scheduler runs each target as soon as its data and the hardware it needs are free, MUXes in parallel. sequential: one qubit at a time. In all four a MUX-level task runs once per MUX, for every selected qubit of it. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
  */
 export type BringUpStepExecutionMode = typeof BringUpStepExecutionMode[keyof typeof BringUpStepExecutionMode];
 

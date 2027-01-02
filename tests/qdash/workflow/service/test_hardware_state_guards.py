@@ -10,7 +10,7 @@ import pytest
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
 from qdash.workflow.execution import dask_cluster as dask_runner
 from qdash.workflow.execution.barriers import parallel_tasks
-from qdash.workflow.execution.barriers.call_runner import run_target_calls
+from qdash.workflow.execution.barriers.call_runner import run_batch_calls
 from qdash.workflow.execution.task.errors import aborts_batch_retry, is_run_ending
 
 if TYPE_CHECKING:
@@ -85,11 +85,11 @@ class _AbortingSession:
         self.error = error
         self.calls: list[str] = []
 
-    def execute_task(self, task_name: str, qid: str, **_kwargs: Any) -> dict[str, Any]:
+    def execute_task_batch(self, task_name: str, qids: list[str], **_kwargs: Any) -> dict[str, Any]:
         self.calls.append(task_name)
         if task_name == "breaks":
             raise self.error
-        return {"task_id": f"{task_name}-{qid}"}
+        return {qid: {"task_id": f"{task_name}-{qid}", "status": "success"} for qid in qids}
 
 
 @pytest.mark.parametrize(
@@ -97,32 +97,31 @@ class _AbortingSession:
     [HardwareStateUnknown("unknown"), ExceptionGroup("g", [HardwareStateUnknown("unknown")])],
     ids=["plain", "group"],
 )
-def test_a_single_target_call_raises_a_hardware_state_error_even_when_best_effort(
+def test_a_batch_call_raises_a_hardware_state_error_even_when_best_effort(
     error: Exception,
 ) -> None:
     session = _AbortingSession(error)
     logger = RecordingLogger()
 
     with pytest.raises(type(error)):
-        run_target_calls(
-            cast("CalibrationRuntime", session), "0", _plan("first", "breaks", "last"), logger
+        run_batch_calls(
+            cast("CalibrationRuntime", session), ["0"], _plan("first", "breaks", "last"), logger
         )
 
     assert session.calls == ["first", "breaks"]
-    assert any("hardware state unknown" in message for message in logger.messages)
 
 
-def test_an_ordinary_single_target_failure_is_still_recorded() -> None:
+def test_an_ordinary_batch_failure_is_still_recorded() -> None:
     session = _AbortingSession(ValueError("fit failed"))
 
-    result = run_target_calls(
+    result = run_batch_calls(
         cast("CalibrationRuntime", session),
-        "0",
+        ["0"],
         _plan("first", "breaks", "last"),
         RecordingLogger(),
     )
 
-    assert [call["status"] for call in result["calls"]] == ["success", "failed", "success"]
+    assert [call["status"] for call in result["0"]["calls"]] == ["success", "failed", "success"]
 
 
 class _RaisingFuture:
@@ -203,9 +202,8 @@ def test_the_execution_fence_refuses_a_second_start(tmp_path: Path) -> None:
     parallel_tasks._claim_execution_fence(None)
 
 
-@pytest.mark.parametrize("task_name", ["calibrate_mux_chunk", "calibrate_mux_qubits"])
 def test_a_replayed_hardware_task_fails_before_touching_the_hardware(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, task_name: str
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     sessions: list[list[str]] = []
 
@@ -216,10 +214,8 @@ def test_a_replayed_hardware_task_fails_before_touching_the_hardware(
         return {}
 
     monkeypatch.setattr(parallel_tasks, "_run_in_task_session", run_in_session)
-    task = getattr(parallel_tasks, task_name)
-    args: dict[str, Any] = (
-        {"mux_groups": [["0", "1"]]} if task_name == "calibrate_mux_chunk" else {"qids": ["0", "1"]}
-    )
+    task: Any = parallel_tasks.calibrate_mux_chunk
+    args: dict[str, Any] = {"mux_groups": [["0", "1"]]}
     fence = str(tmp_path / "task-0")
 
     task(**args, plan=_plan("a"), worker=None, open_session=None, fence_path=fence)

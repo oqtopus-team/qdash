@@ -18,7 +18,7 @@ from qdash.plugin_sdk import RunResult
 from qdash.repository import FilesystemCalibDataSaver
 from qdash.workflow.backends.adapters import run_before_task_hook
 from qdash.workflow.execution.progress import capture_task_progress
-from qdash.workflow.execution.task.batch import execute_batch
+from qdash.workflow.execution.task.batch import execute_batch, prepare_batch_mux_participants
 from qdash.workflow.execution.task.completion import TargetCompleter
 from qdash.workflow.execution.task.errors import raise_unless_active
 from qdash.workflow.execution.task.events import TaskEventEmitter
@@ -202,6 +202,10 @@ class TaskRunner:
         backend: "BaseBackend",
         qid: str,
         execution_record: "ExecutionRecord | None" = None,
+        *,
+        members: "Sequence[str] | None" = None,
+        member_results: dict[str, TaskExecutionResult] | None = None,
+        target_results: dict[str, TaskExecutionResult] | None = None,
     ) -> tuple["ExecutionRecord | None", TaskExecutionResult]:
         """Execute a task with full lifecycle management.
 
@@ -209,12 +213,19 @@ class TaskRunner:
         is None, history recording, execution updates, result saves, and MUX
         distribution are skipped (useful for testing).
 
+        A MUX-level task fans its result out to ``members`` of the qid's MUX (to every
+        member when ``None``) and, when they are given, is told to drive no other qubit,
+        as a batch run is. ``member_results`` receives each one's own result, and
+        ``target_results`` the qid's, also when this raises.
+
         Returns the updated execution record and the task execution result.
         """
         attempt = self._begin(task, backend, [qid], execution_record)
         # A single run ends its qid even when starting it failed.
         attempt.started_qids.append(qid)
         result = attempt.results[qid]
+        if target_results is not None:
+            target_results[qid] = result
         task_name = attempt.task_name
 
         def surfaced(error: Exception) -> Exception | None:
@@ -229,6 +240,9 @@ class TaskRunner:
         with self._lifecycle(attempt, surfaced=surfaced, cleanup_error=lambda error: error):
             self._start_task(task_name, attempt.task_type, qid)
             self._admit(task, [qid], execution_record, batch=False)
+            runner = task.batch_runner if members is not None and task.is_mux_level else None
+            if runner is not None:
+                prepare_batch_mux_participants(runner, {qid: members or ()})
 
             initial_run_parameters = self._prepare_inputs(task, backend, qid, attempt)
             run_result = self._run_with_progress(
@@ -252,6 +266,8 @@ class TaskRunner:
                 attempt.execution_record,
                 attempt.terminal_qids,
                 fan_out=fans_out(task, attempt.execution_record),
+                members=members,
+                member_results=member_results,
                 raise_rejection=True,
             )
             self._update_attempt_execution(attempt)
@@ -266,6 +282,9 @@ class TaskRunner:
         qids: list[str],
         execution_record: "ExecutionRecord | None" = None,
         mux_fanout: "Mapping[str, Sequence[str]] | None" = None,
+        *,
+        member_results: dict[str, TaskExecutionResult] | None = None,
+        target_results: dict[str, TaskExecutionResult] | None = None,
     ) -> tuple["ExecutionRecord | None", dict[str, TaskExecutionResult]]:
         """Execute a task's batch run once, then postprocess each qid.
 
@@ -278,9 +297,19 @@ class TaskRunner:
         a MUX representative of the batch to the members of its MUX that receive its
         MUX-level result, as a single-target run fans out. The chunked multi-MUX
         runner passes it with only the members still running in the chunk; see
-        ``TargetCompleter.complete_batch``.
+        ``TargetCompleter.complete_batch``. ``member_results`` receives each member's own
+        result, and ``target_results`` each of the ``qids``', also when this raises.
         """
-        return execute_batch(self, task, backend, qids, execution_record, mux_fanout)
+        return execute_batch(
+            self,
+            task,
+            backend,
+            qids,
+            execution_record,
+            mux_fanout,
+            member_results,
+            target_results,
+        )
 
     def fail_running_tasks(
         self,

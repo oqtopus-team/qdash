@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import gc
 import os
+import re
 import shutil
 import signal
 import sys
@@ -25,6 +26,7 @@ import psutil
 import pytest
 from typing_extensions import override
 
+from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import OutputParameterSpec
 from qdash.repository.calibration_state import CalibrationTarget, CalibrationWriteOptions
@@ -58,7 +60,7 @@ from qdash.workflow.execution.session import (
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.planning import FilterPlanInput, StepPlanInput, plan_from_steps
 
-from ..core.fakes import FREQ, FakeBackend, FakeModes, MisdeclaredAmplitude, TunedAmplitude
+from ..core.fakes import FREQ, READOUT, FakeBackend, FakeModes, MisdeclaredAmplitude, TunedAmplitude
 from ._dask_fakes import (
     REGISTRY,
     ChangesOutputs,
@@ -2000,3 +2002,132 @@ def test_a_worker_found_never_ended_while_a_batch_is_sent_waits_for_the_send(
     assert "2" in executor.sites
     assert running.unconfirmed_batches() == ("elsewhere",)
     assert open_fences(fences) == []
+
+
+MUXES = MuxMapping.from_groups({0: ["0", "1"], 1: ["2", "3"]})
+
+
+def scan_plan() -> CalibrationPlan:
+    qids = ("0", "1", "2", "3")
+    representatives = MUXES.representatives_of(qids)
+    step = StepPlanInput("scan", qids, (TaskCall("MuxScan"),), representatives=representatives)
+    return plan_from_steps([step], REGISTRY, backend=FakeBackend())
+
+
+def test_a_mux_level_call_ends_alike_in_this_process_and_on_dask_workers(
+    tmp_path: Path, two_workers: Any, fences: str
+) -> None:
+    def run(name: str, remote: bool) -> tuple[Any, ...]:
+        (tmp_path / name).mkdir()
+        lab = Lab(tmp_path / name)
+        executor = DaskBatchExecutor(two_workers, lab.factory, fences) if remote else None
+        running = session(lab, executor, mux_mapping=MUXES)
+        summary = running.run(scan_plan(), execution_record=execution())
+        ops = sorted((op.site, op.status, op.delegated) for op in summary.op_results)
+        held = {
+            qid: found.value
+            for qid in ("0", "1", "2", "3")
+            if (found := running.store.current((qid, READOUT))) is not None
+        }
+        stored = {
+            qid: read[READOUT]["value"]
+            for qid in held
+            if (read := lab.store.read_parameters(CalibrationTarget(PROJECT, CHIP, qid, "qubit")))
+        }
+        if remote:
+            assert sorted(event[4] for event in lab.log("run")) == ["0", "2"]
+        return ops, held, stored
+
+    here, there = run("here", remote=False), run("there", remote=True)
+
+    assert here == there
+    ops, _, stored = there
+    assert ops == [(qid, "succeeded", qid in ("1", "3")) for qid in ("0", "1", "2", "3")]
+    assert stored == {"0": 7.0, "1": 7.1, "2": 7.2, "3": 7.3}
+
+
+@pytest.mark.usefixtures("in_process")
+@pytest.mark.parametrize("twice", ["target", "op", "member_op", "member_of_both"])
+def test_a_request_that_plans_an_op_or_a_target_twice_is_refused(
+    tmp_path: Path, fences: str, twice: str
+) -> None:
+    lab = Lab(tmp_path)
+    planned = {op.sites[0]: PlannedOp.of(op) for op in scan_plan().ops}
+    first, share, other = planned["0"], planned["1"], planned["2"]
+    ops, members, refusal = {
+        "target": ((first, replace(first, op_id="again")), {}, r"target planned twice: \['0'\]"),
+        "op": ((first, replace(other, op_id=first.op_id)), {}, "op planned twice"),
+        "member_op": (
+            (first, other),
+            {"0": (replace(share, op_id=other.op_id),)},
+            "op planned twice",
+        ),
+        "member_of_both": (
+            (first, other),
+            {"0": (share,), "2": (replace(share, op_id="again", measured_by=other.op_id),)},
+            r"target planned twice: \['1'\]",
+        ),
+    }[twice]
+    batch = replace(
+        request(lab, None, "Measured", fences=fences),
+        task_name="MuxScan",
+        sites=tuple(op.sites[0] for op in ops),
+        op_ids=tuple(op.op_id for op in ops),
+        planned=ops,
+        members=members,
+        mux_mapping=MuxMappingSnapshot.of(MUXES),
+    )
+
+    refused = dask_executor.execute_dask_batch(batch)
+
+    assert refused.error_type == "ValueError" and not refused.ambiguous
+    assert re.search(refusal, refused.error_message)
+    assert lab.log("run") == [] and lab.log("connect") == []
+
+
+@pytest.mark.usefixtures("in_process")
+@pytest.mark.parametrize(
+    "mismatch",
+    [
+        "source",
+        "sites",
+        "update_params",
+        "other_mux",
+        "itself",
+        "twice",
+        "other_call",
+        "measured_by",
+        "representative",
+        "no_mapping",
+    ],
+)
+def test_a_request_whose_members_are_not_its_plan_s_is_refused(
+    tmp_path: Path, fences: str, mismatch: str
+) -> None:
+    lab = Lab(tmp_path)
+    planned = {op.sites[0]: PlannedOp.of(op) for op in scan_plan().ops}
+    representative, share = planned["0"], planned["1"]
+    members = {
+        "source": {"2": (share,)},
+        "sites": {"0": (replace(share, sites=("1", "3")),)},
+        "update_params": {"0": (replace(share, update_params=False),)},
+        "other_mux": {"0": (replace(planned["3"], measured_by=representative.op_id),)},
+        "itself": {"0": (replace(planned["0"], measured_by=representative.op_id),)},
+        "twice": {"0": (share, replace(share, op_id="again"))},
+        "other_call": {"0": (replace(share, call_id="other"),)},
+        "measured_by": {"0": (replace(share, measured_by="scan:MuxScan@2"),)},
+    }.get(mismatch, {"0": (share,)})
+    muxes = MuxMapping.from_groups({0: ["1", "0"]}) if mismatch == "representative" else MUXES
+    batch = replace(
+        request(lab, None, "Measured", fences=fences),
+        task_name="MuxScan",
+        op_ids=(representative.op_id,),
+        planned=(representative,),
+        members=members,
+        mux_mapping=None if mismatch == "no_mapping" else MuxMappingSnapshot.of(muxes),
+    )
+
+    refused = dask_executor.execute_dask_batch(batch)
+
+    assert refused.error_type == "ValueError" and not refused.ambiguous
+    assert lab.log("run") == [] and lab.log("connect") == []

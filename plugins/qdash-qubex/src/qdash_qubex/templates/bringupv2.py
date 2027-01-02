@@ -24,9 +24,8 @@ its provisional readout settings from resonator spectroscopy and completes with
 a warning (``continue_on_ambiguous``), so the later tasks still run for it.
 
 CheckQubitSpectroscopy, CheckControlAmplitude and CheckAdaptiveChevron run
-with ``multiplex_qubits=True``. The step then runs the qubits of each MUX call
-by call, and each of these calls measures the MUX's remaining qubits in one
-batch: qubits in diagonal MUX slots whose readout frequencies fit in one
+with ``multiplex_qubits=True``. Each of these calls measures the MUX's qubits
+that are ready for it in one batch: qubits in diagonal MUX slots whose readout frequencies fit in one
 readout band are measured together, others one at a time. The two CW scans
 step every qubit of a pair through its drive sweep at once, one measurement per
 step, and scan a pair whose drive sweeps share a control port one qubit at a
@@ -218,13 +217,10 @@ def bringupv2(
         exclude_qids: Qubit IDs to exclude
         qids: Not used (for UI compatibility)
         execution_mode: How the one-qubit targets run (default: "parallel_by_mux"):
-            - "parallel_by_mux": MUXes run in parallel within the scheduler's hardware
-              stages; the qubits of one MUX run one after another, call by call
-              when a task multiplexes qubits, so that call measures them together
-            - "parallel_by_round": the scheduler forms rounds of qubits from different
-              MUXes; the next round starts after every qubit of the round has run
-              all of its tasks; each qubit runs alone, so no task multiplexes qubits
-            - "sequential": one MUX at a time, its qubits run as in "parallel_by_mux"
+            - "parallel_by_mux" and "parallel_by_round": the workflow scheduler runs
+              each MUX as soon as the hardware it needs is free; a task that
+              multiplexes qubits measures the ready qubits of a MUX together
+            - "sequential": one qubit at a time, so no task multiplexes qubits
             "simultaneous_spectroscopy" is accepted by the type but cannot run this
             task list: CheckResonatorSpectroscopy and CheckResonatorQubitMapping
             are MUX-level, which that mode rejects, so the step is rejected before

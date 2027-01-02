@@ -55,12 +55,9 @@ def coherence_limit(
         exclude_qids: Qubit IDs to exclude (only with mux_ids)
         qids: Qubit IDs to calibrate (fallback if mux_ids not set)
         execution_mode: How the one-qubit targets run (default: "parallel_by_mux"):
-            - "parallel_by_mux": MUXes run in parallel within the scheduler's hardware
-              stages; the qubits of one MUX run one after another
-            - "parallel_by_round": the scheduler forms rounds of qubits from different
-              MUXes; the next round starts after every qubit of the round has run
-              all of its tasks
-            - "sequential": one MUX and one qubit at a time
+            - "parallel_by_mux" and "parallel_by_round": the workflow scheduler runs
+              each qubit as soon as its data and the hardware it needs are free
+            - "sequential": one qubit at a time
         flow_name: Saved flow name QDash injects at launch; keep it in the signature
             and do not pass it on (session.run reads the launch name itself)
         project_id: Project ID (auto-injected)

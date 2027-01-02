@@ -27,6 +27,8 @@ from qdash.workflow.execution.barriers.one_qubit_layout.types import BOX_A, BOX_
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from qdash.workflow.execution.barriers.one_qubit_layout.types import ParallelBatchStage
+
 LEGACY_QIDS = [str(qid) for qid in range(16)]
 QUBIT_CONFLICT = WiringIR(qubit_resources={"1": {"drive:shared"}, "6": {"drive:shared"}})
 
@@ -52,8 +54,12 @@ def ir_backend(monkeypatch: pytest.MonkeyPatch) -> type[IrBackend]:
     return backend
 
 
+def _muxes(stage: ParallelBatchStage) -> set[int]:
+    return {mux_id for chunk in stage.chunks for mux_id in chunk.mux_ids}
+
+
 def _stage_muxes(scheduler: OneQubitScheduler, qids: list[str]) -> list[set[int]]:
-    return [stage.mux_ids for stage in scheduler.generate(qids=qids).stages]
+    return [_muxes(stage) for stage in scheduler.generate_parallel_batch(qids, 4).stages]
 
 
 def test_qubit_conflicts_lift_to_the_muxes_of_targeted_qubits() -> None:
@@ -84,9 +90,9 @@ def test_one_qubit_waves_follow_ir_mux_resources_and_box_tags(
         mux_tags={0: {"A"}, 2: {"A"}, 1: {"B"}, 3: {"B"}},
     )
 
-    schedule = OneQubitScheduler(chip_id="chip-x").generate(qids=LEGACY_QIDS)
+    schedule = OneQubitScheduler(chip_id="chip-x").generate_parallel_batch(LEGACY_QIDS, 4)
 
-    assert [(stage.box_type, stage.mux_ids) for stage in schedule.stages] == [
+    assert [(stage.box_type, _muxes(stage)) for stage in schedule.stages] == [
         (BOX_A, {0, 2}),
         (BOX_B, {1, 3}),
     ]
@@ -103,26 +109,9 @@ def test_one_qubit_waves_follow_ir_qubit_resources(ir_backend: type[IrBackend]) 
     assert _stage_muxes(scheduler, LEGACY_QIDS) == [{0, 2}, {1, 3}]
     assert _stage_muxes(scheduler, ["0", "1", "4", "5", "8"]) == [{0, 1, 2}]
     # Untagged MUXes have no box, so every stage is MIXED.
-    assert {stage.box_type for stage in scheduler.generate(qids=LEGACY_QIDS).stages} == {BOX_MIXED}
+    stages = scheduler.generate_parallel_batch(LEGACY_QIDS, 4).stages
+    assert {stage.box_type for stage in stages} == {BOX_MIXED}
     assert ir_backend.ir_loads == 1
-
-
-@pytest.mark.parametrize("use_checkerboard", [True, False])
-def test_one_qubit_rounds_never_mix_conflicting_muxes(
-    ir_backend: type[IrBackend], use_checkerboard: bool
-) -> None:
-    ir_backend.wiring_ir = QUBIT_CONFLICT
-
-    rounds = (
-        OneQubitScheduler(chip_id="chip-x")
-        .generate_rounds(qids=LEGACY_QIDS, use_checkerboard=use_checkerboard)
-        .rounds
-    )
-
-    for round_ in rounds:
-        assert not {"1", "6"} <= {*round_.parallel_qids}
-        assert not {0, 1} <= {int(qid) // 4 for qid in round_.parallel_qids}
-    assert sorted((q for r in rounds for q in r.parallel_qids), key=int) == LEGACY_QIDS
 
 
 def test_one_qubit_without_ir_keeps_a_single_unconstrained_wave(
@@ -130,12 +119,12 @@ def test_one_qubit_without_ir_keeps_a_single_unconstrained_wave(
 ) -> None:
     ir_backend.wiring_ir = None
 
-    schedule = OneQubitScheduler(chip_id="chip-x").generate(qids=LEGACY_QIDS)
+    schedule = OneQubitScheduler(chip_id="chip-x").generate_parallel_batch(LEGACY_QIDS, 4)
 
-    assert [(stage.box_type, stage.mux_ids) for stage in schedule.stages] == [
+    assert [(stage.box_type, _muxes(stage)) for stage in schedule.stages] == [
         (BOX_MIXED, {0, 1, 2, 3})
     ]
-    assert schedule.mux_box_map == {}
+    assert schedule.metadata["wired"] is False
 
 
 def test_failed_ir_load_propagates_and_is_retried(
@@ -146,7 +135,7 @@ def test_failed_ir_load_propagates_and_is_retried(
         raise FileNotFoundError("platform not found")
 
     monkeypatch.setattr(ir_backend, "load_wiring_ir", classmethod(broken))
-    run = partial(OneQubitScheduler(chip_id="chip-x").generate, qids=["0", "4"])
+    run = partial(OneQubitScheduler(chip_id="chip-x").generate_parallel_batch, ["0", "4"], 4)
 
     for _ in range(2):
         with pytest.raises(FileNotFoundError, match="platform not found"):
@@ -174,5 +163,5 @@ def test_wiring_yaml_schedules_never_consult_the_ir(
 
     # Module sharing on the rows: MUX 0-1 (Q73A) and 0-3 (R21B).
     assert _stage_muxes(one_qubit, LEGACY_QIDS) == [{1, 3}, {0, 2}]
-    assert one_qubit.generate(qids=LEGACY_QIDS).metadata["wired"] is True
+    assert one_qubit.generate_parallel_batch(LEGACY_QIDS, 4).metadata["wired"] is True
     assert ir_backend.ir_loads == 0

@@ -339,6 +339,74 @@ class Echo(CheckFreq):
         return self.accept(outputs={"t2_echo": 1.0})
 
 
+READOUT = "readout_frequency"
+
+
+class MuxScanRunner(AmplitudeRunner):
+    """Measures several MUXes in one call, each on its representative."""
+
+    @override
+    def run(self, backend: Any, qids: list[str]) -> RunResult:
+        backend.events.append(("batch", "MuxScan", tuple(qids), self.participants))
+        MuxScan.during(qids)
+        return RunResult(raw_result=7.0)
+
+
+class MuxScan(FakeTask):
+    """Measures a whole MUX on its representative and finds a readout frequency for each
+    qubit of it, 7.0 plus a tenth of the qubit ID; the fit fails on ``REJECTS``."""
+
+    name = "MuxScan"
+    is_mux_level = True
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {
+        FREQ: InputParameterSpec.database_or_default(default=5.0)
+    }
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {READOUT: OutputParameterSpec()}
+    REJECTS: ClassVar[set[str]] = set()
+    MEANWHILE: ClassVar[Callable[[], None] | None] = None
+    """Called once, while the next scan measures."""
+
+    def __init__(self, params: dict[str, Any] | None = None) -> None:
+        super().__init__(params)
+        self._runner = MuxScanRunner()
+
+    @property
+    @override
+    def batch_runner(self) -> BatchRunner | None:
+        return self._runner
+
+    @classmethod
+    def during(cls, _qids: list[str]) -> None:
+        meanwhile, MuxScan.MEANWHILE = MuxScan.MEANWHILE, None
+        if meanwhile is not None:
+            meanwhile()
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        assert isinstance(backend, FakeBackend)
+        backend.events.append(("run", self.name, qid, self._runner.participants))
+        self.during([qid])
+        return RunResult(raw_result=7.0)
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        if qid in self.REJECTS:
+            return self.reject(f"no resonance on {qid}")
+        return self.accept(outputs={READOUT: round(run_result.raw_result + int(qid) / 10, 9)})
+
+
+class ReadsReadout(CheckFreq):
+    """Measures the frequency through the readout frequency a :class:`MuxScan` found."""
+
+    name = "ReadsReadout"
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {
+        **CheckFreq.input_spec,
+        READOUT: InputParameterSpec.database_or_default(default=6.0),
+    }
+
+
 CW = "qubit_frequency_cw"
 
 

@@ -54,13 +54,11 @@ def _scheduler(tmp_path: Path, ctrl_ports: int = 4) -> OneQubitScheduler:
 
 
 def test_mux_targets_resolve_to_topology_members_in_slot_order(tmp_path: Path) -> None:
-    schedule = _scheduler(tmp_path).generate_from_mux(mux_ids=[9, 4])
+    schedule = _scheduler(tmp_path).generate_parallel_batch_from_mux([9, 4], 1)
 
-    assert [stage.qids for stage in schedule.stages] == [
-        ["0", "17", "5", "2", "12", "3", "30", "7"]
-    ]
-    # One parallel group per MUX, sorted by MUX ID, members in slot order.
-    assert schedule.stages[0].parallel_groups == [["12", "3", "30", "7"], ["0", "17", "5", "2"]]
+    # One group per MUX, sorted by MUX ID, members in slot order.
+    [chunk] = schedule.stages[0].chunks
+    assert chunk.parallel_groups == [["12", "3", "30", "7"], ["0", "17", "5", "2"]]
     assert schedule.qid_to_mux["17"] == 9
     assert schedule.qid_to_mux["3"] == 4
 
@@ -70,37 +68,14 @@ def test_undefined_mux_or_qubit_is_rejected(tmp_path: Path) -> None:
 
     # MUX 0 would be qubits 0-3 by qid // 4, but this topology has no MUX 0.
     with pytest.raises(MuxMappingError):
-        scheduler.generate_from_mux(mux_ids=[0])
+        scheduler.generate_parallel_batch_from_mux([0], 1)
     with pytest.raises(MuxMappingError):
-        scheduler.generate(qids=["1"])
+        scheduler.generate_parallel_batch(["1"], 1)
 
 
 def test_member_slot_without_control_port_is_rejected(tmp_path: Path) -> None:
     with pytest.raises(MuxMappingError, match="MUX 4 qubit 7 uses slot 3"):
-        _scheduler(tmp_path, ctrl_ports=3).generate_from_mux(mux_ids=[4])
-
-
-def test_rounds_follow_local_slots(tmp_path: Path) -> None:
-    schedule = _scheduler(tmp_path).generate_rounds_from_mux(mux_ids=[4, 9], use_checkerboard=False)
-
-    assert [round_.parallel_qids for round_ in schedule.rounds] == [
-        ["12", "0"],
-        ["3", "17"],
-        ["30", "5"],
-        ["7", "2"],
-    ]
-
-
-def test_checkerboard_uses_slots_by_mux_parity(tmp_path: Path) -> None:
-    schedule = _scheduler(tmp_path).generate_rounds_from_mux(mux_ids=[4, 9], use_checkerboard=True)
-
-    # MUX 4 (even) runs slots 0,1,2,3; MUX 9 (odd) runs slots 2,3,0,1.
-    assert [round_.parallel_qids for round_ in schedule.rounds] == [
-        ["12", "5"],
-        ["3", "2"],
-        ["30", "0"],
-        ["7", "17"],
-    ]
+        _scheduler(tmp_path, ctrl_ports=3).generate_parallel_batch_from_mux([4], 1)
 
 
 def test_checkerboard_keeps_slot_rounds_aligned_for_partial_muxes() -> None:

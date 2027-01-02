@@ -80,19 +80,13 @@ def test_invalid_value_raises(monkeypatch: pytest.MonkeyPatch, value: str) -> No
     assert repr(value) in str(excinfo.value)
 
 
-def _call(runner_name: str, targets: list[Any]) -> Any:
-    run = getattr(parallel_tasks, runner_name)
-    return run(targets, plan=object(), worker=object(), open_session=object())
+def _call(qids: list[str]) -> Any:
+    """Run one chunk for each of ``qids``."""
+    run: Any = parallel_tasks.run_mux_chunks_parallel
+    chunks = [[[qid]] for qid in qids]
+    return run(chunks, plan=object(), worker=object(), open_session=object())
 
 
-_RUNNERS = [
-    ("run_qubit_calibrations_parallel", "0"),
-    ("run_mux_calibrations_parallel", ["0", "1", "2", "3"]),
-    ("run_mux_chunks_parallel", [["0", "1"], ["4", "5"]]),
-]
-
-
-@pytest.mark.parametrize(("runner_name", "target"), _RUNNERS)
 @pytest.mark.parametrize(
     ("task_count", "max_workers", "expected"),
     [(3, None, 3), (20, None, 16), (3, "8", 3), (10, "4", 4), (1, "1", 1)],
@@ -100,8 +94,6 @@ _RUNNERS = [
 def test_parallel_runner_clamps_workers(
     monkeypatch: pytest.MonkeyPatch,
     runners: list[_RecordingRunner],
-    runner_name: str,
-    target: Any,
     task_count: int,
     max_workers: str | None,
     expected: int,
@@ -109,7 +101,7 @@ def test_parallel_runner_clamps_workers(
     if max_workers is not None:
         monkeypatch.setenv(ENV, max_workers)
 
-    result = _call(runner_name, [target] * task_count)
+    result = _call(["0"] * task_count)
 
     assert result
     assert [r.cluster_kwargs for r in runners] == [
@@ -122,12 +114,10 @@ def test_parallel_runner_clamps_workers(
     ]
 
 
-@pytest.mark.parametrize(("runner_name", "target"), _RUNNERS)
 def test_parallel_runner_without_targets_starts_no_cluster(
-    runners: list[_RecordingRunner], runner_name: str, target: Any
+    runners: list[_RecordingRunner],
 ) -> None:
-    del target
-    assert _call(runner_name, []) == {}
+    assert _call([]) == {}
     assert runners == []
 
 
@@ -136,7 +126,7 @@ def test_invalid_env_fails_before_cluster_starts(
 ) -> None:
     monkeypatch.setenv(ENV, "0")
     with pytest.raises(ValueError, match=ENV):
-        _call("run_qubit_calibrations_parallel", ["0", "1"])
+        _call(["0", "1"])
     assert runners == []
 
 
@@ -164,7 +154,7 @@ def test_memory_limit_env_is_passed_to_the_cluster(
 ) -> None:
     monkeypatch.setenv(MEMORY_ENV, " 2GiB ")
 
-    _call("run_qubit_calibrations_parallel", ["0", "1"])
+    _call(["0", "1"])
 
     assert [r.cluster_kwargs for r in runners] == [
         {
@@ -258,9 +248,9 @@ def test_persistent_cluster_starts_lazily(shared: _Recorded) -> None:
 
 def test_persistent_cluster_is_reused_across_calls(shared: _Recorded) -> None:
     with dask_runner.persistent_dask_cluster():
-        _call("run_qubit_calibrations_parallel", ["0", "1"])
-        _call("run_mux_calibrations_parallel", [["0", "1", "2", "3"]] * 5)
-        _call("run_qubit_calibrations_parallel", ["2"] * 20)
+        _call(["0", "1"])
+        _call(["1"] * 5)
+        _call(["2"] * 20)
         [cluster] = shared.clusters
         assert not cluster.closed
 
@@ -275,7 +265,7 @@ def test_persistent_cluster_keeps_the_per_call_settings(
     monkeypatch.setenv(MEMORY_ENV, "2GiB")
 
     with dask_runner.persistent_dask_cluster():
-        _call("run_qubit_calibrations_parallel", ["0"])
+        _call(["0"])
 
     # Sized to the cap, not to the first call's single task, since later calls differ.
     assert [c.kwargs for c in shared.clusters] == [
@@ -292,7 +282,7 @@ def test_persistent_cluster_keeps_the_per_call_settings(
 
 def test_persistent_cluster_explicit_n_workers(shared: _Recorded) -> None:
     with dask_runner.persistent_dask_cluster(n_workers=3):
-        _call("run_qubit_calibrations_parallel", ["0"] * 10)
+        _call(["0"] * 10)
 
     assert shared.clusters[0].kwargs["n_workers"] == 3
 
@@ -303,7 +293,7 @@ def test_persistent_cluster_closes_and_resets_when_the_body_raises(shared: _Reco
 
     def failing_run() -> None:
         with dask_runner.persistent_dask_cluster():
-            _call("run_qubit_calibrations_parallel", ["0", "1"])
+            _call(["0", "1"])
             raise StageFailedError
 
     with pytest.raises(StageFailedError):
@@ -319,11 +309,11 @@ def test_nested_scope_reuses_the_outer_cluster(shared: _Recorded) -> None:
         outer = _active()
         with dask_runner.persistent_dask_cluster(n_workers=2):
             assert _active() is outer
-            _call("run_qubit_calibrations_parallel", ["0"])
+            _call(["0"])
         [cluster] = shared.clusters
         # The inner scope leaves the cluster to the outer one.
         assert not cluster.closed
-        _call("run_qubit_calibrations_parallel", ["0"])
+        _call(["0"])
 
     assert len(shared.clusters) == 1
     assert cluster.closed
@@ -333,8 +323,8 @@ def test_nested_scope_reuses_the_outer_cluster(shared: _Recorded) -> None:
 def test_outside_a_scope_each_call_starts_its_own_cluster(shared: _Recorded) -> None:
     with dask_runner.persistent_dask_cluster():
         pass
-    _call("run_qubit_calibrations_parallel", ["0", "1"])
-    _call("run_qubit_calibrations_parallel", ["0"])
+    _call(["0", "1"])
+    _call(["0"])
 
     assert shared.clusters == []
     per_call = {"threads_per_worker": 1, "processes": True, "scheduler_kwargs": NO_REPLAY}
@@ -350,7 +340,7 @@ def test_scope_without_dask_is_a_no_op(monkeypatch: pytest.MonkeyPatch, shared: 
     with dask_runner.persistent_dask_cluster():
         assert _active() is None
         with pytest.raises(ImportError, match="prefect-dask"):
-            _call("run_qubit_calibrations_parallel", ["0"])
+            _call(["0"])
 
     assert shared.clusters == []
 
@@ -359,8 +349,8 @@ def test_calibration_session_run_shares_one_cluster(
     monkeypatch: pytest.MonkeyPatch, shared: _Recorded
 ) -> None:
     def run_spec_calibration_with_runtime(*_: Any) -> SpecRunOutcome:
-        _call("run_qubit_calibrations_parallel", ["0", "1"])
-        _call("run_qubit_calibrations_parallel", ["2"])
+        _call(["0", "1"])
+        _call(["2"])
         return SpecRunOutcome(results=cast("Any", {}), run_identity={}, execution_ids=())
 
     monkeypatch.setattr(
@@ -423,7 +413,7 @@ def test_a_failed_close_never_masks_the_interrupt_of_the_body(
 ) -> None:
     def interrupted() -> None:
         with dask_runner.persistent_dask_cluster():
-            _call("run_qubit_calibrations_parallel", ["0"])
+            _call(["0"])
             shared.clusters[0].close_error = OSError("scheduler unreachable")
             raise KeyboardInterrupt
 
@@ -437,7 +427,7 @@ def test_a_failed_close_never_masks_the_interrupt_of_the_body(
 def test_a_failed_close_after_a_successful_body_is_raised(shared: _Recorded) -> None:
     def completed() -> None:
         with dask_runner.persistent_dask_cluster():
-            _call("run_qubit_calibrations_parallel", ["0"])
+            _call(["0"])
             shared.clusters[0].close_error = OSError("scheduler unreachable")
 
     with pytest.raises(OSError, match="scheduler unreachable"):

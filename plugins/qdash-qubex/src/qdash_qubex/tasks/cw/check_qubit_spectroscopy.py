@@ -41,7 +41,7 @@ from qdash_qubex.tasks._runtime.batch_inputs import (
     required,
     resolve_batch_inputs,
 )
-from qdash_qubex.tasks._runtime.batch_runner import CallableBatchRunner
+from qdash_qubex.tasks._runtime.batch_runner import MULTIPLEXED_MUX_BATCH, CallableBatchRunner
 from qdash_qubex.tasks._runtime.figures import build_figures
 from qdash_qubex.tasks._runtime.quel3_workarounds import (
     guard_quel3_execution,
@@ -527,6 +527,7 @@ class CheckQubitSpectroscopy(QubexTask):
             self._run_batch,
             post_run_parameters=self._post_batch_run_parameters,
             resolve_inputs=self._prepare_batch_inputs,
+            batch_spec=MULTIPLEXED_MUX_BATCH,
         )
 
     def _run_batch(self, backend: QubexBackend, qids: list[str]) -> RunResult:

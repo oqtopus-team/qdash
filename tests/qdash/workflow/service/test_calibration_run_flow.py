@@ -108,13 +108,17 @@ def test_a_barrier_step_runs_the_calls_and_identity_of_its_spec_step() -> None:
 
 
 def _hardware_mode(step: dict[str, object]) -> dict[str, object]:
-    return {"execution_mode": "parallel_batch"} if step["type"] == "OneQubit" else {}
+    return {"execution_mode": "parallel_batch"} if step["type"] in ("OneQubit", "BringUp") else {}
 
 
 def test_fields_reach_the_barrier_steps() -> None:
     parsed = spec(
         [
-            {"type": "BringUp", "continue_on_failure": True, "execution_mode": "auto"},
+            {
+                "type": "BringUp",
+                "continue_on_failure": True,
+                "execution_mode": "simultaneous_spectroscopy",
+            },
             {
                 "type": "OneQubit",
                 "step_id": "coh",
@@ -131,8 +135,10 @@ def test_fields_reach_the_barrier_steps() -> None:
     )
     bringup, batch, schedule = map(build_barrier_step, parsed.steps)
     assert isinstance(bringup, BringUp)
-    # The step runtime runs "auto" as the step's default mode.
-    assert (bringup.continue_on_failure, bringup.execution_mode) == (True, "parallel_by_mux")
+    assert (bringup.continue_on_failure, bringup.execution_mode) == (
+        True,
+        "simultaneous_spectroscopy",
+    )
     # The step policy reaches the plan the workers run.
     assert bringup.step_calls(MagicMock(plan_digest=None)).continue_on_failure
     assert isinstance(batch, OneQubit)
@@ -156,11 +162,12 @@ def test_fields_reach_the_barrier_steps() -> None:
         {"type": "TwoQubit", "tasks": [{"name": "CheckCrossResonance"}]},
         {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]},
         {"type": "OneQubit", "tasks": [{"name": "CheckRabi"}], "rounds": [["0"]]},
+        {"type": "BringUp", "step_id": "again"},
         {"type": "FilterByStatus"},
         {"type": "FilterByMetric", "metric": "qubit_frequency", "threshold": 1.0},
         {"type": "Barrier"},
     ],
-    ids=["two_qubit", "one_qubit", "manual_one_qubit", "status", "metric", "barrier"],
+    ids=["two_qubit", "one_qubit", "manual_one_qubit", "bring_up", "status", "metric", "barrier"],
 )
 def test_a_step_the_scheduler_runs_has_no_runtime_step(step: dict[str, Any]) -> None:
     parsed = spec([{"type": "BringUp"}, step]).steps[1]

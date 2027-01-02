@@ -42,6 +42,10 @@ Within a round, use different MUXes and compatible wiring stages. Mixed MUXes ca
 Box B control module. A standalone qubit runs alone. QDash validates these conditions before
 measurement; it does not silently repair a round.
 
+A MUX-level task, such as `CheckResonatorSpectroscopy`, measures the selected qubits of a MUX at
+once, so rounds cannot split them. When a step has such a task and selects several qubits of a
+MUX, including its first one, run the task in a step with another execution mode.
+
 ## Write Two-Qubit Rounds
 
 Start from **2Q Manual Rounds** and edit `ROUNDS` and `TARGET_PAIRS` together. The step takes

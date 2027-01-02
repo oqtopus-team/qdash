@@ -151,22 +151,20 @@ def _spec(*steps: dict[str, Any]) -> CalibrationSpec:
     )
 
 
-def test_bring_up_runs_auto_as_its_mux_parallel_default() -> None:
-    assert BringUp(execution_mode="auto").execution_mode == "parallel_by_mux"
-
-
 @pytest.mark.parametrize("mode", ["auto", "manual"])
-def test_the_runtime_one_qubit_step_refuses_the_modes_the_scheduler_runs(mode: Any) -> None:
+@pytest.mark.parametrize("step", [RuntimeOneQubit, BringUp])
+def test_a_runtime_step_refuses_the_modes_the_scheduler_runs(step: Any, mode: Any) -> None:
     with pytest.raises(ValueError, match="execution_mode"):
-        RuntimeOneQubit(tasks=WORKER_T1, execution_mode=mode)
+        step(tasks=WORKER_T1, execution_mode=mode)
 
 
 def test_engine_scheduling_fields_reach_only_the_steps_that_run_as_barriers() -> None:
     one_qubit = {"type": "OneQubit", "tasks": [{"name": "CheckT1"}]}
     two_qubit = {"type": "TwoQubit", "tasks": [{"name": "CheckCrossResonance"}]}
     spec = _spec(
-        {"type": "BringUp", "execution_mode": "auto", "batch": True},
+        {"type": "BringUp", "step_id": "bring_up", "execution_mode": "parallel_batch"},
         {**one_qubit, "step_id": "batch", "execution_mode": "parallel_batch"},
+        {"type": "BringUp", "execution_mode": "auto", "batch": True},
         {**one_qubit, "execution_mode": "auto", "scheduler": "qubex-local-slot"},
         {**one_qubit, "step_id": "manual", "rounds": [["0"], ["1"]]},
         {**two_qubit, "step_id": "cr", "execution_mode": "auto", "scheduler": "qubex-cr"},
@@ -175,7 +173,7 @@ def test_engine_scheduling_fields_reach_only_the_steps_that_run_as_barriers() ->
     bring_up, batch, *scheduled = spec.steps
 
     barrier = build_barrier_step(bring_up)
-    assert isinstance(barrier, BringUp) and barrier.execution_mode == "parallel_by_mux"
+    assert isinstance(barrier, BringUp) and barrier.execution_mode == "parallel_batch"
     barrier = build_barrier_step(batch)
     assert isinstance(barrier, RuntimeOneQubit) and barrier.execution_mode == "parallel_batch"
     for step in scheduled:

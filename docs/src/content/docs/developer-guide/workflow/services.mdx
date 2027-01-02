@@ -129,7 +129,7 @@ Manual rounds expose validation issues; automatic groups form at runtime. Runtim
 Each parallel step starts `min(tasks, QDASH_MAX_PARALLEL_WORKERS)` Dask workers (default 16),
 sized in `execution/dask_cluster.py` and `execution/dask_executor.py`. The workflow
 scheduler dispatches ready batches across isolated workers through `execution/session.py`, while
-`BringUp` and hardware-mode barrier steps (`parallel_batch`, `simultaneous_spectroscopy`) use
+hardware-mode steps (`parallel_batch`, `simultaneous_spectroscopy`) use
 `execution/barriers/parallel_tasks.py`. External Prefect limits can reduce actual concurrency.
 
 ## Manage Schedules

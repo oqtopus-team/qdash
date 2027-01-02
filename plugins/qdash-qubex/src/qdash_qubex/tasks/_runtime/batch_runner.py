@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BatchRunner
+from qdash.plugin_sdk import BatchRunner, BatchSpec
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -29,6 +29,10 @@ if TYPE_CHECKING:
     PostRunParameters = Callable[[str], "Mapping[str, RunParameterModel] | None"]
     ExtractRawData = Callable[[QubexBackend, list[str], RunResult], dict[str, list[Any]]]
 
+MULTIPLEXED_MUX_BATCH = BatchSpec(max_targets=16, target_kind="one_qubit")
+"""What a task with a ``multiplex_qubits`` run parameter batches: the qubits of whole MUXes,
+which share their readout line, up to the backend's own bound."""
+
 
 class CallableBatchRunner(BatchRunner):
     """Runs ``task``'s batch with the steps it passes in; an omitted step does nothing.
@@ -37,6 +41,8 @@ class CallableBatchRunner(BatchRunner):
     ``post_run_parameters``, and ``extract_raw_data`` implement the
     :class:`~qdash.plugin_sdk.BatchRunner` hooks of the same names; without
     ``extract_raw_data`` the task's ``batch_raw_data_by_qid`` extracts the raw data.
+    ``batch_spec`` says what one batch of the workflow engine may hold; the default is one
+    target.
     """
 
     def __init__(
@@ -48,6 +54,7 @@ class CallableBatchRunner(BatchRunner):
         prepare_mux_participants: PrepareMuxParticipants | None = None,
         post_run_parameters: PostRunParameters | None = None,
         extract_raw_data: ExtractRawData | None = None,
+        batch_spec: BatchSpec | None = None,
     ) -> None:
         self._task = task
         self._run = run
@@ -55,6 +62,12 @@ class CallableBatchRunner(BatchRunner):
         self._prepare_mux_participants = prepare_mux_participants
         self._post_run_parameters = post_run_parameters
         self._extract_raw_data = extract_raw_data
+        self._batch_spec = BatchSpec() if batch_spec is None else batch_spec
+
+    @property
+    @override
+    def batch_spec(self) -> BatchSpec:
+        return self._batch_spec
 
     @override
     def resolve_inputs(self, backend: QubexBackend, qid: str) -> None:

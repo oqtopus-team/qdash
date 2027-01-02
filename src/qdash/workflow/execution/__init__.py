@@ -40,9 +40,9 @@ Execution is organized into layers:
      steps' target plans and plans the later steps again after every barrier
 
 6. **Barriers and run plumbing** (barriers/, settings.py, dask_cluster.py, config.py)
-   - ``barriers/``: the steps the scheduler does not run itself (a MUX-level bring-up, the
-     hardware modes), on the step runtime and its worker processes; its
-     ``one_qubit_layout/`` groups their qubits by the hardware they share
+   - ``barriers/``: the steps the scheduler does not run itself (those in a hardware
+     mode), on the step runtime and its worker processes; its ``one_qubit_layout/``
+     packs their qubits into batches and chunks that share no hardware
    - ``settings``: the run settings and worker specs passed to worker processes;
      ``dask_cluster``: the shared Dask clusters; ``failure_reports``,
      ``task_finalization``, ``memory_logging``: what a run records and logs
