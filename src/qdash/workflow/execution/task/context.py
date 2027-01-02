@@ -95,6 +95,7 @@ class TaskRunContext:
         mux_mapping: "MuxMapping | None" = None,
         calibration_state: "CalibrationStateStore | None" = None,
         before_run: "Callable[[BeforeRunStage], None] | None" = None,
+        on_note: "Callable[[str, Mapping[str, Any]], None] | None" = None,
     ) -> None:
         self.id = context_id or str(uuid.uuid4())
         self.username = username
@@ -124,6 +125,7 @@ class TaskRunContext:
             mux_mapping=mux_mapping,
             calibration_state=calibration_state,
             before_run=before_run,
+            on_note=on_note,
         )
 
         # Initialize containers for coupling qids (only if state was not injected)

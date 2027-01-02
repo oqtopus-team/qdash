@@ -253,6 +253,9 @@ class DaskBatchOutcome:
     recorded_task_ids: Mapping[str, str] = field(default_factory=dict)
     """The task ID of each target whose task started, as V1 recorded it: a run that raised
     (a rejected result, say) has no op outcome to carry one."""
+    notes: Mapping[str, Mapping[str, Any]] = field(default_factory=dict)
+    """Per target, the calibration note entries of its result, accepted or rejected, for the
+    driver to publish."""
     worker_id: str | None = None
     """The Dask worker that ran it (``None``: it ran outside a Dask worker, or never
     reached one)."""
@@ -566,6 +569,7 @@ def _measure(
             expired=lambda: request.deadline is not None and time.time() >= request.deadline,
             drift=drift,
         ),
+        on_note=writes.notes.__setitem__,
         upstream_task_ids=request.upstream_task_ids,
         task_cls=task_cls,
         invocations={
@@ -628,6 +632,7 @@ def _measure(
         recorded_task_ids={site: found[0] for site, found in outputs.items()},
         attempted={site: dict(names) for site, names in writes.attempted.items()},
         applied=dict(writes.applied),
+        notes=dict(writes.notes),
         calib_data=context.state.calib_data,
         error_type=type(error).__name__ if error is not None else None,
         error_message=str(error) if error is not None else "",

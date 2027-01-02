@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import json
+import os
+from copy import deepcopy
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
+from uuid import uuid4
 
 import yaml
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
     BackendCapability,
+    DeferredCalibrationNoteCapability,
     InputParameterSpec,
     OutputParameterSpec,
     ParameterExportCapability,
@@ -27,7 +32,13 @@ from ._dask_fakes import SharedCalibrationStateStore, WorkerHistory
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-    from qdash.plugin_sdk import BaseBackend, BaseTask, ParamsUpdater, PostProcessResult
+    from qdash.plugin_sdk import (
+        BaseBackend,
+        BaseTask,
+        ParamsUpdater,
+        PostProcessResult,
+        TaskDescriptorProtocol,
+    )
 
 AMPLITUDE = "control_amplitude"
 """Mapped to ``control_amplitude.yaml`` by the repository's own ``workflow.yaml``."""
@@ -72,8 +83,60 @@ class YamlExport(ParameterExportCapability):
         return PerQubit(Path(self.params_dir))
 
 
+PI, ECHO = "pi_params", "echo_params"
+"""Categories of the calibration note."""
+
+
+def master_note(params_dir: str | Path) -> dict[str, Any]:
+    """The published ``note``, and the processes (``publishers``) that wrote to it."""
+    path = Path(params_dir) / "master_note.json"
+    return json.loads(path.read_text()) if path.exists() else {"note": {}, "publishers": []}
+
+
+@dataclass(frozen=True)
+class MasterNote(DeferredCalibrationNoteCapability):
+    """Takes every entry of a qubit from the backend's own note, as Qubex does, and keeps the
+    published note in a file all processes share."""
+
+    backend: NativeBackend
+
+    @override
+    def extract_note(
+        self,
+        *,
+        chip_id: str,
+        execution_id: str,
+        project_id: str | None = None,
+        qid: str | None = None,
+        task: TaskDescriptorProtocol | None = None,
+    ) -> Mapping[str, Any] | None:
+        assert qid is not None
+        return {
+            category: {label(qid): deepcopy(entries[label(qid)])}
+            for category, entries in self.backend.note.items()
+            if label(qid) in entries
+        }
+
+    @override
+    def publish_note(
+        self,
+        *,
+        note: Mapping[str, Any],
+        username: str,
+        chip_id: str,
+        execution_id: str,
+        project_id: str | None = None,
+    ) -> None:
+        master = master_note(self.backend.params_dir)
+        for category, entries in note.items():
+            master["note"].setdefault(category, {}).update(entries)
+        master["publishers"].append(os.getpid())
+        (Path(self.backend.params_dir) / "master_note.json").write_text(json.dumps(master))
+
+
 class NativeBackend(FakeBackend):
-    """Loads its parameter files when it connects, as a Qubex session does.
+    """Loads its parameter files when it connects, as a Qubex session does. Its own note starts
+    from the published one and outlives a reconnect.
 
     ``meanwhile`` runs once, while an amplitude is being measured."""
 
@@ -83,16 +146,27 @@ class NativeBackend(FakeBackend):
         self.native: dict[str, float] = {}
         self.delay: float | None = None
         self.meanwhile: Callable[[], None] | None = None
+        self.note: dict[str, dict[str, Any]] = {}
 
     @override
     def get_capabilities(self) -> tuple[BackendCapability, ...]:
-        return (*super().get_capabilities(), YamlExport(self.params_dir))
+        return (*super().get_capabilities(), YamlExport(self.params_dir), MasterNote(self))
 
     @override
     def connect(self) -> None:
         super().connect()
         self.native = native_amplitudes(self.params_dir)
         self.delay = native_delay(self.params_dir)
+        self.note = self.note or master_note(self.params_dir)["note"]
+
+    def note_down(self, category: str, qid: str, value: float | None) -> None:
+        """Note a measurement, and which pi pulses were published when it was made."""
+        published = master_note(self.params_dir)["note"].get(PI, {})
+        self.note.setdefault(category, {})[label(qid)] = {
+            "value": value,
+            "measured": uuid4().hex,
+            "published": {name: entry["measured"] for name, entry in published.items()},
+        }
 
     @override
     def disconnect(self) -> None:
@@ -118,6 +192,7 @@ class CalibratesAmplitude(CheckFreq):
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
         measured = super().run(backend, qid)
         assert isinstance(backend, NativeBackend)
+        backend.note_down(PI, qid, round(measured.raw_result / 10, 9))
         backend.interject()
         return measured
 
@@ -126,6 +201,16 @@ class CalibratesAmplitude(CheckFreq):
         self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         return self.accept(outputs={AMPLITUDE: round(run_result.raw_result / 10, 9)})
+
+
+class RejectsAmplitude(CalibratesAmplitude):
+    name = "RejectsAmplitude"
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        return self.reject("fit failed")
 
 
 class InterjectingRunner(AmplitudeRunner):
@@ -157,6 +242,19 @@ class TunesMux(CheckAmplitude):
         return self.accept(outputs={AMPLITUDE: amplitude, DELAY: round(amplitude * 10) + 3})
 
 
+class TunesAmplitudes(TunesMux):
+    """Publishes only the amplitudes, which no two qubits share."""
+
+    name = "TunesAmplitudes"
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {AMPLITUDE: OutputParameterSpec()}
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        return self.accept(outputs={AMPLITUDE: run_result.raw_result[qid]})
+
+
 class UsesNative(CheckFreq):
     """Measures with the amplitude its backend session loaded from the parameter files."""
 
@@ -171,6 +269,7 @@ class UsesNative(CheckFreq):
     def run(self, backend: BaseBackend, qid: str) -> RunResult:
         assert isinstance(backend, NativeBackend)
         backend.events.append(("used", self.amplitude(backend, qid)))
+        backend.note_down(ECHO, qid, 1.0)
         return RunResult(raw_result=1.0)
 
     @override
@@ -207,7 +306,15 @@ TASKS: dict[str, type[BaseTask]] = {
     **REGISTRY,
     **{
         task.name: task
-        for task in (CalibratesAmplitude, TunesMux, UsesNative, UsesStoredOrNative, UsesDelay)
+        for task in (
+            CalibratesAmplitude,
+            RejectsAmplitude,
+            TunesMux,
+            TunesAmplitudes,
+            UsesNative,
+            UsesStoredOrNative,
+            UsesDelay,
+        )
     },
 }
 

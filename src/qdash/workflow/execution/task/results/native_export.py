@@ -38,7 +38,12 @@ from qdash.datamodel.task import (
     NativeExportRecord,
     NativeExportStatus,
 )
-from qdash.plugin_sdk import ParamsApplyRecord, VerifiedParamsUpdater
+from qdash.plugin_sdk import (
+    ParamsApplyRecord,
+    ParamsFieldUndo,
+    ParamsFileUndo,
+    VerifiedParamsUpdater,
+)
 from qdash.repository.calibration_state.types import stored_values_equal
 
 if TYPE_CHECKING:
@@ -689,46 +694,77 @@ def _unconfirmed(
 def undo_export(
     updater: ParamsUpdater | None,
     record: ParamsApplyRecord,
-    removed: Mapping[str, Any],
+    restored: Mapping[str, Any],
+    cleared: Mapping[str, Any],
     kept: Mapping[str, Any],
-) -> tuple[frozenset[str], str | None]:
-    """Undo what an export wrote for the ``removed`` parameters.
+    *,
+    earlier: Sequence[ParamsApplyRecord] = (),
+) -> tuple[dict[str, frozenset[str | int]], str | None]:
+    """Undo what an export wrote: the files of the ``restored`` parameters get back what they
+    held, and those of the ``cleared`` ones lose the fields, since what they held must not be
+    used again either.
 
-    Only their files are rolled back, and none that also holds one of the ``kept`` parameters,
-    since an exporter names its fields as it likes. In those files the exporter restores the
-    fields that still hold what the export wrote, so a later writer's value stays.
+    An exporter names its fields as it likes, so a file is left alone when it also holds one of
+    the ``kept`` parameters, or both restored and cleared ones. Otherwise only the fields that
+    still hold what the export wrote are changed, so a later writer's value stays. A cleared
+    field that held what one of the ``earlier`` exports wrote gets that back: undoing that one
+    too, which comes next, decides what becomes of it.
 
-    Returns the files it changed, in which another target can share a field (see
+    Returns the fields it undid in each file it changed, which another target can share (see
     :func:`restore_stored`), and what it left in place. Never raises an ``Exception``.
     """
     if not isinstance(updater, VerifiedParamsUpdater):
-        return frozenset(), "the backend has no exporter that can undo a write"
+        return {}, "the backend has no exporter that can undo a write"
     try:
-        targets = _file_names(updater.target_files(dict(removed)))
-        shared = _file_names(updater.target_files(dict(kept))) if kept else frozenset[str]()
+        to_restore, to_clear, shared = (
+            _file_names(updater.target_files(dict(parameters))) if parameters else frozenset[str]()
+            for parameters in (restored, cleared, kept)
+        )
     except Exception as error:
-        return frozenset(), error_diagnostic(error)
-    changed: set[str] = set()
+        return {}, error_diagnostic(error)
+    changed: dict[str, frozenset[str | int]] = {}
     left: list[str] = []
     for name, undo in sorted(record.files.items()):
-        if name not in targets:
+        if name not in to_restore | to_clear:
             if name not in shared:
                 left.append(f"{name}: none of the exported parameters maps to this file any more")
             continue
         if name in shared:
             left.append(f"{name}: also holds parameters that were not removed")
             continue
+        if name in to_restore & to_clear:
+            left.append(f"{name}: holds both parameters to restore and parameters to remove")
+            continue
+        before = [other.files[name] for other in earlier if name in other.files]
+        undoing = _clearing(undo, before) if name in to_clear else undo
         try:
             # One file at a time: an exporter names what it restored as it likes, so only this
             # tells a restored file from one a later writer changed.
-            result = updater.rollback(ParamsApplyRecord({name: undo}))
+            result = updater.rollback(ParamsApplyRecord({name: undoing}))
         except Exception as error:
             left.append(f"{name}: {error_diagnostic(error)}")
             continue
         if result.restored or result.removed_files:
-            changed.add(name)
+            changed[name] = frozenset(undo.fields)
         left += result.conflicts
-    return frozenset(changed), _joined(left)
+    return changed, _joined(left)
+
+
+def _clearing(undo: ParamsFileUndo, earlier: Sequence[ParamsFileUndo]) -> ParamsFileUndo:
+    """``undo``, but removing its fields instead of restoring them, except one that held what an
+    ``earlier`` export wrote."""
+    removed = {
+        key: ParamsFieldUndo(had_value=False, previous=None, written=change.written)
+        for key, change in undo.fields.items()
+        if not any(
+            change.had_value
+            and key in first.fields
+            and first.fields[key].written == change.previous
+            for first in earlier
+        )
+    }
+    data = {key: value for key, value in undo.previous_data.items() if key not in removed}
+    return replace(undo, previous_data=data, fields={**undo.fields, **removed})
 
 
 def _joined(messages: Sequence[str]) -> str | None:
@@ -766,6 +802,40 @@ def restore_stored(
         return None
     unsettled = [item.parameter_name for item in result.outcomes if item.status not in SETTLED]
     return f"{', '.join(unsettled or affected)} of {qid}: {result.error}"
+
+
+def still_held(updater: ParamsUpdater | None, qid: str, parameters: Mapping[str, Any]) -> list[str]:
+    """Which of ``parameters`` of ``qid`` the files hold at their given value. An export that
+    found its value there already has no undo, so nothing could remove it."""
+    held: list[str] = []
+    if isinstance(updater, VerifiedParamsUpdater):
+        for name, item in parameters.items():
+            try:
+                if updater.verify(qid, {name: item}):
+                    held.append(name)
+            except Exception as error:
+                logger.debug("%s of %s is not in its files: %s", name, qid, error_diagnostic(error))
+    return held
+
+
+def may_have_written(
+    updater: ParamsUpdater | None, record: ParamsApplyRecord, name: str, item: Any
+) -> bool:
+    """Whether the export of ``record`` may be what made the files hold ``item`` as ``name`` of
+    another target, in a field both share. It was not when a field it did not write held the
+    same value already: that one may be the other target's own."""
+    if not isinstance(updater, VerifiedParamsUpdater):
+        return False
+    try:
+        files = _file_names(updater.target_files({name: item}))
+    except Exception as error:
+        logger.debug("No files of %s: %s", name, error_diagnostic(error))
+        return False
+    for undo in (record.files[file] for file in files & record.files.keys()):
+        others = [value for key, value in undo.previous_data.items() if key not in undo.fields]
+        if any(change.written not in others for change in undo.fields.values()):
+            return True
+    return False
 
 
 def _has_value(parameter: object) -> bool:

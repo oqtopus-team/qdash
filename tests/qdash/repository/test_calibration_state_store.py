@@ -510,6 +510,29 @@ def test_a_revision_guard_tells_a_later_write_of_the_same_value_apart(
     assert harness.data(QUBIT) == {"b": 2.0}
 
 
+def test_a_replacing_write_keeps_nothing_of_what_it_replaces(harness: Harness) -> None:
+    before = {"value": 0.4, "unit": "a.u."}
+    harness.seed(QUBIT, {"a": before})
+    written = harness.store.apply_parameters(
+        QUBIT, {"a": {"value": 0.5, "task_id": "revoked"}}, WORKFLOW
+    )
+    assert written.updated_values == {"a": {**before, "value": 0.5, "task_id": "revoked"}}
+    undo = replace(
+        WORKFLOW,
+        replace_existing=True,
+        expected_parameters={"a": StoredParameter(True, written.updated_values["a"])},
+        expected_revisions=written.revisions,
+    )
+
+    undone = harness.store.apply_parameters(QUBIT, written.previous_values, undo)
+
+    assert undone.applied and undone.updated_values == {"a": before}
+    assert harness.data(QUBIT) == {"a": before}
+    assert undone.revisions["a"] == written.revisions["a"] + 1
+    # The guards hold all the same: a second undo finds another revision.
+    assert not harness.store.apply_parameters(QUBIT, written.previous_values, undo).applied
+
+
 def test_a_revision_guard_holds_against_a_write_during_the_delete(
     harness: Harness, monkeypatch: pytest.MonkeyPatch
 ) -> None:

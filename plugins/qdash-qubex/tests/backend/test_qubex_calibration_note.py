@@ -8,6 +8,8 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from qdash.plugin_sdk import DeferredCalibrationNoteCapability
+from qdash.workflow.backends.adapters import resolve_backend_capability
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.backend.capabilities import QubexCalibrationNotes
 from qdash_qubex.tasks.one_qubit_coarse.check_rabi import CheckRabi
@@ -103,4 +105,34 @@ def test_a_task_that_only_restores_pulses_publishes_no_note(task: Any, published
         "alice", "chip", "/tmp/calib", "exec", "manager", project_id="project", qid="0", task=task
     )
 
-    assert backend.update_note.called is published
+    assert backend.extract_note.called is published
+    assert backend.publish_note.called is published
+
+
+def test_extracting_a_note_publishes_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    store = MagicMock()
+    backend = QubexBackend({}, calibration_note_store=store)
+    live = {"rabi_params": {"Q00": {"r2": 0.9}, "Q01": {"r2": 0.8}}}
+    monkeypatch.setattr(backend, "get_note", lambda: json.dumps(live))
+    monkeypatch.setattr(
+        "qdash_qubex.backend.labels.qid_to_label_from_chip", lambda *_args, **_kwargs: "Q00"
+    )
+    notes = resolve_backend_capability(backend, DeferredCalibrationNoteCapability)
+    assert notes is not None
+
+    note = notes.extract_note(chip_id="chip", execution_id="exec", project_id="project", qid="0")
+
+    assert note == {"rabi_params": {"Q00": {"r2": 0.9}}}
+    store.merge_master_note.assert_not_called()
+
+    # The driver publishes it from a backend that never connected.
+    driver = resolve_backend_capability(
+        QubexBackend({}, calibration_note_store=store), DeferredCalibrationNoteCapability
+    )
+    assert driver is not None
+    driver.publish_note(
+        note=note, username="alice", chip_id="chip", execution_id="exec", project_id="project"
+    )
+    store.merge_master_note.assert_called_once_with(
+        project_id="project", username="alice", chip_id="chip", execution_id="exec", note=note
+    )

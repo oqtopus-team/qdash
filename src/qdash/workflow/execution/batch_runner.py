@@ -21,6 +21,7 @@ backend session it measures with, and how its outcome travels back.
 from __future__ import annotations
 
 import threading
+from collections.abc import Mapping
 from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -38,7 +39,7 @@ from qdash.workflow.execution.task.types import TaskPersistenceError
 from qdash.workflow.planning.task_parameters import INPUT, RUN, UPDATE_CALIBRATION_PARAMETERS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
+    from collections.abc import Callable, Generator, Iterable, Sequence
     from contextlib import AbstractContextManager
 
     from qdash.plugin_sdk import (
@@ -80,6 +81,7 @@ __all__ = [
     "run_on_v1",
     "stored_parts",
     "task_outputs",
+    "without_entries",
 ]
 
 
@@ -94,6 +96,20 @@ def stored_parts(item: object) -> tuple[Any, Any, str | None]:
     if not (isinstance(task_id, str) and task_id):
         task_id = None
     return item.get("value"), item.get("unit"), task_id
+
+
+def without_entries(
+    note: Mapping[str, Any], dropped: Iterable[Mapping[str, Any]]
+) -> dict[str, Any]:
+    """``note``, which maps each category to its entries by label, without the entries that
+    are the same in one of the ``dropped`` notes, and without a category left with none."""
+    kept = {c: dict(entries) for c, entries in note.items() if isinstance(entries, Mapping)}
+    for old in dropped:
+        for category, entries in old.items():
+            for label, entry in entries.items() if isinstance(entries, Mapping) else ():
+                if label in kept.get(category, {}) and kept[category][label] == entry:
+                    del kept[category][label]
+    return {category: entries for category, entries in kept.items() if entries}
 
 
 # --- What tasks read ---------------------------------------------------------------
@@ -411,12 +427,14 @@ def batch_context(
     store: GuardedStore,
     update_params: bool,
     before_run: Callable[[BeforeRunStage], None],
+    on_note: Callable[[str, Mapping[str, Any]], None],
     upstream_task_ids: Mapping[str, str],
     task_cls: type[BaseTask],
     invocations: Mapping[str, TaskInvocation | None],
 ) -> TaskRunContext:
     """The V1 task context one batch of ``task_cls`` runs on, its targets' planned calls
-    recorded on their task results before anything runs."""
+    recorded on their task results before anything runs. ``on_note`` receives the calibration
+    note entries of each target, which the driver publishes once it accepted the result."""
     context = TaskRunContext(
         username=username,
         execution_id=execution_id,
@@ -426,6 +444,7 @@ def batch_context(
         update_calibration_parameters=update_params,
         calibration_state=store,
         before_run=before_run,
+        on_note=on_note,
     )
     context.set_upstream_task_ids_by_qid(dict(upstream_task_ids))
     plan_invocations(context, task_cls, invocations)

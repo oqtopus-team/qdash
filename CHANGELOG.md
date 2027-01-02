@@ -94,16 +94,31 @@ untouched.
   still keeps a task from running. Explicit invalidation covers a write that did not succeed or was
   never acknowledged and a stored value that cannot be read, and it extends to every result computed
   from that value. When an input changes before the measurement starts, the task is admitted again.
-- **A result measured with an invalidated input fails and is withdrawn**: When an input is invalidated
-  while a task measures with it, the task ends as failed, so no filter passes its target and no later
-  task reads the result. QDash removes the values the task published from the database, unless a newer
-  value replaced them, so other runs do not use them either. The database does not get the previous
-  values back: calibrate the removed parameters again. For each removed value, QDash also withdraws
-  its provenance version, so the version before it is current again, and restores the backend
-  parameter files the task changed, when the backend's exporter can undo a write. A setting that
-  another qubit of the same batch also published, such as the capture delay of their MUX, keeps that
-  qubit's value. A file that cannot be restored is named in the task's error. QDash does not undo the backend's calibration note, such
-  as the Qubex note: entries the task saved there stay until the parameter is calibrated again.
+- **A result measured with an invalidated input fails and is taken back**: When an input is invalidated
+  while a task measures with it, the task ends as failed, so no filter passes its target. QDash then
+  takes back each value the task published, unless a newer one replaced it:
+  - A parameter gets the value it had before, exactly as it was stored, and later tasks use that one.
+    Its previous provenance version is current again, and the backend parameter files get back what
+    they held.
+  - A value from before that can no longer be used either, because it expired or was invalidated too,
+    does not come back: the parameter is removed from the database and from the backend parameter
+    files, and has no current provenance version. Calibrate it again.
+  - A parameter the database had no value for is removed from it again, and the backend parameter files
+    get back what they held, such as a value set by hand.
+
+  The files are changed only when the backend's exporter can undo a write, and the task's error names
+  one that could not be. A value someone else wrote there meanwhile stays. A setting that another
+  qubit of the same batch also published, such as the capture delay of their MUX, keeps that qubit's
+  value.
+- **Calibration notes are published once a result is accepted**: In a batched run, the entries a task
+  adds to the calibration note, such as the Qubex master note, now reach it after its batch ends and
+  before the next one starts. Those of a result measured with an invalidated input never do, whether
+  the result was accepted or rejected. Other rejected results and runs that do not update parameters
+  still publish theirs. An error while publishing is
+  logged and no longer fails the task. Backends opt in with
+  `qdash.plugin_sdk.DeferredCalibrationNoteCapability` (`extract_note` and `publish_note`), added to
+  `qdash-plugin-sdk` 1.5.0; for one that only has `CalibrationNoteCapability.update_note`, the note is
+  still updated while the task runs.
 - **Every segment must finish before the next one starts**: `run_segments()` now makes the same check
   as `run_spec()` and stops with an error, instead of starting the next calibration or barrier
   segment, when a segment leaves operations unfinished or a filter undecided.

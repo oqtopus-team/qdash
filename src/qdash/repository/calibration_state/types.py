@@ -115,6 +115,9 @@ class CalibrationWriteOptions:
         Compare-and-set guard on each named parameter's ``data_revisions`` entry (0 for
         none), checked together with ``expected_parameters``: it tells a later write of the
         very same value apart.
+    replace_existing
+        Whether each parameter is stored exactly as given, leaving nothing of the one it
+        replaces. Otherwise a mapping is merged into the stored one.
 
     """
 
@@ -125,6 +128,7 @@ class CalibrationWriteOptions:
     rollback_on_history_failure: bool = True
     expected_parameters: Mapping[str, StoredParameter] | None = None
     expected_revisions: Mapping[str, int] | None = None
+    replace_existing: bool = False
 
 
 @dataclass(frozen=True)

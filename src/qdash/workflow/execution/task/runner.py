@@ -91,7 +91,8 @@ class TaskRunner:
     outputs are written to ``calibration_state`` (MongoDB when None). ``before_run``, when
     given, is called once the inputs are resolved and applied: with ``"check"`` before the
     backend's pre-measurement checks, then with ``"measure"`` right before the hardware is
-    touched. Raising stops the run there.
+    touched. Raising stops the run there. ``on_note`` takes over the publication of calibration
+    notes (see :class:`ResultSaver`).
     """
 
     before_run: "Callable[[BeforeRunStage], None] | None" = None
@@ -112,6 +113,7 @@ class TaskRunner:
         mux_mapping: "MuxMapping | None" = None,
         calibration_state: "CalibrationStateStore | None" = None,
         before_run: "Callable[[BeforeRunStage], None] | None" = None,
+        on_note: "Callable[[str, Mapping[str, Any]], None] | None" = None,
     ) -> None:
         self.state = state
         self.before_run = before_run
@@ -130,6 +132,7 @@ class TaskRunner:
             update_calibration_parameters=update_calibration_parameters,
             calibration_state=calibration_state,
             export_checkpoint=self._checkpoint_native_export,
+            on_note=on_note,
         )
         self._events = TaskEventEmitter(execution_id)
         self._outcomes = TaskOutcomeRecorder(

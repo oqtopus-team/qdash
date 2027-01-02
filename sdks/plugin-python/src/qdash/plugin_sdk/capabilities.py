@@ -16,13 +16,15 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Any, Literal
+
+from typing_extensions import override
 
 from qdash.plugin_sdk.batch_runner import _BATCH_MODES
 from qdash.plugin_sdk.manifest import BackendCapability
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
     from pathlib import Path
 
     from qdash.plugin_sdk.batch_runner import BatchMode, BatchTargetKind
@@ -34,6 +36,7 @@ __all__ = [
     "BeforeTaskRunHook",
     "CalibrationNoteCapability",
     "ConfigSyncCapability",
+    "DeferredCalibrationNoteCapability",
     "LockScope",
     "ParameterExportCapability",
     "SessionModeCapability",
@@ -69,6 +72,75 @@ class CalibrationNoteCapability(BackendCapability, ABC):
         update calibration parameters. ``task`` is the task that ran, so a backend can skip
         one whose own task base class opts out of the note.
         """
+
+
+@dataclass(frozen=True)
+class DeferredCalibrationNoteCapability(CalibrationNoteCapability, ABC):
+    """A calibration note whose entries QDash can take from a task and publish later.
+
+    A batched execution publishes a task's entries only once it accepted the result. It calls
+    :meth:`extract_note` where the task ran, which may be a worker process, and
+    :meth:`publish_note` on the backend of the process that runs the execution. Everywhere else
+    :meth:`update_note` does both at once.
+
+    A note maps a category to its entries by label, the shape
+    ``CalibrationNoteStore.merge_master_note`` takes. An entry tells one measurement from the
+    next, by a timestamp for example: QDash leaves out of a later note the entries equal to
+    those of a result it refused, which the session may still hold.
+    """
+
+    @abstractmethod
+    def extract_note(
+        self,
+        *,
+        chip_id: str,
+        execution_id: str,
+        project_id: str | None = None,
+        qid: str | None = None,
+        task: TaskDescriptorProtocol | None = None,
+    ) -> Mapping[str, Any] | None:
+        """The entries :meth:`update_note` would publish, or ``None`` for none.
+
+        Reads the connected session and publishes nothing. The result is a picklable copy that
+        later tasks do not change.
+        """
+
+    @abstractmethod
+    def publish_note(
+        self,
+        *,
+        note: Mapping[str, Any],
+        username: str,
+        chip_id: str,
+        execution_id: str,
+        project_id: str | None = None,
+    ) -> None:
+        """Publish what :meth:`extract_note` returned. The backend may not be connected."""
+
+    @override
+    def update_note(
+        self,
+        username: str,
+        chip_id: str,
+        calib_dir: str,
+        execution_id: str,
+        task_manager_id: str,
+        project_id: str | None = None,
+        qid: str | None = None,
+        task: TaskDescriptorProtocol | None = None,
+    ) -> None:
+        """Extract the entries and publish them at once."""
+        note = self.extract_note(
+            chip_id=chip_id, execution_id=execution_id, project_id=project_id, qid=qid, task=task
+        )
+        if note is not None:
+            self.publish_note(
+                note=note,
+                username=username,
+                chip_id=chip_id,
+                execution_id=execution_id,
+                project_id=project_id,
+            )
 
 
 @dataclass(frozen=True)

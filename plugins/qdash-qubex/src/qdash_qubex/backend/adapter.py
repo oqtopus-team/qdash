@@ -427,37 +427,53 @@ class QubexBackend(BaseBackend):
         project_id: str,
         qid: str | None = None,
     ) -> None:
-        """Update the master calibration note in MongoDB atomically.
+        """Publish the session's note entries for ``qid`` to the master calibration note.
 
-        Uses per-qubit atomic $set operations to avoid TOCTOU race conditions
-        when multiple Dask workers update different qubits in parallel. Each
-        worker only touches its own qubit paths via dot-notation
-        (e.g., "note.rabi_params.Q024"), so concurrent updates don't conflict.
-
-        When ``qid`` is provided, only note entries whose key matches the qid
-        are written.  This prevents a worker from overwriting another worker's
-        freshly-calibrated data with its own stale snapshot.
-
-        Note:
-        ----
-            task_manager_id is kept as a parameter for backward compatibility but not used.
-            Only the master note (task_id="master") is updated.
+        ``calib_dir`` and ``task_manager_id`` are kept for backward compatibility but not used:
+        only the master note is updated.
         """
-        raw_note = self.get_note()
-        calib_note = json.loads(raw_note)
+        self.publish_note(
+            note=self.extract_note(chip_id=chip_id, project_id=project_id, qid=qid),
+            username=username,
+            chip_id=chip_id,
+            execution_id=execution_id,
+            project_id=project_id,
+        )
 
-        # Publish only the calibrated qubit's entries, so this worker never overwrites
-        # another worker's fresh values with its stale snapshot (TOCTOU).
-        if qid is not None:
-            from qdash_qubex.backend.labels import note_entries_for_label, qid_to_label_from_chip
+    def extract_note(
+        self, *, chip_id: str, project_id: str, qid: str | None = None
+    ) -> dict[str, Any]:
+        """A copy of the session's calibration note, limited to the entries of ``qid``.
 
-            label = qid_to_label_from_chip(qid, project_id=project_id, chip_id=chip_id)
-            calib_note = note_entries_for_label(calib_note, label)
+        Publishing only the calibrated qubit's entries keeps a worker from overwriting another
+        worker's fresh values with its own stale snapshot (TOCTOU).
+        """
+        note: dict[str, Any] = json.loads(self.get_note())
+        if qid is None:
+            return note
+        from qdash_qubex.backend.labels import note_entries_for_label, qid_to_label_from_chip
 
+        label = qid_to_label_from_chip(qid, project_id=project_id, chip_id=chip_id)
+        return note_entries_for_label(note, label)
+
+    def publish_note(
+        self,
+        *,
+        note: Mapping[str, Any],
+        username: str,
+        chip_id: str,
+        execution_id: str,
+        project_id: str,
+    ) -> None:
+        """Merge ``note`` into the master calibration note in MongoDB.
+
+        Each entry is set atomically at its own path (``note.rabi_params.Q024``), so workers
+        publishing different qubits in parallel do not conflict.
+        """
         self.calibration_note_store.merge_master_note(
             project_id=project_id,
             username=username,
             chip_id=chip_id,
             execution_id=execution_id,
-            note=calib_note,
+            note=note,
         )

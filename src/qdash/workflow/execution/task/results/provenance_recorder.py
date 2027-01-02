@@ -99,8 +99,11 @@ class ParameterVersionRepoProtocol(Protocol):
 class WithdrawsVersions(Protocol):
     """A parameter version repository that can also undo a version it recorded."""
 
-    def withdraw_version(self, *, project_id: str, entity_id: str) -> None:
-        """End a version that is still current, and make the one it superseded current."""
+    def withdraw_version(
+        self, *, project_id: str, entity_id: str, restore_previous: bool = True
+    ) -> None:
+        """End a version that is still current, and make the one it superseded current, if
+        ``restore_previous``."""
         ...
 
 
@@ -266,12 +269,19 @@ class ProvenanceRecorder:
             logger.exception("Failed to record provenance for task %s", task.name)
 
     def withdraw_parameter(
-        self, *, project_id: str, parameter_name: str, qid: str, execution_id: str, task_id: str
+        self,
+        *,
+        project_id: str,
+        parameter_name: str,
+        qid: str,
+        execution_id: str,
+        task_id: str,
+        restore_previous: bool = True,
     ) -> None:
-        """Withdraw the version a task recorded for a value since removed from the database.
+        """Withdraw the version a task recorded for a value the database no longer holds.
 
         The version stays in the history but is no longer current; the one it superseded is
-        again. Best effort, as recording is: a failure is only logged.
+        again, if ``restore_previous``. Best effort, as recording is: a failure is only logged.
         """
         repo = self.parameter_version_repo
         if not isinstance(repo, WithdrawsVersions):
@@ -285,6 +295,7 @@ class ProvenanceRecorder:
                     execution_id=execution_id,
                     task_id=task_id,
                 ),
+                restore_previous=restore_previous,
             )
         except Exception:
             logger.warning(

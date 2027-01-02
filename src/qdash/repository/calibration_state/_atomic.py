@@ -317,7 +317,11 @@ class AtomicCalibrationStateStore(ABC):
         check_target(target)
         check_parameters(parameters)
         values = {name: self._normalize(encode_bson(value)) for name, value in parameters.items()}
-        merged_names = {name for name, value in parameters.items() if isinstance(value, Mapping)}
+        merged_names = {
+            name
+            for name, value in parameters.items()
+            if isinstance(value, Mapping) and not options.replace_existing
+        }
         expected, expected_revisions = self._checked_expected(options)
         attribution = Attribution(options.username, self._user_id(options.username))
 

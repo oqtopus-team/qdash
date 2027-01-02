@@ -794,7 +794,7 @@ class TestTerminalOnlyProvenance:
 class TestWithdrawParameter:
     """Withdrawing what a task recorded never fails its caller."""
 
-    IDENTITY: ClassVar[dict[str, str]] = {
+    IDENTITY: ClassVar[dict[str, Any]] = {
         "project_id": "proj",
         "parameter_name": "amplitude",
         "qid": "0",
@@ -810,6 +810,7 @@ class TestWithdrawParameter:
             entity_id=parameter_version_entity_id(
                 parameter_name="amplitude", qid="0", execution_id="exec-1", task_id="task-1"
             ),
+            restore_previous=True,
         )
 
     def test_a_failure_is_only_logged(self, caplog: pytest.LogCaptureFixture) -> None:

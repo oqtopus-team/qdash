@@ -224,7 +224,10 @@ Publication runs from postprocessing, before the task end record. When the backe
 `CalibrationNoteCapability`, `ResultSaver` calls `update_note(..., task=task)` and the capability
 decides whether the task publishes to the note; Qubex skips tasks whose
 `QubexTask.persist_calibration_note` is `False` and merges the master note with
-`update_one(..., upsert=True)` on dot-notation paths without reading the chip-wide note back. The
+`update_one(..., upsert=True)` on dot-notation paths without reading the chip-wide note back. In a
+batched run on a backend with `DeferredCalibrationNoteCapability`, such as Qubex, `ResultSaver` only
+extracts the entries, and the driver publishes them after the batch ends and before the next one
+starts, except those of a result whose input was invalidated during the measurement. The
 note is written even when `update_calibration_parameters` is false; `qubit` and `coupling` are
 not.
 
