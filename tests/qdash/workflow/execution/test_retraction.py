@@ -2,7 +2,8 @@
 
 The calibration database, the current provenance version and the backend's parameter files get
 back what they held, and its calibration note entries are never published, so that no later task
-measures with it. A value that cannot be used again either does not come back. The provenance
+measures with it. A value that cannot be used again either does not come back, and its entries of
+the published note go too. The provenance
 repositories are the real ones on mongomock, and the parameter files real YAML written by Qubex's
 own updater.
 """
@@ -50,14 +51,14 @@ from ._retraction_fakes import (
 from .test_session import CHIP, EDITOR, PROJECT, USER, History, execution
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Mapping
+    from collections.abc import Callable, Generator, Iterable, Mapping
     from concurrent.futures import Future
     from pathlib import Path
 
     from qdash.plugin_sdk import BaseBackend, RunResult
     from qdash.repository.calibration_state import CalibrationWriteResult
     from qdash.workflow.execution.dask_executor import DaskBatchOutcome, DaskBatchRequest
-    from qdash.workflow.execution.session import RunSummary
+    from qdash.workflow.execution.session import RunSummary, WorkerRun
 
 pytest.importorskip("qdash_qubex")
 
@@ -352,6 +353,10 @@ def test_a_value_before_that_cannot_be_trusted_does_not_come_back(
             # The write of a worker that was lost lands while the amplitude is measured again.
             running.unverified_writes.lose(key, "lost worker", running.last_revisions[key])
     assert (lab.stored(), lab.native(), lab.current()) == (0.4, 0.4, 0.4)
+    assert lab.run(running, "CalibratesAmplitude", "1").ok
+    assert lab.run(running, "UsesNative").ok
+    notes = master_note(lab.params)["note"]
+    assert notes[PI].pop("Q00")["value"] == 0.4 and "Q01" in notes[PI]
     lab.set_frequency(5.0)
 
     def lose_the_frequency() -> None:
@@ -371,9 +376,14 @@ def test_a_value_before_that_cannot_be_trusted_does_not_come_back(
     assert lab.native() is None
     held = running.store.current(("0", AMPLITUDE))
     assert held is not None and held.invalidated_by is not None
+    # Only that entry of the published note is gone, and no later task brings it back.
+    assert master_note(lab.params)["note"] == notes
+    assert lab.run(running, "UsesNative").ok
+    assert "Q00" not in backend.note[PI] and lab.published() is None
     fresh, consumer = lab.session()
     assert lab.run(fresh, "UsesNative").ok and lab.run(fresh, "UsesStoredOrNative").ok
     assert consumer.used() == [None, None]
+    assert "Q00" not in consumer.note[PI] and lab.published() is None
     assert fresh.store.current(("0", AMPLITUDE)) is None
 
 
@@ -459,8 +469,9 @@ def test_a_later_note_of_the_same_qubit_leaves_the_revoked_entries_out(tmp_path:
     assert backend.note[PI]["Q00"]["value"] == 0.5
     assert lab.published() == 0.4
 
-    # The backend's own note still holds the revoked entry when the next task's are taken.
+    # The backend is set up again from the published note before the next task's are taken.
     assert lab.run(running, "UsesNative").ok
+    assert backend.note[PI]["Q00"]["value"] == 0.4
     assert (lab.published(ECHO), lab.published()) == (1.0, 0.4)
     assert lab.session()[1].note[PI]["Q00"]["value"] == 0.4
 
@@ -760,55 +771,6 @@ def test_a_newer_value_of_a_sibling_in_the_same_file_is_left_alone(
 
 
 @pytest.mark.usefixtures("init_db")
-@pytest.mark.parametrize("expired", ["0", "1"])
-@pytest.mark.parametrize(
-    "newer", [0.77, 0.5], ids=["another value", "the value of the other qubit"]
-)
-def test_a_newer_value_of_a_sibling_measured_again_unchanged_is_left_alone(
-    tmp_path: Path, expired: str, newer: float
-) -> None:
-    store = Store()
-    lab = MuxLab(tmp_path, store=store)
-    assert lab.tune("0", "1", frequency=(4.0, 4.0))[0].ok
-    other = "1" if expired == "0" else "0"
-    file = lab.params / f"{AMPLITUDE}.yaml"
-    store.before_retraction = lambda: file.write_text(
-        file.read_text().replace(f"Q0{other}: 0.4", f"Q0{other}: {newer}")
-    )
-
-    summary, _ = lab.tune(
-        "0",
-        "1",
-        revoked=(expired,),
-        expired=(expired,),
-        frequency=(5.0, 4.0) if expired == "0" else (4.0, 5.0),
-        task="TunesAmplitudes",
-    )
-
-    # The sibling's own export changed nothing, so it has no undo that names its field.
-    assert summary.errors == {f"step:TunesAmplitudes@{expired}": reason()}
-    assert native_amplitudes(lab.params) == {f"Q0{other}": newer}
-
-
-@pytest.mark.usefixtures("init_db")
-@pytest.mark.parametrize("expired", ["0", "1"])
-def test_a_mux_setting_a_sibling_wrote_is_not_taken_for_an_untrusted_one(
-    tmp_path: Path, caplog: pytest.LogCaptureFixture, expired: str
-) -> None:
-    lab = MuxLab(tmp_path)
-    frequency = (5.0, 4.0) if expired == "0" else (4.0, 5.0)
-    assert lab.tune("0", "1", frequency=frequency)[0].ok
-    (lab.params / "capture_delay.yaml").write_text("meta:\n  unit: ns\ndata:\n  0: 7\n")
-
-    summary, _ = lab.tune("0", "1", revoked=(expired,), expired=(expired,), frequency=(5.0, 5.0))
-
-    assert summary.status_counts == {"failed": 1, "succeeded": 1}
-    assert lab.delay() == 8
-    assert DELAY not in summary.errors[f"step:TunesMux@{expired}"]
-    assert f"void value of {DELAY}" not in caplog.text
-
-
-@pytest.mark.usefixtures("init_db")
 @pytest.mark.parametrize("sibling_before", [4.0, 3.0], ids=["kept", "changed"])
 @pytest.mark.parametrize("expired", ["0", "1"])
 def test_an_untrusted_value_is_reported_though_a_sibling_published_the_same(
@@ -953,6 +915,12 @@ class InvalidatesMeanwhile(DaskBatchExecutor):
     learns of it."""
 
     meanwhile: Callable[[], object] | None = None
+    worker: str | None = None
+    """The only worker that gets batches, when set."""
+
+    @override
+    def submit(self, request: DaskBatchRequest, *, workers: Iterable[str] | None = None) -> Any:
+        return super().submit(request, workers=workers if self.worker is None else [self.worker])
 
     @override
     def outcome(self, request: DaskBatchRequest, future: Future[Any]) -> DaskBatchOutcome:
@@ -964,11 +932,13 @@ class InvalidatesMeanwhile(DaskBatchExecutor):
 
 
 @contextmanager
-def worker_process(lab: Lab, store_path: str) -> Generator[InvalidatesMeanwhile]:
-    """An executor on one worker process that shares the store and files of ``lab``."""
+def worker_process(
+    lab: Lab, store_path: str, n_workers: int = 1
+) -> Generator[InvalidatesMeanwhile]:
+    """An executor on worker processes that share the store and files of ``lab``."""
     distributed = pytest.importorskip("distributed")
     cluster = distributed.LocalCluster(
-        n_workers=1,
+        n_workers=n_workers,
         threads_per_worker=1,
         processes=True,
         scheduler_kwargs={"allowed_failures": 0},
@@ -1078,3 +1048,33 @@ def test_other_notes_are_published_by_the_driver_before_the_next_batch(
     else:
         measure(lab.session()[0])
     assert set(master_note(lab.params)["publishers"]) == {os.getpid()}
+
+
+@pytest.mark.usefixtures("init_db")
+@pytest.mark.xdist_group("dask_executor")
+@pytest.mark.parametrize(("then", "echo"), [("CheckFreq", None), ("UsesNative", 1.0)])
+def test_a_reused_worker_publishes_only_what_its_task_noted(
+    tmp_path: Path, then: str, echo: float | None
+) -> None:
+    store_path = str(tmp_path / "store.json")
+    lab = Lab(tmp_path, store=SharedCalibrationStateStore(store_path))
+    with worker_process(lab, store_path, n_workers=2) as executor:
+        running, _ = lab.session(batch_executor=executor)
+        first, second = sorted(executor.client.scheduler_info()["workers"])
+        ran: list[WorkerRun] = []
+        for worker, task, frequency, amplitude in (
+            (first, "CalibratesAmplitude", 4.0, 0.4),
+            (second, "CalibratesAmplitude", 6.0, 0.6),
+            # The first worker still holds the 0.4 it measured.
+            (first, then, 6.0, 0.6),
+        ):
+            executor.worker = worker
+            lab.set_frequency(frequency)
+            summary = lab.run(running, task)
+            assert summary.ok, summary.errors
+            ran.extend(summary.worker_runs)
+            assert lab.published() == amplitude
+
+    assert [run.session_recreated for run in ran] == [True, True, False]
+    assert ran[0].worker_pid == ran[2].worker_pid != ran[1].worker_pid
+    assert lab.published(ECHO) == echo

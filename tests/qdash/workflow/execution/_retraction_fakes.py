@@ -30,7 +30,7 @@ from ..core.fakes import REGISTRY, AmplitudeRunner, CheckAmplitude, CheckFreq, F
 from ._dask_fakes import SharedCalibrationStateStore, WorkerHistory
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Mapping, Sequence
 
     from qdash.plugin_sdk import (
         BaseBackend,
@@ -95,8 +95,8 @@ def master_note(params_dir: str | Path) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class MasterNote(DeferredCalibrationNoteCapability):
-    """Takes every entry of a qubit from the backend's own note, as Qubex does, and keeps the
-    published note in a file all processes share."""
+    """Takes the entries of a qubit that changed in the backend's own note, as Qubex does, and
+    keeps the published note in a file all processes share."""
 
     backend: NativeBackend
 
@@ -111,11 +111,15 @@ class MasterNote(DeferredCalibrationNoteCapability):
         task: TaskDescriptorProtocol | None = None,
     ) -> Mapping[str, Any] | None:
         assert qid is not None
-        return {
+        known = self.backend.known_note
+        changed = {
             category: {label(qid): deepcopy(entries[label(qid)])}
             for category, entries in self.backend.note.items()
-            if label(qid) in entries
+            if entries.get(label(qid)) != known.get(category, {}).get(label(qid))
         }
+        for category, entries in changed.items():
+            known.setdefault(category, {}).update(entries)
+        return changed
 
     @override
     def publish_note(
@@ -133,10 +137,26 @@ class MasterNote(DeferredCalibrationNoteCapability):
         master["publishers"].append(os.getpid())
         (Path(self.backend.params_dir) / "master_note.json").write_text(json.dumps(master))
 
+    @override
+    def clear_note(
+        self,
+        *,
+        parameter_names: Sequence[str],
+        username: str,
+        chip_id: str,
+        execution_id: str,
+        project_id: str | None = None,
+        qid: str,
+    ) -> None:
+        master = master_note(self.backend.params_dir)
+        if AMPLITUDE in parameter_names:
+            master["note"].get(PI, {}).pop(label(qid), None)
+        (Path(self.backend.params_dir) / "master_note.json").write_text(json.dumps(master))
+
 
 class NativeBackend(FakeBackend):
-    """Loads its parameter files when it connects, as a Qubex session does. Its own note starts
-    from the published one and outlives a reconnect.
+    """Loads its parameter files and the published note when it connects, as a Qubex session
+    does. What it notes afterwards stays its own until it is published.
 
     ``meanwhile`` runs once, while an amplitude is being measured."""
 
@@ -147,6 +167,7 @@ class NativeBackend(FakeBackend):
         self.delay: float | None = None
         self.meanwhile: Callable[[], None] | None = None
         self.note: dict[str, dict[str, Any]] = {}
+        self.known_note: dict[str, dict[str, Any]] = {}
 
     @override
     def get_capabilities(self) -> tuple[BackendCapability, ...]:
@@ -157,7 +178,8 @@ class NativeBackend(FakeBackend):
         super().connect()
         self.native = native_amplitudes(self.params_dir)
         self.delay = native_delay(self.params_dir)
-        self.note = self.note or master_note(self.params_dir)["note"]
+        self.note = master_note(self.params_dir)["note"]
+        self.known_note = deepcopy(self.note)
 
     def note_down(self, category: str, qid: str, value: float | None) -> None:
         """Note a measurement, and which pi pulses were published when it was made."""

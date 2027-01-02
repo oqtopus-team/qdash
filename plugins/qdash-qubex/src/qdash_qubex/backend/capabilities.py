@@ -24,6 +24,7 @@ from qdash_qubex.backend.configuration_mode import (
     TASK_CONFIGURATION_MODES,
     env_configuration_mode,
 )
+from qdash_qubex.backend.labels import note_entries_of_parameters, qid_to_label_from_chip
 from qdash_qubex.config.mux_mapping import check_qubex_mux_mapping
 from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
 
@@ -202,7 +203,7 @@ class QubexCalibrationNotes(DeferredCalibrationNoteCapability):
         qid: str | None = None,
         task: TaskDescriptorProtocol | None = None,
     ) -> dict[str, Any] | None:
-        """The entries of ``qid`` in the session's note; ``None`` for a task whose
+        """The new entries of ``qid`` in the session's note; ``None`` for a task whose
         ``persist_calibration_note`` is false (see ``QubexTask``)."""
         if task is not None and not getattr(task, "persist_calibration_note", True):
             return None
@@ -229,4 +230,29 @@ class QubexCalibrationNotes(DeferredCalibrationNoteCapability):
             chip_id=chip_id,
             execution_id=execution_id,
             project_id=project_id,  # ty: ignore[invalid-argument-type]
+        )
+
+    @override
+    def clear_note(
+        self,
+        *,
+        parameter_names: Sequence[str],
+        username: str,
+        chip_id: str,
+        execution_id: str,
+        project_id: str | None = None,
+        qid: str,
+    ) -> None:
+        """Remove the entries of ``parameter_names`` from the execution's master note."""
+        label = qid_to_label_from_chip(
+            qid,
+            project_id=project_id,  # ty: ignore[invalid-argument-type]
+            chip_id=chip_id,
+        )
+        self.publish_note(
+            note=note_entries_of_parameters(parameter_names, label),
+            username=username,
+            chip_id=chip_id,
+            execution_id=execution_id,
+            project_id=project_id,
         )

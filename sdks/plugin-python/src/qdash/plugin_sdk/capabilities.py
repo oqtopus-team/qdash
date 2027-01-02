@@ -84,9 +84,10 @@ class DeferredCalibrationNoteCapability(CalibrationNoteCapability, ABC):
     :meth:`update_note` does both at once.
 
     A note maps a category to its entries by label, the shape
-    ``CalibrationNoteStore.merge_master_note`` takes. An entry tells one measurement from the
-    next, by a timestamp for example: QDash leaves out of a later note the entries equal to
-    those of a result it refused, which the session may still hold.
+    ``CalibrationNoteStore.merge_master_note`` takes. QDash never publishes the entries of a
+    result measured with an invalidated input. It reconnects the backend before the next batch,
+    so ``BaseBackend.connect`` must start from the published note, not from what the last
+    session left.
     """
 
     @abstractmethod
@@ -116,6 +117,23 @@ class DeferredCalibrationNoteCapability(CalibrationNoteCapability, ABC):
         project_id: str | None = None,
     ) -> None:
         """Publish what :meth:`extract_note` returned. The backend may not be connected."""
+
+    def clear_note(
+        self,
+        *,
+        parameter_names: Sequence[str],
+        username: str,
+        chip_id: str,
+        execution_id: str,
+        project_id: str | None = None,
+        qid: str,
+    ) -> None:
+        """Remove the published entries that ``parameter_names`` of ``qid`` describe.
+
+        QDash calls it for parameters it removed from the database because neither a refused
+        result nor the value before it can be used. Notes of single tasks stay. The backend may
+        not be connected. The default removes nothing.
+        """
 
     @override
     def update_note(

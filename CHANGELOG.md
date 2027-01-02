@@ -102,12 +102,16 @@ untouched.
     they held.
   - A value from before that can no longer be used either, because it expired or was invalidated too,
     does not come back: the parameter is removed from the database and from the backend parameter
-    files, and has no current provenance version. Calibrate it again.
+    files, and has no current provenance version. Its entries of the master calibration note are
+    removed too, such as the Qubex pulse or cross-resonance entry it belongs to; the notes of single
+    tasks stay. Calibrate it again.
   - A parameter the database had no value for is removed from it again, and the backend parameter files
     get back what they held, such as a value set by hand.
 
   The files are changed only when the backend's exporter can undo a write, and the task's error names
-  one that could not be. A value someone else wrote there meanwhile stays. A setting that another
+  one that could not be. A value someone else wrote there meanwhile stays, except
+  over a qubit of the same batch that had measured the value it already had: its stored value may be
+  written again. A setting that another
   qubit of the same batch also published, such as the capture delay of their MUX, keeps that qubit's
   value.
 - **Calibration notes are published once a result is accepted**: In a batched run, the entries a task
@@ -116,9 +120,12 @@ untouched.
   the result was accepted or rejected. Other rejected results and runs that do not update parameters
   still publish theirs. An error while publishing is
   logged and no longer fails the task. Backends opt in with
-  `qdash.plugin_sdk.DeferredCalibrationNoteCapability` (`extract_note` and `publish_note`), added to
-  `qdash-plugin-sdk` 1.5.0; for one that only has `CalibrationNoteCapability.update_note`, the note is
-  still updated while the task runs.
+  `qdash.plugin_sdk.DeferredCalibrationNoteCapability` (`extract_note`, `publish_note`, and the
+  optional `clear_note`), added to `qdash-plugin-sdk` 1.5.0; for one that only has `CalibrationNoteCapability.update_note`, the note is
+  still updated while the task runs. A Qubex session now starts from the master note of its execution
+  each time it connects, not from the note file the last session saved. This also overwrites a file
+  named by `note_path`. It publishes only the entries that changed since then, so a reused worker no
+  longer puts an old entry back over a newer one of another worker.
 - **Every segment must finish before the next one starts**: `run_segments()` now makes the same check
   as `run_spec()` and stops with an error, instead of starting the next calibration or barrier
   segment, when a segment leaves operations unfinished or a filter undecided.

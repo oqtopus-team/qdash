@@ -818,26 +818,6 @@ def still_held(updater: ParamsUpdater | None, qid: str, parameters: Mapping[str,
     return held
 
 
-def may_have_written(
-    updater: ParamsUpdater | None, record: ParamsApplyRecord, name: str, item: Any
-) -> bool:
-    """Whether the export of ``record`` may be what made the files hold ``item`` as ``name`` of
-    another target, in a field both share. It was not when a field it did not write held the
-    same value already: that one may be the other target's own."""
-    if not isinstance(updater, VerifiedParamsUpdater):
-        return False
-    try:
-        files = _file_names(updater.target_files({name: item}))
-    except Exception as error:
-        logger.debug("No files of %s: %s", name, error_diagnostic(error))
-        return False
-    for undo in (record.files[file] for file in files & record.files.keys()):
-        others = [value for key, value in undo.previous_data.items() if key not in undo.fields]
-        if any(change.written not in others for change in undo.fields.values()):
-            return True
-    return False
-
-
 def _has_value(parameter: object) -> bool:
     value = parameter_version(parameter)["value"]
     return value is not None and not (isinstance(value, float) and not math.isfinite(value))

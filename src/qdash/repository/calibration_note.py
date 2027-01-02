@@ -319,6 +319,7 @@ class MongoCalibrationNoteRepository:
 
         Uses $set with dot-notation (e.g., "note.rabi_params.Q024": {...})
         so each worker only touches its own qubit paths — no read-modify-write needed.
+        An entry that is None is removed with $unset; removing alone never creates a note.
 
         Parameters
         ----------
@@ -330,14 +331,17 @@ class MongoCalibrationNoteRepository:
             Maximum number of retry attempts for DuplicateKeyError (default: 3)
 
         """
-        update_ops: dict[str, Any] = {}
-        for param_type, qubits in calib_note.items():
-            if isinstance(qubits, dict):
-                for qubit, data in qubits.items():
-                    update_ops[f"note.{param_type}.{qubit}"] = data
-
-        if not update_ops:
+        entries = {
+            f"note.{param_type}.{qubit}": data
+            for param_type, qubits in calib_note.items()
+            if isinstance(qubits, dict)
+            for qubit, data in qubits.items()
+        }
+        if not entries:
             return
+        update_ops = {path: data for path, data in entries.items() if data is not None}
+        removed = {path: "" for path, data in entries.items() if data is None}
+        upsert = bool(update_ops)
 
         username = query_filter.get("username")
         if username is not None:
@@ -355,8 +359,10 @@ class MongoCalibrationNoteRepository:
                     {
                         "$set": update_ops,
                         "$inc": {"version": 1},
+                        # MongoDB servers before 5.0 reject an empty $unset.
+                        **({"$unset": removed} if removed else {}),
                     },
-                    upsert=True,
+                    upsert=upsert,
                 )
             except DuplicateKeyError as e:
                 last_error = e

@@ -1662,6 +1662,42 @@
       "kind": "dataclass",
       "kw_only": false,
       "methods": {
+        "clear_note": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "keyword_only",
+              "name": "parameter_names",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "username",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "chip_id",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "execution_id",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "project_id",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "qid",
+              "required": true
+            }
+          ]
+        },
         "extract_note": {
           "abstract": true,
           "kind": "method",
