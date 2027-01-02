@@ -17,6 +17,7 @@ from ._sim_model import SimProfile
 if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
+    from qdash.plugin_sdk import SchedulingContext, SchedulingOp
     from qdash.workflow.core.operation import Batch, ParamKey
     from qdash.workflow.core.policy import Context
     from qdash.workflow.core.scheduler import Scheduler
@@ -44,7 +45,8 @@ def line_device(
         extra_claims = frozenset((drive_extra or {}).get(qid, ()))
         wiring[(qid, "drive")] = frozenset({Claim(drive)}) | extra_claims
         wiring[(qid, "readout")] = frozenset({Claim(readout)})
-    return Device(f"line-{n}", resources, wiring, line_adjacency(n))
+    muxes = {str(i): f"mux:{i // mux_size}" for i in range(n)}
+    return Device(f"line-{n}", resources, wiring, line_adjacency(n), muxes=muxes)
 
 
 def profile(**overrides: Any) -> SimProfile:
@@ -133,6 +135,17 @@ class RandomPolicy:
             first = next((batch for batch in alone if view.can_admit(batch)), None)
             proposed += [] if first is None else [first]
         return tuple(proposed)
+
+
+class LastTargetFirst:
+    """A lab's own policy, as a plugin writes it: the highest target first, one op per call."""
+
+    name = "last-target-first"
+
+    def select(
+        self, ready: tuple[SchedulingOp, ...], context: SchedulingContext
+    ) -> Iterable[SchedulingOp]:
+        return sorted(ready, key=lambda op: -int(op.target.split("-")[0]))
 
 
 class NothingPolicy:

@@ -166,6 +166,17 @@ export function workflowOverviewFixture(): WorkflowRunOverview {
 }
 
 /** Two `session.run()` calls of one Python flow, which repeat their step keys and segment IDs. */
+/** The same run, split where the next step runs on another scheduling policy. */
+export function policySplitOverviewFixture(): WorkflowRunOverview {
+  const { segments, edges } = workflowOverviewFixture();
+  return {
+    segments: segments.map((segment) =>
+      segment.boundary ? { ...segment, boundary: "policy", scheduling_policy: "round" } : segment,
+    ),
+    edges: edges.map((edge) => (edge.reason === "planning" ? { ...edge, reason: "policy" } : edge)),
+  };
+}
+
 export function twoCallOverviewFixture(): WorkflowRunOverview {
   const calls = [1, 2].map((call) => {
     const id = (name: string) => `call-${call}:${name}`;

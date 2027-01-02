@@ -69,7 +69,9 @@ def parse(*steps: dict[str, Any]) -> CalibrationSpec:
 
 
 def one_qubit(step_id: str, task: str, **run: Any) -> dict[str, Any]:
-    return {"type": "OneQubit", "step_id": step_id, "tasks": [{"name": task, "run": run}]}
+    """A step on the scheduling policy of the two-qubit steps, so they may share a segment."""
+    fields = {"step_id": step_id, "execution_mode": "auto"}
+    return {"type": "OneQubit", **fields, "tasks": [{"name": task, "run": run}]}
 
 
 def two_qubit(step_id: str, task: str = "CheckCR") -> dict[str, Any]:
@@ -338,6 +340,7 @@ def test_spec_defaults_task_parameters_and_call_settings_resolve_as_in_v1(
                 {
                     "type": "OneQubit",
                     "step_id": "publish",
+                    "execution_mode": "auto",
                     "tasks": [
                         {
                             "name": "CheckFreq",
@@ -560,6 +563,8 @@ def test_a_sequential_step_runs_one_target_at_a_time_isolated_from_its_neighbors
             "type": "OneQubit",
             "step_id": "seq",
             "execution_mode": "sequential",
+            # The policy of its neighbors, or it would run in a segment of its own.
+            "scheduling_policy": "wavefront",
             "tasks": [{"name": "Timed", "run": {"step": 2}}, {"name": "CheckAmplitude"}],
         },
         one_qubit("after", "Timed", step=3),
@@ -571,8 +576,8 @@ def test_a_sequential_step_runs_one_target_at_a_time_isolated_from_its_neighbors
         profile=HardwareProfile("fake", max_batch_size=8),
     )  # fmt: skip
 
-    # Eight ops and four barriers: before the step, between its targets, after it.
-    assert summary.status_counts == {"succeeded": 12}
+    # The barriers before the step, between its targets and after it count as no work.
+    assert summary.status_counts == {"succeeded": 8}
     assert not [e for e in backend.events if e[0] == "batch"]
     # Qubit 0 shares nothing with qubit 3, yet waits for the step before.
     assert _index(backend, "end", 1, "3") < _index(backend, "start", 2, "0")
@@ -599,7 +604,7 @@ def test_manual_qubit_rounds_run_round_after_round(tmp_path: Path) -> None:
 
     _, backend, summary = _run(spec, {"a": QUBITS}, tmp_path, max_workers=2, session_reuse="safe")
 
-    assert summary.status_counts == {"succeeded": 5}  # with the barrier between rounds
+    assert summary.status_counts == {"succeeded": 4}
     first_done = max(_index(backend, "end", 1, qid) for qid in ("0", "2"))
     assert first_done < min(_index(backend, "start", 1, qid) for qid in ("1", "3"))
 
@@ -656,7 +661,7 @@ def test_manual_coupling_rounds_run_round_after_round(tmp_path: Path) -> None:
         spec, {"a": ["0-1", "2-3"]}, tmp_path, max_workers=2, session_reuse="safe"
     )
 
-    assert summary.status_counts == {"succeeded": 3}  # with the barrier between rounds
+    assert summary.status_counts == {"succeeded": 2}
     assert _index(backend, "end", "cr", "0-1") < _index(backend, "start", "cr", "2-3")
 
 
@@ -1344,10 +1349,7 @@ def test_a_reused_plan_runs_only_the_couplings_its_step_is_given() -> None:
 def test_stale_graph_for_mutated_spec_is_not_reused_by_planning_or_lowering() -> None:
     """Passing a stale ``LogicalWorkflowGraph`` for a mutated ``spec`` never trusts the stale
     graph: valid mutations plan/lower with the updated spec, and invalid mutations fail."""
-    spec = six_qubits_spec(
-        {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "CheckFreq"}]},
-        cr("cr"),
-    )
+    spec = six_qubits_spec(one_qubit("freq", "CheckFreq"), cr("cr"))
     stale_graph = spec.logical_graph()
     planning = six_qubit_planning()
 

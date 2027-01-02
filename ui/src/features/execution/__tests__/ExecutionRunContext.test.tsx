@@ -7,6 +7,7 @@ import { renderWithRouter } from "@/test/router";
 
 import {
   failedBarrierOverviewFixture,
+  policySplitOverviewFixture,
   twoCallOverviewFixture,
   workflowOverviewFixture,
 } from "./workflowOverviewFixture";
@@ -41,6 +42,12 @@ describe("ExecutionRunContext", () => {
     expect(items[3]).toHaveTextContent("Barrier: park");
     expect(items[3]).toHaveTextContent("not started");
     await expectNoA11yViolations(container);
+  });
+
+  it("says when another scheduling policy split the segments", () => {
+    renderStrip("exec-2", policySplitOverviewFixture());
+    expect(screen.getAllByRole("listitem")[2]).toHaveTextContent("PolicySegment 2");
+    expect(screen.getByTitle(/run on another scheduling policy/)).toBeInTheDocument();
   });
 
   it("shows a barrier's own outcome, not that of the execution that completed around it", () => {

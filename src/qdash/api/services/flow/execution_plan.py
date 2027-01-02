@@ -45,12 +45,17 @@ from qdash.api.services.flow.target_defaults import (
     _Unknown,
     flow_parameter_names,
 )
+from qdash.common.manual_rounds import mode_for_rounds
 from qdash.datamodel.calibration_spec import STEP_CATALOG
 from qdash.datamodel.flow_targets import FlowTargetOverride
 
 ONE_QUBIT_MODE_STEPS = frozenset({"OneQubit"})
 TWO_QUBIT_MODE_STEPS = frozenset({"TwoQubit"})
 STEP_TYPES = frozenset(STEP_CATALOG)
+SCHEDULED_STEPS = ONE_QUBIT_MODE_STEPS | TWO_QUBIT_MODE_STEPS | {"BringUp"}
+"""The steps with targets, which the scheduler runs unless their mode batches the hardware."""
+ROUND_STEPS = ONE_QUBIT_MODE_STEPS | TWO_QUBIT_MODE_STEPS
+"""The steps that may list ``rounds``, which makes them manual (see ``mode_for_rounds``)."""
 _DEFAULT_MODES = {
     **dict.fromkeys(ONE_QUBIT_MODE_STEPS, "parallel_by_round"),
     **dict.fromkeys(TWO_QUBIT_MODE_STEPS, "automatic"),
@@ -141,6 +146,8 @@ class StaticStep:
     max_parallel_ops_set: bool = False
     scheduler: str | None = None
     """The target planner a two-qubit step names."""
+    scheduling_policy: str | None = None
+    """The policy a scheduled step names, which overrides its execution mode's."""
     literal: bool = True
     """False when an argument could not be read; such a step is not checked."""
 
@@ -282,6 +289,9 @@ def _static_step(node: ast.Call, resolver: _Resolver) -> StaticStep:
     mode = value("execution_mode", _DEFAULT_MODES.get(step_type))
     if mode is not None and not isinstance(mode, str):
         raise _Unresolved(f"execution_mode of {label} is not a string")
+    rounds = value("rounds")
+    if mode is not None and step_type in ROUND_STEPS:
+        mode = mode_for_rounds(mode, rounds, mode_given="execution_mode" in keywords)
 
     tasks: tuple[str, ...] | None
     if "tasks" in keywords:
@@ -296,16 +306,21 @@ def _static_step(node: ast.Call, resolver: _Resolver) -> StaticStep:
     if scheduler is not None and not isinstance(scheduler, str):
         raise _Unresolved(f"scheduler of {label} is not a string")
 
+    policy = value("scheduling_policy") if step_type in SCHEDULED_STEPS else None
+    if policy is not None and not isinstance(policy, str):
+        raise _Unresolved(f"scheduling_policy of {label} is not a string")
+
     cap = value("max_parallel_ops") if "max_parallel_ops" in keywords else None
     return StaticStep(
         type=step_type,
         name=str(name),
         execution_mode=mode,
-        rounds=value("rounds"),
+        rounds=rounds,
         tasks=tasks,
         max_parallel_ops=cap if isinstance(cap, int) and not isinstance(cap, bool) else None,
         max_parallel_ops_set="max_parallel_ops" in keywords,
         scheduler=scheduler,
+        scheduling_policy=policy,
     )
 
 
@@ -405,8 +420,23 @@ def _check_calls(function: ast.FunctionDef | ast.AsyncFunctionDef, local_defs: s
             raise _Unresolved("the entrypoint calls an expression that is not followed")
 
 
+def _asks_for_manual_rounds(node: ast.Call) -> bool:
+    """Whether a step call writes ``execution_mode="manual"``, or lists ``rounds`` with a mode
+    that leaves them manual: none, ``"auto"``, or one only known at run time."""
+    keywords = {kw.arg: kw.value for kw in node.keywords}
+    mode, rounds = keywords.get("execution_mode"), keywords.get("rounds")
+    if isinstance(mode, ast.Constant) and mode.value == "manual":
+        return True
+    if _call_name(node) not in ROUND_STEPS or rounds is None:
+        return False
+    if isinstance(rounds, ast.Constant) and rounds.value is None:
+        return False
+    return not isinstance(mode, ast.Constant) or mode.value == "auto"
+
+
 def manual_step_literals(code: str) -> tuple[StaticStep, ...]:
-    """Every built-in step call anywhere in the source that writes ``execution_mode="manual"``.
+    """Every built-in step call anywhere in the source that runs manual rounds: it writes
+    ``execution_mode="manual"``, or lists ``rounds`` with the mode left out or ``"auto"``.
 
     Values are read with ``ast.literal_eval`` only. Used to reject target
     overrides and to report known-invalid rounds even when the plan itself
@@ -421,8 +451,7 @@ def manual_step_literals(code: str) -> tuple[StaticStep, ...]:
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and _call_name(node) in STEP_TYPES):
             continue
-        mode = next((kw.value for kw in node.keywords if kw.arg == "execution_mode"), None)
-        if not (isinstance(mode, ast.Constant) and mode.value == "manual"):
+        if not _asks_for_manual_rounds(node):
             continue
         try:
             found.append(_static_step(node, empty))
@@ -441,7 +470,8 @@ def manual_step_literals(code: str) -> tuple[StaticStep, ...]:
 
 
 def uses_manual_rounds(code: str) -> bool:
-    """Whether the source writes ``execution_mode="manual"`` on a built-in step."""
+    """Whether a built-in step of the source runs manual rounds (see
+    :func:`manual_step_literals`)."""
     return bool(manual_step_literals(code))
 
 

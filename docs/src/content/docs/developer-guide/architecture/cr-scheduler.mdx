@@ -27,9 +27,11 @@ f_target`). Setting `inverse=True` reverses the chosen direction.
 Pairs conflict when they share a qubit, a MUX, or MUX readout/control modules in `WiringIR`. A
 pair containing a standalone qubit runs alone.
 
-- **Automatic `TwoQubit` step (default)**: `planning/graph.py` keeps the step in the same
-  `CalibrationSegment` as preceding `OneQubit` steps. The workflow `Scheduler` starts each coupling as
-  soon as its control and target qubits finish and its `WiringIR` resources are free, capping
+- **Automatic `TwoQubit` step (default)**: `planning/graph.py` keeps the step in the
+  `CalibrationSegment` of the preceding `OneQubit` steps when its couplings are known beforehand and
+  both use the same [scheduling policy](/developer-guide/workflow/engine-architecture/#scheduling-policies);
+  otherwise, as with `qubex-cr`, it starts a new segment. The workflow `Scheduler` starts each coupling
+  as soon as its control and target qubits finish and its `WiringIR` resources are free, capping
   in-flight pairs at `max_parallel_ops` (default 10) via a collision-free per-step internal
   `count` resource (`step_caps`).
 - **Explicit `GenerateCRSchedule` step**: Forms deterministic conflict-colored groups capped by

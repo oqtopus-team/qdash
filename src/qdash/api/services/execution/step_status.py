@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections import Counter
 from collections.abc import Mapping
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from qdash.api.schemas.execution import FilterResultSummary, StepTaskCounts
 from qdash.datamodel.execution import ExecutionStatusModel
@@ -58,6 +58,15 @@ def segment_step_keys(doc: ExecutionHistoryRecord) -> list[str] | None:
         if isinstance(keys, list):
             return [key for key in keys if isinstance(key, str)]
     return None
+
+
+def segment_boundary(doc: ExecutionHistoryRecord) -> Literal["planning", "policy"] | None:
+    """Why the segment of ``doc`` was split from the one right before it, when it says so."""
+    segment = (doc.note or {}).get(_SEGMENT_NOTE_KEY)
+    boundary = segment.get("boundary") if isinstance(segment, Mapping) else None
+    if boundary == "planning":
+        return "planning"
+    return "policy" if boundary == "policy" else None
 
 
 def ran_after(doc: ExecutionHistoryRecord, key: str, rows: Iterable[TaskProgressRow]) -> bool:

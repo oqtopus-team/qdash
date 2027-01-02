@@ -45,12 +45,18 @@ SCHEDULE: dict[str, Any] = {"type": "GenerateCRSchedule"}
 STATUS: dict[str, Any] = {"type": "FilterByStatus"}
 
 
+def one_qubit(step_id: str, task: str) -> dict[str, Any]:
+    """A step on the scheduling policy of the two-qubit steps, so they may share a segment."""
+    fields = {"step_id": step_id, "execution_mode": "auto", "tasks": [{"name": task}]}
+    return {"type": "OneQubit", **fields}
+
+
 def freq(step_id: str = "freq") -> dict[str, Any]:
-    return {"type": "OneQubit", "step_id": step_id, "tasks": [{"name": "CheckFreq"}]}
+    return one_qubit(step_id, "CheckFreq")
 
 
 def amp(step_id: str = "amp") -> dict[str, Any]:
-    return {"type": "OneQubit", "step_id": step_id, "tasks": [{"name": "CheckAmplitude"}]}
+    return one_qubit(step_id, "CheckAmplitude")
 
 
 def metric(source: str = "freq") -> dict[str, Any]:

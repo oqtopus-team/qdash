@@ -15,14 +15,15 @@ A filter may read steps of an earlier segment: their ops' outcomes are handed to
 it runs in (``CalibrationPlan.external_reads``).
 
 :func:`run_spec` lowers and runs a spec whose steps' targets come from target planners. After
-each barrier segment, and before a segment split off to be planned on what the one before it
-left (``boundary="planning"``), it plans every later step again on what the run knows now: the
+each barrier segment, and before a segment split off the one before it (``boundary``: to be
+planned on what that one left, or for another scheduling policy), it plans every later step
+again on what the run knows now: the
 candidates its filters kept and what ``replan`` adds to the :class:`PlanningContext`. So a
 two-qubit step whose planner picks its couplings picks them among the qubits that survived.
 Nothing is planned again on what an unfinished segment left. The plan each step ran with is
 recorded in its execution's note under ``target_plan``.
 
-Splitting a spec into segments changes only when targets are chosen: an op whose input a failed
+Splitting a spec into segments changes only when targets are chosen and what waits: an op whose input a failed
 op of an earlier segment should have written is skipped all the same, past a ``planning``
 barrier too, which calibrates nothing. Only a ``hardware_mode`` barrier, which may have
 calibrated that input itself, lets its readers run again.
@@ -55,6 +56,7 @@ from qdash.workflow.planning.graph import (
     resolve_logical_graph,
     target_plan_summary,
 )
+from qdash.workflow.planning.registry import resolve_scheduling_policy
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection, Generator, Iterable, Mapping, Sequence
@@ -84,7 +86,7 @@ TARGET_PLAN_NOTE_KEY: Final = "target_plan"
 NOTE_RUNTIME_KEY: Final = "runtime"
 """Execution note key of how a calibration segment ran (see
 :meth:`~qdash.workflow.execution.session.RunSummary.runtime_note`): its batches, peak
-concurrency, recreated sessions, and worker processes."""
+concurrency, recreated sessions, worker processes, and scheduling policy."""
 
 _KEEP_RESERVATION: Final = (
     "The run keeps its hardware reservation: check that each worker ended (its fence is "
@@ -255,7 +257,7 @@ def _prior_outcomes(
     for outcome in outcomes:
         for op in outcome.summary.op_results if outcome.summary is not None else ():
             if op.op_id in reads and op.status in TERMINAL:
-                if op.delegated:
+                if op.unmeasured:
                     # As a filter of its own segment reads it: no result of its own.
                     found[op.op_id] = OpOutcome("delegated")
                     continue
@@ -306,8 +308,9 @@ def _run_calibration(
     prior_outcomes: Mapping[str, OpOutcome],
     failed_inputs: Collection[ParamKey] = (),
 ) -> SegmentOutcome:
-    """Run a calibration segment's plan on ``session``, in ``record``, under its
-    ``max_concurrency`` and step caps, and note how it ran and what its filters decided.
+    """Run a calibration segment's plan on ``session``, in ``record``, in the order of its
+    scheduling policy and under its ``max_concurrency`` and step caps, and note how it ran and
+    what its filters decided.
 
     Raises:
         UnconfirmedWorkerError: A worker process was never seen to end; it names each
@@ -321,11 +324,13 @@ def _run_calibration(
         step_caps=segment.step_caps,
         prior_outcomes=prior_outcomes,
         failed_inputs=failed_inputs,
+        policy=resolve_scheduling_policy(segment.scheduling_policy),
     )
     held = session.unconfirmed_worker_details()
     if held:
         raise UnconfirmedWorkerError(held, action=_KEEP_RESERVATION)
-    notes: dict[str, Any] = {NOTE_RUNTIME_KEY: summary.runtime_note()}
+    runtime = {**summary.runtime_note(), "scheduling_policy": segment.scheduling_policy}
+    notes: dict[str, Any] = {NOTE_RUNTIME_KEY: runtime}
     if summary.filter_results:
         notes[NOTE_FILTER_RESULTS] = {
             key: result.model_dump(mode="json") for key, result in summary.filter_results.items()
@@ -384,7 +389,7 @@ def run_spec(
     graph: LogicalWorkflowGraph | None = None,
 ) -> SpecRunResult:
     """Lower ``spec`` with its steps' target plans and run it on ``session``, planning again
-    after every barrier segment and at every planning boundary.
+    after every barrier segment and at every segment boundary.
 
     Each scheduled step runs the targets its planner selects for ``planning`` (see
     :func:`~qdash.workflow.planning.graph.plan_spec_targets`); ``step_targets`` are the
@@ -392,13 +397,13 @@ def run_spec(
     :func:`run_segments` runs it; before it runs, the plan of each of its steps is written to
     its execution's note under :data:`TARGET_PLAN_NOTE_KEY`, and from then on the step keeps
     that plan. The candidates are those the filters of the segments so far kept. After a
-    barrier segment, and before a segment split off to be planned on what the one before it
-    left, ``replan(planning)`` adds what else the run knows now (the calibration it read
+    barrier segment, and before a segment split off the one before it, ``replan(planning)`` adds what else the run knows now (the calibration it read
     again; ``None``: nothing), and every later step is planned and lowered again on it: a
     two-qubit step plans couplings only among the qubits that survived, and one with
     ``targets_from`` runs its source's committed plan less the couplings a filter dropped. A
-    step of such a segment whose manual rounds name a qubit a filter dropped is refused
-    before it measures; in the filter's own segment that qubit is left out instead.
+    step after a barrier or planning boundary whose manual rounds name a qubit a filter dropped
+    is refused before it measures; in the filter's own segment, and past a boundary only the
+    scheduling policy made, that qubit is left out instead.
     ``plan_digest`` is recorded with each op's planned call on its task result, and
     ``barrier_outcomes`` is as in :func:`run_segments`. After a
     barrier segment, ``retarget(barrier, its result)`` may give later steps new targets by step key;
@@ -425,6 +430,8 @@ def run_spec(
     def lower(
         context: PlanningContext,
         current_graph: LogicalWorkflowGraph,
+        *,
+        drop_from_rounds: bool = False,
     ) -> tuple[tuple[ExecutionSegment, ...], dict[str, TargetPlan]]:
         plans = plan_spec_targets(
             spec,
@@ -444,17 +451,20 @@ def run_spec(
             plans=plans,
             ran=ran,
             graph=current_graph,
+            drop_from_rounds=drop_from_rounds,
         )
         return lowered, plans
 
     current = planning
 
-    def plan_again() -> tuple[tuple[ExecutionSegment, ...], dict[str, TargetPlan]]:
+    def plan_again(
+        *, drop_from_rounds: bool = False
+    ) -> tuple[tuple[ExecutionSegment, ...], dict[str, TargetPlan]]:
         nonlocal current, resolved_graph
         if replan is not None:
             current = replan(current)
         resolved_graph = resolve_logical_graph(spec, resolved_graph)
-        replanned, new_plans = lower(current, resolved_graph)
+        replanned, new_plans = lower(current, resolved_graph, drop_from_rounds=drop_from_rounds)
         _check_same_segments(segments, replanned)
         return replanned, new_plans
 
@@ -467,8 +477,9 @@ def run_spec(
     while index < len(segments):
         segment = segments[index]
         _check_finished(outcomes, segment)
-        if isinstance(segment, CalibrationSegment) and segment.boundary == "planning":
-            segments, plans = plan_again()
+        if isinstance(segment, CalibrationSegment) and segment.boundary is not None:
+            # Steps past a later barrier are planned, and their rounds checked, again after it.
+            segments, plans = plan_again(drop_from_rounds=segment.boundary == "policy")
             segment = segments[index]
         if isinstance(segment, CalibrationSegment):
             chosen = {node.key: plans[node.key] for node in segment.steps if node.key in plans}

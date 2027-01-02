@@ -183,6 +183,10 @@ class ResourceTracker:
                 return f"capacity:{name}"
         return None
 
+    def room(self, resource: str) -> float:
+        """The most of a count or budget ``resource`` that :meth:`check` still grants."""
+        return self.spec(resource).capacity + _EPS - self.used(resource)
+
     def acquire(self, holder: str, claims: Iterable[Claim]) -> None:
         """Acquire every claim for ``holder`` or none of them."""
         claims = tuple(claims)

@@ -87,6 +87,23 @@ describe("FlowExecutionPreview", () => {
     await expectNoA11yViolations(container);
   });
 
+  it("names the policy that orders a step, and marks where another one takes over", async () => {
+    const [run] = state.plan.runs!;
+    const [manual, pairs] = run.steps;
+    const steps = [
+      { ...manual, scheduling_policy: "wavefront" },
+      { ...pairs, scheduling_policy: "mux_first", boundary: "policy" as const },
+    ];
+    const plan = { ...state.plan, runs: [{ ...run, steps }] };
+    const { container } = render(<FlowExecutionPreview state={{ status: "ready", plan }} />);
+
+    expect(screen.getByText("wavefront").parentElement).toHaveTextContent("Policy: wavefront");
+    const boundary = screen.getByText("Policy boundary").closest("li")!;
+    expect(boundary).toHaveTextContent("two_qubit_calibration runs on another scheduling policy");
+    expect(boundary.nextElementSibling).toHaveTextContent("Policy: mux_first");
+    await expectNoA11yViolations(container);
+  });
+
   it("draws a Barrier as a line between steps, with what waits there", async () => {
     const [run] = state.plan.runs!;
     const barrier = {

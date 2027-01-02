@@ -2,4 +2,4 @@
 
 import typing
 
-ExecutionPlanStepBoundary = typing.Union[typing.Literal["planning"], typing.Any]
+ExecutionPlanStepBoundary = typing.Union[typing.Literal["planning", "policy"], typing.Any]

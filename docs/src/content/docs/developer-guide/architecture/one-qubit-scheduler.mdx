@@ -57,7 +57,9 @@ the step's `max_parallel_workers` capped by `QDASH_MAX_PARALLEL_WORKERS`.
 
 | Mode | Waiting rule |
 | --- | --- |
-| `parallel_by_mux`, `parallel_by_round`, `auto` | The workflow `Scheduler` starts each qubit when its data and hardware are free |
+| `auto` | The workflow `Scheduler` starts each qubit when its data and hardware are free |
+| `parallel_by_mux` | As `auto`, but with fewer workers than MUXes the started MUXes finish before new ones start |
+| `parallel_by_round` | One qubit of every MUX at a time, and the qubits of a round finish a call before any starts the next. A step with a call that measures several qubits of a MUX at once has no such rounds: every qubit finishes a call before any starts the next |
 | `sequential` | The workflow `Scheduler` runs one qubit at a time |
 | `simultaneous_spectroscopy` | Each supported call measures a batch |
 | `parallel_batch` | Each call runs once per chunk: a MUX-level task over the MUX representatives, a qubit-level task over the running qubits of every MUX |
@@ -88,10 +90,10 @@ qubits share random seeds and sequence lengths. A qubit whose inputs, context, w
 missing fails alone; the batch keeps the other qubits' results and does not raise. The
 `one_qubit` template with `batch=True` runs the `one_qubit` stages this way.
 
-In the other modes a target runs its call list independently, apart from calls measured with the
-rest of its MUX. Parallel modes do not
-synchronize pulses. Templates and `BringUp` default to `parallel_by_mux`; direct one-qubit
-steps default to `parallel_by_round`. Worker-pool capacity does not establish hardware capacity.
+The [scheduling policy](/developer-guide/workflow/engine-architecture/#scheduling-policies) of each
+scheduled mode sets this order. Parallel modes do not synchronize pulses. Templates and `BringUp`
+default to `parallel_by_mux`; direct one-qubit steps default to `parallel_by_round`. Worker-pool
+capacity does not establish hardware capacity.
 
 ## Manual Rounds
 

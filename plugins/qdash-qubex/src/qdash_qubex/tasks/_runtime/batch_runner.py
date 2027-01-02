@@ -29,9 +29,14 @@ if TYPE_CHECKING:
     PostRunParameters = Callable[[str], "Mapping[str, RunParameterModel] | None"]
     ExtractRawData = Callable[[QubexBackend, list[str], RunResult], dict[str, list[Any]]]
 
-MULTIPLEXED_MUX_BATCH = BatchSpec(max_targets=16, target_kind="one_qubit")
-"""What a task with a ``multiplex_qubits`` run parameter batches: the qubits of whole MUXes,
-which share their readout line, up to the backend's own bound."""
+
+def multiplexed_batch_spec(multiplexed: bool) -> BatchSpec:
+    """What a task with a ``multiplex_qubits`` run parameter batches, up to the backend's own
+    bound: the qubits of whole MUXes, which share their readout line. With the parameter off
+    it measures a batch one qubit after another, so no qubit gains from sharing one."""
+    return BatchSpec(
+        max_targets=16, target_kind="one_qubit", grouping="mux" if multiplexed else "none"
+    )
 
 
 class CallableBatchRunner(BatchRunner):

@@ -29,6 +29,7 @@ from qdash.plugin_sdk import (
     BackendManifest,
     BackendSpec,
     PluginSpec,
+    SchedulingPolicySpec,
     TargetPlannerSpec,
     TaskSpec,
 )
@@ -260,6 +261,32 @@ def test_doctor_reports_a_plugin_claiming_the_built_in_planner(
     assert code == 1
     assert _codes(report) == [("error", "duplicate_scheduler")]
     assert "built-in target planner" in report["issues"][0]["message"]
+
+
+@pytest.mark.usefixtures("setup")
+def test_doctor_lists_scheduling_policies_and_reports_a_name_claimed_twice(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    register_plugin(
+        PluginSpec(
+            id="lab-order",
+            name="Lab Order",
+            version="1",
+            sdk_api_version=PLUGIN_SDK_API_VERSION,
+            scheduling_policies=(
+                SchedulingPolicySpec(name="lab-order", target="a.b:S"),
+                SchedulingPolicySpec(name="round", target="a.b:S"),
+            ),
+        )
+    )
+
+    code, report = _doctor_json(capsys)
+
+    assert code == 1
+    assert _codes(report) == [("error", "duplicate_scheduling_policy")]
+    assert "built-in scheduling policy" in report["issues"][0]["message"]
+    [listed] = [plugin for plugin in report["plugins"] if plugin["id"] == "lab-order"]
+    assert listed["scheduling_policies"] == ["lab-order", "round"]
 
 
 def test_doctor_warns_about_unprovided_and_unconfigured_backends(

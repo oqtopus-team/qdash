@@ -12,6 +12,7 @@ import type { TwoQubitStepMaxParallelOps } from './twoQubitStepMaxParallelOps';
 import type { TwoQubitStepRounds } from './twoQubitStepRounds';
 import type { TwoQubitStepScheduler } from './twoQubitStepScheduler';
 import type { TwoQubitStepSchedulerOptions } from './twoQubitStepSchedulerOptions';
+import type { TwoQubitStepSchedulingPolicy } from './twoQubitStepSchedulingPolicy';
 import type { TwoQubitStepStepId } from './twoQubitStepStepId';
 import type { TwoQubitStepTargetsFrom } from './twoQubitStepTargetsFrom';
 
@@ -43,6 +44,8 @@ export interface TwoQubitStep {
   scheduler?: TwoQubitStepScheduler;
   /** Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds. */
   scheduler_options?: TwoQubitStepSchedulerOptions;
+  /** Policy that orders the step's ready work on the scheduler: wavefront (each target goes on as soon as it can, compatible work batched), serial (one at a time, in plan order), mux_first (finish the MUXes already started before new ones), round (one call at a time across every target), or a plugin's. It never changes which targets run; that is the scheduler field. Omitted: the execution_mode's own, which is wavefront for auto, automatic and manual, serial for sequential, mux_first for parallel_by_mux and round for parallel_by_round. Rejected with parallel_batch and simultaneous_spectroscopy. */
+  scheduling_policy?: TwoQubitStepSchedulingPolicy;
   /** Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition. */
   batch?: TwoQubitStepBatch;
   /** step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, scheduler_options and manual rounds. */

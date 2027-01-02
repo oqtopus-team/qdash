@@ -11,7 +11,11 @@ import { expectNoA11yViolations } from "@/test/a11y";
 import { renderWithRouter } from "@/test/router";
 
 import { type TaskFixture, graphNode, graphOf } from "./executionGraphFixture";
-import { twoCallOverviewFixture, workflowOverviewFixture } from "./workflowOverviewFixture";
+import {
+  policySplitOverviewFixture,
+  twoCallOverviewFixture,
+  workflowOverviewFixture,
+} from "./workflowOverviewFixture";
 
 type FlowNode = {
   id: string;
@@ -326,6 +330,18 @@ describe("ExecutionDAG planned workflow", () => {
     expect(edges().filter(({ label }) => label)).toEqual([
       expect.objectContaining({ id: "fine->zx90", label: "Planning" }),
     ]);
+  });
+
+  it("says where another scheduling policy split the segments", () => {
+    renderWithRouter(dag(twoSteps(), { ...planned(), overview: policySplitOverviewFixture() }));
+    show("Planned");
+    expect(edges().filter(({ label }) => label)).toEqual([
+      expect.objectContaining({ id: "fine->zx90", label: "Policy" }),
+    ]);
+    const frames = nodes().filter(({ type }) => type === "segmentFrame");
+    expect(renderNode(frames[1])).toHaveTextContent(
+      "Segment 2 · running · on another scheduling policy",
+    );
   });
 
   it("outlines each segment around its steps, but no barrier", () => {

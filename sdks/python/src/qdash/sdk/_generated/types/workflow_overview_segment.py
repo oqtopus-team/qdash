@@ -38,7 +38,12 @@ class WorkflowOverviewSegment(UniversalBaseModel):
 
     boundary: typing.Optional[WorkflowOverviewSegmentBoundary] = pydantic.Field(default=None)
     """
-    Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler
+    Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result, which is known before the segment starts only when the step names its scheduler; policy when its scheduling policy differs
+    """
+
+    scheduling_policy: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Policy that orders the segment's ready work on the scheduler. Null for a barrier, and for an execution that recorded none
     """
 
     execution_id: typing.Optional[str] = pydantic.Field(default=None)

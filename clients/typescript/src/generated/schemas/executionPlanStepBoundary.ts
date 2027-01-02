@@ -7,6 +7,12 @@
  */
 
 /**
- * Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows
+ * Why every target waits before this step: planning when its planner picks the pairs from every earlier result, policy when its scheduling policy differs from the one of the steps before it. A step that names no planner may wait for the planning of the backend's default one too, which only the worker knows
  */
-export type ExecutionPlanStepBoundary = 'planning' | null;
+export type ExecutionPlanStepBoundary = typeof ExecutionPlanStepBoundary[keyof typeof ExecutionPlanStepBoundary] | null;
+
+
+export const ExecutionPlanStepBoundary = {
+  planning: 'planning',
+  policy: 'policy',
+} as const;

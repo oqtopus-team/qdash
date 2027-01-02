@@ -31,13 +31,14 @@ const TOPICS: ReadonlyArray<{ id: HelpTopic; label: string }> = [
 export const ONE_QUBIT_MEDIA: HelpMedia = {
   name: "one-qubit-execution-modes",
   width: 860,
-  height: 792,
+  height: 980,
   alt:
-    "Three timelines for qubits 0 and 1 on MUX 0 and qubits 8 and 9 on MUX 2, each running " +
+    "Four timelines for qubits 0 and 1 on MUX 0 and qubits 8 and 9 on MUX 2, each running " +
     "CheckRabi, CreateHPIPulse, then CheckT1. In sequential, the qubits run one at a time. In " +
-    "parallel_by_mux, parallel_by_round and auto, each qubit starts when its hardware is free, " +
-    "so qubit 1 starts while qubit 8 is still on CheckT1. In manual, qubit 1 waits until qubit 8 " +
-    "finishes its whole task list, then qubits 1 and 9 start together as round 2.",
+    "parallel_by_mux and auto, each qubit starts when its hardware is free, so qubit 1 starts " +
+    "while qubit 8 is still on CheckT1. In parallel_by_round, qubits 0 and 8 start each task " +
+    "together, and qubits 1 and 9 follow as round 2. In manual, qubit 1 also waits until qubit 8 " +
+    "finishes its whole task list, but the qubits of a round do not wait between tasks.",
 };
 
 export const TWO_QUBIT_MEDIA: HelpMedia = {
@@ -56,16 +57,20 @@ const ONE_QUBIT_MODES: ReadonlyArray<{ mode: string; text: string }> = [
   {
     mode: "parallel_by_mux",
     text:
-      "The scheduler starts each qubit as soon as its data and the hardware it needs are free. " +
-      "The default in templates such as Simple Calibration.",
+      "MUXes run in parallel, and no qubit waits for a whole round. When workers are short, the " +
+      "MUXes already started finish before new ones start. The default in templates such as " +
+      "Simple Calibration.",
   },
   {
     mode: "parallel_by_round",
     text:
-      "Runs like parallel_by_mux: the scheduler decides the order, and no qubit waits for a " +
-      "whole round.",
+      "One qubit of every MUX at a time. The qubits of a round start each task together, after " +
+      "all of them finished the one before, and the next round starts after the whole round.",
   },
-  { mode: "auto", text: "Also leaves the order to the scheduler." },
+  {
+    mode: "auto",
+    text: "The scheduler starts each qubit as soon as its data and the hardware it needs are free.",
+  },
   { mode: "sequential", text: "One qubit at a time." },
   {
     mode: "manual",
@@ -157,8 +162,8 @@ function OneQubitHelp() {
     <div className="flex flex-col gap-4">
       <p>
         <Code>execution_mode</Code> sets how the selected qubits wait for each other. Each qubit
-        runs the step&apos;s whole task list before it counts as finished. No mode below waits for
-        the same task to finish across all qubits before starting the next task.
+        runs the step&apos;s whole task list before it counts as finished. Only parallel_by_round
+        waits for a task to finish on every qubit of a round before starting the next task.
       </p>
       <dl className="flex flex-col gap-2">
         {ONE_QUBIT_MODES.map(({ mode, text }) => (
@@ -175,8 +180,8 @@ function OneQubitHelp() {
         caption="Illustrative task list and durations, not measurements"
       />
       <p className="text-base-content/70">
-        Only manual rounds wait for each other. A round waits for every qubit&apos;s whole task
-        list, not for each task, and does not synchronize pulses.
+        Only the rounds of parallel_by_round and manual wait for each other: the next one starts
+        after every qubit&apos;s whole task list. No mode synchronizes pulses.
       </p>
       <DocsLinks
         links={[

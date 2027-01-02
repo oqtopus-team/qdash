@@ -2,5 +2,6 @@
 
 export const ExecutionPlanStepBoundary = {
     Planning: "planning",
+    Policy: "policy",
 } as const;
 export type ExecutionPlanStepBoundary = (typeof ExecutionPlanStepBoundary)[keyof typeof ExecutionPlanStepBoundary];

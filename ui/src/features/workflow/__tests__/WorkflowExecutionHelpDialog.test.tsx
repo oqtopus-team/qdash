@@ -51,8 +51,10 @@ describe("WorkflowExecutionHelpDialog", () => {
     for (const mode of ["parallel_by_mux", "parallel_by_round", "auto", "sequential", "manual"]) {
       expect(screen.getByText(mode)).toBeInTheDocument();
     }
-    expect(screen.getByText(/no qubit waits for a whole round/)).toBeInTheDocument();
-    expect(screen.getByText(/Only manual rounds wait for each other/)).toBeInTheDocument();
+    expect(screen.getByText(/One qubit of every MUX at a time/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Only the rounds of parallel_by_round and manual wait/),
+    ).toBeInTheDocument();
     expect(screen.getByRole("img")).toHaveAttribute(
       "src",
       "/images/execution-help/one-qubit-execution-modes-poster.png",

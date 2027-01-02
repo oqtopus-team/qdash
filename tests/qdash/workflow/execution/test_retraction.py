@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from typing_extensions import override
 
+from qdash.common.scheduling_policies import BUILTIN_SCHEDULING_POLICIES
 from qdash.plugin_sdk import ParamsRollbackResult
 from qdash.repository.calibration_state import (
     CalibrationTarget,
@@ -33,6 +34,7 @@ from qdash.workflow.execution.session import ExecutionSession
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.execution.task.results.provenance_recorder import ProvenanceRecorder
 from qdash.workflow.planning import StepPlanInput, plan_from_steps
+from qdash.workflow.planning.registry import resolve_scheduling_policy
 
 from ..core.fakes import FREQ, QID_TO_MUX, CheckCR
 from ._dask_fakes import SharedCalibrationStateStore
@@ -199,9 +201,11 @@ def void(running: ExecutionSession) -> None:
     running.store.invalidate(("0", FREQ), by="operator")
 
 
-def revoke(lab: Lab, cause: str = "operator") -> tuple[RunSummary, ExecutionSession, NativeBackend]:
+def revoke(
+    lab: Lab, cause: str = "operator", **options: Any
+) -> tuple[RunSummary, ExecutionSession, NativeBackend]:
     """Calibrate the amplitude as 0.5 while the frequency it is measured with is invalidated."""
-    running, backend = lab.session()
+    running, backend = lab.session(**options)
     lab.set_frequency(5.0)
 
     def lose_the_frequency() -> None:
@@ -251,6 +255,18 @@ def test_a_revoked_value_is_nowhere_a_later_task_reads_it(
     assert lab.run(running, "UsesStoredOrNative").ok is (before is not None)
     assert backend.used() == ([None] if before is None else [before, before])
     assert lab.next_session_uses() == before
+
+
+@pytest.mark.usefixtures("init_db")
+@pytest.mark.parametrize("policy", BUILTIN_SCHEDULING_POLICIES)
+def test_a_revoked_value_is_taken_back_under_every_policy(tmp_path: Path, policy: str) -> None:
+    lab = Lab(tmp_path)
+    lab.calibrate(4.0)
+
+    summary, *_ = revoke(lab, policy=resolve_scheduling_policy(policy))
+
+    assert summary.errors == {"step:CalibratesAmplitude@0": reason()}
+    assert (lab.stored(), lab.native(), lab.current(), lab.published()) == (0.4,) * 4
 
 
 def entry(lab: Lab) -> dict[str, Any] | None:

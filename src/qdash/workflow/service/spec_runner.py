@@ -46,6 +46,7 @@ from uuid import uuid4
 
 from prefect import get_run_logger
 
+from qdash.common.scheduling_policies import scheduling_policy_name
 from qdash.datamodel.calibration_spec import (
     HARDWARE_BATCH_MODES,
     STEP_CATALOG,
@@ -59,6 +60,7 @@ from qdash.datamodel.calibration_spec import (
     step_name,
 )
 from qdash.datamodel.step_record import (
+    NOTE_SCHEDULING_POLICY,
     NOTE_STEP_KEY,
     NOTE_STEP_KIND,
     NOTE_STEP_TYPE,
@@ -90,6 +92,7 @@ from qdash.workflow.planning.pair_planning import (
     chip_topology,
     coupling_pair,
 )
+from qdash.workflow.planning.registry import resolve_scheduling_policy
 from qdash.workflow.planning.task_parameters import RUN
 from qdash.workflow.planning.wiring import load_wiring
 from qdash.workflow.service import round_checks, run_identity
@@ -156,7 +159,8 @@ __all__ = [
 logger = logging.getLogger(__name__)
 
 NOTE_SEGMENT_KEY: Final = "segment"
-"""Execution note key of a calibration segment: its id and the keys of its steps."""
+"""Execution note key of a calibration segment: its id, the keys of its steps and, when it was
+split from the segment right before it, the ``boundary`` that says why."""
 
 
 @dataclass(frozen=True)
@@ -327,15 +331,21 @@ def _preflight_step(
     candidates: Sequence[str] | None,
 ) -> None:
     """Reject what ``step`` can never run, before any step of the run starts and without
-    hardware access: manual rounds the chip cannot run as written, MUXes it does not have,
-    MUX-level tasks on qubits in no MUX or in another round than their MUX's representative,
-    or a hardware mode's plan or targets.
+    hardware access: manual rounds the chip cannot run as written, a scheduling policy that is
+    not installed or cannot be built, MUXes it does not have, MUX-level tasks on qubits in no
+    MUX or in another round than their MUX's representative, or a hardware mode's plan or
+    targets.
 
     ``qids`` are the qubits of the run's ``targets``;
     ``candidates`` are the qubits the step will run on, or ``None`` after a filter, which
     chooses them from results. In the filter's own segment the scheduler then leaves out the
     qubits it excluded; a later segment checks its rounds against the candidates left."""
     _check_manual_rounds(runtime, step, candidates)
+    if (
+        isinstance(step, BringUpStep | OneQubitStep | TwoQubitStep)
+        and step.scheduling_policy is not None
+    ):
+        resolve_scheduling_policy(step.scheduling_policy)
     if isinstance(step, ConfigureAllStep) and step.mux_ids is not None:
         runtime.mux_mapping.check_mux_ids(step.mux_ids)
     if getattr(step, "execution_mode", None) in HARDWARE_BATCH_MODES:
@@ -606,16 +616,25 @@ class _SpecRun:
     ) -> Generator[ExecutionRecord, None, None]:
         """The owned Execution a calibration segment runs in, for its qubits. Before anything
         of it is measured, the manual rounds of each step up to its first filter must name
-        exactly the run's current qubits; after one, the filter decides which of them run.
+        exactly the run's current qubits; after one, the filter decides which of them run. So do
+        the filters before a segment only its scheduling policy split off theirs.
 
         A segment of filters alone measures nothing, so it is recorded as a transform is."""
         runtime = self.runtime
         for node in segment.steps:
             if node.kind == "filter":
                 break
-            _check_manual_rounds(runtime, self.spec_steps[node.key], self.ctx.candidate_qids)
+            _check_manual_rounds(
+                runtime,
+                self.spec_steps[node.key],
+                None if segment.boundary == "policy" else self.ctx.candidate_qids,
+            )
         keys = [node.key for node in segment.steps]
-        note = {NOTE_SEGMENT_KEY: {"segment_id": segment.segment_id, "step_keys": keys}}
+        note: dict[str, dict[str, Any]] = {
+            NOTE_SEGMENT_KEY: {"segment_id": segment.segment_id, "step_keys": keys}
+        }
+        if segment.boundary is not None:
+            note[NOTE_SEGMENT_KEY]["boundary"] = segment.boundary
         # The Execution is named after the first step that measures.
         named = next((n for n in segment.steps if n.kind == "calibration"), None)
         if named is None:
@@ -828,4 +847,8 @@ def step_note(
     }
     if kind == "calibration":
         note["step_id"] = step_id(step)
+    if isinstance(step, BringUpStep | OneQubitStep | TwoQubitStep):
+        policy = scheduling_policy_name(step.execution_mode, step.scheduling_policy)
+        if policy is not None:
+            note[NOTE_SCHEDULING_POLICY] = policy
     return note

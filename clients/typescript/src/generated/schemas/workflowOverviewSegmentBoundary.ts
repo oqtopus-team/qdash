@@ -7,6 +7,12 @@
  */
 
 /**
- * Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler
+ * Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result, which is known before the segment starts only when the step names its scheduler; policy when its scheduling policy differs
  */
-export type WorkflowOverviewSegmentBoundary = 'planning' | null;
+export type WorkflowOverviewSegmentBoundary = typeof WorkflowOverviewSegmentBoundary[keyof typeof WorkflowOverviewSegmentBoundary] | null;
+
+
+export const WorkflowOverviewSegmentBoundary = {
+  planning: 'planning',
+  policy: 'policy',
+} as const;

@@ -2,4 +2,4 @@
 
 import typing
 
-WorkflowOverviewSegmentBoundary = typing.Union[typing.Literal["planning"], typing.Any]
+WorkflowOverviewSegmentBoundary = typing.Union[typing.Literal["planning", "policy"], typing.Any]

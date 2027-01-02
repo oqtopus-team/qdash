@@ -10,6 +10,7 @@ the run identity and plan the run writes on every step:
 - ``step_type``: the step's class name.
 - ``step_id``: a calibration step's plan-scoped ``step_id`` (filters reference it); transforms
   and filters have none.
+- ``scheduling_policy``: the policy that ordered a scheduled step, and its whole Execution.
 
 One flow may run several specs, each a call of its own:
 
@@ -38,6 +39,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "NOTE_FILTER_RESULTS",
+    "NOTE_SCHEDULING_POLICY",
     "NOTE_STEP_KEY",
     "NOTE_STEP_KIND",
     "NOTE_STEP_TYPE",
@@ -56,6 +58,7 @@ __all__ = [
 NOTE_STEP_KEY = "step_key"
 NOTE_STEP_KIND = "step_kind"
 NOTE_STEP_TYPE = "step_type"
+NOTE_SCHEDULING_POLICY = "scheduling_policy"
 NOTE_TRANSFORM_RESULT = "transform_result"
 NOTE_FILTER_RESULTS = "filter_results"
 NOTE_WORKFLOW_CALL_ID = "workflow_call_id"

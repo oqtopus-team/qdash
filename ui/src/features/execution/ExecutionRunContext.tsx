@@ -8,6 +8,7 @@ import { PlannedStatusBadge } from "./PlannedStatusBadge";
 import {
   barrierReasonLabel,
   callLabel,
+  boundaryText,
   isBarrier,
   segmentStatus,
   segmentTitle,
@@ -69,6 +70,7 @@ export function ExecutionRunContext({
           const call = callLabel(segment);
           const startsCall =
             call !== null && segments[index - 1]?.call_index !== segment.call_index;
+          const boundary = boundaryText(segment);
           const title = isBarrier(segment)
             ? `${barrierReasonLabel(segment)} barrier: every target waits here`
             : segment.steps.map((step) => step.name).join(" → ");
@@ -79,19 +81,19 @@ export function ExecutionRunContext({
                   {call}
                 </span>
               )}
-              {index > 0 && !startsCall && !segment.boundary && (
+              {index > 0 && !startsCall && !boundary && (
                 <ChevronRight
                   className="h-3.5 w-3.5 shrink-0 text-base-content/40"
                   aria-hidden="true"
                 />
               )}
-              {segment.boundary && (
+              {boundary && (
                 <span
                   className="flex items-center gap-1 text-xs text-base-content/60"
-                  title="Every target waits here while the next targets are chosen"
+                  title={boundary.wait}
                 >
-                  <WorkflowStepIcon kind={segment.boundary} />
-                  Planning
+                  <WorkflowStepIcon kind={boundary.kind} />
+                  {boundary.label}
                 </span>
               )}
               {segment.execution_id && !isCurrent ? (

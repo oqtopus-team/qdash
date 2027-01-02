@@ -515,14 +515,19 @@ class Device:
     ``(site_id, "*")`` matches every role. A coupling without its own entry claims the union of
     its qubits' claims. An op touching a site or role the wiring does not map claims
     :data:`CHIP_SCOPE` with a private value, so it runs alone on the whole chip.
+
+    ``muxes`` names the readout MUX of each qubit in one (``{"0": "mux:0"}``). It constrains
+    nothing, as the wiring's claims do that: a policy reads it to keep a MUX's work together.
     """
 
     name: str
     resources: Mapping[str, ResourceSpec]
     wiring: Mapping[tuple[str, str], frozenset[Claim]]
     adjacency: Mapping[str, frozenset[str]] = field(default_factory=dict)
+    muxes: Mapping[str, str] = field(default_factory=dict, kw_only=True)
 
     def __post_init__(self) -> None:
+        object.__setattr__(self, "muxes", MappingProxyType(dict(self.muxes)))
         resources = dict(self.resources)
         resources.setdefault(CHIP_SCOPE, ResourceSpec(CHIP_SCOPE, "mode"))
         object.__setattr__(self, "resources", MappingProxyType(resources))
@@ -553,6 +558,11 @@ class Device:
                 return None
             merged |= claims
         return frozenset(merged)
+
+    def mux_of(self, op: TaskRun) -> str | None:
+        """The one MUX every qubit of ``op`` is in, or ``None``."""
+        found = {self.muxes.get(qid) for qid in op.qubits}
+        return found.pop() if len(found) == 1 else None
 
     def op_claims(self, op: TaskRun) -> frozenset[Claim]:
         """Every physical claim of ``op``: role claims, one lock per qubit, the chip scope.
@@ -634,6 +644,7 @@ class Device:
             resources={n: ResourceSpec(n) for n in sorted(names)},
             wiring=wiring,
             adjacency={q: frozenset(n) for q, n in (adjacency or {}).items()},
+            muxes={qid: TargetId.mux(mux_id).id for qid, mux_id in qid_to_mux.items()},
         )
 
 
@@ -734,12 +745,13 @@ class HardwareProfile:
         return self.max_batch_size if kind_bound is None else min(self.max_batch_size, kind_bound)
 
     def batch_compatibility_key(self, op: TaskRun) -> str:
-        """Ops with equal keys may share one hardware call: same task call, same mode, same
-        parameters, same publication. An op that is not ``fusable`` gets a key of its own."""
+        """Ops with equal keys may share one hardware call: same step and task call, same mode,
+        same parameters, same publication. An op that is not ``fusable`` gets a key of its
+        own."""
         if not op.fusable:
             return f"solo:{op.op_id}"
         publishes = "publish" if op.update_params else "measure"
-        return f"{op.task_name}/{op.call_id}|{op.mode}|{op.run_key}|{publishes}"
+        return f"{op.step_id}/{op.task_name}/{op.call_id}|{op.mode}|{op.run_key}|{publishes}"
 
     def resource_specs(self) -> dict[str, ResourceSpec]:
         """Host resources this profile adds to the device's."""

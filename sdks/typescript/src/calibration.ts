@@ -470,6 +470,12 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
       problems.push("batch=true would regroup the rounds, which run as written");
     if (fields.batch === false && HARDWARE_BATCH_MODES.includes(mode))
       problems.push(`batch=false contradicts execution_mode ${show(mode)}, which batches`);
+    if (set("scheduling_policy") && HARDWARE_BATCH_MODES.includes(mode))
+      problems.push(
+        `execution_mode ${show(mode)} batches by itself; it takes no scheduling_policy`,
+      );
+    if (fields.batch === true && fields.scheduling_policy === "serial")
+      problems.push(`batch=true runs targets together, scheduling_policy "serial" one by one`);
     if (manual && (set("scheduler") || set("scheduler_options")))
       problems.push("a scheduler plans the targets the rounds already fix");
     if (!twoQubit && set("max_parallel_ops")) {
@@ -489,6 +495,7 @@ function createCalibrationDefinitions(): CalibrationDefinitions {
   const scheduling = (cap: boolean): Record<string, FieldRule> => ({
     scheduler: { check: string(SCHEDULER_PATTERN), nullable: true },
     scheduler_options: { check: mapping, nullable: true },
+    scheduling_policy: { check: string(SCHEDULER_PATTERN), nullable: true },
     batch: { check: boolean, nullable: true },
     ...(cap ? { max_parallel_ops: { check: integer(1), nullable: true } } : {}),
   });

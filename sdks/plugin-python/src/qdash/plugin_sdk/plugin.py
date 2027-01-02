@@ -14,7 +14,8 @@ its ``id``, such as ``my-lab = "my_lab.plugin:PLUGIN"``. The specs nest in three
   any hardware library.
 
 The other contributions are task modules for another plugin's backend (:class:`TaskSpec`),
-target planners (:class:`TargetPlannerSpec`), after-hooks (:class:`HookSpec`), before-hooks
+target planners (:class:`TargetPlannerSpec`), scheduling policies
+(:class:`SchedulingPolicySpec`), after-hooks (:class:`HookSpec`), before-hooks
 (:class:`BeforeHookSpec`), API routes (:class:`ApiRouteSpec`), agent tools
 (:class:`AgentToolSpec`), event exporters (:class:`ExporterSpec`), and task knowledge
 (:class:`KnowledgeSpec`). Their targets are ``"<module>:<attribute>"`` strings (or, for
@@ -46,6 +47,7 @@ __all__ = [
     "HookSpec",
     "KnowledgeSpec",
     "PluginSpec",
+    "SchedulingPolicySpec",
     "TargetPlannerSpec",
     "TaskSpec",
 ]
@@ -200,6 +202,34 @@ class TargetPlannerSpec:
         """
         _check_pattern("target planner name", self.name, _SLUG_PATTERN, "my-lab-cr")
         _check_reference(f"Target planner {self.name!r} target", self.target)
+
+
+@dataclass(frozen=True)
+class SchedulingPolicySpec:
+    """A scheduling policy a plugin adds.
+
+    A calibration step that names the policy (its ``scheduling_policy``) asks it in what order
+    to start the step's work; see :class:`~qdash.plugin_sdk.SchedulingPolicy`.
+
+    Attributes:
+        name: Policy name, such as ``"my-lab-order"``, unique among the installed policies.
+        target: ``"<module>:<attribute>"`` of a ``SchedulingPolicy`` instance, or of a class or
+            factory that builds one. A class or factory that takes a ``config`` parameter
+            receives the plugin's validated ``plugins.yaml`` config; otherwise it is called
+            without arguments.
+    """
+
+    name: str
+    target: str
+
+    def __post_init__(self) -> None:
+        """Reject a malformed name or target.
+
+        Raises:
+            ValueError: The name or target is malformed.
+        """
+        _check_pattern("scheduling policy name", self.name, _SLUG_PATTERN, "my-lab-order")
+        _check_reference(f"Scheduling policy {self.name!r} target", self.target)
 
 
 @dataclass(frozen=True)
@@ -523,10 +553,11 @@ class PluginSpec:
         exporters: Event exporters the plugin adds; names must be unique.
         knowledge: Task knowledge sets the plugin ships; names must be unique.
         config_schema: ``"<module>:<attribute>"`` of what the plugin's ``plugins.yaml``
-            ``config`` mapping is validated into before a hook, exporter, target planner, or
-            agent tool target taking ``config``, or a backend taking ``plugin_config``, receives it:
-            a Pydantic model, a dataclass, or a callable taking the mapping. ``None`` passes
-            the mapping as a ``dict``.
+            ``config`` mapping is validated into before a hook, exporter, target planner,
+            scheduling policy, or agent tool target taking ``config``, or a backend taking
+            ``plugin_config``, receives it: a Pydantic model, a dataclass, or a callable taking
+            the mapping. ``None`` passes the mapping as a ``dict``.
+        scheduling_policies: Scheduling policies the plugin adds; names must be unique.
     """
 
     id: str
@@ -544,6 +575,8 @@ class PluginSpec:
     exporters: tuple[ExporterSpec, ...] = ()
     knowledge: tuple[KnowledgeSpec, ...] = ()
     config_schema: str | None = None
+    # Last, so a spec built with positional arguments before it existed binds as it did.
+    scheduling_policies: tuple[SchedulingPolicySpec, ...] = ()
 
     def __post_init__(self) -> None:
         """Reject malformed metadata and duplicate or mistyped specs.
@@ -568,6 +601,7 @@ class PluginSpec:
             ("backend", self.backends, BackendSpec),
             ("task", self.tasks, TaskSpec),
             ("target planner", self.target_planners, TargetPlannerSpec),
+            ("scheduling policy", self.scheduling_policies, SchedulingPolicySpec),
             ("hook", self.hooks, HookSpec),
             ("before-hook", self.before_hooks, BeforeHookSpec),
             ("route", self.routes, ApiRouteSpec),
@@ -590,6 +624,9 @@ class PluginSpec:
                 )
                 raise ValueError(msg)
         _check_unique(self.id, "target planner", [planner.name for planner in self.target_planners])
+        _check_unique(
+            self.id, "scheduling policy", [policy.name for policy in self.scheduling_policies]
+        )
         _check_unique(self.id, "hook", [hook.name for hook in self.hooks])
         _check_unique(self.id, "before-hook", [hook.name for hook in self.before_hooks])
         # Route groups may share a prefix when their paths differ; the API checks the mounted

@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from qdash.api.lib.errors import AppError
+from qdash.api.schemas.flow import ExecutionPlanStep
 from qdash.api.services.flow.execution_plan import (
     manual_step_literals,
     resolve_execution_plan,
@@ -169,10 +170,10 @@ session.run(MuxTargets([0, 1]), steps=[
     assert plan.status == "resolved"
     check, status, ramsey, schedule, full = plan.runs[0].steps
     assert (check.schedule, check.rounds, check.name) == ("automatic", [], "one_qubit_check")
-    assert "at run time" in check.summary and "without waiting for a whole round" in check.summary
+    assert "One qubit of every MUX at a time" in check.summary
     assert status.schedule == "none"
     assert ramsey.execution_mode == "parallel_by_mux" and ramsey.rounds == []
-    assert ramsey.summary == check.summary
+    assert "the ones already started finish before new ones start" in ramsey.summary
     assert schedule.schedule == "none" and "at most 3 pairs" in schedule.summary
     assert schedule.rounds == []
     assert full.schedule == "automatic" and "earlier GenerateCRSchedule" in full.summary
@@ -749,7 +750,13 @@ def test_automatic_preview_distinguishes_pair_selection(target):
 
 def _with_scheduler(scheduler: str, *before: str) -> str:
     steps = [
-        *(before or ("OneQubit(tasks=[TaskCall(name='CheckRabi')])", "FilterByStatus()")),
+        *(
+            before
+            or (
+                "OneQubit(execution_mode='auto', tasks=[TaskCall(name='CheckRabi')])",
+                "FilterByStatus()",
+            )
+        ),
         f"TwoQubit(step_id='cr', {scheduler} tasks=[TaskCall(name='CheckCrossResonance')])",
     ]
     return _source(
@@ -789,6 +796,116 @@ def test_a_planner_has_nothing_to_wait_for_where_the_run_is_split_already(
 
     assert plan.status == "resolved", plan.reason
     assert [step.boundary for step in plan.runs[0].steps] == [None] * (len(before) + 1)
+
+
+def _one_step(fields: str) -> ExecutionPlanStep:
+    """The preview of one step written with ``fields``, after a step on the default policy."""
+    step_type, _, arguments = fields.partition(" ")
+    plan = _plan(
+        _source(
+            f"""
+session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))
+session.run(MuxTargets([0]), steps=[
+    OneQubit(step_id="first", tasks=[TaskCall(name="CheckRabi")], execution_mode="auto"),
+    {step_type}({arguments}),
+])
+"""
+        )
+    )
+    assert plan.status == "resolved", plan.reason
+    step = plan.runs[0].steps[-1]
+    assert isinstance(step, ExecutionPlanStep)
+    return step
+
+
+@pytest.mark.parametrize(
+    ("fields", "policy", "boundary", "summary"),
+    [
+        ('OneQubit execution_mode="auto"', "wavefront", None, "each qubit starts as soon as"),
+        ('OneQubit execution_mode="sequential"', "serial", "policy", "One qubit at a time."),
+        ('OneQubit execution_mode="parallel_by_mux"', "mux_first", "policy", "MUXes run in"),
+        ("OneQubit ", "round", "policy", "One qubit of every MUX at a time"),
+        ('OneQubit execution_mode="auto", scheduling_policy="round"', "round", "policy",
+         "Every qubit finishes a call before any starts the next one"),
+        ('OneQubit scheduling_policy="wavefront"', "wavefront", None, "each qubit starts"),
+        ('OneQubit scheduling_policy="lab"', "lab", "policy", "The lab scheduling policy decides"),
+        ("BringUp ", "mux_first", "policy", "MUXes run in parallel"),
+        ('TwoQubit scheduler="identity"', "wavefront", None, "without waiting for the others"),
+        ('TwoQubit scheduler="identity", scheduling_policy="serial"', "serial", "policy",
+         "One pair at a time."),
+        # The planner needs every earlier result, whatever the policy.
+        ('TwoQubit scheduler="qubex-cr", scheduling_policy="serial"', "serial", "planning",
+         "One pair at a time."),
+        ('OneQubit execution_mode="parallel_batch"', None, None, "one worker process per chunk"),
+        ("FilterByStatus ", None, None, "up to the next boundary"),
+    ],
+)  # fmt: skip
+def test_a_step_names_the_policy_that_orders_it(
+    fields: str, policy: str | None, boundary: str | None, summary: str
+) -> None:
+    tasks = "" if fields.startswith("Filter") else ', tasks=[TaskCall(name="CheckT1")]'
+    step = _one_step(f"{fields}{tasks}".replace(" ,", " "))
+
+    assert (step.scheduling_policy, step.boundary) == (policy, boundary)
+    assert summary in step.summary
+
+
+@pytest.mark.parametrize("mode", ["", 'execution_mode="auto", ', 'execution_mode="manual", '])
+@pytest.mark.parametrize(
+    ("step", "rounds"),
+    [
+        ('OneQubit(tasks=[TaskCall(name="CheckT1")], ', '[["0", "8"], ["1", "9"]]'),
+        ('TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")], ', '[[("0", "1")]]'),
+    ],
+)
+def test_rounds_without_a_mode_preview_as_the_manual_step_they_run_as(
+    step: str, rounds: str, mode: str
+) -> None:
+    code = _source(
+        f"""
+session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))
+session.run(QubitTargets(["0", "1", "8", "9"]), steps=[
+    OneQubit(step_id="first", tasks=[TaskCall(name="CheckRabi")], execution_mode="auto"),
+    {step}{mode}rounds={rounds}),
+])
+"""
+    )
+
+    plan = _plan(code)
+
+    assert plan.status == "resolved", plan.reason
+    shown = plan.runs[0].steps[-1]
+    assert (shown.execution_mode, shown.schedule) == ("manual", "manual")
+    assert shown.scheduling_policy == "wavefront"
+    assert shown.boundary != "policy"
+    assert shown.rounds
+    assert plan.has_manual_rounds and not plan.target_override_allowed
+    assert uses_manual_rounds(code) and supported_target_modes(code, "my_flow") == []
+
+
+@pytest.mark.parametrize(
+    ("fields", "manual"),
+    [
+        ("rounds=ROUNDS", True),
+        ("rounds=ROUNDS, execution_mode=mode", True),
+        ("rounds=None", False),
+        ('rounds=None, execution_mode="auto"', False),
+        # Refused when it runs: rounds belong to manual steps.
+        ('rounds=[["0"]], execution_mode="sequential"', False),
+        ('execution_mode="auto"', False),
+    ],
+)
+def test_only_rounds_that_run_as_written_count_as_manual(fields: str, *, manual: bool) -> None:
+    assert uses_manual_rounds(f"steps = [OneQubit(tasks=[], {fields})]") is manual
+
+
+def test_a_policy_known_only_at_run_time_leaves_the_plan_unresolved() -> None:
+    code = _with_scheduler("scheduling_policy=planner,")
+
+    plan = _plan(code)
+
+    assert plan.status == "unresolved"
+    assert "scheduling_policy of TwoQubit(...) is not a literal value" in (plan.reason or "")
 
 
 @pytest.mark.parametrize(

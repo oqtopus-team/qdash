@@ -30,7 +30,9 @@ barrier segment (`ConfigureAll`, a `BringUp` or `OneQubit` in one of the `HARDWA
 measurement on the MUX's representative and one delegated op for each other selected qubit
 (`TaskRun.measured_by`), which runs in its batch; and a filter is one gate per
 qubit, decided as soon as that qubit's own results are in, and only a `Barrier` step makes every
-op wait for the ones before it. Workflows write targets and steps with
+op wait for the ones before it. One `Scheduler` runs every scheduled step; a step's scheduling policy
+only orders what it is offered, and a step with another policy than the one before it starts a
+segment of its own. Workflows write targets and steps with
 `qdash.calibration`, and a runtime `Step` passed to `CalibrationSession.run` is refused.
 
 ```text
@@ -44,8 +46,8 @@ workflow/
 │                  dependencies.py, conditions.py (filters as per-target gates), plan.py,
 │                  crosstalk.py, scheduler.py, policy.py
 ├── planning/      specs and plugin tasks to core plans: lowering.py, graph.py (segments),
-│                  registry.py (target planners), wiring.py, pair_planning.py
-│                  (two-qubit pairs), task_parameters.py
+│                  registry.py (target planners, scheduling policies), wiring.py,
+│                  pair_planning.py (two-qubit pairs), task_parameters.py
 ├── execution/     runner.py, record/ (Execution records); session.py, batch_runner.py,
 │                  guards.py, freshness.py, retraction.py (the session that runs what core/
 │                  admits, and takes back or holds what does not stand);
@@ -79,7 +81,8 @@ deployments name them by module path: `start_worker.py`, `setup_work_pool.py`, `
 | How a step's targets are grouped, retried, or run in parallel | `service/spec_runner.py`, `execution/barriers/` |
 | The reservation, Execution lifecycle, or publication of a run | `service/runtime.py`, `service/execution_lifecycle.py`, `service/reservation.py`, `service/publication.py` |
 | How definitions become a spec, and a barrier its runtime step | `service/spec_conversion.py` |
-| Which qubits or pairs may run together | `core/` (the scheduler and its policies), `planning/registry.py` (target planners), `planning/pair_planning.py`, `execution/barriers/one_qubit_layout/` (`parallel_batch`, `simultaneous_spectroscopy`) |
+| The order in which ready work starts | `core/policy.py`, and the mode defaults in `src/qdash/common/scheduling_policies.py`. Never add a second scheduler or a check to a policy: `Scheduler.dispatch` holds every invariant |
+| Which qubits or pairs may run together | `core/` (the scheduler), `planning/registry.py` (target planners), `planning/pair_planning.py`, `execution/barriers/one_qubit_layout/` (`parallel_batch`, `simultaneous_spectroscopy`) |
 | Input parameters, overrides, or snapshot re-execution | `execution/task/inputs/` |
 | Result validation, saving, history, or provenance | `execution/task/results/` |
 | Task status transitions and stored task data | `execution/task/state/` |

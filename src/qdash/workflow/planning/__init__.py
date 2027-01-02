@@ -10,7 +10,8 @@ never imports it.
   to core task specs, devices, and plans.
 * :mod:`~qdash.workflow.planning.graph`: a calibration spec to calibration and barrier
   segments, with its filters as per-qubit conditions.
-* :mod:`~qdash.workflow.planning.registry`: resolves a step's ``TargetPlanner``.
+* :mod:`~qdash.workflow.planning.registry`: resolves a step's ``TargetPlanner`` and its
+  scheduling policy.
 * :mod:`~qdash.workflow.planning.wiring`: loads a chip's wiring for planners and schedulers.
 * :mod:`~qdash.workflow.planning.task_parameters`: validates and resolves task parameters.
 """
@@ -41,10 +42,14 @@ from qdash.workflow.planning.lowering import (
     task_spec_from_base_task,
 )
 from qdash.workflow.planning.registry import (
+    SchedulingPolicyRegistrationError,
     TargetPlannerRegistrationError,
     get_target_planner,
+    list_scheduling_policies,
     list_target_planners,
+    register_scheduling_policy,
     register_target_planner,
+    resolve_scheduling_policy,
     resolve_target_planner,
 )
 from qdash.workflow.planning.wiring import load_backend_wiring_ir, load_wiring
@@ -56,11 +61,13 @@ __all__ = [
     "ExecutionSegment",
     "FilterPlanInput",
     "PlanningContext",
+    "SchedulingPolicyRegistrationError",
     "StepExecution",
     "StepPlanInput",
     "TargetPlannerRegistrationError",
     "device_from_backend",
     "get_target_planner",
+    "list_scheduling_policies",
     "list_target_planners",
     "load_backend_wiring_ir",
     "load_wiring",
@@ -71,7 +78,9 @@ __all__ = [
     "plan_from_steps",
     "plan_spec_targets",
     "preview_spec_target_plans",
+    "register_scheduling_policy",
     "register_target_planner",
+    "resolve_scheduling_policy",
     "resolve_step_planner",
     "resolve_target_planner",
     "run_target_planner",

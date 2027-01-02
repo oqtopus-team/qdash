@@ -129,8 +129,12 @@ class Lab:
     def run(
         self, *steps: dict[str, Any], dropped: Collection[str] = (), **targets: list[str]
     ) -> SpecRunResult:
+        """Run ``steps``, its one-qubit ones in the wavefront unless they say otherwise: in the
+        rounds they run in by default, each qubit waits for the others of its round."""
         Drops.QUBITS = set(dropped)
-        spec = parse(*steps)
+        spec = parse(
+            *({"execution_mode": "auto", **s} if s["type"] == "OneQubit" else s for s in steps)
+        )
         by_step = {step["step_id"]: QUBITS for step in steps if "step_id" in step}
         return run_spec(
             spec,
@@ -540,12 +544,11 @@ def test_ops_that_only_failed_let_the_hardware_step_and_its_filter_go_on(lab: La
 
 
 @pytest.mark.parametrize(
-    ("status", "delegated", "handed"),
+    ("status", "unmeasured", "handed"),
     [
         ("succeeded", False, "succeeded"),
         ("succeeded", True, "delegated"),
         ("failed", False, "failed"),
-        ("failed", True, "delegated"),
         ("skipped", False, "failed"),
         ("ambiguous", False, "failed"),
         ("pending", False, None),
@@ -554,13 +557,13 @@ def test_ops_that_only_failed_let_the_hardware_step_and_its_filter_go_on(lab: La
     ],
 )
 def test_only_an_op_that_ended_has_an_outcome_for_a_later_segment(
-    lab: Lab, status: str, delegated: bool, handed: str | None
+    lab: Lab, status: str, unmeasured: bool, handed: str | None
 ) -> None:
     first = only(lab.run(FREQ_STEP))
     assert first.summary is not None
     [ended] = [op for op in first.summary.op_results if op.site == "0"]
     summary = replace(
-        first.summary, op_results=(replace(ended, status=status, delegated=delegated),)
+        first.summary, op_results=(replace(ended, status=status, unmeasured=unmeasured),)
     )
     builder = PlanBuilder("later")
     builder.add_filter(

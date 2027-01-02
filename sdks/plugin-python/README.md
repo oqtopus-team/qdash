@@ -1,7 +1,7 @@
 # qdash-plugin-sdk
 
 `qdash-plugin-sdk` is QDash's Bring Your Own Control (BYOC) plugin SDK. It defines the contracts
-that external backend, task, target-planner, hook, route, agent-tool, and task-knowledge plugins
+that external backend, task, target-planner, scheduling-policy, hook, route, agent-tool, and task-knowledge plugins
 build against without changing QDash core.
 
 > **Experimental.** The QDash plugin system and `qdash-plugin-sdk` are experimental. Until the
@@ -32,7 +32,7 @@ A working plugin needs only a few names; everything else in `qdash.plugin_sdk` i
 
 | Contract | You must provide | Optional |
 | --- | --- | --- |
-| Registration | A `PluginSpec` with `id`, `name`, `version`, a literal `sdk_api_version`, and one `BackendSpec` or `TaskSpec` | `HookSpec`, `KnowledgeSpec`, and the experimental `BeforeHookSpec`, `ExporterSpec`, `ApiRouteSpec`, `AgentToolSpec`, `TargetPlannerSpec` |
+| Registration | A `PluginSpec` with `id`, `name`, `version`, a literal `sdk_api_version`, and one `BackendSpec` or `TaskSpec` | `HookSpec`, `KnowledgeSpec`, and the experimental `BeforeHookSpec`, `ExporterSpec`, `ApiRouteSpec`, `AgentToolSpec`, `TargetPlannerSpec`, `SchedulingPolicySpec` |
 | Backend (`BaseBackend`) | `name`, `connect()` | `disconnect()`, `version()`, a `BackendManifest`, `load_wiring_ir()`, `default_target_planner()`, and `capabilities` such as `BatchCapability`, `WiringCapability`, `ParameterExportCapability`, `ConfigSyncCapability`, `SessionModeCapability`, `BeforeTaskRunHook`, `SharedResourceCapability`, and `CalibrationNoteCapability` |
 | Task (`BaseTask`) | `name`, `backend`, `task_type`, `run()`, `postprocess()` | `input_spec`, `run_spec`, `output_spec`, `documentation`, `resolve_inputs()`, `prepare_run()`, `extract_raw_data()`, and `batch_runner`, a `BatchRunner` that runs a batch of qids; without one a task runs one qid at a time |
 

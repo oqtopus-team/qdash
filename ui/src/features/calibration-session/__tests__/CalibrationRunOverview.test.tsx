@@ -5,6 +5,7 @@ import { CalibrationRunOverview } from "@/features/calibration-session/Calibrati
 import {
   failedBarrierOverviewFixture,
   twoCallOverviewFixture,
+  policySplitOverviewFixture,
   workflowOverviewFixture,
 } from "@/features/execution/__tests__/workflowOverviewFixture";
 import { expectNoA11yViolations } from "@/test/a11y";
@@ -34,6 +35,15 @@ describe("CalibrationRunOverview", () => {
     expect(within(items[0]).getByText("Hardware mode barrier")).toBeTruthy();
     expect(within(items[2]).getByText("Planning boundary")).toBeTruthy();
     expect(within(items[1]).queryByText(/barrier|boundary/)).toBeNull();
+    await expectNoA11yViolations(container);
+  });
+
+  it("names a segment's scheduling policy, and the boundary another one makes", async () => {
+    const { container } = renderOverview(policySplitOverviewFixture());
+    const [first, second] = screen.getAllByTestId("workflow-segment");
+    expect(first).not.toHaveTextContent("Policy");
+    expect(within(second).getByText("Policy boundary")).toBeInTheDocument();
+    expect(within(second).getByText("round").parentElement).toHaveTextContent("Policy: round");
     await expectNoA11yViolations(container);
   });
 

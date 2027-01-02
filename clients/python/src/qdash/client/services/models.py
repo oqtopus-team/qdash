@@ -3713,19 +3713,13 @@ class Scope(StrEnum):
     none = "none"
 
 
-class BoundaryEnum(StrEnum):
+class Boundary(StrEnum):
     """
-    Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows
+    Why every target waits before this step: planning when its planner picks the pairs from every earlier result, policy when its scheduling policy differs from the one of the steps before it. A step that names no planner may wait for the planning of the backend's default one too, which only the worker knows
     """
 
     planning = "planning"
-
-
-class Boundary(RootModel[BoundaryEnum | None]):
-    root: Annotated[BoundaryEnum | None, Field(title="Boundary")] = None
-    """
-    Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows
-    """
+    policy = "policy"
 
 
 class Schedule(StrEnum):
@@ -3764,9 +3758,13 @@ class ExecutionPlanStep(BaseModel):
     """
     Target planner a TwoQubit step names; null when it names none, and the backend's default picks the pairs
     """
+    scheduling_policy: Annotated[str | None, Field(title="Scheduling Policy")] = None
+    """
+    Policy that orders the step's ready work on the scheduler: the one the step names, else its execution mode's. Null for a step the scheduler does not run
+    """
     boundary: Annotated[Boundary | None, Field(title="Boundary")] = None
     """
-    Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows
+    Why every target waits before this step: planning when its planner picks the pairs from every earlier result, policy when its scheduling policy differs from the one of the steps before it. A step that names no planner may wait for the planning of the backend's default one too, which only the worker knows
     """
     schedule: Annotated[Schedule, Field(title="Schedule")]
     """
@@ -6537,6 +6535,13 @@ class PluginInfo(BaseModel):
     Backends it adds calibration tasks to
     """
     schedulers: Annotated[list[str], Field(title="Schedulers")]
+    """
+    Target planners, which choose a step's targets
+    """
+    scheduling_policies: Annotated[list[str], Field(title="Scheduling Policies")]
+    """
+    Policies that order a step's ready work on the scheduler
+    """
     hooks: Annotated[list[str], Field(title="Hooks")]
     before_hooks: Annotated[list[str], Field(title="Before Hooks")]
     routes: Annotated[list[str], Field(title="Routes")]
@@ -9658,6 +9663,7 @@ class Reason(StrEnum):
     conditional = "conditional"
     explicit_barrier = "explicit_barrier"
     planning = "planning"
+    policy = "policy"
     hardware_mode = "hardware_mode"
 
 
@@ -9691,19 +9697,13 @@ class BarrierReason(StrEnum):
     none = "none"
 
 
-class Boundary1Enum(StrEnum):
+class Boundary1(StrEnum):
     """
-    Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler
+    Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result, which is known before the segment starts only when the step names its scheduler; policy when its scheduling policy differs
     """
 
     planning = "planning"
-
-
-class Boundary1(RootModel[Boundary1Enum | None]):
-    root: Annotated[Boundary1Enum | None, Field(title="Boundary")] = None
-    """
-    Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler
-    """
+    policy = "policy"
 
 
 class Kind11(StrEnum):
@@ -9816,7 +9816,7 @@ class StepId1(RootModel[str]):
 
 class ExecutionMode(StrEnum):
     """
-    How the targets run. parallel_by_mux (default), parallel_by_round, and auto: the workflow scheduler runs each target as soon as its data and the hardware it needs are free, MUXes in parallel. sequential: one qubit at a time. In all four a MUX-level task runs once per MUX, for every selected qubit of it. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
+    How the targets run. parallel_by_mux (default): MUXes in parallel, each finished before a new one starts when workers are short. parallel_by_round: one call at a time across every MUX. auto: each target as soon as its data and the hardware it needs are free. sequential: one qubit at a time. In all four a MUX-level task runs once per MUX, for every selected qubit of it. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
     """
 
     parallel_by_round = "parallel_by_round"
@@ -9838,6 +9838,16 @@ class Scheduler(RootModel[str]):
     root: Annotated[str, Field(pattern="^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$", title="Scheduler")]
     """
     Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
+    """
+
+
+class SchedulingPolicy(RootModel[str]):
+    root: Annotated[
+        str,
+        Field(pattern="^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$", title="Scheduling Policy"),
+    ]
+    """
+    Policy that orders the step's ready work on the scheduler: wavefront (each target goes on as soon as it can, compatible work batched), serial (one at a time, in plan order), mux_first (finish the MUXes already started before new ones), round (one call at a time across every target), or a plugin's. It never changes which targets run; that is the scheduler field. Omitted: the execution_mode's own, which is wavefront for auto, automatic and manual, serial for sequential, mux_first for parallel_by_mux and round for parallel_by_round. Rejected with parallel_batch and simultaneous_spectroscopy.
     """
 
 
@@ -9869,7 +9879,7 @@ class BringUpStep(BaseModel):
         ExecutionMode.parallel_by_mux
     )
     """
-    How the targets run. parallel_by_mux (default), parallel_by_round, and auto: the workflow scheduler runs each target as soon as its data and the hardware it needs are free, MUXes in parallel. sequential: one qubit at a time. In all four a MUX-level task runs once per MUX, for every selected qubit of it. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
+    How the targets run. parallel_by_mux (default): MUXes in parallel, each finished before a new one starts when workers are short. parallel_by_round: one call at a time across every MUX. auto: each target as soon as its data and the hardware it needs are free. sequential: one qubit at a time. In all four a MUX-level task runs once per MUX, for every selected qubit of it. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
     """
     continue_on_failure: Annotated[bool, Field(title="Continue On Failure")] = False
     """
@@ -9888,6 +9898,10 @@ class BringUpStep(BaseModel):
     scheduler_options: Annotated[dict[str, Any] | None, Field(title="Scheduler Options")] = None
     """
     Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
+    """
+    scheduling_policy: Annotated[SchedulingPolicy | None, Field(title="Scheduling Policy")] = None
+    """
+    Policy that orders the step's ready work on the scheduler: wavefront (each target goes on as soon as it can, compatible work batched), serial (one at a time, in plan order), mux_first (finish the MUXes already started before new ones), round (one call at a time across every target), or a plugin's. It never changes which targets run; that is the scheduler field. Omitted: the execution_mode's own, which is wavefront for auto, automatic and manual, serial for sequential, mux_first for parallel_by_mux and round for parallel_by_round. Rejected with parallel_batch and simultaneous_spectroscopy.
     """
     batch: Annotated[bool | None, Field(title="Batch")] = None
     """
@@ -10111,7 +10125,7 @@ class StepId3(RootModel[str]):
 
 class ExecutionMode1(StrEnum):
     """
-    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round, parallel_by_mux, and auto: the workflow scheduler runs each target as soon as its data and the hardware it needs are free, qubits of different MUXes in parallel. sequential: one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual.
+    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: one qubit of every MUX at a time; the qubits of a round finish a call before any of them starts the next one. parallel_by_mux: MUXes in parallel, each finished before a new one starts when workers are short. auto: each target as soon as its data and the hardware it needs are free. sequential: one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual.
     """
 
     parallel_by_round = "parallel_by_round"
@@ -10147,7 +10161,7 @@ class OneQubitStep(BaseModel):
         ExecutionMode1.parallel_by_round
     )
     """
-    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round, parallel_by_mux, and auto: the workflow scheduler runs each target as soon as its data and the hardware it needs are free, qubits of different MUXes in parallel. sequential: one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual.
+    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: one qubit of every MUX at a time; the qubits of a round finish a call before any of them starts the next one. parallel_by_mux: MUXes in parallel, each finished before a new one starts when workers are short. auto: each target as soon as its data and the hardware it needs are free. sequential: one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual.
     """
     rounds: Annotated[list[list[str]] | None, Field(title="Rounds")] = None
     """
@@ -10170,6 +10184,10 @@ class OneQubitStep(BaseModel):
     scheduler_options: Annotated[dict[str, Any] | None, Field(title="Scheduler Options")] = None
     """
     Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
+    """
+    scheduling_policy: Annotated[SchedulingPolicy | None, Field(title="Scheduling Policy")] = None
+    """
+    Policy that orders the step's ready work on the scheduler: wavefront (each target goes on as soon as it can, compatible work batched), serial (one at a time, in plan order), mux_first (finish the MUXes already started before new ones), round (one call at a time across every target), or a plugin's. It never changes which targets run; that is the scheduler field. Omitted: the execution_mode's own, which is wavefront for auto, automatic and manual, serial for sequential, mux_first for parallel_by_mux and round for parallel_by_round. Rejected with parallel_batch and simultaneous_spectroscopy.
     """
     batch: Annotated[bool | None, Field(title="Batch")] = None
     """
@@ -10290,6 +10308,10 @@ class TwoQubitStep(BaseModel):
     scheduler_options: Annotated[dict[str, Any] | None, Field(title="Scheduler Options")] = None
     """
     Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
+    """
+    scheduling_policy: Annotated[SchedulingPolicy | None, Field(title="Scheduling Policy")] = None
+    """
+    Policy that orders the step's ready work on the scheduler: wavefront (each target goes on as soon as it can, compatible work batched), serial (one at a time, in plan order), mux_first (finish the MUXes already started before new ones), round (one call at a time across every target), or a plugin's. It never changes which targets run; that is the scheduler field. Omitted: the execution_mode's own, which is wavefront for auto, automatic and manual, serial for sequential, mux_first for parallel_by_mux and round for parallel_by_round. Rejected with parallel_batch and simultaneous_spectroscopy.
     """
     batch: Annotated[bool | None, Field(title="Batch")] = None
     """
@@ -14081,7 +14103,11 @@ class WorkflowOverviewSegment(BaseModel):
     """
     boundary: Annotated[Boundary1 | None, Field(title="Boundary")] = None
     """
-    Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler
+    Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result, which is known before the segment starts only when the step names its scheduler; policy when its scheduling policy differs
+    """
+    scheduling_policy: Annotated[str | None, Field(title="Scheduling Policy")] = None
+    """
+    Policy that orders the segment's ready work on the scheduler. Null for a barrier, and for an execution that recorded none
     """
     execution_id: Annotated[str | None, Field(title="Execution Id")] = None
     """

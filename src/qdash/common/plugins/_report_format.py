@@ -55,6 +55,7 @@ def format_plugin_list(report: PluginDiagnosticsReport) -> str:
         lines.append(f"    backends: {_names(plugin.backends)}")
         lines.append(f"    tasks for: {_names(plugin.tasks)}")
         lines.append(f"    target planners: {_names(plugin.schedulers)}")
+        lines.append(f"    scheduling policies: {_names(plugin.scheduling_policies)}")
         lines.append(f"    hooks: {_names(plugin.hooks)}")
         lines.append(f"    before-hooks: {_names(plugin.before_hooks)}")
         lines.append(f"    routes: {_names(plugin.routes)}")

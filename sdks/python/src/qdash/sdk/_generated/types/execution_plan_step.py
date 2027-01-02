@@ -42,9 +42,14 @@ class ExecutionPlanStep(UniversalBaseModel):
     Target planner a TwoQubit step names; null when it names none, and the backend's default picks the pairs
     """
 
+    scheduling_policy: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Policy that orders the step's ready work on the scheduler: the one the step names, else its execution mode's. Null for a step the scheduler does not run
+    """
+
     boundary: typing.Optional[ExecutionPlanStepBoundary] = pydantic.Field(default=None)
     """
-    Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows
+    Why every target waits before this step: planning when its planner picks the pairs from every earlier result, policy when its scheduling policy differs from the one of the steps before it. A step that names no planner may wait for the planning of the backend's default one too, which only the worker knows
     """
 
     schedule: ExecutionPlanStepSchedule = pydantic.Field()

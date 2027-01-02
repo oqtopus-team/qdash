@@ -133,6 +133,7 @@ from qdash.plugin_sdk.plugin import (
     HookSpec,
     KnowledgeSpec,
     PluginSpec,
+    SchedulingPolicySpec,
     TargetPlannerSpec,
     TaskSpec,
 )
@@ -172,6 +173,12 @@ from qdash.plugin_sdk.runtime import (
     ServicesUnavailableError,
     get_services,
     resolve_plugin_data_dir,
+)
+from qdash.plugin_sdk.scheduling_policy import (
+    SchedulingContext,
+    SchedulingOp,
+    SchedulingPolicy,
+    SchedulingProposal,
 )
 from qdash.plugin_sdk.target_planner import (
     ExcludedTarget,
@@ -311,6 +318,11 @@ __all__ = [
     "RunParameterModel",
     "RunParameterSpec",
     "RunResult",
+    "SchedulingContext",
+    "SchedulingOp",
+    "SchedulingPolicy",
+    "SchedulingPolicySpec",
+    "SchedulingProposal",
     "SeedImportSpec",
     "SeedParameterFile",
     "ServicesUnavailableError",

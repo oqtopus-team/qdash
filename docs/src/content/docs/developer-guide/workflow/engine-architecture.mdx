@@ -12,7 +12,7 @@ The engine executes and records tasks; the service layer owns calibration runs a
 | `CalibrationSession` | Checked context, spec conversion, and `run(targets, steps)` |
 | `CalibrationRuntime` | Calibration run lifecycle, hardware reservations, worker borrowing, and GitHub publication |
 | `planning/` / `segment_runner` | Lowering a version 4 `CalibrationSpec` into shared `CalibrationSegment` DAGs (with inline condition gates and explicit barriers) and `BarrierSegment` stages |
-| Workflow `Scheduler` (`core/`) | Pure event-driven dispatch, per-target `ConditionGate` evaluation (`core/conditions.py`), explicit ordering barriers, `ResourceTracker` wiring exclusion, collision-free per-step `step_caps`, `BatchCapability`/`BatchSpec` bounds, and `BatchPolicy` |
+| Workflow `Scheduler` (`core/`) | Pure event-driven dispatch, per-target `ConditionGate` evaluation (`core/conditions.py`), explicit ordering barriers, `ResourceTracker` wiring exclusion, collision-free per-step `step_caps`, `BatchCapability`/`BatchSpec` bounds, and the scheduling policies (`core/policy.py`) |
 | `session` / `dask_executor` / `prefect_observer` | Execution session, shared local/Dask batch runner (`batch_runner`), hardware guards (`guards`), freshness/worker holds (`freshness`), Dask worker pool (`dask_executor`), and per-batch Prefect Task Run observation (`prefect_observer`) |
 | `ExecutionRecord` | One Execution record's state transitions and MongoDB persistence |
 | `TaskRunContext` | In-memory task state and artifacts |
@@ -53,10 +53,10 @@ Read a calibration run from the outside in along this path:
    `TopologyView`, `WiringIR`, and current calibration state, and `lower_calibration_spec()`
    (`src/qdash/workflow/planning/graph.py`) lowers the spec into `CalibrationSegment` DAGs and
    `BarrierSegment` stages.
-4. For each `CalibrationSegment`, `Scheduler` (`src/qdash/workflow/core/scheduler.py`) schedules ready
-   operations as an event-driven wavefront: it enforces `WiringIR` hardware exclusion via
-   `ResourceTracker` (`core/resources.py`), enforces per-step `max_parallel_ops` via collision-free
-   internal `count` resources (`step_caps`), orders batches with `BatchPolicy` (`core/policy.py`),
+4. For each `CalibrationSegment`, `Scheduler` (`src/qdash/workflow/core/scheduler.py`) schedules
+   ready operations as events arrive, in the order its [scheduling policy](#scheduling-policies)
+   proposes: it enforces `WiringIR` hardware exclusion via `ResourceTracker` (`core/resources.py`),
+   enforces per-step `max_parallel_ops` via collision-free internal `count` resources (`step_caps`),
    and propagates upstream failures across shared steps (`OneQubit` → automatic `TwoQubit`).
 5. `session` (`src/qdash/workflow/execution/session.py`) and `dask_executor`
    (`src/qdash/workflow/execution/dask_executor.py`) share the batch runner in `batch_runner.py` (with
@@ -81,6 +81,49 @@ Read a calibration run from the outside in along this path:
 
 ![Side-by-side timeline comparing a stage-by-side barrier against wavefront execution on MUX 0 (Q0, Q1, CR 0-1) and MUX 1 (Q4, Q5, CR 4-5). Under a stage barrier, CR 0-1 sits idle waiting from t=2 to t=5 for the slower MUX 1 qubits to finish before starting. Under wavefront execution, CR 0-1 starts immediately at t=2 as soon as Q0 and Q1 finish, overlapping with MUX 1's remaining one-qubit calibration.](/qdash/images/guides/workflow-wavefront.gif)
 
+## Scheduling Policies
+
+One `Scheduler` runs every scheduled step. A scheduling policy only decides what the scheduler
+tries first and which operations it offers as one hardware call. The scheduler checks each
+proposal against dependencies, hardware claims, batch bounds, filters, and crosstalk, so a policy
+can slow a run down but cannot break an invariant. One hardware call never holds operations of two
+steps, whatever a policy proposes.
+
+| Policy | Order | Strength | Cost |
+| --- | --- | --- | --- |
+| `wavefront` | Every ready operation at once; ready calls of one kind are batched | No target waits for another | Calls of one kind meet only when they are ready together |
+| `serial` | One call at a time, in plan order | Nothing overlaps | The longest run |
+| `mux_first` | MUXes in parallel, deepest call of a started MUX first | With fewer workers than MUXes, whole MUXes end early | Fewer shared calls |
+| `round` | A call starts once every target finished the calls before it | Fewest hardware calls when they can be shared and cost much to set up | Fast targets wait for the slowest |
+
+`tests/qdash/workflow/core/test_policy_comparison.py` runs one plan under every policy on a virtual
+clock and pins their order, batch count, makespan, and worker occupancy. No policy wins every
+scenario there: `round` beats `wavefront` when calls share a long setup, and `wavefront` beats
+`round` when a different target is slow at each call.
+
+`scheduling_policy_name()` (`src/qdash/common/scheduling_policies.py`) maps the execution mode to the
+default: `sequential` to `serial`, `parallel_by_mux` to `mux_first`, `parallel_by_round` to `round`,
+and `auto`, `automatic`, and `manual` to `wavefront`. A step's `scheduling_policy` replaces it and is
+independent of `scheduler`, which names the `TargetPlanner`. In `parallel_by_round`, planning also
+puts one qubit of each MUX in each round of the plan, unless the planner fixed `ordering_groups` or
+a call measures several of the step's targets at once.
+
+A `CalibrationSegment` has one policy. `lower_calibration_spec()` starts a new segment
+(`boundary="policy"`) at a step whose policy differs from the step before it, so every target waits
+there, and the later steps are planned on the qubits that the filters left. The Execution note keeps
+the policy in `scheduling_policy` and the reason for the split in `segment.boundary`.
+
+An unknown policy, or one that cannot be built, fails the preflight before the run reserves
+hardware. When nothing runs and a policy proposes nothing that can start, the `Scheduler` raises
+`PolicyStallError` instead of waiting forever. When a policy raises, the `Scheduler` takes back every
+batch that decision started, and no operation or filter keeps a trace of it.
+
+`PluginPolicy` runs a plugin's policy. It passes frozen `SchedulingOp` values and a context copied
+for each decision, and neither refers to the `Scheduler`. This keeps a policy from changing a run by
+mistake. It is not a security boundary: plugin code runs inside the QDash process
+([Trust and security model](/developer-guide/workflow/plugins/#trust-and-security-model)). To add a policy, see
+[Write a scheduling policy](/developer-guide/workflow/plugins/backends-and-tasks/#write-a-scheduling-policy).
+
 ## MUX-Level Tasks
 
 A MUX-level task (`is_mux_level`) runs once per MUX, on its representative (local slot 0), and
@@ -90,7 +133,7 @@ calls its own qubit makes before it, so a qubit that stopped earlier is left out
 any qubit other than the representative is *delegated*: `TaskRun.measured_by` names the
 representative's operation.
 
-- `Scheduler` never offers a delegated operation to a `BatchPolicy`. It admits it in
+- `Scheduler` never offers a delegated operation to a scheduling policy. It admits it in
   `Batch.delegated` of the representative's batch, once the operations of all the MUX's
   selected qubits are ready or can no longer run, and only where the crosstalk limits allow the
   qubits together. That batch holds the MUX's hardware for the whole measurement.
@@ -105,8 +148,11 @@ representative's operation.
   delegated operation is invalidated during the measurement, `Retractor` takes back only that
   qubit's values; an invalidated input of the representative takes back every qubit's.
 - `SessionOpResult.delegated` marks a delegated operation whose qubit goes on. The step result
-  lists its call as skipped with the reason `not_mux_representative`, and a filter that reads
-  that call alone finds no result of the qubit's own.
+  lists its call as skipped with the reason `not_mux_representative`.
+- A filter reads each qubit's own result of a MUX-level call. Accepted values of the qubit's own
+  count as its success, a rejected or failed analysis of its own as its failure, and a failed or
+  cancelled measurement as a failure of every qubit. A qubit the call returned nothing for stays
+  delegated and has no value to compare.
 
 Selecting a MUX without its representative leaves its MUX-level calls out, and its later calls
 run. Such a call measures nothing, so an input that an earlier call failed to replace stays
@@ -134,8 +180,8 @@ calibration run policy, backend integration, and task loading into six subpackag
 
 | Subpackage | Owns | Entry points |
 | --- | --- | --- |
-| `core/` | Pure scheduling state, per-target condition gates, resources, parameters, dependencies, plan, batch policy, and event-driven `Scheduler` (zero runtime/DB/Prefect/Dask imports) | `scheduler.py`, `conditions.py`, `operation.py`, `resources.py`, `parameters.py`, `dependencies.py`, `plan.py`, `policy.py`, `crosstalk.py` |
-| `planning/` | Spec lowering, segment graph construction, `TargetPlanner` registry, pair planning, wiring conversion, and task parameter specs (no `execution/` imports) | `graph.py`, `lowering.py`, `registry.py`, `pair_planning.py`, `wiring.py`, `task_parameters.py` |
+| `core/` | Pure scheduling state, per-target condition gates, resources, parameters, dependencies, plan, scheduling policies, and event-driven `Scheduler` (zero runtime/DB/Prefect/Dask imports) | `scheduler.py`, `conditions.py`, `operation.py`, `resources.py`, `parameters.py`, `dependencies.py`, `plan.py`, `policy.py`, `crosstalk.py` |
+| `planning/` | Spec lowering, segment graph construction, `TargetPlanner` and scheduling policy registries, pair planning, wiring conversion, and task parameter specs (no `execution/` imports) | `graph.py`, `lowering.py`, `registry.py`, `pair_planning.py`, `wiring.py`, `task_parameters.py` |
 | `execution/` | Execution session, shared batch runner/guards/freshness, result retraction, Dask cluster/worker pool, Prefect batch observer, segment runner, `ExecutionRecord`, `TaskRunner`, barrier runners, and 1Q barrier layout | `session.py`, `batch_runner.py`, `guards.py`, `freshness.py`, `retraction.py`, `dask_executor.py`, `dask_cluster.py`, `prefect_observer.py`, `segment_runner.py`, `call_results.py`, `barriers/`, `record/record.py`, `task/runner.py` |
 | `service/` | Application layer: `CalibrationSession`, `@calibration_flow`, spec conversion, spec runner, runtime lifecycle, reservations, worker factories, barrier steps, and system flows | `calibration_session.py`, `spec_conversion.py`, `spec_runner.py`, `runtime.py`, `barriers/`, `flows/` |
 | `backends/` | Backend registry, execution factory, capability adapters, and stored calibration reader | `registry.py`, `factory.py`, `adapters.py`, `calibration_data.py` |

@@ -1,12 +1,13 @@
 """Render the one-qubit execution mode comparison GIF for the docs and the editor help.
 
-The animation compares ``sequential``, the modes that leave the order to the workflow
-scheduler (``parallel_by_mux``, ``parallel_by_round`` and ``auto``) and ``manual`` rounds
-on the same illustrative selection: Q0 and Q1 on MUX0, Q8 and Q9 on MUX2, both MUXes
+The animation compares ``sequential``, the modes that start each qubit as soon as they can
+(``parallel_by_mux`` and ``auto``, alike while workers are free), ``parallel_by_round`` and
+``manual`` rounds on the same illustrative selection: Q0 and Q1 on MUX0, Q8 and Q9 on MUX2, both MUXes
 in the same box stage. Every qubit runs the same task list, CheckRabi, then
 CreateHPIPulse, then CheckT1; each bar is split into those tasks. The durations are
 illustrative units, not measurements. The rounds are {Q0, Q8} then {Q1, Q9}, and a
-round waits for each qubit's whole task list, not for each task.
+round waits for each qubit's whole task list. Only ``parallel_by_round`` also waits for each
+task: its qubits start a task together, once the whole round finished the one before.
 
 The output is deterministic: the timeline is fixed below and the text uses the font
 bundled with Pillow. Besides the docs GIF, the script writes a copy of the GIF and a
@@ -23,6 +24,7 @@ from __future__ import annotations
 import argparse
 import shutil
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 
 from PIL import Image, ImageDraw, ImageFont
@@ -44,7 +46,8 @@ TASKS = (("CheckRabi", "Rabi"), ("CreateHPIPulse", "HPI"), ("CheckT1", "T1"))
 # and Q8's CheckRabi is longer, so Q0 reaches CreateHPIPulse while Q8 is still on CheckRabi.
 TASK_DURATIONS = {"Q0": (1, 1, 1), "Q1": (1, 1, 2), "Q8": (2, 1, 2), "Q9": (1, 1, 1)}
 DURATION = {qid: sum(parts) for qid, parts in TASK_DURATIONS.items()}
-SCHEDULED = "parallel_by_mux, parallel_by_round, auto"
+SCHEDULED = "parallel_by_mux, auto"
+ROUNDS = "parallel_by_round"
 LANES = (("MUX0", ("Q0", "Q1")), ("MUX2", ("Q8", "Q9")))
 T_END = 15
 
@@ -65,17 +68,26 @@ class Run:
     # Earliest time the qubit's MUX could have started it; earlier than ``start``
     # only when the qubit waits for a round.
     ready: float
+    # When each task starts, for a qubit that waits between its tasks.
+    starts: tuple[float, ...] | None = None
 
     @property
     def segments(self) -> tuple[Segment, ...]:
         parts, t = [], self.start
         for task, length in enumerate(TASK_DURATIONS[self.qid]):
+            t = self.starts[task] if self.starts is not None else t
             parts.append(Segment(task, t, t + length))
             t += length
         return tuple(parts)
 
     def task_at(self, t: float) -> int | None:
         return next((s.task for s in self.segments if s.start <= t < s.end), None)
+
+    def held_at(self, t: float) -> int | None:
+        """The task the qubit cannot start yet at ``t``, because the round is still on another."""
+        if not self.start <= t < self.end or self.task_at(t) is not None:
+            return None
+        return next(s.task for s in self.segments if s.start > t)
 
 
 @dataclass(frozen=True)
@@ -112,6 +124,31 @@ def _scheduled() -> Mode:
     )
 
 
+def _in_rounds() -> Mode:
+    runs: list[Run] = []
+    barriers: list[float] = []
+    lane_free = [0.0, 0.0]
+    t = 0.0
+    for round_qids in (("Q0", "Q8"), ("Q1", "Q9")):
+        if runs:
+            barriers.append(t)
+        starts = []
+        for task in range(len(TASKS)):  # a task starts once the whole round did the last one
+            starts.append(t)
+            t += max(TASK_DURATIONS[qid][task] for qid in round_qids)
+        for qid in round_qids:
+            lane = _lane(qid)
+            end = starts[-1] + TASK_DURATIONS[qid][-1]
+            runs.append(Run(qid, lane, starts[0], end, lane_free[lane], tuple(starts)))
+            lane_free[lane] = end
+    return Mode(
+        ROUNDS,
+        "One qubit of every MUX at a time, one task at a time",
+        tuple(runs),
+        tuple(barriers),
+    )
+
+
 def _manual() -> Mode:
     runs, t = [], 0.0
     barriers = []
@@ -132,10 +169,10 @@ def _manual() -> Mode:
     )
 
 
-MODES = (_sequential(), _scheduled(), _manual())
+MODES = (_sequential(), _scheduled(), _in_rounds(), _manual())
 
 # Layout, in pixels. The docs column is about 728 px wide, so the canvas stays close to it.
-WIDTH, HEIGHT = 860, 792
+WIDTH, HEIGHT = 860, 980
 X0, X1 = 196, 838
 UNIT = (X1 - X0) / T_END
 HEADER = 104
@@ -271,13 +308,14 @@ def _draw_label(draw: ImageDraw.ImageDraw, label: Label) -> None:
 
 
 def _draw_wait(draw: ImageDraw.ImageDraw, run: Run, top: float, t: float) -> None:
-    """Show a MUX that is idle because its next qubit waits for the round."""
-    if run.start <= run.ready or t <= run.ready:
-        return
+    """Show a MUX that is idle because its qubit waits for the round."""
+    gaps = [(run.ready, run.start), *((a.end, b.start) for a, b in pairwise(run.segments))]
     y0 = _bar_top(top, run.lane)
-    box = (_x(run.ready) + 1, y0 + 4, _x(min(t, run.start)), y0 + LANE_H - 4)
-    draw.rectangle(box, fill=WAITING_BG)
-    _hatch(draw, box, WAITING)
+    for idle, start in gaps:
+        if start > idle and t > idle:
+            box = (_x(idle) + 1, y0 + 4, _x(min(t, start)), y0 + LANE_H - 4)
+            draw.rectangle(box, fill=WAITING_BG)
+            _hatch(draw, box, WAITING)
 
 
 def _lane_readout(mode: Mode, lane: int, t: float) -> tuple[str, str, tuple[int, int, int]]:
@@ -287,6 +325,8 @@ def _lane_readout(mode: Mode, lane: int, t: float) -> tuple[str, str, tuple[int,
         task = run.task_at(t)
         if task is not None:
             return run.qid, TASKS[task][0], RUNNING
+        if run.held_at(t) is not None:
+            return run.qid, "waits for round", WAITING
     for run in runs:
         if _state(run, t) == "waiting":
             return run.qid, "waits for round", WAITING
@@ -302,6 +342,10 @@ def _status(mode: Mode, t: float) -> str:
         key=lambda pair: (-(pair[1] or 0), pair[0].qid),
     )
     waiting = [run.qid for run in mode.runs if _state(run, t) == "waiting"]
+    held = next(((run, task) for run in mode.runs if (task := run.held_at(t)) is not None), None)
+    if held is not None and running:
+        run, task = held
+        return f"{run.qid} waits to start {TASKS[task][0]}: {running[0][0].qid} is still on {TASKS[running[0][1] or 0][0]}"
     if not running and not waiting:
         if all(_state(run, t) == "done" for run in mode.runs):
             return f"All four qubits done at t = {max(r.end for r in mode.runs):g}"
@@ -447,8 +491,8 @@ def render(t: float) -> Image.Image:
 # (time, hold in ms). Pauses sit on the moments that tell the modes apart: Q0 on
 # CreateHPIPulse while Q8 is on CheckRabi (1.5), Q1 started or waiting while Q8 is on
 # CheckT1 (3.5), round 2 starting (5), and each mode finishing.
-# Time of the still poster shown before the editor help plays the GIF: the three modes
-# already differ, with Q1 started by the scheduler and waiting for its manual round.
+# Time of the still poster shown before the editor help plays the GIF: the modes
+# already differ, with Q1 started by the scheduler and waiting for its round.
 POSTER_T = 3.5
 HOLDS = {0.0: 1500, 1.5: 2600, 3.5: 3000, 5.0: 2000, 8.0: 1400, 9.0: 1400, 15.0: 3200}
 
@@ -462,7 +506,7 @@ def _check() -> None:
     """Fail fast if the timeline drifts from the totals the docs table states."""
     assert DURATION == {"Q0": 3, "Q1": 4, "Q8": 5, "Q9": 3}, DURATION
     ends = {mode.name: max(run.end for run in mode.runs) for mode in MODES}
-    assert ends == {"sequential": 15, SCHEDULED: 8, "manual": 9}, ends
+    assert ends == {"sequential": 15, SCHEDULED: 8, ROUNDS: 9, "manual": 9}, ends
 
 
 def build(output: Path, frames_dir: Path | None, ui_dir: Path | None) -> None:

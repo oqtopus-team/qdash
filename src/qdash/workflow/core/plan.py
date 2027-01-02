@@ -448,17 +448,13 @@ class PlanBuilder:
         return self
 
     def _decided_targets(self) -> tuple[str, ...]:
-        """Every qubit a filter decides on: those of the steps, then those filters name."""
+        """Every qubit a filter decides on, those of the steps and those filters name, in natural
+        order: what a filter reports does not depend on the order the steps run them in."""
         steps = [e for e in self._entries if isinstance(e, _Step)]
         filters = [e for e in self._entries if isinstance(e, _Filter)]
-        return tuple(
-            dict.fromkeys(
-                [
-                    *(q for step in steps for site in step.sites for q in TargetId(site).qubits),
-                    *(target for entry in filters for target in entry.targets),
-                ]
-            )
-        )
+        qubits = {q for step in steps for site in step.sites for q in TargetId(site).qubits}
+        qubits.update(target for entry in filters for target in entry.targets)
+        return tuple(sorted(qubits, key=lambda qid: (len(qid), qid)))
 
     def build(self, task_specs: Mapping[str, TaskSpec] | Iterable[TaskSpec]) -> CalibrationPlan:
         specs: dict[str, TaskSpec] = (

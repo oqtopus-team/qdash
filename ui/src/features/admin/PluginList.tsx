@@ -12,6 +12,7 @@ type ContributionKey = keyof Pick<
   | "backends"
   | "tasks"
   | "schedulers"
+  | "scheduling_policies"
   | "hooks"
   | "before_hooks"
   | "routes"
@@ -24,7 +25,8 @@ type ContributionKey = keyof Pick<
 const CONTRIBUTIONS: { key: ContributionKey; label: string }[] = [
   { key: "backends", label: "Backends" },
   { key: "tasks", label: "Adds tasks to" },
-  { key: "schedulers", label: "Schedulers" },
+  { key: "schedulers", label: "Target planners" },
+  { key: "scheduling_policies", label: "Scheduling policies" },
   { key: "hooks", label: "Hooks" },
   { key: "before_hooks", label: "Before-hooks" },
   { key: "routes", label: "Routes" },
@@ -50,7 +52,8 @@ function contributionSummary(plugin: PluginInfo): string {
   const counted: [number, string, string?][] = [
     [capabilityCount, "capability", "capabilities"],
     [plugin.topologies.length, "topology", "topologies"],
-    [plugin.schedulers.length, "scheduler"],
+    [plugin.schedulers.length, "target planner"],
+    [plugin.scheduling_policies.length, "scheduling policy", "scheduling policies"],
     [plugin.hooks.length + plugin.before_hooks.length, "hook"],
     [plugin.routes.length, "route"],
     [plugin.agent_tools.length, "agent tool"],

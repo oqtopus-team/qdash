@@ -790,12 +790,14 @@ def test_a_cr_schedule_does_not_put_off_the_check_of_manual_rounds(lab: Lab) -> 
     ],
     ids=["status", "metric"],
 )
-@pytest.mark.parametrize("apart", [False, True], ids=["one_segment", "apart"])
+@pytest.mark.parametrize("placed", ["one_segment", "other_policy", "apart"])
 def test_manual_rounds_after_a_filter_run_on_what_it_kept(
-    lab: Lab, keep: dict[str, Any], apart: bool
+    lab: Lab, keep: dict[str, Any], placed: str
 ) -> None:
     """The filter drops qubit 3, which only the run itself can tell. In the filter's own
-    segment the rounds leave it out; after a hardware barrier they must name what is left."""
+    segment, or one split from it by the steps' policies alone, the rounds leave it out; after
+    a hardware barrier they must name what is left."""
+    apart = placed == "apart"
     raw = {
         "spec_version": 4,
         "targets": {"qids": QUBITS},
@@ -803,6 +805,7 @@ def test_manual_rounds_after_a_filter_run_on_what_it_kept(
             {
                 "type": "OneQubit",
                 "step_id": "freq",
+                "execution_mode": "parallel_by_round" if placed == "other_policy" else "auto",
                 "tasks": [{"name": "RejectsThree", "call_id": "CheckFreq"}],
             },
             keep,
@@ -823,9 +826,54 @@ def test_manual_rounds_after_a_filter_run_on_what_it_kept(
         rounds = run_pipeline(lab, raw).results["steps"]["rounds"]
         # Qubit 3 did not fail the step: it has no result there.
         assert rounds.all_qids() == rounds.successful_qids() == ["0", "1", "2"]
-        assert len(lab.execution_ids()) == 1
+        assert len(lab.execution_ids()) == (2 if placed == "other_policy" else 1)
     assert len(lab.lock.try_lock_calls) == 1
     assert lab.lock.locked is False
+
+
+@pytest.mark.parametrize("after_filter", [False, True])
+def test_an_unknown_scheduling_policy_stops_the_run_before_it_reserves(
+    lab: Lab, after_filter: bool
+) -> None:
+    before = [amplitude("before"), {"type": "FilterByStatus"}] if after_filter else []
+    steps = [*before, amplitude("late", scheduling_policy="fastest")]
+    raw = {"spec_version": 4, "targets": {"qids": QUBITS}, "steps": steps}
+    runtime = lab.runtime()
+
+    with pytest.raises(ValueError, match=r"Unknown scheduling policy 'fastest'"):
+        run_pipeline(lab, raw, runtime=runtime)
+
+    assert lab.execution_ids() == [] and lab.backend.events == []
+    assert lab.lock.try_lock_calls == []
+
+
+def test_each_execution_notes_the_policy_that_ordered_it(lab: Lab) -> None:
+    raw = {
+        "spec_version": 4,
+        "targets": {"qids": QUBITS},
+        "steps": [
+            amplitude("rounds"),
+            amplitude("serial", execution_mode="sequential"),
+            amplitude("named", execution_mode="sequential", scheduling_policy="mux_first"),
+        ],
+    }
+
+    results = run_pipeline(lab, raw).results
+
+    assert all(step.successful_qids() == QUBITS for step in results["steps"].values())
+    notes = [lab.execution(execution_id).note for execution_id in lab.execution_ids()]
+    assert [note["step_key"] for note in notes] == ["rounds", "serial", "named"]
+    for note, policy in zip(notes, ["round", "serial", "mux_first"], strict=True):
+        assert note["scheduling_policy"] == policy
+        assert note[NOTE_RUNTIME_KEY]["scheduling_policy"] == policy
+    assert [note[NOTE_RUNTIME_KEY]["peak_concurrency"] for note in notes][1:] == [1, 1]
+    # The ops that only keep rounds apart are no work of theirs.
+    assert all(
+        note[NOTE_RUNTIME_KEY]["status_counts"] == {"succeeded": len(QUBITS)} for note in notes
+    )
+    # Each says why it is an Execution of its own.
+    boundaries = [note[NOTE_SEGMENT_KEY].get("boundary") for note in notes]
+    assert boundaries == [None, "policy", "policy"]
 
 
 @pytest.mark.parametrize("after_filter", [False, True])
@@ -2253,8 +2301,9 @@ def measured_by_bring_up(call_id: str, qid: str) -> dict[str, Any]:
     return {} if (call_id, qid) == ("fine", "1") else {FREQ: 6.0}
 
 
-def amplitude(step_id: str) -> dict[str, Any]:
-    return {"type": "OneQubit", "step_id": step_id, "tasks": [{"name": "CheckAmplitude"}]}
+def amplitude(step_id: str, **fields: Any) -> dict[str, Any]:
+    call = {"name": "CheckAmplitude"}
+    return {"type": "OneQubit", "step_id": step_id, "tasks": [call], **fields}
 
 
 def mux_spec(*steps: dict[str, Any]) -> dict[str, Any]:
@@ -2609,9 +2658,10 @@ def scans(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 def test_a_scheduled_bring_up_shares_the_run_and_reports_as_a_hardware_one(
     lab: Lab, mode: str | None
 ) -> None:
-    bring_up = {**MUX_SCAN, "execution_mode": mode} if mode is not None else MUX_SCAN
+    policy = {"scheduling_policy": "wavefront"}
+    bring_up = {**MUX_SCAN, **({"execution_mode": mode} if mode is not None else {}), **policy}
 
-    run = run_pipeline(lab, mux_spec(bring_up, amplitude("after")))
+    run = run_pipeline(lab, mux_spec(bring_up, amplitude("after", **policy)))
 
     [execution_id] = lab.execution_ids()
     measured = [e[2] for e in lab.backend.events if e[:2] == ("run", "MuxScan")]
@@ -2633,19 +2683,21 @@ def test_a_scheduled_bring_up_shares_the_run_and_reports_as_a_hardware_one(
 
 
 @pytest.mark.usefixtures("scans")
+@pytest.mark.parametrize("call", [None, "resonator"], ids=["step", "call"])
 @pytest.mark.parametrize(
-    ("call", "kept"), [(None, ["0", "1", "2"]), ("resonator", ["0", "2"])], ids=["step", "call"]
-)
-@pytest.mark.parametrize("barrier", [(), ({"type": "Barrier"},)], ids=["same", "later-segment"])
-def test_a_status_filter_reads_a_scheduled_bring_up_as_a_hardware_one(
-    lab: Lab, barrier: tuple[dict[str, Any], ...], call: str | None, kept: list[str]
+    "between", [(), ({"type": "Barrier"},), ({"type": "ConfigureAll"},)],
+    ids=["same", "barrier", "later-segment"],
+)  # fmt: skip
+def test_a_status_filter_reads_what_a_shared_scan_found_on_each_qubit(
+    lab: Lab, between: tuple[dict[str, Any], ...], call: str | None
 ) -> None:
-    """The fit of qubit 3 fails; the scan alone has a result of its own on 0 and 2."""
+    """The fit of qubit 3 fails; the scan found qubit 1 as well, from its representative's call."""
     MuxScan.REJECTS = {"3"}
     status = {"type": "FilterByStatus", "step": "bringup", "call_id": call}
 
-    results = run_pipeline(lab, mux_spec(MUX_SCAN, *barrier, status, amplitude("after"))).results
+    results = run_pipeline(lab, mux_spec(MUX_SCAN, *between, status, amplitude("after"))).results
 
+    kept = ["0", "1", "2"]
     assert results["steps"]["bringup"].failed_qids() == ["3"]
     assert results["candidate_qids"] == kept
     assert results["steps"]["after"].all_qids() == kept

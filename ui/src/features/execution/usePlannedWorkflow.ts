@@ -37,9 +37,12 @@ const CONDITIONAL_EDGE_STYLE = {
   strokeDasharray: "1 6",
   strokeLinecap: "round" as const,
 };
-/** Nothing is drawn where the next targets are chosen, so the line itself says why it is solid. */
-const PLANNING_EDGE_LABEL = {
-  label: "Planning",
+/** Nothing is drawn where a boundary splits two segments, so the line says why it is solid. */
+const BOUNDARY_EDGE_LABELS: Partial<Record<WorkflowOverviewEdge["reason"], string>> = {
+  planning: "Planning",
+  policy: "Policy",
+};
+const BOUNDARY_EDGE_LABEL_STYLE = {
   labelStyle: { fill: "var(--color-base-content)", fontSize: 11 },
   labelBgStyle: { fill: "var(--color-base-100)" },
 };
@@ -78,10 +81,11 @@ export function usePlannedWorkflow(planned: PlannedWorkflow | null, executionId:
     return layout.edges.map((edge) => {
       const order = orders.get(edge.id);
       if (order?.is_global_barrier) {
+        const label = BOUNDARY_EDGE_LABELS[order.reason];
         return {
           ...edge,
           style: GLOBAL_EDGE_STYLE,
-          ...(order.reason === "planning" ? PLANNING_EDGE_LABEL : {}),
+          ...(label ? { label, ...BOUNDARY_EDGE_LABEL_STYLE } : {}),
         };
       }
       return {

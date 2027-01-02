@@ -24,6 +24,7 @@ import {
   callLabel,
   conditionSourceText,
   conditionText,
+  boundaryText,
   isBarrier,
   plannedStatusLabel,
   segmentTitle,
@@ -528,7 +529,7 @@ const SegmentFrameNode = ({ data: { segment } }: NodeProps<Node<SegmentFrameNode
       callLabel(segment),
       segmentTitle(segment),
       plannedStatusLabel(segment.status),
-      segment.boundary && "planned from every earlier result",
+      boundaryText(segment)?.frame,
       skippedRunsText(segment),
     ]
       .filter(Boolean)

@@ -217,11 +217,10 @@ falls back to `identity`).
 The retired `OneQubitSchedulerPlugin`, `TwoQubitSchedulerPlugin`, and `SchedulerSpec` contracts
 are no longer supported.
 The planner returns `selected_targets`, `excluded` (`ExcludedTarget`), optional `priorities`,
-optional `ordering_groups`, and optional `batch_hints` (to group compatible targets into one
-batch, such as by local slot or controller cluster); hardware exclusion, dependencies, and
-batch/concurrency limits remain enforced by the workflow `Scheduler` with its default
-`BatchPolicy`. The `qdash-qubex` plugin registers `qubex-cr`, `qubex-local-slot`, and
-`qubex-checkerboard` this way.
+optional `ordering_groups`, and optional `batch_hints` (to group compatible targets into one batch,
+such as by local slot or controller cluster); hardware exclusion, dependencies, and
+batch/concurrency limits remain enforced by the workflow `Scheduler`. The `qdash-qubex` plugin
+registers `qubex-cr`, `qubex-local-slot`, and `qubex-checkerboard` this way.
 
 ```python title="src/my_lab/schedulers.py"
 from qdash.plugin_sdk import TargetPlan, TargetPlanRequest
@@ -234,7 +233,7 @@ class ClusterTargetPlanner:
     def plan(self, request: TargetPlanRequest) -> TargetPlan:
         selected = request.candidate_targets or tuple(sorted(request.candidate_qids))
         wiring = request.wiring
-        # Group targets sharing a controller so BatchPolicy fuses them together.
+        # Group targets sharing a controller so the scheduler batches them together.
         hints = {
             qid: (
                 f"ctrl:{sorted(resources)[0]}"
@@ -253,6 +252,72 @@ and pairs `TargetPlan.batch_hints` with
 `BatchCapability(max_one_qubit_batch=8, auto_batch_modes=frozenset({"simultaneous"}))` so QDash
 automatically fuses compatible simultaneous measurements within each controller's limit without
 any custom scheduling policy.
+
+### Write a scheduling policy
+
+Three extension points decide how a step runs:
+
+| Extension point | Question | When it is asked |
+| --- | --- | --- |
+| `BackendCapability`, such as `BatchCapability` | What can the hardware do? | When the plan is made and before each batch |
+| `TargetPlanner` | Which qubits or couplings does the step run? | Once, before the step starts |
+| `SchedulingPolicy` | Which ready work starts next, and what shares a hardware call? | Each time hardware is free |
+
+Try `batch_hints` and the
+[built-in policies](/developer-guide/workflow/engine-architecture/#scheduling-policies) first. Write a
+`SchedulingPolicy` when the order itself must differ. It needs a `name` and a `select()` method that
+returns the calls to start, the most urgent first. This one finishes the targets it started before
+it starts new ones:
+
+```python title="src/my_lab/policies.py"
+class FinishFirst:
+    name = "finish-first"
+
+    def __init__(self):
+        self.proposed = {}
+
+    def select(self, ready, context):
+        # A proposed operation that is no longer ready has started.
+        waiting = {op.op_id for op in ready}
+        started = {target for op_id, target in self.proposed.items() if op_id not in waiting}
+        for op in sorted(ready, key=lambda op: op.target not in started):
+            if context.may_start(op.op_id):
+                self.proposed[op.op_id] = op.target
+                yield op
+```
+
+`ready` holds frozen `SchedulingOp` values in plan order and is never empty. Yield an operation
+alone, or several as a tuple to measure them in one call. QDash takes proposals until no worker is
+free and skips one that cannot start. An operation left out waits for the next decision, so when
+nothing runs, propose at least one that can start: otherwise the run fails with `PolicyStallError`.
+
+`SchedulingOp` has two fields for sharing a call:
+
+- `group_key` is a rule. Operations share a call only when their step, task call, mode, and
+  parameters match, which gives them the same key. QDash splits a proposal that mixes keys.
+- `batch_hint` is a preference from the `TargetPlanner`. The built-in policies keep different hints
+  apart; yours may ignore them.
+
+`SchedulingContext` is a read-only copy of the state at the start of the decision. Calls that start
+while `select()` still yields do not change it. `may_start()` tells whether an operation can start
+alone. `can_admit()` tells whether several fit one call by batch bounds and hardware claims; QDash
+checks crosstalk among them and how long their inputs stay valid when it starts the call.
+
+QDash checks every proposal, but it does not sandbox the policy's code. The policy runs inside the
+QDash process with the same permissions, as
+[every plugin does](/developer-guide/workflow/plugins/#trust-and-security-model).
+
+Register the policy in
+[`PluginSpec.scheduling_policies`](/developer-guide/workflow/plugins/manifest-and-resources/#register-the-plugin)
+and name it in a step:
+
+```python
+OneQubit(tasks=[TaskCall(name="CheckT1")], execution_mode="auto", scheduling_policy="finish-first")
+```
+
+QDash builds a class or factory anew for each segment, so the state of `FinishFirst` never leaks into
+another run. To test it, see
+[Test a scheduling policy without the server](/developer-guide/workflow/plugins/testing/#test-a-scheduling-policy-without-the-server).
 
 ### Use QDash's server services
 
@@ -555,17 +620,37 @@ A `BatchRunner` declares what one batch may hold through its `batch_spec` proper
 | `BatchSpec` | `mode` | `"simultaneous"` or `"session_sequential"` (default `"session_sequential"`) |
 | `BatchSpec` | `target_kind` | `"one_qubit"`, `"two_qubit"`, or `"any"` (default `"any"`) |
 | `BatchSpec` | `disjoint_resources` | When `True`, targets in one batch must not share any exclusive `WiringIR` resource (default `False`) |
+| `BatchSpec` | `grouping` | Which targets gain from sharing a batch: `"any"`, `"mux"`, or `"none"` (default `"any"`) |
 | `BatchCapability` | `max_one_qubit_batch` | Maximum qubits one 1Q batch holds (default `1`) |
 | `BatchCapability` | `max_two_qubit_batch` | Maximum couplings one 2Q batch holds (default `1`) |
 | `BatchCapability` | `auto_batch_modes` | `BatchMode` values fused automatically when a step leaves `batch` unset (default empty `frozenset()`) |
 
 QDash takes the smaller of `BatchSpec.max_targets` and the backend's `BatchCapability` bound for
 the target kind, and re-checks the runner's effective `BatchSpec` and `BatchCapability` before
-measuring on both local and Dask worker paths. When a step sets `batch=True`, QDash fuses
-compatible calls up to those bounds; when `batch=False` (or the call sets `fusable=False`), each
-target runs alone. When `batch` is unset, QDash fuses only runners whose `mode` is in
-`auto_batch_modes` (for example, `qdash-qubex` leaves `auto_batch_modes` empty so unset steps keep
-single-qubit measurement conditions unchanged).
+measuring on both local and Dask worker paths.
+
+The step's `batch` and the runner's `grouping` decide together which targets share a batch. A batch
+never mixes two steps:
+
+| `grouping` | `batch` unset | `batch=True` | `batch=False` |
+| --- | --- | --- | --- |
+| `"any"` | Batched only when the runner's `mode` is in `auto_batch_modes` | Batched up to the bounds | Each target alone |
+| `"mux"` | The qubits of each MUX are batched together | Batched up to the bounds, across MUXes too | Each target alone |
+| `"none"` | Each target alone | Each target alone | Each target alone |
+
+- Use `"mux"` for a runner that measures the qubits of a MUX in one acquisition, and `"none"` for one
+  that would measure a batch one target after another.
+- A call that sets `fusable=False` always runs each target alone. With `batch` unset, so does a call
+  that overrides inputs; `batch=True` refuses that call.
+- `"mux"` needs a chip topology with MUXes. Without one, it follows the `"any"` rule.
+- With `batch` unset, QDash keeps MUXes apart through `batch_hint`, so a custom scheduling policy may
+  still offer qubits of several MUXes as one batch.
+- QDash reads `grouping` with the call's run parameters, so it may depend on them. The other fields
+  may not.
+
+In `qdash-qubex`, a task with a `multiplex_qubits` run parameter declares `"mux"` while the parameter is
+on and `"none"` while it is off. Its `auto_batch_modes` is empty, so its other tasks keep
+single-qubit measurement conditions unless a step sets `batch=True`.
 
 ### Return figures
 

@@ -1,9 +1,10 @@
-import { Cpu, Filter, Layers, type LucideIcon, Milestone, Route } from "lucide-react";
+import { ArrowDownUp, Cpu, Filter, Layers, type LucideIcon, Milestone, Route } from "lucide-react";
 
 const ICONS: Record<string, LucideIcon> = {
   filter: Filter,
   explicit: Milestone,
   planning: Route,
+  policy: ArrowDownUp,
   hardware_mode: Cpu,
 };
 

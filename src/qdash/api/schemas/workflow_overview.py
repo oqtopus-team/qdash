@@ -121,12 +121,20 @@ class WorkflowOverviewSegment(BaseModel):
     )
     kind: Literal["calibration", "barrier"]
     barrier_reason: BarrierMode = Field(description="none for a calibration segment")
-    boundary: Literal["planning"] | None = Field(
+    boundary: Literal["planning", "policy"] | None = Field(
         default=None,
         description=(
             "Why a calibration segment waits for the one before it: planning when its first "
-            "step picks its targets from every earlier result. Known before the segment starts "
-            "only when the step names its scheduler"
+            "step picks its targets from every earlier result, which is known before the segment "
+            "starts only when the step names its scheduler; policy when its scheduling policy "
+            "differs"
+        ),
+    )
+    scheduling_policy: str | None = Field(
+        default=None,
+        description=(
+            "Policy that orders the segment's ready work on the scheduler. Null for a barrier, "
+            "and for an execution that recorded none"
         ),
     )
     execution_id: str | None = Field(

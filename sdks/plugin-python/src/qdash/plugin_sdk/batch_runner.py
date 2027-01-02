@@ -37,8 +37,12 @@ BatchMode = Literal["simultaneous", "session_sequential"]
 BatchTargetKind = Literal["one_qubit", "two_qubit", "any"]
 """What a batch holds: qubits, couplings, or either."""
 
+BatchGrouping = Literal["any", "mux", "none"]
+"""Which targets gain from sharing a batch: any, those of one MUX, or none."""
+
 _BATCH_MODES: Final[frozenset[str]] = frozenset(get_args(BatchMode))
 _BATCH_TARGET_KINDS: Final[frozenset[str]] = frozenset(get_args(BatchTargetKind))
+_BATCH_GROUPINGS: Final[frozenset[str]] = frozenset(get_args(BatchGrouping))
 
 
 @dataclass(frozen=True)
@@ -57,15 +61,23 @@ class BatchSpec:
         target_kind: What the runner batches.
         disjoint_resources: Whether the targets of one batch must claim no exclusive
             hardware resource in common, such as two qubits of one MUX.
+        grouping: Which targets gain from sharing a batch. ``"any"``: a step batches them when
+            it asks to, or when the backend batches ``mode`` unasked. ``"mux"``: a step that
+            does not say whether to batch also batches the qubits of each MUX together, as
+            the runner measures a MUX in one acquisition; one that asks to batch is not held
+            to one MUX. ``"none"``: the runner would measure a batch one target after another,
+            so each target keeps a call of its own.
 
     Raises:
-        ValueError: ``max_targets`` is below 1, or ``mode`` or ``target_kind`` is unknown.
+        ValueError: ``max_targets`` is below 1, or ``mode``, ``target_kind`` or ``grouping``
+            is unknown.
     """
 
     max_targets: int = 1
     mode: BatchMode = "session_sequential"
     target_kind: BatchTargetKind = "any"
     disjoint_resources: bool = False
+    grouping: BatchGrouping = "any"
 
     def __post_init__(self) -> None:
         if (
@@ -82,6 +94,12 @@ class BatchSpec:
             msg = (
                 f"BatchSpec.target_kind {self.target_kind!r} is unknown: use one of "
                 f"{sorted(_BATCH_TARGET_KINDS)}"
+            )
+            raise ValueError(msg)
+        if self.grouping not in _BATCH_GROUPINGS:
+            msg = (
+                f"BatchSpec.grouping {self.grouping!r} is unknown: use one of "
+                f"{sorted(_BATCH_GROUPINGS)}"
             )
             raise ValueError(msg)
         if not isinstance(self.disjoint_resources, bool):
@@ -162,8 +180,9 @@ class BatchRunner(ABC):
     def batch_spec(self) -> BatchSpec:
         """What one batch of this runner may hold (see :class:`BatchSpec`).
 
-        QDash reads it from a runner of a task built without parameters, so it may depend
-        on the task's class and the runner's settings, never on one run's targets.
+        QDash reads its bounds from a task built without parameters, and its ``grouping``
+        from one built with a call's run parameters, so only ``grouping`` may depend on those;
+        nothing in it may depend on one run's targets.
         """
         return BatchSpec()
 
