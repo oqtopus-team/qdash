@@ -75,7 +75,12 @@ def test_schema_and_catalog_expose_manual_modes() -> None:
     assert mode["default"] == "automatic"
     assert set(mode["enum"]) == {"automatic", "manual", "auto"}
     catalog = _service()[0].catalog("project", "qubex_emulator")
-    assert catalog.one_qubit_execution_modes[-2:] == ["manual", "auto"]
+    assert catalog.one_qubit_execution_modes == [
+        "auto",
+        "manual",
+        "parallel_batch",
+        "simultaneous_spectroscopy",
+    ]
     assert catalog.two_qubit_execution_modes == ["automatic", "manual", "auto"]
 
 
@@ -113,7 +118,7 @@ def test_manual_specs_round_trip_through_their_dump() -> None:
     ("step", "message"),
     [
         (
-            _one_qubit(execution_mode="parallel_by_mux", rounds=[["0"]]),
+            _one_qubit(execution_mode="parallel_batch", rounds=[["0"]]),
             "rounds is only accepted with execution_mode='manual'",
         ),
         (_one_qubit(execution_mode="manual"), "requires rounds"),

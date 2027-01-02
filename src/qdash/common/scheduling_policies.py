@@ -1,19 +1,31 @@
-"""The built-in scheduling policies, and the one each execution mode of a step runs on.
+"""The built-in scheduling policies, and the one each step runs on.
 
 One scheduler runs every scheduled step; the policy only decides what it is offered first. The
 worker, the API preview and the plugin diagnostics all read the names here, and
 ``qdash.workflow.planning.registry`` builds the policies.
+
+``wavefront``
+    The default. Each target goes on as soon as its data and the hardware it needs are free, and
+    compatible calls that are ready together share a hardware call.
+``serial``
+    One call at a time, in plan order.
+``mux_first``
+    Independent MUXes run at once; when workers are short, the MUXes already started finish
+    before new ones start.
+``round``
+    Every target finishes a call before any starts the next one, and compatible calls of one such
+    wave share a hardware call.
+
+A policy means the same whatever the step's execution mode. To finish every call of one group of
+targets before the next group starts, fix the groups instead: list ``rounds``, or name a target
+planner whose plan orders them (``qubex-local-slot`` with ``strict_rounds``).
 """
 
 from __future__ import annotations
 
-from types import MappingProxyType
-from typing import TYPE_CHECKING, Final
+from typing import Final
 
 from qdash.calibration.steps import HARDWARE_BATCH_MODES
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
 
 WAVEFRONT: Final = "wavefront"
 SERIAL: Final = "serial"
@@ -25,22 +37,10 @@ BUILTIN_SCHEDULING_POLICIES: Final = (WAVEFRONT, SERIAL, MUX_FIRST, ROUND)
 
 DEFAULT_SCHEDULING_POLICY: Final = WAVEFRONT
 
-_MODE_POLICIES: Final[Mapping[str, str]] = MappingProxyType(
-    {
-        "sequential": SERIAL,
-        "parallel_by_mux": MUX_FIRST,
-        "parallel_by_round": ROUND,
-    }
-)
 
-
-def scheduling_policy_name(execution_mode: str | None, policy: str | None = None) -> str | None:
-    """The scheduling policy of a step: the one it names, else its execution mode's.
-
-    ``None`` for a mode that batches the hardware itself. A mode that only fixes rounds
-    (``manual``) or leaves the order to the scheduler (``auto``, ``automatic``) runs on
-    :data:`DEFAULT_SCHEDULING_POLICY`.
-    """
+def scheduling_policy_name(execution_mode: str | None, policy: str | None) -> str | None:
+    """The scheduling policy of a step: the one it names, else :data:`DEFAULT_SCHEDULING_POLICY`.
+    ``None`` for a mode that batches the hardware itself."""
     if execution_mode in HARDWARE_BATCH_MODES:
         return None
-    return policy or _MODE_POLICIES.get(execution_mode or "", DEFAULT_SCHEDULING_POLICY)
+    return policy or DEFAULT_SCHEDULING_POLICY

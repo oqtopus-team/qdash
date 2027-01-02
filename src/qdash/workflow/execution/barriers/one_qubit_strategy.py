@@ -27,7 +27,7 @@ from qdash.workflow.execution.failure_reports import compact_stage_failure_repor
 from qdash.workflow.execution.memory_logging import log_memory_usage
 
 if TYPE_CHECKING:
-    from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
+    from qdash.datamodel.one_qubit_execution_mode import HardwareBatchMode
     from qdash.datamodel.task_call import StepCalls
     from qdash.workflow.execution.barriers.one_qubit_layout.types import (
         MuxBatchScheduleResult,
@@ -212,7 +212,7 @@ class OneQubitSimultaneousSpectroscopyStrategy(OneQubitStrategy):
         return all_results
 
 
-ONE_QUBIT_STRATEGIES: dict[OneQubitExecutionMode, type[OneQubitStrategy]] = {
+ONE_QUBIT_STRATEGIES: dict[HardwareBatchMode, type[OneQubitStrategy]] = {
     "simultaneous_spectroscopy": OneQubitSimultaneousSpectroscopyStrategy,
     "parallel_batch": OneQubitParallelBatchStrategy,
 }

@@ -7,16 +7,13 @@
  */
 
 /**
- * How the targets run. parallel_by_mux (default): MUXes in parallel, each finished before a new one starts when workers are short. parallel_by_round: one call at a time across every MUX. auto: each target as soon as its data and the hardware it needs are free. sequential: one qubit at a time. In all four a MUX-level task runs once per MUX, for every selected qubit of it. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
+ * What decides how the targets run. auto (default): the workflow scheduler, in the order of scheduling_policy; a MUX-level task runs once per MUX, for every selected qubit of it. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. simultaneous_spectroscopy: experimental batch spectroscopy. Neither takes a scheduling_policy. Bring-up has no manual rounds.
  */
 export type BringUpStepExecutionMode = typeof BringUpStepExecutionMode[keyof typeof BringUpStepExecutionMode];
 
 
 export const BringUpStepExecutionMode = {
-  parallel_by_round: 'parallel_by_round',
-  parallel_by_mux: 'parallel_by_mux',
-  simultaneous_spectroscopy: 'simultaneous_spectroscopy',
-  sequential: 'sequential',
-  parallel_batch: 'parallel_batch',
   auto: 'auto',
+  parallel_batch: 'parallel_batch',
+  simultaneous_spectroscopy: 'simultaneous_spectroscopy',
 } as const;

@@ -33680,7 +33680,7 @@
               "spec_version": 4,
               "steps": [
                 {
-                  "execution_mode": "parallel_by_mux",
+                  "scheduling_policy": "mux_first",
                   "step_id": "coarse",
                   "tasks": [
                     {
@@ -33700,7 +33700,7 @@
                 },
                 {
                   "continue_on_failure": true,
-                  "execution_mode": "parallel_by_mux",
+                  "scheduling_policy": "mux_first",
                   "step_id": "coherence",
                   "tasks": [
                     {
@@ -37022,7 +37022,7 @@
               "spec_version": 4,
               "steps": [
                 {
-                  "execution_mode": "parallel_by_mux",
+                  "scheduling_policy": "mux_first",
                   "step_id": "coarse",
                   "tasks": [
                     {
@@ -37042,7 +37042,7 @@
                 },
                 {
                   "continue_on_failure": true,
-                  "execution_mode": "parallel_by_mux",
+                  "scheduling_policy": "mux_first",
                   "step_id": "coherence",
                   "tasks": [
                     {
@@ -38513,7 +38513,7 @@
               }
             ],
             "title": "Scheduler",
-            "description": "Target planner a TwoQubit step names; null when it names none, and the backend's default picks the pairs"
+            "description": "Target planner the step names; null when it names none, and the backend's default one for the step's targets plans it"
           },
           "scheduling_policy": {
             "anyOf": [
@@ -38525,7 +38525,7 @@
               }
             ],
             "title": "Scheduling Policy",
-            "description": "Policy that orders the step's ready work on the scheduler: the one the step names, else its execution mode's. Null for a step the scheduler does not run"
+            "description": "Policy that orders the step's ready work on the scheduler: the one the step names, else wavefront. Null for a step the scheduler does not run"
           },
           "boundary": {
             "anyOf": [
@@ -38541,7 +38541,7 @@
               }
             ],
             "title": "Boundary",
-            "description": "Why every target waits before this step: planning when its planner picks the pairs from every earlier result, policy when its scheduling policy differs from the one of the steps before it. A step that names no planner may wait for the planning of the backend's default one too, which only the worker knows"
+            "description": "Why every target waits before this step: planning when its planner picks the pairs from every earlier result, policy when its scheduling policy differs from the one of the steps before it. A TwoQubit step that names no planner waits as the backend's default one does; while that planner is not known before the run, summary says so and planning is not reported"
           },
           "schedule": {
             "type": "string",
@@ -39934,7 +39934,7 @@
               "invalid"
             ],
             "title": "Status",
-            "description": "resolved: every run and step was read from literals. unresolved: the source decides its steps at run time; reason says why. invalid: manual rounds that cannot run were found; execution would fail before measuring."
+            "description": "resolved: every run and step was read from literals. unresolved: the source decides its steps at run time; reason says why. invalid: step settings or manual rounds that cannot run were found; execution would fail before measuring."
           },
           "reason": {
             "anyOf": [
@@ -57777,7 +57777,7 @@
               "spec_version": 4,
               "steps": [
                 {
-                  "execution_mode": "parallel_by_mux",
+                  "scheduling_policy": "mux_first",
                   "step_id": "coarse",
                   "tasks": [
                     {
@@ -57797,7 +57797,7 @@
                 },
                 {
                   "continue_on_failure": true,
-                  "execution_mode": "parallel_by_mux",
+                  "scheduling_policy": "mux_first",
                   "step_id": "coherence",
                   "tasks": [
                     {
@@ -58559,16 +58559,13 @@
           "execution_mode": {
             "type": "string",
             "enum": [
-              "parallel_by_round",
-              "parallel_by_mux",
-              "simultaneous_spectroscopy",
-              "sequential",
+              "auto",
               "parallel_batch",
-              "auto"
+              "simultaneous_spectroscopy"
             ],
             "title": "Execution Mode",
-            "description": "How the targets run. parallel_by_mux (default): MUXes in parallel, each finished before a new one starts when workers are short. parallel_by_round: one call at a time across every MUX. auto: each target as soon as its data and the hardware it needs are free. sequential: one qubit at a time. In all four a MUX-level task runs once per MUX, for every selected qubit of it. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.",
-            "default": "parallel_by_mux"
+            "description": "What decides how the targets run. auto (default): the workflow scheduler, in the order of scheduling_policy; a MUX-level task runs once per MUX, for every selected qubit of it. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. simultaneous_spectroscopy: experimental batch spectroscopy. Neither takes a scheduling_policy. Bring-up has no manual rounds.",
+            "default": "auto"
           },
           "continue_on_failure": {
             "type": "boolean",
@@ -58626,7 +58623,7 @@
               }
             ],
             "title": "Scheduling Policy",
-            "description": "Policy that orders the step's ready work on the scheduler: wavefront (each target goes on as soon as it can, compatible work batched), serial (one at a time, in plan order), mux_first (finish the MUXes already started before new ones), round (one call at a time across every target), or a plugin's. It never changes which targets run; that is the scheduler field. Omitted: the execution_mode's own, which is wavefront for auto, automatic and manual, serial for sequential, mux_first for parallel_by_mux and round for parallel_by_round. Rejected with parallel_batch and simultaneous_spectroscopy."
+            "description": "Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the scheduler field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy."
           },
           "batch": {
             "anyOf": [
@@ -58638,7 +58635,7 @@
               }
             ],
             "title": "Batch",
-            "description": "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition."
+            "description": "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with the serial scheduling_policy and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition."
           },
           "max_parallel_ops": {
             "anyOf": [
@@ -59151,17 +59148,14 @@
           "execution_mode": {
             "type": "string",
             "enum": [
-              "parallel_by_round",
-              "parallel_by_mux",
-              "simultaneous_spectroscopy",
-              "sequential",
-              "parallel_batch",
+              "auto",
               "manual",
-              "auto"
+              "parallel_batch",
+              "simultaneous_spectroscopy"
             ],
             "title": "Execution Mode",
-            "description": "Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: one qubit of every MUX at a time; the qubits of a round finish a call before any of them starts the next one. parallel_by_mux: MUXes in parallel, each finished before a new one starts when workers are short. auto: each target as soon as its data and the hardware it needs are free. sequential: one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual.",
-            "default": "parallel_by_round"
+            "description": "What decides how the step's targets run; every target runs the step's full task list. auto (default): the workflow scheduler, in the order of scheduling_policy. manual: the rounds listed in `rounds`, exactly as written; listing `rounds` with the mode omitted or auto means manual. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. simultaneous_spectroscopy: experimental batch spectroscopy. Neither takes a scheduling_policy.",
+            "default": "auto"
           },
           "rounds": {
             "anyOf": [
@@ -59237,7 +59231,7 @@
               }
             ],
             "title": "Scheduling Policy",
-            "description": "Policy that orders the step's ready work on the scheduler: wavefront (each target goes on as soon as it can, compatible work batched), serial (one at a time, in plan order), mux_first (finish the MUXes already started before new ones), round (one call at a time across every target), or a plugin's. It never changes which targets run; that is the scheduler field. Omitted: the execution_mode's own, which is wavefront for auto, automatic and manual, serial for sequential, mux_first for parallel_by_mux and round for parallel_by_round. Rejected with parallel_batch and simultaneous_spectroscopy."
+            "description": "Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the scheduler field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy."
           },
           "batch": {
             "anyOf": [
@@ -59249,7 +59243,7 @@
               }
             ],
             "title": "Batch",
-            "description": "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition."
+            "description": "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with the serial scheduling_policy and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition."
           },
           "max_parallel_ops": {
             "anyOf": [
@@ -59357,7 +59351,7 @@
               "auto"
             ],
             "title": "Execution Mode",
-            "description": "automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 asks the step's target planner (the V1 step runtime runs automatic).",
+            "description": "automatic (default) or auto: run an earlier GenerateCRSchedule schedule, or the pairs the step's target planner picks. They differ only when `rounds` is given: auto, like an omitted mode, runs the rounds as manual, and an explicit automatic rejects them. manual: run the pairs listed in `rounds` exactly as written.",
             "default": "automatic"
           },
           "rounds": {
@@ -59381,7 +59375,7 @@
               }
             ],
             "title": "Rounds",
-            "description": "Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of directed [control, target] pairs, e.g. [[[\"0\", \"1\"], [\"4\", \"5\"]], [[\"8\", \"9\"]]]. Each pair must be a chip coupling in that direction, the pairs of a round may not share a qubit, a MUX or a modeled readout/control module, and both qubits of every pair must be current candidates. Rounds are never regrouped, reversed or split."
+            "description": "Required with execution_mode manual, which listing them with the mode omitted or auto selects, and rejected with an explicit automatic: the rounds in run order, each a list of directed [control, target] pairs, e.g. [[[\"0\", \"1\"], [\"4\", \"5\"]], [[\"8\", \"9\"]]]. Each pair must be a chip coupling in that direction, the pairs of a round may not share a qubit, a MUX or a modeled readout/control module, and both qubits of every pair must be current candidates. Rounds are never regrouped, reversed or split."
           },
           "max_parallel_ops": {
             "anyOf": [
@@ -59440,7 +59434,7 @@
               }
             ],
             "title": "Scheduling Policy",
-            "description": "Policy that orders the step's ready work on the scheduler: wavefront (each target goes on as soon as it can, compatible work batched), serial (one at a time, in plan order), mux_first (finish the MUXes already started before new ones), round (one call at a time across every target), or a plugin's. It never changes which targets run; that is the scheduler field. Omitted: the execution_mode's own, which is wavefront for auto, automatic and manual, serial for sequential, mux_first for parallel_by_mux and round for parallel_by_round. Rejected with parallel_batch and simultaneous_spectroscopy."
+            "description": "Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the scheduler field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy."
           },
           "batch": {
             "anyOf": [
@@ -59452,7 +59446,7 @@
               }
             ],
             "title": "Batch",
-            "description": "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition."
+            "description": "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with the serial scheduling_policy and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition."
           },
           "targets_from": {
             "anyOf": [

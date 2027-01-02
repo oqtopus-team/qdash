@@ -17,7 +17,7 @@ In ``dummy`` mode every result is replayed data, marked ``[REPLAY]`` with a ``re
 warning, and a changed sweep is refused rather than replayed. Only with the backend option
 ``dummy_cluster: true`` does each schedule first run on a dummy Cluster; with
 ``dummy_cluster: false`` (the bundled Compose demo's default) no schedule runs, the bundled
-replay data are served directly, and each result records ``schedule_executed: false``. Targets run one at a time (``execution_mode="sequential"``): the backend runs one
+replay data are served directly, and each result records ``schedule_executed: false``. Targets run one at a time (``scheduling_policy="serial"``): the backend runs one
 schedule at a time under its instrument lock. ``mux_ids`` selects MUXes, otherwise ``qids``
 selects qubits; with neither, the flow calibrates ``QIDS``.
 
@@ -42,7 +42,6 @@ from qdash.calibration import (
     CalibrationTargets,
     MuxTargets,
     OneQubit,
-    OneQubitExecutionMode,
     QubitTargets,
     TaskCall,
 )
@@ -71,7 +70,7 @@ def qblox_calibration(
     mux_ids: list[int] | None = None,
     exclude_qids: list[str] | None = None,
     qids: list[str] | None = None,
-    execution_mode: OneQubitExecutionMode = "sequential",
+    scheduling_policy: str = "serial",
     tasks: list[TaskCall] | None = None,
     backend_name: str | None = "qblox",
     tags: list[str] | None = None,
@@ -86,8 +85,8 @@ def qblox_calibration(
         mux_ids: MUX IDs to calibrate; takes precedence over qids
         exclude_qids: Qubit IDs to leave out of the selected MUXes
         qids: Qubit IDs to calibrate. Default: QIDS when mux_ids is not given either.
-        execution_mode: How the one-qubit targets run (default: "sequential", which matches
-            the backend's one-schedule-at-a-time instrument lock)
+        scheduling_policy: Order of the ready work (default: "serial", one task on one qubit at
+            a time, which matches the backend's one-schedule-at-a-time instrument lock)
         tasks: Task calls to run, e.g. [TaskCall(name="CheckT1")]; flow runs pass
             [{"name": "CheckT1"}]. Default: QBLOX_CALIBRATION_TASKS.
         backend_name: Backend to use (default: "qblox")
@@ -115,7 +114,7 @@ def qblox_calibration(
         OneQubit(
             step_id="calibration",
             tasks=tasks,
-            execution_mode=execution_mode,
+            scheduling_policy=scheduling_policy,
         ),
     ]
 

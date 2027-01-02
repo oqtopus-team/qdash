@@ -97,7 +97,7 @@ def test_the_preview_reads_calibration_session_runs() -> None:
     plan = resolve_execution_plan(_flow('@calibration_flow(session_name="X")', RUN), "my_flow", {})
     [run] = plan.runs
     assert [(step.type, step.name, step.execution_mode) for step in run.steps] == [
-        ("OneQubit", "rabi", "parallel_by_round")
+        ("OneQubit", "rabi", "auto")
     ]
     assert run.target_type == "MuxTargets"
     inline = RUN.replace(

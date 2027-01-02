@@ -7,17 +7,14 @@
  */
 
 /**
- * Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: one qubit of every MUX at a time; the qubits of a round finish a call before any of them starts the next one. parallel_by_mux: MUXes in parallel, each finished before a new one starts when workers are short. auto: each target as soon as its data and the hardware it needs are free. sequential: one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual.
+ * What decides how the step's targets run; every target runs the step's full task list. auto (default): the workflow scheduler, in the order of scheduling_policy. manual: the rounds listed in `rounds`, exactly as written; listing `rounds` with the mode omitted or auto means manual. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. simultaneous_spectroscopy: experimental batch spectroscopy. Neither takes a scheduling_policy.
  */
 export type OneQubitStepExecutionMode = typeof OneQubitStepExecutionMode[keyof typeof OneQubitStepExecutionMode];
 
 
 export const OneQubitStepExecutionMode = {
-  parallel_by_round: 'parallel_by_round',
-  parallel_by_mux: 'parallel_by_mux',
-  simultaneous_spectroscopy: 'simultaneous_spectroscopy',
-  sequential: 'sequential',
-  parallel_batch: 'parallel_batch',
-  manual: 'manual',
   auto: 'auto',
+  manual: 'manual',
+  parallel_batch: 'parallel_batch',
+  simultaneous_spectroscopy: 'simultaneous_spectroscopy',
 } as const;

@@ -193,7 +193,7 @@ def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
     assert len(result["steps"]) == 1
     step = result["steps"][0]
     assert isinstance(step, OneQubitStep) and step.step_id == "one_qubit_fine_tune"
-    assert step.execution_mode == "parallel_by_round"
+    assert step.execution_mode == "auto"
     assert step.tasks is not None
     tasks = names(step.tasks)
     # Every repeated pulse calibration is its own call, named after its round.
@@ -318,7 +318,7 @@ def test_batch_runs_every_call_of_both_stages_natively_batched(monkeypatch, chec
     assert all(stage.batch is None for stage in plain)
     for stage, expected in zip(stages, plain, strict=True):
         assert stage.batch is True
-        assert stage.execution_mode == expected.execution_mode == "parallel_by_round"
+        assert stage.execution_mode == expected.execution_mode == "auto"
         # Workflow Core V2 refuses batch=true for a task without batch execution or a call
         # that overrides inputs.
         for call in stage.tasks:

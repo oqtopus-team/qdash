@@ -111,7 +111,7 @@ class CalibrationRunClient:
                 "spec_version": 4,
                 "steps": [
                     {
-                        "execution_mode": "parallel_by_mux",
+                        "scheduling_policy": "mux_first",
                         "step_id": "coarse",
                         "tasks": [
                             {"name": "CheckRabi"},
@@ -123,7 +123,7 @@ class CalibrationRunClient:
                     {"type": "FilterByStatus"},
                     {
                         "continue_on_failure": True,
-                        "execution_mode": "parallel_by_mux",
+                        "scheduling_policy": "mux_first",
                         "step_id": "coherence",
                         "tasks": [
                             {"name": "CheckT1"},
@@ -233,7 +233,7 @@ class CalibrationRunClient:
                 "spec_version": 4,
                 "steps": [
                     {
-                        "execution_mode": "parallel_by_mux",
+                        "scheduling_policy": "mux_first",
                         "step_id": "coarse",
                         "tasks": [
                             {"name": "CheckRabi"},
@@ -245,7 +245,7 @@ class CalibrationRunClient:
                     {"type": "FilterByStatus"},
                     {
                         "continue_on_failure": True,
-                        "execution_mode": "parallel_by_mux",
+                        "scheduling_policy": "mux_first",
                         "step_id": "coherence",
                         "tasks": [
                             {"name": "CheckT1"},
@@ -356,7 +356,7 @@ class CalibrationRunClient:
                 "spec_version": 4,
                 "steps": [
                     {
-                        "execution_mode": "parallel_by_mux",
+                        "scheduling_policy": "mux_first",
                         "step_id": "coarse",
                         "tasks": [
                             {"name": "CheckRabi"},
@@ -368,7 +368,7 @@ class CalibrationRunClient:
                     {"type": "FilterByStatus"},
                     {
                         "continue_on_failure": True,
-                        "execution_mode": "parallel_by_mux",
+                        "scheduling_policy": "mux_first",
                         "step_id": "coherence",
                         "tasks": [
                             {"name": "CheckT1"},
@@ -646,7 +646,7 @@ class AsyncCalibrationRunClient:
                     "spec_version": 4,
                     "steps": [
                         {
-                            "execution_mode": "parallel_by_mux",
+                            "scheduling_policy": "mux_first",
                             "step_id": "coarse",
                             "tasks": [
                                 {"name": "CheckRabi"},
@@ -658,7 +658,7 @@ class AsyncCalibrationRunClient:
                         {"type": "FilterByStatus"},
                         {
                             "continue_on_failure": True,
-                            "execution_mode": "parallel_by_mux",
+                            "scheduling_policy": "mux_first",
                             "step_id": "coherence",
                             "tasks": [
                                 {"name": "CheckT1"},
@@ -776,7 +776,7 @@ class AsyncCalibrationRunClient:
                     "spec_version": 4,
                     "steps": [
                         {
-                            "execution_mode": "parallel_by_mux",
+                            "scheduling_policy": "mux_first",
                             "step_id": "coarse",
                             "tasks": [
                                 {"name": "CheckRabi"},
@@ -788,7 +788,7 @@ class AsyncCalibrationRunClient:
                         {"type": "FilterByStatus"},
                         {
                             "continue_on_failure": True,
-                            "execution_mode": "parallel_by_mux",
+                            "scheduling_policy": "mux_first",
                             "step_id": "coherence",
                             "tasks": [
                                 {"name": "CheckT1"},
@@ -907,7 +907,7 @@ class AsyncCalibrationRunClient:
                     "spec_version": 4,
                     "steps": [
                         {
-                            "execution_mode": "parallel_by_mux",
+                            "scheduling_policy": "mux_first",
                             "step_id": "coarse",
                             "tasks": [
                                 {"name": "CheckRabi"},
@@ -919,7 +919,7 @@ class AsyncCalibrationRunClient:
                         {"type": "FilterByStatus"},
                         {
                             "continue_on_failure": True,
-                            "execution_mode": "parallel_by_mux",
+                            "scheduling_policy": "mux_first",
                             "step_id": "coherence",
                             "tasks": [
                                 {"name": "CheckT1"},

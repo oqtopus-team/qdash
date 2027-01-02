@@ -64,7 +64,7 @@ def qblox_hardware_smoke_test(
         OneQubit(
             step_id="smoke_test",
             tasks=list(SMOKE_TEST_TASKS),
-            execution_mode="sequential",
+            scheduling_policy="serial",
         ),
     ]
     context = resolve_calib_context(username, chip_id, project_id=project_id, backend=backend_name)

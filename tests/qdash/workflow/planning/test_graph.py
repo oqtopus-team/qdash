@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 import pytest
 from typing_extensions import override
 
+from qdash.common.scheduling_policies import BUILTIN_SCHEDULING_POLICIES
 from qdash.datamodel.calibration_spec import CalibrationSpec, TwoQubitStep, step_calls
 from qdash.plugin_sdk import (
     BatchCapability,
@@ -25,6 +26,7 @@ from qdash.plugin_sdk import (
 )
 from qdash.repository.calibration_state import CalibrationTarget
 from qdash.workflow.core import BatchPolicy, HardwareProfile, TaskCall
+from qdash.workflow.core.policy import SerialPolicy
 from qdash.workflow.planning import StepPlanInput, plan_from_steps
 from qdash.workflow.planning.graph import (
     BarrierSegment,
@@ -551,41 +553,35 @@ def _index(backend: Recording, *event: Any) -> int:
     return next(i for i, e in enumerate(backend.events) if e[: len(event)] == event)
 
 
-def test_a_sequential_step_runs_one_target_at_a_time_isolated_from_its_neighbors(
+def test_the_serial_policy_finishes_a_target_before_the_next_one_and_needs_no_rounds(
     tmp_path: Path,
 ) -> None:
     Timed.DELAYS.clear()
-    Timed.DELAYS.update({("3", 1): 0.3, ("0", 2): 0.2})
+    Timed.DELAYS[("0", 2)] = 0.1
     order = ["0", "2", "1"]
     spec = parse(
-        one_qubit("before", "Timed", step=1),
         {
             "type": "OneQubit",
-            "step_id": "seq",
-            "execution_mode": "sequential",
-            # The policy of its neighbors, or it would run in a segment of its own.
-            "scheduling_policy": "wavefront",
+            "step_id": "one",
+            "scheduling_policy": "serial",
             "tasks": [{"name": "Timed", "run": {"step": 2}}, {"name": "CheckAmplitude"}],
         },
-        one_qubit("after", "Timed", step=3),
     )
 
     _, backend, summary = _run(
-        spec, {"before": ["3"], "seq": order, "after": ["3"]}, tmp_path,
-        max_workers=2, session_reuse="safe", policy=BatchPolicy(),
+        spec, {"one": order}, tmp_path,
+        max_workers=2, session_reuse="safe", policy=SerialPolicy(),
         profile=HardwareProfile("fake", max_batch_size=8),
     )  # fmt: skip
 
-    # The barriers before the step, between its targets and after it count as no work.
-    assert summary.status_counts == {"succeeded": 8}
+    assert not [op for op in _segment(spec, {"one": order}).plan.ops if op.is_barrier]
+    assert summary.status_counts == {"succeeded": 6}
+    assert summary.peak_concurrency == 1
     assert not [e for e in backend.events if e[0] == "batch"]
-    # Qubit 0 shares nothing with qubit 3, yet waits for the step before.
-    assert _index(backend, "end", 1, "3") < _index(backend, "start", 2, "0")
     for done, following in itertools.pairwise(order):
         assert _index(backend, "run", "CheckAmplitude", done) < _index(
             backend, "start", 2, following
         )
-    assert _index(backend, "run", "CheckAmplitude", "1") < _index(backend, "start", 3, "3")
 
 
 def _manual(task: str, rounds: list[list[Any]], *, two_qubit_step: bool = False) -> Any:
@@ -1035,13 +1031,16 @@ def test_a_planner_s_strict_rounds_become_the_step_s_rounds() -> None:
     assert hints == {q: f"slot-{int(q) % 2}" for q in SIX}
 
 
-def test_a_sequential_step_runs_its_plan_one_target_at_a_time() -> None:
+@pytest.mark.parametrize("policy", BUILTIN_SCHEDULING_POLICIES)
+def test_strict_rounds_of_a_planner_are_kept_whatever_the_policy(policy: str) -> None:
+    """Rounds of targets come from the plan: a policy orders the ops within each."""
     step = {
         "type": "OneQubit",
         "step_id": "t1",
         "tasks": [{"name": "CheckFreq"}],
-        "execution_mode": "sequential",
+        "scheduling_policy": policy,
         "scheduler": "qubex-local-slot",
+        "scheduler_options": {"strict_rounds": True},
     }
 
     segment = scheduled_segment(
@@ -1049,7 +1048,7 @@ def test_a_sequential_step_runs_its_plan_one_target_at_a_time() -> None:
     )
 
     assert [op.op_id for op in segment.plan.ops] == [
-        "t1:CheckFreq@0", "barrier:1", "t1:CheckFreq@2", "barrier:2", "t1:CheckFreq@1",
+        "t1:CheckFreq@0", "t1:CheckFreq@2", "barrier:1", "t1:CheckFreq@1",
     ]  # fmt: skip
 
 

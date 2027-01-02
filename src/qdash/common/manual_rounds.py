@@ -474,7 +474,7 @@ def qubit_round_issues(
 ) -> list[RoundIssue]:
     """Problems of one-qubit rounds under the one-qubit scheduler's model.
 
-    The model is that of ``parallel_by_round``: each qubit must be defined by
+    Each qubit must be defined by
     the chip topology and, when it is in a MUX, wired; the qubits of a round
     use different MUXes, a round stays within one box stage (A, B or MIXED),
     and MIXED MUXes of a round do not share a Box B ``ctrl`` module. A

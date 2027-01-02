@@ -241,6 +241,7 @@ The other manifest fields apply to every backend:
 | `topologies_dir_resolver` | A directory of chip topology templates; see [Contribute topologies](#contribute-topologies) |
 | `metrics_path_resolver` | A `metrics.yaml` file of metric definitions; see [Contribute metrics](#contribute-metrics) |
 | `bundled_task_module`, `bundled_task_catalog_resolver` | For workspace plugins only: the task package `scripts/generate_task_catalog.py` parses, and the generated catalog JSON the API reads |
+| `default_two_qubit_planner` | The name of the planner that `BaseBackend.default_target_planner("two_qubit")` returns, or `"identity"` when it returns `None`. The execution preview tells from it where a two-qubit step without a `scheduler` waits for earlier steps; unset, the preview says that the wait depends on the backend. Needs SDK API 1.5.0: a plugin whose `sdk_api_version` is older leaves it out |
 | `inherits_tasks_from` | Another backend whose tasks this backend runs when it does not define them, such as `qubex` for `qubex_emulator` |
 
 A malformed capability, a duplicate capability type, or a capability missing a required

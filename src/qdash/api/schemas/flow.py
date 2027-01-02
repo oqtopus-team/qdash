@@ -195,15 +195,15 @@ class ExecutionPlanStep(BaseModel):
     scheduler: str | None = Field(
         None,
         description=(
-            "Target planner a TwoQubit step names; null when it names none, and the backend's "
-            "default picks the pairs"
+            "Target planner the step names; null when it names none, and the backend's default "
+            "one for the step's targets plans it"
         ),
     )
     scheduling_policy: str | None = Field(
         None,
         description=(
             "Policy that orders the step's ready work on the scheduler: the one the step names, "
-            "else its execution mode's. Null for a step the scheduler does not run"
+            "else wavefront. Null for a step the scheduler does not run"
         ),
     )
     boundary: Literal["planning", "policy"] | None = Field(
@@ -211,8 +211,9 @@ class ExecutionPlanStep(BaseModel):
         description=(
             "Why every target waits before this step: planning when its planner picks the pairs "
             "from every earlier result, policy when its scheduling policy differs from the one "
-            "of the steps before it. A step that names no planner may wait for the planning of "
-            "the backend's default one too, which only the worker knows"
+            "of the steps before it. A TwoQubit step that names no planner waits as the "
+            "backend's default one does; while that planner is not known before the run, summary "
+            "says so and planning is not reported"
         ),
     )
     schedule: Literal["manual", "automatic", "none"] = Field(
@@ -256,8 +257,8 @@ class FlowExecutionPlanResponse(BaseModel):
         ...,
         description=(
             "resolved: every run and step was read from literals. unresolved: the source "
-            "decides its steps at run time; reason says why. invalid: manual rounds that "
-            "cannot run were found; execution would fail before measuring."
+            "decides its steps at run time; reason says why. invalid: step settings or manual "
+            "rounds that cannot run were found; execution would fail before measuring."
         ),
     )
     reason: str | None = Field(None, description="Why the plan is unresolved")

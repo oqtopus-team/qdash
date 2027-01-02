@@ -174,6 +174,7 @@ def test_the_core_fields_are_backend_agnostic() -> None:
         "sdk_api_version",
         "topologies_dir_resolver",
         "metrics_path_resolver",
+        "default_two_qubit_planner",
     ]
 
 

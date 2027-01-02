@@ -14,6 +14,7 @@ import threading
 import time
 from contextlib import nullcontext
 from dataclasses import dataclass, field, replace
+from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
@@ -22,7 +23,9 @@ from typing import TYPE_CHECKING, Any, ClassVar, cast
 import pytest
 from typing_extensions import override
 
+from qdash.api.services.calibration_session.workflow_overview import build_workflow_overview
 from qdash.api.services.execution.graph import build_execution_graph
+from qdash.api.services.flow.plan_preview import build_execution_plan
 from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.calibration_spec import CalibrationSpec, CalibrationSpecTargets, step_id
@@ -805,7 +808,7 @@ def test_manual_rounds_after_a_filter_run_on_what_it_kept(
             {
                 "type": "OneQubit",
                 "step_id": "freq",
-                "execution_mode": "parallel_by_round" if placed == "other_policy" else "auto",
+                "scheduling_policy": "round" if placed == "other_policy" else None,
                 "tasks": [{"name": "RejectsThree", "call_id": "CheckFreq"}],
             },
             keep,
@@ -852,9 +855,10 @@ def test_each_execution_notes_the_policy_that_ordered_it(lab: Lab) -> None:
         "spec_version": 4,
         "targets": {"qids": QUBITS},
         "steps": [
-            amplitude("rounds"),
-            amplitude("serial", execution_mode="sequential"),
-            amplitude("named", execution_mode="sequential", scheduling_policy="mux_first"),
+            amplitude("rounds", scheduling_policy="round"),
+            amplitude("serial", scheduling_policy="serial"),
+            amplitude("by_mux", scheduling_policy="mux_first"),
+            amplitude("default"),
         ],
     }
 
@@ -862,18 +866,104 @@ def test_each_execution_notes_the_policy_that_ordered_it(lab: Lab) -> None:
 
     assert all(step.successful_qids() == QUBITS for step in results["steps"].values())
     notes = [lab.execution(execution_id).note for execution_id in lab.execution_ids()]
-    assert [note["step_key"] for note in notes] == ["rounds", "serial", "named"]
-    for note, policy in zip(notes, ["round", "serial", "mux_first"], strict=True):
+    assert [note["step_key"] for note in notes] == ["rounds", "serial", "by_mux", "default"]
+    for note, policy in zip(notes, ["round", "serial", "mux_first", "wavefront"], strict=True):
         assert note["scheduling_policy"] == policy
         assert note[NOTE_RUNTIME_KEY]["scheduling_policy"] == policy
-    assert [note[NOTE_RUNTIME_KEY]["peak_concurrency"] for note in notes][1:] == [1, 1]
-    # The ops that only keep rounds apart are no work of theirs.
+    assert notes[1][NOTE_RUNTIME_KEY]["peak_concurrency"] == 1
     assert all(
         note[NOTE_RUNTIME_KEY]["status_counts"] == {"succeeded": len(QUBITS)} for note in notes
     )
     # Each says why it is an Execution of its own.
     boundaries = [note[NOTE_SEGMENT_KEY].get("boundary") for note in notes]
-    assert boundaries == [None, "policy", "policy"]
+    assert boundaries == [None, "policy", "policy", "policy"]
+
+
+def _preview(*steps: dict[str, Any]) -> list[Any]:
+    """The steps the execution preview reads from a saved flow that builds ``steps``."""
+
+    def source(step: dict[str, Any]) -> str:
+        fields = {name: value for name, value in step.items() if name not in ("type", "tasks")}
+        written = [f"{name}={value!r}" for name, value in fields.items()]
+        if "tasks" in step:
+            calls = ", ".join(f"TaskCall(name={call['name']!r})" for call in step["tasks"])
+            written.append(f"tasks=[{calls}]")
+        return f"{step['type']}({', '.join(written)})"
+
+    code = (
+        "from prefect import flow\nfrom qdash.calibration import *\n"
+        "from qdash.workflow import CalibrationSession, resolve_calib_context\n"
+        "@flow\ndef my_flow(username, chip_id):\n"
+        "    session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\n"
+        f"    session.run(QubitTargets({QUBITS!r}), steps=[{', '.join(map(source, steps))}])\n"
+    )
+    plan = build_execution_plan(
+        flow_name="my_flow",
+        chip_id=CHIP,
+        updated_at=datetime(2026, 11, 1, tzinfo=UTC),
+        code=code,
+        function_name="my_flow",
+        parameters={},
+        chip_model=lambda: pytest.fail("no step has manual rounds to check"),
+    )
+    assert plan.status == "resolved", plan.reason
+    return list(plan.runs[0].steps)
+
+
+@pytest.mark.parametrize(
+    ("policies", "segments"),
+    [
+        ((None, None, None), [(None, "wavefront", 4)]),
+        (("mux_first", "mux_first", None), [(None, "mux_first", 3), ("policy", "wavefront", 1)]),
+        (
+            ("round", "serial", "mux_first"),
+            [(None, "round", 2), ("policy", "serial", 1), ("policy", "mux_first", 1)],
+        ),
+    ],
+)
+def test_the_preview_the_workflow_graph_and_the_record_agree_on_policies_and_boundaries(
+    lab: Lab,
+    policies: tuple[str | None, ...],
+    segments: list[tuple[str | None, str, int]],
+) -> None:
+    first, second, third = (
+        amplitude(name, **({} if policy is None else {"scheduling_policy": policy}))
+        for name, policy in zip(("first", "second", "third"), policies, strict=True)
+    )
+    steps = [first, {"type": "FilterByStatus"}, second, third]
+    raw = {"spec_version": 4, "targets": {"qids": QUBITS}, "steps": steps}
+
+    previewed = _preview(*steps)
+    planned = build_workflow_overview(
+        CalibrationSpec.model_validate(raw).model_dump(mode="json"), [], {}
+    )
+    results = run_pipeline(lab, raw).results
+
+    shown: list[list[Any]] = []
+    for step in previewed:
+        if step.boundary is not None or not shown:
+            shown.append([step.boundary, step.scheduling_policy, 0])
+        shown[-1][2] += 1
+    assert [tuple(segment) for segment in shown] == segments
+    assert planned is not None
+    assert [(s.boundary, s.scheduling_policy, len(s.steps)) for s in planned.segments] == segments
+    notes = [
+        note
+        for execution_id in lab.execution_ids()
+        if NOTE_SEGMENT_KEY in (note := lab.execution(execution_id).note)
+    ]
+    assert [
+        (
+            note[NOTE_SEGMENT_KEY].get("boundary"),
+            note["scheduling_policy"],
+            len(note[NOTE_SEGMENT_KEY]["step_keys"]),
+        )
+        for note in notes
+    ] == segments
+    assert [note[NOTE_RUNTIME_KEY]["sessions_recreated"] for note in notes] == [0] * len(notes)
+    assert all(
+        results["steps"][key].successful_qids() == QUBITS for key in ("first", "second", "third")
+    )
 
 
 @pytest.mark.parametrize("after_filter", [False, True])
@@ -2652,16 +2742,13 @@ def scans(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
 
 @pytest.mark.usefixtures("scans")
-@pytest.mark.parametrize(
-    "mode", [None, "auto", "parallel_by_mux", "parallel_by_round", "sequential"]
-)
+@pytest.mark.parametrize("mode", [None, "auto"])
 def test_a_scheduled_bring_up_shares_the_run_and_reports_as_a_hardware_one(
     lab: Lab, mode: str | None
 ) -> None:
-    policy = {"scheduling_policy": "wavefront"}
-    bring_up = {**MUX_SCAN, **({"execution_mode": mode} if mode is not None else {}), **policy}
+    bring_up = {**MUX_SCAN, **({"execution_mode": mode} if mode is not None else {})}
 
-    run = run_pipeline(lab, mux_spec(bring_up, amplitude("after", **policy)))
+    run = run_pipeline(lab, mux_spec(bring_up, amplitude("after")))
 
     [execution_id] = lab.execution_ids()
     measured = [e[2] for e in lab.backend.events if e[:2] == ("run", "MuxScan")]

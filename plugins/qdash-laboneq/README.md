@@ -317,7 +317,7 @@ descriptions match the Qubex and qm tasks, so results from each backend land on 
 metrics.
 
 The `LabOne Q Calibration` template runs the five tasks in the order of the table, one qubit at
-a time (`execution_mode="sequential"`), because the backend runs one experiment at a time on a
+a time (`scheduling_policy="serial"`), because the backend runs one experiment at a time on a
 setup. `mux_ids` selects MUXes, otherwise `qids` selects qubits. With neither, it calibrates
 qubits `0` and `1`, the two quantum elements of the example QPU: a MUX of a chip without a
 topology covers four qubits, and the tasks refuse a qubit the QPU does not define. For a lab's

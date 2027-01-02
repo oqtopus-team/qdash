@@ -316,7 +316,7 @@ def test_backend_conforms_on_a_stand_in_experiment(
 def test_backend_builds_and_connects_on_worker_threads(
     make_backend: Callable[[], QubexBackend],
 ) -> None:
-    # parallel_by_mux drives one Qubex backend per worker thread.
+    # A run that measures MUXes in parallel drives one Qubex backend per worker thread.
     assert_backend_thread_safe(make_backend, workers=4, expected_name="qubex")
 
 

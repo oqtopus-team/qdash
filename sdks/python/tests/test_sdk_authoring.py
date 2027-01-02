@@ -79,7 +79,7 @@ def test_dict_steps_become_the_discriminated_union() -> None:
     spec = CalibrationSpec(
         targets={"mux_ids": [0]},
         steps=[
-            {"type": "BringUp", "execution_mode": "parallel_by_mux"},
+            {"type": "BringUp", "scheduling_policy": "mux_first"},
             {"type": "OneQubit", "tasks": [{"name": "CheckT1"}]},
             {"type": "FilterByStatus"},
         ],
@@ -92,7 +92,7 @@ def test_dict_steps_become_the_discriminated_union() -> None:
     ]
     assert isinstance(spec.steps[1], OneQubitStep)
     assert spec.to_spec()["steps"] == [
-        {"type": "BringUp", "execution_mode": "parallel_by_mux"},
+        {"type": "BringUp", "scheduling_policy": "mux_first"},
         {"type": "OneQubit", "tasks": [{"name": "CheckT1"}]},
         {"type": "FilterByStatus"},
     ]
@@ -203,7 +203,7 @@ ALL_STEPS: list[dict[str, Any]] = [
     {
         "type": "BringUp",
         "step_id": "bring",
-        "execution_mode": "sequential",
+        "scheduling_policy": "serial",
         "tasks": [{"name": "CheckT1"}],
         "continue_on_failure": True,
     },
@@ -263,12 +263,12 @@ FULL_SPEC_JSON: dict[str, Any] = {
             "type": "BringUp",
             "step_id": "bring",
             "tasks": [{"name": "CheckT1", **_UNSET_CALL}],
-            "execution_mode": "sequential",
+            "execution_mode": "auto",
             "continue_on_failure": True,
             "max_parallel_workers": None,
             "scheduler": None,
             "scheduler_options": None,
-            "scheduling_policy": None,
+            "scheduling_policy": "serial",
             "batch": None,
             "max_parallel_ops": None,
         },

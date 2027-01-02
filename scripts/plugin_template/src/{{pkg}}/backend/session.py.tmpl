@@ -3,7 +3,7 @@
 Instruments behind one controller are shared, and only one measurement may drive them at a
 time. :class:`{{cls}}Lease` claims the controller through the SDK's
 :class:`~qdash.plugin_sdk.ResourceLease` for the length of one measurement, so backends built
-concurrently, as ``parallel_by_mux`` builds them, connect freely and wait only for each
+concurrently, as a run that measures MUXes in parallel builds them, connect freely and wait only for each
 other's measurements. With a ``lock_dir`` on a shared filesystem, workers on other hosts wait
 too.
 

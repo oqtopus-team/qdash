@@ -18,8 +18,8 @@ if TYPE_CHECKING:
 _THREAD_NAME_PREFIX: Final = "qdash-conformance-worker"
 _DEFAULT_TIMEOUT_SECONDS: Final = 120.0
 _WORKER_THREAD_HINT: Final = (
-    "QDash builds and connects backends on worker threads, for example under "
-    "parallel_by_mux, so a backend must not call main-thread-only APIs such as "
+    "QDash builds and connects backends on worker threads when it measures MUXes in "
+    "parallel, so a backend must not call main-thread-only APIs such as "
     "signal.signal(); guard them with threading.current_thread() is "
     "threading.main_thread(), or move them out of construction and connect()"
 )
@@ -97,8 +97,8 @@ def assert_backend_thread_safe(
 ) -> None:
     """Assert that backends build and connect concurrently on worker threads.
 
-    QDash does not always drive a backend from the main thread: ``parallel_by_mux`` and
-    other parallel executions build, connect, and use one backend per worker thread at the
+    QDash does not always drive a backend from the main thread: runs that
+    measure MUXes in parallel build, connect, and use one backend per worker thread at the
     same time. A library that registers a signal handler on construction or connection,
     as some hardware platforms do, then fails with ``ValueError: signal only works in main
     thread`` in a live run. This check finds that up front.

@@ -21,7 +21,7 @@ def test_health_check_appends_measurement_only_ef_after_coherence_calls(
 
     (health_step,) = health["steps"]
     assert step_name(health_step) == "qubit_health_check"
-    assert health_step.execution_mode == "parallel_by_round"
+    assert health_step.execution_mode == "auto"
 
     ramsey, configure, chevron = health_step.tasks[-3:]
     assert ramsey.name == "CheckAdaptiveRamsey"

@@ -65,6 +65,7 @@ MANIFEST: Final = BackendManifest(
     bundled_task_module="qdash_qubex.tasks",
     bundled_task_catalog_resolver=task_catalog_path,
     flow_templates_dir_resolver=flow_templates_dir,
+    default_two_qubit_planner="qubex-cr",
     capabilities=(
         ConfigTreeSpec(
             root_resolver=resolve_qubex_config_dir,

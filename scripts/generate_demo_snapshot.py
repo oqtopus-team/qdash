@@ -940,7 +940,7 @@ def run_calibration(
             "chip_id": CHIP_ID,
             "backend_name": BACKEND,
             "mux_ids": [0, 1, 2, 3],
-            "execution_mode": "parallel_by_mux",
+            "scheduling_policy": "mux_first",
         },
     }
     _checked(client.post("/flows", json=flow), "saving the workflow")

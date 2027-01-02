@@ -205,8 +205,8 @@ the API lists it from `GET /api/flows/templates` for deployments on the `tergite
 backend. It runs `CheckResonatorSpectroscopy`, `CheckQubitSpectroscopy`, `CheckRabi`,
 `CheckRamsey`, and `CheckT1` in order on each qubit, scheduled by MUX like a hardware run. With neither `mux_ids` nor `qids`, it
 calibrates `MUX_IDS = [0, 1, 2, 3]`, all 16 qubits of a 16-qubit, 4-MUX chip, which the
-execution dialog shows as the default targets. The default `execution_mode` is
-`parallel_by_mux`: the MUXes run in parallel and the qubits of one MUX run one after another.
+execution dialog shows as the default targets. The default `scheduling_policy` is
+`mux_first`: the MUXes run in parallel and the qubits of one MUX run one after another.
 `mux_ids` (with `exclude_qids`) selects MUXes and takes precedence over `qids`, which selects
 qubits. Pass `tasks` to rerun a subset.
 

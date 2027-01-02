@@ -278,8 +278,8 @@ def test_the_preview_describes_automatic_groups_of_the_listed_pairs(
     assert step["type"] == "TwoQubit"
     assert step["schedule"] == "automatic"
     assert step["rounds"] == []
-    assert "exactly the listed directed pairs" in step["summary"]
-    assert "at most 10 pairs" in step["summary"]
+    assert "every listed directed pair" in step["summary"]
+    assert "At most 10 pairs run at once" in step["summary"]
 
 
 def test_without_pairs_the_run_fails_before_calibrating(

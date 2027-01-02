@@ -44,7 +44,7 @@ def test_coherence_check_runs_expected_calls_in_one_step() -> None:
     (step,) = result["steps"]
     assert isinstance(step, OneQubitStep)
     assert step_name(step) == "coherence_check"
-    assert step.execution_mode == "parallel_by_round"
+    assert step.execution_mode == "auto"
     # Measurements continue after a failure; the setup and Rabi prerequisites stop
     # the target's later calls.
     assert step.continue_on_failure is True

@@ -81,7 +81,7 @@ OneQubit(
         TaskCall(name="CreateHPIPulse", run={"hpi_duration": 32}),
         TaskCall(name="CheckHPIPulse"),
     ],
-    execution_mode=execution_mode,
+    scheduling_policy=scheduling_policy,
 ),
 ```
 
@@ -90,48 +90,81 @@ Keep the template's `TaskCall` import and the conditional so run-time task selec
 Keep configuration and measurement tasks in the required order. Give repeated occurrences
 unique `call_id` values, such as `ramsey_coarse` and `ramsey_fine`.
 
+### Choose a Scheduling Policy
+
+`scheduling_policy` on `BringUp`, `OneQubit`, and `TwoQubit` decides which ready work starts first.
+It never changes the targets or tasks of the step:
+
+| `scheduling_policy` | Behavior | Use it when |
+| --- | --- | --- |
+| `wavefront` (default) | Each target goes on as soon as its data and the hardware it needs are free | Targets should never wait for each other |
+| `mux_first` | MUXes run in parallel. When workers are short, the MUXes already started finish before new ones start | You have fewer workers than MUXes and want complete MUXes early |
+| `round` | Every target finishes a task before any target starts the next one | Tasks take long to set up and can measure several targets at once |
+| `serial` | One task on one target at a time | Nothing may overlap |
+
+```python
+OneQubit(tasks=[TaskCall(name="CheckT1")], scheduling_policy="mux_first")
+```
+
+![Four timelines on one time axis for qubits 0 and 1 on MUX 0 and qubits 8 and 9 on MUX 2. Each bar is one task: CheckRabi, then CreateHPIPulse, then CheckT1. In serial, one task runs at a time, qubit after qubit in the order 0, 1, 8, 9. In wavefront and mux_first, both MUXes run at once: qubit 0 moves to CreateHPIPulse while qubit 8 is still on CheckRabi, and qubit 1 starts CheckRabi when qubit 0 finishes CheckT1, while qubit 8 is still on CheckT1. In round, all four qubits finish CheckRabi before any starts CreateHPIPulse, so MUX 0 waits for qubit 9. In manual rounds, with the rounds 0 and 8, then 1 and 9, qubit 1 waits until qubit 8 finishes CheckT1, its last task, then qubits 1 and 9 start together as round 2.](/qdash/images/guides/one-qubit-execution-modes.gif)
+
+Each qubit runs its own task list; no policy synchronizes pulses. Templates such as
+**Simple Calibration** have a `scheduling_policy` parameter that defaults to `mux_first`. Plugins
+can add policies.
+
+Steps without a `scheduling_policy` share one execution, so a target can start its two-qubit tasks
+while others are still on one-qubit tasks. The exception is a two-qubit step whose planner picks the
+pairs from earlier results, as `qubex-cr`, the default of the Qubex backend, does: it waits for every
+earlier step, which **Execution preview** marks as **Planning boundary**. A step whose policy differs from the step before it
+waits until every target finishes that step, and runs in its own execution. It keeps its planned
+targets, less those a filter dropped. **Execution preview** shows the policy of each step and marks
+these points as **Policy boundary**.
+
+Use `serial` until the deployment has verified its parallel hardware capability, especially
+with `<box ID>:<port>` wiring. See [parallel-execution checks](/user-guide/setup/qubex-backend/#check-parallel-execution-on-quel-3).
+**Execution help** in the editor explains the policies without running anything.
+
 ### Choose an Execution Mode
+
+`execution_mode` decides what runs the step. Most steps leave it unset:
 
 | `execution_mode` | Behavior |
 | --- | --- |
-| `parallel_by_mux` | MUXes run in parallel. When workers are short, the MUXes already started finish before new ones start |
-| `parallel_by_round` | One qubit of every MUX at a time. The qubits of a round finish a task before any of them starts the next one |
-| `auto` | The scheduler starts each qubit as soon as its data and the hardware it needs are free |
-| `sequential` | One qubit at a time |
-| `manual` | Run the [rounds you specify](/user-guide/manual-execution-rounds/) |
+| `auto` (default) | The scheduler runs the step, in the order of its `scheduling_policy` |
+| `manual` | The scheduler runs the [rounds you specify](/user-guide/manual-execution-rounds/), one after another |
 | `simultaneous_spectroscopy` | <Badge text="Experimental" variant="caution" /> Batch measurement for supported tasks |
 | `parallel_batch` | <Badge text="Experimental" variant="caution" /> Batch tasks measure several MUXes at once, one worker process per box-atomic chunk |
 
-![Four timelines on one time axis for qubits 0 and 1 on MUX 0 and qubits 8 and 9 on MUX 2. Each qubit's bar is split into its tasks: CheckRabi, then CreateHPIPulse, then CheckT1. In sequential, the qubits run one at a time in the order 0, 1, 8, 9. In parallel_by_mux and auto, both MUXes run at once: qubit 0 moves to CreateHPIPulse while qubit 8 is still on CheckRabi, and qubit 1 starts CheckRabi when qubit 0 finishes CheckT1, while qubit 8 is still on CheckT1. In parallel_by_round, qubits 0 and 8 start each task together, so qubit 0 waits for qubit 8 after CheckRabi, and qubits 1 and 9 follow as round 2. In manual, with the rounds 0 and 8, then 1 and 9, qubit 1 waits until qubit 8 finishes CheckT1, its last task, then qubits 1 and 9 start together as round 2.](/qdash/images/guides/one-qubit-execution-modes.gif)
+`simultaneous_spectroscopy` and `parallel_batch` batch the hardware themselves and take no
+`scheduling_policy`.
 
-Each qubit runs its own task list; parallel modes do not synchronize pulses.
-Templates such as **Simple Calibration** default to `parallel_by_mux`, and directly constructed
-one-qubit steps to `parallel_by_round`. When the exact order matters, use `sequential` or `manual`.
+### Run One Qubit of Each MUX at a Time
 
-### Change the Order of the Work
-
-Each execution mode picks a scheduling policy, which decides the work that starts first when
-hardware is free. Set `scheduling_policy` on `BringUp`, `OneQubit`, or `TwoQubit` to use another:
-
-| `scheduling_policy` | Use it when |
-| --- | --- |
-| `wavefront` | Targets should never wait for each other. The policy of `auto`, `manual`, and automatic two-qubit steps |
-| `serial` | Only one task may run at a time. The policy of `sequential` |
-| `mux_first` | You have fewer workers than MUXes and want complete MUXes early. The policy of `parallel_by_mux` |
-| `round` | Tasks take long to set up and can measure several targets at once. The policy of `parallel_by_round` |
+With the Qubex backend, a strict planner forms the rounds for you. Each qubit of a round goes through
+its whole task list, and the next round starts after all of them finish:
 
 ```python
-OneQubit(tasks=[TaskCall(name="CheckT1")], execution_mode="auto", scheduling_policy="mux_first")
+OneQubit(
+    tasks=[TaskCall(name="CheckRabi"), TaskCall(name="CheckT1")],
+    scheduler="qubex-local-slot",
+    scheduler_options={"strict_rounds": True},
+)
 ```
 
-Plugins can add policies. A step whose policy differs from the step before it waits until every
-target finishes that step, and runs in its own execution. Give consecutive steps the same policy
-when each target should go on by itself. **Execution preview** shows the policy of each step and
-marks these points as **Policy boundary**.
+Within a round, the qubits do not wait for each other. Add `scheduling_policy="round"` when every qubit
+of a round must finish a task before any of them starts the next one:
 
-Use `sequential` until the deployment has verified its parallel hardware capability, especially
-with `<box ID>:<port>` wiring. See [parallel-execution checks](/user-guide/setup/qubex-backend/#check-parallel-execution-on-quel-3).
-**Execution help** in the editor explains the modes without running anything.
+```python
+OneQubit(
+    tasks=[TaskCall(name="CheckRabi"), TaskCall(name="CheckT1")],
+    scheduler="qubex-local-slot",
+    scheduler_options={"strict_rounds": True},
+    scheduling_policy="round",
+)
+```
+
+With any backend, `rounds=[["0", "8"], ["1", "9"]]` in place of `scheduler` and `scheduler_options` runs
+[the rounds you list](/user-guide/manual-execution-rounds/), with or without the policy.
 
 ## Schedule Two-Qubit Calibration
 
@@ -148,7 +181,7 @@ Choose the template for your targets:
 Automatic two-qubit steps run on QDash's event-driven scheduler: a coupling starts as soon as its
 wiring resources are free and its control and target qubits finish the earlier one-qubit steps of
 the same execution, without waiting for slower MUXes. A coupling planner that reads earlier results,
-or [another scheduling policy](#change-the-order-of-the-work), starts a new execution.
+or [another scheduling policy](#choose-a-scheduling-policy), starts a new execution.
 `max_parallel_ops` defaults to 10 in automatic templates; use 1 for one pair at a time. It limits
 in-flight pairs, not hardware capability. `inverse` reverses the selected direction in **2Q
 Calibration from Qubits**.

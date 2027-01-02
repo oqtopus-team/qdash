@@ -242,7 +242,7 @@ def test_batch_mode_rejects_input_overrides_before_dispatch() -> None:
     )
     assert list(paths(batch_input_problems(bring_up))) == ["steps[0]"]
     serial = spec(
-        [one_qubit_check(execution_mode="sequential")],
+        [one_qubit_check(scheduling_policy="serial")],
         task_parameters={"CheckRabi": {"input": {"readout_amplitude": 1}}},
     )
     assert batch_input_problems(serial) == []

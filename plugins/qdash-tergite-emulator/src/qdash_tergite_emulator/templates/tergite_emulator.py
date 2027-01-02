@@ -13,9 +13,9 @@ Default task order:
     - CheckT1: energy relaxation time
 
 Targets are MUXes, as in the Qubex emulator template. The flow resolves each MUX to its qubits
-from the chip's wiring, and the workflow scheduler runs each qubit as soon as its data and the
-hardware it needs are free (``execution_mode="parallel_by_mux"`` by default), so MUXes that share
-no hardware run in parallel. ``mux_ids`` selects MUXes, otherwise ``qids`` selects qubits. With neither, the flow calibrates ``MUX_IDS``, MUX 0 to 3: all 16 qubits of a
+from the chip's wiring, and the workflow scheduler runs MUXes that share no hardware in
+parallel, finishing the ones already started first when workers are short
+(``scheduling_policy="mux_first"`` by default). ``mux_ids`` selects MUXes, otherwise ``qids`` selects qubits. With neither, the flow calibrates ``MUX_IDS``, MUX 0 to 3: all 16 qubits of a
 16-qubit, 4-MUX chip.
 
 The backend maps a numeric qubit ID to the Tergite qubit with the same number (``"6"`` is
@@ -47,7 +47,6 @@ from qdash.calibration import (
     CalibrationTargets,
     MuxTargets,
     OneQubit,
-    OneQubitExecutionMode,
     QubitTargets,
     TaskCall,
 )
@@ -77,7 +76,7 @@ def tergite_emulator_calibration(
     mux_ids: list[int] | None = None,
     exclude_qids: list[str] | None = None,
     qids: list[str] | None = None,
-    execution_mode: OneQubitExecutionMode = "parallel_by_mux",
+    scheduling_policy: str = "mux_first",
     tasks: list[TaskCall] | None = None,
     backend_name: str | None = "tergite_emulator",
     tags: list[str] | None = None,
@@ -93,10 +92,12 @@ def tergite_emulator_calibration(
             3) when qids is not given either.
         exclude_qids: Qubit IDs to leave out of the selected MUXes
         qids: Qubit IDs to calibrate when mux_ids is not set
-        execution_mode: How the one-qubit targets run (default: "parallel_by_mux"):
-            - "parallel_by_mux" and "parallel_by_round": the workflow scheduler runs
-              each qubit as soon as its data and the hardware it needs are free
-            - "sequential": one qubit at a time
+        scheduling_policy: Order of the ready work (default: "mux_first"):
+            - "mux_first": MUXes run in parallel, and when workers are short the ones
+              already started finish before new ones start
+            - "wavefront": each qubit goes on as soon as its data and hardware are free
+            - "round": every qubit finishes a task before any starts the next one
+            - "serial": one task on one qubit at a time
         tasks: Task calls to run, e.g. [TaskCall(name="CheckRabi")]; flow runs pass
             [{"name": "CheckRabi"}]. Default: TERGITE_EMULATOR_CALIBRATION_TASKS.
         backend_name: Backend to use (default: "tergite_emulator")
@@ -124,7 +125,7 @@ def tergite_emulator_calibration(
         OneQubit(
             step_id="calibration",
             tasks=tasks,
-            execution_mode=execution_mode,
+            scheduling_policy=scheduling_policy,
         ),
     ]
 

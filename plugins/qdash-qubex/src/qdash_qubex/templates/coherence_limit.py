@@ -23,7 +23,6 @@ from qdash.calibration import (
     CalibrationTargets,
     MuxTargets,
     OneQubit,
-    OneQubitExecutionMode,
     QubitTargets,
     TaskCall,
     TwoQubit,
@@ -38,7 +37,7 @@ def coherence_limit(
     mux_ids: list[int] | None = None,
     exclude_qids: list[str] | None = None,
     qids: list[str] | None = None,
-    execution_mode: OneQubitExecutionMode = "parallel_by_mux",
+    scheduling_policy: str = "mux_first",
     tags: list[str] | None = None,
     flow_name: str | None = None,
     project_id: str | None = None,
@@ -54,10 +53,12 @@ def coherence_limit(
         mux_ids: MUX IDs to calibrate (uses MUX-based scheduling)
         exclude_qids: Qubit IDs to exclude (only with mux_ids)
         qids: Qubit IDs to calibrate (fallback if mux_ids not set)
-        execution_mode: How the one-qubit targets run (default: "parallel_by_mux"):
-            - "parallel_by_mux" and "parallel_by_round": the workflow scheduler runs
-              each qubit as soon as its data and the hardware it needs are free
-            - "sequential": one qubit at a time
+        scheduling_policy: Order of the ready work (default: "mux_first"):
+            - "mux_first": MUXes run in parallel, and when workers are short the ones
+              already started finish before new ones start
+            - "wavefront": each qubit goes on as soon as its data and hardware are free
+            - "round": every qubit finishes a task before any starts the next one
+            - "serial": one task on one qubit at a time
         flow_name: Saved flow name QDash injects at launch; keep it in the signature
             and do not pass it on (session.run reads the launch name itself)
         project_id: Project ID (auto-injected)
@@ -85,7 +86,7 @@ def coherence_limit(
         OneQubit(
             step_id="coherence_limit_1q",
             tasks=[TaskCall(name="Check1QGateCoherenceLimit", run={"drag_hpi_duration": 16})],
-            execution_mode=execution_mode,
+            scheduling_policy=scheduling_policy,
         ),
         # 2Q coherence limit on the CR pairs qubex-cr selects
         TwoQubit(

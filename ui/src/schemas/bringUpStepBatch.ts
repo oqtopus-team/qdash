@@ -7,6 +7,6 @@
  */
 
 /**
- * Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition.
+ * Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with the serial scheduling_policy and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition.
  */
 export type BringUpStepBatch = boolean | null;

@@ -82,7 +82,10 @@ def _source(body: str, signature: str = "username, chip_id") -> str:
 
 
 def _plan(
-    code: str, parameters: dict[str, Any] | None = None, model: ChipRoundModel = MODEL
+    code: str,
+    parameters: dict[str, Any] | None = None,
+    model: ChipRoundModel = MODEL,
+    flow_backend: str | None = None,
 ) -> Any:
     loads: list[int] = []
 
@@ -98,6 +101,7 @@ def _plan(
         function_name="my_flow",
         parameters=parameters or {},
         chip_model=chip_model,
+        flow_backend=flow_backend,
     )
     assert len(loads) <= 1  # the chip is read at most once per preview
     return response
@@ -160,7 +164,7 @@ session = CalibrationSession.from_context(resolve_calib_context(username, chip_i
 session.run(MuxTargets([0, 1]), steps=[
     OneQubit(step_id="one_qubit_check", tasks=[TaskCall(name="CheckRabi")]),
     FilterByStatus(),
-    OneQubit(step_id="ramsey", tasks=[TaskCall(name="CheckRamsey")], execution_mode="parallel_by_mux"),
+    OneQubit(step_id="ramsey", tasks=[TaskCall(name="CheckRamsey")], scheduling_policy="mux_first"),
     GenerateCRSchedule(max_parallel_ops=3),
     TwoQubit(tasks=[TaskCall(name="CheckCrossResonance")], max_parallel_ops=4),
 ])
@@ -170,9 +174,9 @@ session.run(MuxTargets([0, 1]), steps=[
     assert plan.status == "resolved"
     check, status, ramsey, schedule, full = plan.runs[0].steps
     assert (check.schedule, check.rounds, check.name) == ("automatic", [], "one_qubit_check")
-    assert "One qubit of every MUX at a time" in check.summary
+    assert "each qubit starts as soon as" in check.summary
     assert status.schedule == "none"
-    assert ramsey.execution_mode == "parallel_by_mux" and ramsey.rounds == []
+    assert ramsey.execution_mode == "auto" and ramsey.rounds == []
     assert "the ones already started finish before new ones start" in ramsey.summary
     assert schedule.schedule == "none" and "at most 3 pairs" in schedule.summary
     assert schedule.rounds == []
@@ -748,7 +752,7 @@ def test_automatic_preview_distinguishes_pair_selection(target):
         assert "picks the pairs among the candidate qubits" in step.summary
 
 
-def _with_scheduler(scheduler: str, *before: str) -> str:
+def _with_scheduler(scheduler: str, *before: str, context: str = "") -> str:
     steps = [
         *(
             before
@@ -760,7 +764,8 @@ def _with_scheduler(scheduler: str, *before: str) -> str:
         f"TwoQubit(step_id='cr', {scheduler} tasks=[TaskCall(name='CheckCrossResonance')])",
     ]
     return _source(
-        "session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\n"
+        "session = CalibrationSession.from_context("
+        f"resolve_calib_context(username, chip_id{context}))\n"
         f"session.run(MuxTargets([0]), [{', '.join(steps)}])",
         "username, chip_id, planner",
     )
@@ -774,9 +779,70 @@ def test_a_planner_that_picks_pairs_late_is_a_planning_boundary() -> None:
     assert "without waiting for the others" in known.summary
     assert (late.scheduler, late.boundary) == ("qubex-cr", "planning")
     assert "Once every earlier step ended, the qubex-cr planner picks the pairs" in late.summary
-    # Only the worker knows which planner an unnamed one is.
-    unnamed = _plan(_with_scheduler("")).runs[0].steps[-1]
-    assert (unnamed.scheduler, unnamed.boundary) == (None, None)
+
+
+@pytest.mark.parametrize(
+    ("backend", "boundary", "summary"),
+    [
+        ("qubex", "planning", "Once every earlier step ended, qubex-cr, the backend's default"),
+        ("qubex_emulator", None, "Each pair starts once its own two qubits are ready"),
+        ("nowhere", None, "depends on that planner, which is not known before the run"),
+    ],
+)
+def test_a_step_without_a_planner_waits_as_its_backend_s_default_one_does(
+    backend: str, boundary: str | None, summary: str
+) -> None:
+    step = _plan(_with_scheduler("", context=f", backend={backend!r}")).runs[0].steps[-1]
+
+    assert (step.scheduler, step.boundary) == (None, boundary)
+    assert summary in step.summary
+
+
+@pytest.mark.parametrize(
+    ("default", "flow_backend", "context", "boundary", "known"),
+    [
+        # A context without a backend runs on the default one of the flow's worker.
+        ("qubex", None, "", "planning", True),
+        ("qubex", "qubex", "", "planning", True),
+        ("qubex_emulator", None, "", None, True),
+        # That worker may have another default than this deployment.
+        ("qubex", "qubex_emulator", "", None, False),
+        # A backend the source names wins over both.
+        ("qubex_emulator", "qubex_emulator", ', backend="qubex"', "planning", True),
+        ("qubex", "qubex", ", backend=planner", None, False),
+    ],
+)
+def test_the_default_planner_is_the_one_of_the_backend_the_run_resolves(
+    monkeypatch: pytest.MonkeyPatch,
+    default: str,
+    flow_backend: str | None,
+    context: str,
+    boundary: str | None,
+    *,
+    known: bool,
+) -> None:
+    monkeypatch.setenv("DEFAULT_BACKEND", default)
+
+    plan = _plan(_with_scheduler("", context=context), flow_backend=flow_backend)
+
+    step = plan.runs[0].steps[-1]
+    assert step.boundary == boundary
+    assert ("not known before the run" in step.summary) is not known
+
+
+def test_pairs_known_beforehand_wait_for_no_default_planner() -> None:
+    """Neither another step's pairs nor the groups of a CR schedule are picked late."""
+    rabi = "OneQubit(tasks=[TaskCall(name='CheckRabi')])"
+    first = "TwoQubit(step_id='first', scheduler='identity', tasks=[TaskCall(name='CreateZX90')])"
+    qubex = ', backend="qubex"'
+
+    reused = _plan(_with_scheduler("targets_from='first',", rabi, first, context=qubex))
+    planned = _plan(_with_scheduler("", "GenerateCRSchedule()", rabi, context=qubex))
+
+    assert [step.boundary for step in reused.runs[0].steps] == [None] * 3
+    assert "Runs the pairs of step first again" in reused.runs[0].steps[-1].summary
+    assert [step.boundary for step in planned.runs[0].steps] == [None] * 3
+    assert "earlier GenerateCRSchedule" in planned.runs[0].steps[-1].summary
 
 
 @pytest.mark.parametrize(
@@ -822,20 +888,22 @@ session.run(MuxTargets([0]), steps=[
     ("fields", "policy", "boundary", "summary"),
     [
         ('OneQubit execution_mode="auto"', "wavefront", None, "each qubit starts as soon as"),
-        ('OneQubit execution_mode="sequential"', "serial", "policy", "One qubit at a time."),
-        ('OneQubit execution_mode="parallel_by_mux"', "mux_first", "policy", "MUXes run in"),
-        ("OneQubit ", "round", "policy", "One qubit of every MUX at a time"),
+        ("OneQubit ", "wavefront", None, "each qubit starts as soon as"),
+        ('OneQubit scheduling_policy="serial"', "serial", "policy", "One call at a time"),
+        ('OneQubit scheduling_policy="mux_first"', "mux_first", "policy", "MUXes run in"),
+        ('OneQubit scheduling_policy="round"', "round", "policy",
+         "Every qubit finishes a call before any starts the next one"),
         ('OneQubit execution_mode="auto", scheduling_policy="round"', "round", "policy",
          "Every qubit finishes a call before any starts the next one"),
         ('OneQubit scheduling_policy="wavefront"', "wavefront", None, "each qubit starts"),
         ('OneQubit scheduling_policy="lab"', "lab", "policy", "The lab scheduling policy decides"),
-        ("BringUp ", "mux_first", "policy", "MUXes run in parallel"),
+        ("BringUp ", "wavefront", None, "each qubit starts as soon as"),
         ('TwoQubit scheduler="identity"', "wavefront", None, "without waiting for the others"),
         ('TwoQubit scheduler="identity", scheduling_policy="serial"', "serial", "policy",
-         "One pair at a time."),
+         "One call at a time"),
         # The planner needs every earlier result, whatever the policy.
         ('TwoQubit scheduler="qubex-cr", scheduling_policy="serial"', "serial", "planning",
-         "One pair at a time."),
+         "One call at a time"),
         ('OneQubit execution_mode="parallel_batch"', None, None, "one worker process per chunk"),
         ("FilterByStatus ", None, None, "up to the next boundary"),
     ],
@@ -848,6 +916,92 @@ def test_a_step_names_the_policy_that_orders_it(
 
     assert (step.scheduling_policy, step.boundary) == (policy, boundary)
     assert summary in step.summary
+
+
+@pytest.mark.parametrize(
+    ("fields", "problem"),
+    [
+        *(
+            (f'{step} execution_mode="{mode}"', f"execution_mode '{mode}': Input should be 'auto'")
+            for step in ("BringUp", "OneQubit")
+            for mode in ("parallel_by_mux", "parallel_by_round", "sequential")
+        ),
+        ('BringUp execution_mode="manual"', "execution_mode 'manual': Input should be 'auto'"),
+        ('TwoQubit execution_mode="sequential"',
+         "execution_mode 'sequential': Input should be 'automatic'"),
+        *(
+            (f'{step} execution_mode="{mode}", scheduling_policy="round"',
+             f"execution_mode '{mode}' batches by itself; it takes no scheduling_policy")
+            for step in ("BringUp", "OneQubit")
+            for mode in ("parallel_batch", "simultaneous_spectroscopy")
+        ),
+        ('OneQubit batch=True, scheduling_policy="serial"', "one by one"),
+        ('OneQubit rounds=[["0"]], scheduler="identity"', "the rounds already fix"),
+        ('OneQubit rounds=[["0", "8"]], max_parallel_ops=1', "would split the rounds"),
+        ("OneQubit max_parallel_ops=0", "max_parallel_ops 0: Input should be greater than"),
+        ("TwoQubit max_parallel_ops=101", "max_parallel_ops 101: Input should be less than"),
+        ('TwoQubit rounds=[[("0", "1")]], max_parallel_ops=1', "only caps automatic groups"),
+    ],
+)  # fmt: skip
+def test_settings_the_step_refuses_make_the_plan_invalid(fields: str, problem: str) -> None:
+    step_type, _, arguments = fields.partition(" ")
+    plan = _plan(
+        _source(
+            f"""
+session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))
+session.run(MuxTargets([0]), steps=[{step_type}(tasks=[TaskCall(name="CheckT1")], {arguments})])
+"""
+        )
+    )
+
+    assert plan.status == "invalid"
+    [step] = plan.runs[0].steps
+    [issue] = step.issues
+    assert problem in issue.message
+    # No policy orders a step that never runs.
+    assert step.scheduling_policy is None
+    assert step.summary == "Cannot run with these settings."
+
+
+def test_an_explicit_null_cap_leaves_manual_pairs_runnable() -> None:
+    step = _one_step(
+        'TwoQubit rounds=[[("0", "1")]], max_parallel_ops=None, '
+        'tasks=[TaskCall(name="CheckCrossResonance")]'
+    )
+
+    assert (step.schedule, step.issues) == ("manual", [])
+    assert [round_.targets for round_ in step.rounds] == [["0-1"]]
+
+
+@pytest.mark.parametrize("step_type", ["OneQubit", "BringUp"])
+def test_the_planner_a_one_qubit_step_names_is_shown(step_type: str) -> None:
+    step = _one_step(
+        f'{step_type} scheduler="qubex-local-slot", scheduler_options={{"strict_rounds": True}}, '
+        'scheduling_policy="round", tasks=[TaskCall(name="CheckT1")]'
+    )
+
+    # It picks no pairs, so nothing waits for its plan.
+    assert (step.scheduler, step.boundary) == ("qubex-local-slot", "policy")
+    assert "the qubex-local-slot planner" in step.summary
+
+
+@pytest.mark.parametrize(
+    ("policy", "within"),
+    [
+        (None, "each going through the task list without waiting for the others"),
+        ("serial", "Within a round one call runs at a time"),
+        ("round", "every one finishes a call before any starts the next one"),
+        ("lab", "the lab scheduling policy decides the order"),
+    ],
+)
+def test_manual_rounds_say_how_their_policy_orders_a_round(policy: str | None, within: str) -> None:
+    named = "" if policy is None else f', scheduling_policy="{policy}"'
+    rounds = '[["0"], ["1"], ["2"], ["3"]]'
+    step = _one_step(f'OneQubit rounds={rounds}, tasks=[TaskCall(name="CheckT1")]{named}')
+
+    assert step.schedule == "manual"
+    assert within in step.summary and "the next round starts after" in step.summary
+    assert ("run in parallel" in step.summary) is (policy in (None, "round"))
 
 
 @pytest.mark.parametrize("mode", ["", 'execution_mode="auto", ', 'execution_mode="manual", '])
@@ -891,7 +1045,7 @@ session.run(QubitTargets(["0", "1", "8", "9"]), steps=[
         ("rounds=None", False),
         ('rounds=None, execution_mode="auto"', False),
         # Refused when it runs: rounds belong to manual steps.
-        ('rounds=[["0"]], execution_mode="sequential"', False),
+        ('rounds=[["0"]], execution_mode="parallel_batch"', False),
         ('execution_mode="auto"', False),
     ],
 )

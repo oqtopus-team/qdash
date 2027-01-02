@@ -51,16 +51,22 @@ def _calls(value: Any) -> Any:
     return list(normalize_calls(value))
 
 
+_HARDWARE_MODES_DESCRIPTION = (
+    "parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic "
+    "chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. "
+    "simultaneous_spectroscopy: experimental batch spectroscopy. Neither takes a scheduling_policy."
+)
 _EXECUTION_MODE_DESCRIPTION = (
-    "Where and when the step's targets run; every target runs the step's full task list. "
-    "parallel_by_round: one qubit of every MUX at a time; the qubits of a round finish a call "
-    "before any of them starts the next one. "
-    "parallel_by_mux: MUXes in parallel, each finished before a new one starts when workers are "
-    "short. auto: each target as soon as its data and the hardware it needs are free. "
-    "sequential: one qubit at a time. "
-    "simultaneous_spectroscopy: experimental batch spectroscopy. "
-    "manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the "
-    "mode omitted or auto means manual."
+    "What decides how the step's targets run; every target runs the step's full task list. "
+    "auto (default): the workflow scheduler, in the order of scheduling_policy. "
+    "manual: the rounds listed in `rounds`, exactly as written; listing `rounds` with the "
+    "mode omitted or auto means manual. "
+) + _HARDWARE_MODES_DESCRIPTION
+_BRING_UP_MODE_DESCRIPTION = (
+    "What decides how the targets run. auto (default): the workflow scheduler, in the order of "
+    "scheduling_policy; a MUX-level task runs once per MUX, for every selected qubit of it. "
+    + _HARDWARE_MODES_DESCRIPTION
+    + " Bring-up has no manual rounds."
 )
 _QUBIT_ROUNDS_DESCRIPTION = (
     "Required with execution_mode manual, which listing them with the mode omitted or auto "
@@ -71,17 +77,18 @@ _QUBIT_ROUNDS_DESCRIPTION = (
     "the step's current qubits; nothing is regrouped, reordered or dropped."
 )
 _PAIR_ROUNDS_DESCRIPTION = (
-    "Required with execution_mode manual and rejected otherwise: the rounds in run order, "
+    "Required with execution_mode manual, which listing them with the mode omitted or auto "
+    "selects, and rejected with an explicit automatic: the rounds in run order, "
     'each a list of directed [control, target] pairs, e.g. [[["0", "1"], ["4", "5"]], '
     '[["8", "9"]]]. Each pair must be a chip coupling in that direction, the pairs of a round '
     "may not share a qubit, a MUX or a modeled readout/control module, and both qubits of "
     "every pair must be current candidates. Rounds are never regrouped, reversed or split."
 )
 _TWO_QUBIT_MODE_DESCRIPTION = (
-    "automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the "
-    "candidate qubits. manual: run the pairs listed in `rounds` exactly as written; listing "
-    "`rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 asks the "
-    "step's target planner (the V1 step runtime runs automatic)."
+    "automatic (default) or auto: run an earlier GenerateCRSchedule schedule, or the pairs the "
+    "step's target planner picks. They differ only when `rounds` is given: auto, like an omitted "
+    "mode, runs the rounds as manual, and an explicit automatic rejects them. "
+    "manual: run the pairs listed in `rounds` exactly as written."
 )
 _MAX_PARALLEL_OPS_DESCRIPTION = (
     f"Pairs per automatically generated CR group; omitted or null uses "
@@ -117,19 +124,20 @@ _SCHEDULER_OPTIONS_DESCRIPTION = (
     "planner reads is its own. Rejected with manual rounds."
 )
 _SCHEDULING_POLICY_DESCRIPTION = (
-    "Policy that orders the step's ready work on the scheduler: wavefront (each target goes on "
-    "as soon as it can, compatible work batched), serial (one at a time, in plan order), "
-    "mux_first (finish the MUXes already started before new ones), round (one call at a time "
-    "across every target), or a plugin's. It never changes which targets run; that is the "
-    "scheduler field. Omitted: the execution_mode's own, which is wavefront for auto, automatic and "
-    "manual, serial for sequential, mux_first for parallel_by_mux and round for "
-    "parallel_by_round. Rejected with parallel_batch and simultaneous_spectroscopy."
+    "Policy that orders the step's ready work on the scheduler. Omitted: wavefront. "
+    "wavefront: each target goes on as soon as its data and hardware are free, with compatible "
+    "work batched. mux_first: independent MUXes run at once, and when workers are short the "
+    "ones already started finish before new ones. round: every target finishes a call before any "
+    "starts the next one, with compatible work batched. serial: one call at a time, in plan "
+    "order. Or a plugin's policy. It never changes which targets run; that is the scheduler field. "
+    "A step with another policy than the step before it waits for every target of that step. "
+    "Rejected with parallel_batch and simultaneous_spectroscopy."
 )
 _BATCH_DESCRIPTION = (
     "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call "
     "must run batched (a task with batch execution and no input overrides). false: each "
     "target runs in a hardware call of its own, while targets on independent hardware still "
-    "run in parallel. true is rejected with sequential and with manual rounds; false with "
+    "run in parallel. true is rejected with the serial scheduling_policy and with manual rounds; false with "
     "parallel_batch and simultaneous_spectroscopy, which batch by definition."
 )
 _STEP_MAX_PARALLEL_OPS_DESCRIPTION = (
@@ -167,8 +175,6 @@ def _check_scheduling(step: Any) -> Any:
     label, mode = step_name(step), step.execution_mode
     manual = mode == "manual"
     problems: list[str] = []
-    if step.batch is True and mode == "sequential":
-        problems.append("batch=true runs targets together, execution_mode 'sequential' one by one")
     if step.batch is True and manual:
         problems.append("batch=true would regroup the rounds, which run as written")
     if step.batch is False and mode in HARDWARE_BATCH_MODES:
@@ -253,19 +259,9 @@ class BringUpStep(_StepBase):
     )
     # Omitted from dumps at its default so existing specs keep their plan digest.
     execution_mode: BringUpExecutionMode = Field(
-        default="parallel_by_mux",
-        exclude_if=lambda value: value == "parallel_by_mux",
-        description=(
-            "How the targets run. parallel_by_mux (default): MUXes in parallel, each finished "
-            "before a new one starts when workers are short. parallel_by_round: one call at a "
-            "time across every MUX. auto: each target as soon as its data and the hardware it "
-            "needs are free. sequential: one qubit at a time. In all four a "
-            "MUX-level task runs once per MUX, for every selected qubit of it. "
-            "simultaneous_spectroscopy: "
-            "experimental batch spectroscopy. parallel_batch: every call must be a task with batch "
-            "execution; MUXes run in box-atomic chunks, one worker process per chunk, and each "
-            "call runs once over the chunk's MUXes. Bring-up has no manual rounds."
-        ),
+        default="auto",
+        exclude_if=lambda value: value == "auto",
+        description=_BRING_UP_MODE_DESCRIPTION,
     )
     # Omitted from dumps when false so existing specs keep their plan digest.
     continue_on_failure: bool = Field(
@@ -345,7 +341,7 @@ class OneQubitStep(_StepBase):
         + ' Put a {"name": "Configure"} call first to configure each qubit before its tasks.',
     )
     execution_mode: OneQubitStepExecutionMode = Field(
-        default="parallel_by_round", description=_EXECUTION_MODE_DESCRIPTION
+        default="auto", description=_EXECUTION_MODE_DESCRIPTION
     )
     # Omitted from dumps when unset so specs without it keep their plan digest.
     rounds: list[list[str]] | None = Field(

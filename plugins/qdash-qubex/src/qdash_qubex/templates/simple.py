@@ -40,9 +40,8 @@ Example:
     )
 
 Manual rounds:
-    The ``execution_mode`` parameter of this flow is meant for the scheduled
-    modes; passing ``"manual"`` to ``simple_calibration`` fails because the
-    flow has no ``rounds`` parameter to give the step. To choose the rounds
+    The ``scheduling_policy`` parameter of this flow orders the work on the
+    scheduler; it cannot fix which qubits run together. To choose the rounds
     yourself, edit a copy of this template: replace the entire target-selection
     block (including its ``mux_ids or qids is required`` check) with the exact
     qubits of the rounds and set ``execution_mode="manual"`` and ``rounds`` on
@@ -73,7 +72,6 @@ from qdash.calibration import (
     CalibrationTargets,
     MuxTargets,
     OneQubit,
-    OneQubitExecutionMode,
     QubitTargets,
     TaskCall,
 )
@@ -88,7 +86,7 @@ def simple_calibration(
     exclude_qids: list[str] | None = None,
     qids: list[str] | None = None,
     tasks: list[TaskCall] | None = None,
-    execution_mode: OneQubitExecutionMode = "parallel_by_mux",
+    scheduling_policy: str = "mux_first",
     tags: list[str] | None = None,
     flow_name: str | None = None,
     project_id: str | None = None,
@@ -108,10 +106,12 @@ def simple_calibration(
         tasks: Task calls to run; flow runs pass [{"name": "CheckRabi"}, ...]
             (default: CheckRabi, CreateHPIPulse with hpi_duration=32, CheckHPIPulse).
             A custom list runs as given, with each call's own settings.
-        execution_mode: How the one-qubit targets run (default: "parallel_by_mux"):
-            - "parallel_by_mux" and "parallel_by_round": the workflow scheduler runs
-              each qubit as soon as its data and the hardware it needs are free
-            - "sequential": one qubit at a time
+        scheduling_policy: Order of the ready work (default: "mux_first"):
+            - "mux_first": MUXes run in parallel, and when workers are short the ones
+              already started finish before new ones start
+            - "wavefront": each qubit goes on as soon as its data and hardware are free
+            - "round": every qubit finishes a task before any starts the next one
+            - "serial": one task on one qubit at a time
         flow_name: Saved flow name QDash injects at launch; keep it in the signature
             and do not pass it on (session.run reads the launch name itself)
         project_id: Project ID (auto-injected)
@@ -137,7 +137,7 @@ def simple_calibration(
 
     # Define steps; a custom task list runs as given.
     # For manual rounds, edit this step as shown in the module docstring
-    # ("Manual rounds"); the execution_mode parameter cannot enable them.
+    # ("Manual rounds"); the scheduling_policy parameter cannot enable them.
     steps = [
         OneQubit(
             step_id="simple_tasks",
@@ -148,7 +148,7 @@ def simple_calibration(
                 TaskCall(name="CreateHPIPulse", run={"hpi_duration": 32}),
                 TaskCall(name="CheckHPIPulse"),
             ],
-            execution_mode=execution_mode,
+            scheduling_policy=scheduling_policy,
         ),
     ]
 

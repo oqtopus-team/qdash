@@ -132,7 +132,7 @@ def test_error_survives_pickling_with_its_issues() -> None:
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("mode", ["parallel_by_round", "parallel_by_mux", "sequential"])
+@pytest.mark.parametrize("mode", ["automatic", "parallel_batch"])
 def test_rounds_are_rejected_for_scheduled_one_qubit_modes(mode: str) -> None:
     with pytest.raises(ValueError, match="rounds is only accepted with execution_mode='manual'"):
         qubit_rounds_for_mode(mode, [["0"]], step="s")

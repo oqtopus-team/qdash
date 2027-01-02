@@ -175,7 +175,7 @@ def test_bringupv2_is_listed_as_an_experimental_template() -> None:
     assert "multiplex_qubits" in entry["description"]
 
 
-def test_bringupv2_documents_experimental_shim_and_batch_limits() -> None:
+def test_bringupv2_documents_its_experimental_shim_and_can_batch_every_task() -> None:
     from qdash.workflow.execution.barriers.mux_execution import batch_capable_tasks
 
     capable = batch_capable_tasks("qubex")
@@ -187,9 +187,6 @@ def test_bringupv2_documents_experimental_shim_and_batch_limits() -> None:
     ]
     assert mux_level == ["CheckResonatorSpectroscopy", "CheckResonatorQubitMapping"]
     docstring = bringupv2_module.bringupv2.__doc__ or ""
-    batch_note = docstring.split('"simultaneous_spectroscopy"', 1)[1]
-    assert all(name in batch_note for name in mux_level)
-    assert "rejected before any hardware work" in " ".join(batch_note.split())
     module_doc = bringupv2_module.__doc__ or ""
     assert "Experimental" in module_doc
     assert "Experimental" in docstring

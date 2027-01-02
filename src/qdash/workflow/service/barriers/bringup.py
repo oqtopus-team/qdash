@@ -17,7 +17,7 @@ from typing_extensions import override
 
 from qdash.datamodel.calibration_spec import BRINGUP_TASKS, HARDWARE_BATCH_MODES
 from qdash.datamodel.one_qubit_execution_mode import (
-    OneQubitExecutionMode,
+    HardwareBatchMode,
     validate_max_parallel_workers,
 )
 from qdash.datamodel.task_call import TaskCall, normalize_calls
@@ -144,7 +144,7 @@ class BringUp(CalibrationStep):
         )
     """
 
-    execution_mode: OneQubitExecutionMode
+    execution_mode: HardwareBatchMode
     tasks: list[TaskCall] = field(default_factory=lambda: list(BRINGUP_TASKS))
     resonator_assignment_order: list[int] | None = None
     continue_on_failure: bool = False

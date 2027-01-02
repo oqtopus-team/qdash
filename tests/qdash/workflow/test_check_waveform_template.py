@@ -29,7 +29,7 @@ def test_check_waveform_template_runs_check_waveform_step(monkeypatch) -> None:
     step = result["steps"][0]
     assert step_name(step) == "check_waveform"
     assert names(step.tasks) == ["CheckWaveform"]
-    assert step.execution_mode == "parallel_by_mux"
+    assert step.scheduling_policy == "mux_first"
 
 
 def test_check_waveform_template_sets_default_interval(monkeypatch) -> None:

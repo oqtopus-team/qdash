@@ -50,7 +50,7 @@ def test_defaults_to_every_mux_scheduled_like_hardware() -> None:
     assert calls["CheckT2Echo"] == expected
     assert calls["CheckRamsey"] == settings(run={"interval": 384 * 1024})
     # The hardware templates (bringup, check_waveform) default to the box-aware scheduler.
-    assert step.execution_mode == "parallel_by_mux"
+    assert step.scheduling_policy == "mux_first"
 
 
 def test_mux_subset_exclusions_and_tasks_narrow_the_run() -> None:
@@ -60,14 +60,14 @@ def test_mux_subset_exclusions_and_tasks_narrow_the_run() -> None:
         mux_ids=[1, 3],
         exclude_qids=["13"],
         tasks=[TaskCall(name="CheckRabi")],
-        execution_mode="sequential",
+        scheduling_policy="serial",
     )
 
     targets = result["targets"]
     assert targets.mux_ids == [1, 3]
     assert targets.exclude_qids == ["13"]
     assert names(result["steps"][0].tasks) == ["CheckRabi"]
-    assert result["steps"][0].execution_mode == "sequential"
+    assert result["steps"][0].scheduling_policy == "serial"
 
 
 def test_qids_select_qubits_when_no_mux_ids_are_given() -> None:

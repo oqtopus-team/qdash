@@ -101,7 +101,7 @@ export function FlowExecuteConfirmModal({
   const readyPlan = plan?.status === "ready" ? plan.plan : null;
   const planBlock =
     readyPlan?.status === "invalid"
-      ? "Manual rounds in this workflow cannot run. See Execution preview for the problems."
+      ? "This workflow has steps that cannot run. See Execution preview for the problems."
       : null;
   const overrideReason =
     readyPlan?.target_override_reason ??

@@ -157,7 +157,7 @@ wiring, including the QuEL-1 and QuEL-3 templates:
 | Hardware reservation | Conflicts between executions | Safety of parallel groups within a run |
 
 <Aside type="caution" title="Until parallel capacity is verified">
-Use `execution_mode="sequential"` for one-qubit steps and set two-qubit `max_parallel_ops` to a
+Use `scheduling_policy="serial"` for one-qubit steps and set two-qubit `max_parallel_ops` to a
 supported value (1 for one pair at a time).
 </Aside>
 

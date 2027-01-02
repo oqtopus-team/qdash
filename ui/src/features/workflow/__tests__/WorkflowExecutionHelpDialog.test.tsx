@@ -40,28 +40,26 @@ describe("WorkflowExecutionHelpDialog", () => {
     expect(screen.queryByRole("img")).not.toBeInTheDocument();
   });
 
-  it("opens on the one-qubit topic with its modes, a still poster and the docs link", () => {
+  it("opens on the one-qubit topic with its policies, a still poster and the docs link", () => {
     render(<Harness />);
     const dialog = openHelp();
 
     expect(dialog).toHaveAccessibleDescription(/qubits and coupling pairs/);
-    const tab = screen.getByRole("tab", { name: "1Q execution modes" });
+    const tab = screen.getByRole("tab", { name: "1Q execution order" });
     expect(tab).toHaveAttribute("aria-selected", "true");
     expect(tab).toHaveFocus();
-    for (const mode of ["parallel_by_mux", "parallel_by_round", "auto", "sequential", "manual"]) {
-      expect(screen.getByText(mode)).toBeInTheDocument();
+    for (const policy of ["wavefront", "mux_first", "round", "serial"]) {
+      expect(screen.getByText(policy)).toBeInTheDocument();
     }
-    expect(screen.getByText(/One qubit of every MUX at a time/)).toBeInTheDocument();
-    expect(
-      screen.getByText(/Only the rounds of parallel_by_round and manual wait/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Every qubit finishes a task before any/)).toBeInTheDocument();
+    expect(screen.getByText(/next round starts after every qubit/)).toBeInTheDocument();
     expect(screen.getByRole("img")).toHaveAttribute(
       "src",
       "/images/execution-help/one-qubit-execution-modes-poster.png",
     );
-    expect(screen.getByRole("link", { name: /Choose an execution mode/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /Choose a scheduling policy/ })).toHaveAttribute(
       "href",
-      `${DOCS}user-guide/creating-workflows.html#choose-an-execution-mode`,
+      `${DOCS}user-guide/creating-workflows.html#choose-a-scheduling-policy`,
     );
   });
 
@@ -108,7 +106,7 @@ describe("WorkflowExecutionHelpDialog", () => {
 
     const twoQubit = screen.getByRole("tab", { name: "2Q CR groups" });
     fireEvent.keyDown(twoQubit, { key: "ArrowRight" });
-    const oneQubit = screen.getByRole("tab", { name: "1Q execution modes" });
+    const oneQubit = screen.getByRole("tab", { name: "1Q execution order" });
     expect(oneQubit).toHaveAttribute("aria-selected", "true");
     expect(oneQubit).toHaveFocus();
     fireEvent.keyDown(oneQubit, { key: "End" });

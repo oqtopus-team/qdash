@@ -87,7 +87,7 @@ def test_one_qubit_steps_take_manual_rounds(own: dict[str, str]) -> None:
     assert build(rounds=ONE_QUBIT_ROUNDS).execution_mode == "manual"
     assert build(execution_mode="auto", rounds=ONE_QUBIT_ROUNDS).execution_mode == "manual"
     with pytest.raises(ValueError, match="rounds is only accepted"):
-        build(execution_mode="parallel_by_mux", rounds=ONE_QUBIT_ROUNDS)
+        build(execution_mode="parallel_batch", rounds=ONE_QUBIT_ROUNDS)
     with pytest.raises(ValueError, match="execution_mode"):
         build(execution_mode="manaul", rounds=ONE_QUBIT_ROUNDS)
     with pytest.raises(ValueError, match="qubit 8 already runs in round 1"):

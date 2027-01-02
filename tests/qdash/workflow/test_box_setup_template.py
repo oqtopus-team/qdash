@@ -27,7 +27,7 @@ def fake_calibration_service(monkeypatch: pytest.MonkeyPatch) -> None:
 
 def test_box_setup_configures_muxes_before_correcting_each() -> None:
     result = box_setup_module.box_setup(
-        username="alice", chip_id="64Q", mux_ids=[0, 1], execution_mode="sequential"
+        username="alice", chip_id="64Q", mux_ids=[0, 1], scheduling_policy="serial"
     )
 
     assert result["targets"] == CalibrationSpecTargets(mux_ids=[0, 1], exclude_qids=[])
@@ -37,7 +37,7 @@ def test_box_setup_configures_muxes_before_correcting_each() -> None:
     assert configure.mux_ids is None
     assert isinstance(correct, BringUpStep)
     assert names(correct.tasks) == ["CorrectCaptureDelay"]
-    assert correct.execution_mode == "sequential"
+    assert correct.scheduling_policy == "serial"
 
 
 def test_box_setup_settings_match_task_defaults() -> None:

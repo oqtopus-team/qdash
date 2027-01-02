@@ -478,6 +478,11 @@ class BackendManifest:
             ``qubit_metrics`` and ``coupling_metrics`` sections of the core
             ``config/domain/metrics.yaml``, and a metric's ``unit`` may be a custom label
             such as ``"dBm"``. A core metric wins over a plugin one with the same key.
+        default_two_qubit_planner: Name of the target planner
+            ``BaseBackend.default_target_planner("two_qubit")`` returns, ``"identity"`` when
+            it returns ``None``. The API tells from it, before a run, where a two-qubit step
+            that names no planner waits for every earlier step. ``None``, the default, leaves
+            the planner undeclared; the API then says that the wait depends on the backend.
     """
 
     name: str
@@ -491,6 +496,7 @@ class BackendManifest:
     sdk_api_version: str | None = None
     topologies_dir_resolver: Callable[[], Path | None] | None = None
     metrics_path_resolver: Callable[[], Path | None] | None = None
+    default_two_qubit_planner: str | None = None
 
     def __post_init__(self) -> None:
         """Reject malformed capabilities, a malformed version, and foreign presets.

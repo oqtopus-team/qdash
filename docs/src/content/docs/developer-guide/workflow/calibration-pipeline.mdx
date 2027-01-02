@@ -136,12 +136,10 @@ tasks a chip supports.
 
 ### Execution Modes
 
-`OneQubit` uses `parallel_by_round` by default, or `parallel_by_mux`, `sequential`,
-`simultaneous_spectroscopy`, `parallel_batch`, `auto`, or `manual`. `BringUp` uses `parallel_by_mux` by
-default and has no `manual` mode. Each mode that runs on the workflow scheduler picks a
-[scheduling policy](/developer-guide/workflow/engine-architecture/#scheduling-policies), which a
-step's `scheduling_policy` replaces. `simultaneous_spectroscopy` and `parallel_batch` run as barrier steps in
-an Execution of their own. `parallel_batch` runs only tasks with batch support,
+`OneQubit` and `BringUp` use `auto` by default, and `OneQubit` runs as `manual` when it lists `rounds`.
+The workflow scheduler runs both, in the order of the step's `scheduling_policy`
+([`wavefront`](/developer-guide/workflow/engine-architecture/#scheduling-policies) by default).
+`simultaneous_spectroscopy` and `parallel_batch` run as barrier steps in an Execution of their own. `parallel_batch` runs only tasks with batch support,
 in [box-atomic chunks](/developer-guide/architecture/one-qubit-scheduler/#schedule-forms);
 `BringUp` and `OneQubit` cap their worker processes with `max_parallel_workers`, which other modes
 reject. The one-qubit calibration batch tasks that the `one_qubit` template runs with `batch=True`, such as

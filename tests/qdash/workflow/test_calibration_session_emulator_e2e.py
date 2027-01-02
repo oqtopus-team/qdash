@@ -70,7 +70,7 @@ def {FLOW_NAME}(
             OneQubit(
                 step_id="bringup",
                 tasks=[TaskCall(name="QubexEmulatorBringUp")],
-                execution_mode="sequential",
+                scheduling_policy="serial",
             )
         ],
         name=flow_name,
@@ -82,7 +82,7 @@ def {FLOW_NAME}(
             OneQubit(
                 step_id="rabi",
                 tasks=[TaskCall(name="CheckRabi")],
-                execution_mode="sequential",
+                scheduling_policy="serial",
             )
         ],
         name=flow_name,

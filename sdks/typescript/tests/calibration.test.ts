@@ -240,12 +240,12 @@ describe("calibration builders", () => {
     expect(oneQubit({ tasks, execution_mode: "auto", rounds: [["0"]] }).execution_mode).toBe(
       "manual",
     );
-    expect(() => oneQubit({ tasks, execution_mode: "parallel_by_mux", rounds: [["0"]] })).toThrow(
+    expect(() => oneQubit({ tasks, execution_mode: "parallel_batch", rounds: [["0"]] })).toThrow(
       'OneQubit: rounds need execution_mode "manual", "auto" or none',
     );
     expect(() => oneQubit({ tasks, configure: true } as never)).toThrow(/has no field "configure"/);
     expect(() => oneQubit({ tasks, max_parallel_workers: 2 })).toThrow(
-      'OneQubit: max_parallel_workers applies only to execution_mode "parallel_batch", not "parallel_by_round"',
+      'OneQubit: max_parallel_workers applies only to execution_mode "parallel_batch", not "auto"',
     );
     expect(() =>
       oneQubit({ tasks, execution_mode: "parallel_batch", max_parallel_workers: 0 }),

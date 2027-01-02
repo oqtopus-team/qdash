@@ -14,7 +14,7 @@ from qdash.common.mux_mapping import MuxMapping
 from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
 from qdash.common.plugins import registry as plugin_registry
 from qdash.common.scheduling_policies import BUILTIN_SCHEDULING_POLICIES, scheduling_policy_name
-from qdash.datamodel.calibration_spec import CalibrationSpec
+from qdash.datamodel.calibration_spec import HARDWARE_BATCH_MODES, CalibrationSpec
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
     PluginSpec,
@@ -43,7 +43,7 @@ from qdash.workflow.planning.registry import (
     resolve_scheduling_policy,
 )
 
-from ..core.fakes import FREQ, REGISTRY, AutoBatchingBackend, FakeBackend, MuxScan
+from ..core.fakes import FREQ, REGISTRY, FakeBackend, MuxScan
 from ..core.helpers import line_device, op
 
 if TYPE_CHECKING:
@@ -219,22 +219,15 @@ def test_a_proposal_that_names_no_op_is_the_plugin_s_error(
 # --- The policy of each step ----------------------------------------------------------------
 
 
-@pytest.mark.parametrize(
-    ("mode", "policy"),
-    [
-        ("auto", "wavefront"),
-        ("automatic", "wavefront"),
-        ("manual", "wavefront"),
-        ("sequential", "serial"),
-        ("parallel_by_mux", "mux_first"),
-        ("parallel_by_round", "round"),
-        ("simultaneous_spectroscopy", None),
-        ("parallel_batch", None),
-    ],
-)
-def test_each_execution_mode_has_a_policy(mode: str, policy: str | None) -> None:
-    assert scheduling_policy_name(mode) == policy
-    assert scheduling_policy_name(mode, "lab-order") == (policy and "lab-order")
+@pytest.mark.parametrize("mode", ["auto", "automatic", "manual"])
+def test_a_step_of_the_scheduler_runs_on_the_policy_it_names_or_the_wavefront(mode: str) -> None:
+    assert scheduling_policy_name(mode, None) == "wavefront"
+    assert scheduling_policy_name(mode, "lab-order") == "lab-order"
+
+
+@pytest.mark.parametrize("mode", sorted(HARDWARE_BATCH_MODES))
+def test_a_hardware_mode_has_no_policy(mode: str) -> None:
+    assert scheduling_policy_name(mode, None) is None
 
 
 def one_qubit(step_id: str, *tasks: str, **fields: Any) -> dict[str, Any]:
@@ -284,13 +277,28 @@ def split(segments: Sequence[CalibrationSegment]) -> list[tuple[str, str | None,
     return [(s.scheduling_policy, s.boundary, [node.key for node in s.steps]) for s in segments]
 
 
-def test_steps_of_different_policies_run_in_segments_of_their_own() -> None:
+def test_steps_that_name_no_policy_share_one_segment_without_a_barrier() -> None:
     segments = lower(
         bring_up(),
         one_qubit("coarse"),
         {"type": "FilterByStatus"},
-        {"type": "Barrier"},
         one_qubit("fine"),
+        cr(),
+    )
+
+    assert split(segments) == [
+        ("wavefront", None, ["bringup", "coarse", "filter_by_status", "fine", "cr"])
+    ]
+    assert not [op for op in segments[0].plan.ops if op.is_barrier]
+
+
+def test_steps_of_different_policies_run_in_segments_of_their_own() -> None:
+    segments = lower(
+        bring_up(scheduling_policy="mux_first"),
+        one_qubit("coarse", scheduling_policy="round"),
+        {"type": "FilterByStatus"},
+        {"type": "Barrier"},
+        one_qubit("fine", scheduling_policy="round"),
         cr(),
     )
 
@@ -302,18 +310,19 @@ def test_steps_of_different_policies_run_in_segments_of_their_own() -> None:
     ]
 
 
-def test_steps_that_name_one_policy_share_a_segment_whatever_their_modes() -> None:
+def test_steps_that_name_one_policy_share_a_segment() -> None:
     policy = {"scheduling_policy": "mux_first"}
 
-    segments = lower(bring_up(), one_qubit("coarse", **policy), cr(**policy))
+    segments = lower(bring_up(**policy), one_qubit("coarse", **policy), cr(**policy))
 
     assert split(segments) == [("mux_first", None, ["bringup", "coarse", "cr"])]
 
 
 def test_a_filter_before_the_first_step_takes_the_policy_of_that_step() -> None:
     first = one_qubit("freq", execution_mode="parallel_batch")
+    fine = one_qubit("fine", scheduling_policy="round")
 
-    segments = lower(first, {"type": "FilterByStatus"}, one_qubit("fine"))
+    segments = lower(first, {"type": "FilterByStatus"}, fine)
 
     assert split(segments) == [("round", None, ["filter_by_status", "fine"])]
 
@@ -328,10 +337,10 @@ def test_a_planned_step_names_its_planning_as_the_reason_for_its_segment() -> No
 
     segments = lower(one_qubit("freq"), cr(scheduler="picker"), planners={"picker": Picker()})
 
-    assert split(segments) == [("round", None, ["freq"]), ("wavefront", "planning", ["cr"])]
+    assert split(segments) == [("wavefront", None, ["freq"]), ("wavefront", "planning", ["cr"])]
 
 
-# --- Rounds by MUX slot ---------------------------------------------------------------------
+# --- The plan does not depend on the policy -------------------------------------------------
 
 
 def rounds(segment: CalibrationSegment) -> list[list[str]]:
@@ -345,35 +354,24 @@ def rounds(segment: CalibrationSegment) -> list[list[str]]:
     return found
 
 
+@pytest.mark.parametrize("policy", [None, *BUILTIN_SCHEDULING_POLICIES])
 @pytest.mark.parametrize(
-    ("fields", "expected"),
-    [
-        ({}, [["0", "2"], ["1", "3"]]),
-        ({"execution_mode": "parallel_by_round"}, [["0", "2"], ["1", "3"]]),
-        ({"scheduling_policy": "round"}, [["0", "2"], ["1", "3"]]),
-        # Another policy orders the qubits as it likes.
-        ({"scheduling_policy": "wavefront"}, [["0", "1", "2", "3"]]),
-        ({"execution_mode": "auto", "scheduling_policy": "round"}, [["0", "1", "2", "3"]]),
-        ({"execution_mode": "parallel_by_mux"}, [["0", "1", "2", "3"]]),
-    ],
-    ids=["default", "mode", "mode-and-policy", "other-policy", "policy-alone", "by-mux"],
+    "step",
+    [one_qubit("freq", "CheckFreq", "CheckAmplitude"), bring_up(), cr()],
+    ids=["OneQubit", "BringUp", "TwoQubit"],
 )
-def test_rounds_take_one_qubit_of_every_mux(
-    fields: dict[str, Any], expected: list[list[str]]
+def test_a_policy_orders_the_plan_of_a_step_and_never_changes_it(
+    step: dict[str, Any], policy: str | None
 ) -> None:
-    [segment] = lower(one_qubit("freq", **fields))
+    [default] = lower(step)
+    [segment] = lower({**step, "scheduling_policy": policy})
+    [spelled_out] = lower({**step, "execution_mode": "auto", "scheduling_policy": policy})
 
-    assert rounds(segment) == expected
-
-
-def test_a_call_that_measures_several_qubits_is_never_split_by_the_rounds() -> None:
-    [scan] = lower(bring_up(execution_mode="parallel_by_round"))
-    [batched] = lower(one_qubit("amp", "CheckAmplitude"), backend=AutoBatchingBackend())
-    [alone] = lower(one_qubit("amp", "CheckAmplitude", batch=False), backend=AutoBatchingBackend())
-
-    assert scan.scheduling_policy == batched.scheduling_policy == "round"
-    assert len(rounds(scan)) == len(rounds(batched)) == 1
-    assert rounds(alone) == [["0", "2"], ["1", "3"]]
+    assert segment.scheduling_policy == (policy or "wavefront")
+    # The same policy gives the same segment, whether or not the default mode is written out.
+    assert spelled_out == segment
+    assert segment.plan == default.plan
+    assert not [planned for planned in segment.plan.ops if planned.is_barrier]
 
 
 def test_the_order_a_planner_gave_its_groups_wins_over_the_rounds() -> None:

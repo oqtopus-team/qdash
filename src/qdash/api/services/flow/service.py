@@ -300,6 +300,7 @@ class FlowService:
             code=flow.code,
             function_name=flow.flow_function_name,
             parameters=parameters,
+            flow_backend=flow.backend,
             chip_model=lambda: load_chip_round_model(
                 project_id,
                 chip,

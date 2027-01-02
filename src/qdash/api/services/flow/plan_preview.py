@@ -1,14 +1,19 @@
 """Turn the literal plan of a saved flow into the execution dialog's preview.
 
-Manual rounds are checked here with the same functions the worker runs before
-any target measures; automatic modes are described, never computed, because
+The settings of a step are checked by the step class the source itself builds, and
+manual rounds with the same functions the worker runs before any target measures;
+automatic modes are described, never computed, because
 their groups depend on run-time state (filters, candidates, calibration data).
 """
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal
 
+from pydantic import ValidationError
+
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.schemas.flow import (
     ExecutionPlanIssue,
     ExecutionPlanRound,
@@ -25,6 +30,8 @@ from qdash.api.services.flow.execution_plan import (
     resolve_execution_plan,
 )
 from qdash.api.services.manual_round_checks import ChipRoundModel, RoundCheck, check_rounds
+from qdash.calibration import TaskCall
+from qdash.calibration.steps import STEP_TYPES
 from qdash.common.manual_rounds import (
     MANUAL_TARGET_OVERRIDE_REASON,
     ManualRoundsError,
@@ -44,11 +51,7 @@ from qdash.common.scheduling_policies import (
     scheduling_policy_name,
 )
 from qdash.datamodel.calibration_spec import HARDWARE_BATCH_MODES, STEP_CATALOG
-from qdash.datamodel.one_qubit_execution_mode import validate_one_qubit_step_execution_mode
-from qdash.datamodel.two_qubit_execution_mode import (
-    DEFAULT_MAX_PARALLEL_OPS,
-    validate_two_qubit_execution_mode,
-)
+from qdash.datamodel.two_qubit_execution_mode import DEFAULT_MAX_PARALLEL_OPS
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -57,8 +60,22 @@ if TYPE_CHECKING:
     from qdash.datamodel.flow_targets import FlowTargetOverride
 
 _ROUND_WAIT = (
-    "the next round starts after every {target} of the round has finished. A round is not a "
-    "per-task barrier and does not align pulse timing."
+    "the next round starts after every {target} of the round has finished. Rounds do not align "
+    "pulse timing."
+)
+
+# How the targets of one manual round run, by the step's policy. The rounds themselves never
+# overlap, whatever the policy.
+_ROUND_ORDERS = {
+    SERIAL: "Within a round one call runs at a time",
+    ROUND: (
+        "The {target}s of a round run in parallel, and every one finishes a call before any "
+        "starts the next one"
+    ),
+}
+_PARALLEL_ROUND = (
+    "The {target}s of a round run in parallel, each going through the task list without waiting "
+    "for the others"
 )
 
 _POLICY_SUMMARIES = {
@@ -66,20 +83,16 @@ _POLICY_SUMMARIES = {
         "The scheduler decides the order at run time: each {target} starts as soon as its data "
         "and the hardware it needs are free, without waiting for a whole round."
     ),
-    SERIAL: "One {target} at a time.",
+    SERIAL: "One call at a time, in plan order: one {target} after another.",
     MUX_FIRST: (
-        "MUXes run in parallel; when workers are short, the ones already started finish before "
-        "new ones start."
+        "Independent MUXes run in parallel; when workers are short, the ones already started "
+        "finish before new ones start."
     ),
     ROUND: (
         "Every {target} finishes a call before any starts the next one; calls that can be "
         "measured together are."
     ),
 }
-_MUX_ROUNDS_SUMMARY = (
-    "One qubit of every MUX at a time. The qubits of a round finish a call before any of them "
-    "starts the next one, and the next round starts once the whole round has finished."
-)
 
 _HARDWARE_MODE_SUMMARIES = {
     "simultaneous_spectroscopy": (
@@ -155,9 +168,37 @@ _IDENTITY_PAIRS: dict[str | None, str] = {
 }
 
 
-def _picks_pairs_late(step: StaticStep) -> bool:
-    """Whether ``step`` names a planner that picks its pairs from every earlier result."""
-    return step.execution_mode != "manual" and step.scheduler not in (None, _IDENTITY_PLANNER)
+def _pair_planner(
+    step: StaticStep, default_planner: str | None, after_generate: bool
+) -> str | None:
+    """The planner that picks the pairs of ``step``: the one it names, else the backend's
+    default (``None`` while unknown). ``None`` too for a step whose pairs no planner picks:
+    manual rounds, another step's pairs, or the groups of an earlier GenerateCRSchedule."""
+    if step.type not in TWO_QUBIT_MODE_STEPS:
+        return None
+    if step.execution_mode == "manual" or step.targets_from is not None:
+        return None
+    if step.scheduler is None and after_generate:
+        return None
+    return step.scheduler or default_planner
+
+
+def _default_pair_planner(
+    backends: frozenset[str | None] | None, flow_backend: str | None
+) -> str | None:
+    """The planner of a two-qubit step that names none, when the backend that runs it is known.
+
+    ``backends`` are the ones the source resolves its contexts for. A context that names none
+    runs on the default backend of the worker that serves ``flow_backend``, which is known only
+    if that backend and this deployment's default agree on the planner.
+    """
+    if backends is None:
+        return None
+    names: set[str | None] = {name for name in backends if name is not None}
+    if None in backends:
+        names |= {None, flow_backend or None}
+    planners = {get_backend_manifest(name).default_two_qubit_planner for name in names}
+    return planners.pop() if len(planners) == 1 else None
 
 
 def _ends_open_work(step: StaticStep) -> bool:
@@ -188,7 +229,14 @@ def _named_planner_summary(step: StaticStep, target_type: str | None) -> str:
     )
 
 
-def _automatic_pair_summary(step: StaticStep, target_type: str | None, after_generate: bool) -> str:
+def _automatic_pair_summary(
+    step: StaticStep, target_type: str | None, after_generate: bool, default_planner: str | None
+) -> str:
+    if step.targets_from is not None:
+        return (
+            f"Runs the pairs of step {step.targets_from} again, without those whose qubits a "
+            "filter removed since."
+        )
     if step.scheduler is not None:
         return _named_planner_summary(step, target_type)
     if after_generate:
@@ -196,9 +244,18 @@ def _automatic_pair_summary(step: StaticStep, target_type: str | None, after_gen
             "Runs the groups of the earlier GenerateCRSchedule. Pairs whose qubits a filter "
             "removed since are left out; the remaining groups are not regrouped."
         )
-    cap = step.max_parallel_ops or DEFAULT_MAX_PARALLEL_OPS
-    return f"At run time the CR scheduler {_pair_source(target_type)}. " + _GROUP_LIMITS.format(
-        cap=cap
+    if default_planner == _IDENTITY_PLANNER:
+        return _named_planner_summary(replace(step, scheduler=default_planner), target_type)
+    limits = _GROUP_LIMITS.format(cap=step.max_parallel_ops or DEFAULT_MAX_PARALLEL_OPS)
+    if default_planner is not None:
+        return (
+            f"Once every earlier step ended, {default_planner}, the backend's default two-qubit "
+            f"planner, {_pair_source(target_type)}. {limits}"
+        )
+    return (
+        f"At run time the backend's default two-qubit planner {_pair_source(target_type)}. "
+        f"{limits} Whether every target first waits for the steps above depends on that "
+        "planner, which is not known before the run."
     )
 
 
@@ -224,15 +281,37 @@ def _target_qids(
     return mux_target_qids(targets.mux_ids, targets.exclude_qids, loaded.wiring, loaded.mux_mapping)
 
 
+def _setting_issues(step: StaticStep) -> list[RoundIssue]:
+    """What the step's own class refuses in its settings, which stops the run before it
+    measures. The rounds themselves are checked apart (see :func:`_parse_rounds`)."""
+    fields = dict(step.settings)
+    if step.type in ONE_QUBIT_MODE_STEPS | TWO_QUBIT_MODE_STEPS:
+        fields["tasks"] = [TaskCall(name="Any")]
+        if step.execution_mode == "manual":
+            fields["rounds"] = []
+    try:
+        STEP_TYPES[step.type](**fields)
+    except ValidationError as exc:
+        return [RoundIssue(_setting_reason(error)) for error in exc.errors()]
+    return []
+
+
+def _setting_reason(error: Any) -> str:
+    """One Pydantic error as a sentence that names the setting and its value."""
+    if error["type"] == "value_error":
+        return str(error["ctx"]["error"])
+    setting = ".".join(str(part) for part in error["loc"])
+    return f"{setting} {error['input']!r}: {error['msg']}"
+
+
 def _parse_rounds(step: StaticStep) -> tuple[QubitRounds | PairRounds | None, list[RoundIssue]]:
     """Rounds of a step, parsed as the step class parses them."""
     mode = step.execution_mode or ""
     try:
         if step.type in TWO_QUBIT_MODE_STEPS:
-            validate_two_qubit_execution_mode(mode)
-            cap = (step.max_parallel_ops or 1) if step.max_parallel_ops_set else None
-            return pair_rounds_for_mode(mode, step.rounds, cap, step=step.name), []
-        validate_one_qubit_step_execution_mode(mode)
+            return pair_rounds_for_mode(
+                mode, step.rounds, step.max_parallel_ops, step=step.name
+            ), []
         return qubit_rounds_for_mode(mode, step.rounds, step=step.name), []
     except ManualRoundsError as exc:
         return None, exc.issues
@@ -252,16 +331,34 @@ def _order_summary(step: StaticStep, target: str) -> str:
     policy = _scheduling_policy(step)
     if policy is None:
         return _HARDWARE_MODE_SUMMARIES.get(step.execution_mode or "", "")
-    if (
-        policy == ROUND
-        and step.type in ONE_QUBIT_MODE_STEPS
-        and step.execution_mode == "parallel_by_round"
-    ):
-        return _MUX_ROUNDS_SUMMARY
     summary = _POLICY_SUMMARIES.get(policy)
     if summary is None:
         return f"The {policy} scheduling policy decides the order at run time."
     return summary.format(target=target)
+
+
+def _qubit_summary(step: StaticStep) -> str:
+    """How the qubits of an automatic step are planned, if it names a planner, and ordered."""
+    order = _order_summary(step, "qubit")
+    if step.scheduler is None or _scheduling_policy(step) is None:
+        return order
+    return (
+        f"At run time the {step.scheduler} planner selects the qubits and may split them into "
+        f"groups that run one after another. {order}"
+    )
+
+
+def _rounds_summary(step: StaticStep, count: int, target: str) -> str:
+    """How a step runs its ``count`` manual rounds under its policy."""
+    policy = _scheduling_policy(step)
+    if policy in _POLICY_SUMMARIES:
+        within = _ROUND_ORDERS.get(policy or "", _PARALLEL_ROUND).format(target=target)
+    else:
+        within = f"Within a round the {policy} scheduling policy decides the order"
+    return (
+        f"Runs {count} round{'s' if count != 1 else ''} in the order written. {within}; "
+        + _ROUND_WAIT.format(target=target)
+    )
 
 
 def _round_targets(round_: tuple[Any, ...]) -> list[str]:
@@ -276,10 +373,12 @@ def _plan_step(
     *,
     target_type: str | None = None,
     after_generate: bool = False,
+    default_planner: str | None = None,
     boundary: Literal["planning", "policy"] | None = None,
 ) -> ExecutionPlanStep:
     entry = STEP_CATALOG.get(step.type)
     scope = (entry.task_scope if entry is not None else None) or "none"
+    refused = _setting_issues(step) if step.type in SCHEDULED_STEPS else []
     base: dict[str, Any] = {
         "index": index,
         "type": step.type,
@@ -287,16 +386,24 @@ def _plan_step(
         "scope": scope,
         "execution_mode": step.execution_mode,
         "scheduler": step.scheduler,
-        "scheduling_policy": _scheduling_policy(step),
+        # No policy orders a step that never runs.
+        "scheduling_policy": None if refused else _scheduling_policy(step),
         "boundary": boundary,
         "tasks": list(step.tasks) if step.tasks is not None else None,
     }
+    if refused:
+        return ExecutionPlanStep(
+            **base,
+            schedule="manual" if step.execution_mode == "manual" else "automatic",
+            summary="Cannot run with these settings.",
+            issues=[_issue(issue) for issue in refused],
+        )
     if step.type not in ONE_QUBIT_MODE_STEPS | TWO_QUBIT_MODE_STEPS:
         if step.type == "GenerateCRSchedule":
             summary = _generate_summary(step, target_type)
         else:
             summary = _OTHER_SUMMARIES.get(step.type) or (
-                f"Scheduled automatically at run time. {_order_summary(step, 'qubit')}"
+                f"Scheduled automatically at run time. {_qubit_summary(step)}"
                 if step.type in SCHEDULED_STEPS
                 else ""
             )
@@ -309,11 +416,11 @@ def _plan_step(
     rounds, issues = _parse_rounds(step)
     if step.execution_mode != "manual" or rounds is None:
         if step.type in TWO_QUBIT_MODE_STEPS:
-            summary = _automatic_pair_summary(step, target_type, after_generate)
+            summary = _automatic_pair_summary(step, target_type, after_generate, default_planner)
             if _scheduling_policy(step) != DEFAULT_SCHEDULING_POLICY:
                 summary = f"{summary} {_order_summary(step, 'pair')}"
         else:
-            summary = _order_summary(step, "qubit")
+            summary = _qubit_summary(step)
         return ExecutionPlanStep(
             **base,
             schedule="manual" if step.execution_mode == "manual" else "automatic",
@@ -333,11 +440,7 @@ def _plan_step(
             ExecutionPlanRound(number=number, targets=_round_targets(round_))
             for number, round_ in enumerate(rounds, start=1)
         ],
-        summary=(
-            f"Runs {len(rounds)} round{'s' if len(rounds) != 1 else ''} in the order written. "
-            f"The {target}s of a round run in parallel, each running the full task list; "
-            + _ROUND_WAIT.format(target=target)
-        ),
+        summary=_rounds_summary(step, len(rounds), target),
         issues=[_issue(issue) for issue in check.issues],
         unchecked=list(check.unchecked),
     )
@@ -352,8 +455,13 @@ def build_execution_plan(
     function_name: str,
     parameters: dict[str, Any],
     chip_model: Callable[[], ChipRoundModel],
+    flow_backend: str | None = None,
 ) -> FlowExecutionPlanResponse:
-    """The preview of one saved source for one chip. Reads only files and the database."""
+    """The preview of one saved source for one chip. Reads only files and the database.
+
+    ``flow_backend`` is the backend whose worker runs the flow; ``None`` is the deployment's
+    default one. The source may name another for its runs.
+    """
     cached: list[ChipRoundModel] = []
 
     def model() -> ChipRoundModel:
@@ -365,6 +473,11 @@ def build_execution_plan(
     has_manual = bool(static.manual_steps)
     runs: list[ExecutionPlanRun] = []
     top_issues: list[ExecutionPlanIssue] = []
+    default_planner = (
+        _default_pair_planner(static.backends, flow_backend)
+        if any(step.type in TWO_QUBIT_MODE_STEPS for run in static.runs for step in run.steps)
+        else None
+    )
     if static.resolved:
         for run in static.runs:
             initial = (
@@ -382,7 +495,8 @@ def build_execution_plan(
                 known = not selection_changed
                 policy = _scheduling_policy(step)
                 boundary: Literal["planning", "policy"] | None = None
-                if open_work and _picks_pairs_late(step):
+                planner = _pair_planner(step, default_planner, generated)
+                if open_work and planner not in (None, _IDENTITY_PLANNER):
                     boundary = "planning"
                 elif None not in (open_policy, policy) and policy != open_policy:
                     boundary = "policy"
@@ -394,6 +508,7 @@ def build_execution_plan(
                         model,
                         target_type=run.target_type,
                         after_generate=generated,
+                        default_planner=default_planner,
                         boundary=boundary,
                     )
                 )

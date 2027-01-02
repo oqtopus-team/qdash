@@ -19,7 +19,7 @@ Default task order (each task reads the values the ones before it stored):
 quantum elements of the example QPU. A MUX of a chip without a topology covers four qubits, more
 than that QPU defines, so the default names the qubits instead. A hardware deployment edits
 ``QIDS`` or passes ``mux_ids`` for its own chip. Qubits run one at a time by default
-(``execution_mode="sequential"``): the backend runs one experiment at a time under its setup
+(``scheduling_policy="serial"``): the backend runs one experiment at a time under its setup
 lock, so parallel modes only queue behind it.
 
 The backend maps a numeric qubit ID ``"N"`` to quantum element ``qN`` unless the deployment's
@@ -43,7 +43,6 @@ from qdash.calibration import (
     CalibrationTargets,
     MuxTargets,
     OneQubit,
-    OneQubitExecutionMode,
     QubitTargets,
     TaskCall,
 )
@@ -73,7 +72,7 @@ def laboneq_calibration(
     mux_ids: list[int] | None = None,
     exclude_qids: list[str] | None = None,
     qids: list[str] | None = None,
-    execution_mode: OneQubitExecutionMode = "sequential",
+    scheduling_policy: str = "serial",
     tasks: list[TaskCall] | None = None,
     backend_name: str | None = "laboneq",
     tags: list[str] | None = None,
@@ -89,12 +88,11 @@ def laboneq_calibration(
         exclude_qids: Qubit IDs to leave out of the selected MUXes
         qids: Qubit IDs to calibrate when mux_ids is not set. Default: QIDS (qubits 0 and 1,
             the example QPU) when mux_ids is not given either.
-        execution_mode: How the one-qubit targets run (default: "sequential", one qubit at a
-            time, which matches the one-experiment-at-a-time setup lock):
-            - "sequential": one qubit at a time
-            - "parallel_by_mux" and "parallel_by_round": the workflow scheduler runs
-              each qubit as soon as its data and the hardware it needs are free
-              (their experiments queue on the lock)
+        scheduling_policy: Order of the ready work (default: "serial", one task on one qubit at
+            a time, which matches the one-experiment-at-a-time setup lock):
+            - "serial": one task on one qubit at a time
+            - "wavefront", "mux_first" and "round": qubits on independent hardware run in
+              parallel (their experiments queue on the lock)
         tasks: Task calls to run, e.g. [TaskCall(name="CheckT1")]; flow runs pass
             [{"name": "CheckT1"}]. Default: LABONEQ_CALIBRATION_TASKS.
         backend_name: Backend to use (default: "laboneq")
@@ -122,7 +120,7 @@ def laboneq_calibration(
         OneQubit(
             step_id="calibration",
             tasks=tasks,
-            execution_mode=execution_mode,
+            scheduling_policy=scheduling_policy,
         ),
     ]
 

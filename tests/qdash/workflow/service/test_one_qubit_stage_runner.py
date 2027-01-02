@@ -153,7 +153,7 @@ def test_batch_preflight_rejects_mux_level_tasks(task_name: str) -> None:
 
     message = str(error.value)
     assert f"spectroscopy.{task_name} ({task_name}): task is MUX-level" in message
-    assert "parallel_batch or parallel_by_mux" in message
+    assert "execution_mode parallel_batch or auto" in message
     assert "CheckQubitSpectroscopy (CheckQubitSpectroscopy)" not in message
 
 

@@ -14,7 +14,7 @@ import type * as QDashApi from "../../../../index.js";
  *             "spec_version": 4,
  *             "steps": [
  *                 {
- *                     "execution_mode": "parallel_by_mux",
+ *                     "scheduling_policy": "mux_first",
  *                     "step_id": "coarse",
  *                     "tasks": [
  *                         {
@@ -34,7 +34,7 @@ import type * as QDashApi from "../../../../index.js";
  *                 },
  *                 {
  *                     "continue_on_failure": true,
- *                     "execution_mode": "parallel_by_mux",
+ *                     "scheduling_policy": "mux_first",
  *                     "step_id": "coherence",
  *                     "tasks": [
  *                         {

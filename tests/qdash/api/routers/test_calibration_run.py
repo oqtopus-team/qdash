@@ -123,7 +123,7 @@ def good_spec() -> dict[str, Any]:
             {
                 "type": "OneQubit",
                 "step_id": "one_qubit_check",
-                "execution_mode": "parallel_by_mux",
+                "scheduling_policy": "mux_first",
                 "tasks": check_1q_tasks(),
             },
             {"type": "FilterByStatus"},
@@ -161,7 +161,12 @@ class TestCatalog:
         assert data["spec_version"] == 4
         assert "CheckT1" in data["tasks"]["qubit"]
         assert "CheckCrossResonance" in data["tasks"]["coupling"]
-        assert "parallel_by_mux" in data["one_qubit_execution_modes"]
+        assert data["one_qubit_execution_modes"] == [
+            "auto",
+            "manual",
+            "parallel_batch",
+            "simultaneous_spectroscopy",
+        ]
         assert "scheduled" not in data["one_qubit_execution_modes"]
         assert "CalibrationSpec" in data["spec_schema"]["title"]
 
@@ -244,7 +249,7 @@ class TestValidate:
         assert isinstance(data["plan_digest"], str)
         assert data["warnings"] == []
         # The normalized spec carries the defaults the worker will use.
-        assert data["spec"]["steps"][2]["execution_mode"] == "parallel_by_round"
+        assert data["spec"]["steps"][2]["execution_mode"] == "auto"
 
     def test_pair_targets_resolve_to_their_qubits_and_check_couplings(
         self, test_client, chip, auth_headers
@@ -292,7 +297,7 @@ class TestValidate:
         spec = {
             "spec_version": 4,
             "targets": {"pairs": [["0", "1"]]},
-            "steps": [{"type": "BringUp", "execution_mode": "sequential"}],
+            "steps": [{"type": "BringUp", "scheduling_policy": "serial"}],
         }
         response = test_client.post(
             "/calibration-runs/validate",
@@ -879,7 +884,7 @@ class TestExecute:
         assert parameters["tags"] == []
         # The worker gets the normalized spec, not the raw request body.
         assert parameters["spec"]["steps"][0]["step_id"] == "one_qubit_check"
-        assert parameters["spec"]["steps"][2]["execution_mode"] == "parallel_by_round"
+        assert parameters["spec"]["steps"][2]["execution_mode"] == "auto"
         assert parameters["spec"]["spec_version"] == 4
         assert [call["call_id"] for call in parameters["spec"]["steps"][2]["tasks"]] == [
             "t1_short",

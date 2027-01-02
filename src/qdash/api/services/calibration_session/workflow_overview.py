@@ -18,6 +18,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from qdash.api.lib.backend_manifest import get_backend_manifest
 from qdash.api.schemas.workflow_overview import (
     MAX_OVERVIEW_SAMPLES,
     BackendChangeSummary,
@@ -256,6 +257,11 @@ def _call_overview(
     if dispatched is not None and not _step_keys_of(dispatched):
         by_key.setdefault(graph.nodes[0].key, dispatched)
 
+    # A record without its backend's name says nothing about the planner.
+    default_planner = (
+        get_backend_manifest(backend_name).default_two_qubit_planner if backend_name else None
+    )
+    cr_scheduled = False
     planned: list[_PlannedStep] = []
     for node, step in zip(graph.nodes, parsed.steps, strict=True):
         execution = by_key.get(node.key)
@@ -263,7 +269,9 @@ def _call_overview(
         if barrier == "none" and _ran_alone(execution):
             return None
         policy = _scheduling_policy(step) if barrier == "none" else None
-        planned.append(_PlannedStep(node, step, barrier, execution, _planned_late(step), policy))
+        cr_scheduled = cr_scheduled or node.kind == "transform"
+        late = _planned_late(step, default_planner, cr_scheduled=cr_scheduled)
+        planned.append(_PlannedStep(node, step, barrier, execution, late, policy))
 
     groups = _grouped(planned)
     unreached = "skipped" if ended else "pending"
@@ -349,14 +357,23 @@ def _barrier_mode(
     return "none"
 
 
-def _planned_late(step: CalibrationSpecStep) -> bool:
-    """Whether the spec alone says that ``step`` picks its couplings from every earlier result.
+def _planned_late(
+    step: CalibrationSpecStep, default_planner: str | None, *, cr_scheduled: bool
+) -> bool:
+    """Whether ``step`` picks its couplings from every earlier result, as the engine decides it.
 
-    A step that names no scheduler uses the backend's, which only the worker knows: its
-    Execution shows the split once it started. Steps with manual rounds or ``targets_from``
-    name none either.
+    Manual rounds, another step's couplings and, for a step that names no scheduler, the groups
+    of a CR schedule before it (``cr_scheduled``) are known beforehand. ``default_planner`` is
+    the backend's, ``None`` when its manifest does not declare one: only the step's Execution
+    shows the split then.
     """
-    return isinstance(step, TwoQubitStep) and step.scheduler not in (None, _IDENTITY_PLANNER)
+    if not isinstance(step, TwoQubitStep):
+        return False
+    if step.execution_mode == "manual" or step.targets_from is not None:
+        return False
+    if step.scheduler is None and cr_scheduled:
+        return False
+    return (step.scheduler or default_planner) not in (None, _IDENTITY_PLANNER)
 
 
 def _scheduling_policy(step: CalibrationSpecStep) -> str | None:

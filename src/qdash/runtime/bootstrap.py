@@ -435,7 +435,7 @@ async def _save_demo_workflow(report: BootstrapReport) -> None:
                 "chip_id": DEMO_CHIP_ID,
                 "backend_name": DEMO_BACKEND,
                 "mux_ids": [0, 1, 2, 3],
-                "execution_mode": "parallel_by_mux",
+                "scheduling_policy": "mux_first",
             },
             create_only=True,
         )

@@ -420,6 +420,37 @@ def test_couplings_known_beforehand_start_no_segment(fields: dict[str, Any]) -> 
     assert len(_overview(_spec(*steps), []).segments) == 1
 
 
+@pytest.mark.parametrize(
+    ("backend", "steps", "boundary"),
+    [
+        ("qubex", [_two_qubit()], "planning"),
+        ("qubex_emulator", [_two_qubit()], None),
+        ("nowhere", [_two_qubit()], None),
+        ("qubex", [_two_qubit(execution_mode="manual", rounds=[[["0", "1"]]])], None),
+        (
+            "qubex",
+            [_two_qubit("first", scheduler="identity"), _two_qubit(targets_from="first")],
+            None,
+        ),
+    ],
+)
+def test_a_step_without_a_scheduler_waits_as_its_backend_s_planner_does(
+    backend: str, steps: list[dict[str, Any]], boundary: str | None
+) -> None:
+    overview = _overview(_spec(_one_qubit("rabi"), *steps), [], backend_name=backend)
+
+    boundaries = [segment.boundary for segment in overview.segments]
+    assert boundaries == ([None] if boundary is None else [None, boundary])
+
+
+def test_a_cr_schedule_before_it_leaves_an_unnamed_planner_nothing_to_pick() -> None:
+    spec = _spec({"type": "GenerateCRSchedule"}, _one_qubit("rabi"), _two_qubit())
+
+    overview = _overview(spec, [], backend_name="qubex")
+
+    assert {segment.boundary for segment in overview.segments} == {None}
+
+
 def test_the_executions_show_a_split_the_spec_could_not_tell() -> None:
     # The step names no scheduler, so whether it splits the run is its backend's choice.
     spec = _spec(_one_qubit("rabi", execution_mode="auto"), PAIRS[1], _two_qubit())
@@ -439,10 +470,10 @@ def test_the_executions_show_a_split_the_spec_could_not_tell() -> None:
 
 def test_a_step_with_another_scheduling_policy_starts_a_segment() -> None:
     spec = _spec(
-        {"type": "BringUp", "step_id": "up"},
-        _one_qubit("rabi"),
+        {"type": "BringUp", "step_id": "up", "scheduling_policy": "mux_first"},
+        _one_qubit("rabi", scheduling_policy="round"),
         {"type": "FilterByStatus"},
-        _one_qubit("ramsey", execution_mode="sequential", scheduling_policy="round"),
+        _one_qubit("ramsey", execution_mode="auto", scheduling_policy="round"),
         _two_qubit(scheduler="qubex-cr"),
     )
 
@@ -461,7 +492,7 @@ def test_a_step_with_another_scheduling_policy_starts_a_segment() -> None:
 
 def test_an_execution_says_why_it_was_split_and_what_ordered_it() -> None:
     """What a run recorded wins over what its spec says now."""
-    spec = _spec(_one_qubit("rabi"), _two_qubit())
+    spec = _spec(_one_qubit("rabi", scheduling_policy="round"), _two_qubit())
     first = _segment_run("e1", "completed", "rabi", scheduling_policy="round")
     second = _segment_run("e2", "running", "pairs", scheduling_policy="wavefront")
 
@@ -586,8 +617,7 @@ def test_the_row_created_at_dispatch_is_the_first_segments() -> None:
 
 
 def test_a_bring_up_that_ran_outside_a_segment_is_a_barrier() -> None:
-    mux_first = {"execution_mode": "parallel_by_mux"}
-    spec = _spec({"type": "BringUp", "step_id": "up"}, _one_qubit("rabi", **mux_first))
+    spec = _spec({"type": "BringUp", "step_id": "up"}, _one_qubit("rabi"))
 
     planned = _overview(spec, [])
     started = _overview(spec, [_execution("e0", "running", step_key="up")])

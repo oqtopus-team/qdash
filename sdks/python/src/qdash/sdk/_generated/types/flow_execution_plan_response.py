@@ -24,7 +24,7 @@ class FlowExecutionPlanResponse(UniversalBaseModel):
 
     status: FlowExecutionPlanResponseStatus = pydantic.Field()
     """
-    resolved: every run and step was read from literals. unresolved: the source decides its steps at run time; reason says why. invalid: manual rounds that cannot run were found; execution would fail before measuring.
+    resolved: every run and step was read from literals. unresolved: the source decides its steps at run time; reason says why. invalid: step settings or manual rounds that cannot run were found; execution would fail before measuring.
     """
 
     reason: typing.Optional[str] = pydantic.Field(default=None)

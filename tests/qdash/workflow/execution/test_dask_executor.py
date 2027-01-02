@@ -17,7 +17,7 @@ import threading
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -28,6 +28,7 @@ from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.common.scheduling_policies import BUILTIN_SCHEDULING_POLICIES
+from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import OutputParameterSpec
 from qdash.repository.calibration_state import CalibrationTarget, CalibrationWriteOptions
@@ -35,7 +36,7 @@ from qdash.repository.inmemory.chip_history import InMemoryChipHistoryRepository
 from qdash.workflow.core import TaskCall
 from qdash.workflow.core.policy import PluginPolicy
 from qdash.workflow.execution import dask_cluster as dask_runner
-from qdash.workflow.execution import dask_executor
+from qdash.workflow.execution import dask_executor, run_segments
 from qdash.workflow.execution.dask_cluster import (
     active_dask_scheduler_address,
     dask_client,
@@ -61,6 +62,7 @@ from qdash.workflow.execution.session import (
 )
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 from qdash.workflow.planning import FilterPlanInput, StepPlanInput, plan_from_steps
+from qdash.workflow.planning.graph import lower_calibration_spec
 from qdash.workflow.planning.registry import resolve_scheduling_policy
 
 from ..core.fakes import FREQ, READOUT, FakeBackend, FakeModes, MisdeclaredAmplitude, TunedAmplitude
@@ -367,6 +369,47 @@ def test_a_worker_reuses_its_session_while_the_fingerprint_holds(
     running.invalidate_hardware_session()
     assert run_once() == (pid, True)
     assert run_once() == (pid, False)
+
+
+def test_a_policy_boundary_keeps_the_workers_and_their_sessions(
+    tmp_path: Path, one_worker: Any, fences: str
+) -> None:
+    lab = Lab(tmp_path)
+    running = session(lab, DaskBatchExecutor(one_worker, lab.factory, fences), max_workers=1)
+    spec = CalibrationSpec.model_validate(
+        {
+            "spec_version": 4,
+            "targets": {"qids": ["0"]},
+            "steps": [
+                {
+                    "type": "OneQubit",
+                    "step_id": policy,
+                    "scheduling_policy": policy,
+                    "tasks": [{"name": "Measured", "run": {"delay": 0.0}}],
+                }
+                for policy in BUILTIN_SCHEDULING_POLICIES
+            ],
+        }
+    )
+    ids = iter(range(100))
+
+    result = run_segments(
+        lower_calibration_spec(
+            spec,
+            step_targets={policy: ["0"] for policy in BUILTIN_SCHEDULING_POLICIES},
+            task_registry=REGISTRY,
+            backend=FakeBackend(),
+        ),
+        running,
+        execution_factory=lambda _segment: nullcontext(execution(f"run-{next(ids)}")),
+    )
+
+    summaries = [outcome.summary for outcome in result.outcomes]
+    runs = [run for summary in summaries if summary is not None for run in summary.worker_runs]
+    assert result.ok and len(runs) == len(BUILTIN_SCHEDULING_POLICIES)
+    assert len({run.worker_pid for run in runs}) == 1
+    # Only the first batch sets the worker's session up.
+    assert [run.session_recreated for run in runs] == [True, False, False, False]
 
 
 def request(
