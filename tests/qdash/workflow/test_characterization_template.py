@@ -74,8 +74,8 @@ def test_characterization_builds_full_pipeline_in_dependency_order() -> None:
     assert steps[7].continue_on_failure is True
     # The qubex-cr planner selects the pairs on Workflow Core V2, forward by default.
     coupling = result["definitions"][7]
-    assert coupling.scheduler == "qubex-cr"
-    assert coupling.scheduler_options == {"inverse": False}
+    assert coupling.target_planner == "qubex-cr"
+    assert coupling.target_planner_options == {"inverse": False}
     assert _configure_all_mode(result) == "ge-ef-fh"
     assert "configuration_mode" not in result["kwargs"]
 
@@ -152,8 +152,8 @@ def test_coupling_characterization_does_not_imply_ef_calibration() -> None:
     assert steps[3].step_id == "coupling_characterization"
     assert steps[3].max_parallel_ops == 3
     coupling = result["definitions"][3]
-    assert coupling.scheduler == "qubex-cr"
-    assert coupling.scheduler_options == {"inverse": True}
+    assert coupling.target_planner == "qubex-cr"
+    assert coupling.target_planner_options == {"inverse": True}
     assert _configure_all_mode(result) == "ge-cr-cr"
 
 

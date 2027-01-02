@@ -535,16 +535,16 @@ class TwoQubitStep(BaseModel):
     """
     Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
     """
-    scheduler: Annotated[
+    target_planner: Annotated[
         Annotated[str, StringConstraints(pattern=r'^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$')]
         | None,
-        Field(title='Scheduler'),
+        Field(title='Target Planner'),
     ] = None
     """
     Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
     """
-    scheduler_options: Annotated[
-        dict[str, Any] | None, Field(title='Scheduler Options')
+    target_planner_options: Annotated[
+        dict[str, Any] | None, Field(title='Target Planner Options')
     ] = None
     """
     Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
@@ -555,7 +555,7 @@ class TwoQubitStep(BaseModel):
         Field(title='Scheduling Policy'),
     ] = None
     """
-    Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the scheduler field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy.
+    Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the target_planner field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy.
     """
     batch: Annotated[bool | None, Field(title='Batch')] = None
     """
@@ -566,7 +566,7 @@ class TwoQubitStep(BaseModel):
         Field(title='Targets From'),
     ] = None
     """
-    step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, scheduler_options and manual rounds.
+    step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with target_planner, target_planner_options and manual rounds.
     """
 
 
@@ -606,16 +606,16 @@ class BringUpStep(BaseModel):
     """
     parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
     """
-    scheduler: Annotated[
+    target_planner: Annotated[
         Annotated[str, StringConstraints(pattern=r'^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$')]
         | None,
-        Field(title='Scheduler'),
+        Field(title='Target Planner'),
     ] = None
     """
     Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
     """
-    scheduler_options: Annotated[
-        dict[str, Any] | None, Field(title='Scheduler Options')
+    target_planner_options: Annotated[
+        dict[str, Any] | None, Field(title='Target Planner Options')
     ] = None
     """
     Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
@@ -626,7 +626,7 @@ class BringUpStep(BaseModel):
         Field(title='Scheduling Policy'),
     ] = None
     """
-    Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the scheduler field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy.
+    Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the target_planner field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy.
     """
     batch: Annotated[bool | None, Field(title='Batch')] = None
     """
@@ -848,16 +848,16 @@ class OneQubitStep(BaseModel):
     """
     parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
     """
-    scheduler: Annotated[
+    target_planner: Annotated[
         Annotated[str, StringConstraints(pattern=r'^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$')]
         | None,
-        Field(title='Scheduler'),
+        Field(title='Target Planner'),
     ] = None
     """
     Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
     """
-    scheduler_options: Annotated[
-        dict[str, Any] | None, Field(title='Scheduler Options')
+    target_planner_options: Annotated[
+        dict[str, Any] | None, Field(title='Target Planner Options')
     ] = None
     """
     Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
@@ -868,7 +868,7 @@ class OneQubitStep(BaseModel):
         Field(title='Scheduling Policy'),
     ] = None
     """
-    Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the scheduler field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy.
+    Policy that orders the step's ready work on the scheduler. Omitted: wavefront. wavefront: each target goes on as soon as its data and hardware are free, with compatible work batched. mux_first: independent MUXes run at once, and when workers are short the ones already started finish before new ones. round: every target finishes a call before any starts the next one, with compatible work batched. serial: one call at a time, in plan order. Or a plugin's policy. It never changes which targets run; that is the target_planner field. A step with another policy than the step before it waits for every target of that step. Rejected with parallel_batch and simultaneous_spectroscopy.
     """
     batch: Annotated[bool | None, Field(title='Batch')] = None
     """

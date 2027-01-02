@@ -15,7 +15,7 @@ import pytest
 from qdash.plugin_sdk.compatibility import parse_semver
 
 ROOT = Path(__file__).resolve().parents[2]
-ADDED_FIELDS = {"default_two_qubit_planner": "1.5.0"}
+ADDED_FIELDS = {"default_target_planners": "1.5.0"}
 MANIFESTS = sorted(
     [*ROOT.glob("plugins/*/src/*/manifest.py"), *ROOT.glob("examples/*/src/*/manifest.py")]
 )

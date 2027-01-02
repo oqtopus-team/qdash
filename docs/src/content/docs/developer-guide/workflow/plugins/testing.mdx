@@ -152,7 +152,7 @@ and `batch_hints` can be unit-tested directly against `TargetPlanRequest`, `Topo
 ```python title="tests/test_target_planner.py"
 from qdash.plugin_sdk import TargetPlanRequest, TopologyView, WiringIR
 
-from my_lab.schedulers import ClusterTargetPlanner
+from my_lab.planners import ClusterTargetPlanner
 
 
 def test_cluster_planner_groups_by_controller() -> None:

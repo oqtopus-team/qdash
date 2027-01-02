@@ -58,6 +58,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from qdash.datamodel.flow_targets import FlowTargetOverride
+    from qdash.plugin_sdk import TargetPlanKind
 
 _ROUND_WAIT = (
     "the next round starts after every {target} of the round has finished. Rounds do not align "
@@ -151,7 +152,7 @@ def _pair_source(target_type: str | None) -> str:
 def _generate_summary(step: StaticStep, target_type: str | None) -> str:
     cap = step.max_parallel_ops or DEFAULT_MAX_PARALLEL_OPS
     return (
-        f"At run time the CR scheduler {_pair_source(target_type)}, for later automatic "
+        f"At run time the step {_pair_source(target_type)}, for later automatic "
         f"two-qubit steps. " + _GROUP_LIMITS.format(cap=cap)
     )
 
@@ -178,27 +179,40 @@ def _pair_planner(
         return None
     if step.execution_mode == "manual" or step.targets_from is not None:
         return None
-    if step.scheduler is None and after_generate:
+    if step.target_planner is None and after_generate:
         return None
-    return step.scheduler or default_planner
+    return step.target_planner or default_planner
 
 
-def _default_pair_planner(
+_PLAN_KINDS: dict[str, TargetPlanKind] = {
+    "OneQubit": "one_qubit",
+    "TwoQubit": "two_qubit",
+    "BringUp": "bringup",
+}
+
+
+def _default_planners(
     backends: frozenset[str | None] | None, flow_backend: str | None
-) -> str | None:
-    """The planner of a two-qubit step that names none, when the backend that runs it is known.
+) -> dict[str, str]:
+    """The planner of a step that names none, by step type, as far as the backend that runs it
+    is known.
 
     ``backends`` are the ones the source resolves its contexts for. A context that names none
-    runs on the default backend of the worker that serves ``flow_backend``, which is known only
-    if that backend and this deployment's default agree on the planner.
+    runs on the default backend of the worker that serves ``flow_backend``, so a planner is known
+    only if that backend and this deployment's default agree on it.
     """
     if backends is None:
-        return None
+        return {}
     names: set[str | None] = {name for name in backends if name is not None}
     if None in backends:
         names |= {None, flow_backend or None}
-    planners = {get_backend_manifest(name).default_two_qubit_planner for name in names}
-    return planners.pop() if len(planners) == 1 else None
+    defaults = [get_backend_manifest(name).default_target_planners for name in names]
+    known: dict[str, str] = {}
+    for step_type, kind in _PLAN_KINDS.items():
+        planners = {planner.get(kind, _IDENTITY_PLANNER) for planner in defaults}
+        if len(planners) == 1:
+            known[step_type] = planners.pop()
+    return known
 
 
 def _ends_open_work(step: StaticStep) -> bool:
@@ -215,7 +229,7 @@ def _named_planner_summary(step: StaticStep, target_type: str | None) -> str:
         f"At most {step.max_parallel_ops or DEFAULT_MAX_PARALLEL_OPS} pairs run at once "
         "(max_parallel_ops)."
     )
-    if step.scheduler == _IDENTITY_PLANNER:
+    if step.target_planner == _IDENTITY_PLANNER:
         pairs = _IDENTITY_PAIRS.get(target_type) or _IDENTITY_PAIRS[None]
         if _scheduling_policy(step) != DEFAULT_SCHEDULING_POLICY:
             return f"Runs {pairs}. {limit}"
@@ -224,7 +238,7 @@ def _named_planner_summary(step: StaticStep, target_type: str | None) -> str:
             f"for the others. {limit}"
         )
     return (
-        f"Once every earlier step ended, the {step.scheduler} planner picks the pairs among the "
+        f"Once every earlier step ended, the {step.target_planner} planner picks the pairs among the "
         f"qubits still left. {limit}"
     )
 
@@ -237,7 +251,7 @@ def _automatic_pair_summary(
             f"Runs the pairs of step {step.targets_from} again, without those whose qubits a "
             "filter removed since."
         )
-    if step.scheduler is not None:
+    if step.target_planner is not None:
         return _named_planner_summary(step, target_type)
     if after_generate:
         return (
@@ -245,7 +259,7 @@ def _automatic_pair_summary(
             "removed since are left out; the remaining groups are not regrouped."
         )
     if default_planner == _IDENTITY_PLANNER:
-        return _named_planner_summary(replace(step, scheduler=default_planner), target_type)
+        return _named_planner_summary(replace(step, target_planner=default_planner), target_type)
     limits = _GROUP_LIMITS.format(cap=step.max_parallel_ops or DEFAULT_MAX_PARALLEL_OPS)
     if default_planner is not None:
         return (
@@ -281,9 +295,16 @@ def _target_qids(
     return mux_target_qids(targets.mux_ids, targets.exclude_qids, loaded.wiring, loaded.mux_mapping)
 
 
+# Pydantic's message for it, which the run fails with.
+_UNKNOWN_SETTING = "Extra inputs are not permitted"
+
+
 def _setting_issues(step: StaticStep) -> list[RoundIssue]:
     """What the step's own class refuses in its settings, which stops the run before it
     measures. The rounds themselves are checked apart (see :func:`_parse_rounds`)."""
+    unknown = [RoundIssue(f"{key}: {_UNKNOWN_SETTING}") for key in step.unknown_settings]
+    if step.type not in SCHEDULED_STEPS:
+        return unknown
     fields = dict(step.settings)
     if step.type in ONE_QUBIT_MODE_STEPS | TWO_QUBIT_MODE_STEPS:
         fields["tasks"] = [TaskCall(name="Any")]
@@ -292,8 +313,8 @@ def _setting_issues(step: StaticStep) -> list[RoundIssue]:
     try:
         STEP_TYPES[step.type](**fields)
     except ValidationError as exc:
-        return [RoundIssue(_setting_reason(error)) for error in exc.errors()]
-    return []
+        return [*unknown, *(RoundIssue(_setting_reason(error)) for error in exc.errors())]
+    return unknown
 
 
 def _setting_reason(error: Any) -> str:
@@ -337,14 +358,29 @@ def _order_summary(step: StaticStep, target: str) -> str:
     return summary.format(target=target)
 
 
-def _qubit_summary(step: StaticStep) -> str:
-    """How the qubits of an automatic step are planned, if it names a planner, and ordered."""
+def _qubit_summary(step: StaticStep, default_planner: str | None) -> str:
+    """How the qubits of an automatic step are planned, by the planner it names or else the
+    backend's default one (``None`` while unknown), and ordered."""
     order = _order_summary(step, "qubit")
-    if step.scheduler is None or _scheduling_policy(step) is None:
+    if _scheduling_policy(step) is None:
         return order
+    planner = step.target_planner or default_planner
+    if planner == _IDENTITY_PLANNER:
+        # It runs every qubit as given, in no groups.
+        return order
+    if planner is None:
+        return (
+            f"{order} Whether the backend's default planner first splits the qubits into groups "
+            "that run one after another is not known before the run."
+        )
+    named = (
+        f"the {planner} planner"
+        if step.target_planner is not None
+        else f"{planner}, the backend's default planner,"
+    )
     return (
-        f"At run time the {step.scheduler} planner selects the qubits and may split them into "
-        f"groups that run one after another. {order}"
+        f"At run time {named} selects the qubits and may split them into groups that run one "
+        f"after another. Within a group, {order[0].lower()}{order[1:]}"
     )
 
 
@@ -378,14 +414,14 @@ def _plan_step(
 ) -> ExecutionPlanStep:
     entry = STEP_CATALOG.get(step.type)
     scope = (entry.task_scope if entry is not None else None) or "none"
-    refused = _setting_issues(step) if step.type in SCHEDULED_STEPS else []
+    refused = _setting_issues(step)
     base: dict[str, Any] = {
         "index": index,
         "type": step.type,
         "name": step.name,
         "scope": scope,
         "execution_mode": step.execution_mode,
-        "scheduler": step.scheduler,
+        "target_planner": step.target_planner,
         # No policy orders a step that never runs.
         "scheduling_policy": None if refused else _scheduling_policy(step),
         "boundary": boundary,
@@ -403,7 +439,7 @@ def _plan_step(
             summary = _generate_summary(step, target_type)
         else:
             summary = _OTHER_SUMMARIES.get(step.type) or (
-                f"Scheduled automatically at run time. {_qubit_summary(step)}"
+                f"Scheduled automatically at run time. {_qubit_summary(step, default_planner)}"
                 if step.type in SCHEDULED_STEPS
                 else ""
             )
@@ -420,7 +456,7 @@ def _plan_step(
             if _scheduling_policy(step) != DEFAULT_SCHEDULING_POLICY:
                 summary = f"{summary} {_order_summary(step, 'pair')}"
         else:
-            summary = _qubit_summary(step)
+            summary = _qubit_summary(step, default_planner)
         return ExecutionPlanStep(
             **base,
             schedule="manual" if step.execution_mode == "manual" else "automatic",
@@ -473,10 +509,10 @@ def build_execution_plan(
     has_manual = bool(static.manual_steps)
     runs: list[ExecutionPlanRun] = []
     top_issues: list[ExecutionPlanIssue] = []
-    default_planner = (
-        _default_pair_planner(static.backends, flow_backend)
-        if any(step.type in TWO_QUBIT_MODE_STEPS for run in static.runs for step in run.steps)
-        else None
+    default_planners = (
+        _default_planners(static.backends, flow_backend)
+        if any(step.type in SCHEDULED_STEPS for run in static.runs for step in run.steps)
+        else {}
     )
     if static.resolved:
         for run in static.runs:
@@ -495,6 +531,7 @@ def build_execution_plan(
                 known = not selection_changed
                 policy = _scheduling_policy(step)
                 boundary: Literal["planning", "policy"] | None = None
+                default_planner = default_planners.get(step.type)
                 planner = _pair_planner(step, default_planner, generated)
                 if open_work and planner not in (None, _IDENTITY_PLANNER):
                     boundary = "planning"

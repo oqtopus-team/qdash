@@ -194,14 +194,14 @@ saved copies of templates, are refused when they run. Replace the mode as follow
 | Removed `execution_mode` | Replacement |
 | --- | --- |
 | `parallel_by_mux` | `scheduling_policy="mux_first"` |
-| `parallel_by_round` | `scheduler="qubex-checkerboard", scheduler_options={"strict_rounds": True}`, or your own `rounds=[...]` |
+| `parallel_by_round` | `target_planner="qubex-checkerboard", target_planner_options={"strict_rounds": True}`, or your own `rounds=[...]` |
 | `sequential` | `scheduling_policy="serial"` |
 
 Both replacements of `parallel_by_round` run one qubit of each MUX at a time, each through its whole
 task list, and start the next round after all of them finish. Two planners of the Qubex plugin form
 such rounds:
 
-| `scheduler` with `strict_rounds` | Rounds for MUXes 0 and 1 | Use it for |
+| `target_planner` with `strict_rounds` | Rounds for MUXes 0 and 1 | Use it for |
 | --- | --- | --- |
 | `qubex-checkerboard` | `[0, 6]`, `[1, 7]`, `[2, 4]`, `[3, 5]`, the groups of `parallel_by_round` | `OneQubit` |
 | `qubex-local-slot` | `[0, 4]`, `[1, 5]`, `[2, 6]`, `[3, 7]`, by position in the MUX | `BringUp`, or `OneQubit` when the groups may change |
@@ -215,6 +215,18 @@ OneQubit(tasks=[TaskCall(name="CheckT1")], rounds=[["0", "8"], ["1", "9"]])
 `scheduling_policy="round"` alone is a different order: every qubit finishes a task before any starts
 the next one. Added to strict rounds, it also makes the qubits of a round wait for each other after
 each task; see [Run one qubit of each MUX at a time](/user-guide/creating-workflows/#run-one-qubit-of-each-mux-at-a-time).
+
+If you ran a development build of 1.13.0, its flows and saved specs may name a step's target planner in
+`scheduler`. Rename these fields of `BringUp`, `OneQubit`, and `TwoQubit`; their values stay the same:
+
+| Former field | Current field |
+| --- | --- |
+| `scheduler` | `target_planner` |
+| `scheduler_options` | `target_planner_options` |
+
+QDash refuses a step that still uses a former name and does not convert it. For a spec, the error says
+which field to use instead; for a flow, it says that the former field is not permitted. The Executions that such a spec
+already ran stay readable, but their pages show no workflow graph. `scheduling_policy` keeps its name.
 
 ## Optional: Store Data Outside the Repository
 

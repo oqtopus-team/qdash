@@ -27,8 +27,8 @@ class CalibrationSpecStepsItem_BringUp(UniversalBaseModel):
     execution_mode: typing.Optional[BringUpStepExecutionMode] = None
     continue_on_failure: typing.Optional[bool] = None
     max_parallel_workers: typing.Optional[int] = None
-    scheduler: typing.Optional[str] = None
-    scheduler_options: typing.Optional[typing.Dict[str, typing.Any]] = None
+    target_planner: typing.Optional[str] = None
+    target_planner_options: typing.Optional[typing.Dict[str, typing.Any]] = None
     scheduling_policy: typing.Optional[str] = None
     batch: typing.Optional[bool] = None
     max_parallel_ops: typing.Optional[int] = None
@@ -79,8 +79,8 @@ class CalibrationSpecStepsItem_OneQubit(UniversalBaseModel):
     rounds: typing.Optional[typing.List[typing.List[str]]] = None
     continue_on_failure: typing.Optional[bool] = None
     max_parallel_workers: typing.Optional[int] = None
-    scheduler: typing.Optional[str] = None
-    scheduler_options: typing.Optional[typing.Dict[str, typing.Any]] = None
+    target_planner: typing.Optional[str] = None
+    target_planner_options: typing.Optional[typing.Dict[str, typing.Any]] = None
     scheduling_policy: typing.Optional[str] = None
     batch: typing.Optional[bool] = None
     max_parallel_ops: typing.Optional[int] = None
@@ -96,8 +96,8 @@ class CalibrationSpecStepsItem_TwoQubit(UniversalBaseModel):
     rounds: typing.Optional[typing.List[typing.List[typing.List[str]]]] = None
     max_parallel_ops: typing.Optional[int] = None
     continue_on_failure: typing.Optional[bool] = None
-    scheduler: typing.Optional[str] = None
-    scheduler_options: typing.Optional[typing.Dict[str, typing.Any]] = None
+    target_planner: typing.Optional[str] = None
+    target_planner_options: typing.Optional[typing.Dict[str, typing.Any]] = None
     scheduling_policy: typing.Optional[str] = None
     batch: typing.Optional[bool] = None
     targets_from: typing.Optional[str] = None

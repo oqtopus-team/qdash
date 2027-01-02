@@ -474,20 +474,6 @@ def _check_backend_capabilities(backend: BaseBackend, owner: str) -> None:
         )
 
 
-def _check_default_planner(manifest: BackendManifest, backend: BaseBackend) -> None:
-    """Check the planner ``manifest`` declares, if any, against the one ``backend`` returns."""
-    declared = manifest.default_two_qubit_planner
-    if declared is None:
-        return
-    planner = backend.default_target_planner("two_qubit")
-    actual = "identity" if planner is None else planner.name
-    _check(
-        declared == actual,
-        f"Backend manifest {manifest.name!r} declares default_two_qubit_planner {declared!r}, "
-        f"but its default_target_planner('two_qubit') is {actual!r}",
-    )
-
-
 def _check_connected_backend(backend: BaseBackend, owner: str, *, check_notes: bool) -> None:
     try:
         backend.connect()
@@ -823,8 +809,7 @@ def run_plugin_conformance(
        :func:`assert_backend_thread_safe` on backends built and connected concurrently on
        worker threads, as a run that measures MUXes in parallel drives them. Then its task modules are
        imported and each task they define is checked and run once on ``sample_qid`` with
-       :func:`assert_task_conforms`, on the connected backend. A ``default_two_qubit_planner``
-       its manifest declares must be the planner the backend returns. When a declared catalog
+       :func:`assert_task_conforms`, on the connected backend. When a declared catalog
        describes the backend's tasks, it must list exactly those tasks. A factory may also
        name a backend the plugin adds tasks to through a ``TaskSpec``. With
        ``require_raw_data``, every task run must return raw data from ``extract_raw_data``.
@@ -870,9 +855,6 @@ def run_plugin_conformance(
         )
         backend = factory()
         assert_backend_conforms(backend, expected_name=name, check_notes=check_notes)
-        for backend_spec in plugin.backends:
-            if backend_spec.name == name and backend_spec.manifest is not None:
-                _check_default_planner(backend_spec.manifest, backend)
         if check_worker_threads:
             assert_backend_thread_safe(factory, expected_name=name)
         checked_backends.append(name)

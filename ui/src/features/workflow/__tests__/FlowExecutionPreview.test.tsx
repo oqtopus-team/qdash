@@ -75,11 +75,11 @@ describe("FlowExecutionPreview", () => {
       const runs = [{ ...run, steps: [run.steps[0], { ...pairs, ...fields }] }];
       return <FlowExecutionPreview state={{ status: "ready", plan: { ...state.plan, runs } }} />;
     };
-    const { container, rerender } = render(planned({ scheduler: "identity", boundary: null }));
+    const { container, rerender } = render(planned({ target_planner: "identity", boundary: null }));
     expect(screen.getByText("identity")).toBeInTheDocument();
     expect(screen.queryByText("Planning boundary")).not.toBeInTheDocument();
 
-    rerender(planned({ scheduler: "qubex-cr", boundary: "planning" }));
+    rerender(planned({ target_planner: "qubex-cr", boundary: "planning" }));
     expect(screen.getByText("qubex-cr")).toBeInTheDocument();
     const boundary = screen.getByText("Planning boundary").closest("li")!;
     expect(boundary).toHaveTextContent("while the pairs of two_qubit_calibration are chosen");

@@ -128,7 +128,7 @@ at one level. The baseline protects stable and deprecated names.
 
 A type that a stable signature requires or returns is stable too. A stable class may still offer
 an optional experimental extension point, such as the `agent_tools` field of `PluginSpec` or the
-scheduler hooks of `BaseBackend`; a plugin that leaves it unset depends only on stable names.
+`default_target_planners` field of `BackendManifest`; a plugin that leaves it unset depends only on stable names.
 Helpers that QDash core and its bundled backends share, such as `install_services`,
 `parse_semver`, `qid_to_label`, and the QuEL-1 wiring helpers, are not exported from
 `qdash.plugin_sdk` and are internal.

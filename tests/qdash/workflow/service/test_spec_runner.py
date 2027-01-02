@@ -467,7 +467,7 @@ PIPELINE: dict[str, Any] = {
         {
             "type": "TwoQubit",
             "step_id": "cr",
-            "scheduler": "qubex-cr",
+            "target_planner": "qubex-cr",
             "tasks": [{"name": "TimedCR", "update_calibration_parameters": False}],
         },
         {
@@ -1132,8 +1132,8 @@ def test_a_cr_schedule_s_groups_and_cap_hold_for_the_two_qubit_step_after_it(
         # The identity planner runs every chip coupling among the run's qubits, whether it
         # is the default or named.
         ({"qids": QUBITS}, [], {}, ["0-1", "1-2", "2-3"]),
-        ({"qids": QUBITS}, [], {"scheduler": "identity"}, ["0-1", "1-2", "2-3"]),
-        ({"qids": QUBITS}, [], {"scheduler": "qubex-cr"}, ["0-1", "1-2", "2-3"]),
+        ({"qids": QUBITS}, [], {"target_planner": "identity"}, ["0-1", "1-2", "2-3"]),
+        ({"qids": QUBITS}, [], {"target_planner": "qubex-cr"}, ["0-1", "1-2", "2-3"]),
         # Coupling targets run exactly their pairs, in their direction.
         ({"pairs": [["1", "0"], ["3", "2"]]}, [], {}, ["1-0", "3-2"]),
         # A CR schedule a barrier made gives the later step its pairs.
@@ -1229,7 +1229,7 @@ def _session_run(
             FilterByStatus(step="freq"),
             TwoQubit(
                 step_id="cr",
-                scheduler="qubex-cr",
+                target_planner="qubex-cr",
                 tasks=[TaskCall(name="TimedCR", update_calibration_parameters=False)],
             ),
         ],
@@ -2637,7 +2637,7 @@ ECHO_STEPS = [
 ]
 """``echo`` needs the pulse, which an unreadable one may replace during ``refine``."""
 ECHOED = {"type": "FilterByStatus", "step": "echo"}
-PLANNED_CR = {"type": "TwoQubit", "step_id": "cr", "scheduler": "qubex-cr", "tasks": [CR_CALL]}
+PLANNED_CR = {"type": "TwoQubit", "step_id": "cr", "target_planner": "qubex-cr", "tasks": [CR_CALL]}
 
 
 def echo_spec(*after: dict[str, Any]) -> dict[str, Any]:

@@ -335,7 +335,7 @@ def test_a_planned_step_names_its_planning_as_the_reason_for_its_segment() -> No
         def plan(self, request: TargetPlanRequest) -> TargetPlan:
             return TargetPlan(("0-1",))
 
-    segments = lower(one_qubit("freq"), cr(scheduler="picker"), planners={"picker": Picker()})
+    segments = lower(one_qubit("freq"), cr(target_planner="picker"), planners={"picker": Picker()})
 
     assert split(segments) == [("wavefront", None, ["freq"]), ("wavefront", "planning", ["cr"])]
 

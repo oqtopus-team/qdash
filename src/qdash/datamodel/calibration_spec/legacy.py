@@ -1,4 +1,4 @@
-"""Rejection of specs written for versions before 4.
+"""Rejection of specs written for versions before 4, or with fields renamed since.
 
 QDash does not convert older specs; it names each change a spec needs.
 """
@@ -44,6 +44,13 @@ _REMOVED_STEP_TYPES: dict[str, tuple[str, str | None]] = {
 REMOVED_STEP_TYPES: frozenset[str] = frozenset(_REMOVED_STEP_TYPES)
 """Step types of earlier spec versions that version 3 rejects."""
 
+# Step fields that a later QDash renamed within version 4: former name -> current name.
+_RENAMED_STEP_FIELDS: dict[str, str] = {
+    "scheduler": "target_planner",
+    "scheduler_options": "target_planner_options",
+}
+_RENAMED_FIELD_STEP_TYPES = frozenset({"BringUp", "OneQubit", "TwoQubit"})
+
 SPEC_V3_CHANGES = (
     "Calibration spec version 3 replaces OneQubitCheck, OneQubitFineTune and CustomOneQubit "
     "with OneQubit, and TwoQubitCalibration and CustomTwoQubit with TwoQubit. A OneQubit or "
@@ -63,8 +70,8 @@ _V4_CHANGES = (
     '{"type": "Barrier"} step where every target must finish first. execution_mode no longer '
     "orders targets, scheduling_policy does: replace parallel_by_mux with scheduling_policy "
     "mux_first and sequential with serial. Replace parallel_by_round with a planner that runs "
-    "strict rounds, scheduler qubex-checkerboard (qubex-local-slot for BringUp) with "
-    'scheduler_options {"strict_rounds": true}, or with your own rounds; scheduling_policy round '
+    "strict rounds, target_planner qubex-checkerboard (qubex-local-slot for BringUp) with "
+    'target_planner_options {"strict_rounds": true}, or with your own rounds; scheduling_policy round '
     "is another order, which makes every target finish a call before any starts the next."
 )
 SPEC_V4_CHANGES = (
@@ -72,16 +79,35 @@ SPEC_V4_CHANGES = (
     "older specs."
 )
 
+SPEC_FIELD_CHANGES = (
+    "A BringUp, OneQubit or TwoQubit step names its target planner in target_planner, which "
+    "replaces scheduler, and passes its settings in target_planner_options, which replaces "
+    "scheduler_options. Rename them and resubmit; QDash does not convert specs."
+)
+
 
 def spec_changes(spec: Mapping[str, Any]) -> str:
     """Every change between ``spec``'s version and the current one."""
-    if spec.get("spec_version") == 3:
+    version = spec.get("spec_version")
+    if version == 3:
         return SPEC_V4_CHANGES
+    if version == SPEC_VERSION and not _has_removed_step(spec):
+        return SPEC_FIELD_CHANGES
     return f"{_V4_CHANGES} {SPEC_V3_CHANGES}"
 
 
+def _has_removed_step(spec: Mapping[str, Any]) -> bool:
+    steps = spec.get("steps")
+    return isinstance(steps, list) and any(
+        isinstance(step, Mapping)
+        and isinstance(step_type := step.get("type"), str)
+        and step_type in _REMOVED_STEP_TYPES
+        for step in steps
+    )
+
+
 class UnsupportedCalibrationSpecError(ValueError):
-    """A spec of an earlier version, or one using step types that version 3 removed.
+    """A spec of an earlier version, or one using step types or fields removed since.
 
     ``problems`` holds ``(path, message)`` pairs; the message of the error also gives
     ``changes``, those made since the spec's version (see :func:`spec_changes`), since QDash
@@ -113,8 +139,8 @@ def _removed_step_problem(step_type: str, step: Mapping[str, Any]) -> str:
 def legacy_spec_problems(spec: Mapping[str, Any]) -> list[tuple[str, str]]:
     """What keeps an older spec from being a version 4 spec, as (path, message) pairs.
 
-    Empty for a spec that states version 4 and uses no removed step type; such a spec
-    may still be invalid for other reasons, which validation reports.
+    Empty for a spec that states version 4 and uses no removed step type and no renamed
+    step field; such a spec may still be invalid for other reasons, which validation reports.
     """
     problems: list[tuple[str, str]] = []
     version = spec.get("spec_version", 1)
@@ -141,6 +167,12 @@ def legacy_spec_problems(spec: Mapping[str, Any]) -> list[tuple[str, str]]:
             continue
         if step_type in _REMOVED_STEP_TYPES:
             problems.append((where, _removed_step_problem(step_type, step)))
+        elif step_type in _RENAMED_FIELD_STEP_TYPES:
+            problems.extend(
+                (f"{where}.{former}", f"{former} was renamed; use {current}")
+                for former, current in _RENAMED_STEP_FIELDS.items()
+                if former in step
+            )
         elif (
             step_type == "FilterByMetric"
             and "call_id" not in step

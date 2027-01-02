@@ -729,9 +729,9 @@ def test_a_two_qubit_step_after_a_filter_plans_its_couplings_among_the_survivors
 ) -> None:
     spec = parse(
         FREQ_STEP,
-        cr_step("cr", execution_mode="auto", scheduler="qubex-cr"),
+        cr_step("cr", execution_mode="auto", target_planner="qubex-cr"),
         FILTER,
-        cr_step("cr_after", scheduler="qubex-cr"),
+        cr_step("cr_after", target_planner="qubex-cr"),
         cr_step("zx", targets_from="cr"),
     )
 
@@ -786,7 +786,7 @@ def test_couplings_planned_on_a_filter_s_survivors_are_the_same_under_every_poli
     monkeypatch.setitem(registry._registered_policies, "lab-order", LastTargetFirst)
     named = {"scheduling_policy": policy}
     spec = parse(
-        {**FREQ_STEP, **named}, FILTER, cr_step("cr", scheduler="qubex-cr", **named),
+        {**FREQ_STEP, **named}, FILTER, cr_step("cr", target_planner="qubex-cr", **named),
         one_qubit("after", "Slow", **named),
     )  # fmt: skip
 
@@ -834,8 +834,8 @@ def test_a_policy_boundary_keeps_the_targets_already_planned_less_what_a_filter_
     spec = parse(
         {**FREQ_STEP, "scheduling_policy": "round"},
         FILTER,
-        one_qubit("after", "Slow", scheduler="counting"),
-        one_qubit("last", "Slow", scheduler="counting", scheduling_policy="serial"),
+        one_qubit("after", "Slow", target_planner="counting"),
+        one_qubit("last", "Slow", target_planner="counting", scheduling_policy="serial"),
     )
 
     run = run_filtered(
@@ -891,7 +891,7 @@ def test_a_policy_boundary_builds_no_planner_again(
         planned.clear()
         spec = parse(
             *before,
-            cr_step("cr", scheduler="count-cr"),
+            cr_step("cr", target_planner="count-cr"),
             one_qubit("after", "Slow", scheduling_policy=policy),
         )
         return run_filtered(tmp_path, spec, set()), len(built), len(planned)
@@ -948,10 +948,10 @@ def test_a_failed_input_holds_back_its_readers_past_a_policy_boundary(
 def test_after_a_filter_that_drops_every_qubit_nothing_more_is_measured(tmp_path: Path) -> None:
     spec = parse(
         FREQ_STEP,
-        cr_step("cr", scheduler="qubex-cr"),
+        cr_step("cr", target_planner="qubex-cr"),
         FILTER,
         one_qubit("after", "Slow"),
-        cr_step("cr_after", scheduler="qubex-cr"),
+        cr_step("cr_after", target_planner="qubex-cr"),
         cr_step("zx", targets_from="cr"),
     )
 
@@ -1013,7 +1013,7 @@ def test_a_planned_two_qubit_step_never_runs_on_an_input_the_step_before_it_fail
 ) -> None:
     """Without a filter, a step split off to be planned last is held back as in one plan."""
     freq = {"name": "Drops", "on_failure": on_failure}
-    cr = {"type": "TwoQubit", "step_id": "cr", "scheduler": "qubex-cr"}
+    cr = {"type": "TwoQubit", "step_id": "cr", "target_planner": "qubex-cr"}
     spec = parse(
         {"type": "OneQubit", "step_id": "freq", "tasks": [freq]},
         {**cr, "tasks": [{"name": "CheckCR"}]},
@@ -1211,7 +1211,7 @@ def test_replan_mutating_later_step_target_assignment_uses_updated_spec(tmp_path
         profile=HardwareProfile("fake", max_batch_size=4), session_reuse="safe",
     )  # fmt: skip
     spec = parse(
-        cr_step("cr", scheduler="qubex-cr"),
+        cr_step("cr", target_planner="qubex-cr"),
         one_qubit("freq", "CheckFreq"),
         {"type": "ConfigureAll"},
         cr_step("late"),

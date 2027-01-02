@@ -360,7 +360,7 @@ def test_a_barrier_a_later_filter_decided_after_was_passed(
 ) -> None:
     """Nothing runs a task next to the barrier: no pair is left before it, and only a filter
     comes after it."""
-    pairs = _two_qubit("pairs", scheduler="identity")
+    pairs = _two_qubit("pairs", target_planner="identity")
     rabi = _one_qubit("rabi", execution_mode="auto")
     spec = _spec(rabi, FILTER_RABI, pairs, BARRIER, FILTER_RABI)
     first, last = (s.key for s in _overview(spec, []).segments[0].steps if s.kind == "filter")
@@ -390,7 +390,7 @@ def test_an_explicit_barrier_makes_every_target_wait_within_a_segment() -> None:
     ]
 
 
-PAIRS = [_one_qubit("rabi"), {"type": "FilterByStatus"}, _two_qubit(scheduler="cr")]
+PAIRS = [_one_qubit("rabi"), {"type": "FilterByStatus"}, _two_qubit(target_planner="cr")]
 
 
 def test_a_step_that_picks_its_couplings_late_starts_a_segment() -> None:
@@ -408,14 +408,14 @@ def test_a_step_that_picks_its_couplings_late_starts_a_segment() -> None:
 @pytest.mark.parametrize(
     "fields",
     [
-        {"scheduler": "identity"},
+        {"target_planner": "identity"},
         {"targets_from": "first"},
         {"execution_mode": "manual", "rounds": [[["0", "1"]]]},
     ],
 )
 def test_couplings_known_beforehand_start_no_segment(fields: dict[str, Any]) -> None:
     first = _one_qubit("rabi", execution_mode="auto")
-    steps = [first, _two_qubit("first", scheduler="identity"), _two_qubit(**fields)]
+    steps = [first, _two_qubit("first", target_planner="identity"), _two_qubit(**fields)]
 
     assert len(_overview(_spec(*steps), []).segments) == 1
 
@@ -429,7 +429,7 @@ def test_couplings_known_beforehand_start_no_segment(fields: dict[str, Any]) -> 
         ("qubex", [_two_qubit(execution_mode="manual", rounds=[[["0", "1"]]])], None),
         (
             "qubex",
-            [_two_qubit("first", scheduler="identity"), _two_qubit(targets_from="first")],
+            [_two_qubit("first", target_planner="identity"), _two_qubit(targets_from="first")],
             None,
         ),
     ],
@@ -474,7 +474,7 @@ def test_a_step_with_another_scheduling_policy_starts_a_segment() -> None:
         _one_qubit("rabi", scheduling_policy="round"),
         {"type": "FilterByStatus"},
         _one_qubit("ramsey", execution_mode="auto", scheduling_policy="round"),
-        _two_qubit(scheduler="qubex-cr"),
+        _two_qubit(target_planner="qubex-cr"),
     )
 
     overview = _overview(spec, [])
@@ -637,8 +637,10 @@ def test_a_bring_up_that_ran_outside_a_segment_is_a_barrier() -> None:
         {"spec_version": 2, "steps": []},
         {**_spec(), "spec_version": 3},
         {**_spec(), "steps": [{"type": "Gone"}]},
+        # Recorded by a development build, when target_planner was called scheduler.
+        {**_spec(), "steps": [_two_qubit("cr", scheduler="qubex-cr")]},
     ],
-    ids=["none", "empty", "older", "previous version", "unknown step"],
+    ids=["none", "empty", "older", "previous version", "unknown step", "renamed field"],
 )
 def test_a_run_without_a_readable_spec_has_no_overview(spec: dict[str, Any] | None) -> None:
     assert build_workflow_overview(spec, [], {}) is None
@@ -687,7 +689,7 @@ def test_a_stored_spec_wins_over_the_recorded_one() -> None:
 
 
 def test_every_call_of_a_python_flow_is_shown_apart() -> None:
-    first = _spec(_one_qubit("rabi"), FILTER_RABI, _two_qubit("cr", scheduler="cr"))
+    first = _spec(_one_qubit("rabi"), FILTER_RABI, _two_qubit("cr", target_planner="cr"))
     second = _spec(_one_qubit("rabi"), _one_qubit("late"))
     executions = [
         _segment_run("e1", "failed", "rabi", "filter_by_status", **_call("b-first", first)),

@@ -312,8 +312,8 @@ def characterization(
             TwoQubit(
                 step_id="coupling_characterization",
                 tasks=COUPLING_CHARACTERIZATION_TASKS,
-                scheduler="qubex-cr",
-                scheduler_options={"inverse": reverse_coupling_direction},
+                target_planner="qubex-cr",
+                target_planner_options={"inverse": reverse_coupling_direction},
                 max_parallel_ops=max_parallel_couplings,
                 continue_on_failure=True,
             )

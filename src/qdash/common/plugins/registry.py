@@ -7,7 +7,7 @@ arguments. An in-process :func:`register_plugin` call replaces an entry point of
 
 ``qdash.plugins`` is the only entry point group QDash reads. The subsystem registries read the
 specs from here: backends (``qdash.workflow.backends.registry``), manifests
-(``qdash.api.lib.backend_manifest``), task modules (``qdash.workflow.calibtasks.loader`` and
+(``qdash.common.plugins.manifests``), task modules (``qdash.workflow.calibtasks.loader`` and
 ``qdash.api.lib.task_catalog.plugins``, through ``qdash.common.plugins.task_sources``),
 target planners and scheduling policies (``qdash.workflow.planning.registry``), hooks, before-hooks and exporters
 (``qdash.common.plugins.events``), API routes (``qdash.api.app.plugin_routes``), and task

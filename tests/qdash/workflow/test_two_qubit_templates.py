@@ -61,8 +61,8 @@ def test_two_qubit_template_passes_template_task_list(monkeypatch) -> None:
         if params != DEFAULT_TASK_SETTINGS
     } == TWO_QUBIT_SETTINGS
     [definition] = result["definitions"]
-    assert definition.scheduler == "qubex-cr"
-    assert definition.scheduler_options == {"inverse": False}
+    assert definition.target_planner == "qubex-cr"
+    assert definition.target_planner_options == {"inverse": False}
     assert "task_parameters" not in result["kwargs"]
 
 
@@ -83,8 +83,8 @@ def test_two_qubit_template_keeps_custom_tasks(monkeypatch) -> None:
     assert step_id(step) == "two_qubit"
     assert step.max_parallel_ops == 5
     [definition] = result["definitions"]
-    assert definition.scheduler == "qubex-cr"
-    assert definition.scheduler_options == {"inverse": True}
+    assert definition.target_planner == "qubex-cr"
+    assert definition.target_planner_options == {"inverse": True}
 
 
 def test_two_qubit_pairs_template_passes_template_task_list(monkeypatch) -> None:

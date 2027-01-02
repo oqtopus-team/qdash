@@ -495,7 +495,7 @@ def test_nothing_is_planned_on_candidates_a_filter_left_undecided(
     RefineFreq.QUBITS, Echo.FAILS = {"1"}, {"2"}
 
     with pytest.raises(RuntimeError, match="undecided") as stopped:
-        lab.run(*REFINED, ECHOED, *between, pair(scheduler="qubex-cr"))
+        lab.run(*REFINED, ECHOED, *between, pair(target_planner="qubex-cr"))
 
     assert f"segment-1 did not finish, so step {refused} cannot run" in str(stopped.value)
     assert "left qubits ['1'] undecided" in str(stopped.value)
@@ -507,7 +507,7 @@ def test_nothing_is_planned_on_candidates_a_filter_left_undecided(
 def test_a_decided_filter_still_lets_the_next_pairs_be_planned(lab: Lab) -> None:
     Echo.FAILS = {"2"}
 
-    result = lab.run(*REFINED, ECHOED, pair(scheduler="qubex-cr"))
+    result = lab.run(*REFINED, ECHOED, pair(target_planner="qubex-cr"))
 
     assert lab.replanned_on == [frozenset({"0", "1", "3"})]
     assert "cr" in result.target_plans
@@ -521,7 +521,7 @@ def test_an_unfinished_op_is_no_failure_to_a_filter_after_a_hardware_step(lab: L
     setup = {"type": "ConfigureAll"}
 
     with pytest.raises(RuntimeError, match="segment-1 did not finish") as stopped:
-        lab.run(*REFINED, setup, ECHOED, pair(scheduler="qubex-cr"))
+        lab.run(*REFINED, setup, ECHOED, pair(target_planner="qubex-cr"))
 
     assert "1 unfinished: echo:Echo@3" in str(stopped.value)
     engine = lab.session.scheduler

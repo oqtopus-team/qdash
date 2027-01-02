@@ -5,10 +5,10 @@ from unittest.mock import MagicMock
 import pytest
 from typing_extensions import override
 
+from qdash.common.plugins import manifests
 from qdash.datamodel.execution import ExecutionStatusModel
 from qdash.plugin_sdk import BackendCapability, BaseBackend, SharedResourceCapability
 from qdash.repository.inmemory import InMemoryExecutionRepository
-from qdash.workflow.backends import adapters
 from qdash.workflow.execution.config import ExecutionConfig
 from qdash.workflow.execution.record.record import ExecutionRecord
 from qdash.workflow.execution.runner import ExecutionRunner
@@ -165,7 +165,7 @@ def _initialize_with(monkeypatch, backend: BaseBackend) -> MagicMock:
     monkeypatch.setattr("qdash.workflow.execution.runner.get_run_logger", lambda: run_logger)
     monkeypatch.setattr("qdash.workflow.execution.runner.TaskRunContext", MagicMock())
     monkeypatch.setattr(runner, "_create_backend", lambda: backend)
-    monkeypatch.setattr(adapters, "iter_backend_specs", tuple)
+    monkeypatch.setattr(manifests, "iter_backend_specs", tuple)
 
     runner.initialize()
 

@@ -55,7 +55,7 @@ skipped with one logged warning, and the other plugins stay available.
 | --- | --- | --- |
 | `BackendSpec` | `backends` | A backend: `name`, the `adapter` the worker builds it from, an optional `manifest`, its own `task_modules`, and an optional `task_catalog`. The adapter also receives `mux_mapping=` and `plugin_config=` when it declares them |
 | `TaskSpec` | `tasks` | `modules` that add tasks to the `backend` of another plugin or of `plugins.yaml`, and an optional `catalog` |
-| `TargetPlannerSpec` | `target_planners` | A `TargetPlanner`: its `name` and the `target` class, factory, or instance |
+| `TargetPlannerSpec` | `target_planners` | A `TargetPlanner`: its `name`, which the planner's own `name` must equal, and the `target` class, factory, or instance |
 | `SchedulingPolicySpec` | `scheduling_policies` | A [scheduling policy](/developer-guide/workflow/plugins/backends-and-tasks/#write-a-scheduling-policy): its `name` and the `target` class, factory, or instance |
 | `HookSpec`, `BeforeHookSpec`, `ExporterSpec` | `hooks`, `before_hooks`, `exporters` | Lifecycle subscribers and gates; see [Hooks, Routes, and Agent Tools](/developer-guide/workflow/plugins/extensions/) |
 | `ApiRouteSpec`, `AgentToolSpec` | `routes`, `agent_tools` | API routes and agent tools; see [Hooks, Routes, and Agent Tools](/developer-guide/workflow/plugins/extensions/) |
@@ -241,7 +241,7 @@ The other manifest fields apply to every backend:
 | `topologies_dir_resolver` | A directory of chip topology templates; see [Contribute topologies](#contribute-topologies) |
 | `metrics_path_resolver` | A `metrics.yaml` file of metric definitions; see [Contribute metrics](#contribute-metrics) |
 | `bundled_task_module`, `bundled_task_catalog_resolver` | For workspace plugins only: the task package `scripts/generate_task_catalog.py` parses, and the generated catalog JSON the API reads |
-| `default_two_qubit_planner` | The name of the planner that `BaseBackend.default_target_planner("two_qubit")` returns, or `"identity"` when it returns `None`. The execution preview tells from it where a two-qubit step without a `scheduler` waits for earlier steps; unset, the preview says that the wait depends on the backend. Needs SDK API 1.5.0: a plugin whose `sdk_api_version` is older leaves it out |
+| `default_target_planners` | The target planner of a step that names no `target_planner`, by kind of step: `one_qubit`, `two_qubit`, `bringup`, or `custom`. For example, `{"two_qubit": "my-lab-cr"}`. Each value is the name of a `TargetPlannerSpec`; a kind left out uses `identity`. The worker plans with them, and the execution preview tells from them where a two-qubit step waits for earlier steps. Needs SDK API 1.5.0: a plugin whose `sdk_api_version` is older leaves it out |
 | `inherits_tasks_from` | Another backend whose tasks this backend runs when it does not define them, such as `qubex` for `qubex_emulator` |
 
 A malformed capability, a duplicate capability type, or a capability missing a required

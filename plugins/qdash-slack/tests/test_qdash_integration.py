@@ -167,7 +167,7 @@ def test_doctor_reports_the_plugin_healthy() -> None:
             "compatibility_status": "compatible",
             "backends": [],
             "tasks": [],
-            "schedulers": [],
+            "target_planners": [],
             "scheduling_policies": [],
             "hooks": ["slack-events"],
             "before_hooks": [],

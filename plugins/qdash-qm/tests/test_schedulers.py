@@ -3,17 +3,23 @@
 from __future__ import annotations
 
 import ast
+from datetime import UTC, datetime
 from importlib import import_module
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from qdash.common.plugins import clear_plugin_registry_cache, register_plugin
 from qdash.plugin_sdk import ExcludedTarget, TargetPlanRequest, TopologyView, WiringIR
 from qdash.workflow.planning.graph import run_target_planner, validate_target_plan
 from qdash_qm.backend import QMBackend, adapter
+from qdash_qm.manifest import MANIFEST
 from qdash_qm.plugin import PLUGIN
 from qdash_qm.schedulers import QMTargetPlanner
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 QUBITS = ("0", "1", "2", "3")
 TOPOLOGY = TopologyView(qubits=QUBITS, couplings=(("0", "1"), ("1", "2"), ("2", "3"), ("3", "0")))
@@ -148,16 +154,19 @@ def test_every_plan_passes_the_core_checks(kind: str) -> None:
 
 
 def test_the_qm_backend_plans_with_it_by_default() -> None:
-    for kind in ("one_qubit", "two_qubit", "bringup"):
-        assert isinstance(QMBackend.default_target_planner(kind), QMTargetPlanner)
-    assert QMBackend.default_target_planner("custom") is None
+    assert MANIFEST.default_target_planners == {
+        "one_qubit": QMTargetPlanner.name,
+        "two_qubit": QMTargetPlanner.name,
+        "bringup": QMTargetPlanner.name,
+    }
+    assert set(MANIFEST.default_target_planners) == QMTargetPlanner().supported_kinds
 
 
 def test_the_plugin_spec_registers_it_by_name() -> None:
-    [scheduler] = PLUGIN.target_planners
-    module, _, attribute = scheduler.target.partition(":")
+    [planner] = PLUGIN.target_planners
+    module, _, attribute = planner.target.partition(":")
 
-    assert scheduler.name == QMTargetPlanner.name == "qm-cluster"
+    assert planner.name == QMTargetPlanner.name == "qm-cluster"
     assert getattr(import_module(module), attribute) is QMTargetPlanner
 
 
@@ -210,6 +219,63 @@ def test_a_non_ascii_digit_is_no_qubit_id() -> None:
     assert plan.excluded == (ExcludedTarget("²", "not a qubit ID, such as '0'"),)
 
 
+@pytest.fixture
+def qm_plugin() -> Iterator[None]:
+    """The plugin as QDash finds it where the package is installed."""
+    clear_plugin_registry_cache()
+    register_plugin(PLUGIN)
+    yield
+    clear_plugin_registry_cache()
+
+
+@pytest.mark.usefixtures("qm_plugin")
+@pytest.mark.parametrize("step_type", ["OneQubit", "BringUp"])
+def test_the_preview_shows_the_groups_a_qubit_step_runs_in_by_default(step_type: str) -> None:
+    from qdash.api.services.flow.plan_preview import build_execution_plan
+    from qdash.api.services.manual_round_checks import ChipRoundModel
+    from qdash.datamodel.calibration_spec import CalibrationSpec
+    from qdash.workflow.planning.graph import PlanningContext, preview_spec_target_plans
+
+    options = {"strict_rounds": True, "frequency_groups": {"0": 0, "1": 1}}
+    step = {
+        "type": step_type,
+        "step_id": "step",
+        "tasks": [{"name": "CheckRabi"}],
+        "target_planner_options": options,
+    }
+    spec = CalibrationSpec.model_validate(
+        {"spec_version": 4, "targets": {"qids": ["0", "1"]}, "steps": [step]}
+    )
+    planning = PlanningContext(
+        chip_id="qm-chip", candidate_qids=frozenset({"0", "1"}), topology=TOPOLOGY, backend="qm"
+    )
+    preview = build_execution_plan(
+        flow_name="flow",
+        chip_id="qm-chip",
+        updated_at=datetime(2026, 11, 1, tzinfo=UTC),
+        code=f"""
+def flow(username, chip_id):
+    session = CalibrationSession.from_context(
+        resolve_calib_context(username, chip_id, backend="qm"))
+    session.run(QubitTargets(["0", "1"]), steps=[
+        {step_type}(tasks=[TaskCall(name="CheckRabi")], target_planner_options={options!r})])
+""",
+        function_name="flow",
+        parameters={},
+        chip_model=lambda: ChipRoundModel(wiring=None, coupling_ids=frozenset()),
+    )
+
+    assert preview_spec_target_plans(spec, planning=planning)["step"].ordering_groups == (
+        ("0",),
+        ("1",),
+    )
+    [shown] = preview.runs[0].steps
+    assert (shown.target_planner, shown.issues) == (None, [])
+    assert "qm-cluster, the backend's default planner," in shown.summary
+    assert "groups that run one after another" in shown.summary
+
+
+@pytest.mark.usefixtures("qm_plugin")
 def test_a_qm_spec_lowers_and_previews_with_the_backend_s_planner() -> None:
     from qdash.datamodel.calibration_spec import CalibrationSpec
     from qdash.workflow.planning.graph import (
@@ -236,7 +302,7 @@ def test_a_qm_spec_lowers_and_previews_with_the_backend_s_planner() -> None:
                     "step_id": "cr",
                     "tasks": [{"name": "CheckCR"}],
                     "execution_mode": "auto",
-                    "scheduler_options": {"frequency_groups": {"1-2": 0}},
+                    "target_planner_options": {"frequency_groups": {"1-2": 0}},
                 },
             ],
         }

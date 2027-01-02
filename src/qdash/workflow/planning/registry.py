@@ -16,8 +16,8 @@ arguments, or such a factory. A class or factory that takes a ``config`` paramet
 receives the plugin's ``plugins.yaml`` ``config``, validated into its ``config_schema`` (see
 ``qdash.common.plugins.targets``). Listing the planners imports no target module; a module is
 imported only when its planner is requested. :func:`resolve_target_planner` picks the planner
-of a step: the one it names, else its backend's ``default_target_planner``, else
-``identity``.
+of a step: the one it names, else the one its backend's ``BackendManifest`` names in
+``default_target_planners``, else ``identity``.
 
 A scheduling policy implements ``SchedulingPolicy`` from ``qdash.plugin_sdk``: a str ``name`` and a
 ``select(ready, context)`` method. The built-in ones (``qdash.common.scheduling_policies``), a
@@ -40,6 +40,7 @@ from qdash.common.plugins import (
     iter_target_planner_specs,
     plugin_origin,
 )
+from qdash.common.plugins.manifests import get_backend_manifest
 from qdash.common.plugins.targets import call_with_config
 from qdash.common.scheduling_policies import (
     BUILTIN_SCHEDULING_POLICIES,
@@ -49,11 +50,7 @@ from qdash.common.scheduling_policies import (
     WAVEFRONT,
 )
 from qdash.plugin_sdk import IdentityTargetPlanner, SchedulingPolicy, TargetPlanner
-from qdash.workflow.backends.registry import (
-    AdapterSpec,
-    BackendRegistrationError,
-    backend_class,
-)
+from qdash.workflow.backends.registry import AdapterSpec, BackendRegistrationError
 from qdash.workflow.core.policy import (
     BatchPolicy,
     MuxFirstPolicy,
@@ -159,8 +156,9 @@ def validate_target_planner(
     factory (with ``plugin_spec``'s validated ``plugins.yaml`` config).
 
     Raises:
-        TargetPlannerRegistrationError: ``target`` is not a target planner and builds none, or
-            the plugin's config is rejected by its ``config_schema``.
+        TargetPlannerRegistrationError: ``target`` is not a target planner and builds none, the
+            planner has another ``name``, or the plugin's config is rejected by its
+            ``config_schema``.
     """
     planner = target
     if not _is_target_planner(planner) and callable(planner):
@@ -178,7 +176,16 @@ def validate_target_planner(
             "str 'name', a frozenset of str 'supported_kinds' and a 'plan(request)' method"
         )
         raise TargetPlannerRegistrationError(msg)
-    return cast("TargetPlanner", planner)
+    found = cast("TargetPlanner", planner)
+    if found.name != name:
+        # The API knows a planner by its registered name only. Under another name, such as an
+        # alias of ``identity``, its preview would split a run where the worker does not.
+        msg = (
+            f"Target planner {name!r} target {target!r} builds a planner named {found.name!r}; "
+            "register a planner under its own name"
+        )
+        raise TargetPlannerRegistrationError(msg)
+    return found
 
 
 def register_target_planner(
@@ -240,7 +247,7 @@ def get_target_planner(name: str) -> TargetPlanner:
 
     Raises:
         ValueError: No planner has that name.
-        TargetPlannerRegistrationError: The name's target is not a target planner.
+        TargetPlannerRegistrationError: The name's target is not a target planner of that name.
         ImportError: The planner's module cannot be imported.
     """
     sources = _target_planner_sources()
@@ -272,34 +279,26 @@ def resolve_target_planner(
 ) -> TargetPlanner:
     """The target planner of a scheduled workflow step of ``kind``.
 
-    An explicit ``planner_name`` wins, looked up as :func:`get_target_planner` does (a
-    registration, then a plugin's ``TargetPlannerSpec``, then a built-in planner). Without
-    one, ``backend`` (a backend class, an instance, or a backend name) is asked for its
-    ``default_target_planner(kind)``; without a backend, or when it has none, the step
-    gets the ``identity`` planner.
+    An explicit ``planner_name`` wins. Without one, the manifest of ``backend`` (a backend
+    class, an instance, or a backend name) names it in ``default_target_planners``; without a
+    backend, a manifest or an entry for ``kind``, the step gets the ``identity`` planner. The
+    manifest is the one the API previews from (``qdash.common.plugins.manifests``). Either name
+    is looked up as :func:`get_target_planner` does.
 
     Raises:
-        ValueError: No planner has ``planner_name``.
-        TargetPlannerRegistrationError: The planner named, or the backend's default, is not a
-            target planner or does not plan steps of ``kind``.
-        ImportError: The named planner's module cannot be imported.
+        ValueError: No planner has the name, or two plugins publish the backend's manifest.
+        PluginCompatibilityError: The backend's manifest needs an incompatible SDK.
+        TargetPlannerRegistrationError: The planner is not a target planner or does not plan
+            steps of ``kind``.
+        ImportError: The planner's module cannot be imported.
     """
-    if planner_name is not None:
-        planner = get_target_planner(planner_name)
-        label = f"{planner_name!r}"
-    else:
-        default = None
-        if backend is not None:
-            owner = backend_class(backend) if isinstance(backend, str) else backend
-            default = owner.default_target_planner(kind)
-        if default is None:
-            planner: TargetPlanner = IdentityTargetPlanner()
-            label = f"{planner.name!r} (the default)"
-        else:
-            planner = validate_target_planner("backend default", default)
-            label = f"{planner.name!r} (the backend default)"
+    if planner_name is None and backend is not None:
+        manifest = get_backend_manifest(backend if isinstance(backend, str) else backend.name)
+        planner_name = manifest.default_target_planners.get(kind)
+    name = DEFAULT_TARGET_PLANNER if planner_name is None else planner_name
+    planner = get_target_planner(name)
     if kind not in planner.supported_kinds:
-        msg = f"Target planner {label} does not plan {kind!r} steps"
+        msg = f"Target planner {name!r} does not plan {kind!r} steps"
         raise TargetPlannerRegistrationError(msg)
     return planner
 

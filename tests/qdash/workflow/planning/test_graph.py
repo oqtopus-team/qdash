@@ -937,7 +937,7 @@ def recorded_requests(state: Mapping[str, Any]) -> list[TargetPlanRequest]:
         {
             "type": "OneQubit",
             "step_id": f"s{index}",
-            "scheduler": "recorder",
+            "target_planner": "recorder",
             "tasks": [{"name": "CheckFreq", "call_id": f"c{index}"}],
         }
         for index in range(3)
@@ -997,7 +997,7 @@ def test_a_parameter_model_in_the_calibration_state_is_copied_for_each_step() ->
 
 
 def test_a_two_qubit_step_runs_the_couplings_its_cr_planner_selects() -> None:
-    spec = six_qubits_spec(cr("cr", execution_mode="auto", scheduler="qubex-cr"))
+    spec = six_qubits_spec(cr("cr", execution_mode="auto", target_planner="qubex-cr"))
 
     segment = scheduled_segment(spec, step_targets={}, planning=six_qubit_planning())
 
@@ -1014,8 +1014,8 @@ def test_a_planner_s_strict_rounds_become_the_step_s_rounds() -> None:
         "type": "OneQubit",
         "step_id": "rabi",
         "tasks": [{"name": "CheckFreq"}],
-        "scheduler": "qubex-local-slot",
-        "scheduler_options": options,
+        "target_planner": "qubex-local-slot",
+        "target_planner_options": options,
     }
 
     segment = scheduled_segment(
@@ -1039,8 +1039,8 @@ def test_strict_rounds_of_a_planner_are_kept_whatever_the_policy(policy: str) ->
         "step_id": "t1",
         "tasks": [{"name": "CheckFreq"}],
         "scheduling_policy": policy,
-        "scheduler": "qubex-local-slot",
-        "scheduler_options": {"strict_rounds": True},
+        "target_planner": "qubex-local-slot",
+        "target_planner_options": {"strict_rounds": True},
     }
 
     segment = scheduled_segment(
@@ -1055,7 +1055,7 @@ def test_strict_rounds_of_a_planner_are_kept_whatever_the_policy(policy: str) ->
 def test_the_preview_lists_each_step_s_plan_and_why_targets_are_left_out() -> None:
     spec = six_qubits_spec(
         {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "CheckFreq"}]},
-        cr("cr", scheduler="qubex-cr", scheduler_options={"strict_phase_order": True}),
+        cr("cr", target_planner="qubex-cr", target_planner_options={"strict_phase_order": True}),
     )
     planning = six_qubit_planning(candidate_qids=frozenset(SIX) - {"5"})
 
@@ -1076,7 +1076,7 @@ def test_the_preview_lists_each_step_s_plan_and_why_targets_are_left_out() -> No
 
 
 def test_a_step_reusing_targets_from_runs_its_source_s_couplings() -> None:
-    spec = six_qubits_spec(cr("cr", scheduler="qubex-cr"), cr("zx", targets_from="cr"))
+    spec = six_qubits_spec(cr("cr", target_planner="qubex-cr"), cr("zx", targets_from="cr"))
 
     segment = scheduled_segment(spec, step_targets={}, planning=six_qubit_planning())
 
@@ -1085,7 +1085,7 @@ def test_a_step_reusing_targets_from_runs_its_source_s_couplings() -> None:
 
 
 def test_a_reused_plan_leaves_out_couplings_on_qubits_dropped_since() -> None:
-    spec = six_qubits_spec(cr("cr", scheduler="qubex-cr"), cr("zx", targets_from="cr"))
+    spec = six_qubits_spec(cr("cr", target_planner="qubex-cr"), cr("zx", targets_from="cr"))
     first = plan_spec_targets(spec, planning=six_qubit_planning())
 
     later = plan_spec_targets(
@@ -1223,7 +1223,7 @@ def test_a_step_cap_is_carried_by_its_segment() -> None:
 
 
 def test_a_scheduled_step_needs_a_planning_context() -> None:
-    spec = six_qubits_spec(cr("cr", scheduler="qubex-cr"))
+    spec = six_qubits_spec(cr("cr", target_planner="qubex-cr"))
 
     with pytest.raises(ValueError, match="needs a planning context"):
         lower_calibration_spec(spec, step_targets={"cr": ["0-1"]}, task_registry=TASKS)
@@ -1235,7 +1235,7 @@ def test_a_scheduled_step_needs_a_planning_context() -> None:
 def test_with_no_candidate_left_no_step_runs_any_target() -> None:
     spec = six_qubits_spec(
         {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "CheckFreq"}]},
-        cr("cr", scheduler="qubex-cr"),
+        cr("cr", target_planner="qubex-cr"),
         cr("zx", targets_from="cr"),
         cr("ww", targets_from="zx"),
     )
@@ -1275,7 +1275,7 @@ def test_with_no_candidate_left_no_step_runs_any_target() -> None:
 def test_no_candidate_bound_leaves_every_target_to_the_planner() -> None:
     spec = six_qubits_spec(
         {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "CheckFreq"}]},
-        cr("cr", scheduler="qubex-cr"),
+        cr("cr", target_planner="qubex-cr"),
     )
 
     plans = plan_spec_targets(
@@ -1332,7 +1332,7 @@ def test_manual_rounds_may_not_run_a_qubit_no_longer_a_candidate(
 
 
 def test_a_reused_plan_runs_only_the_couplings_its_step_is_given() -> None:
-    spec = six_qubits_spec(cr("cr", scheduler="qubex-cr"), cr("zx", targets_from="cr"))
+    spec = six_qubits_spec(cr("cr", target_planner="qubex-cr"), cr("zx", targets_from="cr"))
     targets = {"zx": ["0-1", "2-3", "5-4"]}
 
     plans = preview_spec_target_plans(spec, planning=six_qubit_planning(), step_targets=targets)

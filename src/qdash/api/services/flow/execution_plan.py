@@ -46,6 +46,7 @@ from qdash.api.services.flow.target_defaults import (
     _Unknown,
     flow_parameter_names,
 )
+from qdash.calibration.steps import STEP_TYPES as STEP_DEFINITIONS
 from qdash.common.manual_rounds import mode_for_rounds
 from qdash.datamodel.calibration_spec import STEP_CATALOG
 from qdash.datamodel.flow_targets import FlowTargetOverride
@@ -55,14 +56,16 @@ TWO_QUBIT_MODE_STEPS = frozenset({"TwoQubit"})
 STEP_TYPES = frozenset(STEP_CATALOG)
 SCHEDULED_STEPS = ONE_QUBIT_MODE_STEPS | TWO_QUBIT_MODE_STEPS | {"BringUp"}
 """The steps with targets, which the scheduler runs unless their mode batches the hardware."""
-_CHECKED_SETTINGS = (
-    "scheduler",
-    "scheduler_options",
-    "scheduling_policy",
-    "batch",
-    "targets_from",
-    "max_parallel_workers",
-    "max_parallel_ops",
+_CHECKED_SETTINGS = frozenset(
+    {
+        "target_planner",
+        "target_planner_options",
+        "scheduling_policy",
+        "batch",
+        "targets_from",
+        "max_parallel_workers",
+        "max_parallel_ops",
+    }
 )
 ROUND_STEPS = ONE_QUBIT_MODE_STEPS | TWO_QUBIT_MODE_STEPS
 """The steps that may list ``rounds``, which makes them manual (see ``mode_for_rounds``)."""
@@ -153,7 +156,7 @@ class StaticStep:
     rounds: Any = None
     tasks: tuple[str, ...] | None = None
     max_parallel_ops: int | None = None
-    scheduler: str | None = None
+    target_planner: str | None = None
     """The target planner a scheduled step names."""
     scheduling_policy: str | None = None
     """The policy a scheduled step names; ``None`` is the default one."""
@@ -162,6 +165,8 @@ class StaticStep:
     settings: dict[str, Any] = field(default_factory=dict)
     """The settings of a scheduled step that its class checks against each other, as far as the
     source states them literally."""
+    unknown_settings: tuple[str, ...] = ()
+    """The keywords the step's class does not take, such as a renamed one, whatever their value."""
     literal: bool = True
     """False when an argument could not be read; such a step is not checked."""
 
@@ -345,16 +350,16 @@ def _static_step(node: ast.Call, resolver: _Resolver) -> StaticStep:
         return found
 
     # Where the step waits for every earlier result depends on these, so they have to be read.
-    scheduler = name_of("scheduler", SCHEDULED_STEPS)
+    target_planner = name_of("target_planner", SCHEDULED_STEPS)
     policy = name_of("scheduling_policy", SCHEDULED_STEPS)
     targets_from = name_of("targets_from", TWO_QUBIT_MODE_STEPS)
     settings: dict[str, Any] = {}
     if step_type in SCHEDULED_STEPS:
         settings["execution_mode"] = mode
-        for key in _CHECKED_SETTINGS:
-            if key in keywords:
+        for key, node_value in keywords.items():
+            if key in _CHECKED_SETTINGS:
                 with suppress(_Unknown):
-                    settings[key] = resolver.literal(keywords[key])
+                    settings[key] = resolver.literal(node_value)
 
     cap = value("max_parallel_ops")
     return StaticStep(
@@ -364,10 +369,13 @@ def _static_step(node: ast.Call, resolver: _Resolver) -> StaticStep:
         rounds=rounds,
         tasks=tasks,
         max_parallel_ops=cap if isinstance(cap, int) and not isinstance(cap, bool) else None,
-        scheduler=scheduler,
+        target_planner=target_planner,
         scheduling_policy=policy,
         targets_from=targets_from,
         settings=settings,
+        unknown_settings=tuple(
+            key for key in keywords if key not in STEP_DEFINITIONS[step_type].model_fields
+        ),
     )
 
 

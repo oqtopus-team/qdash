@@ -9,8 +9,8 @@ and its tasks, so a planner can make a run slower but never unsafe.
 
 A planner registers through a :class:`~qdash.plugin_sdk.TargetPlannerSpec` in its
 ``PluginSpec.target_planners``, whose target names a planner instance, a class that builds
-one, or such a factory. A backend
-may return its default one from ``BaseBackend.default_target_planner``.
+one, or such a factory. A backend names its default ones in
+``BackendManifest.default_target_planners``.
 """
 
 from __future__ import annotations

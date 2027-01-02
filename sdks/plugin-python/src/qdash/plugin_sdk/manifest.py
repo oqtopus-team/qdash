@@ -12,17 +12,21 @@ such as a configuration tree or a MUX layout rule, is an opt-in
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from contextlib import AbstractContextManager, nullcontext
 from dataclasses import dataclass, field
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Final, TypeVar
 
 from qdash.plugin_sdk.compatibility import parse_semver
+from qdash.plugin_sdk.target_planner import _PLAN_KINDS
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable
     from pathlib import Path
 
     from qdash.plugin_sdk.protocols import MuxMappingProtocol
+    from qdash.plugin_sdk.target_planner import TargetPlanKind
 
 __all__ = [
     "BackendCapability",
@@ -424,6 +428,7 @@ _CapabilityT = TypeVar("_CapabilityT", bound=BackendCapability)
 
 _REQUIRES_CONFIG_TREE: Final = (ChipSetupSpec, SeedImportSpec, ParameterYamlSyncSpec)
 _BACKEND_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9_]*$")
+_PLANNER_NAME_PATTERN: Final = re.compile(r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$")
 
 
 @dataclass(frozen=True)
@@ -478,11 +483,14 @@ class BackendManifest:
             ``qubit_metrics`` and ``coupling_metrics`` sections of the core
             ``config/domain/metrics.yaml``, and a metric's ``unit`` may be a custom label
             such as ``"dBm"``. A core metric wins over a plugin one with the same key.
-        default_two_qubit_planner: Name of the target planner
-            ``BaseBackend.default_target_planner("two_qubit")`` returns, ``"identity"`` when
-            it returns ``None``. The API tells from it, before a run, where a two-qubit step
-            that names no planner waits for every earlier step. ``None``, the default, leaves
-            the planner undeclared; the API then says that the wait depends on the backend.
+        default_target_planners: Name of the target planner that plans a step which names
+            none, by kind of step (see :data:`~qdash.plugin_sdk.TargetPlanKind`), such as
+            ``{"two_qubit": "my-lab-cr"}``. Each is the name of an installed
+            :class:`~qdash.plugin_sdk.TargetPlannerSpec`. A kind left out uses QDash's
+            ``"identity"`` planner, which runs every candidate as given. The worker plans
+            with them, and the API previews a run from them. The manifest keeps a read-only
+            copy, so a later change to the mapping passed in does not reach it. The hash leaves
+            this field out.
     """
 
     name: str
@@ -496,7 +504,7 @@ class BackendManifest:
     sdk_api_version: str | None = None
     topologies_dir_resolver: Callable[[], Path | None] | None = None
     metrics_path_resolver: Callable[[], Path | None] | None = None
-    default_two_qubit_planner: str | None = None
+    default_target_planners: Mapping[TargetPlanKind, str] = field(default_factory=dict, hash=False)
 
     def __post_init__(self) -> None:
         """Reject malformed capabilities, a malformed version, and foreign presets.
@@ -504,15 +512,18 @@ class BackendManifest:
         Whether the version is compatible is checked when QDash loads the manifest.
 
         Raises:
-            TypeError: ``capabilities`` is not a tuple of ``BackendCapability``.
+            TypeError: ``capabilities`` is not a tuple of ``BackendCapability``, or
+                ``default_target_planners`` is not a mapping.
             ValueError: Two capabilities share a type, a capability lacks the
                 ``ConfigTreeSpec`` it requires, a preset names a ``deployment_backend`` other
                 than ``name``, ``inherits_tasks_from`` is empty, not a backend name, or
-                names this backend, or only one of ``bundled_task_module`` and
-                ``bundled_task_catalog_resolver`` is set.
+                names this backend, only one of ``bundled_task_module`` and
+                ``bundled_task_catalog_resolver`` is set, or ``default_target_planners`` has
+                an unknown kind or a malformed planner name.
             PluginCompatibilityError: ``sdk_api_version`` is not ``MAJOR.MINOR.PATCH``.
         """
         self._check_capabilities()
+        self._check_default_target_planners()
         if (self.bundled_task_module is None) != (self.bundled_task_catalog_resolver is None):
             msg = (
                 f"Backend manifest {self.name!r} must set bundled_task_module and "
@@ -537,6 +548,26 @@ class BackendManifest:
                     f"Backend manifest {self.name!r} publishes configuration preset "
                     f"{preset.preset_id!r} for deployment backend "
                     f"{preset.deployment_backend!r}; a manifest may publish only its own presets"
+                )
+                raise ValueError(msg)
+
+    def _check_default_target_planners(self) -> None:
+        if not isinstance(self.default_target_planners, Mapping):
+            msg = f"Backend manifest {self.name!r} default_target_planners must be a mapping"
+            raise TypeError(msg)
+        planners = MappingProxyType(dict(self.default_target_planners))
+        object.__setattr__(self, "default_target_planners", planners)
+        for kind, planner in planners.items():
+            if kind not in _PLAN_KINDS:
+                msg = (
+                    f"Backend manifest {self.name!r} default_target_planners has unknown kind "
+                    f"{kind!r}: use one of {sorted(_PLAN_KINDS)}"
+                )
+                raise ValueError(msg)
+            if not isinstance(planner, str) or _PLANNER_NAME_PATTERN.fullmatch(planner) is None:
+                msg = (
+                    f"Backend manifest {self.name!r} default_target_planners must name a target "
+                    f"planner for {kind!r}, such as 'my-lab-cr', not {planner!r}"
                 )
                 raise ValueError(msg)
 

@@ -192,7 +192,7 @@ class ExecutionPlanStep(BaseModel):
         ..., description="What one target of the step is"
     )
     execution_mode: str | None = None
-    scheduler: str | None = Field(
+    target_planner: str | None = Field(
         None,
         description=(
             "Target planner the step names; null when it names none, and the backend's default "

@@ -139,7 +139,7 @@ class PluginSummary:
     backends: tuple[str, ...] = ()
     tasks: tuple[str, ...] = ()
     # The target planners, under the report key the API and the UI read.
-    schedulers: tuple[str, ...] = ()
+    target_planners: tuple[str, ...] = ()
     scheduling_policies: tuple[str, ...] = ()
     hooks: tuple[str, ...] = ()
     before_hooks: tuple[str, ...] = ()
@@ -238,7 +238,7 @@ def _summarize_plugin(
         status="enabled" if enabled else "disabled",
         backends=tuple(backend.name for backend in spec.backends),
         tasks=tuple(tasks.backend for tasks in spec.tasks),
-        schedulers=tuple(planner.name for planner in spec.target_planners),
+        target_planners=tuple(planner.name for planner in spec.target_planners),
         scheduling_policies=tuple(policy.name for policy in spec.scheduling_policies),
         hooks=tuple(hook.name for hook in spec.hooks),
         before_hooks=tuple(hook.name for hook in spec.before_hooks),
@@ -504,7 +504,7 @@ def _check_consistency(
         )
     _report_duplicates(issues, "duplicate_backend", "Backend", backends)
     _report_duplicates(issues, "duplicate_manifest", "Backend manifest", manifests)
-    _report_duplicates(issues, "duplicate_scheduler", "Target planner", planners)
+    _report_duplicates(issues, "duplicate_target_planner", "Target planner", planners)
     _report_duplicates(issues, "duplicate_scheduling_policy", "Scheduling policy", policies)
 
     for name, definition in definitions.items():

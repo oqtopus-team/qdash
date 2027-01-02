@@ -238,7 +238,7 @@ def use_backend(lab: runs.Lab, name: str, kind: type[LayoutBackend]) -> None:
 
 
 def one_qubit(step: str, task: dict[str, Any], **fields: Any) -> dict[str, Any]:
-    return {"type": "OneQubit", "step_id": step, "scheduler": "spy", "tasks": [task], **fields}
+    return {"type": "OneQubit", "step_id": step, "target_planner": "spy", "tasks": [task], **fields}
 
 
 AMPLITUDE = {"name": "CheckAmplitude", "call_id": "amp"}

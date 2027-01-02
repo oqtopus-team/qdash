@@ -226,9 +226,9 @@ function StepCard({ step }: { step: ExecutionPlanStep }) {
         {step.execution_mode && (
           <span className="badge badge-sm badge-ghost font-mono">{step.execution_mode}</span>
         )}
-        {step.scheduler && (
+        {step.target_planner && (
           <span className="badge badge-sm badge-ghost">
-            Planner: <span className="font-mono">{step.scheduler}</span>
+            Planner: <span className="font-mono">{step.target_planner}</span>
           </span>
         )}
         {step.scheduling_policy && (

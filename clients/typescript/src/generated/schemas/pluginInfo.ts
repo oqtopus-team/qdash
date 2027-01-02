@@ -37,7 +37,7 @@ export interface PluginInfo {
   /** Backends it adds calibration tasks to */
   tasks: string[];
   /** Target planners, which choose a step's targets */
-  schedulers: string[];
+  target_planners: string[];
   /** Policies that order a step's ready work on the scheduler */
   scheduling_policies: string[];
   hooks: string[];

@@ -179,14 +179,14 @@ class BackendSpec:
 class TargetPlannerSpec:
     """A target planner a plugin adds.
 
-    A calibration step that names the planner (its ``scheduler``) asks it which targets to
-    run; see :class:`~qdash.plugin_sdk.TargetPlanner`. A backend's default planner comes
-    from ``BaseBackend.default_target_planner`` instead and needs no spec.
+    A calibration step that names the planner (its ``target_planner``) asks it which targets to
+    run; see :class:`~qdash.plugin_sdk.TargetPlanner`. A backend's
+    ``BackendManifest.default_target_planners`` names the planners of steps that name none.
 
     Attributes:
         name: Planner name, such as ``"my-lab-cr"``, unique among the installed planners.
         target: ``"<module>:<attribute>"`` of a ``TargetPlanner`` instance, or of a class or
-            factory that builds one. A class or factory that takes a ``config`` parameter
+            factory that builds one. The planner's own ``name`` must equal this ``name``. A class or factory that takes a ``config`` parameter
             receives the plugin's validated ``plugins.yaml`` config; otherwise it is called
             without arguments.
     """

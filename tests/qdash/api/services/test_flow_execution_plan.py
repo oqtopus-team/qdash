@@ -752,7 +752,7 @@ def test_automatic_preview_distinguishes_pair_selection(target):
         assert "picks the pairs among the candidate qubits" in step.summary
 
 
-def _with_scheduler(scheduler: str, *before: str, context: str = "") -> str:
+def _with_planner(planner: str, *before: str, context: str = "") -> str:
     steps = [
         *(
             before
@@ -761,7 +761,7 @@ def _with_scheduler(scheduler: str, *before: str, context: str = "") -> str:
                 "FilterByStatus()",
             )
         ),
-        f"TwoQubit(step_id='cr', {scheduler} tasks=[TaskCall(name='CheckCrossResonance')])",
+        f"TwoQubit(step_id='cr', {planner} tasks=[TaskCall(name='CheckCrossResonance')])",
     ]
     return _source(
         "session = CalibrationSession.from_context("
@@ -772,12 +772,12 @@ def _with_scheduler(scheduler: str, *before: str, context: str = "") -> str:
 
 
 def test_a_planner_that_picks_pairs_late_is_a_planning_boundary() -> None:
-    known = _plan(_with_scheduler('scheduler="identity",')).runs[0].steps[-1]
-    late = _plan(_with_scheduler('scheduler="qubex-cr",')).runs[0].steps[-1]
+    known = _plan(_with_planner('target_planner="identity",')).runs[0].steps[-1]
+    late = _plan(_with_planner('target_planner="qubex-cr",')).runs[0].steps[-1]
 
-    assert (known.scheduler, known.boundary) == ("identity", None)
+    assert (known.target_planner, known.boundary) == ("identity", None)
     assert "without waiting for the others" in known.summary
-    assert (late.scheduler, late.boundary) == ("qubex-cr", "planning")
+    assert (late.target_planner, late.boundary) == ("qubex-cr", "planning")
     assert "Once every earlier step ended, the qubex-cr planner picks the pairs" in late.summary
 
 
@@ -786,15 +786,16 @@ def test_a_planner_that_picks_pairs_late_is_a_planning_boundary() -> None:
     [
         ("qubex", "planning", "Once every earlier step ended, qubex-cr, the backend's default"),
         ("qubex_emulator", None, "Each pair starts once its own two qubits are ready"),
-        ("nowhere", None, "depends on that planner, which is not known before the run"),
+        # A backend that publishes no manifest runs the pairs as they are.
+        ("nowhere", None, "Each pair starts once its own two qubits are ready"),
     ],
 )
 def test_a_step_without_a_planner_waits_as_its_backend_s_default_one_does(
     backend: str, boundary: str | None, summary: str
 ) -> None:
-    step = _plan(_with_scheduler("", context=f", backend={backend!r}")).runs[0].steps[-1]
+    step = _plan(_with_planner("", context=f", backend={backend!r}")).runs[0].steps[-1]
 
-    assert (step.scheduler, step.boundary) == (None, boundary)
+    assert (step.target_planner, step.boundary) == (None, boundary)
     assert summary in step.summary
 
 
@@ -823,7 +824,7 @@ def test_the_default_planner_is_the_one_of_the_backend_the_run_resolves(
 ) -> None:
     monkeypatch.setenv("DEFAULT_BACKEND", default)
 
-    plan = _plan(_with_scheduler("", context=context), flow_backend=flow_backend)
+    plan = _plan(_with_planner("", context=context), flow_backend=flow_backend)
 
     step = plan.runs[0].steps[-1]
     assert step.boundary == boundary
@@ -833,11 +834,13 @@ def test_the_default_planner_is_the_one_of_the_backend_the_run_resolves(
 def test_pairs_known_beforehand_wait_for_no_default_planner() -> None:
     """Neither another step's pairs nor the groups of a CR schedule are picked late."""
     rabi = "OneQubit(tasks=[TaskCall(name='CheckRabi')])"
-    first = "TwoQubit(step_id='first', scheduler='identity', tasks=[TaskCall(name='CreateZX90')])"
+    first = (
+        "TwoQubit(step_id='first', target_planner='identity', tasks=[TaskCall(name='CreateZX90')])"
+    )
     qubex = ', backend="qubex"'
 
-    reused = _plan(_with_scheduler("targets_from='first',", rabi, first, context=qubex))
-    planned = _plan(_with_scheduler("", "GenerateCRSchedule()", rabi, context=qubex))
+    reused = _plan(_with_planner("targets_from='first',", rabi, first, context=qubex))
+    planned = _plan(_with_planner("", "GenerateCRSchedule()", rabi, context=qubex))
 
     assert [step.boundary for step in reused.runs[0].steps] == [None] * 3
     assert "Runs the pairs of step first again" in reused.runs[0].steps[-1].summary
@@ -858,10 +861,21 @@ def test_pairs_known_beforehand_wait_for_no_default_planner() -> None:
 def test_a_planner_has_nothing_to_wait_for_where_the_run_is_split_already(
     before: tuple[str, ...],
 ) -> None:
-    plan = _plan(_with_scheduler('scheduler="qubex-cr",', *before))
+    plan = _plan(_with_planner('target_planner="qubex-cr",', *before))
 
     assert plan.status == "resolved", plan.reason
     assert [step.boundary for step in plan.runs[0].steps] == [None] * (len(before) + 1)
+
+
+def _one_step_plan(step: str, context: str = "") -> Any:
+    return _plan(
+        _source(
+            f"""
+session = CalibrationSession.from_context(resolve_calib_context(username, chip_id{context}))
+session.run(MuxTargets([0]), steps=[{step}])
+"""
+        )
+    )
 
 
 def _one_step(fields: str) -> ExecutionPlanStep:
@@ -898,11 +912,11 @@ session.run(MuxTargets([0]), steps=[
         ('OneQubit scheduling_policy="wavefront"', "wavefront", None, "each qubit starts"),
         ('OneQubit scheduling_policy="lab"', "lab", "policy", "The lab scheduling policy decides"),
         ("BringUp ", "wavefront", None, "each qubit starts as soon as"),
-        ('TwoQubit scheduler="identity"', "wavefront", None, "without waiting for the others"),
-        ('TwoQubit scheduler="identity", scheduling_policy="serial"', "serial", "policy",
+        ('TwoQubit target_planner="identity"', "wavefront", None, "without waiting for the others"),
+        ('TwoQubit target_planner="identity", scheduling_policy="serial"', "serial", "policy",
          "One call at a time"),
         # The planner needs every earlier result, whatever the policy.
-        ('TwoQubit scheduler="qubex-cr", scheduling_policy="serial"', "serial", "planning",
+        ('TwoQubit target_planner="qubex-cr", scheduling_policy="serial"', "serial", "planning",
          "One call at a time"),
         ('OneQubit execution_mode="parallel_batch"', None, None, "one worker process per chunk"),
         ("FilterByStatus ", None, None, "up to the next boundary"),
@@ -936,7 +950,15 @@ def test_a_step_names_the_policy_that_orders_it(
             for mode in ("parallel_batch", "simultaneous_spectroscopy")
         ),
         ('OneQubit batch=True, scheduling_policy="serial"', "one by one"),
-        ('OneQubit rounds=[["0"]], scheduler="identity"', "the rounds already fix"),
+        ('OneQubit rounds=[["0"]], target_planner="identity"', "the rounds already fix"),
+        # The former name of target_planner.
+        ('OneQubit scheduler="identity"', "scheduler: Extra inputs are not permitted"),
+        # A name the step does not have is refused whatever its value is.
+        ('TwoQubit scheduler="qubex" + "-cr"', "scheduler: Extra inputs are not permitted"),
+        ('TwoQubit scheduler=f"{chip_id}"', "scheduler: Extra inputs are not permitted"),
+        ('BringUp scheduler=chip_id', "scheduler: Extra inputs are not permitted"),
+        ('OneQubit scheduler_options={"inverse": chip_id == "qubex-cr"}',
+         "scheduler_options: Extra inputs are not permitted"),
         ('OneQubit rounds=[["0", "8"]], max_parallel_ops=1', "would split the rounds"),
         ("OneQubit max_parallel_ops=0", "max_parallel_ops 0: Input should be greater than"),
         ("TwoQubit max_parallel_ops=101", "max_parallel_ops 101: Input should be less than"),
@@ -963,6 +985,31 @@ session.run(MuxTargets([0]), steps=[{step_type}(tasks=[TaskCall(name="CheckT1")]
     assert step.summary == "Cannot run with these settings."
 
 
+def test_a_step_without_targets_refuses_a_setting_it_does_not_have() -> None:
+    step = _one_step_plan('GenerateCRSchedule(scheduler=f"{chip_id}")').runs[0].steps[-1]
+
+    assert [issue.message for issue in step.issues] == ["scheduler: Extra inputs are not permitted"]
+
+
+@pytest.mark.parametrize(
+    ("backend", "known"), [("chip_id", False), ("'qubex'", True), ("'nowhere'", True)]
+)
+def test_a_qubit_step_says_when_its_default_planner_is_not_known(
+    backend: str, *, known: bool
+) -> None:
+    for step_type in ("OneQubit", "BringUp"):
+        step = (
+            _one_step_plan(
+                f"{step_type}(tasks=[TaskCall(name='CheckT1')])", context=f", backend={backend}"
+            )
+            .runs[0]
+            .steps[-1]
+        )
+
+        assert ("not known before the run" in step.summary) is not known
+        assert "each qubit starts as soon as" in step.summary
+
+
 def test_an_explicit_null_cap_leaves_manual_pairs_runnable() -> None:
     step = _one_step(
         'TwoQubit rounds=[[("0", "1")]], max_parallel_ops=None, '
@@ -976,12 +1023,12 @@ def test_an_explicit_null_cap_leaves_manual_pairs_runnable() -> None:
 @pytest.mark.parametrize("step_type", ["OneQubit", "BringUp"])
 def test_the_planner_a_one_qubit_step_names_is_shown(step_type: str) -> None:
     step = _one_step(
-        f'{step_type} scheduler="qubex-local-slot", scheduler_options={{"strict_rounds": True}}, '
+        f'{step_type} target_planner="qubex-local-slot", target_planner_options={{"strict_rounds": True}}, '
         'scheduling_policy="round", tasks=[TaskCall(name="CheckT1")]'
     )
 
     # It picks no pairs, so nothing waits for its plan.
-    assert (step.scheduler, step.boundary) == ("qubex-local-slot", "policy")
+    assert (step.target_planner, step.boundary) == ("qubex-local-slot", "policy")
     assert "the qubex-local-slot planner" in step.summary
 
 
@@ -1054,7 +1101,7 @@ def test_only_rounds_that_run_as_written_count_as_manual(fields: str, *, manual:
 
 
 def test_a_policy_known_only_at_run_time_leaves_the_plan_unresolved() -> None:
-    code = _with_scheduler("scheduling_policy=planner,")
+    code = _with_planner("scheduling_policy=planner,")
 
     plan = _plan(code)
 
@@ -1063,16 +1110,16 @@ def test_a_policy_known_only_at_run_time_leaves_the_plan_unresolved() -> None:
 
 
 @pytest.mark.parametrize(
-    ("scheduler", "reason"),
+    ("planner", "reason"),
     [
-        ("scheduler=planner,", "scheduler of TwoQubit(...) is not a literal value"),
-        ("scheduler=3,", "scheduler of TwoQubit(...) is not a string"),
+        ("target_planner=planner,", "target_planner of TwoQubit(...) is not a literal value"),
+        ("target_planner=3,", "target_planner of TwoQubit(...) is not a string"),
     ],
 )
 def test_a_planner_known_only_at_run_time_leaves_the_plan_unresolved(
-    scheduler: str, reason: str
+    planner: str, reason: str
 ) -> None:
-    plan = _plan(_with_scheduler(scheduler))
+    plan = _plan(_with_planner(planner))
 
     assert plan.status == "unresolved"
     assert reason in (plan.reason or "")

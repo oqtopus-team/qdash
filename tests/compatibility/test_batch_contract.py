@@ -80,10 +80,11 @@ def test_the_v1_scheduler_plugin_types_are_retired(name: str) -> None:
     assert name not in PUBLIC_API_STABILITY
 
 
-def test_a_backend_names_no_retired_scheduler_plugin() -> None:
+def test_a_backend_names_no_retired_planning_hook() -> None:
     assert not hasattr(BaseBackend, "default_one_qubit_scheduler_plugin")
     assert not hasattr(BaseBackend, "default_two_qubit_scheduler_plugin")
-    assert BaseBackend.default_target_planner("one_qubit") is None
+    # The backend's manifest names its default planners.
+    assert not hasattr(BaseBackend, "default_target_planner")
 
 
 def test_a_target_planner_spec_takes_no_kind() -> None:

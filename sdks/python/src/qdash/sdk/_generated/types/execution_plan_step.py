@@ -37,7 +37,7 @@ class ExecutionPlanStep(UniversalBaseModel):
     """
 
     execution_mode: typing.Optional[str] = None
-    scheduler: typing.Optional[str] = pydantic.Field(default=None)
+    target_planner: typing.Optional[str] = pydantic.Field(default=None)
     """
     Target planner the step names; null when it names none, and the backend's default one for the step's targets plans it
     """

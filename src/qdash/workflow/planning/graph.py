@@ -47,7 +47,7 @@ A step's targets may come from a :class:`~qdash.plugin_sdk.TargetPlanner`: its p
 and group what the policy proposes. :func:`run_target_planner` checks a plan against its request
 first, so a planner can select only targets the request offers. Given a
 :class:`PlanningContext`, :func:`lower_calibration_spec` asks each scheduled step's planner
-(the step's ``scheduler``, else the backend's default, else ``identity``); a two-qubit step
+(the step's ``target_planner``, else the backend's default, else ``identity``); a two-qubit step
 with ``targets_from`` runs an earlier step's plan again, less what a filter dropped since.
 :func:`preview_spec_target_plans` makes the same plans without lowering anything, and
 :func:`target_plan_summary` writes one as JSON.
@@ -729,16 +729,18 @@ def resolve_step_planner(
     barrier's pairs, is resolved here.
 
     Raises:
-        TargetPlannerRegistrationError: The planner does not plan steps of ``kind``.
+        TargetPlannerRegistrationError: The planner has another name, or does not plan steps of
+            ``kind``.
     """
     from qdash.workflow.planning.registry import (
         TargetPlannerRegistrationError,
         resolve_target_planner,
+        validate_target_planner,
     )
 
-    planner = planners.get(name) if planners is not None and name is not None else None
-    if planner is None:
+    if planners is None or name is None or name not in planners:
         return resolve_target_planner(kind, name, backend=backend)
+    planner = validate_target_planner(name, planners[name])
     if kind not in planner.supported_kinds:
         msg = f"Target planner {name!r} does not plan {kind!r} steps"
         raise TargetPlannerRegistrationError(msg)
@@ -752,7 +754,7 @@ def _planner(
     ``identity``."""
     return resolve_step_planner(
         _PLAN_KINDS[step.type],
-        step.scheduler,
+        step.target_planner,
         planners=planning.planners,
         backend=planning.backend,
     )
@@ -803,7 +805,7 @@ def plan_spec_targets(
     """The target plan of every step the scheduler plans, by step key, in step order.
 
     A step's request offers the targets ``step_targets`` gives it (none: the planner picks
-    among the candidate qubits) and its ``scheduler_options``; a given target on a qubit no
+    among the candidate qubits) and its ``target_planner_options``; a given target on a qubit no
     longer a candidate is left out with why, and a step left with none of its given targets
     runs none. With no candidate qubit left at all, no step runs any target: each one the
     step was given, or the topology offers it, is left out with why. A two-qubit step with
@@ -875,7 +877,7 @@ def plan_spec_targets(
             qid_to_mux=planning.qid_to_mux,
             calibration_state=state,
             backend_capabilities=planning.backend_capabilities,
-            options=step.scheduler_options or {},
+            options=step.target_planner_options or {},
         )
         plan = run_target_planner(_planner(step, planning), request)
         plans[node.key] = _with_excluded(plan, dropped) if dropped else plan
@@ -914,7 +916,7 @@ def run_step_targets(
             and planning.candidate_qids is not None
             and resolve_step_planner(
                 "two_qubit",
-                step.scheduler,
+                step.target_planner,
                 planners=planning.planners,
                 backend=planning.backend,
             ).name
@@ -1102,7 +1104,7 @@ def _plans_after_earlier_steps(
         return False
     if step.execution_mode == "manual" or step.targets_from is not None:
         return False
-    if cr_scheduled and step.scheduler is None:
+    if cr_scheduled and step.target_planner is None:
         return False
     return _planner(step, planning).name != "identity"
 
@@ -1130,7 +1132,7 @@ def lower_calibration_spec(
 
     With ``planning``, every scheduled step runs the targets its planner selects (see
     :func:`plan_spec_targets`); ``plans`` are plans already made for this context, by step
-    key, used as they are. Without it, a step that names a ``scheduler`` or reuses
+    key, used as they are. Without it, a step that names a ``target_planner`` or reuses
     ``targets_from`` is refused: it has nothing to plan with. Manual rounds are never
     planned, so with candidate qubits in ``planning`` a step's rounds may name only
     candidates; the steps of ``ran`` (a run's, already run) are not checked again. With
@@ -1165,12 +1167,12 @@ def lower_calibration_spec(
         if node.kind != "calibration" or _barrier_reason(node) is not None:
             continue
         needs_planning = isinstance(step, BringUpStep | OneQubitStep | TwoQubitStep) and (
-            step.scheduler is not None
+            step.target_planner is not None
             or (isinstance(step, TwoQubitStep) and step.targets_from is not None)
         )
         if planning is None and needs_planning:
             raise ValueError(
-                f"step {node.key!r} names a scheduler or targets_from, which needs a "
+                f"step {node.key!r} names a target_planner or targets_from, which needs a "
                 "planning context to lower"
             )
         execution = _step_execution(step, planned.get(node.key))

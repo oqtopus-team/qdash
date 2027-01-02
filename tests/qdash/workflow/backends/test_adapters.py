@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 import pytest
 from typing_extensions import override
 
+from qdash.common.plugins import manifests
 from qdash.plugin_sdk import (
     BackendCapability,
     BackendManifest,
@@ -19,7 +20,6 @@ from qdash.plugin_sdk import (
     PluginSpec,
     SharedResourceCapability,
 )
-from qdash.workflow.backends import adapters
 from qdash.workflow.backends.adapters import (
     ExecutionConfigView,
     backend_shared_resource,
@@ -93,7 +93,7 @@ def _publish(monkeypatch: pytest.MonkeyPatch, manifest: BackendManifest) -> None
         sdk_api_version="1.0.0",
         backends=(backend,),
     )
-    monkeypatch.setattr(adapters, "iter_backend_specs", lambda: ((spec, backend),))
+    monkeypatch.setattr(manifests, "iter_backend_specs", lambda: ((spec, backend),))
 
 
 def test_view_holds_only_the_protocol_fields() -> None:
@@ -169,7 +169,7 @@ def test_missing_capability_resolves_to_none(monkeypatch: pytest.MonkeyPatch) ->
 def test_backend_without_a_published_manifest_resolves_to_none(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(adapters, "iter_backend_specs", tuple)
+    monkeypatch.setattr(manifests, "iter_backend_specs", tuple)
 
     assert resolve_backend_capability(LabBackend({}), PulseLibrary) is None
 
@@ -191,7 +191,7 @@ class LeasingLabBackend(LabBackend):
 
 
 def test_shared_resource_declared_on_the_instance(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(adapters, "iter_backend_specs", tuple)
+    monkeypatch.setattr(manifests, "iter_backend_specs", tuple)
 
     lease = backend_shared_resource(LeasingLabBackend({}))
 

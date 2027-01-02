@@ -99,7 +99,7 @@ describe("WorkflowExecutionHelpDialog", () => {
       "href",
       `${DOCS}user-guide/creating-workflows.html#schedule-two-qubit-calibration`,
     );
-    expect(screen.getByRole("link", { name: /CR gate scheduler/ })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: /CR target planning/ })).toHaveAttribute(
       "href",
       `${DOCS}developer-guide/architecture/cr-scheduler.html#conflict-graph-and-groups`,
     );

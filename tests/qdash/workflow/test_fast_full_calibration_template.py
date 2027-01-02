@@ -61,8 +61,8 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
     assert metric_filter.metric == "x90_gate_fidelity"
     assert steps[6].step_id == "two_qubit_calibration"
     two_qubit = result["definitions"][6]
-    assert two_qubit.scheduler == "qubex-cr"
-    assert two_qubit.scheduler_options == {"inverse": False}
+    assert two_qubit.target_planner == "qubex-cr"
+    assert two_qubit.target_planner_options == {"inverse": False}
     assert two_qubit.max_parallel_ops == 10
 
     one_qubit_check = steps[1]

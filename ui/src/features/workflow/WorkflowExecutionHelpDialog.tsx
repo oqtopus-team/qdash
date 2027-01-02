@@ -232,7 +232,7 @@ function TwoQubitHelp() {
             path: "user-guide/manual-execution-rounds.html#write-two-qubit-rounds",
           },
           {
-            label: "CR gate scheduler: conflict graph and groups",
+            label: "CR target planning: conflict graph and groups",
             path: "developer-guide/architecture/cr-scheduler.html#conflict-graph-and-groups",
           },
         ]}

@@ -56,6 +56,7 @@ from qdash.common.plugins import (
     iter_task_specs,
     plugin_origin,
 )
+from qdash.common.plugins.manifests import get_backend_manifest
 from qdash.common.plugins.task_sources import TaskSource, TaskSourceKind, order_task_sources
 from qdash.plugin_sdk.module_state import is_within, module_state_restored_on_error
 from qdash.plugin_sdk.task_discovery import find_module_tasks, import_task_submodules
@@ -354,10 +355,7 @@ def _report_custom_tasks(
 
 def _lender_of(backend: str) -> str | None:
     """The backend whose tasks ``backend``'s manifest says it inherits, or ``None``."""
-    for _spec, backend_spec in iter_backend_specs():
-        if backend_spec.name == backend and backend_spec.manifest is not None:
-            return backend_spec.manifest.inherits_tasks_from
-    return None
+    return get_backend_manifest(backend).inherits_tasks_from
 
 
 def _report_missing_tasks(backend: str, lender: str | None) -> None:

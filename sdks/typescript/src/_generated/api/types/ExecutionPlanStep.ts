@@ -16,7 +16,7 @@ export interface ExecutionPlanStep {
     scope: QDashApi.ExecutionPlanStepScope;
     execution_mode?: (string | null) | undefined;
     /** Target planner the step names; null when it names none, and the backend's default one for the step's targets plans it */
-    scheduler?: (string | null) | undefined;
+    target_planner?: (string | null) | undefined;
     /** Policy that orders the step's ready work on the scheduler: the one the step names, else wavefront. Null for a step the scheduler does not run */
     scheduling_policy?: (string | null) | undefined;
     /** Why every target waits before this step: planning when its planner picks the pairs from every earlier result, policy when its scheduling policy differs from the one of the steps before it. A TwoQubit step that names no planner waits as the backend's default one does; while that planner is not known before the run, summary says so and planning is not reported */

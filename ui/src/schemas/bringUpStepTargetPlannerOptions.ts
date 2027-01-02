@@ -5,9 +5,9 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
-import type { TwoQubitStepSchedulerOptionsAnyOf } from './twoQubitStepSchedulerOptionsAnyOf';
+import type { BringUpStepTargetPlannerOptionsAnyOf } from './bringUpStepTargetPlannerOptionsAnyOf';
 
 /**
  * Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
  */
-export type TwoQubitStepSchedulerOptions = TwoQubitStepSchedulerOptionsAnyOf | null;
+export type BringUpStepTargetPlannerOptions = BringUpStepTargetPlannerOptionsAnyOf | null;

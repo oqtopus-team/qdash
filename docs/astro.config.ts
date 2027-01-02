@@ -378,7 +378,7 @@ const nimbusConfig = defineNimbusConfig({
                 label: "Ordering Strategies",
                 link: "/developer-guide/architecture/one-qubit-ordering-strategies/",
               },
-              { label: "CR Scheduler", link: "/developer-guide/architecture/cr-scheduler/" },
+              { label: "CR Target Planning", link: "/developer-guide/architecture/cr-scheduler/" },
               { label: "Square Lattice", link: "/developer-guide/architecture/square-lattice-topology/" },
               { label: "Dashboards", link: "/developer-guide/architecture/dashboards/" },
               { label: "Metric Scripts", link: "/developer-guide/architecture/metric-scripts/" },

@@ -11,6 +11,7 @@ from pydantic import ValidationError
 from qdash.datamodel import sweep
 from qdash.datamodel.calibration_spec import (
     REMOVED_STEP_TYPES,
+    SPEC_FIELD_CHANGES,
     SPEC_V3_CHANGES,
     SPEC_V4_CHANGES,
     STEP_CATALOG,
@@ -24,6 +25,7 @@ from qdash.datamodel.calibration_spec import (
     calibration_spec_warnings,
     check_spec_version,
     legacy_spec_problems,
+    spec_changes,
     step_calls,
     step_id,
     step_tasks,
@@ -691,6 +693,29 @@ def test_every_removed_step_type_is_rejected_with_its_replacement(
     assert f"step type {step['type']!r} was removed in spec_version 3" in message
     assert f"with {replacement!r}" in message
     with pytest.raises(ValidationError, match=f"step type '{step['type']}' was removed"):
+        CalibrationSpec.model_validate(raw)
+
+
+@pytest.mark.parametrize("step_type", ["BringUp", "OneQubit", "TwoQubit"])
+def test_a_renamed_step_field_is_rejected_with_its_current_name(step_type: str) -> None:
+    step = {
+        "type": step_type,
+        "step_id": "renamed",
+        "tasks": [{"name": "CheckT1"}],
+        "scheduler": "qubex-cr",
+        "scheduler_options": {"inverse": True},
+    }
+    raw = spec(steps=[one_qubit(), step])
+
+    assert legacy_spec_problems(raw) == [
+        ("steps[1].scheduler", "scheduler was renamed; use target_planner"),
+        ("steps[1].scheduler_options", "scheduler_options was renamed; use target_planner_options"),
+    ]
+    # Only the rename, not the changes of a version the spec already states.
+    assert spec_changes(raw) == SPEC_FIELD_CHANGES
+    with pytest.raises(UnsupportedCalibrationSpecError, match="use target_planner_options"):
+        check_spec_version(raw)
+    with pytest.raises(ValidationError, match="scheduler was renamed; use target_planner"):
         CalibrationSpec.model_validate(raw)
 
 

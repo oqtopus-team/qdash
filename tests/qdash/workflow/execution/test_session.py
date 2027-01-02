@@ -2931,7 +2931,7 @@ def slot_planned_step(batch: bool | None, task: str = "CheckAmplitude") -> Calib
     step: dict[str, Any] = {
         "type": "OneQubit",
         "step_id": "amp",
-        "scheduler": "qubex-local-slot",
+        "target_planner": "qubex-local-slot",
         "tasks": [{"name": task}],
         **({"batch": batch} if batch is not None else {}),
     }

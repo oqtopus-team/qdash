@@ -249,8 +249,8 @@ def full_calibration(
         TwoQubit(
             step_id="two_qubit_calibration",
             tasks=FULL_2Q_TASKS,
-            scheduler="qubex-cr",
-            scheduler_options={"inverse": inverse},
+            target_planner="qubex-cr",
+            target_planner_options={"inverse": inverse},
             max_parallel_ops=max_parallel_ops,
         ),
     ]

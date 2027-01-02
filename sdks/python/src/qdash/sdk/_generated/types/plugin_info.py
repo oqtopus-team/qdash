@@ -54,7 +54,7 @@ class PluginInfo(UniversalBaseModel):
     Backends it adds calibration tasks to
     """
 
-    schedulers: typing.List[str] = pydantic.Field()
+    target_planners: typing.List[str] = pydantic.Field()
     """
     Target planners, which choose a step's targets
     """

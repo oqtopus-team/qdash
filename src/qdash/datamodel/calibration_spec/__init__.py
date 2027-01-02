@@ -70,6 +70,7 @@ from qdash.datamodel.calibration_spec.graph import (
 from qdash.datamodel.calibration_spec.legacy import (
     FORMER_ONE_QUBIT_METRICS,
     REMOVED_STEP_TYPES,
+    SPEC_FIELD_CHANGES,
     SPEC_V3_CHANGES,
     SPEC_V4_CHANGES,
     UnsupportedCalibrationSpecError,
@@ -110,6 +111,7 @@ __all__ = [
     "HARDWARE_BATCH_MODES",
     "INITIAL_CONTEXT_KEYS",
     "REMOVED_STEP_TYPES",
+    "SPEC_FIELD_CHANGES",
     "SPEC_V3_CHANGES",
     "SPEC_V4_CHANGES",
     "SPEC_VERSION",
