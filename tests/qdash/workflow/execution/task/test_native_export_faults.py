@@ -21,7 +21,7 @@ from qdash.datamodel.task import (
     QubitTaskModel,
     TaskStatusModel,
 )
-from qdash.plugin_sdk import ParameterExportCapability, ParameterModel
+from qdash.plugin_sdk import ParameterExportCapability, ParameterModel, ParamsApplyRecord
 from qdash.repository.calibration_state import CalibrationWriteOptions, CalibrationWriteResult
 from qdash.repository.inmemory import InMemoryTaskResultHistoryRepository
 from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
@@ -1887,8 +1887,10 @@ class _SignedUpdater(VerifiedUpdater):
         return {self._url(name) for name in output_parameters}
 
     @override
-    def update(self, qid: str, output_parameters: dict[str, Any]) -> set[str]:
-        super().update(qid, output_parameters)
+    def apply(
+        self, qid: str, output_parameters: dict[str, Any], record: ParamsApplyRecord
+    ) -> set[str]:
+        super().apply(qid, output_parameters, record)
         return self.target_files(output_parameters)
 
     @override
@@ -1930,7 +1932,7 @@ def _raise_broken(*_args: object) -> set[str]:
     raise _BrokenError
 
 
-@pytest.mark.parametrize("method", ["target_files", "update", "verify"])
+@pytest.mark.parametrize("method", ["target_files", "apply", "verify"])
 @pytest.mark.parametrize(
     "response",
     [

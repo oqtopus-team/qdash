@@ -96,6 +96,15 @@ class ParameterVersionRepoProtocol(Protocol):
 
 
 @runtime_checkable
+class WithdrawsVersions(Protocol):
+    """A parameter version repository that can also undo a version it recorded."""
+
+    def withdraw_version(self, *, project_id: str, entity_id: str) -> None:
+        """End a version that is still current, and make the one it superseded current."""
+        ...
+
+
+@runtime_checkable
 class ProvenanceRelationRepoProtocol(Protocol):
     """Protocol for provenance relation repository."""
 
@@ -255,6 +264,36 @@ class ProvenanceRecorder:
         except Exception:
             # Log error but don't fail the task
             logger.exception("Failed to record provenance for task %s", task.name)
+
+    def withdraw_parameter(
+        self, *, project_id: str, parameter_name: str, qid: str, execution_id: str, task_id: str
+    ) -> None:
+        """Withdraw the version a task recorded for a value since removed from the database.
+
+        The version stays in the history but is no longer current; the one it superseded is
+        again. Best effort, as recording is: a failure is only logged.
+        """
+        repo = self.parameter_version_repo
+        if not isinstance(repo, WithdrawsVersions):
+            return
+        try:
+            repo.withdraw_version(
+                project_id=project_id,
+                entity_id=parameter_version_entity_id(
+                    parameter_name=parameter_name,
+                    qid=qid,
+                    execution_id=execution_id,
+                    task_id=task_id,
+                ),
+            )
+        except Exception:
+            logger.warning(
+                "Provenance still shows the withdrawn %s of %s (task %s) as current",
+                parameter_name,
+                qid,
+                task_id,
+                exc_info=True,
+            )
 
     def _record_activity(
         self,

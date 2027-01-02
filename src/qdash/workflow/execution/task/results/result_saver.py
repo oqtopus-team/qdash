@@ -62,7 +62,7 @@ if TYPE_CHECKING:
     from datetime import timedelta
 
     from qdash.datamodel.task import BaseTaskResultModel, NativeExportParameterOutcome
-    from qdash.plugin_sdk import BaseBackend
+    from qdash.plugin_sdk import BaseBackend, ParamsApplyRecord
     from qdash.repository.calibration_state import (
         CalibrationStateStore,
         CalibrationTargetType,
@@ -207,12 +207,14 @@ class ResultSaver:
         backend: BaseBackend,
         *,
         on_write: Callable[[CalibrationWriteResult], None] | None = None,
+        on_export: Callable[[ParamsApplyRecord], None] | None = None,
     ) -> CalibrationWriteResult | None:
         """Persist one accepted qid's outputs to the note, database and backend params.
 
         ``on_write`` receives the calibration database write as soon as it is made, before
         the export and backend parameter steps, so a caller learns of it even when one of
-        those fails afterwards.
+        those fails afterwards. ``on_export`` likewise receives what undoes the backend
+        parameter files the export changed, if it changed any and the backend can undo it.
 
         Only an accepted result is saved here; a rejected one goes to
         :meth:`record_rejected_note`. A task the backend does not accept saves nothing.
@@ -264,6 +266,7 @@ class ResultSaver:
                 task_model,
                 record,
                 plan.persisted_parameters,
+                on_export=on_export,
             )
         return written
 
@@ -442,6 +445,8 @@ class ResultSaver:
         task_model: BaseTaskResultModel,
         pending: NativeExportRecord,
         parameters: dict[str, Any],
+        *,
+        on_export: Callable[[ParamsApplyRecord], None] | None = None,
     ) -> None:
         """Export one qid's published outputs to the backend and record how it went.
 
@@ -486,6 +491,8 @@ class ResultSaver:
             )
         else:
             result = failed_export(HANDED_OVER if first.resync_requested else CHECKPOINT_FAILED)
+        if on_export is not None and result.apply_record is not None:
+            on_export(result.apply_record)
         if result.error is not None:
             logger.warning("Failed to update backend params for qid=%s: %s", qid, result.error)
             self._warn_export_failure(task_model, task.get_name(), backend.name, result.error)

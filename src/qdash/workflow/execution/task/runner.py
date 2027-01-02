@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task import NativeExportRecord
-    from qdash.plugin_sdk import BaseBackend
+    from qdash.plugin_sdk import BaseBackend, ParamsApplyRecord
     from qdash.repository.calibration_state import CalibrationStateStore, CalibrationWriteResult
     from qdash.workflow.execution.record.record import ExecutionRecord
 
@@ -568,11 +568,15 @@ class TaskRunner:
         execution_record: "ExecutionRecord | None",
         *,
         on_write: "Callable[[CalibrationWriteResult], None] | None" = None,
+        on_export: "Callable[[ParamsApplyRecord], None] | None" = None,
     ) -> None:
         """Save one accepted qid's result through the result saver (production only);
-        ``on_write`` receives its calibration database write as soon as it is made."""
+        ``on_write`` receives its calibration database write as soon as it is made, and
+        ``on_export`` what undoes its backend parameter files."""
         if execution_record is not None:
-            self._result_saver.save(task, execution_record, qid, backend, on_write=on_write)
+            self._result_saver.save(
+                task, execution_record, qid, backend, on_write=on_write, on_export=on_export
+            )
 
     def _checkpoint_native_export(
         self,

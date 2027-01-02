@@ -72,7 +72,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping
 
     from qdash.datamodel.task import CalibDataModel
-    from qdash.plugin_sdk import BaseBackend, BaseTask, TaskResultProvider
+    from qdash.plugin_sdk import BaseBackend, BaseTask, ParamsApplyRecord, TaskResultProvider
     from qdash.repository.calibration_state import (
         CalibrationWriteResult,
         RevisionedCalibrationStateStore,
@@ -207,8 +207,9 @@ class DaskBatchRequest:
 
 @dataclass(frozen=True)
 class DaskOpOutcome:
-    """One target's V1 result: whether it succeeded, what its write stored, and the output
-    parameters V1 recorded on its task result."""
+    """One target's V1 result: whether it succeeded, what its write stored, what undoes the
+    backend parameter files its export changed, and the output parameters V1 recorded on its
+    task result."""
 
     site: str
     success: bool
@@ -216,6 +217,7 @@ class DaskOpOutcome:
     task_id: str = ""
     published: bool = False
     calibration_write: CalibrationWriteResult | None = None
+    native_export_undo: ParamsApplyRecord | None = None
     output_parameters: Mapping[str, Any] = field(default_factory=dict)
 
 
@@ -618,6 +620,7 @@ def _measure(
                 task_id=result.task_id or outputs.get(site, ("", {}))[0],
                 published=result.published,
                 calibration_write=result.calibration_write,
+                native_export_undo=result.native_export_undo,
                 output_parameters=outputs.get(site, ("", {}))[1],
             )
             for site, result in results.items()

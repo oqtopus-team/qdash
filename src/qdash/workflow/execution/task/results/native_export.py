@@ -38,7 +38,7 @@ from qdash.datamodel.task import (
     NativeExportRecord,
     NativeExportStatus,
 )
-from qdash.plugin_sdk import VerifiedParamsUpdater
+from qdash.plugin_sdk import ParamsApplyRecord, VerifiedParamsUpdater
 from qdash.repository.calibration_state.types import stored_values_equal
 
 if TYPE_CHECKING:
@@ -127,7 +127,9 @@ class NativeExportResult:
     """What one export did.
 
     ``wrote`` says whether the exporter's ``update`` was called, even if it raised. File
-    identifiers are redacted.
+    identifiers are redacted. ``apply_record`` is what a :class:`VerifiedParamsUpdater` needs to
+    undo its writes (see :func:`undo_export`), also those of an ``apply`` that raised part way;
+    None when it changed nothing or cannot undo.
     """
 
     status: NativeExportStatus
@@ -136,6 +138,7 @@ class NativeExportResult:
     unmapped: frozenset[str] = field(default_factory=frozenset)
     error: str | None = None
     wrote: bool = False
+    apply_record: ParamsApplyRecord | None = None
 
 
 NOT_EXPORTED: Final = NativeExportResult(status=NativeExportStatus.NOT_APPLICABLE)
@@ -634,7 +637,28 @@ def _merged(
         changed_files=earlier.changed_files | latest.changed_files,
         unmapped=earlier.unmapped | latest.unmapped,
         wrote=True,
+        apply_record=_merged_record(earlier.apply_record, latest.apply_record),
     )
+
+
+def _merged_record(
+    earlier: ParamsApplyRecord | None, latest: ParamsApplyRecord | None
+) -> ParamsApplyRecord | None:
+    """One record undoing both applies: what was there before the first, over what the last
+    wrote."""
+    if earlier is None or latest is None:
+        return latest if earlier is None else earlier
+    files = dict(earlier.files)
+    for name, undo in latest.files.items():
+        first = files.get(name)
+        if first is None:
+            files[name] = undo
+            continue
+        fields = dict(first.fields)
+        for key, change in undo.fields.items():
+            fields[key] = replace(fields[key], written=change.written) if key in fields else change
+        files[name] = replace(first, added_unit=first.added_unit or undo.added_unit, fields=fields)
+    return ParamsApplyRecord(files)
 
 
 def _unconfirmed(
@@ -660,6 +684,88 @@ def _unconfirmed(
             for outcome in result.outcomes
         ),
     )
+
+
+def undo_export(
+    updater: ParamsUpdater | None,
+    record: ParamsApplyRecord,
+    removed: Mapping[str, Any],
+    kept: Mapping[str, Any],
+) -> tuple[frozenset[str], str | None]:
+    """Undo what an export wrote for the ``removed`` parameters.
+
+    Only their files are rolled back, and none that also holds one of the ``kept`` parameters,
+    since an exporter names its fields as it likes. In those files the exporter restores the
+    fields that still hold what the export wrote, so a later writer's value stays.
+
+    Returns the files it changed, in which another target can share a field (see
+    :func:`restore_stored`), and what it left in place. Never raises an ``Exception``.
+    """
+    if not isinstance(updater, VerifiedParamsUpdater):
+        return frozenset(), "the backend has no exporter that can undo a write"
+    try:
+        targets = _file_names(updater.target_files(dict(removed)))
+        shared = _file_names(updater.target_files(dict(kept))) if kept else frozenset[str]()
+    except Exception as error:
+        return frozenset(), error_diagnostic(error)
+    changed: set[str] = set()
+    left: list[str] = []
+    for name, undo in sorted(record.files.items()):
+        if name not in targets:
+            if name not in shared:
+                left.append(f"{name}: none of the exported parameters maps to this file any more")
+            continue
+        if name in shared:
+            left.append(f"{name}: also holds parameters that were not removed")
+            continue
+        try:
+            # One file at a time: an exporter names what it restored as it likes, so only this
+            # tells a restored file from one a later writer changed.
+            result = updater.rollback(ParamsApplyRecord({name: undo}))
+        except Exception as error:
+            left.append(f"{name}: {error_diagnostic(error)}")
+            continue
+        if result.restored or result.removed_files:
+            changed.add(name)
+        left += result.conflicts
+    return frozenset(changed), _joined(left)
+
+
+def _joined(messages: Sequence[str]) -> str | None:
+    return safe_text("; ".join(messages)) if messages else None
+
+
+def restore_stored(
+    updater: ParamsUpdater | None,
+    files: frozenset[str],
+    qid: str,
+    names: Sequence[str],
+    read: ReadStored,
+) -> str | None:
+    """Make ``files`` hold what the database stores for ``names`` of ``qid`` again.
+
+    Undoing another target's export takes a field both share, such as a MUX setting, back to
+    before either was exported. Parameters the files still hold are not written. Returns which
+    values could not be confirmed and why, if any. Never raises an ``Exception``.
+    """
+    everything = f"{', '.join(names)} of {qid}"
+    if not isinstance(updater, VerifiedParamsUpdater):
+        return f"{everything}: the backend has no exporter that can verify a write"
+    try:
+        affected = {
+            name: item
+            for name, item in read(names).items()
+            if files & _file_names(updater.target_files({name: item}))
+        }
+    except Exception as error:
+        return f"{everything}: {error_diagnostic(error)}"
+    if not affected:
+        return None
+    result, _ = export_current(updater, qid, affected, read=read)
+    if result.error is None:
+        return None
+    unsettled = [item.parameter_name for item in result.outcomes if item.status not in SETTLED]
+    return f"{', '.join(unsettled or affected)} of {qid}: {result.error}"
 
 
 def _has_value(parameter: object) -> bool:
@@ -736,6 +842,7 @@ def _export_verified(
     verified: frozenset[str] = frozenset()
     error_text: str | None = None
     raised = False
+    record = ParamsApplyRecord()
     # Leaving out what the backend already holds keeps the window for a race small.
     unheld = {
         name: parameter
@@ -747,7 +854,7 @@ def _export_verified(
         if refusal is not None:
             return failed_export(refusal)
         try:
-            changed = _file_names(updater.update(qid, unheld))
+            changed = _file_names(updater.apply(qid, unheld, record))
             verified = _file_names(updater.verify(qid, mapped))
         except Exception as error:
             raised = True
@@ -792,6 +899,7 @@ def _export_verified(
         unmapped=unmapped,
         error=error_text,
         wrote=bool(unheld),
+        apply_record=record if record.files else None,
     )
 
 

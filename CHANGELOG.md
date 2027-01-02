@@ -97,8 +97,13 @@ untouched.
 - **A result measured with an invalidated input fails and is withdrawn**: When an input is invalidated
   while a task measures with it, the task ends as failed, so no filter passes its target and no later
   task reads the result. QDash removes the values the task published from the database, unless a newer
-  value replaced them, so other runs do not use them either. The previous values are not restored:
-  calibrate the removed parameters again.
+  value replaced them, so other runs do not use them either. The database does not get the previous
+  values back: calibrate the removed parameters again. For each removed value, QDash also withdraws
+  its provenance version, so the version before it is current again, and restores the backend
+  parameter files the task changed, when the backend's exporter can undo a write. A setting that
+  another qubit of the same batch also published, such as the capture delay of their MUX, keeps that
+  qubit's value. A file that cannot be restored is named in the task's error. QDash does not undo the backend's calibration note, such
+  as the Qubex note: entries the task saved there stay until the parameter is calibrated again.
 - **Every segment must finish before the next one starts**: `run_segments()` now makes the same check
   as `run_spec()` and stops with an error, instead of starting the next calibration or barrier
   segment, when a segment leaves operations unfinished or a filter undecided.

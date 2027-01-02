@@ -41,7 +41,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
     from contextlib import AbstractContextManager
 
-    from qdash.plugin_sdk import BaseBackend, BaseTask, BatchCapability, TaskResultProvider
+    from qdash.plugin_sdk import (
+        BaseBackend,
+        BaseTask,
+        BatchCapability,
+        ParamsApplyRecord,
+        TaskResultProvider,
+    )
     from qdash.plugin_sdk.backend import TaskResultParameters
     from qdash.plugin_sdk.batch_runner import BatchTargetKind
     from qdash.repository.calibration_state import (
@@ -444,6 +450,9 @@ class OpResult(Protocol):
 
     @property
     def calibration_write(self) -> CalibrationWriteResult | None: ...
+
+    @property
+    def native_export_undo(self) -> ParamsApplyRecord | None: ...
 
 
 @dataclass
