@@ -26,7 +26,14 @@ from qdash.api.services.execution.graph import build_execution_graph
 from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
 from qdash.datamodel.calibration_spec import CalibrationSpec, CalibrationSpecTargets, step_id
-from qdash.plugin_sdk import BatchCapability, OutputParameterSpec, RunResult, TopologyView
+from qdash.datamodel.step_record import NOTE_FILTER_RESULTS
+from qdash.plugin_sdk import (
+    BatchCapability,
+    OutputParameterSpec,
+    RunParameterSpec,
+    RunResult,
+    TopologyView,
+)
 from qdash.repository.calibration_state import (
     CalibrationTarget,
     CalibrationWriteOptions,
@@ -66,7 +73,16 @@ from qdash.workflow.service.spec_runner import (
 from qdash.workflow.service.worker_factory import RuntimeWorkerFactory
 
 from ..context_helpers import grant_all_contexts
-from ..core.fakes import FREQ, CheckAmplitude, CheckFreq, FakeBackend, FakeTask
+from ..core.fakes import (
+    FREQ,
+    CheckAmplitude,
+    CheckFreq,
+    Echo,
+    FakeBackend,
+    FakeTask,
+    RefineFreq,
+    store_unreadable,
+)
 from ..execution.test_session import CHIP, PROJECT, TASKS, USER, History
 from ..planning.test_graph import TimedCR
 from ._spec_runner_fakes import RejectsThree, configuration_mode
@@ -80,7 +96,7 @@ from .test_calib_session import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator, Mapping
+    from collections.abc import Callable, Collection, Iterator, Mapping
 
     from qdash.datamodel.execution import ExecutionModel
     from qdash.datamodel.task import BaseTaskResultModel
@@ -190,6 +206,8 @@ PARITY_TASKS = {
     "CheckAmplitude": CheckAmplitude,
     "AmpRejectsThree": AmpRejectsThree,
     "TriggerFailsThree": TriggerFailsThree,
+    "RefineFreq": RefineFreq,
+    "Echo": Echo,
 }
 
 
@@ -306,6 +324,9 @@ class Lab:
         for coupling in ("0-1", "1-2", "2-3"):
             self.store.seed(CalibrationTarget(PROJECT, CHIP, coupling, "coupling"), {})
 
+    def spoil_amplitude(self, qid: str) -> None:
+        store_unreadable(self.store, CalibrationTarget(PROJECT, CHIP, qid, "qubit"), "amplitude")
+
     def repositories(self) -> RuntimeRepositories:
         return RuntimeRepositories(
             lock_repo=self.lock,
@@ -415,7 +436,7 @@ def lab(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Lab]:
 
 
 PIPELINE: dict[str, Any] = {
-    "spec_version": 3,
+    "spec_version": 4,
     "targets": {"qids": QUBITS},
     "steps": [
         {"type": "ConfigureAll"},
@@ -481,7 +502,12 @@ def test_a_spec_runs_with_v1_executions_results_and_records(lab: Lab) -> None:
     filters = results["filters"]
     assert [type(f) for f in filters] == [FilterResult, FilterResult]
     assert set(results["steps"]) == {"freq", "cr", "zx", "manual"}
-    assert set(results["transforms"]) == {"filter_by_status", "filter_by_qubit_frequency"}
+    assert [(f.input_qids, f.output_qids, f.filter_criteria) for f in filters] == [
+        (QUBITS, ["0", "1", "2"], "freq: status == success"),
+        (["0", "1", "2"], ["1", "2"], f"freq.coarse: {FREQ} >= 5.05"),
+    ]
+    assert [set(f.excluded_reasons) for f in filters] == [{"3"}, {"0"}]
+    assert "transforms" not in results
     freq = results["steps"]["freq"]
     assert isinstance(freq, OneQubitResult)
     assert freq.successful_qids() == ["0", "1", "2"] and freq.failed_qids() == ["3"]
@@ -510,14 +536,16 @@ def test_a_spec_runs_with_v1_executions_results_and_records(lab: Lab) -> None:
     manual = results["steps"]["manual"]
     assert isinstance(manual, OneQubitResult) and manual.successful_qids() == ["1", "2"]
 
-    # One Execution per barrier and per calibration segment, in run order, all completed.
+    # One Execution per barrier and per calibration segment, in run order, all completed: the
+    # filters share the segment they decide in, and ``cr`` is planned on what they kept.
     execution_ids = run.outcome.execution_ids
     assert list(execution_ids) == lab.execution_ids() and run.outcome.run_identity == IDENTITY
     executions = [lab.execution(eid) for eid in execution_ids]
     keys = [e.note["step_key"] for e in executions]
-    assert keys == ["configure_all", "freq", "filter_by_status", "filter_by_qubit_frequency", "cr"]
-    assert [e.status for e in executions] == ["completed"] * 5
-    assert len(set(execution_ids)) == 5
+    assert keys == ["configure_all", "freq", "cr"]
+    assert [e.note["step_kind"] for e in executions] == ["calibration"] * 3
+    assert [e.status for e in executions] == ["completed"] * 3
+    assert len(set(execution_ids)) == 3
     assert [e.name for e in executions] == [f"nightly_{key}" for key in keys]
     digest = plan_digest_of(run.spec)
     for execution in executions:
@@ -526,13 +554,13 @@ def test_a_spec_runs_with_v1_executions_results_and_records(lab: Lab) -> None:
         assert execution.note["flow_run_id"] == "flow-1"
     # One call: its ID on every Execution, and the spec it ran on the first one only.
     assert len({e.note["workflow_call_id"] for e in executions}) == 1
-    assert ["workflow_spec" in e.note for e in executions] == [True, False, False, False, False]
+    assert ["workflow_spec" in e.note for e in executions] == [True, False, False]
     recorded = CalibrationSpec.model_validate(executions[0].note["workflow_spec"])
     assert recorded.steps == run.spec.steps and recorded.targets == run.spec.targets
     segments = {e.note["step_key"]: e for e in executions if NOTE_SEGMENT_KEY in e.note}
     assert segments["freq"].note[NOTE_SEGMENT_KEY] == {
         "segment_id": "segment-1",
-        "step_keys": ["freq"],
+        "step_keys": ["freq", "filter_by_status", "filter_by_qubit_frequency"],
     }
     # The capped two-qubit steps share their segment with the manual step after them.
     assert segments["cr"].note[NOTE_SEGMENT_KEY]["step_keys"] == ["cr", "zx", "manual"]
@@ -548,11 +576,20 @@ def test_a_spec_runs_with_v1_executions_results_and_records(lab: Lab) -> None:
     assert second["cr"]["selected_targets"] == ["1-2"]
     assert second["zx"]["selected_targets"] == ["1-2"]
     assert "manual" not in second
-    transforms = [e for e in executions if e.note["step_kind"] == "transform"]
-    assert [t.note["transform_result"]["output_qids"] for t in transforms] == [
-        ["0", "1", "2"],
-        ["1", "2"],
+    decided = segments["freq"].note[NOTE_FILTER_RESULTS]
+    assert {key: record["eligible_qids"] for key, record in decided.items()} == {
+        "filter_by_status": ["0", "1", "2"],
+        "filter_by_qubit_frequency": ["1", "2"],
+    }
+    assert decided["filter_by_status"]["excluded"] == [
+        {"target": "3", "reason": "freq:fine@3 failed"}
     ]
+    assert decided["filter_by_qubit_frequency"]["excluded"] == [
+        {"target": "0", "reason": f"metric {FREQ} = 5.0 < threshold 5.05"}
+    ]
+    assert NOTE_FILTER_RESULTS not in segments["cr"].note
+    # A filter is no stage of its own.
+    assert set(segments["freq"].note["stage_results"]) == {"freq"}
     # Each step's per-target results are its stage result in its segment's Execution.
     stages = segments["cr"].note["stage_results"]
     assert {"cr", "zx", "manual"} <= set(stages)
@@ -617,7 +654,7 @@ def test_a_run_that_raises_fails_its_open_execution_and_releases_the_reservation
     monkeypatch.setattr(ExecutionSession, "run", broken)
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": QUBITS},
             "steps": [{"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "CheckFreq"}]}],
         }
@@ -647,7 +684,7 @@ def test_a_run_closes_its_executions_as_it_ends_and_releases_the_reservation(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, error: BaseException, status: str, where: str
 ) -> None:
     from qdash.workflow.execution.session import ExecutionSession
-    from qdash.workflow.service.barriers import FilterByStatus
+    from qdash.workflow.service.barriers import GenerateCRSchedule
 
     if where == "segment":
         real_run = ExecutionSession.run
@@ -663,17 +700,17 @@ def test_a_run_closes_its_executions_as_it_ends_and_releases_the_reservation(
         expected = ["completed", "completed", status]
     else:
 
-        def filter_ends(self: Any, *args: Any, **kwargs: Any) -> Any:
+        def schedule_ends(self: Any, *args: Any, **kwargs: Any) -> Any:
             raise error
 
-        monkeypatch.setattr(FilterByStatus, "execute", filter_ends)
+        monkeypatch.setattr(GenerateCRSchedule, "execute", schedule_ends)
         expected = ["completed", status]
     raw = {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"qids": QUBITS},
         "steps": [
             {"type": "OneQubit", "step_id": "first", "tasks": [{"name": "CheckFreq"}]},
-            {"type": "FilterByStatus", "step": "first"},
+            {"type": "ConfigureAll" if where == "segment" else "GenerateCRSchedule"},
             {"type": "OneQubit", "step_id": "last", "tasks": [{"name": "CheckAmplitude"}]},
         ],
     }
@@ -692,7 +729,7 @@ def test_manual_rounds_that_miss_a_target_stop_the_run_before_it_reserves(lab: L
     from qdash.common.manual_rounds import ManualRoundsError
 
     raw = {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"qids": QUBITS},
         "steps": [
             {
@@ -717,7 +754,7 @@ def test_a_cr_schedule_does_not_put_off_the_check_of_manual_rounds(lab: Lab) -> 
     from qdash.common.manual_rounds import ManualRoundsError
 
     raw = {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"qids": QUBITS},
         "steps": [
             {"type": "ConfigureAll"},
@@ -749,14 +786,14 @@ def test_a_cr_schedule_does_not_put_off_the_check_of_manual_rounds(lab: Lab) -> 
     ],
     ids=["status", "metric"],
 )
-def test_manual_rounds_after_a_filter_are_checked_against_what_it_kept(
-    lab: Lab, keep: dict[str, Any]
+@pytest.mark.parametrize("apart", [False, True], ids=["one_segment", "apart"])
+def test_manual_rounds_after_a_filter_run_on_what_it_kept(
+    lab: Lab, keep: dict[str, Any], apart: bool
 ) -> None:
-    """The filter drops qubit 3, so only the run itself can tell that the rounds miss 2."""
-    from qdash.common.manual_rounds import ManualRoundsError
-
+    """The filter drops qubit 3, which only the run itself can tell. In the filter's own
+    segment the rounds leave it out; after a hardware barrier they must name what is left."""
     raw = {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"qids": QUBITS},
         "steps": [
             {
@@ -765,21 +802,25 @@ def test_manual_rounds_after_a_filter_are_checked_against_what_it_kept(
                 "tasks": [{"name": "RejectsThree", "call_id": "CheckFreq"}],
             },
             keep,
+            *([{"type": "ConfigureAll"}] if apart else []),
             {
                 "type": "OneQubit",
                 "step_id": "rounds",
-                "rounds": [["0"], ["1"]],
+                "rounds": [["0", "2"], ["1", "3"]],
                 "tasks": [{"name": "CheckFreq"}],
             },
         ],
     }
-    runtime = lab.runtime()
-
-    with pytest.raises(ManualRoundsError, match="current qubits 2 are in no round"):
-        run_pipeline(lab, raw, runtime=runtime)
-
+    if apart:
+        with pytest.raises(ValueError, match=r"'rounds': its manual rounds run qubits \['3'\]"):
+            run_pipeline(lab, raw)
+        assert len(lab.execution_ids()) == 2
+    else:
+        rounds = run_pipeline(lab, raw).results["steps"]["rounds"]
+        # Qubit 3 did not fail the step: it has no result there.
+        assert rounds.all_qids() == rounds.successful_qids() == ["0", "1", "2"]
+        assert len(lab.execution_ids()) == 1
     assert len(lab.lock.try_lock_calls) == 1
-    assert len(lab.execution_ids()) == 2
     assert lab.lock.locked is False
 
 
@@ -792,7 +833,7 @@ def test_a_configure_all_of_an_unknown_mux_stops_the_run_before_it_reserves(
     configure = {"type": "ConfigureAll", "mux_ids": [0, 9]}
     measure = {"type": "OneQubit", "tasks": [{"name": "CheckFreq"}]}
     steps = [measure, {"type": "FilterByStatus"}, configure] if after_filter else [configure]
-    raw = {"spec_version": 3, "targets": {"qids": QUBITS}, "steps": steps}
+    raw = {"spec_version": 4, "targets": {"qids": QUBITS}, "steps": steps}
     runtime = lab.runtime()
 
     with pytest.raises(MuxMappingError, match=r"MUX IDs \[9\] are not defined"):
@@ -813,7 +854,7 @@ def test_a_listed_qubit_the_chip_does_not_have_stops_the_run_before_it_reserves(
     monkeypatch.setattr(round_checks, "chip_qubit_ids", lambda project, chip: recorded)
     options = {} if known_by == "topology" else {"topology": None}
     raw = {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"qids": ["0", "9"]},
         "steps": [{"type": "OneQubit", "tasks": [{"name": "CheckFreq"}]}],
     }
@@ -844,7 +885,7 @@ def test_a_listed_pair_the_chip_does_not_record_in_that_direction_is_refused(
     monkeypatch.setattr(round_checks, "chip_coupling_ids", lambda project, chip: {"0-1", "2-3"})
     options = {"topology": ONE_WAY} if source == "topology" else {"topology": None}
     raw = {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"pairs": [["0", "1"], ["1", "0"]]},
         "steps": [{"type": "TwoQubit", "step_id": "cr", "tasks": [CR_CALL]}],
     }
@@ -860,7 +901,7 @@ def test_a_listed_pair_the_chip_does_not_record_in_that_direction_is_refused(
 
 def test_a_listed_pair_in_its_recorded_direction_runs(lab: Lab) -> None:
     raw = {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"pairs": [["0", "1"]]},
         "steps": [{"type": "TwoQubit", "step_id": "cr", "tasks": [CR_CALL]}],
     }
@@ -894,7 +935,7 @@ def test_two_qubit_pairs_run_together_unless_a_cap_holds_them_apart(lab: Lab) ->
     """Disjoint pairs on different MUXes run at once; a cap of one runs them apart."""
     TimedCR.DELAYS.update({"0-1": 0.2, "2-3": 0.2})
     raw = {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"pairs": [["0", "1"], ["2", "3"]]},
         "steps": [{"type": "TwoQubit", "step_id": "cr", "tasks": [CR_CALL]}],
     }
@@ -924,7 +965,7 @@ def test_a_cr_schedule_s_groups_and_cap_hold_for_the_two_qubit_step_after_it(
     )
     TimedCR.DELAYS.update({"0-1": 0.2, "2-3": 0.2})
     raw = {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"qids": QUBITS},
         "steps": [
             {"type": "GenerateCRSchedule", "max_parallel_ops": 1},
@@ -974,7 +1015,7 @@ def test_a_two_qubit_step_runs_the_pairs_v1_would(
         pair_planning, "plan_pairs", lambda **kwargs: TargetPlan(selected_targets=("2-1",))
     )
     raw = {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": targets,
         "steps": [*before, {"type": "TwoQubit", "step_id": "cr", "tasks": [CR_CALL], **fields}],
     }
@@ -1066,18 +1107,14 @@ def test_calibration_session_runs_its_steps_as_a_spec(
     assert [step.type for step in spec.steps] == ["OneQubit", "FilterByStatus", "TwoQubit"]
     assert result.status == "completed"
     assert (result.calibration_session_id, result.run_id) == ("session-1", "run-1")
-    assert len(result.execution_ids) == 3
-    assert [lab.execution(eid).note["step_key"] for eid in result.execution_ids] == [
-        "freq",
-        "filter_by_status",
-        "cr",
-    ]
+    assert [lab.execution(eid).note["step_key"] for eid in result.execution_ids] == ["freq", "cr"]
     assert result.candidate_qids == tuple(QUBITS)
     assert set(result.steps) == {"freq", "cr"}
     cr = result.steps["cr"]
     assert isinstance(cr, TwoQubitResult)
     assert cr.successful_couplings() == ["0-1", "1-2", "2-3"]
-    assert result.details["transforms"]["filter_by_status"]["output_qids"] == QUBITS
+    [kept] = result.details["filters"]
+    assert isinstance(kept, FilterResult) and kept.output_qids == QUBITS
 
 
 def test_each_run_of_a_flow_records_its_own_call_and_spec(
@@ -1091,7 +1128,7 @@ def test_each_run_of_a_flow_records_its_own_call_and_spec(
     assert [len(ids) for ids in call_ids] == [1, 1]
     assert call_ids[0] != call_ids[1]
     for call in notes:
-        assert ["workflow_spec" in note for note in call] == [True, False, False]
+        assert ["workflow_spec" in note for note in call] == [True, False]
         spec = CalibrationSpec.model_validate(call[0]["workflow_spec"])
         assert [step.type for step in spec.steps] == ["OneQubit", "FilterByStatus", "TwoQubit"]
 
@@ -1110,7 +1147,7 @@ def test_a_callers_note_never_stands_in_for_the_recorded_spec(
     first, *later = [lab.execution(eid).note for eid in result.execution_ids]
     spec = CalibrationSpec.model_validate(first["workflow_spec"])
     assert [step.type for step in spec.steps] == ["OneQubit", "FilterByStatus", "TwoQubit"]
-    assert len(later) == 2
+    assert len(later) == 1
     assert not any("workflow_spec" in own for own in later)
     # Every Execution keeps the rest of the caller's note, under this call's own ID.
     assert {own["lab"] for own in (first, *later)} == {"A"}
@@ -1159,7 +1196,7 @@ def _run_flow(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         username=USER,
         chip_id=CHIP,
         spec={
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": ["0"]},
             "steps": [{"type": "OneQubit", "step_id": "t1", "tasks": [{"name": "CheckT1"}]}],
         },
@@ -1420,7 +1457,7 @@ def test_a_worker_held_without_a_fence_names_it_unknown(tmp_path: Path) -> None:
 
 
 ONE_STEP: dict[str, Any] = {
-    "spec_version": 3,
+    "spec_version": 4,
     "targets": {"qids": QUBITS},
     "steps": [{"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "CheckFreq"}]}],
 }
@@ -1472,7 +1509,7 @@ def run_pipeline_with(
 
 
 CONFIGURED: dict[str, Any] = {
-    "spec_version": 3,
+    "spec_version": 4,
     "targets": {"qids": QUBITS},
     "steps": [
         {"type": "OneQubit", "step_id": "before", "tasks": [{"name": "CheckFreq"}]},
@@ -1500,7 +1537,7 @@ def test_a_configure_all_layout_switches_the_in_process_backend(lab: Lab) -> Non
 
 
 FAILED_THEN_CONTINUED: dict[str, Any] = {
-    "spec_version": 3,
+    "spec_version": 4,
     "targets": {"qids": QUBITS},
     "steps": [
         {
@@ -1545,7 +1582,7 @@ def test_a_task_after_a_failed_call_runs_on_its_output_in_the_graph(lab: Lab) ->
 
 def test_a_task_after_a_partly_failed_fused_batch_runs_on_its_output(lab: Lab) -> None:
     raw = {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"qids": QUBITS},
         "steps": [
             {
@@ -1923,7 +1960,7 @@ def test_an_interrupt_racing_a_lost_outcome_keeps_its_note_and_reservation(
 
 
 READ_THEN_OVERWRITTEN: dict[str, Any] = {
-    "spec_version": 3,
+    "spec_version": 4,
     "targets": {"qids": QUBITS},
     "steps": [
         {"type": "OneQubit", "step_id": "amp", "tasks": [{"name": "AmpRejectsThree"}]},
@@ -1987,7 +2024,7 @@ def test_a_batch_step_shares_calls_as_large_as_the_backend_allows(
     capabilities = (*kept, *((capability,) if capability else ()))
     monkeypatch.setattr(lab.backend, "capabilities", capabilities)
     raw = {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"qids": QUBITS},
         "steps": [
             {
@@ -2007,7 +2044,7 @@ def test_a_batch_step_shares_calls_as_large_as_the_backend_allows(
 
 
 SKIPPED_READ_THEN_OVERWRITTEN: dict[str, Any] = {
-    "spec_version": 3,
+    "spec_version": 4,
     "targets": {"qids": QUBITS},
     "steps": [
         {
@@ -2082,7 +2119,7 @@ def test_failed_spec_graph_build_does_not_leak_run_active_or_suppress_lock_relea
 
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": QUBITS},
             "steps": [
                 {"type": "OneQubit", "step_id": "first", "tasks": [{"name": "CheckFreq"}]},
@@ -2116,7 +2153,7 @@ def test_a_spec_with_duplicate_step_ids_is_refused_before_approval_or_lock(lab: 
 
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": QUBITS},
             "steps": [
                 {"type": "OneQubit", "step_id": "first", "tasks": [{"name": "CheckFreq"}]},
@@ -2159,4 +2196,385 @@ def test_only_a_barrier_gets_a_runtime_step_and_only_when_it_runs(
     run_pipeline(lab, runtime=runtime)
 
     # Each with the Executions opened before it: none of the calibration segments' steps.
-    assert built == [("ConfigureAll", 0), ("FilterByStatus", 2), ("FilterByMetric", 3)]
+    assert built == [("ConfigureAll", 0)]
+
+
+# --- Filters and Barrier steps --------------------------------------------------------------
+
+
+class ResonatorEstimate(FakeTask):
+    """A resonator spectroscopy that finds an estimate, and no readout frequency proper."""
+
+    name = "CheckResonatorSpectroscopy"
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {
+        "estimated_resonator_frequency": OutputParameterSpec()
+    }
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return RunResult(raw_result=7.0)
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        return self.accept(outputs={"estimated_resonator_frequency": run_result.raw_result})
+
+
+class ChevronMissesOne(FakeTask):
+    """A chevron that succeeds everywhere, but whose ``fine`` scan finds nothing on qubit 1."""
+
+    name = "CheckAdaptiveChevron"
+    run_spec: ClassVar[Mapping[str, RunParameterSpec]] = {
+        "fine": RunParameterSpec(value_type="bool", default=False)
+    }
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {FREQ: OutputParameterSpec()}
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        return RunResult(raw_result=None if qid == "1" and self.run_bool("fine") else 6.0)
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        found = run_result.raw_result
+        return self.accept(outputs={} if found is None else {FREQ: found})
+
+
+def measured_by_bring_up(call_id: str, qid: str) -> dict[str, Any]:
+    """What the two tasks above report, by call."""
+    if call_id == ResonatorEstimate.name:
+        return {"estimated_resonator_frequency": 7.0}
+    return {} if (call_id, qid) == ("fine", "1") else {FREQ: 6.0}
+
+
+def amplitude(step_id: str) -> dict[str, Any]:
+    return {"type": "OneQubit", "step_id": step_id, "tasks": [{"name": "CheckAmplitude"}]}
+
+
+def mux_spec(*steps: dict[str, Any]) -> dict[str, Any]:
+    return {"spec_version": 4, "targets": {"mux_ids": [0, 1]}, "steps": list(steps)}
+
+
+MUX_BRING_UP: dict[str, Any] = {
+    "type": "BringUp",
+    "step_id": "bringup",
+    "tasks": [
+        {"name": "CheckFreq", "call_id": "resonator"},
+        {"name": "CheckFreq", "call_id": "qubit"},
+    ],
+}
+
+
+def hardware_bring_up(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    step: dict[str, Any] = MUX_BRING_UP,
+    failed: Collection[str] = (),
+    outputs: Callable[[str, str], dict[str, Any]] = lambda _call, _qid: {},
+) -> dict[str, Any]:
+    """``step`` in a hardware mode, which the run hands to ``BringUp.execute``: a fake here.
+    Its call ``resonator`` is MUX-level, measured on qubits 0 and 2 alone; ``qubit`` fails on
+    ``failed``, and every other call succeeds."""
+    from qdash.workflow.execution.call_results import NOT_MUX_REPRESENTATIVE
+    from qdash.workflow.service.barriers import BringUp
+    from qdash.workflow.service.barriers.bringup import bringup_metrics
+    from qdash.workflow.service.results import build_one_qubit_result
+
+    def call(name: str, call_id: str, qid: str) -> dict[str, Any]:
+        made = {"call_id": call_id, "name": name}
+        if call_id == "resonator" and qid not in "02":
+            return {**made, "status": "skipped", "reason": NOT_MUX_REPRESENTATIVE}
+        if call_id == "qubit" and qid in failed:
+            return {**made, "status": "failed", "error": "no signal"}
+        return {**made, "status": "success", "output": outputs(call_id, qid)}
+
+    def execute(self: BringUp, _session: Any, _targets: Any, ctx: StepContext) -> StepContext:
+        raw = {
+            qid: {
+                "status": "success",
+                "calls": [call(t["name"], t.get("call_id", t["name"]), qid) for t in step["tasks"]],
+            }
+            for qid in QUBITS
+        }
+        ctx.record_step_result(
+            "bringup", build_one_qubit_result({"fake": raw}, "bringup", bringup_metrics)
+        )
+        return ctx
+
+    monkeypatch.setattr(BringUp, "execute", execute)
+    # The lab's tasks are not registered for a hardware mode, and nothing here runs in one.
+    monkeypatch.setattr(BringUp, "preflight", lambda *args, **kwargs: None)
+    monkeypatch.setattr(BringUp, "preflight_targets", lambda *args, **kwargs: None)
+    return {**step, "execution_mode": "parallel_batch"}
+
+
+@pytest.mark.parametrize(
+    ("calls", "kept"),
+    [
+        ([None], ["0", "1", "2"]),
+        (["resonator"], ["0", "2"]),
+        ([None, "resonator"], ["0", "2"]),
+    ],
+    ids=["step", "call", "both"],
+)
+def test_a_filter_reads_each_call_of_a_step_run_on_its_own_runtime(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, calls: list[str | None], kept: list[str]
+) -> None:
+    """A hardware-mode BringUp measures its MUX-level call on qubits 0 and 2 only: the other
+    members did not fail the step, and the call alone has no result on them."""
+    bring_up = hardware_bring_up(monkeypatch, failed={"3"})
+    filters = [{"type": "FilterByStatus", "step": "bringup", "call_id": call} for call in calls]
+
+    results = run_pipeline(lab, mux_spec(bring_up, *filters, amplitude("after"))).results
+
+    assert results["candidate_qids"] == kept
+    assert results["steps"]["after"].all_qids() == kept
+
+
+@pytest.mark.parametrize("barrier", [(), ({"type": "Barrier"},)], ids=["filter", "barrier"])
+def test_a_later_filter_changes_nothing_an_earlier_one_decided(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, barrier: tuple[dict[str, Any], ...]
+) -> None:
+    """The first filter reads the whole step, the last one its MUX-level call alone, which has
+    a result on qubits 0 and 2 only."""
+    raw = mux_spec(
+        hardware_bring_up(monkeypatch),
+        {"type": "FilterByStatus", "step": "bringup"},
+        amplitude("between"),
+        *barrier,
+        {"type": "FilterByStatus", "step": "bringup", "call_id": "resonator"},
+        amplitude("after"),
+    )
+
+    results = run_pipeline(lab, raw).results
+
+    first, last = results["filters"]
+    assert (first.output_qids, last.input_qids) == (QUBITS, QUBITS)
+    assert results["steps"]["between"].successful_qids() == QUBITS
+    assert last.output_qids == ["0", "2"]
+    assert results["steps"]["after"].all_qids() == ["0", "2"]
+
+
+STATUS, WAIT = {"type": "FilterByStatus"}, {"type": "Barrier"}
+
+
+@pytest.mark.parametrize(
+    "between",
+    [(STATUS,), (WAIT, STATUS), (STATUS, WAIT)],
+    ids=["filter", "barrier-filter", "filter-barrier"],
+)
+def test_a_step_never_fails_on_a_qubit_the_filter_before_it_left_out(
+    lab: Lab, between: tuple[dict[str, Any], ...]
+) -> None:
+    """``amp`` reads the frequency ``freq`` failed to publish on qubit 3."""
+    freq = {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "RejectsThree"}]}
+    raw = {**mux_spec(freq, *between, amplitude("amp")), "targets": {"qids": QUBITS}}
+
+    results = run_pipeline(lab, raw).results
+
+    steps = results["steps"]
+    assert (steps["freq"].failed_qids(), steps["amp"].failed_qids()) == (["3"], [])
+    assert steps["amp"].all_qids() == results["candidate_qids"] == ["0", "1", "2"]
+    [execution_id] = lab.execution_ids()
+    assert lab.execution(execution_id).note[NOTE_RUNTIME_KEY]["excluded_ops"] == 1
+
+
+@pytest.mark.parametrize("update", [True, False], ids=["publishes", "measures-only"])
+@pytest.mark.parametrize("hardware", [False, True], ids=["scheduled", "hardware-mode"])
+def test_a_step_metric_is_the_one_value_its_result_and_its_filter_read(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, hardware: bool, update: bool
+) -> None:
+    """The last call of a metric's task decides: qubit 1's last chevron finds no frequency,
+    though its first one did. A resonator estimate stands in for a readout frequency."""
+    for task in (ResonatorEstimate, ChevronMissesOne):
+        monkeypatch.setitem(PARITY_TASKS, task.name, task)
+    chevron = {"name": ChevronMissesOne.name, "update_calibration_parameters": update}
+    calls = [
+        {"name": ResonatorEstimate.name, "update_calibration_parameters": update},
+        {**chevron, "call_id": "rough"},
+        {**chevron, "call_id": "fine", "run": {"fine": True}},
+    ]
+    step: dict[str, Any] = {"type": "BringUp", "step_id": "bringup", "tasks": calls}
+    if hardware:
+        step = hardware_bring_up(monkeypatch, step=step, outputs=measured_by_bring_up)
+
+    def above(metric: str, threshold: float) -> dict[str, Any]:
+        source = {"step": "bringup", "metric": metric, "threshold": threshold}
+        return {"type": "FilterByMetric", **source}
+
+    raw = mux_spec(step, above("readout_frequency", 6.5), above(FREQ, 5.0), amplitude("after"))
+    raw["targets"] = {"qids": QUBITS}
+
+    results = run_pipeline(lab, raw).results
+
+    by_qid = {qid: data.metrics for qid, data in results["steps"]["bringup"].qubits.items()}
+    readout = {"readout_frequency": 7.0}
+    assert by_qid == {q: readout if q == "1" else {**readout, FREQ: 6.0} for q in QUBITS}
+    readout_filter, frequency_filter = results["filters"]
+    assert readout_filter.output_qids == QUBITS
+    assert frequency_filter.output_qids == ["0", "2", "3"]
+    assert frequency_filter.excluded_reasons == {"1": f"missing metric {FREQ}"}
+    assert results["steps"]["after"].all_qids() == ["0", "2", "3"]
+
+
+def test_a_cr_schedule_after_a_filter_sees_only_the_qubits_it_kept(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from qdash.plugin_sdk import TargetPlan
+    from qdash.workflow.planning import pair_planning
+
+    offered: list[list[str]] = []
+
+    def plan_pairs(**kwargs: Any) -> TargetPlan:
+        offered.append(sorted(kwargs["candidates"]))
+        return TargetPlan(selected_targets=("1-2",))
+
+    monkeypatch.setattr(pair_planning, "plan_pairs", plan_pairs)
+    raw = {
+        "spec_version": 4,
+        "targets": {"qids": QUBITS},
+        "steps": [
+            {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "RejectsThree"}]},
+            {"type": "FilterByStatus", "step": "freq"},
+            {"type": "GenerateCRSchedule"},
+            {"type": "TwoQubit", "step_id": "cr", "tasks": [CR_CALL]},
+        ],
+    }
+
+    results = run_pipeline(lab, raw).results
+
+    assert offered == [["0", "1", "2"]]
+    assert results["steps"]["cr"].successful_couplings() == ["1-2"]
+
+
+def test_barriers_alone_take_no_execution_and_keep_every_candidate(lab: Lab) -> None:
+    raw = {
+        "spec_version": 4,
+        "targets": {"qids": QUBITS},
+        "steps": [{"type": "Barrier"}, {"type": "Barrier"}],
+    }
+
+    results = run_pipeline(lab, raw).results
+
+    assert results["candidate_qids"] == QUBITS and "steps" not in results
+    assert lab.execution_ids() == [] and lab.lock.locked is False
+
+
+def test_a_filter_with_nothing_after_it_to_measure_has_an_execution_of_its_own(lab: Lab) -> None:
+    raw = {
+        "spec_version": 4,
+        "targets": {"qids": QUBITS},
+        "steps": [
+            {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "RejectsThree"}]},
+            {"type": "ConfigureAll"},
+            {"type": "Barrier"},
+            {"type": "FilterByStatus", "step": "freq"},
+        ],
+    }
+
+    run = run_pipeline(lab, raw)
+
+    assert run.results["candidate_qids"] == ["0", "1", "2"]
+    *_, decided = [lab.execution(eid) for eid in lab.execution_ids()]
+    assert (decided.status, decided.note["step_kind"]) == ("completed", "filter")
+    assert decided.note[NOTE_FILTER_RESULTS]["filter_by_status"]["eligible_qids"] == [
+        "0",
+        "1",
+        "2",
+    ]
+    # It reserved no hardware session: nothing was measured.
+    assert (decided.execution_id, True) not in lab.connections
+
+
+ECHO_STEPS = [
+    {"type": "OneQubit", "step_id": step_id, "tasks": [{"name": task}]}
+    for step_id, task in (("pulse", "CheckAmplitude"), ("refine", "RefineFreq"), ("echo", "Echo"))
+]
+"""``echo`` needs the pulse, which an unreadable one may replace during ``refine``."""
+ECHOED = {"type": "FilterByStatus", "step": "echo"}
+PLANNED_CR = {"type": "TwoQubit", "step_id": "cr", "scheduler": "qubex-cr", "tasks": [CR_CALL]}
+
+
+def echo_spec(*after: dict[str, Any]) -> dict[str, Any]:
+    return {"spec_version": 4, "targets": {"qids": QUBITS}, "steps": [*ECHO_STEPS, *after]}
+
+
+@pytest.fixture
+def published(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """What the lifecycle does once an Execution completed, in order."""
+    done: list[str] = []
+    for name in ("publish_chip_history", "push_to_github_if_configured"):
+        monkeypatch.setattr(f"{LIFECYCLE}.{name}", lambda *_a, _name=name, **_k: done.append(_name))
+    return done
+
+
+def test_a_segment_that_leaves_an_op_unrun_fails_its_execution_and_the_run(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, published: list[str]
+) -> None:
+    monkeypatch.setattr(RefineFreq, "QUBITS", {"1"})
+    monkeypatch.setattr(RefineFreq, "MEANWHILE", lab.spoil_amplitude, raising=False)
+    messages: list[str] = []
+    logger = SimpleNamespace(
+        **{level: lambda m, *a: messages.append(m % a) for level in ("info", "warning", "error")}
+    )
+    monkeypatch.setattr(spec_runner, "get_run_logger", lambda: logger)
+
+    with pytest.raises(RuntimeError, match="segment-1 did not finish") as stopped:
+        run_pipeline(lab, echo_spec({"type": "ConfigureAll"}, amplitude("after")))
+
+    held = "input parameter invalidated: amplitude@1 (by unreadable database value)"
+    assert f"1 unfinished: echo:Echo@1 ({held}" in str(stopped.value)
+    # Neither the hardware step nor the segment after it was reached.
+    [execution_id] = lab.execution_ids()
+    execution = lab.execution(execution_id)
+    assert execution.status == "failed" and lab.configured == []
+    assert execution.note[NOTE_RUNTIME_KEY]["unfinished_ops"] == ["echo:Echo@1"]
+    assert published == [] and lab.lock.locked is False
+    assert not any("completed successfully" in message for message in messages)
+
+
+def test_an_undecided_qubit_is_recorded_apart_and_stops_the_run(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, published: list[str]
+) -> None:
+    """Qubits 0 and 3 echo, 2 fails to, and 1 never could: no pair is planned on that."""
+    monkeypatch.setattr(RefineFreq, "QUBITS", {"1"})
+    monkeypatch.setattr(RefineFreq, "MEANWHILE", lab.spoil_amplitude, raising=False)
+    monkeypatch.setattr(Echo, "FAILS", {"2"})
+    contexts: list[StepContext] = []
+    made = spec_runner.StepContext
+    monkeypatch.setattr(spec_runner, "StepContext", lambda: contexts.append(made()) or contexts[-1])
+
+    with pytest.raises(
+        RuntimeError, match=r"filter 'filter_by_status_4' left qubits \['1'\] undecided"
+    ):
+        run_pipeline(
+            lab, echo_spec(ECHOED, {"type": "FilterByStatus", "step": "pulse"}, PLANNED_CR)
+        )
+
+    [ctx] = contexts
+    first, second = ctx.filters
+    assert (first.output_qids, first.pending_qids) == (["0", "3"], ["1"])
+    assert set(first.excluded_reasons) == {"2"} and first.filtered_out == ["2"]
+    assert (second.input_qids, second.pending_qids) == (["0", "3"], [])
+    # Left out on purpose: qubit 2 alone.
+    assert ctx.candidate_qids == ["0", "1", "3"]
+    [execution_id] = lab.execution_ids()
+    execution = lab.execution(execution_id)
+    assert execution.status == "failed" and published == []
+    assert execution.note[NOTE_FILTER_RESULTS]["filter_by_status_4"]["pending_qids"] == ["1"]
+
+
+def test_a_run_whose_ops_all_ended_completes_whatever_failed(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch, published: list[str]
+) -> None:
+    monkeypatch.setattr(RefineFreq, "QUBITS", set[str]())
+    monkeypatch.setattr(Echo, "FAILS", set(QUBITS))
+
+    results = run_pipeline(lab, echo_spec(ECHOED, amplitude("after"), PLANNED_CR)).results
+
+    assert results["candidate_qids"] == [] and results["filters"][0].filtered_out == QUBITS
+    statuses = [lab.execution(eid).status for eid in lab.execution_ids()]
+    assert statuses == ["completed"] * len(statuses)
+    assert published.count("publish_chip_history") == len(statuses)

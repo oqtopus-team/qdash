@@ -192,7 +192,7 @@ def test_validate_reports_the_runtime_steps_run_refuses(runs: list[dict[str, Any
         runtime.OneQubit(
             tasks=[RuntimeTaskCall(name="CheckRabi")], execution_mode="parallel_batch"
         ),
-        runtime.FilterByStatus(),
+        runtime.GenerateCRSchedule(),
     ]
     for step in refused:
         found = session.validate(QubitTargets(["0", "1"]), [step])

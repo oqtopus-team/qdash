@@ -180,6 +180,29 @@ session.run(MuxTargets([0, 1]), steps=[
     assert plan.target_override_allowed
 
 
+def test_a_barrier_is_shown_where_every_target_waits() -> None:
+    code = _source(
+        """
+session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))
+ready = Barrier()
+session.run(QubitTargets(["0"]), steps=[
+    OneQubit(tasks=[TaskCall(name="CheckRabi")]),
+    FilterByStatus(),
+    ready,
+    OneQubit(step_id="late", tasks=[TaskCall(name="CheckT1")]),
+])
+"""
+    )
+    plan = _plan(code)
+    assert plan.status == "resolved"
+    _, status, barrier, late = plan.runs[0].steps
+    assert "without waiting for the others" in status.summary
+    assert (barrier.type, barrier.name, barrier.scope) == ("Barrier", "barrier", "none")
+    assert (barrier.schedule, barrier.tasks) == ("none", None)
+    assert "before any target starts the steps below" in barrier.summary
+    assert late.index == 4
+
+
 @pytest.mark.parametrize(
     ("body", "signature", "reason"),
     [
@@ -721,6 +744,66 @@ def test_automatic_preview_distinguishes_pair_selection(target):
         assert "no pair is added or reversed" in step.summary
     else:
         assert "picks the pairs among the candidate qubits" in step.summary
+
+
+def _with_scheduler(scheduler: str, *before: str) -> str:
+    steps = [
+        *(before or ("OneQubit(tasks=[TaskCall(name='CheckRabi')])", "FilterByStatus()")),
+        f"TwoQubit(step_id='cr', {scheduler} tasks=[TaskCall(name='CheckCrossResonance')])",
+    ]
+    return _source(
+        "session = CalibrationSession.from_context(resolve_calib_context(username, chip_id))\n"
+        f"session.run(MuxTargets([0]), [{', '.join(steps)}])",
+        "username, chip_id, planner",
+    )
+
+
+def test_a_planner_that_picks_pairs_late_is_a_planning_boundary() -> None:
+    known = _plan(_with_scheduler('scheduler="identity",')).runs[0].steps[-1]
+    late = _plan(_with_scheduler('scheduler="qubex-cr",')).runs[0].steps[-1]
+
+    assert (known.scheduler, known.boundary) == ("identity", None)
+    assert "without waiting for the others" in known.summary
+    assert (late.scheduler, late.boundary) == ("qubex-cr", "planning")
+    assert "Once every earlier step ended, the qubex-cr planner picks the pairs" in late.summary
+    # Only the worker knows which planner an unnamed one is.
+    unnamed = _plan(_with_scheduler("")).runs[0].steps[-1]
+    assert (unnamed.scheduler, unnamed.boundary) == (None, None)
+
+
+@pytest.mark.parametrize(
+    "before",
+    [
+        ("Barrier()",),
+        ("OneQubit(tasks=[TaskCall(name='CheckRabi')])", "GenerateCRSchedule()"),
+        ("OneQubit(tasks=[TaskCall(name='CheckRabi')])", "ConfigureAll()", "Barrier()"),
+        ("OneQubit(tasks=[TaskCall(name='CheckRabi')], execution_mode='parallel_batch')",),
+    ],
+    ids=["first", "schedule", "configure", "hardware-mode"],
+)
+def test_a_planner_has_nothing_to_wait_for_where_the_run_is_split_already(
+    before: tuple[str, ...],
+) -> None:
+    plan = _plan(_with_scheduler('scheduler="qubex-cr",', *before))
+
+    assert plan.status == "resolved", plan.reason
+    assert [step.boundary for step in plan.runs[0].steps] == [None] * (len(before) + 1)
+
+
+@pytest.mark.parametrize(
+    ("scheduler", "reason"),
+    [
+        ("scheduler=planner,", "scheduler of TwoQubit(...) is not a literal value"),
+        ("scheduler=3,", "scheduler of TwoQubit(...) is not a string"),
+    ],
+)
+def test_a_planner_known_only_at_run_time_leaves_the_plan_unresolved(
+    scheduler: str, reason: str
+) -> None:
+    plan = _plan(_with_scheduler(scheduler))
+
+    assert plan.status == "unresolved"
+    assert reason in (plan.reason or "")
 
 
 def test_bundled_manual_template_previews_and_disallows_overrides():

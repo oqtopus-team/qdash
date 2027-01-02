@@ -54,7 +54,7 @@ function planBody() {
     steps: [{ index: 1, type: "OneQubit", calls: [{ name: "CheckRabi", on_failure: "stop" }] }],
     spec: {
       name: "rabi-check",
-      spec_version: 3,
+      spec_version: 4,
       steps: [{ type: "OneQubit", tasks: ["CheckRabi"] }],
     },
   };
@@ -542,7 +542,7 @@ test("the proposal and a session-granted write run without per-call approval", a
     let before = writes().length;
     const plan = await client.callTool({
       name: "qdash_create_calibration_plan",
-      arguments: { chipId: "C1", spec: { spec_version: 3, steps: [] } },
+      arguments: { chipId: "C1", spec: { spec_version: 4, steps: [] } },
     });
     assert.equal(plan.isError, undefined, textOf(plan));
     assert.match(textOf(plan), /plan-ok/);

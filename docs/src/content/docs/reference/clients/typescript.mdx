@@ -187,6 +187,7 @@ or Node.js runtime imports. The package root exports the same builders.
 | `ConfigureAll`, `BringUp` | `configureAll`, `bringUp` |
 | `OneQubit` | `oneQubit` |
 | `FilterByStatus`, `FilterByMetric` | `filterByStatus`, `filterByMetric` |
+| `Barrier` | `barrier` |
 | `GenerateCRSchedule`, `TwoQubit` | `generateCRSchedule`, `twoQubit` |
 | `calibration_spec`, `sweep` | `calibrationSpec`, `sweep` |
 
@@ -254,7 +255,7 @@ in the [Python SDK](/reference/clients/python/#run-a-stored-plan):
 
 ```ts
 const spec = {
-  spec_version: 3,
+  spec_version: 4,
   targets: { qids: ["0"] },
   steps: [{ type: "OneQubit", step_id: "t1", tasks: [{ name: "CheckT1" }] }],
 };

@@ -29,6 +29,7 @@ FLOW_RUN_ID = "flow-run-segments"
 PLAN = {
     "name": "v2-run",
     PLAN_RECORDS_TRANSFORMS: True,
+    # Filters recorded before spec version 4 ran as transforms, each in its own Execution.
     "steps": [
         {"index": 1, "name": "freq", "step_id": "freq", "type": "OneQubit", "kind": "calibration"},
         {"index": 2, "name": "amp", "step_id": "amp", "type": "OneQubit", "kind": "calibration"},
@@ -324,6 +325,140 @@ def _step_counts(progress: Any) -> dict[str, tuple[Any, ...]]:
         )
         for s in progress.steps
     }
+
+
+FILTERED = {
+    "name": "filtered-run",
+    PLAN_RECORDS_TRANSFORMS: True,
+    "steps": [
+        {"index": 1, "name": "rabi", "step_id": "rabi", "type": "OneQubit", "kind": "calibration"},
+        {"index": 2, "name": "filter_by_status", "type": "FilterByStatus", "kind": "filter"},
+        {"index": 3, "name": "barrier", "type": "Barrier", "kind": "barrier"},
+        {"index": 4, "name": "t1", "step_id": "t1", "type": "OneQubit", "kind": "calibration"},
+    ],
+}
+DECIDED = {
+    "condition": "status",
+    "source_step": "rabi",
+    "input_qids": ["0", "1"],
+    "eligible_qids": ["0"],
+    "excluded": [{"target": "1", "reason": "rabi:CheckRabi@1 failed"}],
+}
+
+
+def _filtered(status: str, **note: Any) -> None:
+    keys = ["rabi", "filter_by_status", "barrier", "t1"]
+    _execution("seg-1", 1, status, segment=keys, extra_note={"pipeline": FILTERED, **note})
+
+
+def test_a_filter_reports_its_decisions_and_a_barrier_that_it_was_passed() -> None:
+    _filtered("completed", filter_results={"filter_by_status": DECIDED})
+    _task("seg-1", "rabi", "0", "completed")
+    _task("seg-1", "rabi", "1", "failed")
+    _task("seg-1", "t1", "0", "completed")
+
+    progress = _progress()
+
+    assert _rows(progress) == [
+        ("rabi", "failed", "seg-1", 2, 2, 1),
+        ("filter_by_status", "completed", "seg-1", 0, 0, 0),
+        ("barrier", "completed", "seg-1", 0, 0, 0),
+        ("t1", "completed", "seg-1", 1, 1, 0),
+    ]
+    _, decided, barrier, _ = progress.steps
+    assert decided.filter_result.model_dump() == {
+        "input_count": 2,
+        "eligible_count": 1,
+        "excluded_count": 1,
+        "pending_count": 0,
+        "excluded": DECIDED["excluded"],
+    }
+    assert (decided.transform, barrier.filter_result) == (None, None)
+
+
+def test_a_filter_and_a_barrier_of_an_open_segment_follow_the_step_before() -> None:
+    _filtered("running")
+    assert [s.status for s in _progress().steps] == ["pending"] * 4
+
+    _task("seg-1", "rabi", "0", "completed")
+    assert [s.status for s in _progress().steps] == ["running", "running", "running", "pending"]
+
+
+def _around_a_barrier(
+    status: str, last: str, decided: dict[str, Any] | None = None
+) -> dict[str, str]:
+    """Each step's status in a segment whose barrier follows a step left without a pair to
+    run, and comes before ``last``: a step named ``t1``, or a filter that ``decided``."""
+    types = {"rabi": "OneQubit", "cr": "TwoQubit", "barrier": "Barrier", "t1": "OneQubit"}
+    kinds = {"OneQubit": "calibration", "TwoQubit": "calibration", "Barrier": "barrier"}
+    steps = [
+        {
+            "index": index,
+            "name": key,
+            "step_id": key,
+            "type": types.get(key, "FilterByStatus"),
+            "kind": kinds.get(types.get(key, ""), "filter"),
+        }
+        for index, key in enumerate(("rabi", "filter", "cr", "barrier", last), start=1)
+    ]
+    keys = [str(step["step_id"]) for step in steps]
+    note = {
+        "pipeline": {**PLAN, "steps": steps},
+        "filter_results": {"filter": DECIDED, **({last: decided} if decided is not None else {})},
+    }
+    _execution("seg-1", 1, status, segment=keys, extra_note=note)
+    _task("seg-1", "rabi", "0", "completed")
+    _task("seg-1", "rabi", "1", "failed")
+    if last == "t1":
+        _task("seg-1", "t1", "0", "completed")
+    return {step.key: step.status for step in _progress().steps}
+
+
+def test_a_barrier_after_a_step_left_without_a_target_was_passed_all_the_same() -> None:
+    assert _around_a_barrier("completed", "t1") == {
+        "rabi": "failed",
+        "filter": "completed",
+        "cr": "skipped",
+        "barrier": "completed",
+        "t1": "completed",
+    }
+
+
+@pytest.mark.parametrize(
+    ("status", "after", "expected"),
+    [
+        ("completed", {"eligible_qids": ["0"]}, "completed"),
+        ("completed", {"excluded": [{"target": "0", "reason": "no result"}]}, "completed"),
+        ("cancelled", {"pending_qids": ["0"]}, "skipped"),
+        ("failed", {"pending_qids": ["0"]}, "skipped"),
+        ("cancelled", None, "skipped"),
+    ],
+)
+def test_a_barrier_was_passed_once_a_filter_after_it_decided(
+    status: str, after: dict[str, Any] | None, expected: str
+) -> None:
+    record = {"condition": "status", "source_step": "rabi", "input_qids": ["0"]}
+    decided = {**record, **after} if after is not None else None
+
+    statuses = _around_a_barrier(status, "last", decided)
+
+    assert (statuses["cr"], statuses["barrier"]) == ("skipped", expected)
+
+
+def test_a_run_ends_though_no_execution_names_its_last_barrier() -> None:
+    steps = [
+        {"index": 1, "name": "configure_all_1", "type": "ConfigureAll", "kind": "calibration"},
+        {"index": 2, "name": "barrier", "type": "Barrier", "kind": "barrier"},
+    ]
+    _execution("configure", 1, "completed", extra_note={"pipeline": {**PLAN, "steps": steps}})
+
+    progress = _progress("configure")
+
+    assert progress.status == "completed"
+    assert [(s.status, s.execution_id) for s in progress.steps] == [
+        ("completed", "configure"),
+        ("completed", None),
+    ]
 
 
 def test_steps_running_at_once_in_a_segment_each_count_their_own_tasks() -> None:

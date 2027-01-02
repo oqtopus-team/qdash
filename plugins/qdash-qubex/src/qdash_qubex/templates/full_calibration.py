@@ -5,7 +5,7 @@ This template demonstrates the step-based calibration API.
 Execution flow:
     1. ConfigureAll: Push the current full-chip configuration to the selected MUXes
     2. OneQubit (one_qubit_check): Basic 1Q characterization (Rabi, HPI, T1, T2, Ramsey)
-    3. FilterByStatus: Filter to only successful qubits
+    3. FilterByStatus: Each successful qubit goes on without waiting for the others
     4. OneQubit (one_qubit_fine_tune): Advanced 1Q calibration (DRAG, RB, X90 IRB)
     5. FilterByMetric: Filter by the X90 IRB gate fidelity threshold
     6. TwoQubit (two_qubit_calibration): 2Q coupling calibration on the pairs the
@@ -231,7 +231,7 @@ def full_calibration(
             step_id="one_qubit_check",
             tasks=FULL_1Q_CHECK_TASKS,
         ),
-        FilterByStatus(step="one_qubit_check"),  # Only proceed with successful qubits
+        FilterByStatus(step="one_qubit_check"),  # Each successful qubit goes on by itself
         # Stage 2: Advanced 1Q calibration (DRAG, RB, IRB)
         OneQubit(
             step_id="one_qubit_fine_tune",
@@ -244,7 +244,8 @@ def full_calibration(
             metric="x90_gate_fidelity",
             threshold=fidelity_threshold,
         ),
-        # Stage 4: 2Q calibration on the CR pairs qubex-cr selects, in the given direction
+        # Stage 4: 2Q calibration on the CR pairs qubex-cr selects, in the given direction.
+        # The planner needs every remaining qubit, so this step waits for the filter.
         TwoQubit(
             step_id="two_qubit_calibration",
             tasks=FULL_2Q_TASKS,

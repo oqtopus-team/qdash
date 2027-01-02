@@ -1,4 +1,4 @@
-import { ChevronRight, Layers, Milestone } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 
 import type { WorkflowOverviewSegment, WorkflowRunOverview } from "@/schemas";
 
@@ -12,13 +12,13 @@ import {
   segmentStatus,
   segmentTitle,
 } from "./workflowOverview";
+import { WorkflowStepIcon } from "./WorkflowStepIcon";
 
 function SegmentLabel({ segment }: { segment: WorkflowOverviewSegment }) {
   const barrier = isBarrier(segment);
-  const Icon = barrier ? Milestone : Layers;
   return (
     <>
-      <Icon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+      <WorkflowStepIcon kind={segment.barrier_reason} />
       {barrier && <span className="sr-only">Barrier: </span>}
       <span className="max-w-48 truncate">{segmentTitle(segment)}</span>
       <PlannedStatusBadge status={segmentStatus(segment)} size="badge-xs" />
@@ -79,11 +79,20 @@ export function ExecutionRunContext({
                   {call}
                 </span>
               )}
-              {index > 0 && !startsCall && (
+              {index > 0 && !startsCall && !segment.boundary && (
                 <ChevronRight
                   className="h-3.5 w-3.5 shrink-0 text-base-content/40"
                   aria-hidden="true"
                 />
+              )}
+              {segment.boundary && (
+                <span
+                  className="flex items-center gap-1 text-xs text-base-content/60"
+                  title="Every target waits here while the next targets are chosen"
+                >
+                  <WorkflowStepIcon kind={segment.boundary} />
+                  Planning
+                </span>
               )}
               {segment.execution_id && !isCurrent ? (
                 <AppLink

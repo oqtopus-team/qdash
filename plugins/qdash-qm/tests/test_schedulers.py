@@ -222,7 +222,7 @@ def test_a_qm_spec_lowers_and_previews_with_the_backend_s_planner() -> None:
 
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": list(QUBITS)},
             "steps": [
                 {

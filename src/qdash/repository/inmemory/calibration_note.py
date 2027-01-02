@@ -227,8 +227,9 @@ class InMemoryCalibrationNoteRepository:
     ) -> None:
         """Atomically merge per-qubit fields into the master note (in-memory version).
 
-        Simulates the MongoDB dot-notation $set behavior by merging
-        per param_type/qubit paths into the existing note.
+        Simulates the MongoDB dot-notation $set and $unset behavior by merging
+        per param_type/qubit paths into the existing note: an entry that is None
+        is removed, which never creates a note.
 
         Parameters
         ----------
@@ -243,57 +244,36 @@ class InMemoryCalibrationNoteRepository:
         # Find the matching note
         existing = self.find_one(
             project_id=query_filter.get("project_id"),
+            username=query_filter.get("username"),
             chip_id=query_filter.get("chip_id"),
+            execution_id=query_filter.get("execution_id"),
             task_id=query_filter.get("task_id"),
         )
 
-        if existing is None:
-            # Create a new note with the calib_note as its content
-            key = self._make_key(
-                query_filter.get("project_id", ""),
-                query_filter.get("username", ""),
-                query_filter.get("chip_id", ""),
-                query_filter.get("execution_id", ""),
-                query_filter.get("task_id", ""),
-            )
-            self._notes[key] = CalibrationNoteModel(
-                project_id=query_filter.get("project_id", ""),
-                username=query_filter.get("username", ""),
-                chip_id=query_filter.get("chip_id", ""),
-                execution_id=query_filter.get("execution_id", ""),
-                task_id=query_filter.get("task_id", ""),
-                note=calib_note,
-                timestamp=now(),
-            )
-            return
+        base = existing or CalibrationNoteModel(
+            project_id=query_filter.get("project_id", ""),
+            username=query_filter.get("username", ""),
+            chip_id=query_filter.get("chip_id", ""),
+            execution_id=query_filter.get("execution_id", ""),
+            task_id=query_filter.get("task_id", ""),
+            note={},
+        )
 
-        # Merge per-qubit fields into existing note
-        merged = dict(existing.note)
+        # Merge per-qubit fields into the note
+        merged = dict(base.note)
         for param_type, qubits in calib_note.items():
             if isinstance(qubits, dict):
-                if param_type not in merged:
-                    merged[param_type] = {}
-                for qubit, data in qubits.items():
-                    merged[param_type][qubit] = data
+                entries = {**merged.pop(param_type, {}), **qubits}
+                kept = {qubit: data for qubit, data in entries.items() if data is not None}
+                if kept:
+                    merged[param_type] = kept
+        if existing is None and not merged:
+            return
 
-        # Update the stored note
         key = self._make_key(
-            existing.project_id,
-            existing.username,
-            existing.chip_id,
-            existing.execution_id,
-            existing.task_id,
+            base.project_id, base.username, base.chip_id, base.execution_id, base.task_id
         )
-        self._notes[key] = CalibrationNoteModel(
-            project_id=existing.project_id,
-            username=existing.username,
-            chip_id=existing.chip_id,
-            execution_id=existing.execution_id,
-            task_id=existing.task_id,
-            note=merged,
-            timestamp=now(),
-            system_info=existing.system_info,
-        )
+        self._notes[key] = base.model_copy(update={"note": merged, "timestamp": now()})
 
     def clear(self) -> None:
         """Clear all stored notes (useful for test setup/teardown)."""

@@ -116,6 +116,8 @@ backend without a capability gets the behavior in the Default column.
 | `SessionModeCapability.task_mode(task_name)` | Single-task runs | `None` |
 | `BeforeTaskRunHook.before_task_run(task_name, qid)` | `TaskRunner`, just before a task measures; raising refuses the run | No check |
 | `CalibrationNoteCapability.update_note(..., task=...)` | `ResultSaver`, for accepted and rejected results; initialize any note in `prepare_for_execution` and inspect `task` for task-level opt-out | No calibration note |
+| `DeferredCalibrationNoteCapability.extract_note(..., task=...)`, `publish_note(note=...)` | Batched runs, instead of `update_note`: extracted where the task ran, published by the driver once it accepted the result; `connect()` must then start from the published note, and `extract_note` return only the entries changed since, because another worker may have published newer ones | The note is updated while the task runs |
+| `DeferredCalibrationNoteCapability.clear_note(parameter_names=..., qid=...)` | Batched runs, when a parameter is removed from the database because no value of it can be used | The published note keeps its entries |
 | `SharedResourceCapability.resource_keys`, `mode`, `lock_scope`, `lock_timeout_s`, `cross_process` | `ExecutionRunner`, which logs these fields with the backend name after `connect()` succeeds; the backend acquires and releases the lease itself | No shared resource; nothing is logged |
 | `BatchCapability.max_one_qubit_batch`, `max_two_qubit_batch`, `auto_batch_modes` | Workflow lowering and execution, which clamp every batch to the smaller of `BatchCapability` and the task's `BatchSpec` | Limit of 1 target per call; no automatic batching |
 

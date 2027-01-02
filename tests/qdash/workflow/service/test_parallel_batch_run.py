@@ -292,10 +292,9 @@ def test_bringup_preflight_targets_rejects_a_dropped_representative(
 def test_a_filter_that_drops_a_representative_stops_a_mux_level_batch_step(
     monkeypatch: pytest.MonkeyPatch, chunk_calls: list[Any]
 ) -> None:
-    from qdash.workflow.service.barriers import filters, one_qubit
+    from qdash.workflow.service.barriers import one_qubit
 
     monkeypatch.setattr(one_qubit, "get_run_logger", FakeLogger)
-    monkeypatch.setattr(filters, "get_run_logger", FakeLogger)
     # Qubit 0, the representative of MUX 0, fails the first step.
     session = PipelineSession(batch_status={"0": "failed"})
     runtime = cast("CalibrationRuntime", session)
@@ -304,15 +303,13 @@ def test_a_filter_that_drops_a_representative_stops_a_mux_level_batch_step(
     later = one_qubit.OneQubit(
         step_id="later", tasks=[TaskCall(name=RESO)], execution_mode="parallel_batch"
     )
-    steps = [
-        one_qubit.OneQubit(
-            step_id="prior", tasks=[TaskCall(name=QSPEC)], execution_mode="parallel_batch"
-        ),
-        filters.FilterByStatus(),
-    ]
-    ctx = StepContext(candidate_qids=qids)
-    for step in steps:
-        ctx = step.execute(runtime, targets, ctx)
+    prior = one_qubit.OneQubit(
+        step_id="prior", tasks=[TaskCall(name=QSPEC)], execution_mode="parallel_batch"
+    )
+    ctx = prior.execute(runtime, targets, StepContext(candidate_qids=qids))
+    result = ctx.get_step_result("prior")
+    assert isinstance(result, OneQubitResult)
+    ctx.candidate_qids = result.successful_qids()
     assert "0" not in ctx.candidate_qids
     events_before = list(session.events)
 

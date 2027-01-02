@@ -4,6 +4,8 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
+from .filter_result_summary import FilterResultSummary
+from .step_condition import StepCondition
 from .target_plan_summary_view import TargetPlanSummaryView
 from .workflow_overview_step_barrier_mode import WorkflowOverviewStepBarrierMode
 from .workflow_overview_step_kind import WorkflowOverviewStepKind
@@ -45,7 +47,7 @@ class WorkflowOverviewStep(UniversalBaseModel):
 
     status: str = pydantic.Field()
     """
-    The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any
+    The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any. A filter or barrier, which runs none, is completed once it was passed
     """
 
     call_ids: typing.List[str]
@@ -54,6 +56,16 @@ class WorkflowOverviewStep(UniversalBaseModel):
     target_plan: typing.Optional[TargetPlanSummaryView] = pydantic.Field(default=None)
     """
     Null until the step's segment starts, and for unplanned steps
+    """
+
+    condition: typing.Optional[StepCondition] = pydantic.Field(default=None)
+    """
+    For a filter: what it asks of each qubit, and of which step
+    """
+
+    filter_result: typing.Optional[FilterResultSummary] = pydantic.Field(default=None)
+    """
+    For a filter: null until its segment ended
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

@@ -1,30 +1,28 @@
 """Current calibration facts: the versioned parameter store the scheduler reads.
 
 The :class:`ParamStore` keeps the current value of each ``(site, param)`` key with its
-version, the authority's revision of it, its runtime validity window, and the versions of
-the inputs it was computed from. Overwriting a value by more than its tolerance invalidates
-everything computed from the old one, transitively. :class:`RefreshOrder` is what a writer
-that refreshes a value needs to know of the submitted ops (see
-:mod:`~qdash.workflow.core.dependencies`).
+version and its runtime validity window, and which versions of other keys it was computed
+from. Overwriting a value leaves what was computed from the old one usable. Only an explicit
+:meth:`ParamStore.invalidate` makes a value, and everything computed from it, unusable.
+Database revisions, task history and scientific provenance are kept elsewhere.
+:class:`RefreshOrder` is what a writer that refreshes a value needs to know of the submitted
+ops (see :mod:`~qdash.workflow.core.dependencies`).
 """
 
 from __future__ import annotations
 
-import math
 from dataclasses import dataclass, replace
-from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Protocol
 
 from qdash.workflow.core.operation import (
     ParamKey,
     check_measurement,
     check_ttl,
-    content_key,
     freeze_value,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Collection, Iterable, Mapping
+    from collections.abc import Iterable, Mapping
 
 __all__ = [
     "ParamKey",
@@ -40,27 +38,21 @@ __all__ = [
 class ParamValue:
     """The current version of a key, usable from ``valid_from`` until ``expires_at``.
 
-    ``version`` counts the store's own versions of the key, which dependencies refer to.
-    ``revision`` is the authority's (the database's) revision of the value, ``None`` when
-    it has none. ``calibrated_at`` is when the value was measured, on the scheduler's
-    clock, and ``None`` when unknown (a value read from the database), which is not the
-    time it was read: ``valid_from`` is when the scheduler learned it.
+    ``version`` counts the store's own versions of the key, not the database's revisions.
+    ``valid_from`` is when the scheduler learned the value, which for one read from the
+    database is not when it was measured.
 
     ``expires_at`` is the runtime calibration TTL the scheduler enforces (``None`` never
     expires). It is not QDash provenance's ``valid_until``, which records a publication
-    window.
+    window. ``invalidated_by`` names what made the value unusable (see
+    :meth:`ParamStore.invalidate`).
     """
 
-    key: ParamKey
     value: Any
     version: int
     valid_from: float
     expires_at: float | None
-    dependency_versions: Mapping[ParamKey, int]
-    source_op_id: str
     invalidated_by: str | None = None
-    revision: int | None = None
-    calibrated_at: float | None = None
 
     def is_valid(self, at_time: float) -> bool:
         if self.invalidated_by is not None or at_time < self.valid_from:
@@ -86,31 +78,21 @@ class SnapshotValidity:
         return self.missing + self.expired + self.invalidated
 
 
-def _within(old: Any, new: Any, tolerance: float | None) -> bool:
-    if tolerance is None:
-        return False
-    if isinstance(old, bool) or isinstance(new, bool):
-        return content_key(old) == content_key(new)
-    if isinstance(old, int | float) and isinstance(new, int | float):
-        return bool(math.isfinite(old) and math.isfinite(new) and abs(new - old) <= tolerance)
-    return content_key(old) == content_key(new)
-
-
-def _accepts_any(tolerance: float | None) -> bool:
-    """Whether ``tolerance`` accepts every change, a first value included."""
-    return tolerance is not None and math.isinf(tolerance)
-
-
 class ParamStore:
     """In-memory store of the current calibration facts, one record per key.
 
-    Validity, tolerance, and invalidation only ever need the current record of a key, so
+    Validity and invalidation only ever need the current record of a key, so
     no older version is kept: memory grows with the keys, not with the commits.
     """
 
     def __init__(self) -> None:
         self._current: dict[ParamKey, ParamValue] = {}
-        self._dependents: dict[ParamKey, set[ParamKey]] = {}
+        self._ancestry: dict[ParamKey, dict[ParamKey, int]] = {}
+        """Per key, the oldest version of every key its current value was computed from,
+        directly or not. Fixed at the commit: replacing a key in between does not change it."""
+        self._void: dict[ParamKey, tuple[int, str]] = {}
+        """Per key explicitly invalidated, up to which version, and by what. It outlives the
+        invalidated record: a measurement under way may still publish what it read of it."""
 
     def current(self, key: ParamKey) -> ParamValue | None:
         return self._current.get(key)
@@ -122,6 +104,11 @@ class ParamStore:
     def value(self, key: ParamKey) -> Any:
         record = self.current(key)
         return record.value if record is not None else None
+
+    def ancestry(self, key: ParamKey) -> Mapping[ParamKey, int]:
+        """The oldest version of every key the current value of ``key`` was computed from,
+        directly or not."""
+        return self._ancestry.get(key, {})
 
     def keys(self) -> tuple[ParamKey, ...]:
         return tuple(self._current)
@@ -135,150 +122,125 @@ class ParamStore:
         value: Any,
         *,
         at: float,
-        source_op_id: str,
         ttl_s: float | None = None,
         dependency_versions: Mapping[ParamKey, int] | None = None,
-        tolerance: float | None = None,
-        revision: int | None = None,
-        calibrated_at: float | None = None,
-    ) -> tuple[ParamValue, tuple[ParamKey, ...]]:
-        """Write a new version; returns it and the keys this overwrite invalidated.
-
-        Dependents of the old version stay valid only when the change is within
-        ``tolerance``; ``None`` invalidates them on any overwrite. ``value`` is stored deeply
-        frozen (:func:`~qdash.workflow.core.operation.freeze_value`), so no reader can change a
-        committed fact in place without a new version.
-        """
-        records, invalidated = self.commit_many(
-            {key: value},
-            at=at,
-            source_op_id=source_op_id,
-            ttl_s=ttl_s,
-            dependency_versions=dependency_versions,
-            tolerance=tolerance,
-            revisions=None if revision is None else {key: revision},
-            calibrated_at=calibrated_at,
+    ) -> ParamValue:
+        """Write a new version of one key and return it; see :meth:`commit_many`."""
+        records = self.commit_many(
+            {key: value}, at=at, ttl_s=ttl_s, dependency_versions=dependency_versions
         )
-        return records[key], invalidated
+        return records[key]
 
     def commit_many(
         self,
         values: Mapping[ParamKey, Any],
         *,
         at: float,
-        source_op_id: str,
         ttl_s: float | None = None,
         dependency_versions: Mapping[ParamKey, int] | None = None,
-        tolerance: float | None = None,
-        revisions: Mapping[ParamKey, int] | None = None,
-        calibrated_at: float | None = None,
-        relabeled: Collection[ParamKey] = (),
-    ) -> tuple[dict[ParamKey, ParamValue], tuple[ParamKey, ...]]:
-        """Write several values produced together by one op, as one atomic step.
+        input_ancestry: Mapping[ParamKey, Mapping[ParamKey, int]] | None = None,
+    ) -> dict[ParamKey, ParamValue]:
+        """Write several values produced together by one op, as one atomic step, and return
+        the new records.
 
-        Every value is frozen and checked first (a bool, a non-finite or non-real number, or
-        a string parsing to one is refused at any depth), and every tolerance decision is
-        made, before anything changes: a failure (``ValueError``) leaves the store exactly
-        as it was. ``revisions`` gives the authority's revision of each value that has one.
+        Every value is frozen deeply
+        (:func:`~qdash.workflow.core.operation.freeze_value`), so no reader can change a
+        committed fact in place, and checked (a bool, a non-finite or non-real number, or a
+        string parsing to one is refused at any depth) before anything changes: a failure
+        (``ValueError``) leaves the store exactly as it was.
 
-        The new records depend on ``dependency_versions`` minus the keys written here: an
-        op's outputs come from its inputs as they were before it ran, never from the old
-        versions this very commit replaces. Invalidation runs only after every record is
-        in place and never reaches the commit's own records, even through a chain (a new
-        frequency invalidates the Rabi fit it was refined from, which the new frequency
-        depends on).
+        ``dependency_versions`` are the versions of the inputs the values were computed from,
+        and ``input_ancestry`` the :meth:`ancestry` of each when it was read; without it, that
+        of a version no longer current is unknown. A key never has itself as an ancestor: the
+        new versions are not linked to the ones this very commit replaces.
 
-        Tolerance is judged per key. A key replaced *within* ``tolerance`` is confirmed
-        unchanged, so its dependents stay valid, even when an ancestor of its old version is
-        invalidated by another key of the same commit; a key replaced beyond it invalidates
-        its dependents, transitively, as :meth:`commit` does. A key written for the first
-        time with a value is a change too, beyond any finite tolerance: what was computed
-        while it was absent (from version 0) did not see it. So is a ``relabeled`` key, whose
-        value is now in another unit, whatever its number and the tolerance. Returns the
-        new records and the keys invalidated.
+        What was computed from a replaced value stays valid. Only :meth:`invalidate` stops a
+        value from being used, whether it came before or after the commit: values computed
+        from one invalidated meanwhile are recorded as invalid too, even when they replace
+        that one.
         """
         check_ttl(ttl_s, f"commit of {sorted(values)!r}")
         frozen = {key: freeze_value(values[key]) for key in sorted(values)}
         for key, value in frozen.items():
             check_measurement(value, f"value of {key!r}")
-        deps = MappingProxyType(
-            {k: v for k, v in (dependency_versions or {}).items() if k not in frozen}
-        )
-        found = revisions or {}
-        previous = {key: self.current(key) for key in frozen}
-        changed = {
-            key: (
-                frozen[key] is not None and not _accepts_any(tolerance)
-                if before is None
-                else key in relabeled or not _within(before.value, frozen[key], tolerance)
-            )
-            for key, before in previous.items()
-        }
+        computed_from = self._computed_from(dependency_versions or {}, input_ancestry or {})
+        invalidated_by = self._voided_by(computed_from)
+        ancestry = {key: seen for key, seen in computed_from.items() if key not in frozen}
         records = {
             key: ParamValue(
-                key=key,
                 value=value,
-                version=(before.version if before is not None else 0) + 1,
+                version=self.version(key) + 1,
                 valid_from=at,
                 expires_at=None if ttl_s is None else at + ttl_s,
-                dependency_versions=deps,
-                source_op_id=source_op_id,
-                revision=found.get(key),
-                calibrated_at=calibrated_at,
+                invalidated_by=invalidated_by,
             )
-            for (key, value), before in zip(frozen.items(), previous.values(), strict=True)
+            for key, value in frozen.items()
         }
-        for key, record in records.items():
-            before = previous[key]
-            if before is not None:
-                for dep in before.dependency_versions:
-                    self._dependents.get(dep, set()).discard(key)
-            self._current[key] = record
-            for dep in record.dependency_versions:
-                self._dependents.setdefault(dep, set()).add(key)
-        protected = frozenset(records)
-        invalidated: list[ParamKey] = []
-        for key, record in records.items():
-            if changed[key]:
-                invalidated.extend(
-                    self._invalidate_dependents(key, record.version, source_op_id, protected)
-                )
-        return records, tuple(dict.fromkeys(invalidated))
+        self._current.update(records)
+        self._ancestry.update(dict.fromkeys(records, ancestry))
+        return records
 
-    def invalidate(self, key: ParamKey, by: str) -> tuple[ParamKey, ...]:
-        """Invalidate ``key`` and everything computed from it; returns the keys hit."""
-        record = self.current(key)
-        if record is None or record.invalidated_by is not None:
-            return ()
-        self._current[key] = replace(record, invalidated_by=by)
-        return (key, *self._invalidate_dependents(key, record.version + 1, by))
-
-    def _invalidate_dependents(
+    def revoked_by(
         self,
-        key: ParamKey,
-        below_version: int,
-        by: str,
-        protected: frozenset[ParamKey] = frozenset(),
+        inputs: Mapping[ParamKey, int],
+        input_ancestry: Mapping[ParamKey, Mapping[ParamKey, int]],
+    ) -> str | None:
+        """What invalidated one of the versions ``inputs`` or something they were computed
+        from, or ``None``; the arguments are those of :meth:`commit_many`."""
+        return self._voided_by(self._computed_from(inputs, input_ancestry)) if self._void else None
+
+    def _computed_from(
+        self,
+        inputs: Mapping[ParamKey, int],
+        input_ancestry: Mapping[ParamKey, Mapping[ParamKey, int]],
+    ) -> dict[ParamKey, int]:
+        """``inputs`` and everything they were computed from, each at its oldest version."""
+        found = dict(inputs)
+        for key, version in inputs.items():
+            if key in input_ancestry:
+                inherited = input_ancestry[key]
+            else:
+                inherited = self.ancestry(key) if self.version(key) == version else {}
+            for ancestor, seen in inherited.items():
+                found[ancestor] = min(seen, found.get(ancestor, seen))
+        return found
+
+    def _voided_by(self, versions: Mapping[ParamKey, int]) -> str | None:
+        """What invalidated one of these ``versions``, or ``None`` when nothing did."""
+        if not self._void:
+            return None
+        for key in sorted(versions):
+            through, by = self._void.get(key, (-1, ""))
+            if versions[key] <= through:
+                return by
+        return None
+
+    def invalidate(
+        self, key: ParamKey, by: str, *, create_if_missing: bool = False
     ) -> tuple[ParamKey, ...]:
-        """Invalidate, transitively, whatever depends on a version of ``key`` older than
-        ``below_version``. ``protected`` keys (the fresh records of the commit causing this)
-        are neither invalidated nor passed through: an op's new outputs were computed from
-        inputs that were valid when it ran, and its own commit cannot revoke them."""
+        """Declare the current value of ``key`` unusable, and with it everything computed from
+        any version of it so far, directly or not; returns the keys hit. What a measurement
+        under way computes from one of those versions is invalid once committed.
+
+        No op reads an invalidated value until a new version of it is committed.
+        ``create_if_missing`` holds a key that has no record as invalid too, without a value:
+        the authority stores one that cannot be trusted or read, and without a record the key
+        would pass for one that has none.
+        """
+        record = self.current(key)
+        if record is None:
+            if not create_if_missing:
+                return ()
+            record = ParamValue(value=None, version=1, valid_from=float("-inf"), expires_at=None)
+        self._current[key] = record
+        self._void[key] = (record.version, by)
+        computed = sorted(k for k, ancestry in self._ancestry.items() if key in ancestry)
         hit: list[ParamKey] = []
-        stack = [(key, below_version)]
-        while stack:
-            source, version = stack.pop()
-            for dependent in sorted(self._dependents.get(source, ())):
-                if dependent in protected:
-                    continue
-                record = self.current(dependent)
-                if record is None or record.invalidated_by is not None:
-                    continue
-                if record.dependency_versions.get(source, version) >= version:
-                    continue
-                self._current[dependent] = replace(record, invalidated_by=by)
-                hit.append(dependent)
-                stack.append((dependent, record.version + 1))
+        for affected in (key, *computed):
+            current = self._current[affected]
+            if current.invalidated_by is None:
+                self._current[affected] = replace(current, invalidated_by=by)
+                hit.append(affected)
         return tuple(hit)
 
     def view(self, at: float) -> ParamStoreView:

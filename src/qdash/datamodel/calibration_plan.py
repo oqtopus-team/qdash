@@ -28,6 +28,7 @@ from qdash.datamodel.calibration_spec import (
     STEP_CATALOG,
     BringUpStep,
     CalibrationSpec,
+    CalibrationSpecStepKind,
     ConfigureAllStep,
     step_calls,
     step_continue_on_failure,
@@ -80,11 +81,12 @@ class ReviewCalibrationStepDict(TypedDict):
 
 
 class ReviewTransformStepDict(TypedDict):
-    """A transform step of the review content, with the settings that decide what it keeps."""
+    """A step that runs no tasks (a filter, a transform, a barrier) of the review content,
+    with the settings that decide what it keeps or plans."""
 
     index: int
     type: str
-    kind: Literal["transform"]
+    kind: Literal["filter", "transform", "barrier"]
     settings: dict[str, Any]
 
 
@@ -134,7 +136,7 @@ def review_step(
     *,
     index: int,
     type_name: str,
-    kind: Literal["calibration", "transform"],
+    kind: CalibrationSpecStepKind,
     resolved_step_id: str | None,
     continue_on_failure: bool,
     calls: list[dict[str, Any]],
@@ -142,7 +144,7 @@ def review_step(
     fields: Mapping[str, Any],
 ) -> ReviewStepDict:
     """One step of the review content, built the same way on both sides."""
-    if kind == "transform":
+    if kind != "calibration":
         return {
             "index": index,
             "type": type_name,

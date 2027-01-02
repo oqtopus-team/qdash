@@ -307,7 +307,7 @@ describe("calibration builders", () => {
       },
     );
     expect(spec).toEqual({
-      spec_version: 3,
+      spec_version: 4,
       targets: { qids: ["0"] },
       steps: [{ type: "OneQubit", tasks: [{ name: "CheckT1" }] }],
       default_run_parameters: { shots: 1 },

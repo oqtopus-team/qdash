@@ -268,7 +268,7 @@ class Run:
         """Each execution of the run as it is now, in step order.
 
         Reads the run's first execution, then the execution of every calibration step that has
-        started; pending steps and transforms are skipped, and an execution shared by steps
+        started; steps without an execution are skipped, and an execution shared by steps
         appears once. A run without run progress returns its one execution. Each result's
         ``status`` is that execution's own; :meth:`get` reports the whole run's. Waits for
         nothing: call :meth:`wait` first to inspect a finished run.

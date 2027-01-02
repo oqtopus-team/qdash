@@ -3,7 +3,6 @@ stalls, and randomized conflict-serializability against a serial run."""
 
 from __future__ import annotations
 
-import math
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -227,23 +226,21 @@ def test_failure_stops_or_continues_dependents():
 def test_an_op_whose_input_changed_while_it_ran_is_never_run_again():
     k, y = ("0", "x"), ("1", "y")
     store = ParamStore()
-    store.commit(k, 1.0, at=0.0, source_op_id="seed")
+    store.commit(k, 1.0, at=0.0)
     reader = op("r", ["1"], reads=[k], writes=[y])
     engine = engine_for([reader], store=store)
     batch = Batch("b", (reader,))
     engine.admit(batch, 0.0)
-    store.commit(k, 2.0, at=0.5, source_op_id="external")
-    engine.complete_batch(
-        "b", {"r": OpOutcome("succeeded", published={y: 3.0}, revisions={y: 7})}, 1.0
-    )
+    store.commit(k, 2.0, at=0.5)
+    engine.complete_batch("b", {"r": OpOutcome("succeeded", published={y: 3.0})}, 1.0)
     # What ran and was persisted stands: never ready again, never admitted twice.
     assert engine.status("r") == "succeeded"
     assert engine.dispatch(SerialPolicy(), 1.0) == []
     assert len(engine.events.of_kind("admit")) == 1
     assert engine.events.of_kind("stale_inputs")[0].op_ids == ("r",)
     stored = store.current(y)
-    assert stored is not None and (stored.value, stored.revision) == (3.0, 7)
-    assert stored.calibrated_at == 1.0 and stored.dependency_versions == {k: 1}
+    assert stored is not None and (stored.value, stored.valid_from) == (3.0, 1.0)
+    assert store.ancestry(y) == {k: 1}
 
 
 def test_a_change_before_measuring_requeues_the_batch():
@@ -251,7 +248,7 @@ def test_a_change_before_measuring_requeues_the_batch():
     reader = op("r", ["1"], reads=[k])
     engine = engine_for([reader], max_attempts=2)
     engine.admit(Batch("b", (reader,)), 0.0)
-    engine.store.commit(k, 1.0, at=0.5, source_op_id="external")
+    engine.store.commit(k, 1.0, at=0.5)
     assert engine.batch_inputs_changed("b")
     engine.cancel("b", 0.5, spend_attempt=True)
     assert engine.status("r") == "ready"
@@ -261,10 +258,10 @@ def test_inputs_must_stay_valid_through_acquisition():
     k = ("0", "x")
     reader = op("r", ["1"], reads=[k])
     store = ParamStore()
-    store.commit(k, 1.0, at=0.0, source_op_id="w", ttl_s=1.5)
+    store.commit(k, 1.0, at=0.0, ttl_s=1.5)
     engine = engine_for([reader], store=store)
     assert engine.can_admit(Batch("b", (reader,)), 0.0).reason == "r: stale_input"
-    store.commit(k, 1.0, at=0.0, source_op_id="w", ttl_s=10.0, tolerance=1.0)
+    store.commit(k, 1.0, at=0.0, ttl_s=10.0)
     assert engine.can_admit(Batch("b", (reader,)), 0.0)
 
 
@@ -304,7 +301,7 @@ def serial_reference(ops: list[TaskRun]) -> dict[tuple[str, str], Any]:
     for current in ops:
         inputs = {key: store.value(key) for key in sorted(current.reads)}
         for key in sorted(current.writes):
-            store.commit(key, hashed_value(current, key, inputs), at=0.0, source_op_id="s")
+            store.commit(key, hashed_value(current, key, inputs), at=0.0)
     return store.values()
 
 
@@ -317,7 +314,7 @@ def random_plan(rng: np.random.Generator, count: int) -> list[TaskRun]:
         reads = {keys[j] for j in rng.choice(len(keys), size=int(rng.integers(0, 3)))}
         writes = {keys[j] for j in rng.choice(len(keys), size=int(rng.integers(1, 3)))}
         task = f"T{int(rng.integers(0, 2))}"
-        ops.append(op(f"op{i}", [site], reads=reads, writes=writes, task=task, tolerance=math.inf))
+        ops.append(op(f"op{i}", [site], reads=reads, writes=writes, task=task))
     return ops
 
 
@@ -380,8 +377,8 @@ def test_a_batch_refused_by_a_later_op_holds_nothing():
 def test_a_read_modify_write_of_several_outputs_keeps_them_all_valid():
     freq, amp = ("0", "qubit_frequency"), ("0", "control_amplitude")
     store = ParamStore()
-    store.commit(freq, 5.0, at=0.0, source_op_id="bring_up")
-    store.commit(amp, 0.1, at=0.0, source_op_id="bring_up")
+    store.commit(freq, 5.0, at=0.0)
+    store.commit(amp, 0.1, at=0.0)
     chevron = op("chevron", ["0"], reads=[freq, amp], writes=[freq, amp])
     rabi = op("rabi", ["0"], reads=[freq, amp], writes=[("0", "rabi")])
     kernel = engine_for([chevron, rabi], store=store)
@@ -430,7 +427,7 @@ class ByTaskOnly(HardwareProfile):
 def test_ops_of_two_modes_under_one_key_are_proposed_apart(expired):
     k = ("0", "k")
     store = ParamStore()
-    store.commit(k, 1.0, at=0.0, source_op_id="seed", ttl_s=0.5 if expired else None)
+    store.commit(k, 1.0, at=0.0, ttl_s=0.5 if expired else None)
     in_a, in_b = op("x", ["0"], reads=[k], mode="a"), op("y", ["1"], mode="b")
     engine = Scheduler(
         line_device(4, mux_size=1), ByTaskOnly("coarse", max_batch_size=4), store=store

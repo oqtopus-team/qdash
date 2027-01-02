@@ -8,7 +8,6 @@ from qdash.datamodel.task_call import TaskCall
 from qdash.workflow.service.barriers.one_qubit import OneQubit
 
 if TYPE_CHECKING:
-    from qdash.workflow.service.results import OneQubitResult
     from qdash.workflow.service.runtime import CalibrationRuntime
 
 
@@ -99,25 +98,24 @@ def test_hardware_mode_qubit_targets_keep_their_order(monkeypatch) -> None:
     assert calls[0].tasks == ["CheckRabi"]
 
 
-@pytest.mark.parametrize("successful_qids", [[], ["1"]])
-def test_a_hardware_mode_step_runs_on_the_filtered_candidates(monkeypatch, successful_qids) -> None:
+@pytest.mark.parametrize("kept", [[], ["1"]])
+def test_a_hardware_mode_step_runs_on_the_filtered_candidates(monkeypatch, kept) -> None:
     from unittest.mock import MagicMock
 
     from qdash.datamodel.calibration_spec import CalibrationSpecTargets
-    from qdash.workflow.service.barriers import FilterByStatus, StepContext
-    from qdash.workflow.service.results import OneQubitResult, QubitCalibData
+    from qdash.workflow.service.barriers import StepContext
+    from qdash.workflow.service.results import FilterResult, OneQubitResult
 
-    coarse_result = OneQubitResult(step_id="one_qubit_check")
-    for qid in ["0", "1"]:
-        coarse_result.add_qubit(
-            qid, QubitCalibData(status="success" if qid in successful_qids else "failed")
+    ctx = StepContext(candidate_qids=kept)
+    ctx.filters.append(
+        FilterResult(
+            input_qids=["0", "1"],
+            output_qids=kept,
+            filter_criteria="one_qubit_check: status == success",
         )
-    ctx = StepContext(candidate_qids=["0", "1"])
-    ctx.record_step_result("one_qubit_check", coarse_result)
+    )
     session = cast("CalibrationRuntime", SimpleNamespace(chip_id="64Q"))
     targets = CalibrationSpecTargets(qids=["0", "1"])
-    # Without step, the filter reads the latest one-qubit result.
-    ctx = FilterByStatus().execute(session, targets, ctx)
     execute = MagicMock(return_value={})
     step = OneQubit(
         step_id="one_qubit_fine_tune",
@@ -130,68 +128,11 @@ def test_a_hardware_mode_step_runs_on_the_filtered_candidates(monkeypatch, succe
 
     # The step runs on the filtered candidates, not the pipeline targets, and
     # skips the hardware when the filter left none.
-    if successful_qids:
-        assert execute.call_args.args[1] == successful_qids
+    if kept:
+        assert execute.call_args.args[1] == kept
     else:
         execute.assert_not_called()
     result = ctx.get_step_result("one_qubit_fine_tune")
     assert isinstance(result, OneQubitResult)
     assert result.qubits == {}
     assert ctx.get_latest_one_qubit_result() is result
-
-
-def _x90_result(step_id: str, fidelities: dict[str, float]) -> "OneQubitResult":
-    from qdash.workflow.service.results import OneQubitResult, QubitCalibData
-
-    result = OneQubitResult(step_id=step_id)
-    for qid, fidelity in fidelities.items():
-        call = {
-            "call_id": "X90InterleavedRandomizedBenchmarking",
-            "name": "X90InterleavedRandomizedBenchmarking",
-            "status": "success",
-            "output": {"x90_gate_fidelity": {"value": fidelity}},
-        }
-        status = "success" if fidelity >= 0.5 else "failed"
-        result.add_qubit(qid, QubitCalibData(status=status, raw={"calls": [call]}))
-    return result
-
-
-@pytest.mark.parametrize(
-    ("order", "kept"),
-    [
-        # BringUp ran last, so its result is the one read.
-        (("one_qubit", "bringup"), ["1", "2"]),
-        (("bringup", "one_qubit"), ["0", "1"]),
-    ],
-)
-@pytest.mark.parametrize("kind", ["status", "metric"])
-def test_filter_without_step_reads_the_latest_one_qubit_or_bringup_result(
-    order: tuple[str, str], kept: list[str], kind: str
-) -> None:
-    from qdash.datamodel.calibration_spec import CalibrationSpecTargets
-    from qdash.workflow.service.barriers import FilterByMetric, FilterByStatus, StepContext
-    from qdash.workflow.service.barriers.base import CandidateSnapshot
-
-    results = {
-        "one_qubit": _x90_result("one_qubit", {"0": 0.99, "1": 0.95, "2": 0.4}),
-        "bringup": _x90_result("bringup", {"0": 0.3, "1": 0.97, "2": 0.96}),
-    }
-    ctx = StepContext(candidate_qids=["0", "1", "2"])
-    for step_id in order:
-        ctx.record_step_result(step_id, results[step_id])
-    session = cast("CalibrationRuntime", SimpleNamespace(chip_id="64Q"))
-    step: FilterByStatus | FilterByMetric = (
-        FilterByStatus()
-        if kind == "status"
-        else FilterByMetric(
-            call_id="X90InterleavedRandomizedBenchmarking",
-            metric="x90_gate_fidelity",
-            threshold=0.9,
-        )
-    )
-    before = CandidateSnapshot.of(ctx)
-
-    ctx = step.execute(session, CalibrationSpecTargets(qids=["0", "1", "2"]), ctx)
-
-    assert ctx.candidate_qids == kept
-    assert step.result_record(before, ctx).source_step == order[-1]

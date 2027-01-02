@@ -3,7 +3,7 @@
 /** How the engine runs the step: none within a segment, else its barrier */
 export const WorkflowOverviewStepBarrierMode = {
     Explicit: "explicit",
-    Transform: "transform",
+    Planning: "planning",
     HardwareMode: "hardware_mode",
     None: "none",
 } as const;

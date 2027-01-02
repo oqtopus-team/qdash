@@ -6,10 +6,11 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from qdash.api.schemas.execution import StepTaskCounts
+from qdash.api.schemas.execution import FilterResultSummary, StepTaskCounts
 from qdash.datamodel.calibration_spec.graph import (  # noqa: TC001 - pydantic field types
     BarrierMode,
     ControlEdgeReason,
+    StepCondition,
     StepKind,
 )
 
@@ -47,13 +48,11 @@ class TargetPlanSummaryView(BaseModel):
     )
 
 
-class FilterDeltaSummary(BaseModel):
-    """How a filter changed the candidate qubits."""
+class SkippedRunsSummary(BaseModel):
+    """Task runs of a segment that never started, by why."""
 
-    before_count: int
-    after_count: int
-    removed_count: int
-    summary: str = Field(description="The condition the filter applied, for display")
+    excluded: int = Field(description="A filter excluded their target, which is no failure")
+    after_failure: int = Field(description="A task run they depend on failed")
 
 
 class BackendChangeSummary(BaseModel):
@@ -88,7 +87,8 @@ class WorkflowOverviewStep(StepTaskCounts):
     status: str = Field(
         description=(
             "The step's own status, from its tasks as in run_progress: pending before its first "
-            "one, and skipped when the run or its segment ended without running any"
+            "one, and skipped when the run or its segment ended without running any. A filter or "
+            "barrier, which runs none, is completed once it was passed"
         )
     )
     call_ids: list[str]
@@ -97,12 +97,19 @@ class WorkflowOverviewStep(StepTaskCounts):
     target_plan: TargetPlanSummaryView | None = Field(
         default=None, description="Null until the step's segment starts, and for unplanned steps"
     )
+    condition: StepCondition | None = Field(
+        default=None, description="For a filter: what it asks of each qubit, and of which step"
+    )
+    filter_result: FilterResultSummary | None = Field(
+        default=None, description="For a filter: null until its segment ended"
+    )
 
 
 class WorkflowOverviewSegment(BaseModel):
-    """Consecutive calibration steps scheduled together, or one barrier step.
+    """Consecutive steps scheduled together, or one barrier step.
 
-    Every earlier segment ends before a barrier starts, and every later one waits for it.
+    Filters and ``Barrier`` steps belong to the segment of the steps around them. Every earlier
+    segment ends before a later one starts.
     """
 
     segment_id: str = Field(
@@ -114,6 +121,14 @@ class WorkflowOverviewSegment(BaseModel):
     )
     kind: Literal["calibration", "barrier"]
     barrier_reason: BarrierMode = Field(description="none for a calibration segment")
+    boundary: Literal["planning"] | None = Field(
+        default=None,
+        description=(
+            "Why a calibration segment waits for the one before it: planning when its first "
+            "step picks its targets from every earlier result. Known before the segment starts "
+            "only when the step names its scheduler"
+        ),
+    )
     execution_id: str | None = Field(
         default=None, description="The segment's own execution, once it has started"
     )
@@ -124,8 +139,8 @@ class WorkflowOverviewSegment(BaseModel):
         )
     )
     steps: list[WorkflowOverviewStep]
-    filter_delta: FilterDeltaSummary | None = Field(
-        default=None, description="For a filter that has ended: the candidates it kept"
+    skipped_runs: SkippedRunsSummary | None = Field(
+        default=None, description="Null until the segment ended, and for a barrier"
     )
     backend_change: BackendChangeSummary | None = Field(
         default=None, description="For a hardware-mode barrier"
@@ -140,8 +155,8 @@ class WorkflowOverviewEdge(BaseModel):
     reason: ControlEdgeReason
     is_global_barrier: bool = Field(
         description=(
-            "True when every target waits: the steps are in different segments. False within "
-            "a segment, where each target goes on as soon as its own earlier step ended"
+            "True when every target waits: at a Barrier step, or between segments. False "
+            "otherwise, where each target goes on as soon as its own earlier step ended"
         )
     )
 

@@ -87,7 +87,7 @@ const sdkRequests = (requests) => requests.filter((request) => !request.key.star
 const posts = (requests, path) => requests.filter((request) => request.key === `POST ${path}`);
 
 const SPEC = {
-  spec_version: 3,
+  spec_version: 4,
   targets: { qids: ["0"] },
   steps: [{ type: "OneQubit", step_id: "t1", tasks: [{ name: "CheckT1" }] }],
 };

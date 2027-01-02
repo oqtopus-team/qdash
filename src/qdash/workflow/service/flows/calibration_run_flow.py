@@ -60,10 +60,10 @@ class _DispatchedRun(NamedTuple):
 def spec_note(spec: CalibrationSpec) -> dict[str, Any]:
     """The plan, stored in every execution's note so the API can follow the run.
 
-    Every step the run reaches gets its own execution (see ``CalibrationSession.run``),
-    transform steps included; they share ``note.flow_run_id`` and carry ``step_index``.
-    This adds the full step list so a reader of any one execution knows what else is
-    planned, which steps run hardware, and the spec it came from.
+    The run's executions (see ``CalibrationSession.run``) share ``note.flow_run_id`` and
+    carry the ``step_index`` of their first step. This adds the full step list so a reader
+    of any one execution knows what else is planned, which steps run hardware, and the spec
+    it came from.
     ``records_transform_steps`` tells readers that a transform without an execution has
     not been reached yet, unlike in runs recorded before transforms had executions.
     """
@@ -90,7 +90,7 @@ def spec_note(spec: CalibrationSpec) -> dict[str, Any]:
 def parse_dispatched_spec(spec: dict[str, Any], logger: _FlowLogger) -> CalibrationSpec:
     """Parse a spec handed to the worker.
 
-    The API only dispatches version 3 specs. A run queued before the upgrade can
+    The API only dispatches specs of the current version. A run queued before the upgrade can
     still carry an older spec; it is not converted. The run fails before any
     step starts with
     :class:`~qdash.datamodel.calibration_spec.UnsupportedCalibrationSpecError`,

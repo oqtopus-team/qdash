@@ -127,16 +127,15 @@ class CandidateSnapshot:
 
     qids: tuple[str, ...]
     couplings: tuple[str, ...]
-    filter_count: int
 
     @classmethod
     def of(cls, ctx: StepContext) -> CandidateSnapshot:
-        return cls(tuple(ctx.candidate_qids), tuple(ctx.candidate_couplings), len(ctx.filters))
+        return cls(tuple(ctx.candidate_qids), tuple(ctx.candidate_couplings))
 
 
 @dataclass
 class TransformStep(Step):
-    """Base class for steps that select or plan without hardware execution.
+    """Base class for steps that plan without hardware execution.
 
     The run records each transform step it reaches in its own Execution,
     like a calibration step, but opens no backend, runs no task and publishes
@@ -144,7 +143,7 @@ class TransformStep(Step):
     :meth:`result_record` (``note.transform_result``). The run's
     hardware reservation is kept across it.
 
-    Examples: FilterByMetric, FilterByStatus, GenerateCRSchedule
+    Example: GenerateCRSchedule
     """
 
     def result_record(self, before: CandidateSnapshot, ctx: StepContext) -> TransformStepRecord:
@@ -152,7 +151,7 @@ class TransformStep(Step):
 
         ``before`` holds the candidates the step started from; ``ctx`` is the
         context it returned. The default records the candidates before and
-        after; built-in filters and schedules add their decisions.
+        after; a CR schedule adds its groups.
         """
         from qdash.datamodel.step_record import TransformStepRecord
 

@@ -965,7 +965,7 @@ async def test_execute_calibration_spec_merges_only_the_given_tags(tmp_path: Pat
 
 def _unnamed_spec(**extra: Any) -> dict[str, Any]:
     return {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"qids": ["0"]},
         "steps": [
             {"type": "OneQubit", "step_id": "t1", "tasks": [{"name": "CheckT1"}]},

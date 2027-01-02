@@ -59,7 +59,7 @@ class CalibrationSpecRun:
         """Each execution of the run as it is now, in step order.
 
         The same as :meth:`Run.executions <qdash.sdk.Run.executions>`: each result's
-        ``status`` is that execution's own, and pending steps and transforms are skipped.
+        ``status`` is that execution's own, and steps without an execution are skipped.
         """
         from qdash.sdk._results import collect_executions
 

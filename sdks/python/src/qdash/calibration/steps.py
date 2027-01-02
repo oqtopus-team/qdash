@@ -1,6 +1,6 @@
 """Built-in calibration steps, in the form both the SDK and the worker accept.
 
-Every class mirrors one step type of the calibration spec (version 3) field for field, with the
+Every class mirrors one step type of the calibration spec (version 4) field for field, with the
 same defaults, and serializes with :meth:`ExecutionStep.to_spec` to that step's JSON
 with only the fields that were set. The SDK sends that JSON to the server; the worker validates
 the same JSON with the server's model and runs the spec made of it, so a step written
@@ -33,6 +33,7 @@ __all__ = [
     "DEFAULT_MAX_PARALLEL_OPS",
     "HARDWARE_BATCH_MODES",
     "STEP_ID_PATTERN",
+    "Barrier",
     "BringUp",
     "CalibrationStepDefinition",
     "ConfigureAll",
@@ -286,7 +287,12 @@ class _FilterReference(ExecutionStep):
 
 
 class FilterByStatus(_FilterReference):
-    """Keep only the qubits whose referenced step or call succeeded."""
+    """Keep only the qubits whose referenced step or call succeeded.
+
+    Each qubit is decided as soon as its own result is there, and one that passes goes on to
+    the later steps without waiting for the others. Put a :class:`Barrier` before or after
+    the filter to wait for every qubit.
+    """
 
     type: ClassVar[str] = "FilterByStatus"
 
@@ -298,12 +304,31 @@ class FilterByMetric(_FilterReference):
     ``FilterByMetric(call_id="X90InterleavedRandomizedBenchmarking",
     metric="x90_gate_fidelity", threshold=0.9)``. Without it, a metric the step derives;
     only ``BringUp`` derives any.
+
+    Each qubit is decided on its own, as with :class:`FilterByStatus`, on what this run
+    measured: a qubit without the metric is left out, whatever an earlier run stored.
     """
 
     type: ClassVar[str] = "FilterByMetric"
 
     metric: str = Field(min_length=1)
     threshold: float
+
+
+class Barrier(ExecutionStep):
+    """Wait until every earlier step finished on every target before any later step starts.
+
+    Steps do not wait for each other as a whole: a target goes on as soon as its own inputs
+    are ready. Add a barrier where the whole chip must settle first. It only orders: a target
+    that failed or was filtered out stops nothing but its own later work. It may stand anywhere
+    and repeat.
+
+    ``step_id`` only names it in the plan; no other step refers to a barrier.
+    """
+
+    type: ClassVar[str] = "Barrier"
+
+    step_id: str | None = Field(default=None, pattern=STEP_ID_PATTERN)
 
 
 class GenerateCRSchedule(ExecutionStep):
@@ -385,6 +410,7 @@ STEP_TYPES: dict[str, type[ExecutionStep]] = {
         OneQubit,
         FilterByStatus,
         FilterByMetric,
+        Barrier,
         GenerateCRSchedule,
         TwoQubit,
     )
@@ -403,7 +429,7 @@ _REMOVED_SPEC_V2_STEPS: dict[str, str] = {
     "TwoQubitCalibration": 'TwoQubit(step_id="two_qubit_calibration", tasks=[...])',
     "CustomTwoQubit": "TwoQubit(tasks=[...])",
 }
-"""Step classes of calibration spec version 2 and what replaces each in version 3."""
+"""Step classes of calibration spec version 2 and what replaces each in version 4."""
 
 
 def removed_step_getattr(module_name: str, name: str) -> Any:

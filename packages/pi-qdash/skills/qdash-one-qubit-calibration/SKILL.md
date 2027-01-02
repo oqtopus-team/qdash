@@ -40,8 +40,8 @@ results of the selected qubits in that cooldown.
   The opt-in `X90InterleavedRandomizedBenchmarkingV2` task runs paired IRB in a custom flow and
   records `x90_gate_fidelity_v2` with its bootstrap error.
 - `one_qubit`: the `coarse_one` stage, `FilterByStatus`, then the `fine_one` stage. Only
-  qubits whose coarse stage succeeded enter the fine stage, and each stage records its own
-  execution. `check_only=true` runs the coarse stage alone.
+  qubits whose coarse stage succeeded enter the fine stage, each as soon as its own coarse
+  stage ended. Both stages are recorded in one execution. `check_only=true` runs the coarse stage alone.
 - `full_calibration` and `fast_full_calibration`: `ConfigureAll`, a one-qubit check stage,
   `FilterByStatus`, a fine-tune stage, `FilterByMetric` on the `x90_gate_fidelity` output of
   `X90InterleavedRandomizedBenchmarking`, then two-qubit

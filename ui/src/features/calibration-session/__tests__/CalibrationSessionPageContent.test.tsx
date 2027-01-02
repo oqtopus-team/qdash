@@ -132,7 +132,7 @@ const DETAIL = {
         status: "running",
         steps: [
           { index: 1, name: "one_qubit_check", status: "completed", execution_id: "exec-1" },
-          { index: 2, name: "filter_by_status", status: "skipped", kind: "transform" },
+          { index: 2, name: "filter_by_status", status: "skipped", kind: "filter" },
           { index: 3, name: "coherence", status: "running", execution_id: "exec-3" },
         ],
       },
@@ -965,6 +965,21 @@ describe("CalibrationSessionPageContent run workflow", () => {
     const [linked, other] = screen.getAllByTestId("calibration-run");
     expect(workflowButton(linked)).toHaveAttribute("aria-expanded", "true");
     expect(workflowButton(other)).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("counts what a filter passed beside its recorded step", async () => {
+    const counts = { input_count: 4, eligible_count: 3, excluded_count: 1, pending_count: 0 };
+    const progress = first.run_progress!;
+    const steps = progress.steps.map((step) =>
+      step.kind === "filter" ? { ...step, filter_result: counts } : step,
+    );
+    const run = { ...first, run_progress: { ...progress, steps } };
+    state.detail = { ...DETAIL, runs: [run] };
+    state.runDetails = { "cpr-1": { ...run, workflow_overview: null } };
+    await renderPage();
+    expect(screen.getByText("2. filter_by_status")).toHaveTextContent(
+      "3 of 4 qubits passed · 1 excluded",
+    );
   });
 
   it("keeps the recorded steps of a run without a stored workflow", async () => {

@@ -23,7 +23,7 @@ FREQ = ("0", "freq")
 
 def engine_with(*ops: TaskRun) -> Scheduler:
     engine = Scheduler(line_device(2, mux_size=1), HardwareProfile("p", max_batch_size=1))
-    engine.store.commit(FREQ, 5.0, at=0.0, source_op_id="database")
+    engine.store.commit(FREQ, 5.0, at=0.0)
     engine.submit(ops)
     return engine
 
@@ -126,7 +126,7 @@ def test_a_writer_ordered_after_a_skipped_reader_is_dispatched_and_runs() -> Non
     assert run_next(engine, 1.0) == ["fine"]
     assert engine.status("fine") == "succeeded" and engine.outputs("fine") == {FREQ: 1.0}
     record = engine.store.current(FREQ)
-    assert record is not None and record.source_op_id == "fine" and record.value == 1.0
+    assert record is not None and (record.version, record.value) == (2, 1.0)
     assert run_next(engine, 2.0) == ["after"]
     assert engine.bound_inputs("after") == {FREQ: 1.0}
     assert engine.status("after") == "succeeded"

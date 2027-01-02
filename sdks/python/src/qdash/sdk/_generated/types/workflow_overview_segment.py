@@ -5,17 +5,19 @@ import typing
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .backend_change_summary import BackendChangeSummary
-from .filter_delta_summary import FilterDeltaSummary
+from .skipped_runs_summary import SkippedRunsSummary
 from .workflow_overview_segment_barrier_reason import WorkflowOverviewSegmentBarrierReason
+from .workflow_overview_segment_boundary import WorkflowOverviewSegmentBoundary
 from .workflow_overview_segment_kind import WorkflowOverviewSegmentKind
 from .workflow_overview_step import WorkflowOverviewStep
 
 
 class WorkflowOverviewSegment(UniversalBaseModel):
     """
-    Consecutive calibration steps scheduled together, or one barrier step.
+    Consecutive steps scheduled together, or one barrier step.
 
-    Every earlier segment ends before a barrier starts, and every later one waits for it.
+    Filters and ``Barrier`` steps belong to the segment of the steps around them. Every earlier
+    segment ends before a later one starts.
     """
 
     segment_id: str = pydantic.Field()
@@ -34,6 +36,11 @@ class WorkflowOverviewSegment(UniversalBaseModel):
     none for a calibration segment
     """
 
+    boundary: typing.Optional[WorkflowOverviewSegmentBoundary] = pydantic.Field(default=None)
+    """
+    Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler
+    """
+
     execution_id: typing.Optional[str] = pydantic.Field(default=None)
     """
     The segment's own execution, once it has started
@@ -45,9 +52,9 @@ class WorkflowOverviewSegment(UniversalBaseModel):
     """
 
     steps: typing.List[WorkflowOverviewStep]
-    filter_delta: typing.Optional[FilterDeltaSummary] = pydantic.Field(default=None)
+    skipped_runs: typing.Optional[SkippedRunsSummary] = pydantic.Field(default=None)
     """
-    For a filter that has ended: the candidates it kept
+    Null until the segment ended, and for a barrier
     """
 
     backend_change: typing.Optional[BackendChangeSummary] = pydantic.Field(default=None)

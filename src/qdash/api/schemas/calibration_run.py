@@ -21,7 +21,7 @@ from qdash.datamodel.task_call import (  # noqa: TC001 - pydantic field types
 from qdash.plugin_sdk import TaskDocumentation  # noqa: TC001 - pydantic field type
 
 _SPEC_EXAMPLE: dict[str, Any] = {
-    "spec_version": 3,
+    "spec_version": 4,
     "name": "coarse-then-two-pass-ramsey",
     "targets": {"qids": ["0", "1"]},
     "steps": [
@@ -156,10 +156,13 @@ class ResolvedCalibrationStep(BaseModel):
         default=None, description="Plan-scoped id of a calibration step; filters reference it."
     )
     kind: CalibrationSpecStepKind = Field(
-        description='"calibration" runs hardware; "transform" only filters.'
+        description=(
+            '"calibration" runs hardware; "filter" decides which qubits go on, each on its own; '
+            '"barrier" makes every target wait; "transform" plans the targets of later steps.'
+        )
     )
     tasks: list[str] = Field(
-        description="Task names in call order, with repeats; empty for transforms."
+        description="Task names in call order, with repeats; empty for other kinds."
     )
     calls: list[ResolvedTaskCall] = Field(
         default_factory=list, description="The calls each target runs, in order."

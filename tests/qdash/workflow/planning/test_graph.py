@@ -52,7 +52,7 @@ QUBITS = ["0", "1", "2", "3"]
 
 def parse(*steps: dict[str, Any]) -> CalibrationSpec:
     return CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": {"qids": QUBITS}, "steps": list(steps)}
+        {"spec_version": 4, "targets": {"qids": QUBITS}, "steps": list(steps)}
     )
 
 
@@ -90,33 +90,40 @@ PIPELINE_TARGETS = {
 }
 
 
-def test_barriers_split_a_spec_and_calibration_steps_share_one_plan() -> None:
+def test_only_hardware_modes_split_a_spec_and_the_other_steps_share_one_plan() -> None:
     segments = lower_calibration_spec(
         PIPELINE, step_targets=PIPELINE_TARGETS, task_registry=REGISTRY, backend=FakeBackend()
     )
 
-    configure, first, metric_filter, second = segments
+    configure, first = segments
     assert isinstance(configure, BarrierSegment) and configure.reason == "hardware_mode"
     assert configure.node.key == "configure_all"
     assert isinstance(first, CalibrationSegment) and first.segment_id == "segment-1"
-    assert [node.key for node in first.steps] == ["freq", "amp", "cr"]
-    assert isinstance(metric_filter, BarrierSegment) and metric_filter.reason == "transform"
-    assert metric_filter.node.type == "FilterByMetric"
-    assert isinstance(second, CalibrationSegment) and second.segment_id == "segment-2"
-    assert [op.op_id for op in second.plan.ops] == ["cr_again:CheckCR@0-1"]
+    assert [node.type for node in first.steps] == [
+        "OneQubit", "OneQubit", "TwoQubit", "FilterByMetric", "TwoQubit",
+    ]  # fmt: skip
+    assert first.boundary is None
     # A two-qubit step runs at most its cap (the default, ten pairs) at once, as V1
     # grouped its pairs, in the plan it shares with the steps around it.
-    assert (first.step_caps, second.step_caps) == ({"cr": 10}, {"cr_again": 10})
-    assert first.max_concurrency is None and second.max_concurrency is None
+    assert first.step_caps == {"cr": 10, "cr_again": 10}
+    assert first.max_concurrency is None
 
     plan = first.plan
     assert not any(op.is_barrier for op in plan.ops)
-    assert len(plan.ops) == 10
+    assert len(plan.ops) == 11
     # Cross-step dependencies come from the data alone: amplitude after its own frequency,
     # a coupling after its control's and target's frequencies.
     assert plan.dependencies["amp:CheckAmplitude@2"] == {"freq:CheckFreq@2"}
     assert plan.dependencies["cr:CheckCR@0-1"] == {"freq:CheckFreq@0", "freq:CheckFreq@1"}
     assert plan.dependencies["cr:CheckCR@2-3"] == {"freq:CheckFreq@2", "freq:CheckFreq@3"}
+    # The filter adds no op and no dependency: it gates what follows it, qubit by qubit.
+    [again] = [op for op in plan.ops if op.step_id == "cr_again"]
+    gates = {gate.gate_id: gate for gate in plan.gates}
+    assert [gates[gate_id].target for gate_id in again.gate_ids] == ["0", "1"]
+    assert [gates[gate_id].op_ids for gate_id in again.gate_ids] == [
+        ("freq:CheckFreq@0",), ("freq:CheckFreq@1",),
+    ]  # fmt: skip
+    assert not any(op.gate_ids for op in plan.ops if op.step_id != "cr_again")
 
 
 def test_every_calibration_step_needs_its_targets_and_calls() -> None:
@@ -304,7 +311,7 @@ def test_spec_defaults_task_parameters_and_call_settings_resolve_as_in_v1(
 ) -> None:
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": ["0"]},
             "default_run_parameters": {"detuning": 0.25},
             "task_parameters": {
@@ -739,9 +746,9 @@ def test_a_mixed_pipeline_lowers_without_refusal() -> None:
     ] == [
         ("BarrierSegment", "hardware_mode"),
         ("CalibrationSegment", "segment-1"),
-        ("BarrierSegment", "transform"),
-        ("CalibrationSegment", "segment-2"),
     ]
+    assert isinstance(segments[1], CalibrationSegment)
+    assert [node.key for node in segments[1].steps] == ["freq", "filter_by_status", "cr"]
 
 
 @pytest.mark.parametrize(
@@ -858,7 +865,7 @@ def six_qubit_planning(**overrides: Any) -> PlanningContext:
 
 def six_qubits_spec(*steps: dict[str, Any]) -> CalibrationSpec:
     return CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": {"qids": list(SIX)}, "steps": list(steps)}
+        {"spec_version": 4, "targets": {"qids": list(SIX)}, "steps": list(steps)}
     )
 
 
@@ -1138,8 +1145,16 @@ def test_with_no_candidate_left_no_step_runs_any_target() -> None:
     assert fresh["cr"].selected_targets == ()
     assert {e.reason for e in fresh["cr"].excluded} == {"no candidate qubit is left"}
     assert len(fresh["cr"].excluded) == len(LINE_TOPOLOGY.couplings)
-    segment = scheduled_segment(spec, step_targets={"freq": SIX}, planning=nobody, plans=plans)
-    assert {op.step_id for op in segment.plan.ops} == {"cr"}
+    segments = lower_calibration_spec(
+        spec, step_targets={"freq": SIX}, planning=nobody, plans=plans, task_registry=REGISTRY
+    )
+    # The frequency step has no target, and the pairs planned after it a segment of their own.
+    assert [s.boundary for s in segments if isinstance(s, CalibrationSegment)] == [
+        None, "planning",
+    ]  # fmt: skip
+    assert [
+        {op.step_id for op in s.plan.ops} for s in segments if isinstance(s, CalibrationSegment)
+    ] == [set(), {"cr"}]
 
 
 def test_no_candidate_bound_leaves_every_target_to_the_planner() -> None:

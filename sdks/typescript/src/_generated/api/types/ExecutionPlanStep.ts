@@ -15,6 +15,10 @@ export interface ExecutionPlanStep {
     /** What one target of the step is */
     scope: QDashApi.ExecutionPlanStepScope;
     execution_mode?: (string | null) | undefined;
+    /** Target planner a TwoQubit step names; null when it names none, and the backend's default picks the pairs */
+    scheduler?: (string | null) | undefined;
+    /** Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows */
+    boundary?: (QDashApi.ExecutionPlanStepBoundary | null) | undefined;
     /** manual: the exact rounds of the source, checked before execution. automatic: groups are formed by the scheduler at run time. none: the step does not schedule targets. */
     schedule: QDashApi.ExecutionPlanStepSchedule;
     rounds?: QDashApi.ExecutionPlanRound[] | undefined;

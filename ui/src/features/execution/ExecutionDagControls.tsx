@@ -439,28 +439,25 @@ export function DagTaskNavigator({
   );
 }
 
-function LegendLine({ dashed }: { dashed: boolean }) {
-  return (
-    <span
-      aria-hidden="true"
-      className={`inline-block w-7 shrink-0 border-base-content/60 ${
-        dashed ? "border-t-2 border-dashed" : "border-t-[3px]"
-      }`}
-    />
-  );
+function LegendLine({ className }: { className: string }) {
+  return <span aria-hidden="true" className={`inline-block w-7 shrink-0 ${className}`} />;
 }
 
-/** What the two kinds of line in the planned workflow mean. */
+/** What the three kinds of line in the planned workflow mean. */
 export function PlannedWorkflowLegend() {
   return (
     <ul aria-label="Legend" className="flex flex-wrap gap-x-4 gap-y-1 text-xs">
       <li className="flex items-center gap-2">
-        <LegendLine dashed />
+        <LegendLine className="border-t-2 border-dashed border-base-content/60" />
         Each target continues on its own, without waiting for the others
       </li>
       <li className="flex items-center gap-2">
-        <LegendLine dashed={false} />
-        Barrier: every target waits
+        <LegendLine className="border-t-[3px] border-dotted border-info" />
+        Filter: each target goes on only if its own result passes
+      </li>
+      <li className="flex items-center gap-2">
+        <LegendLine className="border-t-[3px] border-base-content/60" />
+        Every target waits: barrier, planning or hardware mode
       </li>
     </ul>
   );

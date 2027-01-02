@@ -49,7 +49,7 @@ from qdash_qubex.config.mux_mapping import check_qubex_mux_mapping
 from qdash_qubex.config.paths import get_qubex_paths
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
     from contextlib import AbstractContextManager
 
     from qubex import Experiment
@@ -185,6 +185,9 @@ class QubexBackend(BaseBackend):
         self._mux_mapping = mux_mapping
         # Per-execution paths ``prepare_for_execution`` derives; explicit config keys win.
         self._note_path: str | None = None
+        self._write_note: Callable[[Path], None] | None = None
+        # The master note's entries as this session last loaded or published them.
+        self._published_note: dict[str, Any] = {}
         self._classifier_dir: str | None = None
         if mux_mapping is not None:
             check_qubex_mux_mapping(mux_mapping)
@@ -299,6 +302,10 @@ class QubexBackend(BaseBackend):
                 or self._note_path
                 or str(qubex_paths.default_calib_note_path)
             )
+            self._published_note = {}
+            # The last session saved its own note there, with entries QDash may have refused.
+            if self._write_note is not None:
+                self._write_note(Path(note_path))
             muxes = session_option(self._config, "muxes")
             config_dir = self._config.get("config_dir", str(qubex_paths.config_dir(chip_id)))
             params_dir = self._config.get("params_dir", str(qubex_paths.params_dir(chip_id)))
@@ -381,22 +388,28 @@ class QubexBackend(BaseBackend):
         Always creates a new master document for the current execution_id,
         copying the latest master note content if one exists. This ensures
         the document is ready before parallel workers start updating it.
+        Every later ``connect()`` writes the note of this execution again, to the file the
+        session reads: ``note_path`` when the config or its ``backend_options`` name one.
         """
+
         # Initialize calibration note
-        note_path = Path(f"{calib_dir}/calib_note/{task_manager_id}.json")
-        note_path.parent.mkdir(parents=True, exist_ok=True)
+        def write_note(note_path: Path) -> None:
+            store = self.calibration_note_store
+            existing_master = store.latest_master_note(project_id=project_id, chip_id=chip_id)
+            master_note = store.create_master_note(
+                project_id=project_id,
+                username=username,
+                chip_id=chip_id,
+                execution_id=execution_id,
+                note=existing_master if existing_master is not None else {},
+            )
+            text = json.dumps(master_note, indent=2)
+            note_path.parent.mkdir(parents=True, exist_ok=True)
+            note_path.write_text(text)
+            self._published_note = json.loads(text)
 
-        store = self.calibration_note_store
-        existing_master = store.latest_master_note(project_id=project_id, chip_id=chip_id)
-        master_note = store.create_master_note(
-            project_id=project_id,
-            username=username,
-            chip_id=chip_id,
-            execution_id=execution_id,
-            note=existing_master if existing_master is not None else {},
-        )
-
-        note_path.write_text(json.dumps(master_note, indent=2))
+        write_note(Path(f"{calib_dir}/calib_note/{task_manager_id}.json"))
+        self._write_note = write_note
         self._sync_qubit_params_from_db(chip_id=chip_id)
 
     def _sync_qubit_params_from_db(self, *, chip_id: str) -> None:
@@ -427,37 +440,63 @@ class QubexBackend(BaseBackend):
         project_id: str,
         qid: str | None = None,
     ) -> None:
-        """Update the master calibration note in MongoDB atomically.
+        """Publish the session's note entries for ``qid`` to the master calibration note.
 
-        Uses per-qubit atomic $set operations to avoid TOCTOU race conditions
-        when multiple Dask workers update different qubits in parallel. Each
-        worker only touches its own qubit paths via dot-notation
-        (e.g., "note.rabi_params.Q024"), so concurrent updates don't conflict.
-
-        When ``qid`` is provided, only note entries whose key matches the qid
-        are written.  This prevents a worker from overwriting another worker's
-        freshly-calibrated data with its own stale snapshot.
-
-        Note:
-        ----
-            task_manager_id is kept as a parameter for backward compatibility but not used.
-            Only the master note (task_id="master") is updated.
+        ``calib_dir`` and ``task_manager_id`` are kept for backward compatibility but not used:
+        only the master note is updated.
         """
-        raw_note = self.get_note()
-        calib_note = json.loads(raw_note)
+        self.publish_note(
+            note=self.extract_note(chip_id=chip_id, project_id=project_id, qid=qid),
+            username=username,
+            chip_id=chip_id,
+            execution_id=execution_id,
+            project_id=project_id,
+        )
 
-        # Publish only the calibrated qubit's entries, so this worker never overwrites
-        # another worker's fresh values with its stale snapshot (TOCTOU).
+    def extract_note(
+        self, *, chip_id: str, project_id: str, qid: str | None = None
+    ) -> dict[str, Any]:
+        """The entries of ``qid`` that the session's calibration note gained since it was loaded
+        or last extracted.
+
+        Publishing only these keeps a worker from overwriting another worker's fresh values with
+        its own stale snapshot (TOCTOU), also those of a qubit both measured.
+        """
+        note: dict[str, Any] = json.loads(self.get_note())
         if qid is not None:
             from qdash_qubex.backend.labels import note_entries_for_label, qid_to_label_from_chip
 
             label = qid_to_label_from_chip(qid, project_id=project_id, chip_id=chip_id)
-            calib_note = note_entries_for_label(calib_note, label)
+            note = note_entries_for_label(note, label)
+        changed: dict[str, Any] = {}
+        for category, entries in note.items():
+            known = self._published_note.setdefault(category, {})
+            new = {key: entry for key, entry in entries.items() if known.get(key) != entry}
+            if new:
+                changed[category] = new
+                known.update(new)
+        return changed
 
+    def publish_note(
+        self,
+        *,
+        note: Mapping[str, Any],
+        username: str,
+        chip_id: str,
+        execution_id: str,
+        project_id: str,
+    ) -> None:
+        """Merge ``note`` into the master calibration note in MongoDB.
+
+        Each entry is set atomically at its own path (``note.rabi_params.Q024``), so workers
+        publishing different qubits in parallel do not conflict. An empty note changes nothing.
+        """
+        if not note:
+            return
         self.calibration_note_store.merge_master_note(
             project_id=project_id,
             username=username,
             chip_id=chip_id,
             execution_id=execution_id,
-            note=calib_note,
+            note=note,
         )

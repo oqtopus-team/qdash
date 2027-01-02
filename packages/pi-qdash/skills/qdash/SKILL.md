@@ -167,10 +167,10 @@ not the objective itself.
 
 ## Composing a calibration run
 
-A calibration spec is a JSON description of one calibration run: `spec_version: 3`, targets, an ordered list of steps, and the settings of each task call. QDash validates it against the chip, backend, and task catalog and records an execution for each step it reaches. The spec can only name the step types and tasks QDash exposes; it cannot contain code.
+A calibration spec is a JSON description of one calibration run: `spec_version: 4`, targets, an ordered list of steps, and the settings of each task call. QDash validates it against the chip, backend, and task catalog. Calibration steps that run together, with the filters and barriers among them, are recorded in one execution; a `ConfigureAll` or `GenerateCRSchedule` step has its own. The spec can only name the step types and tasks QDash exposes; it cannot contain code.
 
 When composing several steps in Code Mode, use the pure `qdash.calibration` builders
-(`taskCall`, `oneQubit`, `filterByStatus`, targets, and sweeps). Load
+(`taskCall`, `oneQubit`, `filterByStatus`, `barrier`, targets, and sweeps). Load
 `qdash_create_calibration_plan` first, build the spec, and call
 `tools.qdash_create_calibration_plan({ chipId, spec })`. This persists a validated proposal but
 starts nothing. Resolve reported problems, then pass its `plan_id` as `planId` to a direct
@@ -183,11 +183,11 @@ an ordinary calibration run.
 
 A step's `tasks` are calls, not names: `{"name": "CheckRamsey", "call_id": "ramsey_fine", "run": {"detuning": 0.0002}}`. Put `run`, `input`, and `update_calibration_parameters` on the call itself; to share a value such as `shots`, repeat it on each call that needs it, or use `default_run_parameters` for run values every task shares. The top-level `task_parameters` (per-task defaults) is deprecated: QDash still applies it, under each call's own settings, and planning reports a warning. Do not add it to a new spec. One step may run the same task several times (a coarse and a fine Ramsey, two Configure/Rabi rounds) when every occurrence has its own `call_id`; a task that appears once may omit it. Each call on each target gets its own `task_id` in the results.
 
-The calibration step types are `OneQubit` (qubit tasks) and `TwoQubit` (coupling tasks). Both require `tasks` with at least one call and run exactly those calls; there is no default task list and no `configure` flag. To configure the hardware first, put `{"name": "Configure"}` as the first call. Name each step with `step_id` (lowercase letters, digits, and underscores, starting with a letter); without one a `OneQubit` step is `one_qubit` and a `TwoQubit` step is `two_qubit`. QDash accepts only `spec_version: 3`. It rejects older specs and the removed step types (`OneQubitCheck`, `OneQubitFineTune`, `CustomOneQubit`, `TwoQubitCalibration`, `CustomTwoQubit`) with a problem for each, and does not convert them; rewrite such a spec instead of retrying it.
+The calibration step types are `OneQubit` (qubit tasks) and `TwoQubit` (coupling tasks). Both require `tasks` with at least one call and run exactly those calls; there is no default task list and no `configure` flag. To configure the hardware first, put `{"name": "Configure"}` as the first call. Name each step with `step_id` (lowercase letters, digits, and underscores, starting with a letter); without one a `OneQubit` step is `one_qubit` and a `TwoQubit` step is `two_qubit`. QDash accepts only `spec_version: 4`. It rejects older specs and the removed step types (`OneQubitCheck`, `OneQubitFineTune`, `CustomOneQubit`, `TwoQubitCalibration`, `CustomTwoQubit`) with a problem for each, and does not convert them; rewrite such a spec instead of retrying it.
 
 ```json
 {
-  "spec_version": 3,
+  "spec_version": 4,
   "targets": {"mux_ids": [0, 1]},
   "steps": [
     {"type": "OneQubit", "step_id": "one_qubit_check", "tasks": [{"name": "Configure"}, {"name": "CheckRabi"}, {"name": "CheckT1"}]},
@@ -210,6 +210,7 @@ Rules:
 
 - Targets are either `qids` or `mux_ids` (with optional `exclude_qids`), never both. Prefer MUX targets for more than a few qubits; hardware scheduling works per MUX.
 - `FilterByStatus` and `FilterByMetric` need an earlier `OneQubit` or `BringUp` step. Put a filter before any two-qubit step. Without `step` they read the latest earlier `OneQubit` or `BringUp` step; set `step` to a `step_id` to read another one. `call_id` picks one call of the step it reads, with or without `step`, and must exist in that step, e.g. `{"type": "FilterByMetric", "step": "coherence", "call_id": "ramsey_fine", "metric": "t2_star", "threshold": 10}`. A failed or missing call removes the qubit; QDash never falls back to another call of the same task.
+- A filter decides qubit by qubit. A qubit that passes goes on to the later steps as soon as its own result is there, and one that does not is skipped, which is no failure. Nothing waits for the slowest qubit unless the spec says so with `{"type": "Barrier"}`: before a filter, every qubit is measured before any is decided on; after it, the later steps start together. Add one only when the user wants that wait. A `TwoQubit` step that picks its couplings from the candidates waits for every earlier step by itself.
 - A `OneQubit` step derives no step-level metrics, so `FilterByMetric` on it needs `call_id` and an output parameter of that call as `metric`: X90 gate fidelity is `{"call_id": "X90InterleavedRandomizedBenchmarking", "metric": "x90_gate_fidelity"}`, Clifford RB fidelity `{"call_id": "RandomizedBenchmarking", "metric": "fidelity"}`, and average T1 `{"call_id": "CheckT1Average", "metric": "t1_average"}`. Only `BringUp` has step-level metrics (`readout_frequency`, `readout_amplitude`, `coarse_qubit_frequency`, `qubit_frequency`) that a filter can read without `call_id`.
 - A `OneQubit` step that comes first runs on the run's targets; after a filter or an earlier `OneQubit` / `BringUp` step it runs only on the qubits still selected.
 - Give every calibration step a distinct `step_id`; two steps of the same type need one.

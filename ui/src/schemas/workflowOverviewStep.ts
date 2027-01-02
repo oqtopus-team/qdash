@@ -6,6 +6,8 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { WorkflowOverviewStepBarrierMode } from './workflowOverviewStepBarrierMode';
+import type { WorkflowOverviewStepCondition } from './workflowOverviewStepCondition';
+import type { WorkflowOverviewStepFilterResult } from './workflowOverviewStepFilterResult';
 import type { WorkflowOverviewStepKind } from './workflowOverviewStepKind';
 import type { WorkflowOverviewStepStepId } from './workflowOverviewStepStepId';
 import type { WorkflowOverviewStepTargetPlan } from './workflowOverviewStepTargetPlan';
@@ -31,11 +33,15 @@ export interface WorkflowOverviewStep {
   kind: WorkflowOverviewStepKind;
   /** How the engine runs the step: none within a segment, else its barrier */
   barrier_mode: WorkflowOverviewStepBarrierMode;
-  /** The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any */
+  /** The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any. A filter or barrier, which runs none, is completed once it was passed */
   status: string;
   call_ids: string[];
   task_names: string[];
   continue_on_failure?: boolean;
   /** Null until the step's segment starts, and for unplanned steps */
   target_plan?: WorkflowOverviewStepTargetPlan;
+  /** For a filter: what it asks of each qubit, and of which step */
+  condition?: WorkflowOverviewStepCondition;
+  /** For a filter: null until its segment ended */
+  filter_result?: WorkflowOverviewStepFilterResult;
 }

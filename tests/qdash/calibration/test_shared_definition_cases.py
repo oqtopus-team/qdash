@@ -29,6 +29,7 @@ SERVER_STEPS: dict[str, type[BaseModel]] = {
     "OneQubit": server.OneQubitStep,
     "FilterByStatus": server.FilterByStatusStep,
     "FilterByMetric": server.FilterByMetricStep,
+    "Barrier": server.BarrierStep,
     "GenerateCRSchedule": server.GenerateCRScheduleStep,
     "TwoQubit": server.TwoQubitStep,
 }

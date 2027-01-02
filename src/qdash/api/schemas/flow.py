@@ -192,6 +192,21 @@ class ExecutionPlanStep(BaseModel):
         ..., description="What one target of the step is"
     )
     execution_mode: str | None = None
+    scheduler: str | None = Field(
+        None,
+        description=(
+            "Target planner a TwoQubit step names; null when it names none, and the backend's "
+            "default picks the pairs"
+        ),
+    )
+    boundary: Literal["planning"] | None = Field(
+        None,
+        description=(
+            "Why every target waits before this step: planning when its planner picks the pairs "
+            "from every earlier result. Null also when the step names no planner, which only the "
+            "worker knows"
+        ),
+    )
     schedule: Literal["manual", "automatic", "none"] = Field(
         ...,
         description=(

@@ -9,6 +9,9 @@ from ..core.pydantic_utilities import UniversalBaseModel
 class FilterByStatusStep(UniversalBaseModel):
     """
     Keep only the qubits whose referenced step or call succeeded.
+
+    Each qubit is decided as soon as its own result is there; put a Barrier before or after
+    the filter to wait for every qubit.
     """
 
     step: typing.Optional[str] = pydantic.Field(default=None)

@@ -75,7 +75,7 @@ def test_context_override_replaces_the_pipeline_targets(monkeypatch):
         username="user", chip_id="chip", project_id="project", backend_name="qubex_emulator"
     )
     spec = CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": {"mux_ids": [0]}, "steps": [{"type": "BringUp"}]}
+        {"spec_version": 4, "targets": {"mux_ids": [0]}, "steps": [{"type": "BringUp"}]}
     )
     with patch.dict(
         sys.modules,
@@ -118,7 +118,7 @@ def test_qubit_override_rejects_coupling_targets():
 
 def _spec(steps: list[dict[str, Any]], pairs: list[list[str]] | None = None) -> CalibrationSpec:
     targets = {"pairs": pairs if pairs is not None else [["0", "1"]]}
-    return CalibrationSpec.model_validate({"spec_version": 3, "targets": targets, "steps": steps})
+    return CalibrationSpec.model_validate({"spec_version": 4, "targets": targets, "steps": steps})
 
 
 def test_coupling_override_replaces_only_the_targets():
@@ -199,7 +199,7 @@ def test_invalid_overrides_stop_the_run_before_a_session_exists(monkeypatch):
         runs.run_spec_calibration_with_runtime(
             settings,
             CalibrationSpec.model_validate(
-                {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": [CR]}
+                {"spec_version": 4, "targets": {"qids": ["0", "1"]}, "steps": [CR]}
             ),
         )
 

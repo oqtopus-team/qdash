@@ -372,7 +372,7 @@ def collect_executions(executions: Executions, execution_id: str) -> list[Execut
     """Every started execution of the run ``execution_id`` starts, in step order.
 
     Reads the root execution once, then each calibration step's own execution. Steps that have
-    not started or run no execution (transforms) are skipped, and an execution listed by
+    not started, and barriers no execution names, are skipped, and an execution listed by
     several steps is read once. A run without run progress returns its root execution.
     """
     root = executions.get(execution_id)

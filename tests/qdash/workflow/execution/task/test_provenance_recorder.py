@@ -1,7 +1,7 @@
 """Tests for ProvenanceRecorder."""
 
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, ClassVar
 from unittest.mock import MagicMock
 
 import pytest
@@ -11,6 +11,7 @@ from qdash.datamodel.system_info import SystemInfoModel
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.dbmodel.provenance.provenance import ProvenanceRelationType
 from qdash.plugin_sdk import ParameterModel
+from qdash.repository.provenance import parameter_version_entity_id
 from qdash.workflow.execution.task.results.provenance_recorder import ProvenanceRecorder
 
 
@@ -788,3 +789,37 @@ class TestTerminalOnlyProvenance:
                 ProvenanceRelationType.DERIVED_FROM.value,
             }
         assert [row["status"] for row in terminal_only["provenance_activities"]] == [final_status]
+
+
+class TestWithdrawParameter:
+    """Withdrawing what a task recorded never fails its caller."""
+
+    IDENTITY: ClassVar[dict[str, Any]] = {
+        "project_id": "proj",
+        "parameter_name": "amplitude",
+        "qid": "0",
+        "execution_id": "exec-1",
+        "task_id": "task-1",
+    }
+
+    def test_the_version_is_named_by_the_entity_id_it_was_recorded_under(self) -> None:
+        versions = MagicMock()
+        ProvenanceRecorder(versions, MagicMock(), MagicMock()).withdraw_parameter(**self.IDENTITY)
+        versions.withdraw_version.assert_called_once_with(
+            project_id="proj",
+            entity_id=parameter_version_entity_id(
+                parameter_name="amplitude", qid="0", execution_id="exec-1", task_id="task-1"
+            ),
+            restore_previous=True,
+        )
+
+    def test_a_failure_is_only_logged(self, caplog: pytest.LogCaptureFixture) -> None:
+        versions = MagicMock()
+        versions.withdraw_version.side_effect = RuntimeError("provenance is down")
+        ProvenanceRecorder(versions, MagicMock(), MagicMock()).withdraw_parameter(**self.IDENTITY)
+        assert "still shows the withdrawn amplitude" in caplog.text
+
+    def test_a_repository_that_cannot_withdraw_is_left_alone(self) -> None:
+        versions = MagicMock(spec=["create_version", "get_current", "get_by_entity_id"])
+        ProvenanceRecorder(versions, MagicMock(), MagicMock()).withdraw_parameter(**self.IDENTITY)
+        assert versions.mock_calls == []

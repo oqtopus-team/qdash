@@ -172,7 +172,7 @@ def test_a_batch_step_on_a_backend_without_a_capability_runs_its_targets_one_at_
     store = calibration(q0=5.0, q1=6.0)
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": ["0", "1"]},
             "steps": [
                 {

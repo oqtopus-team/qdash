@@ -9,20 +9,25 @@ A run plans, identifies and reserves itself as the step runtime did: one
 ``NOTE_SESSION_KEY``), one reservation of the whole plan, released however the run ends.
 It then lowers the spec and runs it with :func:`~qdash.workflow.execution.segment_runner.run_spec`:
 
-- Each calibration segment (consecutive steps the scheduler schedules op by op) runs in one owned
+- Each calibration segment (consecutive steps the scheduler schedules op by op, with the
+  filters and ``Barrier`` steps among them) runs in one owned
   Execution for its qubits, listed in the outcome's ``execution_ids``. Its note records
-  the steps it runs (``segment``) and the target plan of each (``target_plan``); each
+  the steps it runs (``segment``), the target plan of each (``target_plan``) and what each
+  filter decided (``filter_results``); each
   task result records its planned call (``invocation``) and its upstream task.
-- Each barrier (a filter, a CR schedule, a ConfigureAll, a hardware-mode step such as a
+- Each barrier segment (a CR schedule, a ConfigureAll, a hardware-mode step such as a
   MUX-level bring-up, ``parallel_batch`` or ``simultaneous_spectroscopy``) runs on the step
   runtime: a transform step in its own Execution, any other step in an owned Execution of
   its own.
-- After a barrier every later step is planned again on the candidates it left and the
-  calibration it wrote.
+- After a barrier segment, and before a two-qubit step whose planner picks its couplings,
+  every later step is planned again on the candidates left and the calibration stored now.
+- A segment that stops with ops never run, or with a filter that never decided on some
+  qubit, fails its Execution and the run; ops that failed do not.
 
 Each step's result is built from its ops as the step runtime records it (the calls in
-order, a call skipped after a failure), so filters, the returned ``StepResultsDict`` and a
-``CalibrationResult`` read as they always did. Batches run in Dask worker
+order, a call skipped after a failure), so the returned ``StepResultsDict`` and a
+``CalibrationResult`` read as they always did. A target a filter left out has no result in
+the steps after the filter. Batches run in Dask worker
 processes, each with the resources a :class:`RuntimeWorkerFactory` builds; with
 ``SpecRunOptions(in_process=True)`` they run on threads of this process instead.
 
@@ -37,17 +42,16 @@ import contextlib
 import logging
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Any, Final, Literal
 from uuid import uuid4
 
 from prefect import get_run_logger
 
 from qdash.datamodel.calibration_spec import (
     HARDWARE_BATCH_MODES,
+    STEP_CATALOG,
     BringUpStep,
     ConfigureAllStep,
-    FilterByMetricStep,
-    FilterByStatusStep,
     TwoQubitStep,
     step_calls,
     step_id,
@@ -65,7 +69,9 @@ from qdash.datamodel.step_record import (
 from qdash.plugin_sdk import TargetPlan, TopologyView, WiringCapability
 from qdash.workflow.backends.adapters import resolve_backend_class_capability
 from qdash.workflow.backends.registry import backend_class
-from qdash.workflow.core import TargetId
+from qdash.workflow.core import OpOutcome, TargetId
+from qdash.workflow.core.plan import plan_op_id
+from qdash.workflow.execution.call_results import NOT_MUX_REPRESENTATIVE
 from qdash.workflow.execution.dask_cluster import dask_client, resolve_max_parallel_workers
 from qdash.workflow.execution.dask_executor import DaskBatchExecutor
 from qdash.workflow.execution.execution_fence import execution_fence_dir
@@ -90,6 +96,8 @@ from qdash.workflow.service.barriers.base import CandidateSnapshot, TransformSte
 from qdash.workflow.service.barriers.bringup import bringup_metrics
 from qdash.workflow.service.barriers.context import StepContext
 from qdash.workflow.service.results import (
+    FilterResult,
+    OneQubitResult,
     build_one_qubit_result,
     build_two_qubit_result,
     step_results,
@@ -104,15 +112,16 @@ from qdash.workflow.service.spec_conversion import (
 from qdash.workflow.service.worker_factory import RuntimeWorkerFactory
 
 if TYPE_CHECKING:
-    from collections.abc import Generator, Mapping, Sequence
+    from collections.abc import Collection, Generator, Mapping, Sequence
 
     from qdash.datamodel.calibration_spec import (
         CalibrationSpec,
         CalibrationSpecStep,
         CalibrationSpecTargets,
     )
+    from qdash.datamodel.step_record import FilterRecord
     from qdash.plugin_sdk import TargetPlanner
-    from qdash.workflow.core import HardwareProfile
+    from qdash.workflow.core import CalibrationPlan, HardwareProfile
     from qdash.workflow.execution.dask_executor import (
         WorkerFactory,
         WorkerResources,
@@ -127,7 +136,7 @@ if TYPE_CHECKING:
     from qdash.workflow.execution.settings import RuntimeSettings, WorkerSpec
     from qdash.workflow.planning.graph import ExecutionSegment
     from qdash.workflow.service.plan_approval import ApprovedPlanCheck
-    from qdash.workflow.service.results import OneQubitResult, TwoQubitResult
+    from qdash.workflow.service.results import TwoQubitResult
     from qdash.workflow.service.runtime import CalibrationRuntime
     from qdash.workflow.service.types import StepResultsDict
 
@@ -227,7 +236,7 @@ def run_spec_steps(
         # Up to the first filter, a step's current qubits are the run's own.
         candidates: list[str] | None = qids
         for step in spec.steps:
-            if isinstance(step, FilterByStatusStep | FilterByMetricStep):
+            if STEP_CATALOG[step.type].kind == "filter":
                 candidates = None
             _preflight_step(runtime, step, spec.targets, qids, candidates)
         round_checks.check_listed_targets(runtime, spec.targets, run.options.topology)
@@ -318,7 +327,8 @@ def _preflight_step(
 
     ``qids`` are the qubits of the run's ``targets``;
     ``candidates`` are the qubits the step will run on, or ``None`` after a filter, which
-    chooses them from results: its rounds are then checked against them when it starts."""
+    chooses them from results. In the filter's own segment the scheduler then leaves out the
+    qubits it excluded; a later segment checks its rounds against the candidates left."""
     _check_manual_rounds(runtime, step, candidates)
     if isinstance(step, ConfigureAllStep) and step.mux_ids is not None:
         runtime.mux_mapping.check_mux_ids(step.mux_ids)
@@ -394,6 +404,7 @@ class _SpecRun:
                 execution_factory=self._segment_execution,
                 step_targets=run_step_targets(self.spec, self.graph, planning),
                 barrier_runner=partial(self._run_barrier, session),
+                barrier_outcomes=self._barrier_outcomes,
                 replan=partial(self._replan, session),
                 retarget=self._retarget,
                 on_segment_complete=self._record_segment,
@@ -494,16 +505,9 @@ class _SpecRun:
             topology=self._topology(),
         )
 
-    def _replan(
-        self,
-        session: ExecutionSession,
-        segment: BarrierSegment,
-        result: Any,
-        planning: PlanningContext,
-    ) -> PlanningContext:
-        """What the run knows after a barrier: the candidates it left and the calibration
-        the store holds now and, once a barrier replaced the backend, the new one's wiring
-        and capabilities."""
+    def _replan(self, session: ExecutionSession, planning: PlanningContext) -> PlanningContext:
+        """What the run knows now: the candidates left, the calibration the store holds and,
+        once a barrier replaced the backend, the new one's wiring and capabilities."""
         if session.backend is not planning.backend:
             return self._planning(session)
         return replace(
@@ -541,7 +545,7 @@ class _SpecRun:
 
     # -- Executions -------------------------------------------------------------------
 
-    def _enter_step(self, key: str, *, transform: bool, extra: Mapping[str, Any]) -> None:
+    def _enter_step(self, key: str, *, extra: Mapping[str, Any]) -> None:
         """Give the runtime the settings of the Execution the step at ``key`` opens next,
         keeping the run reservation (the first one keeps the execution ID reserved)."""
         step = self.spec_steps[key]
@@ -553,7 +557,6 @@ class _SpecRun:
             step,
             index=self.indexes[key],
             key=key,
-            transform=transform,
             run_name=flow_name,
         )
         if not self.started:
@@ -579,15 +582,28 @@ class _SpecRun:
     def _segment_execution(
         self, segment: CalibrationSegment
     ) -> Generator[ExecutionRecord, None, None]:
-        """The owned Execution a calibration segment runs in, for its qubits, opened after
-        checking each of its steps against the run's current qubits (manual rounds must
-        name exactly them), before anything of the segment is measured."""
+        """The owned Execution a calibration segment runs in, for its qubits. Before anything
+        of it is measured, the manual rounds of each step up to its first filter must name
+        exactly the run's current qubits; after one, the filter decides which of them run.
+
+        A segment of filters alone measures nothing, so it is recorded as a transform is."""
         runtime = self.runtime
+        for node in segment.steps:
+            if node.kind == "filter":
+                break
+            _check_manual_rounds(runtime, self.spec_steps[node.key], self.ctx.candidate_qids)
         keys = [node.key for node in segment.steps]
-        for key in keys:
-            _check_manual_rounds(runtime, self.spec_steps[key], self.ctx.candidate_qids)
-        segment_note = {"segment_id": segment.segment_id, "step_keys": keys}
-        self._enter_step(keys[0], transform=False, extra={NOTE_SEGMENT_KEY: segment_note})
+        note = {NOTE_SEGMENT_KEY: {"segment_id": segment.segment_id, "step_keys": keys}}
+        # The Execution is named after the first step that measures.
+        named = next((n for n in segment.steps if n.kind == "calibration"), None)
+        if named is None:
+            decides = next(node for node in segment.steps if node.kind == "filter")
+            self._enter_step(decides.key, extra=note)
+            with runtime.transform_execution() as record:
+                self._opened()
+                yield record
+            return
+        self._enter_step(named.key, extra=note)
         qids = sorted({qid for op in segment.plan.ops for qid in op.qubits})
         with runtime.owned_execution(qids, connect_backend=False):
             self._opened()
@@ -607,7 +623,7 @@ class _SpecRun:
         key, runtime = segment.node.key, self.runtime
         step = build_barrier_step(self.spec_steps[key])
         if isinstance(step, TransformStep):
-            self._enter_step(key, transform=True, extra={})
+            self._enter_step(key, extra={})
             self.ctx, self.transform_results[key] = run_transform_step(
                 runtime, step, self.spec.targets, self.ctx
             )
@@ -618,7 +634,7 @@ class _SpecRun:
         if layout is not None:
             # The step, the steps after it and their workers share the layout.
             self.base_settings = self.base_settings.with_configuration_mode(layout)
-        self._enter_step(key, transform=False, extra={})
+        self._enter_step(key, extra={})
         with runtime.owned_execution(
             self.ctx.candidate_qids, connect_backend=step.connect_parent_backend
         ):
@@ -643,18 +659,49 @@ class _SpecRun:
         if self.options.in_process:
             old_backend.disconnect()
 
+    def _barrier_outcomes(self, plan: CalibrationPlan) -> dict[str, OpOutcome]:
+        """How the calls of hardware-mode steps that ``plan``'s filters read ended, by op ID.
+
+        A MUX-level call is skipped on every member but its MUX's representative, which
+        measured it for them: each filter decides what that means for what it reads.
+        """
+        outcomes: dict[str, OpOutcome] = {}
+        for gate in plan.gates:
+            result = self.ctx.step_results.get(gate.source_step or "")
+            data = result.get_qubit(gate.target) if isinstance(result, OneQubitResult) else None
+            for call in data.calls if data is not None else ():
+                status: Literal["succeeded", "failed", "delegated"]
+                if call.reason == NOT_MUX_REPRESENTATIVE:
+                    status = "delegated"
+                else:
+                    status = "succeeded" if call.status == "success" else "failed"
+                op_id = plan_op_id(gate.source_step or "", call.call_id, gate.target)
+                outcomes[op_id] = OpOutcome(status, outputs=call.output)
+        return outcomes
+
     # -- Results ----------------------------------------------------------------------
 
     def _record_segment(self, segment: ExecutionSegment, outcome: SegmentOutcome) -> None:
-        """Record each step of a finished calibration segment in the run's context, and its
-        per-target results as the step's stage result in the segment's open Execution."""
+        """Record each calibration step of a finished segment in the run's context, and its
+        per-target results as the step's stage result in the segment's open Execution; then
+        keep what its filters decided and the candidates they left.
+
+        A target a filter excluded from a step has no result there: it did not fail.
+
+        Raises:
+            RuntimeError: Some op never ended, or a filter never decided on some qubit. All
+                that did end is recorded by then, and the segment's Execution fails.
+        """
         summary = outcome.summary
         if not isinstance(segment, CalibrationSegment) or summary is None:
             return
         by_step: dict[str, list[SessionOpResult]] = {}
         for op in summary.op_results:
-            by_step.setdefault(op.step_id, []).append(op)
+            if op.op_id not in summary.excluded_ops:
+                by_step.setdefault(op.step_id, []).append(op)
         for node in segment.steps:
+            if node.kind != "calibration":
+                continue
             step = self.spec_steps[node.key]
             results = step_target_results(step, by_step.get(node.key, []))
             result: OneQubitResult | TwoQubitResult
@@ -670,6 +717,36 @@ class _SpecRun:
             self.ctx.record_step_result(node.key, result)
             if results:
                 self.runtime.record_stage_result(step_name(step), dict(results))
+        undecided: set[str] = set()
+        for decided in summary.filter_results.values():
+            undecided.update(decided.pending_qids)
+            self._apply_filter(decided, undecided)
+        if not summary.finished:
+            raise RuntimeError(f"{segment.segment_id} did not finish: {summary.left_open()}")
+
+    def _apply_filter(self, decided: FilterRecord, undecided: Collection[str]) -> None:
+        """Keep a filter's result, and as candidates only the qubits it let through and
+        those it, or a filter before it, has ``undecided``: these were not excluded."""
+        ctx, kept = self.ctx, {*decided.eligible_qids, *undecided}
+        source = ".".join(filter(None, (decided.source_step, decided.source_call_id)))
+        condition = (
+            "status == success"
+            if decided.condition == "status"
+            else f"{decided.metric} >= {decided.threshold}"
+        )
+        ctx.filters.append(
+            FilterResult(
+                input_qids=list(decided.input_qids),
+                output_qids=list(decided.eligible_qids),
+                filter_criteria=f"{source}: {condition}",
+                excluded_reasons={entry.target: entry.reason for entry in decided.excluded},
+                pending_qids=list(decided.pending_qids),
+            )
+        )
+        ctx.candidate_qids = [qid for qid in ctx.candidate_qids if qid in kept]
+        ctx.candidate_couplings = [
+            pair for pair in ctx.candidate_couplings if kept.issuperset(TargetId(pair).qubits)
+        ]
 
 
 def configured_layout(step: CalibrationSpecStep) -> str | None:
@@ -709,19 +786,19 @@ def step_note(
     *,
     index: int,
     key: str,
-    transform: bool,
     run_name: str | None,
 ) -> dict[str, Any]:
     """The note of the Execution one step opens."""
+    kind = STEP_CATALOG[step.type].kind
     note: dict[str, Any] = {
         **run_note,
         "step_name": step_name(step),
         "step_index": index,
         NOTE_STEP_KEY: key,
-        NOTE_STEP_KIND: "transform" if transform else "calibration",
+        NOTE_STEP_KIND: kind,
         NOTE_STEP_TYPE: step.type,
         "pipeline_name": run_name,
     }
-    if not transform:
+    if kind == "calibration":
         note["step_id"] = step_id(step)
     return note

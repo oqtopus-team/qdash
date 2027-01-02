@@ -286,10 +286,12 @@ export function reviewCalibrationRun(
  * same plan and digest, so what the harness checked is what pi asked the user to approve (the
  * host fetched it independently; plans are immutable, so the two agree only on the same plan).
  *
- * The plan's resolved steps are what its digest binds, so they decide what it runs. A transform
- * step (a filter) resolves to no call and runs no task; it is allowed here because, unlike a raw
- * spec step that relies on defaults, its resolution is known.
+ * The plan's resolved steps are what its digest binds, so they decide what it runs. A
+ * filter, a barrier or a schedule resolves to no call and runs no task; it is allowed here
+ * because, unlike a raw spec step that relies on defaults, its resolution is known.
  */
+const TASKLESS_STEP_KINDS = new Set<unknown>(["filter", "barrier", "transform"]);
+
 function reviewStoredPlan(
   args: Record<string, unknown>,
   bounds: CalibrationRunPlan,
@@ -335,9 +337,9 @@ function reviewStoredPlan(
     const calls = Array.isArray(step.calls) ? step.calls.map(record) : [];
     if (calls.some((call) => call === undefined || typeof call.name !== "string"))
       return decline("every resolved call must name its task");
-    if (step.kind === "transform") {
+    if (TASKLESS_STEP_KINDS.has(step.kind)) {
       if (calls.length > 0)
-        return decline("a transform step of the stored plan resolves to task calls");
+        return decline(`a ${String(step.kind)} step of the stored plan resolves to task calls`);
       continue;
     }
     if (calls.length === 0)

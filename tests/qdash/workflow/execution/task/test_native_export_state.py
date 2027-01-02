@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
 
@@ -19,12 +20,21 @@ from qdash.datamodel.task import (
 from qdash.plugin_sdk import (
     ParameterExportCapability,
     ParameterModel,
+    ParamsApplyRecord,
+    ParamsFieldUndo,
+    ParamsFileUndo,
+    ParamsRollbackResult,
     ParamsUpdater,
     VerifiedParamsUpdater,
 )
 from qdash.repository.calibration_state import CalibrationTarget
 from qdash.repository.inmemory import InMemoryTaskResultHistoryRepository
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
+from qdash.workflow.execution.task.results.native_export import (
+    export_current,
+    export_parameters,
+    undo_export,
+)
 from qdash.workflow.execution.task.results.result_saver import (
     BACKEND_PARAMS_EXPORT_FAILED,
     ResultSaver,
@@ -131,6 +141,156 @@ def _statuses(record: NativeExportRecord) -> dict[str, NativeExportStatus]:
 
 def _unavailable() -> ParamsUpdater | None:
     raise RuntimeError("no parameter directory at https://bot:hunter2pw@git.example/config")
+
+
+def test_the_undo_of_an_export_is_handed_over_as_it_is_made() -> None:
+    updater, undos = VerifiedUpdater(), []
+    updater.native = {"a": 4.0}
+    model = _model({"a": 5.0, "b": 6.0})
+    saver = ResultSaver(
+        cast("Any", SimpleNamespace(get_task=lambda *_args: model)),
+        "alice",
+        "/tmp/calib",
+        "tm-1",
+        calibration_state=calibration_store(),
+    )
+    backend = cast("Any", _Backend(lambda: updater))
+    saver.save(cast("Any", _Task()), RECORD, "1", backend, on_export=undos.append)
+
+    assert updater.native == {"a": 5.0, "b": 6.0}
+    (undo,) = undos
+    values = {"a": {"value": 5.0}, "b": {"value": 6.0}}
+    assert undo_export(updater, undo, values, {}, {}) == ({"a.yaml": {"a"}, "b.yaml": {"b"}}, None)
+    assert updater.native == {"a": 4.0}
+
+
+def test_an_export_that_wrote_nothing_or_cannot_undo_has_no_undo() -> None:
+    held, minimal = VerifiedUpdater(), MinimalUpdater()
+    held.native = {"a": 5.0}
+    for updater in (held, minimal):
+        result = export_parameters(updater, "1", {"a": {"value": 5.0}}, verify_first=True)
+        assert result.status == S.COMPLETED
+        assert result.apply_record is None
+
+
+def test_an_export_that_failed_part_way_can_be_undone() -> None:
+    updater = VerifiedUpdater()
+    updater.fail_at = "b"
+    values = {"a": {"value": 5.0}, "b": {"value": 6.0}}
+
+    result = export_parameters(updater, "1", values)
+
+    assert result.status == S.FAILED and updater.native == {"a": 5.0}
+    assert result.apply_record is not None
+    assert undo_export(updater, result.apply_record, values, {}, {})[1] is None
+    assert updater.native == {}
+
+
+def test_an_export_that_followed_a_newer_value_is_undone_to_what_was_there_before() -> None:
+    updater = VerifiedUpdater()
+    updater.native = {"a": 4.0}
+    newer = {"a": {"value": 9.0, "task_id": "t2"}}
+
+    result, replaced = export_current(
+        updater, "1", {"a": {"value": 5.0, "task_id": "t1"}}, read=lambda _names: newer
+    )
+
+    assert replaced == {"a"} and updater.native == {"a": 9.0}
+    assert result.apply_record is not None
+    assert undo_export(updater, result.apply_record, newer, {}, {})[1] is None
+    assert updater.native == {"a": 4.0}
+
+
+def test_only_the_files_of_removed_parameters_are_undone() -> None:
+    updater = VerifiedUpdater()
+    values = {"a": {"value": 5.0}, "b": {"value": 6.0}}
+    record = export_parameters(updater, "1", values).apply_record
+    assert record is not None
+
+    assert undo_export(updater, record, {"a": values["a"]}, {}, {"b": values["b"]})[1] is None
+
+    assert updater.native == {"b": 6.0}
+
+
+def test_a_file_that_also_holds_a_kept_parameter_is_left_and_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    updater = VerifiedUpdater()
+    values = {"a": {"value": 5.0}, "b": {"value": 6.0}}
+    record = export_parameters(updater, "1", values).apply_record
+    assert record is not None
+    monkeypatch.setattr(updater, "target_files", lambda _parameters: {"a.yaml", "b.yaml"})
+
+    files, left = undo_export(updater, record, {"a": values["a"]}, {}, {"b": values["b"]})
+
+    assert files == {} and left is not None and "a.yaml: also holds parameters" in left
+    assert updater.native == {"a": 5.0, "b": 6.0}
+
+
+def test_a_file_with_parameters_to_restore_and_to_remove_is_left_and_named(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    updater = VerifiedUpdater()
+    updater.native = {"a": 4.0, "b": 4.0}
+    values = {"a": {"value": 5.0}, "b": {"value": 6.0}}
+    record = export_parameters(updater, "1", values).apply_record
+    assert record is not None
+    a, b = {"a": values["a"]}, {"b": values["b"]}
+
+    with monkeypatch.context() as patched:
+        patched.setattr(updater, "target_files", lambda _parameters: {"a.yaml", "b.yaml"})
+        files, left = undo_export(updater, record, a, b, {})
+    assert files == {} and left is not None and "a.yaml: holds both parameters" in left
+    assert updater.native == {"a": 5.0, "b": 6.0}
+
+    assert undo_export(updater, record, a, b, {}) == ({"a.yaml": {"a"}, "b.yaml": {"b"}}, None)
+    assert updater.native == {"a": 4.0}
+
+
+def test_removing_a_field_lets_the_exporter_take_back_what_else_it_added(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    updater = VerifiedUpdater()
+    undo = ParamsFileUndo(
+        existed=True,
+        previous_data={"a": 4.0, "other": 1.0},
+        fields={"a": ParamsFieldUndo(had_value=True, previous=4.0, written=5.0)},
+        added_unit="ns",
+    )
+    asked: list[ParamsApplyRecord] = []
+
+    def rollback(record: ParamsApplyRecord) -> ParamsRollbackResult:
+        asked.append(record)
+        return ParamsRollbackResult(restored=("a.yaml:a",), removed_files=(), conflicts=())
+
+    monkeypatch.setattr(updater, "rollback", rollback)
+
+    result = undo_export(
+        updater, ParamsApplyRecord({"a.yaml": undo}), {}, {"a": {"value": 5.0}}, {}
+    )
+
+    assert result == ({"a.yaml": {"a"}}, None)
+    # An exporter removes the unit it added only once the file holds ``previous_data`` again.
+    removal = replace(
+        undo,
+        previous_data={"other": 1.0},
+        fields={"a": ParamsFieldUndo(had_value=False, previous=None, written=5.0)},
+    )
+    assert asked == [ParamsApplyRecord({"a.yaml": removal})]
+
+
+def test_a_recorded_file_no_parameter_maps_to_is_named_while_the_others_are_undone() -> None:
+    updater = VerifiedUpdater()
+    values = {"a": {"value": 5.0}, "b": {"value": 6.0}}
+    record = export_parameters(updater, "1", values).apply_record
+    assert record is not None
+    updater.unmapped = {"b"}
+
+    files, left = undo_export(updater, record, values, {}, {})
+
+    assert files == {"a.yaml": {"a"}}
+    assert left == "b.yaml: none of the exported parameters maps to this file any more"
+    assert updater.native == {"b": 6.0}
 
 
 def test_fakes_match_the_sdk_contracts() -> None:

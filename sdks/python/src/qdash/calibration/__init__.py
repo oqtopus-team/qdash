@@ -5,7 +5,7 @@ The same classes describe a calibration in a script that talks to QDash through
 ``qdash.workflow.CalibrationSession``: targets (:class:`QubitTargets`, :class:`MuxTargets`,
 :class:`CouplingTargets`), the built-in steps, :class:`TaskCall` and :mod:`sweep`. Building
 them sends no request, runs nothing and needs neither Prefect nor a database; they serialize
-to the calibration spec (version 3) that the server validates and the worker runs.
+to the calibration spec (version 4) that the server validates and the worker runs.
 
 .. code-block:: python
 
@@ -27,8 +27,9 @@ to the calibration spec (version 3) that the server validates and the worker run
         FilterByStatus(step="t1"),
     ]
 
-Every step is an :class:`ExecutionStep`: each one a run reaches is recorded as its own
-Execution, in order, including filters and schedules that measure nothing.
+Every step is an :class:`ExecutionStep`. Calibration steps that run together, with the filters
+and barriers among them, are recorded in one Execution; a hardware step or a schedule has its
+own.
 
 :class:`CalibrationResult` and :class:`CalibrationValidation` are what both sessions' ``run``
 and ``validate`` return; :class:`CalibrationRunError` is what the SDK raises for a run that
@@ -47,6 +48,7 @@ from qdash.calibration.results import (
 )
 from qdash.calibration.steps import (
     STEP_TYPES,
+    Barrier,
     BringUp,
     CalibrationStepDefinition,
     ConfigureAll,
@@ -73,6 +75,7 @@ from qdash.calibration.targets import (
 __all__ = [
     "SPEC_VERSION",
     "STEP_TYPES",
+    "Barrier",
     "BringUp",
     "CalibrationResult",
     "CalibrationRunError",

@@ -62,7 +62,7 @@ if TYPE_CHECKING:
 
     from qdash.common.mux_mapping import MuxMapping
     from qdash.datamodel.task import NativeExportRecord
-    from qdash.plugin_sdk import BaseBackend
+    from qdash.plugin_sdk import BaseBackend, ParamsApplyRecord
     from qdash.repository.calibration_state import CalibrationStateStore, CalibrationWriteResult
     from qdash.workflow.execution.record.record import ExecutionRecord
 
@@ -91,7 +91,8 @@ class TaskRunner:
     outputs are written to ``calibration_state`` (MongoDB when None). ``before_run``, when
     given, is called once the inputs are resolved and applied: with ``"check"`` before the
     backend's pre-measurement checks, then with ``"measure"`` right before the hardware is
-    touched. Raising stops the run there.
+    touched. Raising stops the run there. ``on_note`` takes over the publication of calibration
+    notes (see :class:`ResultSaver`).
     """
 
     before_run: "Callable[[BeforeRunStage], None] | None" = None
@@ -112,6 +113,7 @@ class TaskRunner:
         mux_mapping: "MuxMapping | None" = None,
         calibration_state: "CalibrationStateStore | None" = None,
         before_run: "Callable[[BeforeRunStage], None] | None" = None,
+        on_note: "Callable[[str, Mapping[str, Any]], None] | None" = None,
     ) -> None:
         self.state = state
         self.before_run = before_run
@@ -130,6 +132,7 @@ class TaskRunner:
             update_calibration_parameters=update_calibration_parameters,
             calibration_state=calibration_state,
             export_checkpoint=self._checkpoint_native_export,
+            on_note=on_note,
         )
         self._events = TaskEventEmitter(execution_id)
         self._outcomes = TaskOutcomeRecorder(
@@ -568,11 +571,15 @@ class TaskRunner:
         execution_record: "ExecutionRecord | None",
         *,
         on_write: "Callable[[CalibrationWriteResult], None] | None" = None,
+        on_export: "Callable[[ParamsApplyRecord], None] | None" = None,
     ) -> None:
         """Save one accepted qid's result through the result saver (production only);
-        ``on_write`` receives its calibration database write as soon as it is made."""
+        ``on_write`` receives its calibration database write as soon as it is made, and
+        ``on_export`` what undoes its backend parameter files."""
         if execution_record is not None:
-            self._result_saver.save(task, execution_record, qid, backend, on_write=on_write)
+            self._result_saver.save(
+                task, execution_record, qid, backend, on_write=on_write, on_export=on_export
+            )
 
     def _checkpoint_native_export(
         self,

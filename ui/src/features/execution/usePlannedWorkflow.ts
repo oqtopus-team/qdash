@@ -6,7 +6,7 @@ import type { WorkflowOverviewEdge, WorkflowRunOverview } from "@/schemas";
 
 import {
   EDGE_COLOR,
-  GROUP_NODE_SIZE,
+  PLANNED_STEP_NODE_SIZE,
   PLANNED_STEP_NODE_TYPE,
   type PlannedStepNodeData,
   SEGMENT_FRAME_NODE_TYPE,
@@ -14,7 +14,7 @@ import {
 } from "./ExecutionDagNodes";
 import { dagTopologyKey } from "./executionDagLayout";
 import { useStableDagLayout } from "./useStableDagLayout";
-import { isBarrier, withoutCall } from "./workflowOverview";
+import { isBarrier } from "./workflowOverview";
 
 /** The whole workflow of the run an execution belongs to, and links to its other executions. */
 export interface PlannedWorkflow {
@@ -26,10 +26,23 @@ export interface PlannedWorkflow {
 const FRAME_PADDING = { x: 24, top: 36, bottom: 20 };
 
 /** Steps follow one another in a long row, so they sit closer than the calls of a graph. */
-const PLANNED_LAYOUT = { ...GROUP_NODE_SIZE, rankGap: 96 };
+const PLANNED_LAYOUT = { ...PLANNED_STEP_NODE_SIZE, rankGap: 96 };
 
 const GLOBAL_EDGE_STYLE = { stroke: EDGE_COLOR, strokeWidth: 3 };
 const PER_TARGET_EDGE_STYLE = { stroke: EDGE_COLOR, strokeWidth: 2, strokeDasharray: "6 5" };
+/** A filter reads the step the line comes from. */
+const CONDITIONAL_EDGE_STYLE = {
+  stroke: "var(--color-info)",
+  strokeWidth: 3,
+  strokeDasharray: "1 6",
+  strokeLinecap: "round" as const,
+};
+/** Nothing is drawn where the next targets are chosen, so the line itself says why it is solid. */
+const PLANNING_EDGE_LABEL = {
+  label: "Planning",
+  labelStyle: { fill: "var(--color-base-content)", fontSize: 11 },
+  labelBgStyle: { fill: "var(--color-base-100)" },
+};
 
 const NO_WORKFLOW: WorkflowRunOverview = { segments: [], edges: [] };
 
@@ -37,7 +50,9 @@ const NO_WORKFLOW: WorkflowRunOverview = { segments: [], edges: [] };
  * Whether an edge says which step comes next. The step a filter reads may lie further back; a line
  * from there would run through the steps between, so the filter's node names it instead.
  */
-const isOrder = ({ reason }: WorkflowOverviewEdge) => reason !== "transform_input";
+const isOrder = ({ reason }: WorkflowOverviewEdge) => reason !== "conditional";
+
+const edgeId = ({ from_key, to_key }: WorkflowOverviewEdge) => `${from_key}->${to_key}`;
 
 /** The run's planned steps as nodes in their segments' outlines, and the order between them. */
 export function usePlannedWorkflow(planned: PlannedWorkflow | null, executionId: string) {
@@ -56,15 +71,24 @@ export function usePlannedWorkflow(planned: PlannedWorkflow | null, executionId:
   const layout = useStableDagLayout(topologyKey, PLANNED_LAYOUT);
 
   const edges = useMemo((): Edge[] => {
-    const perTarget = new Set(
-      overview.edges
-        .filter(({ is_global_barrier }) => !is_global_barrier)
-        .map(({ from_key, to_key }) => `${from_key}->${to_key}`),
+    const orders = new Map(
+      overview.edges.filter(isOrder).map((edge) => [edgeId(edge), edge] as const),
     );
-    return layout.edges.map((edge) => ({
-      ...edge,
-      style: perTarget.has(edge.id) ? PER_TARGET_EDGE_STYLE : GLOBAL_EDGE_STYLE,
-    }));
+    const conditional = new Set(overview.edges.filter((edge) => !isOrder(edge)).map(edgeId));
+    return layout.edges.map((edge) => {
+      const order = orders.get(edge.id);
+      if (order?.is_global_barrier) {
+        return {
+          ...edge,
+          style: GLOBAL_EDGE_STYLE,
+          ...(order.reason === "planning" ? PLANNING_EDGE_LABEL : {}),
+        };
+      }
+      return {
+        ...edge,
+        style: conditional.has(edge.id) ? CONDITIONAL_EDGE_STYLE : PER_TARGET_EDGE_STYLE,
+      };
+    });
   }, [overview, layout]);
 
   const nodes = useMemo((): Node[] => {
@@ -73,9 +97,9 @@ export function usePlannedWorkflow(planned: PlannedWorkflow | null, executionId:
       .map((segment): Node<SegmentFrameNodeData> => {
         const positions = segment.steps.map(({ key }) => layout.positionOf(key));
         const left = Math.min(...positions.map(({ x }) => x));
-        const right = Math.max(...positions.map(({ x }) => x)) + GROUP_NODE_SIZE.width;
+        const right = Math.max(...positions.map(({ x }) => x)) + PLANNED_STEP_NODE_SIZE.width;
         const top = Math.min(...positions.map(({ y }) => y));
-        const bottom = Math.max(...positions.map(({ y }) => y)) + GROUP_NODE_SIZE.height;
+        const bottom = Math.max(...positions.map(({ y }) => y)) + PLANNED_STEP_NODE_SIZE.height;
         return {
           id: JSON.stringify(["segment", segment.segment_id]),
           type: SEGMENT_FRAME_NODE_TYPE,
@@ -89,15 +113,9 @@ export function usePlannedWorkflow(planned: PlannedWorkflow | null, executionId:
           style: { pointerEvents: "none" },
         };
       });
-    const inputOf = new Map(
-      overview.edges
-        .filter((edge) => !isOrder(edge))
-        .map(({ from_key, to_key }) => [to_key, from_key]),
-    );
     const steps = overview.segments.flatMap((segment) =>
       segment.steps.map((step): Node<PlannedStepNodeData> => {
         const isCurrent = segment.execution_id === executionId;
-        const inputKey = inputOf.get(step.key);
         return {
           id: step.key,
           type: PLANNED_STEP_NODE_TYPE,
@@ -106,13 +124,12 @@ export function usePlannedWorkflow(planned: PlannedWorkflow | null, executionId:
             step,
             segment,
             isCurrent,
-            inputKey: inputKey === undefined ? null : withoutCall(inputKey, segment),
             href:
               segment.execution_id && !isCurrent
                 ? (executionHref?.(segment.execution_id) ?? null)
                 : null,
           },
-          ...GROUP_NODE_SIZE,
+          ...PLANNED_STEP_NODE_SIZE,
         };
       }),
     );

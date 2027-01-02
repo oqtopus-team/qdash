@@ -30,6 +30,7 @@ from qdash.datamodel.execution import (
     ExecutionStatusModel,
 )
 from qdash.datamodel.step_record import (
+    NOTE_FILTER_RESULTS,
     NOTE_STEP_KEY,
     NOTE_STEP_KIND,
     NOTE_STEP_TYPE,
@@ -71,9 +72,11 @@ LIFECYCLE_NOTE_KEYS: Final = frozenset(
         NOTE_WORKFLOW_CALL_ID,
         NOTE_WORKFLOW_SPEC,
         # What the workflow engine records on a segment's Execution: its steps, how it ran,
-        # and the resources it quarantined; and the segment key Executions recorded before.
+        # what its filters decided, and the resources it quarantined; and the segment key
+        # Executions recorded before.
         "segment",
         "runtime",
+        NOTE_FILTER_RESULTS,
         "quarantine",
         "v2_segment",
     }

@@ -583,12 +583,39 @@ describe("ExecutionDetailClient calibration session", () => {
     );
     expect(calibrationRun.requests[0]).toEqual(["cs-1", "cpr-1", { include_figures: false }]);
     const strip = screen.getByRole("navigation", { name: "Workflow of this run" });
-    expect(strip).toHaveTextContent("Run cpr-1 · 2 of 5");
+    expect(strip).toHaveTextContent("Run cpr-1 · 2 of 4");
     expect(within(strip).getByRole("link", { name: /Segment 2/ })).toHaveAttribute(
       "href",
-      "/execution/64Q/exec-3?project=lab-a&date=20261120",
+      "/execution/64Q/exec-2?project=lab-a&date=20261120",
     );
     expect(dagProps[dagProps.length - 1].planned?.overview).toEqual(workflowOverviewFixture());
+    await expectNoA11yViolations();
+  });
+
+  it("shows what the filters decided in place of an empty graph when no task ran", async () => {
+    execution = {
+      name: "Filter step",
+      status: "completed",
+      chip_id: "64Q",
+      task: [],
+      note: {
+        step_kind: "filter",
+        filter_results: {
+          filter_by_status: {
+            condition: "status",
+            source_step: "rabi",
+            input_qids: ["0", "1"],
+            eligible_qids: ["0"],
+            excluded: [{ target: "1", reason: "CheckRabi failed" }],
+          },
+        },
+      },
+    };
+    await render(<ExecutionDetailClient chipId="64Q" executionId="exec-1" />);
+    expect(screen.getByRole("region", { name: "Filter results" })).toHaveTextContent(
+      "1 of 2 qubits passed · 1 excluded",
+    );
+    expect(screen.queryByRole("tablist", { name: "Execution view" })).toBeNull();
     await expectNoA11yViolations();
   });
 

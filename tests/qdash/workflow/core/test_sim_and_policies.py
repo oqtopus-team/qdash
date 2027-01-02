@@ -150,8 +150,8 @@ def test_ttl_shorter_than_serial_makespan_never_reaches_a_valid_snapshot():
 def test_refresh_rounds_restore_expired_and_invalidated_facts():
     device = line_device(4, mux_size=1)
     specs = [
-        TaskSpec("A", writes=("a",), default_ttl_s=6.0, tolerance=0.01),
-        TaskSpec("B", reads=("a",), writes=("b",), tolerance=0.01),
+        TaskSpec("A", writes=("a",), default_ttl_s=6.0),
+        TaskSpec("B", reads=("a",), writes=("b",)),
     ]
     plan = (
         PlanBuilder()

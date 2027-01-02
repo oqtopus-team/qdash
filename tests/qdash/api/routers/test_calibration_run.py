@@ -8,7 +8,11 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from qdash.api.services.orchestration import SystemDeploymentUnavailable
-from qdash.datamodel.calibration_spec import REMOVED_STEP_TYPES, SPEC_V3_CHANGES
+from qdash.datamodel.calibration_spec import (
+    REMOVED_STEP_TYPES,
+    SPEC_V4_CHANGES,
+    spec_changes,
+)
 from qdash.datamodel.project import ProjectRole
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
@@ -112,7 +116,7 @@ def check_1q_tasks() -> list[dict[str, Any]]:
 
 def good_spec() -> dict[str, Any]:
     return {
-        "spec_version": 3,
+        "spec_version": 4,
         "name": "coarse-then-coherence",
         "targets": {"qids": ["0", "1"]},
         "steps": [
@@ -154,7 +158,7 @@ class TestCatalog:
         assert types["TwoQubit"]["default_step_id"] == "two_qubit"
         assert types["BringUp"]["default_tasks"][0]["name"] == "CheckResonatorSpectroscopy"
         assert "qubit_frequency" in types["BringUp"]["step_metrics"]
-        assert data["spec_version"] == 3
+        assert data["spec_version"] == 4
         assert "CheckT1" in data["tasks"]["qubit"]
         assert "CheckCrossResonance" in data["tasks"]["coupling"]
         assert "parallel_by_mux" in data["one_qubit_execution_modes"]
@@ -236,7 +240,7 @@ class TestValidate:
             "pairs": [],
         }
         assert data["task_run_count"] == 6
-        assert data["spec_version"] == 3
+        assert data["spec_version"] == 4
         assert isinstance(data["plan_digest"], str)
         assert data["warnings"] == []
         # The normalized spec carries the defaults the worker will use.
@@ -257,7 +261,7 @@ class TestValidate:
                 system_info={},
             ).insert()
         spec = {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"pairs": [["0", "1"], ["5", "4"]]},
             "steps": [
                 {
@@ -286,7 +290,7 @@ class TestValidate:
 
     def test_bring_up_on_pair_targets_is_reported(self, test_client, chip, auth_headers):
         spec = {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"pairs": [["0", "1"]]},
             "steps": [{"type": "BringUp", "execution_mode": "sequential"}],
         }
@@ -340,11 +344,25 @@ class TestValidate:
         assert "rename step_name to step_id ('t1')" in messages[2]
         assert "X90InterleavedRandomizedBenchmarking" in messages[3]
         assert "replace type 'TwoQubitCalibration' with 'TwoQubit'" in messages[4]
-        assert messages[5] == SPEC_V3_CHANGES
+        assert messages[5] == spec_changes(legacy)
 
-    def test_removed_step_type_in_a_version_3_spec_is_rejected(
+    def test_version_3_spec_is_rejected_with_what_changed_since(
         self, test_client, chip, auth_headers
     ):
+        response = test_client.post(
+            "/calibration-runs/validate",
+            headers=auth_headers,
+            json={"chip_id": CHIP, "spec": {**good_spec(), "spec_version": 3}},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert (data["valid"], data["spec_version"], data["spec"]) == (False, 3, None)
+        messages = [problem["message"] for problem in data["problems"]]
+        assert "spec_version 3 is no longer accepted" in messages[0]
+        assert messages[1:] == [SPEC_V4_CHANGES]
+        assert '{"type": "Barrier"}' in messages[1]
+
+    def test_removed_step_type_in_a_current_spec_is_rejected(self, test_client, chip, auth_headers):
         spec = good_spec()
         spec["steps"][2] = {
             "type": "CustomTwoQubit",
@@ -359,10 +377,10 @@ class TestValidate:
         assert response.status_code == 200
         data = response.json()
         assert data["valid"] is False
-        assert data["spec_version"] == 3
+        assert data["spec_version"] == 4
         assert [problem["path"] for problem in data["problems"]] == ["steps[2]", "spec_version"]
         assert "replace type 'CustomTwoQubit' with 'TwoQubit'" in data["problems"][0]["message"]
-        assert data["problems"][1]["message"] == SPEC_V3_CHANGES
+        assert data["problems"][1]["message"] == spec_changes(spec)
 
     @pytest.mark.parametrize("version", [2, 3])
     @pytest.mark.parametrize(
@@ -551,7 +569,7 @@ class TestValidate:
         )
         spec = CalibrationSpec.model_validate(
             {
-                "spec_version": 3,
+                "spec_version": 4,
                 "targets": {"mux_ids": [0]},
                 "steps": [
                     {"type": "ConfigureAll", "call": {"name": "ConfigureAll"}},
@@ -642,7 +660,7 @@ class TestValidate:
             json={
                 "chip_id": CHIP,
                 "spec": {
-                    "spec_version": 3,
+                    "spec_version": 4,
                     "targets": {"qids": ["0"]},
                     "steps": [{"type": "FilterByStatus"}],
                 },
@@ -862,7 +880,7 @@ class TestExecute:
         # The worker gets the normalized spec, not the raw request body.
         assert parameters["spec"]["steps"][0]["step_id"] == "one_qubit_check"
         assert parameters["spec"]["steps"][2]["execution_mode"] == "parallel_by_round"
-        assert parameters["spec"]["spec_version"] == 3
+        assert parameters["spec"]["spec_version"] == 4
         assert [call["call_id"] for call in parameters["spec"]["steps"][2]["tasks"]] == [
             "t1_short",
             "t1_long",
@@ -954,8 +972,8 @@ class TestExecute:
 
     @pytest.mark.parametrize(
         "change",
-        [{"spec_version": 2}, {"steps": [{"type": "TwoQubitCalibration"}]}],
-        ids=["version-2", "removed-step-type"],
+        [{"spec_version": 2}, {"spec_version": 3}, {"steps": [{"type": "TwoQubitCalibration"}]}],
+        ids=["version-2", "version-3", "removed-step-type"],
     )
     def test_execute_rejects_a_legacy_spec_before_dispatch(
         self, test_client, chip, auth_headers, change
@@ -972,7 +990,7 @@ class TestExecute:
             )
         assert response.status_code == 422, response.text
         problems = response.json()["detail"]["problems"]
-        assert problems[-1] == {"path": "spec_version", "message": SPEC_V3_CHANGES}
+        assert problems[-1] == {"path": "spec_version", "message": spec_changes(change)}
         create_flow_run.assert_not_called()
 
     def test_execute_without_worker_deployment_is_503(self, test_client, chip, auth_headers):
@@ -1006,7 +1024,7 @@ class TestPreflight:
 
     def test_missing_calibration_data_is_a_problem(self, test_client, chip, auth_headers):
         spec = {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": ["0", "1"]},
             "steps": [{"type": "OneQubit", "step_id": "t1", "tasks": [{"name": "CheckT1"}]}],
         }
@@ -1074,7 +1092,7 @@ class TestPreflight:
         assert qubit is not None
         qubit.set({"data": {}})
         spec = {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"mux_ids": [1], "exclude_qids": ["7"]},
             "steps": [{"type": "OneQubit", "tasks": check_1q_tasks()}],
         }

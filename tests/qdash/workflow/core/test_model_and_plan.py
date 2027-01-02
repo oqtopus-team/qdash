@@ -276,10 +276,10 @@ def test_feasibility_counts_budget_amounts():
     assert HOST_MEMORY in report.infeasible
 
 
-def test_task_spec_settings_after_tolerance_are_keyword_only():
+def test_task_spec_settings_after_the_ttl_are_keyword_only():
     reads, writes, roles = (), ("amplitude",), ("drive", "readout")
     with pytest.raises(TypeError):
         # The field order before binds_at was removed: mode and fusable would shift.
-        TaskSpec("CheckAmplitude", reads, writes, roles, None, None, "prepare", "qubit", False)  # ty: ignore[too-many-positional-arguments]
-    spec = TaskSpec("CheckAmplitude", reads, writes, roles, None, None, mode="qubit", fusable=False)
-    assert (spec.mode, spec.fusable, spec.tolerance) == ("qubit", False, None)
+        TaskSpec("CheckAmplitude", reads, writes, roles, None, "prepare", "qubit", False)  # ty: ignore[too-many-positional-arguments]
+    spec = TaskSpec("CheckAmplitude", reads, writes, roles, None, mode="qubit", fusable=False)
+    assert (spec.mode, spec.fusable, spec.default_ttl_s) == ("qubit", False, None)

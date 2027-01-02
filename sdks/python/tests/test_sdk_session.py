@@ -165,7 +165,7 @@ def test_catalog_passes_the_backend() -> None:
         "one_qubit_execution_modes": ["parallel_by_round"],
         "two_qubit_execution_modes": ["automatic"],
         "tasks": {"qubit": ["CheckT1"]},
-        "spec_version": 3,
+        "spec_version": 4,
         "spec_schema": {},
     }
     server = Server({("GET", "/calibration-runs/catalog"): [httpx.Response(200, json=catalog)]})

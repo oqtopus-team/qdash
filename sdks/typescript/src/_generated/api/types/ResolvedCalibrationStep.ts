@@ -13,9 +13,9 @@ export interface ResolvedCalibrationStep {
     name: string;
     /** Plan-scoped id of a calibration step; filters reference it. */
     step_id?: (string | null) | undefined;
-    /** "calibration" runs hardware; "transform" only filters. */
+    /** "calibration" runs hardware; "filter" decides which qubits go on, each on its own; "barrier" makes every target wait; "transform" plans the targets of later steps. */
     kind: QDashApi.ResolvedCalibrationStepKind;
-    /** Task names in call order, with repeats; empty for transforms. */
+    /** Task names in call order, with repeats; empty for other kinds. */
     tasks: string[];
     /** The calls each target runs, in order. */
     calls?: QDashApi.ResolvedTaskCall[] | undefined;

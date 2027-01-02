@@ -11,6 +11,7 @@ export type WorkflowOverviewStepKind = typeof WorkflowOverviewStepKind[keyof typ
 
 export const WorkflowOverviewStepKind = {
   calibration: 'calibration',
+  filter: 'filter',
   transform: 'transform',
   barrier: 'barrier',
 } as const;

@@ -25,8 +25,10 @@ System flows (a calibration spec or a single task) enter at `CalibrationRuntime`
 A run's targets and steps exist only as its `CalibrationSpec`: planning, preflight, notes, and
 results read `spec.targets` and `spec.steps` directly. `spec_conversion.build_barrier_step` builds
 a runtime barrier (`service/barriers/`) for hardware-mode preflight and when the run reaches a
-barrier (`ConfigureAll`, `BringUp`, hardware-mode `OneQubit`, `FilterByStatus`, `FilterByMetric`,
-or `GenerateCRSchedule`); a `TwoQubit` step is never one. Workflows write targets and steps with
+barrier segment (`ConfigureAll`, a MUX-level `BringUp`, hardware-mode `OneQubit`, or
+`GenerateCRSchedule`); every other step runs on the scheduler. There, a filter is one gate per
+qubit, decided as soon as that qubit's own results are in, and only a `Barrier` step makes every
+op wait for the ones before it. Workflows write targets and steps with
 `qdash.calibration`, and a runtime `Step` passed to `CalibrationSession.run` is refused.
 
 ```text
@@ -37,7 +39,8 @@ workflow/
 │                  runtime.py with execution_lifecycle.py, reservation.py, topology.py,
 │                  publication.py; round_checks.py
 ├── core/          pure scheduling, no I/O: operation.py, resources.py, parameters.py,
-│                  dependencies.py, plan.py, crosstalk.py, scheduler.py, policy.py
+│                  dependencies.py, conditions.py (filters as per-target gates), plan.py,
+│                  crosstalk.py, scheduler.py, policy.py
 ├── planning/      specs and plugin tasks to core plans: lowering.py, graph.py (segments),
 │                  registry.py (target planners), wiring.py, pair_planning.py
 │                  (two-qubit pairs), task_parameters.py

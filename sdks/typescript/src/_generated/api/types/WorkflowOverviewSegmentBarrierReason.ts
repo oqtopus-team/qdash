@@ -3,7 +3,7 @@
 /** none for a calibration segment */
 export const WorkflowOverviewSegmentBarrierReason = {
     Explicit: "explicit",
-    Transform: "transform",
+    Planning: "planning",
     HardwareMode: "hardware_mode",
     None: "none",
 } as const;

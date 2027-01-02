@@ -3,5 +3,5 @@
 import typing
 
 WorkflowOverviewStepBarrierMode = typing.Union[
-    typing.Literal["explicit", "transform", "hardware_mode", "none"], typing.Any
+    typing.Literal["explicit", "planning", "hardware_mode", "none"], typing.Any
 ]

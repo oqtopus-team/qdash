@@ -2,6 +2,9 @@
 
 /**
  * Keep only the qubits whose referenced step or call succeeded.
+ *
+ * Each qubit is decided as soon as its own result is there; put a Barrier before or after
+ * the filter to wait for every qubit.
  */
 export interface FilterByStatusStep {
     /** step_id of an earlier OneQubit or BringUp step to read. Omitted: the latest OneQubit or BringUp step before this filter. */

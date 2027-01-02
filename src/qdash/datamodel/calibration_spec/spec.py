@@ -25,6 +25,7 @@ from qdash.datamodel.calibration_spec.legacy import (
     UnsupportedCalibrationSpecError,
     _metric_hint,
     legacy_spec_problems,
+    spec_changes,
 )
 from qdash.datamodel.calibration_spec.steps import (
     CalibrationSpecStep,
@@ -58,7 +59,7 @@ class CalibrationSpec(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    spec_version: Literal[3] = Field(
+    spec_version: Literal[4] = Field(
         description=(
             "Spec format version. Older versions are rejected with a description of the "
             "changes; QDash does not convert them."
@@ -108,7 +109,7 @@ class CalibrationSpec(BaseModel):
         if isinstance(data, Mapping):
             problems = legacy_spec_problems(data)
             if problems:
-                raise ValueError(str(UnsupportedCalibrationSpecError(problems)))
+                raise ValueError(str(UnsupportedCalibrationSpecError(problems, spec_changes(data))))
         return data
 
     @model_validator(mode="after")
@@ -187,7 +188,7 @@ def validate_step_chain(steps: Sequence[CalibrationSpecStep]) -> list[str]:
 
     A filter reads the step it names, or the latest OneQubit or BringUp step before it,
     so that step must run earlier, and a referenced call must be one of its calls.
-    Calibration step ids must be unique. Returns human-readable problems; empty means
+    Step ids must be unique. A barrier may stand anywhere. Returns human-readable problems; empty means
     sound.
     """
     check = check_step_chain([step_chain_item(step) for step in steps])

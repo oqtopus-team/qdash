@@ -28,7 +28,7 @@ const UNKNOWN_REASON = "No reason recorded";
 /** Metadata shown in a place of its own instead of among the other settings. */
 const NAMED_METADATA = new Set(["planner", "planner_name", "directionality", "direction"]);
 
-function isText(value: unknown): value is string {
+export function isText(value: unknown): value is string {
   return typeof value === "string" && value !== "";
 }
 
@@ -46,11 +46,11 @@ function settingText(value: unknown): string | null {
   return value === null || value === undefined ? null : String(value);
 }
 
-function compareTargetId(a: string, b: string): number {
+export function compareTargetId(a: string, b: string): number {
   return a.localeCompare(b, undefined, { numeric: true });
 }
 
-function readExcluded(value: unknown): ExcludedReasonGroup[] {
+export function readExcluded(value: unknown): ExcludedReasonGroup[] {
   const byReason = new Map<string, string[]>();
   for (const entry of Array.isArray(value) ? value : []) {
     if (!isRecord(entry) || !isText(entry.target)) continue;

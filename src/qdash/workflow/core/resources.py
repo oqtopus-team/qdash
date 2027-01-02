@@ -132,6 +132,11 @@ class ResourceTracker:
             return f"quarantined:{min(self.quarantined)}"
         return None
 
+    def quarantined_by(self, claims: Iterable[Claim]) -> list[str]:
+        """The quarantined resources that keep ``claims`` from ever being acquired."""
+        reasons = {self._quarantine_reason(claim) for claim in claims}
+        return sorted(reason.partition(":")[2] for reason in reasons if reason is not None)
+
     def check(
         self,
         holder: str,

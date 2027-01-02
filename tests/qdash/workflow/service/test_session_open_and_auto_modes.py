@@ -147,7 +147,7 @@ def test_resolve_targets_refuses_an_unclear_selection(
 
 def _spec(*steps: dict[str, Any]) -> CalibrationSpec:
     return CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": list(steps)}
+        {"spec_version": 4, "targets": {"qids": ["0", "1"]}, "steps": list(steps)}
     )
 
 

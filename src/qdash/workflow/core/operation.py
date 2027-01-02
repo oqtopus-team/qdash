@@ -288,13 +288,12 @@ class TaskRun:
     either way). ``intentional_couplings`` lists qubit pairs the op deliberately engages, such
     as a crosstalk measurement, so crosstalk rules do not forbid them. ``mode`` is the
     shared-setting value the op needs on ``mode`` resources (an LO band, a layout).
-    ``tolerance`` is the largest change of a written value that keeps dependents valid;
-    ``None`` invalidates them on every overwrite. ``run_params`` are frozen deeply (see
-    :func:`freeze_value`) and are part of the op's identity and of its batch compatibility:
-    two calls with different settings never share a call. ``input_params`` are explicit
-    calibration-input overrides, frozen and compared the same way. ``run_defaults`` are shared
-    run fallbacks (a workflow's ``default_run_parameters``): below ``run_params``, applied only
-    to run parameters the task declares, and frozen and compared the same way.
+    ``run_params`` are frozen deeply (see :func:`freeze_value`) and are part of the op's
+    identity and of its batch compatibility: two calls with different settings never share a
+    call. ``input_params`` are explicit calibration-input overrides, frozen and compared the
+    same way. ``run_defaults`` are shared run fallbacks (a workflow's
+    ``default_run_parameters``): below ``run_params``, applied only to run parameters the task
+    declares, and frozen and compared the same way.
 
     ``after`` names ops that must finish first even without a data dependency (the earlier
     calls on the same target within a step), so ``on_failure="stop"`` skips them in order.
@@ -304,7 +303,9 @@ class TaskRun:
     be empty), and its results are reported without being stored.
 
     Every op except a barrier needs at least one site and one role, so that the device model
-    can tell what it touches. A barrier with ``on_failure="continue"`` only orders: it is
+    can tell what it touches. ``gate_ids`` name the conditions (see
+    :mod:`~qdash.workflow.core.conditions`) that must all let the op run; one that excludes its
+    target skips it. A barrier with ``on_failure="continue"`` only orders: it is
     done once everything before it ended, however it ended, so an earlier failure skips only
     the later ops that depend on it. A stopping barrier before it that was skipped skips it
     too, and a stopping barrier after it still sees the failures before it.
@@ -322,7 +323,6 @@ class TaskRun:
     intentional_couplings: frozenset[tuple[str, str]] = frozenset()
     on_failure: Literal["stop", "continue"] = "stop"
     validity_ttl_s: float | None = None
-    tolerance: float | None = None
     mode: str = "default"
     run_params: Mapping[str, Any] = field(
         default_factory=lambda: MappingProxyType({}), hash=False, compare=False
@@ -358,6 +358,8 @@ class TaskRun:
     disjoint_resources: bool = field(default=False, kw_only=True)
     """Whether the ops of a batch holding this op must claim no exclusive device resource in
     common (no two qubits of one MUX, say)."""
+    gate_ids: tuple[str, ...] = field(default=(), kw_only=True)
+    """The ``ConditionGate.gate_id`` of every gate that must be eligible for the op to run."""
     qubits: tuple[str, ...] = field(init=False, repr=False, hash=False, compare=False)
     """Distinct qubits of every site, in order (derived from ``sites``)."""
     run_key: str = field(init=False, repr=False)
@@ -368,6 +370,10 @@ class TaskRun:
     def __post_init__(self) -> None:
         if not self.is_barrier and not (self.sites and self.roles):
             raise ValueError(f"op {self.op_id!r} needs at least one site and one role")
+        if self.is_barrier and self.gate_ids:
+            raise ValueError(
+                f"barrier {self.op_id!r} orders every target, so no gate applies to it"
+            )
         check_ttl(self.validity_ttl_s, f"op {self.op_id!r}")
         if isinstance(self.priority, bool) or not isinstance(self.priority, int):
             raise TypeError(f"op {self.op_id!r}: priority must be an int, got {self.priority!r}")
@@ -376,8 +382,6 @@ class TaskRun:
         ):
             raise ValueError(f"op {self.op_id!r}: a batch hint must be a non-empty string")
         check_limit(f"op {self.op_id!r}: max_batch_size", self.max_batch_size)
-        if self.tolerance is not None and (math.isnan(self.tolerance) or self.tolerance < 0):
-            raise ValueError(f"op {self.op_id!r}: tolerance must be >= 0")
         qubits = tuple(dict.fromkeys(q for site in self.sites for q in TargetId(site).qubits))
         object.__setattr__(self, "qubits", qubits)
         if not self.update_params and (self.writes or self.output_writes):
@@ -441,7 +445,6 @@ class TaskRun:
             "intentional_couplings": sorted(self.intentional_couplings),
             "on_failure": self.on_failure,
             "validity_ttl_s": self.validity_ttl_s,
-            "tolerance": self.tolerance,
             "mode": self.mode,
             "run_params": canonical_json(self.run_params),
             "input_params": canonical_json(self.input_params),
@@ -457,6 +460,7 @@ class TaskRun:
             **({"batch_hint": self.batch_hint} if self.batch_hint is not None else {}),
             **({"max_batch_size": self.max_batch_size} if self.max_batch_size is not None else {}),
             **({"disjoint_resources": True} if self.disjoint_resources else {}),
+            **({"gate_ids": list(self.gate_ids)} if self.gate_ids else {}),
         }
 
 

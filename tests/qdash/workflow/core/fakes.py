@@ -23,7 +23,12 @@ from qdash.plugin_sdk import (
 from qdash.plugin_sdk.wiring import WiringIR, wiring_rows_to_ir
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
+
+    from qdash.repository.calibration_state import (
+        CalibrationTarget,
+        InMemoryCalibrationStateStore,
+    )
 
 
 FREQ = "qubit_frequency"
@@ -287,6 +292,51 @@ class CheckCR(FakeTask):
         self, backend: BaseBackend, qid: str, run_result: RunResult
     ) -> PostProcessResult:
         return self.accept(outputs={"cr_amplitude": run_result.raw_result, "control_shift": 0.5})
+
+
+class RefineFreq(CheckFreq):
+    """Reads the amplitude and refines the frequency, while ``MEANWHILE`` does something else
+    to each of ``QUBITS``."""
+
+    name = "RefineFreq"
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {
+        **CheckFreq.input_spec,
+        "amplitude": InputParameterSpec.database_or_default(default=0.5),
+    }
+    QUBITS: ClassVar[set[str]] = set()
+    MEANWHILE: ClassVar[Callable[[str], None]]
+
+    @override
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        if qid in self.QUBITS:
+            type(self).MEANWHILE(qid)
+        return super().run(backend, qid)
+
+
+def store_unreadable(
+    store: InMemoryCalibrationStateStore, target: CalibrationTarget, name: str
+) -> None:
+    """Store a bool as ``name``, as a legacy document may hold: no write accepts one today."""
+    data = store.read_parameters(target) or {}
+    store.remove(target)
+    store.seed(target, {**data, name: {"value": True, "unit": ""}})
+
+
+class Echo(CheckFreq):
+    """Reads the amplitude; its fit fails on ``FAILS``."""
+
+    name = "Echo"
+    input_spec = RefineFreq.input_spec
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {"t2_echo": OutputParameterSpec()}
+    FAILS: ClassVar[set[str]] = set()
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        if qid in self.FAILS:
+            return self.reject(f"no echo on {qid}")
+        return self.accept(outputs={"t2_echo": 1.0})
 
 
 CW = "qubit_frequency_cw"

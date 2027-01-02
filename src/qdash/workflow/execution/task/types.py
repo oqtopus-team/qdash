@@ -17,6 +17,7 @@ from qdash.plugin_sdk import (
     BatchRunner,
     InputParameterSpec,
     OutputParameterSpec,
+    ParamsApplyRecord,
     PostProcessResult,
     RunResult,
 )
@@ -168,7 +169,9 @@ class TaskExecutionResult(BaseModel):
 
     ``task_id`` is the task result's ID, once its outcome is recorded.
     ``calibration_write`` is what the calibration database write of its outputs did (the
-    values stored and their revisions), ``None`` when nothing was written. ``published``
+    values stored and their revisions), ``None`` when nothing was written.
+    ``native_export_undo`` is what undoes the backend parameter files its export changed,
+    ``None`` when it changed none or the backend cannot undo it. ``published``
     is whether the result was accepted and its outputs written to the database:
     ``False`` for a run that only stages its outputs (``update_parameters=False``), a
     rejected or failed one, or one the backend stores nothing for.
@@ -187,6 +190,7 @@ class TaskExecutionResult(BaseModel):
     )
     task_id: str = ""
     calibration_write: CalibrationWriteResult | None = None
+    native_export_undo: ParamsApplyRecord | None = None
     published: bool = False
 
     model_config = {"arbitrary_types_allowed": True}

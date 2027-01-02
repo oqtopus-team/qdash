@@ -3,9 +3,10 @@
 import type * as QDashApi from "../index.js";
 
 /**
- * Consecutive calibration steps scheduled together, or one barrier step.
+ * Consecutive steps scheduled together, or one barrier step.
  *
- * Every earlier segment ends before a barrier starts, and every later one waits for it.
+ * Filters and ``Barrier`` steps belong to the segment of the steps around them. Every earlier
+ * segment ends before a later one starts.
  */
 export interface WorkflowOverviewSegment {
     /** Prefixed with "call-<n>:" when the run made several session.run() calls */
@@ -15,13 +16,15 @@ export interface WorkflowOverviewSegment {
     kind: QDashApi.WorkflowOverviewSegmentKind;
     /** none for a calibration segment */
     barrier_reason: QDashApi.WorkflowOverviewSegmentBarrierReason;
+    /** Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler */
+    boundary?: (QDashApi.WorkflowOverviewSegmentBoundary | null) | undefined;
     /** The segment's own execution, once it has started */
     execution_id?: (string | null) | undefined;
     /** The execution's status; pending before the segment starts, and skipped when the run ended without reaching it */
     status: string;
     steps: QDashApi.WorkflowOverviewStep[];
-    /** For a filter that has ended: the candidates it kept */
-    filter_delta?: (QDashApi.FilterDeltaSummary | null) | undefined;
+    /** Null until the segment ended, and for a barrier */
+    skipped_runs?: (QDashApi.SkippedRunsSummary | null) | undefined;
     /** For a hardware-mode barrier */
     backend_change?: (QDashApi.BackendChangeSummary | null) | undefined;
 }

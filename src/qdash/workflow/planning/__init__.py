@@ -9,7 +9,7 @@ never imports it.
 * :mod:`~qdash.workflow.planning.lowering`: plugin ``BaseTask``/``BaseBackend``/``TaskCall``
   to core task specs, devices, and plans.
 * :mod:`~qdash.workflow.planning.graph`: a calibration spec to calibration and barrier
-  segments.
+  segments, with its filters as per-qubit conditions.
 * :mod:`~qdash.workflow.planning.registry`: resolves a step's ``TargetPlanner``.
 * :mod:`~qdash.workflow.planning.wiring`: loads a chip's wiring for planners and schedulers.
 * :mod:`~qdash.workflow.planning.task_parameters`: validates and resolves task parameters.
@@ -31,6 +31,8 @@ from qdash.workflow.planning.graph import (
     validate_target_plan,
 )
 from qdash.workflow.planning.lowering import (
+    BarrierPlanInput,
+    FilterPlanInput,
     StepPlanInput,
     device_from_backend,
     output_refs,
@@ -48,9 +50,11 @@ from qdash.workflow.planning.registry import (
 from qdash.workflow.planning.wiring import load_backend_wiring_ir, load_wiring
 
 __all__ = [
+    "BarrierPlanInput",
     "BarrierSegment",
     "CalibrationSegment",
     "ExecutionSegment",
+    "FilterPlanInput",
     "PlanningContext",
     "StepExecution",
     "StepPlanInput",

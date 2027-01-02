@@ -31,7 +31,7 @@ TASK = TaskInfo(
 )
 SPEC = CalibrationSpec.model_validate(
     {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"qids": ["0"]},
         "steps": [{"type": "OneQubit", "tasks": [{"name": TASK.name}]}],
     }

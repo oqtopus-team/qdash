@@ -12,6 +12,7 @@
     "OneQubit": ["step_id", "tasks", "execution_mode", "rounds", "continue_on_failure", "max_parallel_workers", "scheduler", "scheduler_options", "batch", "max_parallel_ops"],
     "FilterByStatus": ["step", "call_id"],
     "FilterByMetric": ["step", "call_id", "metric", "threshold"],
+    "Barrier": ["step_id"],
     "GenerateCRSchedule": ["max_parallel_ops", "inverse"],
     "TwoQubit": ["step_id", "tasks", "execution_mode", "rounds", "max_parallel_ops", "continue_on_failure", "scheduler", "scheduler_options", "batch", "targets_from"]
   },
@@ -250,6 +251,46 @@
       "expected": { "type": "FilterByMetric", "call_id": "X90InterleavedRandomizedBenchmarking", "metric": "x90_gate_fidelity", "threshold": 0.9 }
     },
     {
+      "name": "an empty Barrier step",
+      "kind": "step",
+      "type": "Barrier",
+      "fields": {},
+      "expected": { "type": "Barrier" }
+    },
+    {
+      "name": "a Barrier step with a step id",
+      "kind": "step",
+      "type": "Barrier",
+      "fields": { "step_id": "sync" },
+      "expected": { "type": "Barrier", "step_id": "sync" }
+    },
+    {
+      "name": "unnamed barriers anywhere in a spec",
+      "kind": "spec",
+      "targets": { "type": "QubitTargets", "fields": { "qids": ["0"] } },
+      "steps": [
+        { "type": "Barrier", "fields": {} },
+        { "type": "OneQubit", "fields": { "tasks": [{ "name": "CheckT1" }] } },
+        { "type": "Barrier", "fields": {} },
+        { "type": "FilterByStatus", "fields": {} },
+        { "type": "Barrier", "fields": {} },
+        { "type": "Barrier", "fields": {} }
+      ],
+      "options": {},
+      "expected": {
+        "spec_version": 4,
+        "targets": { "qids": ["0"] },
+        "steps": [
+          { "type": "Barrier" },
+          { "type": "OneQubit", "tasks": [{ "name": "CheckT1" }] },
+          { "type": "Barrier" },
+          { "type": "FilterByStatus" },
+          { "type": "Barrier" },
+          { "type": "Barrier" }
+        ]
+      }
+    },
+    {
       "name": "an empty GenerateCRSchedule step",
       "kind": "step",
       "type": "GenerateCRSchedule",
@@ -328,7 +369,7 @@
       ],
       "options": { "name": "coherence", "default_run_parameters": { "shots": 1024, "interval": { "$sweep": ["values", 100, 200] } }, "tags": ["agent"] },
       "expected": {
-        "spec_version": 3,
+        "spec_version": 4,
         "name": "coherence",
         "targets": { "qids": ["0", "1"] },
         "steps": [
@@ -360,7 +401,7 @@
       ],
       "options": {},
       "expected": {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": { "mux_ids": [0, 1], "exclude_qids": ["3"] },
         "steps": [
           { "type": "ConfigureAll" },
@@ -387,7 +428,7 @@
       ],
       "options": { "tags": [] },
       "expected": {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": { "pairs": [["0", "1"], ["4", "5"]] },
         "steps": [
           { "type": "TwoQubit", "step_id": "cr", "execution_mode": "manual", "rounds": [[["0", "1"]], [["4", "5"]]], "tasks": [{ "name": "CheckCrossResonance" }] }
@@ -459,7 +500,7 @@
       "targets": { "type": "QubitTargets", "fields": { "qids": ["0"] } },
       "steps": [{ "type": "FilterByStatus", "fields": { "step": "missing" } }],
       "options": {},
-      "expected": { "spec_version": 3, "targets": { "qids": ["0"] }, "steps": [{ "type": "FilterByStatus", "step": "missing" }] }
+      "expected": { "spec_version": 4, "targets": { "qids": ["0"] }, "steps": [{ "type": "FilterByStatus", "step": "missing" }] }
     },
     {
       "name": "a filter without a step and no earlier one-qubit step",
@@ -467,7 +508,7 @@
       "targets": { "type": "QubitTargets", "fields": { "qids": ["0"] } },
       "steps": [{ "type": "FilterByStatus", "fields": { "call_id": "CheckRabi" } }],
       "options": {},
-      "expected": { "spec_version": 3, "targets": { "qids": ["0"] }, "steps": [{ "type": "FilterByStatus", "call_id": "CheckRabi" }] }
+      "expected": { "spec_version": 4, "targets": { "qids": ["0"] }, "steps": [{ "type": "FilterByStatus", "call_id": "CheckRabi" }] }
     },
     {
       "name": "a filter call id the latest one-qubit step does not have",
@@ -479,7 +520,7 @@
       ],
       "options": {},
       "expected": {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": { "qids": ["0"] },
         "steps": [{ "type": "OneQubit", "tasks": [{ "name": "CheckT1" }] }, { "type": "FilterByStatus", "call_id": "CheckRabi" }]
       }
@@ -494,7 +535,7 @@
       ],
       "options": {},
       "expected": {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": { "qids": ["0"] },
         "steps": [{ "type": "OneQubit", "tasks": [{ "name": "CheckT1" }] }, { "type": "FilterByMetric", "metric": "t1", "threshold": 10 }]
       }
@@ -541,6 +582,8 @@
     { "name": "a filter call id with a space", "kind": "step", "type": "FilterByStatus", "fields": { "call_id": "has space" }, "server_rejects": true },
     { "name": "FilterByMetric without a threshold", "kind": "step", "type": "FilterByMetric", "fields": { "metric": "t1" }, "server_rejects": true },
     { "name": "FilterByMetric with an empty metric", "kind": "step", "type": "FilterByMetric", "fields": { "metric": "", "threshold": 1 }, "server_rejects": true },
+    { "name": "a Barrier step id with capitals", "kind": "step", "type": "Barrier", "fields": { "step_id": "Sync" }, "server_rejects": true },
+    { "name": "a Barrier that lists tasks", "kind": "step", "type": "Barrier", "fields": { "tasks": [{ "name": "CheckT1" }] }, "server_rejects": true },
     { "name": "a CR group cap of zero", "kind": "step", "type": "GenerateCRSchedule", "fields": { "max_parallel_ops": 0 }, "server_rejects": true },
     { "name": "a CR group cap above 100", "kind": "step", "type": "GenerateCRSchedule", "fields": { "max_parallel_ops": 101 }, "server_rejects": true },
     { "name": "TwoQubit without tasks", "kind": "step", "type": "TwoQubit", "fields": { "max_parallel_ops": 4 }, "server_rejects": true },

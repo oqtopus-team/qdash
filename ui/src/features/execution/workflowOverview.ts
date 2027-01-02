@@ -1,4 +1,5 @@
 import type {
+  StepCondition,
   TargetPlanSummaryView,
   WorkflowOverviewSegment,
   WorkflowOverviewStep,
@@ -18,7 +19,7 @@ export function plannedStatusLabel(status: string): string {
 /** Why every target waits at a barrier segment. */
 const BARRIER_REASON_LABELS: Record<string, string> = {
   hardware_mode: "Hardware mode",
-  transform: "Target selection",
+  planning: "Planning",
   explicit: "Explicit",
 };
 
@@ -42,7 +43,7 @@ export function callLabel({ call_index }: WorkflowOverviewSegment): string | nul
 }
 
 /** A step key or segment ID as its own call names it: "rabi" for `call-2:rabi`. */
-export function withoutCall(id: string, { call_index }: WorkflowOverviewSegment): string {
+function withoutCall(id: string, { call_index }: WorkflowOverviewSegment): string {
   return call_index == null ? id : id.replace(`call-${call_index}:`, "");
 }
 
@@ -103,10 +104,35 @@ export function targetPlanDetail(plan: TargetPlanSummaryView): string {
     .join("\n");
 }
 
-/** The candidates a filter kept, or null before it ended: "16 → 12 qubits". */
-export function filterDeltaText({ filter_delta }: WorkflowOverviewSegment): string | null {
-  if (!filter_delta) return null;
-  return `${filter_delta.before_count} → ${plural(filter_delta.after_count, "qubit")}`;
+/** What a filter asks of each qubit, without the step it reads: "t1 ≥ 20". */
+export function conditionText({ kind, metric, threshold }: StepCondition): string {
+  return kind === "metric" ? `${metric ?? "metric"} ≥ ${threshold ?? "?"}` : "succeeded";
+}
+
+/** The step, and the call when one is named, whose results a filter reads: "coherence.CheckT1". */
+export function conditionSourceText(
+  { source_key, source_call_id }: StepCondition,
+  segment: WorkflowOverviewSegment,
+): string {
+  const source = withoutCall(source_key, segment);
+  return source_call_id ? `${source}.${source_call_id}` : source;
+}
+
+/**
+ * Why a segment's planned task runs were skipped, or null when none was. One a filter left out is
+ * no failure, so the two are told apart: "4 left out by a filter · 2 after a failure".
+ */
+export function skippedRunsText({ skipped_runs }: WorkflowOverviewSegment): string | null {
+  if (!skipped_runs) return null;
+  const { excluded, after_failure } = skipped_runs;
+  return (
+    [
+      excluded > 0 && `${excluded} left out by a filter`,
+      after_failure > 0 && `${after_failure} after a failure`,
+    ]
+      .filter(Boolean)
+      .join(" · ") || null
+  );
 }
 
 /** What a hardware-mode barrier sets the hardware to, or null for another segment. */

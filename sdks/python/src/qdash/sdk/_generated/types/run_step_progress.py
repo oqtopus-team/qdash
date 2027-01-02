@@ -4,6 +4,7 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
+from .filter_result_summary import FilterResultSummary
 from .transform_step_record import TransformStepRecord
 
 
@@ -11,7 +12,8 @@ class RunStepProgress(UniversalBaseModel):
     """
     One planned step of a run and how far its execution got.
 
-    Every step the run reaches, calibration or transform, has its own execution.
+    A calibration or filter step shares its execution with the steps around it; a transform has
+    its own.
     """
 
     task_total: typing.Optional[int] = pydantic.Field(default=None)
@@ -32,33 +34,38 @@ class RunStepProgress(UniversalBaseModel):
     name: str
     step_id: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Plan-scoped step id; null for transforms and older runs
+    Plan-scoped step id of a calibration step; null for others and older runs
     """
 
     key: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Identifier of this step occurrence in the plan: the step_id of a calibration step; a transform's name, suffixed with its index when the name repeats
+    Identifier of this step occurrence in the plan: the step_id of a calibration step; another step's name, suffixed with its index when the name repeats
     """
 
     type: typing.Optional[str] = None
     kind: typing.Optional[str] = pydantic.Field(default=None)
     """
-    "calibration" or "transform"
+    "calibration" measures; "filter" decides which qubits go on; "barrier" makes every target wait; "transform" plans later targets, and in older runs also filtered
     """
 
     execution_id: typing.Optional[str] = pydantic.Field(default=None)
     """
-    The step's own execution, once it has started
+    The execution that runs the step, once it has started
     """
 
     status: str = pydantic.Field()
     """
-    The step's own status, from its tasks: "pending" before the first one; "running" (or "cancelling") until the execution that runs it ends; then "failed" if any task failed, "cancelled", "completed", or "skipped" when it ran no task. "not_recorded" for a transform of a run recorded before transform steps had executions
+    The step's own status, from its tasks: "pending" before the first one; "running" (or "cancelling") until the execution that runs it ends; then "failed" if any task failed, "cancelled", "completed", or "skipped" when it ran no task. A filter or barrier, which runs none, is "completed" once it was passed. "not_recorded" for a transform of a run recorded before transform steps had executions
     """
 
     transform: typing.Optional[TransformStepRecord] = pydantic.Field(default=None)
     """
     A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms
+    """
+
+    filter_result: typing.Optional[FilterResultSummary] = pydantic.Field(default=None)
+    """
+    What a filter step decided; null until its execution's steps ended and for other steps
     """
 
     task_finished: typing.Optional[int] = pydantic.Field(default=None)

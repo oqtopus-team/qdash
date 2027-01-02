@@ -36,6 +36,7 @@ from qdash.workflow.execution.call_results import (
     call_results,
     latest_call_output,
 )
+from qdash.workflow.planning.step_metrics import BRINGUP_METRIC_SOURCES
 from qdash.workflow.service.barriers.base import CalibrationStep
 from qdash.workflow.service.results import (
     build_one_qubit_result,
@@ -50,30 +51,13 @@ if TYPE_CHECKING:
 
 def bringup_metrics(raw: dict[str, Any]) -> dict[str, float]:
     """The step-level metrics (``BRINGUP_METRICS``) of one qubit's recorded bring-up result,
-    read from the latest call of each task."""
+    read from the latest call of each task as a ``FilterByMetric`` on the step reads them."""
     metrics: dict[str, float] = {}
-
-    # Readout parameters from CheckResonatorSpectroscopy
-    reso_result = latest_call_output(raw, "CheckResonatorSpectroscopy")
-    freq_param = reso_result.get("readout_frequency") or reso_result.get(
-        "estimated_resonator_frequency"
-    )
-    if (value := normalize_metric_value(freq_param)) is not None:
-        metrics["readout_frequency"] = value
-    if (value := normalize_metric_value(reso_result.get("readout_amplitude"))) is not None:
-        metrics["readout_amplitude"] = value
-
-    # Coarse qubit frequency (f01) from CheckQubitSpectroscopy. The proper
-    # qubit_frequency comes from CheckAdaptiveChevron's adaptive chevron fit.
-    qubit_result = latest_call_output(raw, "CheckQubitSpectroscopy")
-    coarse = normalize_metric_value(qubit_result.get("coarse_qubit_frequency"))
-    if coarse is not None:
-        metrics["coarse_qubit_frequency"] = coarse
-
-    chevron_result = latest_call_output(raw, "CheckAdaptiveChevron")
-    if (value := normalize_metric_value(chevron_result.get("qubit_frequency"))) is not None:
-        metrics["qubit_frequency"] = value
-
+    for metric, source in BRINGUP_METRIC_SOURCES.items():
+        output = latest_call_output(raw, source.task_name)
+        values = (normalize_metric_value(output.get(name)) for name in source.outputs)
+        if (value := next((v for v in values if v is not None), None)) is not None:
+            metrics[metric] = value
     return metrics
 
 

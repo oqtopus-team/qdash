@@ -303,6 +303,44 @@ def test_workflow_execution_does_not_import_the_service() -> None:
     )
 
 
+_WORKFLOW_CORE_FORBIDDEN = (
+    "prefect",
+    "dask",
+    "distributed",
+    "pymongo",
+    "bunnet",
+    "qubex",
+    "qdash_qubex",
+    "qdash_qubex_emulator",
+    "qdash.calibration",
+    "qdash.datamodel",
+    "qdash.dbmodel",
+    "qdash.repository",
+    "qdash.sdk",
+    "qdash.workflow.backends",
+    "qdash.workflow.calibtasks",
+    "qdash.workflow.execution",
+    "qdash.workflow.planning",
+    "qdash.workflow.service",
+)
+
+
+def test_the_scheduler_core_stays_pure() -> None:
+    """`qdash.workflow.core` imports no runtime, database, backend, or step definition.
+
+    Filters and barriers reach it as plain `ConditionGate` values and barrier ops that
+    `qdash.workflow.planning` lowers them to, never as the SDK's or the spec's step classes.
+    """
+    assert (SRC_ROOT / "qdash/workflow/core/conditions.py").is_file()
+    violations = sorted(_import_counts(["src/qdash/workflow/core"], _WORKFLOW_CORE_FORBIDDEN))
+
+    assert not violations, (
+        "The scheduler core must not import a runtime or a step definition. Lower what it "
+        "needs into a plain value in `qdash.workflow.planning`, or move the code to "
+        "`qdash.workflow.execution`:\n" + "\n".join(violations)
+    )
+
+
 def test_workflow_backends_do_not_import_calibtasks() -> None:
     """`qdash.workflow.backends` never imports `qdash.workflow.calibtasks`.
 

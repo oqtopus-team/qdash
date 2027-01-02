@@ -317,7 +317,7 @@ def test_ordering_groups_run_in_order_and_a_failure_skips_nothing_unrelated() ->
     )
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": list(QUBITS[:4])},
             "steps": [{"type": "OneQubit", "step_id": "s", "tasks": [{"name": "CheckFreq"}]}],
         }
@@ -346,7 +346,7 @@ def test_ordering_groups_run_in_order_and_a_failure_skips_nothing_unrelated() ->
 def test_a_target_plan_without_ordering_groups_adds_no_barrier() -> None:
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": ["0", "1"]},
             "steps": [{"type": "OneQubit", "step_id": "s", "tasks": [{"name": "CheckFreq"}]}],
         }
@@ -369,7 +369,7 @@ def test_a_target_plan_without_ordering_groups_adds_no_barrier() -> None:
 def test_a_target_plan_selects_only_among_the_steps_targets() -> None:
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": ["0", "1"]},
             "steps": [{"type": "OneQubit", "step_id": "s", "tasks": [{"name": "CheckFreq"}]}],
         }
@@ -572,7 +572,7 @@ def test_a_target_of_the_wrong_kind_is_refused_without_a_topology(
 def _lower_with(step_targets: dict[str, list[str]], target_plan: TargetPlan) -> CalibrationPlan:
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": ["0", "1"]},
             "steps": [{"type": "OneQubit", "step_id": "s", "tasks": [{"name": "CheckFreq"}]}],
         }

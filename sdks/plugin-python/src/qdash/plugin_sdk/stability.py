@@ -65,6 +65,7 @@ _STABLE: Final = frozenset(
         "TaskResultProvider",
         "TaskResultParameters",
         "CalibrationNoteCapability",
+        "DeferredCalibrationNoteCapability",
         "ParameterExportCapability",
         "ConfigSyncCapability",
         "SessionModeCapability",

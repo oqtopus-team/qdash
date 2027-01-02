@@ -5,6 +5,7 @@
  * API for QDash
  * OpenAPI spec version: 0.0.1
  */
+import type { BarrierStep } from './barrierStep';
 import type { BringUpStep } from './bringUpStep';
 import type { ConfigureAllStep } from './configureAllStep';
 import type { FilterByMetricStep } from './filterByMetricStep';
@@ -13,4 +14,4 @@ import type { GenerateCRScheduleStep } from './generateCRScheduleStep';
 import type { OneQubitStep } from './oneQubitStep';
 import type { TwoQubitStep } from './twoQubitStep';
 
-export type CalibrationSpecStepsItem = ConfigureAllStep | BringUpStep | OneQubitStep | FilterByStatusStep | FilterByMetricStep | GenerateCRScheduleStep | TwoQubitStep;
+export type CalibrationSpecStepsItem = ConfigureAllStep | BringUpStep | OneQubitStep | FilterByStatusStep | FilterByMetricStep | BarrierStep | GenerateCRScheduleStep | TwoQubitStep;

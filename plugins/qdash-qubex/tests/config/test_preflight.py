@@ -56,7 +56,7 @@ CALIBRATED = {name: {"value": 1.0, "task_id": "rabi-task"} for name in RABI_INPU
 
 def spec(steps: list[dict[str, Any]], **extra: Any) -> CalibrationSpec:
     return CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": {"qids": ["0", "1"]}, "steps": steps, **extra}
+        {"spec_version": 4, "targets": {"qids": ["0", "1"]}, "steps": steps, **extra}
     )
 
 

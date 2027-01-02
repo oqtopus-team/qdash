@@ -423,6 +423,7 @@ def test_a_run_summary_keeps_a_compact_runtime_note() -> None:
         "worker_ids": ["Worker-a", "Worker-b"],
         "task_runs": 4,
         "status_counts": {"succeeded": 3, "failed": 1},
+        "excluded_ops": 0,
         "quarantined_resources": [],
     }
     assert json.loads(json.dumps(note)) == note

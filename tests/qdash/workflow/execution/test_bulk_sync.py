@@ -210,10 +210,10 @@ def test_a_fused_publishing_batch_takes_its_revisions_from_its_writes(tmp_path: 
     for qid in QUBITS[:4]:
         key = (qid, "amplitude")
         record = running.store.current(key)
-        assert record is not None and record.calibrated_at is not None
-        assert running.last_revisions[key] == (True, record.revision)
+        assert record is not None and record.invalidated_by is None
         read = store.read_parameters_with_revisions(qubit(qid))
-        assert read is not None and record.revision == read[1]["amplitude"]
+        assert read is not None
+        assert running.last_revisions[key] == (True, read[1]["amplitude"])
     assert [running.store.value((qid, "amplitude")) for qid in QUBITS[:4]] == [
         0.5,
         0.501,
@@ -222,28 +222,25 @@ def test_a_fused_publishing_batch_takes_its_revisions_from_its_writes(tmp_path: 
     ]
 
 
-def test_a_recalibration_to_the_same_value_is_a_new_revision_not_a_change(tmp_path: Path):
+def test_a_new_revision_is_held_and_leaves_what_was_computed_from_the_old_one_valid(tmp_path: Path):
     store = seeded(InMemoryCalibrationStateStore())
     running, _ = session(store, tmp_path)
     key, fit = ("5", FREQ), ("5", "rabi")
     running.sync(PROJECT, ["5"])
-    first = running.store.current(key)
+    first, seen = running.store.current(key), running.last_revisions[key]
     assert first is not None
-    running.store.commit(fit, 0.3, at=0.0, source_op_id="rabi", dependency_versions={key: 1})
+    running.store.commit(fit, 0.3, at=0.0, dependency_versions={key: 1})
 
     store.apply_parameters(qubit("5"), {FREQ: {"value": first.value, "unit": ""}}, EDITOR)
     running.sync(PROJECT, ["5"])
     again = running.store.current(key)
     revision = store.read_parameters_with_revisions(qubit("5"), [FREQ])
     assert again is not None and revision is not None
-    # The new revision is held, with the same value: what was computed from it stays valid.
     assert again.value == first.value and again.version == first.version + 1
-    assert again.revision == revision[1][FREQ] != first.revision
-    assert running.last_revisions[key] == (True, again.revision)
+    assert running.last_revisions[key] == (True, revision[1][FREQ]) != seen
     record = running.store.current(fit)
     assert record is not None and record.invalidated_by is None
-    # Reading the database never tells when a value was calibrated.
-    assert first.calibrated_at is None and again.calibrated_at is None
+    assert running.store.ancestry(fit) == {key: first.version}
     assert again.valid_from >= first.valid_from
 
     running.sync(PROJECT, ["5"])
@@ -251,27 +248,5 @@ def test_a_recalibration_to_the_same_value_is_a_new_revision_not_a_change(tmp_pa
     store.apply_parameters(qubit("5"), {FREQ: {"value": 6.5, "unit": ""}}, EDITOR)
     running.sync(PROJECT, ["5"])
     record = running.store.current(fit)
-    assert record is not None and record.invalidated_by == "database"
-
-
-def test_a_unit_change_is_a_change_even_with_the_same_number(tmp_path: Path):
-    store = seeded(InMemoryCalibrationStateStore())
-    running, _ = session(store, tmp_path)
-    key, fit = ("5", FREQ), ("5", "rabi")
-
-    def write(unit: str) -> None:
-        store.apply_parameters(qubit("5"), {FREQ: {"value": 5.0, "unit": unit}}, EDITOR)
-        running.sync(PROJECT, ["5"])
-
-    write("GHz")
-    running.store.commit(
-        fit, 0.3, at=0.0, source_op_id="rabi", dependency_versions={key: running.store.version(key)}
-    )
-    write("GHz")
-    record = running.store.current(fit)
+    assert running.store.value(key) == 6.5
     assert record is not None and record.invalidated_by is None
-    assert running.last_units[key] == "GHz"
-    write("MHz")
-    record = running.store.current(fit)
-    assert record is not None and record.invalidated_by == "database"
-    assert running.store.value(key) == 5.0 and running.last_units[key] == "MHz"

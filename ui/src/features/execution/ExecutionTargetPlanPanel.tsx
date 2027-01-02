@@ -56,7 +56,7 @@ function Pager({
 }
 
 /** A few targets, and on demand all of them one page at a time with a filter. */
-function TargetList({ label, targets }: { label: string; targets: readonly string[] }) {
+export function TargetList({ label, targets }: { label: string; targets: readonly string[] }) {
   const [isExpanded, setIsExpanded] = useState(false);
   const [filter, setFilter] = useState("");
   const [requestedPage, setPage] = useState(0);
@@ -156,24 +156,28 @@ function ReasonItem({ stepKey, group }: { stepKey: string; group: ExcludedReason
   );
 }
 
-function ExcludedReasons({ plan }: { plan: StepTargetPlan }) {
+/** Why targets were left out, one line per reason that opens its targets. */
+export function ExcludedReasons({
+  stepKey,
+  excluded,
+}: Pick<StepTargetPlan, "stepKey" | "excluded">) {
   const [requestedPage, setPage] = useState(0);
-  const lastPage = Math.ceil(plan.excluded.length / REASON_PAGE_SIZE) - 1;
+  const lastPage = Math.ceil(excluded.length / REASON_PAGE_SIZE) - 1;
   const page = Math.min(requestedPage, lastPage);
   const start = page * REASON_PAGE_SIZE;
-  const shown = plan.excluded.slice(start, start + REASON_PAGE_SIZE);
-  const label = `${plan.stepKey} exclusion reasons`;
+  const shown = excluded.slice(start, start + REASON_PAGE_SIZE);
+  const label = `${stepKey} exclusion reasons`;
   return (
     <>
       <ul aria-label={label} className="-mx-2">
         {shown.map((group) => (
-          <ReasonItem key={group.reason} stepKey={plan.stepKey} group={group} />
+          <ReasonItem key={group.reason} stepKey={stepKey} group={group} />
         ))}
       </ul>
       {lastPage > 0 && (
         <div className="mt-1 flex items-center gap-2">
           <span aria-live="polite" className="text-xs tabular-nums text-base-content/60">
-            Reasons {start + 1}–{start + shown.length} of {plan.excluded.length}
+            Reasons {start + 1}–{start + shown.length} of {excluded.length}
           </span>
           <Pager label={label} page={page} lastPage={lastPage} onPageChange={setPage} />
         </div>
@@ -264,7 +268,7 @@ function StepPlan({ plan, startsOpen }: { plan: StepTargetPlan; startsOpen: bool
               <h3 className="mb-1 text-xs text-base-content/60">
                 Excluded targets ({excludedCount})
               </h3>
-              <ExcludedReasons plan={plan} />
+              <ExcludedReasons stepKey={stepKey} excluded={plan.excluded} />
             </section>
           )}
         </div>

@@ -24,7 +24,7 @@ MODEL = ChipRoundModel(wiring=WIRING, coupling_ids=frozenset({"0-1", "4-5", "8-9
 
 def _spec(*steps: dict[str, Any], targets: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": targets or {"qids": ["0", "8", "1", "9"]},
         "steps": list(steps),
     }

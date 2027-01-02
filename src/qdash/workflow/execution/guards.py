@@ -183,6 +183,9 @@ class Writes:
     """Per target, the parameters it asked the database to write, each with the task ID
     the value carries, recorded before asking: a write whose acknowledgment was lost may
     have landed all the same, or may land later still."""
+    notes: dict[str, Mapping[str, Any]] = field(default_factory=dict)
+    """Per target, the calibration note entries of its result, accepted or rejected, which
+    nobody has published yet."""
 
 
 class GuardedHistory(TaskHistoryRecorder):

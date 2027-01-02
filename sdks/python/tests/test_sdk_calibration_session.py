@@ -233,7 +233,7 @@ def test_repeated_runs_stay_in_the_session_and_wait_for_the_whole_run() -> None:
     assert [body["calibration_session_id"] for body in executes] == ["cs-1", "cs-1"]
     assert executes[0]["idempotency_key"] == "trial-1"
     assert executes[0]["spec"] == {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"qids": ["0", "1"]},
         "steps": [
             {
@@ -395,7 +395,7 @@ def test_validate_reports_problems_and_dispatches_nothing() -> None:
 
 
 def test_every_step_occurrence_is_a_result_step_with_its_recorded_outcome() -> None:
-    body = state("completed", executions=("exec-1", "exec-2", "exec-3"))
+    body = state("completed", executions=("exec-1",))
     body["run_progress"] = {
         "name": "pipeline",
         "flow_run_id": "run-1",
@@ -417,14 +417,15 @@ def test_every_step_occurrence_is_a_result_step_with_its_recorded_outcome() -> N
                     "name": "filter_by_status",
                     "key": f"filter_by_status_{index}",
                     "type": "FilterByStatus",
-                    "kind": "transform",
-                    "execution_id": f"exec-{index}",
+                    "kind": "filter",
+                    "execution_id": "exec-1",
                     "status": "completed",
-                    "transform": {
-                        "kind": "filter",
-                        "input_qids": ["0", "1"],
-                        "output_qids": ["0"],
-                        "excluded": [{"target": "1", "reason": "step t1 failed"}],
+                    "filter_result": {
+                        "input_count": 2,
+                        "eligible_count": 1,
+                        "excluded_count": 1,
+                        "pending_count": 0,
+                        "excluded": [{"target": "1", "reason": "t1:CheckT1@1 failed"}],
                     },
                 }
                 for index in (2, 3)
@@ -445,7 +446,7 @@ def test_every_step_occurrence_is_a_result_step_with_its_recorded_outcome() -> N
 
     # Repeated filters stay apart instead of one replacing the other.
     assert list(result.steps) == ["t1", "filter_by_status_2", "filter_by_status_3"]
-    outcome = result.steps["filter_by_status_3"].transform
-    assert outcome is not None and outcome.output_qids == ["0"]
-    assert [(e.target, e.reason) for e in outcome.excluded or []] == [("1", "step t1 failed")]
-    assert result.execution_ids == ("exec-1", "exec-2", "exec-3")
+    outcome = result.steps["filter_by_status_3"].filter_result
+    assert outcome is not None and (outcome.input_count, outcome.eligible_count) == (2, 1)
+    assert [(e.target, e.reason) for e in outcome.excluded or []] == [("1", "t1:CheckT1@1 failed")]
+    assert result.execution_ids == ("exec-1",)

@@ -19,7 +19,7 @@ type FlowNode = {
   position: { x: number; y: number };
   data: Record<string, unknown>;
 };
-type FlowEdge = { id: string; style: { strokeDasharray?: string } };
+type FlowEdge = { id: string; label?: string; style: { strokeDasharray?: string } };
 
 const mocks = vi.hoisted(() => ({
   props: null as Record<string, unknown> | null,
@@ -114,7 +114,7 @@ const planned = (): PlannedWorkflow => ({
 
 const dag = (fixtures: readonly TaskFixture[], workflow: PlannedWorkflow | null = null) => (
   <ExecutionDAG
-    graph={{ ...graphOf(fixtures), execution_id: "exec-3" }}
+    graph={{ ...graphOf(fixtures), execution_id: "exec-2" }}
     pollInterval={5000}
     planned={workflow}
   />
@@ -282,11 +282,12 @@ describe("ExecutionDAG planned workflow", () => {
     expect(plannedSteps().map(({ id }) => id)).toEqual([
       "configure_all",
       "coarse",
-      "fine",
       "filter_by_t1",
-      "coherence",
+      "sync",
+      "fine",
+      "zx90",
       "rb",
-      "cr_schedule",
+      "park",
     ]);
     expect(ids().filter((id) => recorded.includes(id))).toEqual([]);
     expect(screen.queryByRole("group", { name: "Steps" })).toBeNull();
@@ -300,15 +301,31 @@ describe("ExecutionDAG planned workflow", () => {
     renderWithRouter(dag(twoSteps(), planned()));
     show("Planned");
     const dashed = edges().filter(({ style }) => style.strokeDasharray);
-    expect(dashed.map(({ id }) => id).sort()).toEqual(["coarse->fine", "coherence->rb"]);
-    expect(edges()).toHaveLength(6);
-    // The step a filter reads is named on it instead of drawn as a second line.
-    const filter = nodes().find(({ id }) => id === "filter_by_t1")!;
-    expect(renderNode(filter)).toHaveTextContent("Target selection barrier, reads fine");
-    expect(renderNode(filter)).toHaveTextContent("14 → 12 qubits");
+    expect(dashed.map(({ id }) => id).sort()).toEqual(["coarse->filter_by_t1", "zx90->rb"]);
+    // One line per step and the next, however many reasons order them.
+    expect(edges()).toHaveLength(7);
     const legend = screen.getByRole("list", { name: "Legend" });
     expect(legend).toHaveTextContent("Each target continues on its own");
-    expect(legend).toHaveTextContent("Barrier: every target waits");
+    expect(legend).toHaveTextContent("Filter: each target goes on only if its own result passes");
+    expect(legend).toHaveTextContent("Every target waits: barrier, planning or hardware mode");
+  });
+
+  it("tells filters, barriers, planning boundaries and hardware modes apart", () => {
+    renderWithRouter(dag(twoSteps(), planned()));
+    show("Planned");
+    const step = (key: string) => renderNode(nodes().find(({ id }) => id === key)!);
+
+    expect(step("filter_by_t1")).toHaveTextContent("t1 ≥ 20, reads coarse.CheckT1");
+    expect(step("filter_by_t1")).toHaveTextContent("12 of 14 qubits passed · 2 excluded");
+    expect(step("sync")).toHaveTextContent("Explicit barrier");
+    expect(step("configure_all")).toHaveTextContent("Hardware mode barrier");
+
+    const edge = (id: string) => edges().find((entry) => entry.id === id)!;
+    const conditional = edge("coarse->filter_by_t1").style.strokeDasharray;
+    expect(conditional).not.toBe(edge("zx90->rb").style.strokeDasharray);
+    expect(edges().filter(({ label }) => label)).toEqual([
+      expect.objectContaining({ id: "fine->zx90", label: "Planning" }),
+    ]);
   });
 
   it("outlines each segment around its steps, but no barrier", () => {
@@ -316,7 +333,10 @@ describe("ExecutionDAG planned workflow", () => {
     show("Planned");
     const frames = nodes().filter(({ type }) => type === "segmentFrame");
     expect(frames).toHaveLength(2);
-    expect(renderNode(frames[0])).toHaveTextContent("Segment 1 · completed");
+    expect(frames.map((frame) => renderNode(frame).textContent)).toEqual([
+      "Segment 1 · completed · 2 left out by a filter · 1 after a failure",
+      "Segment 2 · running · planned from every earlier result",
+    ]);
   });
 
   it("marks this execution's steps, links to started ones, and names those not started", () => {
@@ -324,14 +344,14 @@ describe("ExecutionDAG planned workflow", () => {
     show("Planned");
     const step = (key: string) => within(renderNode(nodes().find(({ id }) => id === key)!));
 
-    expect(step("coherence").getByText("This execution")).toBeTruthy();
+    expect(step("zx90").getByText("This execution")).toBeTruthy();
     expect(step("coarse").getByRole("link", { name: "Open coarse" })).toHaveAttribute(
       "href",
       "/execution/64Q/exec-1",
     );
-    const last = step("cr_schedule");
+    const last = step("park");
     expect(last.getByText("not started")).toBeTruthy();
-    expect(last.getByText("Target selection barrier")).toBeTruthy();
+    expect(last.getByText("Hardware mode barrier")).toBeTruthy();
     expect(last.queryByRole("link")).toBeNull();
   });
 
@@ -339,7 +359,7 @@ describe("ExecutionDAG planned workflow", () => {
     renderWithRouter(dag(twoSteps(), planned()));
     show("Planned");
     const step = (key: string) => renderNode(nodes().find(({ id }) => id === key)!);
-    expect(step("coherence")).toHaveTextContent("8/12 tasks completed · 1 failed · 3 running");
+    expect(step("zx90")).toHaveTextContent("8/12 tasks completed · 1 failed · 3 running");
     expect(step("rb")).not.toHaveTextContent("completed");
   });
 
@@ -349,6 +369,7 @@ describe("ExecutionDAG planned workflow", () => {
     expect(new Set(ids()).size).toBe(ids().length);
     expect(edges().map(({ id }) => id)).toEqual(
       ["call-1", "call-2"].flatMap((call) => [
+        `${call}:filter_by_t1->${call}:park`,
         `${call}:rabi->${call}:t1`,
         `${call}:t1->${call}:filter_by_t1`,
       ]),
@@ -359,7 +380,8 @@ describe("ExecutionDAG planned workflow", () => {
       "Call 2 · Segment 1 · running",
     ]);
     const filter = nodes().find(({ id }) => id === "call-2:filter_by_t1")!;
-    expect(renderNode(filter)).toHaveTextContent("Target selection barrier, reads t1");
+    // It reads a step further back, which it names instead of a second line drawn to it.
+    expect(renderNode(filter)).toHaveTextContent("succeeded, reads rabi");
   });
 
   it("opens the plan on this execution and the segments beside it", () => {
@@ -371,7 +393,9 @@ describe("ExecutionDAG planned workflow", () => {
     act(() => void vi.runAllTimers());
     expect(mocks.fitView).toHaveBeenLastCalledWith(
       expect.objectContaining({
-        nodes: ["filter_by_t1", "coherence", "rb", "cr_schedule"].map((id) => ({ id })),
+        nodes: ["coarse", "filter_by_t1", "sync", "fine", "zx90", "rb", "park"].map((id) => ({
+          id,
+        })),
       }),
     );
   });
@@ -393,18 +417,18 @@ describe("ExecutionDAG planned workflow", () => {
     const layout = vi.spyOn(dagre, "layout");
 
     const advanced = planned();
-    advanced.overview.segments[3].steps[1].status = "running";
+    advanced.overview.segments[2].steps[1].status = "running";
     rerender(dag(twoSteps(), advanced));
 
     expect(layout).not.toHaveBeenCalled();
     expect(plannedSteps().map(({ position }) => position)).toEqual(before);
-    expect(plannedSteps()[5].data.step).toMatchObject({ status: "running" });
+    expect(plannedSteps()[6].data.step).toMatchObject({ status: "running" });
   });
 
   it("hides the Planned toggle for a single-segment execution once tasks are recorded", () => {
     const workflow = planned();
     const [segment] = workflow.overview.segments.filter(
-      ({ execution_id }) => execution_id === "exec-3",
+      ({ execution_id }) => execution_id === "exec-2",
     );
     workflow.overview.segments = [segment];
     workflow.overview.edges = [];
@@ -412,6 +436,14 @@ describe("ExecutionDAG planned workflow", () => {
 
     expect(screen.queryByRole("button", { name: "Planned" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Actual" })).toBeNull();
+  });
+
+  it("offers the plan of a single segment with a filter, which no recorded task shows", () => {
+    const workflow = { ...planned(), overview: twoCallOverviewFixture() };
+    workflow.overview.segments = [{ ...workflow.overview.segments[2], execution_id: "exec-2" }];
+    workflow.overview.edges = [];
+    renderWithRouter(dag(twoSteps(), workflow));
+    expect(screen.getByRole("button", { name: "Planned" })).toBeTruthy();
   });
 
   it("draws steps named after a property of every object, planned and recorded", () => {
@@ -482,7 +514,7 @@ describe("ExecutionDAG planned workflow", () => {
     renderWithRouter(dag([], planned()));
     expect(screen.getByText("Waiting for the first task")).toBeTruthy();
     show("Planned");
-    expect(plannedSteps()).toHaveLength(7);
+    expect(plannedSteps()).toHaveLength(8);
     show("Actual");
     expect(screen.getByText("Waiting for the first task")).toBeTruthy();
   });

@@ -114,7 +114,7 @@ def spec(
     **extra: Any,
 ) -> CalibrationSpec:
     return CalibrationSpec.model_validate(
-        {"spec_version": 3, "targets": {"qids": list(qids)}, "steps": steps, **extra}
+        {"spec_version": 4, "targets": {"qids": list(qids)}, "steps": steps, **extra}
     )
 
 

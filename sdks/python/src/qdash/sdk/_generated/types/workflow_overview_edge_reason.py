@@ -3,5 +3,5 @@
 import typing
 
 WorkflowOverviewEdgeReason = typing.Union[
-    typing.Literal["order", "transform_input", "explicit_barrier", "hardware_mode"], typing.Any
+    typing.Literal["order", "conditional", "explicit_barrier", "planning", "hardware_mode"], typing.Any
 ]

@@ -1,4 +1,4 @@
-"""Declarative calibration specification, version 3.
+"""Declarative calibration specification, version 4.
 
 A calibration spec is what an agent (or a user) writes to run a calibration
 without authoring a Python flow: targets, an ordered list of steps, and the
@@ -11,8 +11,10 @@ Steps list :class:`~qdash.datamodel.task_call.TaskCall` entries, so one step can
 run the same task several times with different settings. Each calibration step
 has a ``step_id`` unique within the spec and each call a ``call_id`` unique
 within its step; filters reference them to select exactly one step or call.
-Version 3 has one one-qubit step type, ``OneQubit``, and one two-qubit step type,
-``TwoQubit``, each running exactly the calls it lists. Older specs are rejected
+There is one one-qubit step type, ``OneQubit``, and one two-qubit step type,
+``TwoQubit``, each running exactly the calls it lists. The order of the steps makes only the
+ops that share data wait: filters decide each qubit on its own, and a ``Barrier`` step waits
+for everything before it. Older specs are rejected
 with a description of the changes (:func:`check_spec_version`); QDash does not
 convert them.
 
@@ -61,6 +63,7 @@ from qdash.datamodel.calibration_spec.graph import (
     ControlEdgeReason,
     LogicalStepNode,
     LogicalWorkflowGraph,
+    StepCondition,
     StepKind,
     build_logical_workflow_graph,
 )
@@ -68,9 +71,11 @@ from qdash.datamodel.calibration_spec.legacy import (
     FORMER_ONE_QUBIT_METRICS,
     REMOVED_STEP_TYPES,
     SPEC_V3_CHANGES,
+    SPEC_V4_CHANGES,
     UnsupportedCalibrationSpecError,
     check_spec_version,
     legacy_spec_problems,
+    spec_changes,
 )
 from qdash.datamodel.calibration_spec.spec import (
     CalibrationSpec,
@@ -82,6 +87,7 @@ from qdash.datamodel.calibration_spec.spec import (
 )
 from qdash.datamodel.calibration_spec.steps import (
     HARDWARE_BATCH_MODES,
+    BarrierStep,
     BringUpStep,
     CalibrationSpecStep,
     ConfigureAllStep,
@@ -105,10 +111,12 @@ __all__ = [
     "INITIAL_CONTEXT_KEYS",
     "REMOVED_STEP_TYPES",
     "SPEC_V3_CHANGES",
+    "SPEC_V4_CHANGES",
     "SPEC_VERSION",
     "STEP_CATALOG",
     "STEP_ID_PATTERN",
     "BarrierMode",
+    "BarrierStep",
     "BringUpStep",
     "CalibrationSpec",
     "CalibrationSpecStep",
@@ -130,6 +138,7 @@ __all__ = [
     "StepChainItem",
     "StepChainProblem",
     "StepChainProblemKind",
+    "StepCondition",
     "StepKind",
     "TaskScope",
     "TwoQubitStep",
@@ -141,6 +150,7 @@ __all__ = [
     "check_step_chain",
     "configure_all_call",
     "legacy_spec_problems",
+    "spec_changes",
     "step_calls",
     "step_chain_error",
     "step_chain_item",

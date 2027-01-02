@@ -2,4 +2,4 @@
 
 import typing
 
-WorkflowOverviewStepKind = typing.Union[typing.Literal["calibration", "transform", "barrier"], typing.Any]
+WorkflowOverviewStepKind = typing.Union[typing.Literal["calibration", "filter", "transform", "barrier"], typing.Any]

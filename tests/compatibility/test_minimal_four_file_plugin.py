@@ -182,7 +182,7 @@ def test_a_one_qubit_step_runs_through_planning_and_execution(
     qid_to_mux = {qid: int(qid) for qid in QIDS}
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"qids": list(QIDS)},
             "steps": [
                 {"type": "OneQubit", "step_id": "t1", "tasks": [{"name": "CheckFourFileT1"}]}
