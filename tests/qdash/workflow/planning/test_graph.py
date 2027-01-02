@@ -4,14 +4,25 @@ from __future__ import annotations
 
 import itertools
 import json
+import sys
 import time
+from datetime import UTC, datetime
+from types import ModuleType
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from typing_extensions import override
 
 from qdash.datamodel.calibration_spec import CalibrationSpec, TwoQubitStep, step_calls
-from qdash.plugin_sdk import BatchCapability, BatchMode, ExcludedTarget, TopologyView
+from qdash.plugin_sdk import (
+    BatchCapability,
+    BatchMode,
+    ExcludedTarget,
+    ParameterModel,
+    TargetPlan,
+    TargetPlanRequest,
+    TopologyView,
+)
 from qdash.repository.calibration_state import CalibrationTarget
 from qdash.workflow.core import BatchPolicy, HardwareProfile, TaskCall
 from qdash.workflow.planning import StepPlanInput, plan_from_steps
@@ -43,6 +54,7 @@ from ..execution.test_session import (
 )
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from qdash.plugin_sdk import BaseBackend, RunResult
@@ -882,6 +894,95 @@ def scheduled_segment(spec: CalibrationSpec, **kwargs: Any) -> CalibrationSegmen
 
 def step_ops(segment: CalibrationSegment, step_id: str) -> list[Any]:
     return [op for op in segment.plan.ops if op.step_id == step_id]
+
+
+class CountedState(dict[str, Any]):
+    """A calibration state that counts how often it is read through."""
+
+    reads = 0
+
+    @override
+    def items(self) -> Any:
+        self.reads += 1
+        return super().items()
+
+
+class Recorder:
+    """Selects every candidate qubit, keeping each request it was asked with."""
+
+    name, supported_kinds = "recorder", frozenset({"one_qubit"})
+
+    def __init__(self) -> None:
+        self.requests: list[TargetPlanRequest] = []
+
+    def plan(self, request: TargetPlanRequest) -> TargetPlan:
+        self.requests.append(request)
+        return TargetPlan(tuple(sorted(request.candidate_qids)))
+
+
+def recorded_requests(state: Mapping[str, Any]) -> list[TargetPlanRequest]:
+    """The requests the planner of three steps planned on ``state`` is asked with."""
+    steps = [
+        {
+            "type": "OneQubit",
+            "step_id": f"s{index}",
+            "scheduler": "recorder",
+            "tasks": [{"name": "CheckFreq", "call_id": f"c{index}"}],
+        }
+        for index in range(3)
+    ]
+    recorder = Recorder()
+    planning = six_qubit_planning(calibration_state=state, planners={"recorder": recorder})
+    plan_spec_targets(six_qubits_spec(*steps), planning=planning)
+    assert len(recorder.requests) == 3
+    return recorder.requests
+
+
+def test_the_calibration_state_is_copied_once_for_every_planned_step() -> None:
+    measured = datetime(2027, 1, 2, tzinfo=UTC)
+    fit = {"r2": 0.9}
+    value = {"value": 5.0, "unit": "GHz", "calibrated_at": measured, "fit": [1, fit]}
+    state = CountedState({"0": {FREQ: value}})
+
+    first, *others = (request.calibration_state for request in recorded_requests(state))
+
+    assert state.reads == 1
+    assert all(other is first for other in others)
+    # Neither the caller nor a planner can change what the planners see.
+    value["value"], fit["r2"], state["1"] = 6.0, 0.1, {}
+    assert first == {"0": {FREQ: {**value, "value": 5.0, "fit": (1, {"r2": 0.9})}}}
+    seen: Any = first
+    for frozen in (seen, seen["0"], seen["0"][FREQ], seen["0"][FREQ]["fit"][1]):
+        with pytest.raises(TypeError):
+            frozen["value"] = 7.0
+
+
+def test_an_sdk_without_snapshots_copies_the_calibration_state_for_each_step(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    older = ModuleType("qdash.plugin_sdk._freeze")
+    monkeypatch.setitem(sys.modules, older.__name__, older)
+    values = {"value": 5.0}
+    state = CountedState({"0": {FREQ: values}})
+
+    first, *others = (request.calibration_state for request in recorded_requests(state))
+
+    values["value"] = 6.0
+    assert all(other == first == {"0": {FREQ: {"value": 5.0}}} for other in others)
+    assert all(other is not first for other in others)
+
+
+def test_a_parameter_model_in_the_calibration_state_is_copied_for_each_step() -> None:
+    frequency = ParameterModel(value=5.0, unit="GHz")
+
+    seen = [
+        request.calibration_state["0"][FREQ]
+        for request in recorded_requests({"0": {FREQ: frequency}})
+    ]
+
+    seen[0].value = 7.0
+    frequency.value = 6.0
+    assert [model.value for model in seen] == [7.0, 5.0, 5.0]
 
 
 def test_a_two_qubit_step_runs_the_couplings_its_cr_planner_selects() -> None:

@@ -277,6 +277,28 @@ class TunesAmplitudes(TunesMux):
         return self.accept(outputs={AMPLITUDE: run_result.raw_result[qid]})
 
 
+class DeviceLostError(RuntimeError):
+    """The state of the device is unknown: the batch ends, ambiguous."""
+
+    abort_batch_retry = True
+
+
+class LosesTheDevice(TunesAmplitudes):
+    """Notes what it measured of each qubit, and loses the device before it accepts qubit 1."""
+
+    name = "LosesTheDevice"
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        assert isinstance(backend, NativeBackend)
+        if qid == "1":
+            raise DeviceLostError("the controller stopped answering")
+        backend.note_down(PI, qid, run_result.raw_result[qid])
+        return super().postprocess(backend, qid, run_result)
+
+
 class UsesNative(CheckFreq):
     """Measures with the amplitude its backend session loaded from the parameter files."""
 
@@ -333,6 +355,7 @@ TASKS: dict[str, type[BaseTask]] = {
             RejectsAmplitude,
             TunesMux,
             TunesAmplitudes,
+            LosesTheDevice,
             UsesNative,
             UsesStoredOrNative,
             UsesDelay,

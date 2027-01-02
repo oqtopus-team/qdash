@@ -45,7 +45,8 @@ workflow/
 │                  registry.py (target planners), wiring.py, pair_planning.py
 │                  (two-qubit pairs), task_parameters.py
 ├── execution/     runner.py, record/ (Execution records); session.py, batch_runner.py,
-│                  guards.py, freshness.py (the session that runs what core/ admits);
+│                  guards.py, freshness.py, retraction.py (the session that runs what core/
+│                  admits, and takes back or holds what does not stand);
 │                  segment_runner.py; dask_executor.py and prefect_observer.py (worker
 │                  processes, Prefect task runs); settings.py (run settings, worker
 │                  specs), dask_cluster.py, config.py, call_types.py, call_results.py;

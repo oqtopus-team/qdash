@@ -424,8 +424,9 @@ def execute_dask_batch(request: DaskBatchRequest) -> DaskBatchOutcome:
 
     Its fence is claimed first, so a second start of it measures nothing. Before it
     measures, the database states it is bound to are checked, its session is set up as its
-    fingerprint needs, and those states are checked again (the setup may have taken a
-    while); its task must still publish as planned, and it must not have been cancelled.
+    fingerprint needs, and, if it was set up again, those states are checked again (the setup
+    may have taken a while); its task must still publish as planned, and it must not have been
+    cancelled.
     It writes only while it is not cancelled (unless it already began writing), and only
     what was planned. A failure before the hardware comes back as such, never ambiguous;
     a failed or ambiguous batch spoils the worker's session.
@@ -510,19 +511,21 @@ def _prepare(
     store, project_id, chip_id = resources.state_store, request.project_id, request.chip_id
     if read_snapshot(store, project_id, chip_id, request.expected_hw) is None:
         return DaskBatchOutcome(request.batch_id, pid, hw_stale=True)
-    if read_snapshot(store, project_id, chip_id, request.expected) is None:
+    snapshot = read_snapshot(store, project_id, chip_id, request.expected)
+    if snapshot is None:
         return DaskBatchOutcome(request.batch_id, pid, stale=True)
     try:
         recreated = _set_up(worker, request)
     except Exception:
         worker.connected = False
         raise
-    # Setting the session up may have taken a while: the states must still hold.
-    if read_snapshot(store, project_id, chip_id, request.expected_hw) is None:
-        return DaskBatchOutcome(request.batch_id, pid, hw_stale=True, session_recreated=recreated)
-    snapshot = read_snapshot(store, project_id, chip_id, request.expected)
-    if snapshot is None:
-        return DaskBatchOutcome(request.batch_id, pid, stale=True, session_recreated=recreated)
+    if recreated:
+        # Setting the session up may have taken a while: the states must still hold.
+        if read_snapshot(store, project_id, chip_id, request.expected_hw) is None:
+            return DaskBatchOutcome(request.batch_id, pid, hw_stale=True, session_recreated=True)
+        snapshot = read_snapshot(store, project_id, chip_id, request.expected)
+        if snapshot is None:
+            return DaskBatchOutcome(request.batch_id, pid, stale=True, session_recreated=True)
     return worker, snapshot, recreated, task
 
 

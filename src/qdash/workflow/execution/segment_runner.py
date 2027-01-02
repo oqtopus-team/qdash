@@ -20,9 +20,12 @@ left (``boundary="planning"``), it plans every later step again on what the run 
 candidates its filters kept and what ``replan`` adds to the :class:`PlanningContext`. So a
 two-qubit step whose planner picks its couplings picks them among the qubits that survived.
 Nothing is planned again on what an unfinished segment left. The plan each step ran with is
-recorded in its execution's note under ``target_plan``. Such a split changes only when targets
-are chosen: an op whose input a failed op of the segment before it should have written is
-skipped all the same.
+recorded in its execution's note under ``target_plan``.
+
+Splitting a spec into segments changes only when targets are chosen: an op whose input a failed
+op of an earlier segment should have written is skipped all the same, past a ``planning``
+barrier too, which calibrates nothing. Only a ``hardware_mode`` barrier, which may have
+calibrated that input itself, lets its readers run again.
 
 A calibration segment runs inside the Execution ``execution_factory`` opens for it, which
 closes as the segment ends: completed, or as an error ended it. Once the segment ended, how it
@@ -166,6 +169,8 @@ def run_segments(
     raised, the session's next batch recreates the backend's session. A filter that reads a
     step of an earlier segment gets how its ops ended; for the steps a barrier segment ran,
     ``barrier_outcomes(plan)`` says so, by op ID (an op in neither never ran on its target).
+    An op that reads what a failed op of an earlier segment should have written is skipped as
+    it would be in the same segment, unless a ``hardware_mode`` barrier ran in between.
     Nothing runs, and no
     barrier sets the hardware up, while workers of an interrupted run may still be
     measuring. A segment whose ops only failed does not stop the next one (its outcome says
@@ -185,15 +190,20 @@ def run_segments(
     _check_runnable(segments, barrier_runner)
     session.ensure_idle()
     outcomes: list[SegmentOutcome] = []
+    failed_inputs: frozenset[ParamKey] = frozenset()
     for segment in segments:
         _check_finished(outcomes, segment)
         if isinstance(segment, CalibrationSegment):
             with _segment_execution(segment, session, execution_factory) as record:
                 prior = _prior_outcomes(segment.plan, outcomes, barrier_outcomes)
-                outcome = _run_calibration(segment, session, record, plan_digest, prior)
+                outcome = _run_calibration(
+                    segment, session, record, plan_digest, prior, failed_inputs
+                )
+                failed_inputs = _failed_inputs(segment, outcome, failed_inputs)
                 _completed(outcomes, segment, outcome, on_segment_complete)
         else:
             outcome = _run_barrier(segment, session, barrier_runner)
+            failed_inputs = _failed_inputs(segment, outcome, failed_inputs)
             _completed(outcomes, segment, outcome, on_segment_complete)
     return SegmentRunResult(tuple(outcomes))
 
@@ -253,18 +263,27 @@ def _prior_outcomes(
 
 
 def _failed_inputs(
-    plan: CalibrationPlan, summary: RunSummary, before: Iterable[ParamKey]
+    segment: ExecutionSegment, outcome: SegmentOutcome, before: frozenset[ParamKey]
 ) -> frozenset[ParamKey]:
-    """The parameters whose last writer, in ``plan`` or (``before``) ahead of it, did not
-    succeed, though its readers needed it to."""
-    status = {op.op_id: op.status for op in summary.op_results}
+    """The parameters whose last writer, in ``segment`` or (``before``) ahead of it, did not
+    succeed, though its readers needed it to: always when the store refused its values, else
+    unless it runs on past a failure (``on_failure="continue"``). A ``hardware_mode`` barrier may have calibrated
+    any of them, so none is left after one; a ``planning`` barrier calibrates nothing."""
+    if isinstance(segment, BarrierSegment):
+        return frozenset() if segment.reason == "hardware_mode" else before
+    plan, summary = segment.plan, outcome.summary
+    if summary is None:
+        return before
+    results = {op.op_id: op for op in summary.op_results}
     failed = set(before)
     for op in plan.ops:
         if op.is_barrier or op.op_id in summary.excluded_ops:
             continue
-        ended = status[op.op_id]
-        if ended == "succeeded" or (
-            ended in ("failed", "ambiguous") and op.on_failure == "continue"
+        ended = results[op.op_id]
+        if ended.status == "succeeded" or (
+            ended.status in ("failed", "ambiguous")
+            and op.on_failure == "continue"
+            and not ended.unstored
         ):
             failed -= op.writes
         else:
@@ -445,8 +464,6 @@ def run_spec(
         if isinstance(segment, CalibrationSegment) and segment.boundary == "planning":
             segments, plans = plan_again()
             segment = segments[index]
-        else:
-            failed_inputs = frozenset()
         if isinstance(segment, CalibrationSegment):
             chosen = {node.key: plans[node.key] for node in segment.steps if node.key in plans}
             with _segment_execution(segment, session, execution_factory) as record:
@@ -461,15 +478,16 @@ def run_spec(
                     segment, session, record, plan_digest, prior, failed_inputs
                 )
                 ran.update(outcome.step_ids)
-                if (summary := outcome.summary) is not None:
-                    failed_inputs = _failed_inputs(segment.plan, summary, failed_inputs)
-                    if summary.filter_results and summary.finished:
-                        # Each filter decided on what the ones before it kept.
-                        last = list(summary.filter_results.values())[-1]
-                        current = replace(current, candidate_qids=frozenset(last.eligible_qids))
+                failed_inputs = _failed_inputs(segment, outcome, failed_inputs)
+                summary = outcome.summary
+                if summary is not None and summary.filter_results and summary.finished:
+                    # Each filter decided on what the ones before it kept.
+                    last = list(summary.filter_results.values())[-1]
+                    current = replace(current, candidate_qids=frozenset(last.eligible_qids))
                 _completed(outcomes, segment, outcome, on_segment_complete)
         else:
             outcome = _run_barrier(segment, session, barrier_runner)
+            failed_inputs = _failed_inputs(segment, outcome, failed_inputs)
             ran.add(segment.node.key)
             if retarget is not None:
                 for key, found in retarget(segment, outcome.barrier_result).items():

@@ -102,6 +102,11 @@ class SharedCalibrationStateStore(InMemoryCalibrationStateStore):
         }
 
     @override
+    def read_parameters(self, *args: Any, **kwargs: Any) -> Any:
+        with self._shared(write=False):
+            return super().read_parameters(*args, **kwargs)
+
+    @override
     def _find(self, *args: Any, **kwargs: Any) -> Any:
         with self._shared(write=False):
             return super()._find(*args, **kwargs)

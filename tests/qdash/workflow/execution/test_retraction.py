@@ -545,10 +545,10 @@ def test_an_output_recorded_on_one_qubit_of_a_coupling_is_withdrawn_there(tmp_pa
 def test_files_that_cannot_be_restored_are_reported_and_the_run_goes_on(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, problem: str
 ) -> None:
-    from qdash.workflow.execution import session as session_module
+    from qdash.workflow.execution import retraction
 
     lab = Lab(tmp_path)
-    create = session_module.backend_params_updater
+    create = retraction.backend_params_updater
 
     def created(*args: Any) -> Any:
         updater = cast("Any", create(*args))
@@ -563,7 +563,7 @@ def test_files_that_cannot_be_restored_are_reported_and_the_run_goes_on(
         updater.rollback = rollback
         return updater
 
-    monkeypatch.setattr(session_module, "backend_params_updater", created)
+    monkeypatch.setattr(retraction, "backend_params_updater", created)
     summary, running, _ = revoke(lab)
 
     told = {
@@ -726,15 +726,15 @@ def test_a_newer_value_of_a_sibling_in_the_same_file_is_left_alone(
     newer: float,
     when: str,
 ) -> None:
-    from qdash.workflow.execution import session as session_module
+    from qdash.workflow.execution import retraction
 
     store = Store()
     lab = MuxLab(tmp_path, store=store)
     assert lab.tune("0", "1", frequency=(4.0, 4.0))[0].ok
     other = "1" if expired == "0" else "0"
-    updater = session_module.backend_params_updater(lab.session()[1], CHIP)
+    updater = retraction.backend_params_updater(lab.session()[1], CHIP)
     assert updater is not None
-    undo_export, undone = session_module.undo_export, 0
+    undo_export, undone = retraction.undo_export, 0
 
     def set_by_hand() -> None:
         updater.update(other, {AMPLITUDE: {"value": newer}})
@@ -749,7 +749,7 @@ def test_a_newer_value_of_a_sibling_in_the_same_file_is_left_alone(
             set_by_hand()
         return result
 
-    monkeypatch.setattr(session_module, "undo_export", undo)
+    monkeypatch.setattr(retraction, "undo_export", undo)
     if when == "before the retraction":
         store.before_retraction = set_by_hand
 
@@ -815,10 +815,10 @@ def test_a_mux_setting_a_newer_write_holds_survives_a_retraction(tmp_path: Path)
 def test_a_sibling_s_setting_that_cannot_be_exported_again_is_reported(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    from qdash.workflow.execution import session as session_module
+    from qdash.workflow.execution import retraction
 
     lab = MuxLab(tmp_path)
-    create = session_module.backend_params_updater
+    create = retraction.backend_params_updater
 
     def created(*args: Any) -> Any:
         updater = cast("Any", create(*args))
@@ -829,7 +829,7 @@ def test_a_sibling_s_setting_that_cannot_be_exported_again_is_reported(
         updater.apply = apply
         return updater
 
-    monkeypatch.setattr(session_module, "backend_params_updater", created)
+    monkeypatch.setattr(retraction, "backend_params_updater", created)
     summary, _ = lab.tune("0", "1", revoked=("0",))
 
     assert summary.status_counts == {"failed": 1, "succeeded": 1}
@@ -1048,6 +1048,71 @@ def test_other_notes_are_published_by_the_driver_before_the_next_batch(
     else:
         measure(lab.session()[0])
     assert set(master_note(lab.params)["publishers"]) == {os.getpid()}
+
+
+@pytest.mark.usefixtures("init_db")
+@pytest.mark.xdist_group("dask_executor")
+@pytest.mark.parametrize("where", ["driver", "worker"])
+def test_a_batch_whose_device_state_is_unknown_publishes_no_note(
+    tmp_path: Path, where: str
+) -> None:
+    store_path = str(tmp_path / "store.json")
+    lab = Lab(tmp_path, store=SharedCalibrationStateStore(store_path))
+    lab.calibrate(4.0)
+    lab.set_frequency(5.0)
+    before = master_note(lab.params)
+
+    def measure(running: ExecutionSession) -> None:
+        call = TaskCall("LosesTheDevice")
+        plan = plan_from_steps(
+            [StepPlanInput("step", ("0", "1"), (call,), batch=True)], TASKS, backend=running.backend
+        )
+        summary = running.run(plan, execution_record=execution())
+
+        assert summary.status_counts == {"ambiguous": 2} and summary.batches_executed == 1
+        assert summary.quarantined_resources
+        # Qubit 0 was noted and stored before the device was lost: held, never as verified.
+        assert lab.stored() == 0.5
+        held = running.store.current(("0", AMPLITUDE))
+        assert held is not None and held.invalidated_by is not None
+
+    if where == "worker":
+        with worker_process(lab, store_path) as executor:
+            measure(lab.session(batch_executor=executor)[0])
+    else:
+        measure(lab.session()[0])
+
+    assert master_note(lab.params) == before
+    assert lab.published() == 0.4
+
+
+@pytest.mark.usefixtures("init_db")
+def test_a_result_the_scheduler_s_store_refuses_publishes_no_note(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lab = Lab(tmp_path)
+    lab.calibrate(4.0)
+    lab.set_frequency(5.0)
+    running, _ = lab.session()
+    before = master_note(lab.params)["note"]
+    commit_many = running.store.commit_many
+
+    def refuse(values: Mapping[Any, Any], **kwargs: Any) -> Any:
+        if values.get(("0", AMPLITUDE)) == 0.5:
+            raise ValueError("refused")
+        return commit_many(values, **kwargs)
+
+    monkeypatch.setattr(running.store, "commit_many", refuse)
+    summary = measure_both(lab, running, TaskCall("CalibratesAmplitude"))
+
+    assert summary.status_counts == {"ambiguous": 1, "succeeded": 1}
+    (error,) = summary.errors.values()
+    assert error == "published but not stored: refused"
+    # It was noted and reached the database, but only the other qubit's entry is published.
+    assert lab.stored() == 0.5
+    after = master_note(lab.params)["note"]
+    assert after[PI].pop("Q01")["value"] == 0.5
+    assert after == before and lab.published() == 0.4
 
 
 @pytest.mark.usefixtures("init_db")

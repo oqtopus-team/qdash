@@ -357,6 +357,22 @@ def test_workflow_backends_do_not_import_calibtasks() -> None:
     )
 
 
+def test_workflow_backends_do_not_import_the_execution_layer() -> None:
+    """`qdash.workflow.backends` never imports `qdash.workflow.execution`, not even for types.
+
+    The engine depends on the backend contract; what the backends read of an execution is a
+    protocol of their own.
+    """
+    violations = sorted(
+        _import_counts(["src/qdash/workflow/backends"], ["qdash.workflow.execution"])
+    )
+
+    assert not violations, (
+        "Backends must not import the execution layer. Describe what they read with a "
+        "protocol in `qdash.workflow.backends`:\n" + "\n".join(violations)
+    )
+
+
 def test_calibtasks_core_does_not_import_backend_task_packages() -> None:
     """The task contract imports neither `qubex` nor the backend task packages.
 

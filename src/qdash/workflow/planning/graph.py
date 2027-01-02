@@ -734,6 +734,16 @@ def resolve_logical_graph(
     return spec.logical_graph()
 
 
+def _shared_state(state: Mapping[str, Mapping[str, Any]]) -> Mapping[str, Mapping[str, Any]]:
+    """``state`` as a snapshot the requests made from it need not each copy, or ``state``
+    itself with a ``qdash-plugin-sdk`` from before snapshots, whose requests all copy it."""
+    try:
+        from qdash.plugin_sdk._freeze import FrozenSnapshot
+    except ImportError:
+        return state
+    return FrozenSnapshot(state)
+
+
 def plan_spec_targets(
     spec: CalibrationSpec,
     *,
@@ -768,6 +778,8 @@ def plan_spec_targets(
     registry = task_registry or {}
     kept = dict(fixed or {})
     plans: dict[str, TargetPlan] = {}
+    # Copied once for all the requests: only the first step that asks a planner pays for it.
+    state: Mapping[str, Mapping[str, Any]] | None = None
     resolved_graph = resolve_logical_graph(spec, graph)
     for node, step in zip(resolved_graph.nodes, spec.steps, strict=True):
         if node.kind != "calibration" or _barrier_reason(node) is not None:
@@ -805,6 +817,8 @@ def plan_spec_targets(
             # No bound: every qubit of the chip, as far as the topology knows it.
             topology = planning.topology
             candidates = frozenset(topology.qubits) if topology is not None else frozenset()
+        if state is None:
+            state = _shared_state(planning.calibration_state)
         request = TargetPlanRequest(
             planning.chip_id,
             _PLAN_KINDS[step.type],
@@ -814,7 +828,7 @@ def plan_spec_targets(
             topology=planning.topology,
             wiring=planning.wiring,
             qid_to_mux=planning.qid_to_mux,
-            calibration_state=planning.calibration_state,
+            calibration_state=state,
             backend_capabilities=planning.backend_capabilities,
             options=step.scheduler_options or {},
         )

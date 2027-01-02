@@ -117,7 +117,8 @@ untouched.
 - **Calibration notes are published once a result is accepted**: In a batched run, the entries a task
   adds to the calibration note, such as the Qubex master note, now reach it after its batch ends and
   before the next one starts. Those of a result measured with an invalidated input never do, whether
-  the result was accepted or rejected. Other rejected results and runs that do not update parameters
+  the result was accepted or rejected, nor do those of a batch that left the state of the device
+  unknown. Other rejected results and runs that do not update parameters
   still publish theirs. An error while publishing is
   logged and no longer fails the task. Backends opt in with
   `qdash.plugin_sdk.DeferredCalibrationNoteCapability` (`extract_note`, `publish_note`, and the
@@ -129,6 +130,11 @@ untouched.
 - **Every segment must finish before the next one starts**: `run_segments()` now makes the same check
   as `run_spec()` and stops with an error, instead of starting the next calibration or barrier
   segment, when a segment leaves operations unfinished or a filter undecided.
+- **A failed input holds back its readers in later segments too**: By default, a task that reads what
+  a failed task of an earlier segment should have written is skipped, as within one segment, also
+  after a `GenerateCRSchedule`. It runs when the failed task has `on_failure="continue"`, when a
+  later task wrote the parameter successfully, or after a step that sets up or calibrates the
+  hardware itself, such as `ConfigureAll`.
 - **Parallel batch visibility in Prefect and QDash UI**: Inside a Prefect flow run, each executed
   batch runs under one driver-side Prefect `@task` (`prefect_observer.BatchObserver`) so parallel
   batch execution appears directly in the Prefect timeline without double-scheduling. Compact

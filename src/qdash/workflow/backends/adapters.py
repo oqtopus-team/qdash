@@ -1,8 +1,8 @@
 """The narrow views core hands plugin backends instead of its own mutable objects.
 
 A backend sees an execution through :class:`~qdash.plugin_sdk.ExecutionConfigProtocol`, so core
-passes an immutable :class:`ExecutionConfigView` of the contract fields rather than its
-``ExecutionConfig``; internal fields such as the MUX mapping or run defaults stay out of reach and
+passes an immutable :class:`ExecutionConfigView` of the contract fields rather than its own
+configuration object; internal fields such as the MUX mapping or run defaults stay out of reach and
 can change without breaking plugins. :func:`resolve_backend_capability` looks a capability up
 on the backend instance first and on its published manifest second;
 :func:`resolve_backend_class_capability` does the same for a backend class before any instance
@@ -29,8 +29,7 @@ from qdash.plugin_sdk import (
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from qdash.plugin_sdk import ParamsUpdater
-    from qdash.workflow.execution.config import ExecutionConfig
+    from qdash.plugin_sdk import ExecutionConfigProtocol, ParamsUpdater
 
 __all__ = [
     "ExecutionConfigView",
@@ -61,7 +60,7 @@ class ExecutionConfigView:
     shared_data_dir: str = ""
 
 
-def to_execution_config_view(config: ExecutionConfig) -> ExecutionConfigView:
+def to_execution_config_view(config: ExecutionConfigProtocol) -> ExecutionConfigView:
     """The read-only view of ``config`` a backend's ``prepare_for_execution`` receives."""
     return ExecutionConfigView(
         username=config.username,

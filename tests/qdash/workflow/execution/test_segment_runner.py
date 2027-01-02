@@ -54,7 +54,7 @@ from .test_session import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Generator, Iterable
+    from collections.abc import Callable, Generator, Iterable, Mapping
     from pathlib import Path
 
     from qdash.plugin_sdk import BaseBackend, PostProcessResult, RunResult
@@ -848,6 +848,110 @@ def test_a_planned_two_qubit_step_never_runs_on_an_input_the_step_before_it_fail
     skipped = {op.site for op in outcome.summary.op_results if op.status == "skipped"}
     assert skipped == ({"1-2", "2-3"} if on_failure == "stop" else set())
     assert set(outcome.summary.failed_ops) >= {f"cr:CheckCR@{site}" for site in skipped}
+
+
+@pytest.mark.parametrize(
+    ("between", "skipped"),
+    [(None, {"2"}), ("planning", {"2"}), ("hardware_mode", set[str]())],
+)
+def test_segments_skip_what_reads_an_input_an_earlier_segment_failed_to_write(
+    tmp_path: Path, between: str | None, skipped: set[str]
+) -> None:
+    Drops.QUBITS = {"2"}
+    running, backend = six_qubit_session(tmp_path)
+    unrelated = {"name": "Timed", "update_calibration_parameters": False}
+    spec = parse(
+        {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "Drops"}]},
+        {"type": "ConfigureAll", "step_id": "barrier_1"},
+        {"type": "OneQubit", "step_id": "unrelated", "tasks": [unrelated]},
+        {"type": "ConfigureAll", "step_id": "barrier_2"},
+        one_qubit("amp", "CheckAmplitude"),
+    )
+    lowered = lower(spec, {"freq": QUBITS, "unrelated": ["0"], "amp": QUBITS}, backend)
+    segments = [
+        replace(segment, reason=between) if isinstance(segment, BarrierSegment) else segment
+        for segment in lowered
+        if between is not None or isinstance(segment, CalibrationSegment)
+    ]
+
+    result = run_segments(
+        segments, running, execution_factory=records, barrier_runner=lambda _segment: None
+    )
+
+    assert len(result.outcomes) == (3 if between is None else 5)
+    last = result.outcomes[-1].summary
+    assert last is not None
+    assert {op.site for op in last.op_results if op.status == "skipped"} == skipped
+    assert {op.site for op in last.op_results if op.status == "succeeded"} == {*QUBITS} - skipped
+
+
+@pytest.mark.parametrize(
+    ("barrier", "reason", "skipped"),
+    [
+        ("GenerateCRSchedule", "planning", {"1-2", "2-3"}),
+        ("ConfigureAll", "hardware_mode", set[str]()),
+    ],
+)
+def test_only_a_hardware_mode_barrier_lets_the_readers_of_a_failed_input_run(
+    tmp_path: Path, barrier: str, reason: str, skipped: set[str]
+) -> None:
+    spec = parse(
+        {"type": "OneQubit", "step_id": "freq", "tasks": [{"name": "Drops"}]},
+        {"type": barrier},
+        {"type": "TwoQubit", "step_id": "cr", "tasks": [{"name": "CheckCR"}]},
+    )
+    couplings = ["0-1", "1-2", "2-3", "4-5"]
+
+    run = run_filtered(tmp_path, spec, dropped={"2"}, targets={"cr": couplings})
+
+    _, between, last = run.result.outcomes
+    assert between.barrier_reason == reason and last.summary is not None
+    status = {op.site: op.status for op in last.summary.op_results}
+    assert {site for site, ended in status.items() if ended == "skipped"} == skipped
+    assert status["0-1"] == status["4-5"] == "succeeded"
+
+
+@pytest.mark.parametrize("between", [[], [{"type": "GenerateCRSchedule"}]], ids=["one", "two"])
+def test_what_the_store_refused_holds_back_its_readers_in_any_segment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, between: list[dict[str, Any]]
+) -> None:
+    """Whatever ``on_failure`` says: the store still holds the value from before."""
+    running, _ = six_qubit_session(tmp_path)
+    commit_many = running.store.commit_many
+
+    def refuse(values: Mapping[Any, Any], **kwargs: Any) -> Any:
+        if values.get(("2", FREQ)) == 5.25:
+            raise ValueError("refused")
+        return commit_many(values, **kwargs)
+
+    monkeypatch.setattr(running.store, "commit_many", refuse)
+    freq = {"name": "CheckFreq", "run": {"detuning": 0.25}, "on_failure": "continue"}
+    spec = parse(
+        {"type": "OneQubit", "step_id": "freq", "tasks": [freq]},
+        *between,
+        {"type": "TwoQubit", "step_id": "cr", "tasks": [{"name": "CheckCR"}]},
+    )
+
+    result = run_spec(
+        spec,
+        running,
+        planning=line_planning(),
+        execution_factory=records,
+        step_targets={"freq": QUBITS, "cr": ["0-1", "1-2", "2-3", "4-5"]},
+        barrier_runner=lambda _segment: None,
+    )
+
+    assert len(result.outcomes) == (3 if between else 1)
+    summaries = [o.summary for o in result.outcomes if o.summary is not None]
+    assert all(summary.finished for summary in summaries)
+    ended = {op.site: op for summary in summaries for op in summary.op_results}
+    assert ended["2"].status == "ambiguous" and ended["2"].unstored
+    assert {site: op.status for site, op in ended.items() if "-" in site} == {
+        "0-1": "succeeded",
+        "1-2": "skipped",
+        "2-3": "skipped",
+        "4-5": "succeeded",
+    }
 
 
 @pytest.mark.parametrize("cap", [None, 1], ids=["default_cap", "cap_1"])

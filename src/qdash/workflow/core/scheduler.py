@@ -1481,6 +1481,11 @@ class Scheduler:
         measured with: whatever it published is void."""
         return self._ops[op_id].revoked
 
+    def unstored(self, op_id: str) -> bool:
+        """Whether ``op_id`` ended ambiguous because the store refused what it published: its
+        dependents never run, whatever its ``on_failure``."""
+        return self._ops[op_id].unstored
+
     def failure_reason(self, op_id: str) -> str:
         """Why ``op_id`` failed, was skipped, or became ambiguous; empty otherwise."""
         return self._ops[op_id].reason

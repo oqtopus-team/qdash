@@ -27,6 +27,8 @@ The session and its driver loop live here; what they build on lives beside them:
   cancellation-aware store and history a batch writes through.
 - :mod:`~qdash.workflow.execution.freshness`: when the backend session is set up again,
   worker processes never seen to end, and writes never verified.
+- :mod:`~qdash.workflow.execution.retraction`: results taken back, notes published, and writes
+  held, once the scheduler decided on a batch.
 """
 
 from __future__ import annotations
@@ -42,21 +44,12 @@ from copy import deepcopy
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, Final, Protocol
 
-from qdash.common.utils.redaction import error_diagnostic
 from qdash.datamodel.step_record import ExcludedTarget, FilterRecord
 from qdash.datamodel.task import CalibDataModel
 from qdash.plugin_sdk import (
     BatchCapability,
-    DeferredCalibrationNoteCapability,
     TaskResultProvider,
 )
-from qdash.plugin_sdk.qubit import resolve_qid
-from qdash.repository.calibration_state import (
-    CalibrationTarget,
-    CalibrationWriteOptions,
-    StoredParameter,
-)
-from qdash.workflow.backends.adapters import backend_params_updater, resolve_backend_capability
 from qdash.workflow.calibtasks import backend_tasks
 from qdash.workflow.core import BatchPolicy, HardwareProfile, ParamStore, Scheduler, TargetId
 from qdash.workflow.core.operation import check_limit, content_key
@@ -99,12 +92,8 @@ from qdash.workflow.execution.guards import (
 )
 from qdash.workflow.execution.prefect_observer import BatchObserver, BatchTelemetry
 from qdash.workflow.execution.record.record import ExecutionRecord
+from qdash.workflow.execution.retraction import Retractor, written_by
 from qdash.workflow.execution.task.errors import ends_batch
-from qdash.workflow.execution.task.results.native_export import (
-    restore_stored,
-    still_held,
-    undo_export,
-)
 from qdash.workflow.execution.worker_pool import WorkerPool
 from qdash.workflow.planning import device_from_backend
 
@@ -113,9 +102,8 @@ if TYPE_CHECKING:
     from concurrent.futures import Executor, Future
 
     from qdash.datamodel.execution import ExecutionModel
-    from qdash.plugin_sdk import BaseBackend, BaseTask, ParamsUpdater
+    from qdash.plugin_sdk import BaseBackend, BaseTask
     from qdash.repository.calibration_state import (
-        CalibrationWriteResult,
         RevisionedCalibrationStateStore,
     )
     from qdash.workflow.core import (
@@ -127,7 +115,6 @@ if TYPE_CHECKING:
         TaskRun,
     )
     from qdash.workflow.core.operation import Batch, ParamKey
-    from qdash.workflow.core.parameters import ParamValue
     from qdash.workflow.execution.dask_executor import (
         DaskBatchOutcome,
         DaskBatchRequest,
@@ -221,7 +208,8 @@ class SessionOpResult:
     """How one planned call ended on one target: the op's final ``status`` (a scheduler op
     status), the ``task_id`` of its V1 task result (``""``: none was recorded), the
     ``output`` parameters V1 recorded for it (only for an op that succeeded), and why it did
-    not succeed (``error``)."""
+    not succeed (``error``). ``unstored`` marks an ambiguous op whose published values the
+    scheduler's store refused: what reads them never runs, whatever the op's ``on_failure``."""
 
     op_id: str
     step_id: str
@@ -232,6 +220,7 @@ class SessionOpResult:
     task_id: str = ""
     output: Mapping[str, Any] = field(default_factory=dict)
     error: str = ""
+    unstored: bool = False
 
 
 _NAMED_OPS: Final = 10
@@ -529,7 +518,7 @@ class ExecutionSession:
                 if self.last_revisions.get(key) == state:
                     continue
                 value, _, _ = stored_parts(data.get(name))
-                self._commit_stored(key, value)
+                self.commit_stored(key, value)
                 self.last_revisions[key] = state
             self._tracked.add(site)
 
@@ -563,7 +552,7 @@ class ExecutionSession:
         for future in pending:
             future.add_done_callback(finished)
 
-    def _commit_stored(self, key: ParamKey, value: Any) -> None:
+    def commit_stored(self, key: ParamKey, value: Any) -> None:
         """Hold what the database stores for ``key`` (``None``: nothing), as learned now; a
         value the scheduler cannot hold makes the key invalid. Only a value makes an invalid
         key valid again: one that was removed leaves it invalid."""
@@ -610,7 +599,7 @@ class ExecutionSession:
         invalid: a reader never takes it for verified, and a later read of the same
         revision never turns it valid again. A new revision is read as any other."""
         value, _, _ = stored_parts(item)
-        self._commit_stored(key, value)
+        self.commit_stored(key, value)
         self.store.invalidate(key, by=by, create_if_missing=True)
         self.note_own_write(key, revision)
 
@@ -824,43 +813,6 @@ class _Job:
     it."""
 
 
-@dataclass(frozen=True)
-class _Prior:
-    """The record of a parameter before a batch wrote it, and what it was computed from."""
-
-    record: ParamValue
-    ancestry: Mapping[ParamKey, int]
-
-    def recommit(self, store: ParamStore, key: ParamKey) -> None:
-        """Make it current again, no longer usable than it was."""
-        since, until = self.record.valid_from, self.record.expires_at
-        store.commit(
-            key,
-            self.record.value,
-            at=since,
-            ttl_s=None if until is None else until - since,
-            dependency_versions=self.ancestry,
-        )
-
-
-@dataclass
-class _Retraction:
-    """What became of each value a revoked op published, by parameter."""
-
-    restored: dict[str, Any] = field(default_factory=dict)
-    """Taken back, and what was there before can be used: the backend's files get it back."""
-    cleared: dict[str, Any] = field(default_factory=dict)
-    """Taken back, and what was there before cannot be used either: the files lose it too."""
-    superseded: dict[str, Any] = field(default_factory=dict)
-    """Left alone: a newer write replaced it."""
-    failed: dict[str, Any] = field(default_factory=dict)
-    """May still be stored."""
-
-    @property
-    def kept(self) -> dict[str, Any]:
-        return {**self.superseded, **self.failed}
-
-
 @dataclass
 class _Done:
     job: _Job
@@ -977,6 +929,7 @@ class _Driver:
         self.abandoned: list[Future[_Done]] = []
         self.unsettled: dict[Future[_Done], _Job] = {}
         self.errors: dict[str, str] = {}
+        self.retractor = Retractor(session, scheduler, record, self.errors)
         self.batches = 0
         self.peak = 0
         self.recreated = 0
@@ -1576,7 +1529,7 @@ class _Driver:
         done.session_recreated = outcome.session_recreated
         if outcome.lost:
             # Its outcome never came back: every write it was planned to make may have
-            # landed (see _hold_unverified).
+            # landed (see Retractor.hold_lost).
             job.lost = True
         else:
             job.writes.attempted = {site: dict(names) for site, names in outcome.attempted.items()}
@@ -1659,11 +1612,10 @@ class _Driver:
             self.batches += 1
         self._merge(job)
         self._note_results(done)
-        revoked_inputs = self._revoked_inputs(batch)
         if error is not None and ends_batch(error):
-            # The device state is unknown: quarantine, never replay.
+            # The device state is unknown: quarantine, never replay, and publish no note of
+            # what it measured.
             self._quarantine(job, f"ambiguous: {error!r}")
-            self._publish_notes(job, revoked_inputs)
             return
         outcomes: dict[str, OpOutcome] = {}
         for op in batch.ops:
@@ -1677,16 +1629,13 @@ class _Driver:
                 continue
             _, measured = done.outputs.get(op.sites[0], ("", {}))
             outcomes[op.op_id] = replace(_published(op, result), outputs=measured)
-        # Completing the batch replaces them: a revoked op's are needed to take it back.
-        prior = {
-            key: _Prior(record, session.store.ancestry(key))
-            for op in batch.ops
-            if (written := _written(done.results.get(op.sites[0]))) is not None
-            for name in written.updated_values
-            if (record := session.store.current(key := (op.sites[0], name))) is not None
-        }
+        # Both are gone once the batch completed.
+        revoked_inputs = self._revoked_inputs(batch)
+        prior = self.retractor.prior_values(batch, done.results)
         scheduler.complete_batch(batch.batch_id, outcomes, now)
-        self._publish_notes(job, revoked_inputs)
+        # The store may refuse a value the scheduler was told of: nothing verified it either.
+        ambiguous = {op_id for op_id in batch.op_ids if scheduler.status(op_id) == "ambiguous"}
+        self.retractor.publish_notes(batch, job.writes.notes, revoked_inputs | ambiguous)
         failed = False
         revoked: list[TaskRun] = []
         for op in batch.ops:
@@ -1700,7 +1649,7 @@ class _Driver:
                 self._restore_record(job, op)
                 continue
             # The store now holds what the database stored, at these revisions.
-            written = _written(done.results[op.sites[0]])
+            written = written_by(done.results[op.sites[0]])
             if written is None:
                 continue
             for name in written.updated_values:
@@ -1709,7 +1658,7 @@ class _Driver:
                 # Calibrated again and verified: a lost write before no longer matters.
                 session.unverified_writes.verified(key)
         if revoked:
-            self._retract_revoked(batch, revoked, done.results, prior)
+            self.retractor.retract(batch, revoked, done.results, prior)
         if error is not None and not failed:
             # Raised after every target completed (the execution record, say): nothing to
             # fail, but the run did not end cleanly.
@@ -1751,313 +1700,12 @@ class _Driver:
                 found.add(op.op_id)
         return frozenset(found)
 
-    def _publish_notes(self, job: _Job, revoked: Collection[str]) -> None:
-        """Publish the calibration note entries of ``job``'s results, rejected ones included,
-        but not those of the ops measured with a ``revoked`` input: a later execution, and this
-        one's next session, start from the published note. Best effort: a note that could not be
-        published fails nothing."""
-        session, record = self.session, self.record
-        notes = {
-            op.op_id: note
-            for op in job.batch.ops
-            if op.op_id not in revoked and (note := job.writes.notes.get(op.sites[0], {}))
-        }
-        if not notes:
-            return
-        capability = resolve_backend_capability(session.backend, DeferredCalibrationNoteCapability)
-        for op_id, note in notes.items():
-            if capability is None:
-                logger.warning("The backend cannot publish the note of %s", op_id)
-                continue
-            try:
-                capability.publish_note(
-                    note=note,
-                    username=session.username,
-                    chip_id=record.chip_id,
-                    execution_id=record.execution_id,
-                    project_id=record.project_id,
-                )
-            except Exception:
-                logger.warning("The calibration note of %s was not published", op_id, exc_info=True)
-
-    def _clear_note(self, op: TaskRun, names: Collection[str]) -> None:
-        """Remove what the published calibration note holds for the parameters ``names`` of
-        ``op``'s target, which no longer have a value. Best effort, as publishing is."""
-        session, record = self.session, self.record
-        capability = resolve_backend_capability(session.backend, DeferredCalibrationNoteCapability)
-        if capability is None or not names:
-            return
-        try:
-            capability.clear_note(
-                parameter_names=sorted(names),
-                username=session.username,
-                chip_id=record.chip_id,
-                execution_id=record.execution_id,
-                project_id=record.project_id,
-                qid=op.sites[0],
-            )
-        except Exception:
-            logger.warning("The calibration note of %s was not cleared", op.op_id, exc_info=True)
-
-    def _retract_revoked(
-        self,
-        batch: Batch,
-        revoked: Sequence[TaskRun],
-        results: Mapping[str, OpResult],
-        prior: Mapping[ParamKey, _Prior],
-    ) -> None:
-        """Retract the ``revoked`` ops of ``batch``, whose values replaced the ``prior`` ones,
-        and keep in the backend's parameter files what its other ops published.
-
-        Targets may share a field, such as a MUX setting. Only the first to export a value
-        records its undo, so undoing that one also undoes the others: their stored values are
-        exported again where the files no longer hold them, those of the other ops last."""
-        session = self.session
-        updater, problem = None, None
-        try:
-            updater = backend_params_updater(session.backend, session.chip_id)
-        except Exception as error:
-            problem = error_diagnostic(error)
-        retractions: dict[str, _Retraction] = {}
-        files: dict[str, dict[str, frozenset[str | int]]] = {}
-        undos = [results[op.sites[0]].native_export_undo for op in revoked]
-        # The last export first: each undo then finds what its own export left.
-        for index, op in reversed(list(enumerate(revoked))):
-            undo = undos[index]
-            retracted = retractions[op.op_id] = self._retract(op, results[op.sites[0]], prior)
-            self._clear_note(op, retracted.cleared)
-            files[op.op_id] = {}
-            if undo is None or not (retracted.restored or retracted.cleared):
-                continue
-            left = problem
-            if left is None:
-                files[op.op_id], left = undo_export(
-                    updater,
-                    undo,
-                    retracted.restored,
-                    retracted.cleared,
-                    retracted.kept,
-                    earlier=[first for first in undos[:index] if first is not None],
-                )
-            if left is not None:
-                logger.warning(
-                    "Backend parameter files of %s were not restored: %s", op.op_id, left
-                )
-                self.errors[op.op_id] += f"; backend parameter files not restored: {left}"
-        for op in revoked:
-            site, cleared = op.sites[0], retractions[op.op_id].cleared
-            written = _written(results[site])
-            # The same value as before has no undo; another one is of a target sharing the field.
-            void = written is not None and [
-                name
-                for name in still_held(updater, site, cleared)
-                if still_held(updater, site, {name: written.previous_values[name]})
-            ]
-            if void:
-                message = f"backend parameter files still hold a void value of {', '.join(void)}"
-                logger.warning("%s: %s", op.op_id, message)
-                self.errors[op.op_id] += f"; {message}"
-        if any(files.values()):
-            self._export_again(batch, results, retractions, files, updater)
-
-    def _export_again(
-        self,
-        batch: Batch,
-        results: Mapping[str, OpResult],
-        retractions: Mapping[str, _Retraction],
-        files: Mapping[str, Mapping[str, frozenset[str | int]]],
-        updater: ParamsUpdater | None,
-    ) -> None:
-        """Export what the database holds for the ops of ``batch`` again, where undoing the
-        export of another one of them, which changed those fields of ``files``, may have taken
-        it away."""
-        session = self.session
-        # A value restored in the database may share a field cleared for another op.
-        cleared = [op_id for op_id, found in retractions.items() if found.cleared]
-        exports: list[tuple[TaskRun, Mapping[str, Any], Collection[str]]] = [
-            (op, retractions[op.op_id].restored, cleared)
-            for op in batch.ops
-            if op.op_id in retractions
-        ]
-        for op in batch.ops:
-            if op.op_id in retractions:
-                exports.append((op, retractions[op.op_id].superseded, files))
-            elif self.scheduler.status(op.op_id) == "succeeded":
-                written = _written(results.get(op.sites[0]))
-                exports.append((op, written.updated_values if written else {}, files))
-        lacking: list[str] = []
-        for op, values, undone in exports:
-            site = op.sites[0]
-            undo = result.native_export_undo if (result := results.get(site)) else None
-            wrote = undo.files if undo is not None else {}
-            own = {name: file.fields.keys() for name, file in wrote.items() if file.fields}
-            # A file where its own export wrote only other fields still holds its values.
-            where = frozenset(
-                name
-                for op_id in undone
-                if op_id != op.op_id
-                for name, fields in files[op_id].items()
-                if name not in own or fields & own[name]
-            )
-            # Only qubit outputs are ever exported.
-            if not values or not where or TargetId(site).kind == "coupling":
-                continue
-            target = CalibrationTarget(session.project_id, session.chip_id, site, "qubit")
-            left = restore_stored(
-                updater,
-                where,
-                site,
-                sorted(values),
-                lambda wanted, target=target: (
-                    session.state_store.read_parameters(target, names=wanted) or {}
-                ),
-            )
-            if left is not None:
-                lacking.append(left)
-        if lacking:
-            message = "; ".join(lacking)
-            logger.warning("Backend parameter files may lack valid values: %s", message)
-            for op_id in retractions:
-                if files[op_id]:
-                    self.errors[op_id] += (
-                        f"; backend parameter files may lack valid values: {message}"
-                    )
-
-    def _retract(
-        self, op: TaskRun, result: OpResult, prior: Mapping[ParamKey, _Prior]
-    ) -> _Retraction:
-        """Take back what ``op`` published from an input invalidated meanwhile, so that no other
-        session takes it for calibrated.
-
-        Each parameter gets the value it had before, exactly, when that one can still be used;
-        otherwise it is removed, and this session holds it invalid until a new value is stored.
-        Either happens only while the database still holds what ``op`` stored, at that revision:
-        a newer write is never touched, be it of the same value, and the next read takes it as
-        any other. Provenance follows each value taken back.
-
-        Until then, another session may still read what ``op`` stored: its writes and their
-        retraction are not one transaction."""
-        written, session, site = _written(result), self.session, op.sites[0]
-        retraction = _Retraction()
-        if written is None:
-            return retraction
-        kind = "coupling" if TargetId(site).kind == "coupling" else "qubit"
-        target = CalibrationTarget(session.project_id, session.chip_id, site, kind)
-        for name, value in sorted(written.updated_values.items()):
-            key, revision = (site, name), written.revisions.get(name)
-            replaced = (True, (revision or 1) - 1)
-            # The session's own record says nothing of a value stored since it was read.
-            before = prior.get(key) if session.last_revisions.get(key) == replaced else None
-            restore = (
-                name in written.previous_values
-                and (before is None or before.record.is_valid(session.now()))
-                # Nor may it come from a write this session never verified.
-                and session.unverified_by(key, written.previous_values[name], replaced) is None
-            )
-            session.note_own_write(key, revision or 0)
-            options = CalibrationWriteOptions(
-                username=session.username,
-                source="workflow",
-                # A missing history snapshot must not bring the value back.
-                rollback_on_history_failure=False,
-                expected_parameters={name: StoredParameter(True, value)},
-                expected_revisions=None if revision is None else {name: revision},
-                # Nothing of the revoked value may stay merged into the one before.
-                replace_existing=True,
-            )
-            try:
-                if restore:
-                    values = {name: written.previous_values[name]}
-                    undone = session.state_store.apply_parameters(target, values, options)
-                else:
-                    undone = session.state_store.delete_parameter(target, name, options)
-            except Exception:
-                logger.exception("The void %s of %s was not taken back", name, op.op_id)
-                retraction.failed[name] = value
-                continue
-            if not undone.applied:
-                retraction.superseded[name] = value
-                continue
-            # A value the database never held, set by hand in the files, is not distrusted.
-            in_files = restore or name not in written.previous_values
-            (retraction.restored if in_files else retraction.cleared)[name] = value
-            self._withdraw_provenance(site, name, value, result, restore_previous=restore)
-            if not restore:
-                session.last_revisions[key] = (False, 0)
-                continue
-            session.note_own_write(key, undone.revisions.get(name, 0))
-            if before is not None:
-                before.recommit(session.store, key)
-            else:
-                session._commit_stored(key, stored_parts(written.previous_values[name])[0])
-        if retraction.failed:
-            names = ", ".join(retraction.failed)
-            self.errors[op.op_id] += f"; may still be stored in the database: {names}"
-        return retraction
-
-    def _withdraw_provenance(
-        self, site: str, name: str, value: Any, result: OpResult, *, restore_previous: bool
-    ) -> None:
-        """Withdraw the version recorded for ``value``, which the database no longer holds."""
-        session = self.session
-        recorder = session.history.provenance_recorder
-        if session.project_id is None or recorder is None:
-            return
-        fields: Mapping[str, Any] = value if isinstance(value, dict) else {}
-        recorder.withdraw_parameter(
-            project_id=session.project_id,
-            parameter_name=name,
-            # A coupling's output may be recorded on one of its qubits.
-            qid=resolve_qid(site, fields.get("qid_role") or ""),
-            execution_id=fields.get("execution_id") or self.record.execution_id,
-            task_id=fields.get("task_id") or result.task_id,
-            restore_previous=restore_previous,
-        )
-
     def _hold_unverified(self, job: _Job, op: TaskRun) -> None:
-        """Hold what ``op``'s write stored, as invalid, since the op did not succeed: an
-        acknowledged write at the revisions it reported; an unacknowledged one is suspected
-        and read back now (or by the next read, if this one fails)."""
-        session, site = self.session, op.sites[0]
-        by = f"{op.op_id}: written but not verified"
+        """Hold what ``op``, which did not succeed, may have stored as invalid."""
         if job.lost:
-            self._hold_lost(job, op, by)
-            return
-        written = job.writes.applied.get(site)
-        if written is not None:
-            for name in sorted(written.updated_values):
-                session.hold_unverified(
-                    (site, name),
-                    written.updated_values[name],
-                    written.revisions.get(name, 0),
-                    by=by,
-                )
-            return
-        attempted = job.writes.attempted.get(site)
-        if attempted is None or session.project_id is None:
-            return
-        session.suspect({(site, name): task_id for name, task_id in attempted.items()}, by=by)
-        try:
-            session.sync_sites(session.project_id, {site: frozenset(attempted)})
-        except Exception:
-            logger.exception("The unacknowledged write of %s was not read back", op.op_id)
-
-    def _hold_lost(self, job: _Job, op: TaskRun, by: str) -> None:
-        """Hold every write ``op`` was planned to make, in a batch whose outcome was lost
-        (its worker no longer runs, so nothing lands later), as unverified: any revision
-        past the one seen when it was sent, now or at any later read."""
-        session, project_id = self.session, self.session.project_id
-        if project_id is None or not op.writes:
-            return
-        for key in op.writes:
-            session.unverified_writes.lose(key, by, job.write_baseline.get(key, (False, 0)))
-        sites: dict[str, set[str]] = {}
-        for site, name in op.writes:
-            sites.setdefault(site, set()).add(name)
-        try:
-            session.sync_sites(project_id, {s: frozenset(names) for s, names in sites.items()})
-        except Exception:
-            logger.exception("The lost writes of %s were not read back", op.op_id)
+            self.retractor.hold_lost(op, job.write_baseline)
+        else:
+            self.retractor.hold_unverified(op, job.writes)
 
     def _restore_record(self, job: _Job, op: TaskRun) -> None:
         """Put back what the run's execution record held for ``op``'s parameters before
@@ -2174,6 +1822,7 @@ class _Driver:
             error=""
             if succeeded
             else self.errors.get(op.op_id) or scheduler.failure_reason(op.op_id),
+            unstored=scheduler.unstored(op.op_id),
         )
 
 
@@ -2206,11 +1855,6 @@ def _filter_results(
     return records
 
 
-def _written(result: OpResult | None) -> CalibrationWriteResult | None:
-    """What the successful run ``result`` published to the database, if anything."""
-    return result.calibration_write if result is not None and result.published else None
-
-
 def _published(op: TaskRun, result: OpResult) -> OpOutcome:
     """The outcome of ``op``, whose V1 run succeeded: every parameter its write stored
     (nothing for a run that published nothing).
@@ -2218,7 +1862,7 @@ def _published(op: TaskRun, result: OpResult) -> OpOutcome:
     Every name written is reported, planned or not, so the scheduler fails an op that wrote an
     undeclared parameter.
     """
-    written = _written(result)
+    written = written_by(result)
     if written is None:
         return OpOutcome("succeeded")
     return OpOutcome(

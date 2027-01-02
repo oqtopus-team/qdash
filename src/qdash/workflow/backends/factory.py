@@ -1,18 +1,50 @@
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from qdash.common.config.plugins import get_backend_options
-from qdash.plugin_sdk import BackendSessionConfig, BaseBackend, TaskTypes
+from qdash.plugin_sdk import (
+    BackendSessionConfig,
+    BaseBackend,
+    ExecutionConfigProtocol,
+    TaskTypes,
+)
 from qdash.workflow.backends.adapters import to_execution_config_view
 from qdash.workflow.backends.calibration_data import MongoCalibrationDataProvider
 from qdash.workflow.backends.registry import build_backend
 
 if TYPE_CHECKING:
     from qdash.common.mux_mapping import MuxMapping
-    from qdash.workflow.execution.config import ExecutionConfig
 
 
-def create_backend_for_execution(config: "ExecutionConfig", task_manager_id: str) -> BaseBackend:
+class BackendExecutionConfig(ExecutionConfigProtocol, Protocol):
+    """What :func:`create_backend_for_execution` reads of an execution's configuration: the
+    fields a backend sees of it, and those its session is built from."""
+
+    @property
+    def backend_name(self) -> str: ...
+
+    @property
+    def qids(self) -> list[str]: ...
+
+    @property
+    def muxes(self) -> list[int] | None: ...
+
+    @property
+    def configuration_mode(self) -> str | None: ...
+
+    @property
+    def backend_options(self) -> Mapping[str, Any]: ...
+
+    @property
+    def default_run_parameters(self) -> Mapping[str, Any]: ...
+
+    @property
+    def mux_mapping(self) -> "MuxMapping | None": ...
+
+
+def create_backend_for_execution(
+    config: BackendExecutionConfig, task_manager_id: str
+) -> BaseBackend:
     """Build the session backend for a calibration execution without connecting it.
 
     The backend's ``prepare_for_execution`` hook runs before the caller
@@ -39,12 +71,12 @@ def create_backend_for_execution(config: "ExecutionConfig", task_manager_id: str
         backend.bind_calibration_data_provider(
             MongoCalibrationDataProvider(project_id=config.project_id, chip_id=config.chip_id)
         )
-    # The backend sees the ExecutionConfigProtocol fields, never the mutable ExecutionConfig.
+    # The backend sees the ExecutionConfigProtocol fields, never the rest of the config.
     backend.prepare_for_execution(to_execution_config_view(config), task_manager_id)
     return backend
 
 
-def _base_session_config(config: "ExecutionConfig") -> BackendSessionConfig:
+def _base_session_config(config: BackendExecutionConfig) -> BackendSessionConfig:
     """The session config of an execution, without ``backend_options``.
 
     Per-execution files such as a calibration note are the backend's to derive in
@@ -64,7 +96,7 @@ def _base_session_config(config: "ExecutionConfig") -> BackendSessionConfig:
     return session_config
 
 
-def _execution_backend_options(config: "ExecutionConfig") -> dict[str, Any]:
+def _execution_backend_options(config: BackendExecutionConfig) -> dict[str, Any]:
     """The run's ``backend_options`` with its own ``muxes`` and ``configuration_mode`` on top."""
     options = dict(config.backend_options)
     if config.muxes is not None:

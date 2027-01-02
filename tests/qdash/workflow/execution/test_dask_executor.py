@@ -656,6 +656,77 @@ def test_a_state_changed_while_the_session_was_set_up_is_not_measured(
     assert not lab.log("start")
 
 
+HW = "control_frequency"
+"""A hardware setting the backend session is set up with."""
+
+
+def bound_request(lab: Lab, fences: str) -> DaskBatchRequest:
+    """A request bound to an input and to a hardware setting of qubit 0."""
+    bound = request(
+        lab,
+        None,
+        "Measured",
+        expected=((("0", FREQ), (True, lab.revision("0", FREQ))),),
+        fences=fences,
+        update_params=False,
+    )
+    return replace(bound, expected_hw=((("0", HW), (True, lab.revision("0", HW))),))
+
+
+@pytest.mark.usefixtures("in_process")
+def test_only_a_session_set_up_again_has_its_states_read_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fences: str
+) -> None:
+    lab = Lab(tmp_path)
+    lab.write("0", HW, 5.0)
+    events: list[str] = []
+    read_snapshot, set_up = dask_executor.read_snapshot, dask_executor._set_up
+
+    def read(store: Any, project_id: Any, chip_id: str, expected: Any) -> Any:
+        [((_, name), _)] = expected
+        events.append(name)
+        return read_snapshot(store, project_id, chip_id, expected)
+
+    def setting_up(worker: Any, batch: DaskBatchRequest) -> bool:
+        recreated = set_up(worker, batch)
+        events.append("recreated" if recreated else "reused")
+        return recreated
+
+    monkeypatch.setattr(dask_executor, "read_snapshot", read)
+    monkeypatch.setattr(dask_executor, "_set_up", setting_up)
+
+    first = dask_executor.execute_dask_batch(bound_request(lab, fences))
+    assert first.session_recreated and first.ops[0].success
+    assert events == [HW, FREQ, "recreated", HW, FREQ]
+
+    events.clear()
+    second = dask_executor.execute_dask_batch(bound_request(lab, fences))
+    assert not second.session_recreated and second.ops[0].success
+    assert events == [HW, FREQ, "reused"]
+
+
+@pytest.mark.usefixtures("in_process")
+@pytest.mark.parametrize("changed", [HW, FREQ])
+def test_a_state_changed_by_the_time_the_session_is_up_again_is_not_measured(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, fences: str, changed: str
+) -> None:
+    lab = Lab(tmp_path)
+    lab.write("0", HW, 5.0)
+    set_up = dask_executor._set_up
+
+    def setting_up(worker: Any, batch: DaskBatchRequest) -> bool:
+        recreated = set_up(worker, batch)
+        lab.write("0", changed, 9.0)
+        return recreated
+
+    monkeypatch.setattr(dask_executor, "_set_up", setting_up)
+    outcome = dask_executor.execute_dask_batch(bound_request(lab, fences))
+
+    assert outcome.session_recreated and not outcome.started_hardware and outcome.ops == ()
+    assert (outcome.hw_stale, outcome.stale) == (changed == HW, changed == FREQ)
+    assert not lab.log("start")
+
+
 @pytest.mark.usefixtures("in_process")
 def test_a_task_that_would_publish_elsewhere_is_neither_measured_nor_written(
     tmp_path: Path, fences: str, monkeypatch: pytest.MonkeyPatch
