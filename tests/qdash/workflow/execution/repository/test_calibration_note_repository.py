@@ -267,6 +267,49 @@ class TestInMemoryCalibrationNoteRepository:
         assert repo.find_one(chip_id="64Qv3") is None
 
 
+MASTER = {
+    "task_id": "master",
+    "chip_id": "64Qv3",
+    "project_id": "project-1",
+    "username": "alice",
+    "execution_id": "20240101-001",
+}
+
+
+def test_in_memory_merge_note_fields_removes_an_entry_that_is_none() -> None:
+    repo = InMemoryCalibrationNoteRepository()
+    removal = {"pi_params": {"Q00": None}, "cr_params": {"Q00-Q01": None}}
+    repo.merge_note_fields(MASTER, removal)
+    assert repo.find_one(task_id="master") is None
+
+    pi = {"Q00": {"amplitude": 0.4}, "Q01": {"amplitude": 0.5}}
+    repo.merge_note_fields(MASTER, {"pi_params": pi, "cr_params": {"Q00-Q01": {"duration": 128}}})
+    repo.merge_note_fields({**MASTER, "task_id": "measured-1"}, {"pi_params": pi})
+    repo.merge_note_fields(MASTER, removal)
+
+    stored, measured = repo.find_one(task_id="master"), repo.find_one(task_id="measured-1")
+    assert stored is not None and stored.note == {"pi_params": {"Q01": {"amplitude": 0.5}}}
+    assert measured is not None and measured.note == {"pi_params": pi}
+
+
+def test_in_memory_merge_note_fields_changes_only_the_note_of_its_execution() -> None:
+    repo = InMemoryCalibrationNoteRepository()
+    first, second = MASTER, {**MASTER, "execution_id": "20240101-002"}
+    missing = {**MASTER, "execution_id": "20240101-000"}
+    old, new = (
+        {"pi_params": {"Q00": {"amplitude": 0.4}}},
+        {"pi_params": {"Q00": {"amplitude": 0.6}}},
+    )
+    repo.merge_note_fields(first, old)
+
+    repo.merge_note_fields(missing, {"pi_params": {"Q00": None}})
+    assert repo.find_one(**missing) is None
+    repo.merge_note_fields(second, new)
+
+    notes = [repo.find_one(**query) for query in (first, second)]
+    assert [found.note for found in notes if found is not None] == [old, new]
+
+
 class TestMongoCalibrationNoteRepository:
     """Test MongoDB-specific update document construction."""
 
@@ -336,6 +379,41 @@ class TestMongoCalibrationNoteRepository:
         assert collection.update["$setOnInsert"]["note"] == {
             "rabi_params": {"Q00": {"amplitude": 0.1}}
         }
+
+    def test_merge_note_fields_removes_an_entry_that_is_none(
+        self, init_db: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        collection = init_db[CalibrationNoteDocument.Settings.name]
+        monkeypatch.setattr(
+            MongoCalibrationNoteRepository,
+            "_user_id_for_username",
+            staticmethod(lambda username: "usr_alice"),
+        )
+        repo = MongoCalibrationNoteRepository()
+        note = {
+            "pi_params": {"Q00": {"amplitude": 0.4}, "Q01": {"amplitude": 0.5}},
+            "cr_params": {"Q00-Q01": {"duration": 128}},
+        }
+        measured = {**MASTER, "task_id": "measured-1"}
+        repo.merge_note_fields(MASTER, note)
+        repo.merge_note_fields(measured, note)
+
+        removal = {"pi_params": {"Q00": None}}
+        repo.merge_note_fields(MASTER, {**removal, "hpi_params": {"Q00": {"amplitude": 0.2}}})
+
+        stored = collection.find_one(MASTER)
+        assert stored["note"] == {
+            "pi_params": {"Q01": {"amplitude": 0.5}},
+            "cr_params": {"Q00-Q01": {"duration": 128}},
+            "hpi_params": {"Q00": {"amplitude": 0.2}},
+        }
+        repo.merge_note_fields(MASTER, removal)
+        assert collection.find_one(MASTER)["version"] == 3
+        # The note of the measurement itself is history.
+        assert collection.find_one(measured)["note"] == note
+
+        repo.merge_note_fields({**MASTER, "execution_id": "20240101-002"}, removal)
+        assert collection.count_documents({}) == 2
 
     def test_merge_note_fields_does_not_read_back_the_master_note(
         self, init_db: Any, monkeypatch: pytest.MonkeyPatch

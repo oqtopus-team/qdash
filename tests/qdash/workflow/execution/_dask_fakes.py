@@ -18,11 +18,13 @@ from datetime import datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from pymongo.errors import AutoReconnect
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
     BackendCapability,
     BatchCapability,
+    InputParameterSpec,
     OutputParameterSpec,
     RunParameterSpec,
 )
@@ -37,7 +39,7 @@ from qdash.repository.inmemory.task_result_history import InMemoryTaskResultHist
 from qdash.workflow.execution.dask_executor import WorkerResources
 from qdash.workflow.execution.task.results.history_recorder import TaskHistoryRecorder
 
-from ..core.fakes import CheckAmplitude, CheckFreq, FakeBackend
+from ..core.fakes import FREQ, CheckAmplitude, CheckFreq, FakeBackend
 
 if TYPE_CHECKING:
     from collections.abc import Generator, Mapping
@@ -217,6 +219,19 @@ class DyingStore(SharedCalibrationStateStore):
         return found
 
 
+class LosesTheFirstAck(SharedCalibrationStateStore):
+    """The shared store, which loses the acknowledgment of the first write any process made."""
+
+    @override
+    def _update(self, *args: Any, **kwargs: Any) -> Any:
+        found = super()._update(*args, **kwargs)
+        try:
+            self._path.with_suffix(".lost").touch(exist_ok=False)
+        except FileExistsError:
+            return found
+        raise AutoReconnect("acknowledgment lost")
+
+
 class SlowWritingStore(SharedCalibrationStateStore):
     """The shared store, whose writes take ``WRITE_S`` seconds, logged as they begin."""
 
@@ -314,6 +329,40 @@ class RejectsNegative(CheckFreq):
         return super().postprocess(backend, qid, run_result)
 
 
+class TunePulse(CheckFreq):
+    """Calibrates the pulse again from the stored one, at the stored frequency."""
+
+    name = "TunePulse"
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {
+        FREQ: InputParameterSpec.database_or_default(default=5.0),
+        "pulse": InputParameterSpec.database_or_default(default=0.5),
+    }
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {"pulse": OutputParameterSpec()}
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        return self.accept(outputs={"pulse": (self.input_float("pulse") or 0.0) + 0.1})
+
+
+class UsePulse(CheckFreq):
+    """Measures with the stored pulse."""
+
+    name = "UsePulse"
+    input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {
+        **CheckFreq.input_spec,
+        "pulse": InputParameterSpec.database_or_default(default=0.5),
+    }
+    output_spec: ClassVar[Mapping[str, OutputParameterSpec]] = {"echo": OutputParameterSpec()}
+
+    @override
+    def postprocess(
+        self, backend: BaseBackend, qid: str, run_result: RunResult
+    ) -> PostProcessResult:
+        return self.accept(outputs={"echo": self.input_float("pulse") or 0.0})
+
+
 REGISTRY: dict[str, type[BaseTask]] = {
     task.name: task
     for task in (
@@ -324,6 +373,8 @@ REGISTRY: dict[str, type[BaseTask]] = {
         Crash,
         ChangesOutputs,
         RejectsNegative,
+        TunePulse,
+        UsePulse,
     )
 }
 
@@ -338,6 +389,7 @@ class FakeWorkerFactory:
     connect_delay: float = 0.0
     fail_disconnect: bool = False
     die_after_write: bool = False
+    lose_first_ack: bool = False
     fail_reads: bool = False
     slow_writes: bool = False
     max_one_qubit_batch: int | None = None
@@ -346,6 +398,8 @@ class FakeWorkerFactory:
         store_class = (
             DyingStore
             if self.die_after_write
+            else LosesTheFirstAck
+            if self.lose_first_ack
             else UnreadableStore
             if self.fail_reads
             else SharedCalibrationStateStore

@@ -22,7 +22,11 @@ from qdash.datamodel.task import (
     TaskResultOutputParameter,
     TaskStatusModel,
 )
-from qdash.plugin_sdk import CalibrationNoteCapability, TaskWarning
+from qdash.plugin_sdk import (
+    CalibrationNoteCapability,
+    DeferredCalibrationNoteCapability,
+    TaskWarning,
+)
 from qdash.workflow.backends.adapters import backend_params_updater, resolve_backend_capability
 from qdash.workflow.execution.task.results.native_export import (
     CHECKPOINT_FAILED,
@@ -62,7 +66,7 @@ if TYPE_CHECKING:
     from datetime import timedelta
 
     from qdash.datamodel.task import BaseTaskResultModel, NativeExportParameterOutcome
-    from qdash.plugin_sdk import BaseBackend
+    from qdash.plugin_sdk import BaseBackend, ParamsApplyRecord
     from qdash.repository.calibration_state import (
         CalibrationStateStore,
         CalibrationTargetType,
@@ -177,6 +181,10 @@ class ResultSaver:
         save.
     export_claim_ttl : timedelta
         How long the export is reserved for this worker; see ``NATIVE_EXPORT_CLAIM_TTL``.
+    on_note : Callable[[str, Mapping[str, Any]], None] | None
+        Receives a qid and the calibration note entries of its result, for the caller to
+        publish once it accepted the result. The note is updated at once without it, and on
+        a backend with no ``DeferredCalibrationNoteCapability``.
     """
 
     def __init__(
@@ -189,6 +197,7 @@ class ResultSaver:
         calibration_state: CalibrationStateStore | None = None,
         export_checkpoint: ExportCheckpoint | None = None,
         export_claim_ttl: timedelta = NATIVE_EXPORT_CLAIM_TTL,
+        on_note: Callable[[str, Mapping[str, Any]], None] | None = None,
     ) -> None:
         self._state = state
         self._username = username
@@ -198,6 +207,7 @@ class ResultSaver:
         self._calibration_state = calibration_state
         self._export_checkpoint = export_checkpoint
         self._export_claim_ttl = export_claim_ttl
+        self._on_note = on_note
 
     def save(
         self,
@@ -207,12 +217,14 @@ class ResultSaver:
         backend: BaseBackend,
         *,
         on_write: Callable[[CalibrationWriteResult], None] | None = None,
+        on_export: Callable[[ParamsApplyRecord], None] | None = None,
     ) -> CalibrationWriteResult | None:
         """Persist one accepted qid's outputs to the note, database and backend params.
 
         ``on_write`` receives the calibration database write as soon as it is made, before
         the export and backend parameter steps, so a caller learns of it even when one of
-        those fails afterwards.
+        those fails afterwards. ``on_export`` likewise receives what undoes the backend
+        parameter files the export changed, if it changed any and the backend can undo it.
 
         Only an accepted result is saved here; a rejected one goes to
         :meth:`record_rejected_note`. A task the backend does not accept saves nothing.
@@ -264,6 +276,7 @@ class ResultSaver:
                 task_model,
                 record,
                 plan.persisted_parameters,
+                on_export=on_export,
             )
         return written
 
@@ -290,7 +303,7 @@ class ResultSaver:
         qid: str,
         backend: BaseBackend,
     ) -> None:
-        """Let the backend update its calibration note for ``task``.
+        """Let the backend update its calibration note for ``task``, or hand over the entries.
 
         The backend decides what the task publishes, if anything. Backends without a
         ``CalibrationNoteCapability`` keep no note.
@@ -299,6 +312,17 @@ class ResultSaver:
         if notes is None:
             return
         note_qid = qid if task.is_qubit_task() or task.is_coupling_task() else None
+        if self._on_note is not None and isinstance(notes, DeferredCalibrationNoteCapability):
+            note = notes.extract_note(
+                chip_id=execution_record.chip_id,
+                execution_id=execution_record.execution_id,
+                project_id=execution_record.project_id,
+                qid=note_qid,
+                task=task,
+            )
+            if note is not None:
+                self._on_note(qid, note)
+            return
         notes.update_note(
             username=self._username,
             chip_id=execution_record.chip_id,
@@ -442,6 +466,8 @@ class ResultSaver:
         task_model: BaseTaskResultModel,
         pending: NativeExportRecord,
         parameters: dict[str, Any],
+        *,
+        on_export: Callable[[ParamsApplyRecord], None] | None = None,
     ) -> None:
         """Export one qid's published outputs to the backend and record how it went.
 
@@ -486,6 +512,8 @@ class ResultSaver:
             )
         else:
             result = failed_export(HANDED_OVER if first.resync_requested else CHECKPOINT_FAILED)
+        if on_export is not None and result.apply_record is not None:
+            on_export(result.apply_record)
         if result.error is not None:
             logger.warning("Failed to update backend params for qid=%s: %s", qid, result.error)
             self._warn_export_failure(task_model, task.get_name(), backend.name, result.error)

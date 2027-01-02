@@ -387,7 +387,9 @@ class MongoParameterVersionRepository:
             chip_id=chip_id,
         )
 
-    def withdraw_version(self, *, project_id: str, entity_id: str) -> None:
+    def withdraw_version(
+        self, *, project_id: str, entity_id: str, restore_previous: bool = True
+    ) -> None:
         """Undo a version a writer recorded without the right to, restoring what it superseded.
 
         While the version is still current, it keeps its place in the history with an empty
@@ -396,6 +398,9 @@ class MongoParameterVersionRepository:
         version is the current one, so nothing is restored. A writer that learns, after
         recording, that another writer took over the parameter calls this so the other
         writer's version stays the only current one.
+
+        Without ``restore_previous`` the version only ends, and the parameter has no current
+        version: what it superseded must not be used again either.
         """
         collection = ParameterVersionDocument.get_collection()
         version = ParameterVersionDocument.find_one(
@@ -407,7 +412,7 @@ class MongoParameterVersionRepository:
             {"_id": version.id, "valid_until": None},
             {"$set": {"valid_until": version.valid_from}},
         )
-        if not withdrawn.matched_count:
+        if not withdrawn.matched_count or not restore_previous:
             return
         # Only the version it directly superseded comes back. Versions recorded within the same
         # millisecond share that end time, and the older of them were already superseded by

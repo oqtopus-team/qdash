@@ -111,6 +111,13 @@ class CalibrationWriteOptions:
     expected_parameters
         Compare-and-set guard: the write applies only while each named parameter is still
         stored exactly as given (or still absent), and otherwise writes nothing.
+    expected_revisions
+        Compare-and-set guard on each named parameter's ``data_revisions`` entry (0 for
+        none), checked together with ``expected_parameters``: it tells a later write of the
+        very same value apart.
+    replace_existing
+        Whether each parameter is stored exactly as given, leaving nothing of the one it
+        replaces. Otherwise a mapping is merged into the stored one.
 
     """
 
@@ -120,6 +127,8 @@ class CalibrationWriteOptions:
     create_if_missing: bool = False
     rollback_on_history_failure: bool = True
     expected_parameters: Mapping[str, StoredParameter] | None = None
+    expected_revisions: Mapping[str, int] | None = None
+    replace_existing: bool = False
 
 
 @dataclass(frozen=True)
@@ -129,7 +138,8 @@ class CalibrationWriteResult:
     Attributes
     ----------
     applied
-        False only when ``expected_parameters`` no longer matched, and nothing was written.
+        False only when ``expected_parameters`` or ``expected_revisions`` no longer matched,
+        and nothing was written.
     created
         Whether the write created the target.
     previous_values
@@ -179,7 +189,8 @@ class CalibrationStateStore(Protocol):
     ) -> CalibrationWriteResult:
         """Remove one current parameter; history snapshots keep it.
 
-        Raises ``ValueError`` when the target or the parameter does not exist.
+        Raises ``ValueError`` when the target or the parameter does not exist, unless the
+        write is guarded by an expected value or revision: it then applies nothing.
         """
         ...
 

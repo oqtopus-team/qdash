@@ -288,13 +288,12 @@ class TaskRun:
     either way). ``intentional_couplings`` lists qubit pairs the op deliberately engages, such
     as a crosstalk measurement, so crosstalk rules do not forbid them. ``mode`` is the
     shared-setting value the op needs on ``mode`` resources (an LO band, a layout).
-    ``tolerance`` is the largest change of a written value that keeps dependents valid;
-    ``None`` invalidates them on every overwrite. ``run_params`` are frozen deeply (see
-    :func:`freeze_value`) and are part of the op's identity and of its batch compatibility:
-    two calls with different settings never share a call. ``input_params`` are explicit
-    calibration-input overrides, frozen and compared the same way. ``run_defaults`` are shared
-    run fallbacks (a workflow's ``default_run_parameters``): below ``run_params``, applied only
-    to run parameters the task declares, and frozen and compared the same way.
+    ``run_params`` are frozen deeply (see :func:`freeze_value`) and are part of the op's
+    identity and of its batch compatibility: two calls with different settings never share a
+    call. ``input_params`` are explicit calibration-input overrides, frozen and compared the
+    same way. ``run_defaults`` are shared run fallbacks (a workflow's
+    ``default_run_parameters``): below ``run_params``, applied only to run parameters the task
+    declares, and frozen and compared the same way.
 
     ``after`` names ops that must finish first even without a data dependency (the earlier
     calls on the same target within a step), so ``on_failure="stop"`` skips them in order.
@@ -324,7 +323,6 @@ class TaskRun:
     intentional_couplings: frozenset[tuple[str, str]] = frozenset()
     on_failure: Literal["stop", "continue"] = "stop"
     validity_ttl_s: float | None = None
-    tolerance: float | None = None
     mode: str = "default"
     run_params: Mapping[str, Any] = field(
         default_factory=lambda: MappingProxyType({}), hash=False, compare=False
@@ -384,8 +382,6 @@ class TaskRun:
         ):
             raise ValueError(f"op {self.op_id!r}: a batch hint must be a non-empty string")
         check_limit(f"op {self.op_id!r}: max_batch_size", self.max_batch_size)
-        if self.tolerance is not None and (math.isnan(self.tolerance) or self.tolerance < 0):
-            raise ValueError(f"op {self.op_id!r}: tolerance must be >= 0")
         qubits = tuple(dict.fromkeys(q for site in self.sites for q in TargetId(site).qubits))
         object.__setattr__(self, "qubits", qubits)
         if not self.update_params and (self.writes or self.output_writes):
@@ -449,7 +445,6 @@ class TaskRun:
             "intentional_couplings": sorted(self.intentional_couplings),
             "on_failure": self.on_failure,
             "validity_ttl_s": self.validity_ttl_s,
-            "tolerance": self.tolerance,
             "mode": self.mode,
             "run_params": canonical_json(self.run_params),
             "input_params": canonical_json(self.input_params),

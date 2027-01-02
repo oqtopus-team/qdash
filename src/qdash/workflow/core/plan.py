@@ -89,7 +89,6 @@ class TaskSpec:
     writes: tuple[str, ...] = ()
     roles: tuple[str, ...] = ("drive", "readout")
     default_ttl_s: float | None = None
-    tolerance: float | None = None
     _: KW_ONLY
     mode: str = "default"
     fusable: bool = True
@@ -545,7 +544,6 @@ def _lower(
         intentional_couplings=frozenset(call.intentional_couplings),
         on_failure=call.on_failure,
         validity_ttl_s=call.ttl_s if call.ttl_s is not None else spec.default_ttl_s,
-        tolerance=spec.tolerance,
         mode=spec.mode,
         run_params=MappingProxyType(dict(call.run or {})),
         input_params=MappingProxyType(dict(call.input or {})),

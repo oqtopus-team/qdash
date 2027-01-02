@@ -157,7 +157,7 @@ def test_positional_calls_and_ops_bind_as_before_run_defaults_existed() -> None:
     positional = TaskRun(
         "s:CheckAmplitude@0", "s", "CheckAmplitude", "CheckAmplitude", ("0",),
         frozenset(), frozenset(), ("drive", "readout"), "prepare", frozenset(), "stop",
-        None, None, "default", {"shots": 10}, {}, after,
+        None, "default", {"shots": 10}, {}, after,
     )  # fmt: skip
     assert positional.after == after
     assert dict(positional.run_defaults) == {}

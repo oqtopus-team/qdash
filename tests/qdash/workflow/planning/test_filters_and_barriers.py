@@ -139,7 +139,7 @@ def run(
     engine = Scheduler(line_device(4, mux_size=1), HardwareProfile("p", max_batch_size=1))
     # What every task reads before this run measured it.
     for qid in QUBITS:
-        engine.store.commit((qid, FREQ), 5.0, at=0.0, source_op_id="database")
+        engine.store.commit((qid, FREQ), 5.0, at=0.0)
     engine.submit(plan.ops, gates=plan.gates)
     now = 0.0
     while batches := engine.dispatch(BatchPolicy(), now):

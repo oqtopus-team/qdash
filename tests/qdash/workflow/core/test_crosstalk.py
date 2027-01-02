@@ -70,7 +70,7 @@ def test_additive_budget_uses_measured_crosstalk_from_store():
     active = ActiveSet([op("a", ["0"]), op("b", ["2"])])
     victim = op("victim", ["1"])
     assert not model.admissible(victim, active, store.view(1.0))
-    store.commit(("0-1", "crosstalk"), 0.05, at=0.0, source_op_id="xt")
+    store.commit(("0-1", "crosstalk"), 0.05, at=0.0)
     assert model.admissible(victim, active, store.view(1.0))
     assert not budget_model(margin=0.2).admissible(victim, active, store.view(1.0))
 
@@ -123,7 +123,7 @@ def test_models_are_pure(model_factory):
     model = model_factory()
     rng = np.random.default_rng(2)
     store = ParamStore()
-    store.commit(("3-4", "crosstalk"), 0.1, at=0.0, source_op_id="x")
+    store.commit(("3-4", "crosstalk"), 0.1, at=0.0)
     before = store.values()
     for _trial in range(100):
         *active_ops, candidate = _random_ops(rng, 4)
@@ -149,11 +149,11 @@ def test_additive_budget_ignores_expired_and_future_measurements():
     active = ActiveSet([op("a", ["0"])])
     victim = op("victim", ["1"])
     store = ParamStore()
-    store.commit(("0-1", "crosstalk"), 0.0, at=0.0, source_op_id="xt", ttl_s=10.0)
+    store.commit(("0-1", "crosstalk"), 0.0, at=0.0, ttl_s=10.0)
     assert model.admissible(victim, active, store.view(5.0))
     assert not model.admissible(victim, active, store.view(10.0))
     future = ParamStore()
-    future.commit(("0-1", "crosstalk"), 0.0, at=5.0, source_op_id="xt")
+    future.commit(("0-1", "crosstalk"), 0.0, at=5.0)
     assert not model.admissible(victim, active, future.view(1.0))
     future.invalidate(("0-1", "crosstalk"), by="drift")
     assert not model.admissible(victim, active, future.view(6.0))
@@ -162,14 +162,14 @@ def test_additive_budget_ignores_expired_and_future_measurements():
 @pytest.mark.parametrize("measured", [math.nan, math.inf, True])
 def test_the_store_refuses_measurements_a_budget_could_misread(measured):
     with pytest.raises(ValueError, match="crosstalk"):
-        ParamStore().commit(("0-1", "crosstalk"), measured, at=0.0, source_op_id="xt")
+        ParamStore().commit(("0-1", "crosstalk"), measured, at=0.0)
 
 
 @pytest.mark.parametrize("measured", [-0.6, "0.0"])
 def test_additive_budget_falls_back_on_invalid_measurements(measured):
     model = CrosstalkBudget({("0", "1"): 1.0}, {"T": 0.5})
     store = ParamStore()
-    store.commit(("0-1", "crosstalk"), measured, at=0.0, source_op_id="xt")
+    store.commit(("0-1", "crosstalk"), measured, at=0.0)
     assert not model.admissible(op("victim", ["1"]), ActiveSet([op("a", ["0"])]), store.view(1.0))
 
 

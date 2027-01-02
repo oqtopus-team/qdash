@@ -1646,6 +1646,170 @@
         "database_required"
       ]
     },
+    "DeferredCalibrationNoteCapability": {
+      "abstract_methods": [
+        "extract_note",
+        "publish_note"
+      ],
+      "bases": [
+        "BackendCapability",
+        "CalibrationNoteCapability"
+      ],
+      "class_attributes": {},
+      "fields": {},
+      "frozen": true,
+      "is_protocol": false,
+      "kind": "dataclass",
+      "kw_only": false,
+      "methods": {
+        "clear_note": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "keyword_only",
+              "name": "parameter_names",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "username",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "chip_id",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "execution_id",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "project_id",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "qid",
+              "required": true
+            }
+          ]
+        },
+        "extract_note": {
+          "abstract": true,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "keyword_only",
+              "name": "chip_id",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "execution_id",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "project_id",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "qid",
+              "required": false
+            },
+            {
+              "kind": "keyword_only",
+              "name": "task",
+              "required": false
+            }
+          ]
+        },
+        "publish_note": {
+          "abstract": true,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "keyword_only",
+              "name": "note",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "username",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "chip_id",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "execution_id",
+              "required": true
+            },
+            {
+              "kind": "keyword_only",
+              "name": "project_id",
+              "required": false
+            }
+          ]
+        },
+        "update_note": {
+          "abstract": false,
+          "kind": "method",
+          "parameters": [
+            {
+              "kind": "positional_or_keyword",
+              "name": "username",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "chip_id",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "calib_dir",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "execution_id",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "task_manager_id",
+              "required": true
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "project_id",
+              "required": false
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "qid",
+              "required": false
+            },
+            {
+              "kind": "positional_or_keyword",
+              "name": "task",
+              "required": false
+            }
+          ]
+        }
+      },
+      "properties": {},
+      "stability": "stable"
+    },
     "EventHookHandler": {
       "alias_of": "union",
       "kind": "type_alias",

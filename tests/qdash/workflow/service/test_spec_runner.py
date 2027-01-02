@@ -81,6 +81,7 @@ from ..core.fakes import (
     FakeBackend,
     FakeTask,
     RefineFreq,
+    store_unreadable,
 )
 from ..execution.test_session import CHIP, PROJECT, TASKS, USER, History
 from ..planning.test_graph import TimedCR
@@ -322,6 +323,9 @@ class Lab:
             self.store.seed(target, {FREQ: {"value": value, "unit": ""}})
         for coupling in ("0-1", "1-2", "2-3"):
             self.store.seed(CalibrationTarget(PROJECT, CHIP, coupling, "coupling"), {})
+
+    def spoil_amplitude(self, qid: str) -> None:
+        store_unreadable(self.store, CalibrationTarget(PROJECT, CHIP, qid, "qubit"), "amplitude")
 
     def repositories(self) -> RuntimeRepositories:
         return RuntimeRepositories(
@@ -2488,7 +2492,7 @@ ECHO_STEPS = [
     {"type": "OneQubit", "step_id": step_id, "tasks": [{"name": task}]}
     for step_id, task in (("pulse", "CheckAmplitude"), ("refine", "RefineFreq"), ("echo", "Echo"))
 ]
-"""``refine`` moves the frequency ``pulse`` measured at, and ``echo`` needs that pulse."""
+"""``echo`` needs the pulse, which an unreadable one may replace during ``refine``."""
 ECHOED = {"type": "FilterByStatus", "step": "echo"}
 PLANNED_CR = {"type": "TwoQubit", "step_id": "cr", "scheduler": "qubex-cr", "tasks": [CR_CALL]}
 
@@ -2510,6 +2514,7 @@ def test_a_segment_that_leaves_an_op_unrun_fails_its_execution_and_the_run(
     lab: Lab, monkeypatch: pytest.MonkeyPatch, published: list[str]
 ) -> None:
     monkeypatch.setattr(RefineFreq, "QUBITS", {"1"})
+    monkeypatch.setattr(RefineFreq, "MEANWHILE", lab.spoil_amplitude, raising=False)
     messages: list[str] = []
     logger = SimpleNamespace(
         **{level: lambda m, *a: messages.append(m % a) for level in ("info", "warning", "error")}
@@ -2519,8 +2524,8 @@ def test_a_segment_that_leaves_an_op_unrun_fails_its_execution_and_the_run(
     with pytest.raises(RuntimeError, match="segment-1 did not finish") as stopped:
         run_pipeline(lab, echo_spec({"type": "ConfigureAll"}, amplitude("after")))
 
-    held = "input parameter invalidated: amplitude@1 (by refine:RefineFreq@1)"
-    assert f"1 unfinished: echo:Echo@1 ({held})" in str(stopped.value)
+    held = "input parameter invalidated: amplitude@1 (by unreadable database value)"
+    assert f"1 unfinished: echo:Echo@1 ({held}" in str(stopped.value)
     # Neither the hardware step nor the segment after it was reached.
     [execution_id] = lab.execution_ids()
     execution = lab.execution(execution_id)
@@ -2535,6 +2540,7 @@ def test_an_undecided_qubit_is_recorded_apart_and_stops_the_run(
 ) -> None:
     """Qubits 0 and 3 echo, 2 fails to, and 1 never could: no pair is planned on that."""
     monkeypatch.setattr(RefineFreq, "QUBITS", {"1"})
+    monkeypatch.setattr(RefineFreq, "MEANWHILE", lab.spoil_amplitude, raising=False)
     monkeypatch.setattr(Echo, "FAILS", {"2"})
     contexts: list[StepContext] = []
     made = spec_runner.StepContext

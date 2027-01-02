@@ -31,7 +31,7 @@ SPECS = {
     "Free": TaskSpec("Free", writes=("free",)),
     "Amp": TaskSpec("Amp", reads=("freq",), writes=("amp",)),
     "CR": TaskSpec("CR", writes=("cr",)),
-    # Refines the frequency the amplitude was measured at, so the amplitude is out of date.
+    # Refines the frequency the amplitude was measured at.
     "Refine": TaskSpec("Refine", reads=("amp", "freq"), writes=("freq",)),
     "Echo": TaskSpec("Echo", reads=("amp",), writes=("t2",)),
 }
@@ -447,7 +447,7 @@ def test_a_missing_metric_never_falls_back_to_the_stored_value() -> None:
     t1_filter(builder)
     step(builder, "s2", "Free", ("0",))
     run = Run(builder.build(SPECS))
-    run.engine.store.commit(("0", "t1"), 500.0, at=0.0, source_op_id="database")
+    run.engine.store.commit(("0", "t1"), 500.0, at=0.0)
     run.start()
 
     # It published a value too, but reported no output by that name.
@@ -703,11 +703,12 @@ def test_an_unfinished_op_says_what_holds_it() -> None:
     run.end("amp:Amp@0")
     run.start()
     run.end("refine:Refine@0")
+    engine.store.invalidate(("0", "amp"), by="operator")
 
     # Nothing is on the hardware and nothing can start: the run is over, but not done.
     assert run.start() == set() and not engine.is_done
     assert engine.unfinished_reason("echo:Echo@0") == (
-        "input parameter invalidated: amp@0 (by refine:Refine@0)"
+        "input parameter invalidated: amp@0 (by operator)"
     )
     assert engine.unfinished_reason("after:T1@0") == "filter undecided: good@0"
     assert engine.unfinished_reason("amp:Amp@1") == "resource quarantined: drive:1"

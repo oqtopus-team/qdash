@@ -23,7 +23,12 @@ from qdash.plugin_sdk import (
 from qdash.plugin_sdk.wiring import WiringIR, wiring_rows_to_ir
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
+
+    from qdash.repository.calibration_state import (
+        CalibrationTarget,
+        InMemoryCalibrationStateStore,
+    )
 
 
 FREQ = "qubit_frequency"
@@ -290,9 +295,8 @@ class CheckCR(FakeTask):
 
 
 class RefineFreq(CheckFreq):
-    """Reads the amplitude, then moves the frequency it was calibrated at on ``QUBITS``: the
-    amplitude stored there is out of date from then on, as a Ramsey does to a half-pi pulse.
-    On any other qubit it publishes nothing."""
+    """Reads the amplitude and refines the frequency, while ``MEANWHILE`` does something else
+    to each of ``QUBITS``."""
 
     name = "RefineFreq"
     input_spec: ClassVar[Mapping[str, InputParameterSpec]] = {
@@ -300,14 +304,22 @@ class RefineFreq(CheckFreq):
         "amplitude": InputParameterSpec.database_or_default(default=0.5),
     }
     QUBITS: ClassVar[set[str]] = set()
+    MEANWHILE: ClassVar[Callable[[str], None]]
 
     @override
-    def postprocess(
-        self, backend: BaseBackend, qid: str, run_result: RunResult
-    ) -> PostProcessResult:
-        if qid not in self.QUBITS:
-            return self.accept(outputs={})
-        return self.accept(outputs={FREQ: run_result.raw_result + 0.25})
+    def run(self, backend: BaseBackend, qid: str) -> RunResult:
+        if qid in self.QUBITS:
+            type(self).MEANWHILE(qid)
+        return super().run(backend, qid)
+
+
+def store_unreadable(
+    store: InMemoryCalibrationStateStore, target: CalibrationTarget, name: str
+) -> None:
+    """Store a bool as ``name``, as a legacy document may hold: no write accepts one today."""
+    data = store.read_parameters(target) or {}
+    store.remove(target)
+    store.seed(target, {**data, name: {"value": True, "unit": ""}})
 
 
 class Echo(CheckFreq):

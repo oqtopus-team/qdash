@@ -20,7 +20,7 @@ from qdash.workflow.core import HardwareProfile, PlanBuilder
 from qdash.workflow.execution import run_spec, worker_pool
 from qdash.workflow.execution.segment_runner import NOTE_RUNTIME_KEY, _prior_outcomes
 
-from ..core.fakes import FREQ, CheckFreq, Echo, RefineFreq
+from ..core.fakes import FREQ, CheckFreq, Echo, RefineFreq, store_unreadable
 from ..core.helpers import line_device
 from .test_segment_runner import FREQ_STEP, Drops, Executions, line_planning, parse
 from .test_session import (
@@ -124,6 +124,7 @@ class Lab:
         )
         Drops.QUBITS, Loses.QUBITS, Loses.ERROR = set(), set(), DeviceLost
         RefineFreq.QUBITS, Echo.FAILS = set(), set()
+        RefineFreq.MEANWHILE = self.spoil_amplitude
 
     def run(
         self, *steps: dict[str, Any], dropped: Collection[str] = (), **targets: list[str]
@@ -149,6 +150,12 @@ class Lab:
         target = CalibrationTarget(PROJECT, CHIP, qid, "qubit")
         options = CalibrationWriteOptions(username=USER, source="workflow")
         self.store.apply_parameters(target, {FREQ: {"value": value, "unit": ""}}, options)
+
+    def spoil_amplitude(self, qid: str) -> None:
+        store_unreadable(self.store, CalibrationTarget(PROJECT, CHIP, qid, "qubit"), "amplitude")
+
+    def invalidate_frequency(self, qid: str) -> None:
+        self.session.store.invalidate((qid, FREQ), by="operator")
 
     def measured(self) -> list[str]:
         """``task@target`` of every measurement, in the order they were made."""
@@ -378,9 +385,13 @@ def calls(step_id: str, *names: str) -> dict[str, Any]:
 
 
 REFINED = [calls("pulse", "CheckAmplitude"), calls("refine", "RefineFreq"), calls("echo", "Echo")]
-"""``refine`` moves the frequency ``pulse`` measured at, and ``echo`` needs that pulse."""
+"""``echo`` needs the pulse, which an unreadable one may replace during ``refine``."""
 ECHOED = {"type": "FilterByStatus", "step": "echo"}
-HELD = "input parameter invalidated: amplitude@{qid} (by refine:RefineFreq@{qid})"
+HELD = (
+    "input parameter invalidated: amplitude@{qid} (by unreadable database value), "
+    "qubit_frequency@{qid} (by unreadable database value)"
+)
+"""The frequency goes with the amplitude it was refined with."""
 
 
 def test_an_op_whose_input_was_invalidated_is_unfinished_and_says_so(lab: Lab) -> None:
@@ -398,8 +409,33 @@ def test_an_op_whose_input_was_invalidated_is_unfinished_and_says_so(lab: Lab) -
     assert note["unfinished_ops"] == ["echo:Echo@1"]
 
 
+@pytest.mark.parametrize("publishes", [True, False])
+@pytest.mark.parametrize("kind", ["FilterByStatus", "FilterByMetric"])
+def test_a_measurement_whose_input_was_invalidated_meanwhile_passes_no_filter(
+    lab: Lab, kind: str, publishes: bool
+) -> None:
+    RefineFreq.QUBITS = {"1"}
+    RefineFreq.MEANWHILE = lab.invalidate_frequency
+    call = {"name": "RefineFreq", "update_calibration_parameters": publishes}
+    passed: dict[str, Any] = {"type": kind, "step": "refine"}
+    if kind == "FilterByMetric":
+        passed |= {"call_id": "RefineFreq", "metric": FREQ, "threshold": 1.0}
+
+    result = lab.run({"type": "OneQubit", "step_id": "refine", "tasks": [call]}, passed, after())
+
+    outcome = only(result)
+    summary, [decided] = outcome.summary, outcome.filter_results.values()
+    assert summary is not None and not summary.ok and not result.ok
+    assert set(summary.failed_ops) == {"refine:RefineFreq@1"}
+    assert decided.eligible_qids == ["0", "2", "3"] and decided.pending_qids == []
+    assert [(e.target, e.reason) for e in decided.excluded] == [("1", "refine:RefineFreq@1 failed")]
+    # The other qubits went on; qubit 1 was measured once.
+    assert summary.status_counts == {"succeeded": 6, "failed": 1, "skipped": 1}
+    assert (FREQ in stored(lab.store, "1")) is not publishes
+
+
 def test_an_undecided_qubit_is_neither_kept_nor_excluded(lab: Lab) -> None:
-    """Qubit 1 never echoes, as its pulse went stale; qubit 2 echoes and fails."""
+    """Qubit 1 never echoes, as its pulse became unreadable; qubit 2 echoes and fails."""
     RefineFreq.QUBITS, Echo.FAILS = {"1"}, {"2"}
 
     outcome = only(lab.run(*REFINED, ECHOED, after()))
@@ -411,7 +447,7 @@ def test_an_undecided_qubit_is_neither_kept_nor_excluded(lab: Lab) -> None:
     assert summary.undecided_filters == {"filter_by_status": ["1"]}
     assert set(outcome.excluded_ops) == {"after:Measure@2"}
     assert summary.unfinished_ops == ("echo:Echo@1", "after:Measure@1")
-    assert summary.errors["after:Measure@1"] == "filter undecided: filter_by_status@1"
+    assert summary.errors["after:Measure@1"].endswith("filter undecided: filter_by_status@1")
 
 
 def test_a_filter_on_a_quarantined_qubit_stays_undecided(lab: Lab) -> None:

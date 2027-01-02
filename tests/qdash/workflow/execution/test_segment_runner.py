@@ -333,7 +333,7 @@ def test_a_whole_spec_runs_segment_after_segment(tmp_path: Path) -> None:
     # session's store holds for a parameter no op writes.
     assert history.final("Timed", "0").input_parameters[FREQ].value == 6.5
     bias = running.store.current(("2", "bias"))
-    assert bias is not None and bias.value == 0.25 and bias.source_op_id == "database"
+    assert bias is not None and bias.value == 0.25
     # ConfigureAll set the hardware up: the first segment recreated the session.
     assert first.summary.sessions_recreated == 1
     assert stored(store, "0")[FREQ]["value"] == 6.5
@@ -1039,3 +1039,96 @@ def test_replan_introducing_duplicate_step_id_fails_before_measuring_later_step(
         )
 
     assert [e for e in backend.events if e[:2] == ("start", "cr")] == []
+
+
+@pytest.mark.parametrize("boundary", ["calibration", "barrier"])
+@pytest.mark.parametrize("open_part", ["op", "filter"])
+def test_no_segment_runs_after_one_that_did_not_finish(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, boundary: str, open_part: str
+) -> None:
+    """Whether an op never ran or only a filter never decided, whatever comes next."""
+    running, backend = six_qubit_session(tmp_path)
+    spec = parse(
+        timed("s1", 1),
+        {"type": "FilterByStatus", "step": "s1"},
+        {"type": "ConfigureAll"},
+        timed("s2", 2),
+    )
+    first, barrier, second = lower(spec, {"s1": QUBITS, "s2": QUBITS}, backend)
+    if open_part == "op":
+        running.quarantined.add("drive:0")
+    else:
+        run = running.run
+
+        def undecided(*args: Any, **kwargs: Any) -> Any:
+            summary = run(*args, **kwargs)
+            decided = {
+                key: record.model_copy(update={"pending_qids": ["0"]})
+                for key, record in summary.filter_results.items()
+            }
+            return replace(summary, filter_results=decided)
+
+        monkeypatch.setattr(running, "run", undecided)
+    executions, completed = Executions(), []
+    after = [second] if boundary == "calibration" else [barrier, second]
+
+    with pytest.raises(RuntimeError, match="segment-1 did not finish") as stopped:
+        run_segments(
+            [first, *after],
+            running,
+            execution_factory=executions,
+            barrier_runner=Barriers(six_qubits(), backend),
+            on_segment_complete=lambda _segment, outcome: completed.append(outcome.segment_id),
+        )
+
+    refused = "'s2'" if boundary == "calibration" else "'configure_all'"
+    assert f"so step {refused} cannot run" in str(stopped.value)
+    assert "filter 'filter_by_status' left qubits ['0'] undecided" in str(stopped.value)
+    assert ("1 unfinished: s1:s1@0" in str(stopped.value)) is (open_part == "op")
+    # What the first segment did was completed and reported; nothing ran after it.
+    assert executions.log == [("segment-1", "opened"), ("segment-1", "completed")]
+    assert completed == ["segment-1"]
+    assert not [e for e in backend.events if e[0] == "barrier" or e[:2] == ("start", 2)]
+
+
+@pytest.mark.parametrize("continue_on_failure", [False, True])
+def test_ops_that_only_failed_do_not_stop_the_segments_after_them(
+    tmp_path: Path, continue_on_failure: bool
+) -> None:
+    running, backend = six_qubit_session(tmp_path)
+    failing = one_qubit("s1", "Rejecting", continue_on_failure=continue_on_failure)
+    segments = lower(
+        parse(failing, {"type": "ConfigureAll"}, timed("s2", 2)),
+        {"s1": QUBITS, "s2": QUBITS},
+        backend,
+    )
+
+    result = run_segments(
+        segments,
+        running,
+        execution_factory=records,
+        barrier_runner=Barriers(six_qubits(), backend),
+    )
+
+    first, _, last = result.outcomes
+    assert first.summary is not None and last.summary is not None
+    assert first.summary.finished and len(first.summary.failed_ops) == 6
+    assert last.summary.ok and result.failed_segments == ("segment-1",)
+
+
+def test_the_last_segment_returns_what_it_left_open(tmp_path: Path) -> None:
+    running, backend = six_qubit_session(tmp_path)
+    running.quarantined.add("drive:0")
+    spec = parse(timed("s1", 1), {"type": "ConfigureAll"}, timed("s2", 2))
+    segments = lower(spec, {"s1": ["1", "2"], "s2": ["0", "1"]}, backend)
+
+    result = run_segments(
+        segments,
+        running,
+        execution_factory=records,
+        barrier_runner=Barriers(six_qubits(), backend),
+    )
+
+    last = result.outcomes[-1].summary
+    assert last is not None and not last.finished and last.unfinished_ops == ("s2:s2@0",)
+    assert result.failed_segments == ("segment-2",)

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
 
 from qdash.datamodel.quality_metrics import QUALITY_METRIC_R2
@@ -32,7 +33,13 @@ from qdash.workflow.execution.task.types import PostprocessValidationError
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
 
-    from qdash.plugin_sdk import BaseBackend, OutputParameterModel, PostProcessResult, RunResult
+    from qdash.plugin_sdk import (
+        BaseBackend,
+        OutputParameterModel,
+        ParamsApplyRecord,
+        PostProcessResult,
+        RunResult,
+    )
     from qdash.repository.calibration_state import CalibrationWriteResult
     from qdash.workflow.execution.record.record import ExecutionRecord
     from qdash.workflow.execution.task.results.artifacts import TaskArtifactSaver
@@ -280,7 +287,7 @@ class SaveHook(Protocol):
 
 class SaveResultHook(Protocol):
     """Save one qid's accepted result; ``on_write`` receives its calibration database
-    write as soon as it is made."""
+    write as soon as it is made, and ``on_export`` what undoes its backend parameter files."""
 
     def __call__(
         self,
@@ -290,14 +297,18 @@ class SaveResultHook(Protocol):
         execution_record: ExecutionRecord | None,
         *,
         on_write: Callable[[CalibrationWriteResult], None] | None = None,
+        on_export: Callable[[ParamsApplyRecord], None] | None = None,
     ) -> None: ...
 
 
-def _keeper(result: TaskExecutionResult) -> Callable[[CalibrationWriteResult], None]:
-    def keep(written: CalibrationWriteResult) -> None:
+def _keep_write(result: TaskExecutionResult | None, written: CalibrationWriteResult) -> None:
+    if result is not None:
         result.calibration_write = written
 
-    return keep
+
+def _keep_undo(result: TaskExecutionResult | None, undo: ParamsApplyRecord) -> None:
+    if result is not None:
+        result.native_export_undo = undo
 
 
 class PostprocessApplier:
@@ -338,7 +349,8 @@ class PostprocessApplier:
 
         ``result``, when given, receives the calibration database write the save made
         (``calibration_write``) as soon as it is made, so it keeps it when a later step
-        fails: the database holds the write then.
+        fails: the database holds the write then. The same goes for what undoes its backend
+        parameter files (``native_export_undo``).
 
         Figures and raw data are saved first so a rejected result keeps its
         diagnostics. A postprocess validation error, an invalid output, or a
@@ -395,8 +407,14 @@ class PostprocessApplier:
             if outputs is not None:
                 commit_output_parameters(self._state, outputs, publish=self._publish_outputs)
                 committed = True
-            on_write = None if result is None else _keeper(result)
-            self._save_result(task, backend, qid, execution_record, on_write=on_write)
+            self._save_result(
+                task,
+                backend,
+                qid,
+                execution_record,
+                on_write=partial(_keep_write, result),
+                on_export=partial(_keep_undo, result),
+            )
         except BaseException:
             if committed:
                 self._state.clear_output_parameters(task_name, task_type, qid)

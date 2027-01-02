@@ -229,7 +229,10 @@ class CalibrationNoteStore(Protocol):
         execution_id: str,
         note: Mapping[str, Any],
     ) -> None:
-        """Set each label entry of ``note`` in the execution's master note, atomically per entry."""
+        """Set each label entry of ``note`` in the execution's master note, atomically per entry.
+
+        An entry that is ``None`` is removed from the note.
+        """
         ...
 
 

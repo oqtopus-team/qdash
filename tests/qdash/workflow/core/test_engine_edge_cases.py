@@ -258,8 +258,8 @@ def test_refresh_waits_for_the_running_writer_before_the_deferred_chain():
 
 def seeded_chain() -> ParamStore:
     store = ParamStore()
-    store.commit(("0", "x"), 5.0, at=0.0, source_op_id="w")
-    store.commit(("0", "z"), 1.0, at=0.0, source_op_id="p", dependency_versions={("0", "x"): 1})
+    store.commit(("0", "x"), 5.0, at=0.0)
+    store.commit(("0", "z"), 1.0, at=0.0, dependency_versions={("0", "x"): 1})
     return store
 
 
@@ -303,13 +303,11 @@ def test_b2_invalid_values_leave_the_store_untouched(bad):
         store.commit_many(
             {("0", "a"): 1.0, ("0", "x"): bad},
             at=1.0,
-            source_op_id="op",
-            tolerance=0.1,
         )
     assert {key: store.current(key) for key in store.values()} == before
     assert store.is_valid(("0", "z"), 2.0)
     assert store.current(("0", "a")) is None
-    record, _ = store.commit(("0", "a"), 1.0, at=1.0, source_op_id="next")
+    record = store.commit(("0", "a"), 1.0, at=1.0)
     assert record.version == 1
 
 
@@ -322,7 +320,7 @@ def test_b2_finite_and_structured_values_are_accepted():
         {"trace": [1.0, 2.0], "unit": "GHz"},
         np.array([1.0, 2.0]),
     ):
-        store.commit(("0", "v"), value, at=0.0, source_op_id="op")
+        store.commit(("0", "v"), value, at=0.0)
     assert store.version(("0", "v")) == 5
 
 
@@ -351,7 +349,7 @@ class ExpiredFirst:
 
 def test_a_rejected_first_proposal_is_not_a_stall():
     store = ParamStore()
-    store.commit(("0", FREQ), 5.0, at=0.0, source_op_id="seed", ttl_s=1.0)
+    store.commit(("0", FREQ), 5.0, at=0.0, ttl_s=1.0)
     plan = plan_from_calls(["0", "2"], [TaskCall("CheckFreq")], REGISTRY, backend=FakeBackend())
     engine = Scheduler(lo_device(), HardwareProfile("p"), store=store)
     engine.submit(plan.ops)

@@ -306,6 +306,13 @@ class UnverifiedWrites:
         ``baseline`` state when it was sent."""
         self._update(key).lost = (by, baseline)
 
+    def wrote(self, key: ParamKey, state: tuple[bool, int]) -> None:
+        """The session itself left ``key`` in ``state``: a lost write has not landed by then, or
+        was overwritten, so only what comes after ``state`` can still be one."""
+        found = self._by_key.get(key)
+        if found is not None and found.lost is not None:
+            found.lost = (found.lost[0], state)
+
     def verified(self, key: ParamKey) -> None:
         """``key`` was calibrated again and verified: a lost write before no longer
         matters."""

@@ -293,6 +293,44 @@ def test_filters_decide_alike_in_this_process_and_on_dask_workers(
     assert failed == ["freq:RejectsNegative@3"]
 
 
+def test_the_store_ends_alike_in_this_process_and_on_dask_workers(
+    tmp_path: Path, two_workers: Any, fences: str
+) -> None:
+    """A refined frequency leaves the pulse measured at the old one usable and on record."""
+    calls = [
+        TaskCall("TunePulse"),
+        TaskCall("CheckFreq", run={"detuning": 0.5}),
+        TaskCall("UsePulse"),
+        TaskCall("TunePulse", call_id="again"),
+    ]
+
+    def run(name: str, remote: bool) -> tuple[Any, ...]:
+        (tmp_path / name).mkdir()
+        lab = Lab(tmp_path / name)
+        executor = DaskBatchExecutor(two_workers, lab.factory, fences) if remote else None
+        running = session(lab, executor)
+        summary = running.run(plan(("s", ["0", "2"], calls)), execution_record=execution())
+        assert bool(summary.worker_pids) is remote
+        assert summary.status_counts == {"succeeded": 8}, summary.errors
+        store = running.store
+        return tuple(
+            (key, r.value, r.version, dict(store.ancestry(key)), r.invalidated_by)
+            for key in store.values()
+            if (r := store.current(key)) is not None
+        )
+
+    local, remote = (
+        {key: record for key, *record in run(name, remote=name == "dask")}
+        for name in ("local", "dask")
+    )
+
+    assert local == remote
+    freq, pulse = ("0", FREQ), ("0", "pulse")
+    assert local["0", "echo"] == [pytest.approx(0.6), 1, {freq: 1, pulse: 1}, None]
+    # Tuned again from the pulse measured at the old frequency.
+    assert local[pulse] == [pytest.approx(0.7), 2, {freq: 1}, None]
+
+
 def test_a_worker_reuses_its_session_while_the_fingerprint_holds(
     tmp_path: Path, one_worker: Any, fences: str
 ) -> None:
@@ -569,6 +607,31 @@ def test_a_write_whose_outcome_was_lost_is_held_unverified(tmp_path: Path, fence
     assert stored_freq(lab, "0")[0] == 6.0
     held = running.store.current(("0", FREQ))
     assert held is not None and held.value == 6.0 and held.invalidated_by is not None
+
+
+def test_a_worker_never_refines_a_write_that_was_not_verified(
+    tmp_path: Path, one_worker: Any, fences: str
+) -> None:
+    lab = Lab(tmp_path, {"lose_first_ack": True})
+    running = session(lab, DaskBatchExecutor(one_worker, lab.factory, fences), max_workers=1)
+
+    def refine(step: str, **fields: Any) -> tuple[str, list[str], list[TaskCall]]:
+        return step, ["0"], [TaskCall("Measured", run={"detuning": 1.0}, **fields)]
+
+    summary = running.run(
+        plan(refine("f", on_failure="continue"), refine("g")), execution_record=execution()
+    )
+    again = running.run(plan(refine("h")), execution_record=execution("2"))
+
+    reason = (
+        "input parameter invalidated: qubit_frequency@0 (by f:Measured@0: written but not verified)"
+    )
+    assert summary.status_counts == {"failed": 1, "ready": 1}
+    assert summary.errors["g:Measured@0"] == reason
+    assert again.status_counts == {"ready": 1} and again.errors["h:Measured@0"] == reason
+    # The worker measured once, and nothing was published on top of what it wrote.
+    assert len(summary.worker_runs) == 1 and not again.worker_runs
+    assert len(lab.log("start")) == 1 and stored_freq(lab, "0")[0] == 6.0
 
 
 @pytest.mark.usefixtures("in_process")

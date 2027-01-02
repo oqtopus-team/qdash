@@ -14,6 +14,12 @@ from qdash.datamodel.task import (
     NativeExportStatus,
     QubitTaskModel,
 )
+from qdash.plugin_sdk import (
+    ParamsApplyRecord,
+    ParamsFieldUndo,
+    ParamsFileUndo,
+    ParamsRollbackResult,
+)
 from qdash.repository.calibration_state import (
     CalibrationTarget,
     CalibrationWriteOptions,
@@ -25,7 +31,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from datetime import datetime
 
-    from qdash.plugin_sdk import ParamsApplyRecord, ParamsRollbackResult
 
 TARGET = CalibrationTarget(project_id="proj-1", chip_id="chip-1", qid="1", target_type="qubit")
 
@@ -75,6 +80,11 @@ class VerifiedUpdater(MinimalUpdater):
 
     @override
     def update(self, qid: str, output_parameters: dict[str, Any]) -> set[str]:
+        return self.apply(qid, output_parameters, ParamsApplyRecord())
+
+    def apply(
+        self, qid: str, output_parameters: dict[str, Any], record: ParamsApplyRecord
+    ) -> set[str]:
         self.writes.append({name: _value(item) for name, item in output_parameters.items()})
         if self.error is not None:
             raise self.error
@@ -83,11 +93,32 @@ class VerifiedUpdater(MinimalUpdater):
             if name == self.fail_at:
                 raise OSError(f"disk full while writing {name}.yaml")
             if name not in self.lost and self.native.get(name) != value:
+                had, previous = name in self.native, self.native.get(name)
+                record.files[f"{name}.yaml"] = ParamsFileUndo(
+                    existed=had,
+                    previous_data={},
+                    fields={name: ParamsFieldUndo(had_value=had, previous=previous, written=value)},
+                )
                 self.native[name] = value
                 changed.add(f"{name}.yaml")
         if self.on_write is not None:
             self.on_write()
         return changed
+
+    def rollback(self, record: ParamsApplyRecord) -> ParamsRollbackResult:
+        conflicts, restored = [], []
+        for name, change in [
+            item for undo in record.files.values() for item in undo.fields.items()
+        ]:
+            if self.native.get(str(name)) != change.written:
+                conflicts.append(str(name))
+                continue
+            if change.had_value:
+                self.native[str(name)] = change.previous
+            else:
+                del self.native[str(name)]
+            restored.append(str(name))
+        return ParamsRollbackResult(restored=tuple(restored), conflicts=tuple(conflicts))
 
     def verify(self, qid: str, output_parameters: dict[str, Any]) -> set[str]:
         return {
@@ -95,14 +126,6 @@ class VerifiedUpdater(MinimalUpdater):
             for name, item in output_parameters.items()
             if self.native.get(name) == _value(item)
         }
-
-    def apply(
-        self, qid: str, output_parameters: dict[str, Any], record: ParamsApplyRecord
-    ) -> set[str]:
-        raise AssertionError("A result export never uses the agent apply path")
-
-    def rollback(self, record: ParamsApplyRecord) -> ParamsRollbackResult:
-        raise AssertionError("A result export never rolls back")
 
 
 def calibration_store(data: dict[str, Any] | None = None) -> InMemoryCalibrationStateStore:

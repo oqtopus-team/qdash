@@ -41,7 +41,13 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Generator, Iterable, Mapping, Sequence
     from contextlib import AbstractContextManager
 
-    from qdash.plugin_sdk import BaseBackend, BaseTask, BatchCapability, TaskResultProvider
+    from qdash.plugin_sdk import (
+        BaseBackend,
+        BaseTask,
+        BatchCapability,
+        ParamsApplyRecord,
+        TaskResultProvider,
+    )
     from qdash.plugin_sdk.backend import TaskResultParameters
     from qdash.plugin_sdk.batch_runner import BatchTargetKind
     from qdash.repository.calibration_state import (
@@ -405,12 +411,14 @@ def batch_context(
     store: GuardedStore,
     update_params: bool,
     before_run: Callable[[BeforeRunStage], None],
+    on_note: Callable[[str, Mapping[str, Any]], None],
     upstream_task_ids: Mapping[str, str],
     task_cls: type[BaseTask],
     invocations: Mapping[str, TaskInvocation | None],
 ) -> TaskRunContext:
     """The V1 task context one batch of ``task_cls`` runs on, its targets' planned calls
-    recorded on their task results before anything runs."""
+    recorded on their task results before anything runs. ``on_note`` receives the calibration
+    note entries of each target, which the driver publishes once it accepted the result."""
     context = TaskRunContext(
         username=username,
         execution_id=execution_id,
@@ -420,6 +428,7 @@ def batch_context(
         update_calibration_parameters=update_params,
         calibration_state=store,
         before_run=before_run,
+        on_note=on_note,
     )
     context.set_upstream_task_ids_by_qid(dict(upstream_task_ids))
     plan_invocations(context, task_cls, invocations)
@@ -444,6 +453,9 @@ class OpResult(Protocol):
 
     @property
     def calibration_write(self) -> CalibrationWriteResult | None: ...
+
+    @property
+    def native_export_undo(self) -> ParamsApplyRecord | None: ...
 
 
 @dataclass
